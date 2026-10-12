@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -68,6 +68,10 @@ export function ZoomableImage({
   const width = widthProp ?? win.width;
   const height = heightProp ?? win.height;
   const [zoomed, setZoomedState] = useState(false);
+  // Mirrors of the latest zoom flag / callback for the unmount report below.
+  const zoomedRef = useRef(false);
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
 
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -77,9 +81,23 @@ export function ZoomableImage({
   const savedTy = useSharedValue(0);
 
   const setZoomed = (z: boolean) => {
+    if (zoomedRef.current === z) return;
+    zoomedRef.current = z;
     setZoomedState(z);
-    onZoomChange?.(z);
+    onZoomChangeRef.current?.(z);
   };
+
+  // Unmounted while zoomed (the Reel re-blurs a revealed image, a page is
+  // virtualized away): report it, or the host's pagers stay disabled forever.
+  useEffect(
+    () => () => {
+      if (zoomedRef.current) {
+        zoomedRef.current = false;
+        onZoomChangeRef.current?.(false);
+      }
+    },
+    [],
+  );
 
   const reset = () => {
     "worklet";
@@ -98,6 +116,12 @@ export function ZoomableImage({
     };
 
     const pinch = Gesture.Pinch()
+      .withTestId("zoom-pinch")
+      // Claim zoom as soon as the pinch starts, not when it ends: the host
+      // disables its pagers on the flag, so a pinch can't also page the Reel.
+      .onStart(() => {
+        if (savedScale.value <= 1.01) runOnJS(setZoomed)(true);
+      })
       .onUpdate((e) => {
         scale.value = clamp(savedScale.value * e.scale, 1, MAX_SCALE);
       })
@@ -158,6 +182,7 @@ export function ZoomableImage({
     if (!dismissible) pan = pan.enabled(zoomed);
 
     const doubleTap = Gesture.Tap()
+      .withTestId("zoom-double-tap")
       .numberOfTaps(2)
       .maxDelay(260)
       .onEnd(() => {

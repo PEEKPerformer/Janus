@@ -17,16 +17,20 @@
  *   })
  *   hideToast()                 // dismiss early
  *   <ToastProvider>{app}</ToastProvider>   // already mounted in JanusApp — don't add another
+ *   <ToastHost />               // a local layer inside a native modal (see below)
  *
  * Example:
  *   showToast({ message: `Muted ${handle}`, haptic: "warning",
  *               action: { label: "Undo", onPress: () => unmute(id) } });
  *
  * VoiceOver: the message is announced on show; the toast is non-modal and the
- * action button is focusable while it's up. Note native-stack modals (Compose,
- * Reel) and RN <Modal>s present above the root, so a toast fired while one is
- * open shows after it closes — fire toasts after dismissal (ActionSheet item
- * actions already run post-dismiss).
+ * action button is focusable while it's up. Native-stack modals (Compose,
+ * Reel) and RN <Modal>s present above the root, so the root layer is hidden
+ * while one is open. A screen that toasts while presented mounts its own
+ * `<ToastHost />` (the Reel does): hosts stack, `showToast` always reaches the
+ * most recently mounted one, and unmounting it hands back to the one below.
+ * Otherwise fire toasts after dismissal (ActionSheet item actions already run
+ * post-dismiss).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
@@ -56,23 +60,34 @@ export interface ToastOptions {
 
 type Shown = ToastOptions & { id: number };
 
-let showImpl: ((o: ToastOptions) => void) | null = null;
-let hideImpl: (() => void) | null = null;
+interface HostApi {
+  show: (o: ToastOptions) => void;
+  hide: () => void;
+}
+
+/** Mounted hosts, oldest first; the last one is on top and gets every toast. */
+const hosts: HostApi[] = [];
+const topHost = (): HostApi | undefined => hosts[hosts.length - 1];
 
 /** Show a toast (replacing any current one). No-op without a ToastProvider. */
 export function showToast(options: ToastOptions): void {
-  showImpl?.(options);
+  topHost()?.show(options);
 }
 
 /** Dismiss the current toast early. */
 export function hideToast(): void {
-  hideImpl?.();
+  topHost()?.hide();
 }
 
 // How far the toast travels in from below.
 const RISE = 24;
 
-function ToastHost() {
+/**
+ * One toast layer. `ToastProvider` mounts the app's; a native modal screen
+ * mounts its own so its toasts aren't hidden underneath it. Only the most
+ * recently mounted host receives toasts.
+ */
+export function ToastHost() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Shown | null>(null);
@@ -127,13 +142,14 @@ function ToastHost() {
   const api = useRef({ show, hide });
   api.current = { show, hide };
   useEffect(() => {
-    const s = (o: ToastOptions) => api.current.show(o);
-    const h = () => api.current.hide();
-    showImpl = s;
-    hideImpl = h;
+    const entry: HostApi = {
+      show: (o) => api.current.show(o),
+      hide: () => api.current.hide(),
+    };
+    hosts.push(entry);
     return () => {
-      if (showImpl === s) showImpl = null;
-      if (hideImpl === h) hideImpl = null;
+      const i = hosts.indexOf(entry);
+      if (i >= 0) hosts.splice(i, 1);
       clearTimer();
     };
   }, []);

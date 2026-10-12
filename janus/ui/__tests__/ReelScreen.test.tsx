@@ -13,6 +13,8 @@ import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
+import { __resetOffline, __setOffline } from "../../app/offline";
+import * as shareMedia from "../shareMedia";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
 const linkPost = mapLemmyPost(lemmyListFixture.posts[1], "lemmy.world");
@@ -140,5 +142,49 @@ describe("ReelScreen", () => {
     });
     expect(screen.getByText("A local image post")).toBeTruthy();
     expect(screen.queryByText("Three photos")).toBeNull();
+  });
+  describe("feedback inside the Reel (its own toast layer)", () => {
+    // The Reel is a native fullScreenModal covering the app's toast layer, so
+    // these must render inside the Reel itself. No root ToastProvider here.
+    afterEach(() => {
+      act(() => __setOffline(false));
+      __resetOffline();
+    });
+
+    function signedIn() {
+      const channel = createPostsChannel([imagePost]);
+      const sessionId = registerReelSession({
+        getPosts: channel.get,
+        subscribe: channel.subscribe,
+        isGuest: () => false,
+      });
+      renderReel({ postId: imagePost.id, sessionId });
+    }
+
+    it("offline save is blocked with a visible message", () => {
+      signedIn();
+      act(() => __setOffline(true));
+      fireEvent.press(screen.getByLabelText("Save"));
+      expect(screen.getByText(/You're offline/)).toBeTruthy();
+    });
+
+    it.each([
+      ["saved", /Saved to Photos/],
+      ["denied", /Allow Photos access/],
+      ["failed", /Couldn't save the image/],
+    ] as const)("save-to-Photos result %s is visible", async (result, text) => {
+      const spy = jest
+        .spyOn(shareMedia, "saveImageToLibrary")
+        .mockResolvedValueOnce(result);
+      renderReel({ posts: [imagePost], postId: imagePost.id });
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText("Save to Photos"));
+      });
+      expect(screen.getByText(text)).toBeTruthy();
+      // Denied offers the way out: a Settings shortcut.
+      if (result === "denied")
+        expect(screen.getByLabelText("Settings")).toBeTruthy();
+      spy.mockRestore();
+    });
   });
 });

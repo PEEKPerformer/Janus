@@ -196,6 +196,8 @@ const store = createMMKV({ id: "janus.settings.v2" });
 const KEY = "settings";
 /** Set once the legacy blob has been read successfully (or found absent). */
 const MIGRATED_KEY = "migratedFromKeychain";
+/** Set once the legacy Keychain blob has been deleted after a verified migration. */
+const LEGACY_DROPPED_KEY = "legacyKeychainDropped";
 
 const FONT_MIN = 0.85;
 const FONT_MAX = 1.4;
@@ -390,32 +392,79 @@ export function readSettingsSync(): JanusSettings | null {
 }
 
 /**
- * One-time copy of the legacy Keychain blob into MMKV. The migrated marker is
- * written ONLY after the Keychain read succeeded (value or genuinely absent):
- * a transient Keychain failure leaves it unset so the next launch retries,
- * instead of the defaults this session started from silently becoming the
- * user's settings forever. The legacy key is left in place as a backup.
+ * One-time copy of the legacy Keychain blob into MMKV.
+ *
+ * - MMKV already holding settings wins outright: they were written by a later
+ *   session (one whose Keychain read failed, or whose marker write did), so
+ *   they're newer than the frozen Keychain copy and are never re-migrated over.
+ * - The migrated marker is written ONLY after the Keychain read succeeded
+ *   (value or genuinely absent): a transient Keychain failure leaves it unset
+ *   so the next launch retries, instead of the defaults this session started
+ *   from silently becoming the user's settings forever.
+ * - Once the MMKV copy is verified, the legacy Keychain key is deleted. The
+ *   Keychain survives uninstall and MMKV doesn't, so a kept "backup" would be
+ *   re-migrated on every reinstall — resurrecting old mutes and analytics
+ *   consent the user has since changed.
  */
 export async function migrateSettings(): Promise<JanusSettings> {
+  if (mmkvHasSettings()) {
+    const current = readMmkvBlob();
+    try {
+      store.set(MIGRATED_KEY, "1");
+    } catch {
+      /* best-effort; MMKV still wins next launch */
+    }
+    await dropLegacySettingsBackup();
+    return current;
+  }
   let legacy: string | null;
   try {
     legacy = await SecureStore.getItemAsync(LEGACY_KEY);
   } catch {
     return readMmkvBlob();
   }
+  // A write may have landed while the Keychain read was in flight.
+  if (mmkvHasSettings()) return migrateSettings();
   let next: JanusSettings;
   try {
     next = legacy ? coerceSettings(JSON.parse(legacy)) : readMmkvBlob();
   } catch {
     next = readMmkvBlob();
   }
+  const serialized = JSON.stringify(next);
   try {
-    store.set(KEY, JSON.stringify(next));
+    store.set(KEY, serialized);
     store.set(MIGRATED_KEY, "1");
   } catch {
-    /* best-effort; retried next launch */
+    return next; /* best-effort; retried next launch, legacy key kept */
   }
+  await dropLegacySettingsBackup();
   return next;
+}
+
+/**
+ * Delete the legacy Keychain blob — only once MMKV verifiably holds the
+ * migrated settings (blob + marker read back). Also run on boot for installs
+ * that migrated under the old keep-a-backup behaviour. Never throws.
+ */
+export async function dropLegacySettingsBackup(): Promise<void> {
+  try {
+    if (store.getString(LEGACY_DROPPED_KEY) === "1") return;
+    if (store.getString(MIGRATED_KEY) !== "1" || !mmkvHasSettings()) return;
+    coerceSettings(JSON.parse(store.getString(KEY)!));
+    await SecureStore.deleteItemAsync(LEGACY_KEY);
+    store.set(LEGACY_DROPPED_KEY, "1");
+  } catch {
+    /* Keychain unavailable or MMKV unreadable: keep it, retry next launch */
+  }
+}
+
+function mmkvHasSettings(): boolean {
+  try {
+    return !!store.getString(KEY);
+  } catch {
+    return false;
+  }
 }
 
 /** Whatever MMKV holds right now, ignoring the migration marker. */

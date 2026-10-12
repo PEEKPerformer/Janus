@@ -18,12 +18,23 @@ import { isHttpUrl } from "./links";
  * - imgur direct images: the `l` (640) / `h` (1024) size suffix.
  * - Otherwise the original `url` (images) or the poster `thumbnailUrl` (video).
  *
- * Offline, the packed URLs are the only ones in the disk cache, so the original
- * `url` (images) or `thumbnailUrl` (posters) is returned unchanged.
+ * The original `url` is itself a candidate when its width is known and it isn't
+ * wildly bigger than the target (a 600px source in a 567px cell beats the
+ * 320px variant). Small targets (compact thumbnails) prefer thumbnail-sized
+ * renditions over the original.
+ *
+ * Offline, a post that's in the Plane-mode pack draws exactly what the packer
+ * cached (`thumbnailUrl`, plus `url` for stills — see app/packer.ts
+ * imageUrlsFor). Any other post keeps its online choice: that's the URL an
+ * earlier online render put in the disk cache, so an already-sharp image isn't
+ * swapped for an original that was never fetched.
  */
 
 /** Never ask for more than this many pixels across for an in-feed rendition. */
 export const MAX_SIZED_PX = 1080;
+
+/** Targets this many device pixels across or fewer are thumbnail-sized. */
+export const SMALL_TARGET_PX = 320;
 
 /** Device pixels needed to draw `widthPt` points sharply, capped at {@link MAX_SIZED_PX}. */
 export function targetPixels(
@@ -62,7 +73,8 @@ export function imgurSized(url: string, px: number): string | undefined {
       url,
     );
   if (!m) return undefined;
-  return `${m[1]}${m[2]}${px <= 640 ? "l" : "h"}.${m[3]}`;
+  const suffix = px <= 320 ? "m" : px <= 640 ? "l" : "h";
+  return `${m[1]}${m[2]}${suffix}.${m[3]}`;
 }
 
 /**
@@ -99,8 +111,13 @@ export function gridSource(
   media: MediaItem,
   targetPx: number,
   opts: {
-    /** Device is offline: only packed URLs (`url`, `thumbnailUrl`) are cached. */
+    /** Device is offline. */
     offline?: boolean;
+    /**
+     * The post is in the Plane-mode pack, so the packer's URLs (`thumbnailUrl`,
+     * plus `url` for stills) are on disk. Only consulted when `offline`.
+     */
+    packed?: boolean;
     /** Load an un-varianted GIF's animated original instead of its still. */
     animate?: boolean;
   } = {},
@@ -108,14 +125,16 @@ export function gridSource(
   const thumb = isHttpUrl(media.thumbnailUrl) ? media.thumbnailUrl : undefined;
   const url = isHttpUrl(media.url) ? media.url : undefined;
   const px = Math.min(MAX_SIZED_PX, Math.max(1, Math.round(targetPx)));
+  const small = px <= SMALL_TARGET_PX;
   const withPlaceholder = (uri: string | undefined): SizedSource | undefined =>
     uri
       ? { uri, placeholder: thumb && thumb !== uri ? thumb : undefined }
       : undefined;
+  const fromPack = !!opts.offline && !!opts.packed;
 
   if (media.kind === "video") {
     // A poster still. Reddit gif-mp4s may carry the preview's variants.
-    if (opts.offline) return withPlaceholder(thumb);
+    if (fromPack) return withPlaceholder(thumb);
     const v = pickVariant(media.variants, px);
     if (v) return withPlaceholder(v.uri);
     if (thumb && isPictrsUrl(thumb))
@@ -127,18 +146,36 @@ export function gridSource(
     return withPlaceholder(thumb ?? url);
   }
 
-  if (opts.offline) return withPlaceholder(url ?? thumb);
+  const gif = isGifMedia(media);
+  if (fromPack) {
+    // Exactly the packer's files: the small cached thumbnail for small boxes
+    // (and GIF stills), the cached original otherwise.
+    if (small || (gif && !opts.animate)) return withPlaceholder(thumb ?? url);
+    return withPlaceholder(url ?? thumb);
+  }
 
-  const v = pickVariant(media.variants, px);
+  // The original competes with the variants when its width is known and it's
+  // not wildly oversized for the box (an animated GIF original never does).
+  const sourceCandidate =
+    url && !gif && media.width && media.width > 0 && media.width <= px * 2
+      ? [{ uri: url, width: media.width, height: media.height }]
+      : [];
+  const v = pickVariant(
+    media.variants?.length
+      ? [...media.variants, ...sourceCandidate]
+      : undefined,
+    px,
+  );
   if (v) return withPlaceholder(v.uri);
   if (!url) return withPlaceholder(thumb);
   // A GIF without stills: the original animates (heavy in a scrolling list),
   // and pictrs would flatten it — show the cached still unless asked to animate.
-  if (isGifMedia(media))
-    return withPlaceholder(opts.animate ? url : (thumb ?? url));
+  if (gif) return withPlaceholder(opts.animate ? url : (thumb ?? url));
   if (isPictrsUrl(url)) return withPlaceholder(pictrsSized(url, px));
   const imgur = imgurSized(url, px);
   if (imgur) return withPlaceholder(imgur);
+  // A thumbnail-sized box never decodes a full-size original it can't use.
+  if (small && thumb) return withPlaceholder(thumb);
   return withPlaceholder(url);
 }
 

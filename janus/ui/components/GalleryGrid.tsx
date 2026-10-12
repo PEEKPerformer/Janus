@@ -21,6 +21,7 @@ import { isHttpUrl } from "../links";
 import { compactNumber } from "../format";
 import { playHaptic } from "../haptics";
 import { useOffline } from "../hooks";
+import { isPackedPost } from "../../app/offlinePack";
 import {
   gridSource,
   isGifMedia,
@@ -351,7 +352,10 @@ const GalleryCellView = React.memo(function GalleryCellView({
 }) {
   const t = useTheme();
   const { post, media, count } = cell;
-  const src = gridSource(media, targetPx, { offline });
+  const src = gridSource(media, targetPx, {
+    offline,
+    packed: offline && isPackedPost(post.id),
+  });
   const kind = kindWord(media);
   const animated = kind === "gif" || kind === "video";
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
@@ -379,7 +383,12 @@ const GalleryCellView = React.memo(function GalleryCellView({
       {src ? (
         <Image
           source={{ uri: src.uri }}
-          placeholder={src.placeholder ? { uri: src.placeholder } : undefined}
+          // expo-image never blurs the placeholder: an obscured cell gets
+          // none, so a sharp thumbnail can't show while (or if) the blurred
+          // source loads.
+          placeholder={
+            !obscured && src.placeholder ? { uri: src.placeholder } : undefined
+          }
           placeholderContentFit="cover"
           style={{
             width,

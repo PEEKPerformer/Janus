@@ -13,10 +13,9 @@ import { CommunityPicker } from "../../components/CommunityPicker";
 import type { Community } from "../../../core/model";
 import {
   addressLabel,
-  loadGroups,
   parseCommunityAddress,
   removeGroup,
-  saveGroup,
+  updateGroup,
   type CommunityAddress,
   type FeedGroup,
 } from "../../../app/feedGroups";
@@ -64,19 +63,18 @@ export function GroupDetailPage({
   /**
    * Apply `fn` to the group as currently STORED (not this render's copy), so
    * an Undo toast or a prompt callback that outlives a re-render can't write
-   * back a stale member list. `fn` returning null means "nothing to change".
+   * back a stale member list. The read and write run inside feedGroups' one
+   * write chain, so quick overlapping taps (remove, then Undo) apply in order.
+   * `fn` returning null means "nothing to change".
    */
   const mutate = async (
     fn: (g: FeedGroup) => FeedGroup | null,
   ): Promise<"saved" | "unchanged" | "error"> => {
     try {
-      const latest = (await loadGroups()).find((g) => g.id === groupId);
-      if (!latest) return "error";
-      const next = fn(latest);
-      if (!next) return "unchanged";
-      await saveGroup(next);
-      await reloadGroups();
-      return "saved";
+      const r = await updateGroup(groupId ?? "", fn);
+      if (r === "missing") return "error";
+      if (r === "saved") await reloadGroups();
+      return r;
     } catch {
       Alert.alert("Couldn't save the group", "Please try again.");
       return "error";

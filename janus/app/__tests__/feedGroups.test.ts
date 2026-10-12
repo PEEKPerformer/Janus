@@ -4,7 +4,9 @@ import {
   loadGroups,
   saveGroup,
   removeGroup,
+  updateGroup,
 } from "../feedGroups";
+import * as SecureStore from "expo-secure-store";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -114,5 +116,58 @@ describe("group persistence", () => {
     const list = await loadGroups();
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe("g1");
+  });
+  it("editing a group keeps its place in the list", async () => {
+    await saveGroup({ ...group, id: "a", name: "A" });
+    await saveGroup({ ...group, id: "b", name: "B" });
+    await saveGroup({ ...group, id: "c", name: "C" });
+    await saveGroup({ ...group, id: "a", name: "A renamed" });
+    expect((await loadGroups()).map((g) => g.name)).toEqual([
+      "A renamed",
+      "B",
+      "C",
+    ]);
+    await updateGroup("b", (g) => ({ ...g, members: [] }));
+    expect((await loadGroups()).map((g) => g.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("overlapping edits apply in order (remove, then a quick Undo)", async () => {
+    await saveGroup(group);
+    const drop = group.members[0];
+    const remove = updateGroup("g1", (g) => ({
+      ...g,
+      members: g.members.filter(
+        (m) => m.name !== drop.name || m.source !== drop.source,
+      ),
+    }));
+    const undo = updateGroup("g1", (g) => ({
+      ...g,
+      members: [...g.members, drop],
+    }));
+    const rename = updateGroup("g1", (g) => ({ ...g, name: "Renamed" }));
+    await Promise.all([remove, undo, rename]);
+    const [g] = await loadGroups();
+    expect(g.name).toBe("Renamed");
+    expect(g.members).toHaveLength(3); // removed, then restored — not lost or duplicated
+    expect(g.members[2]).toEqual(drop);
+  });
+
+  it("a Keychain read error on the write path throws instead of wiping other groups", async () => {
+    await saveGroup({ ...group, id: "keep" });
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("keychain locked"),
+    );
+    await expect(saveGroup({ ...group, id: "new" })).rejects.toThrow();
+    expect((await loadGroups()).map((g) => g.id)).toEqual(["keep"]);
+    // The chain survives a failed write.
+    await saveGroup({ ...group, id: "new" });
+    expect((await loadGroups()).map((g) => g.id)).toEqual(["keep", "new"]);
+  });
+
+  it("updateGroup reports a missing group and no-op edits", async () => {
+    expect(await updateGroup("nope", (g) => g)).toBe("missing");
+    await saveGroup(group);
+    expect(await updateGroup("g1", () => null)).toBe("unchanged");
+    expect(await updateGroup("g1", (g) => ({ ...g, name: "X" }))).toBe("saved");
   });
 });

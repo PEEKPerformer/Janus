@@ -1,10 +1,12 @@
 import React from "react";
-import { render, fireEvent, screen } from "@testing-library/react-native";
+import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { PostCard } from "../components/PostCard";
 import { Vote } from "../../core/vote";
 import * as links from "../links";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { __resetOffline, __setOffline } from "../../app/offline";
+import { beginPack, clearPack, upsertPackedItem } from "../../app/offlinePack";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
 const linkPost = mapLemmyPost(lemmyListFixture.posts[1], "lemmy.world");
@@ -256,5 +258,74 @@ describe("PostCard", () => {
     render(<PostCard post={imagePost} onPress={() => {}} />);
     const card = screen.getByLabelText(/A local image post.*by alice/);
     expect(card.props.accessibilityActions).toBeUndefined();
+  });
+
+  describe("media source", () => {
+    const imageNode = () =>
+      screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" &&
+          typeof n.props.source?.uri === "string" &&
+          "blurRadius" in n.props,
+      )[0];
+    const nsfwPost = { ...imagePost, isNSFW: true };
+
+    afterEach(() => {
+      act(() => __setOffline(false));
+      __resetOffline();
+      clearPack();
+    });
+
+    it.each([false, true])(
+      "an obscured image gets no (unblurred) placeholder (compact=%s)",
+      (compact) => {
+        // expo-image blurs only the main image; a placeholder would leak the
+        // NSFW thumbnail sharp while loading, and for good if the load fails.
+        const first = render(
+          <PostCard post={nsfwPost} onPress={() => {}} compact={compact} />,
+        );
+        expect(imageNode().props.blurRadius).toBeGreaterThan(0);
+        expect(imageNode().props.placeholder).toBeUndefined();
+        first.unmount();
+        render(
+          <PostCard post={imagePost} onPress={() => {}} compact={compact} />,
+        );
+        expect(imageNode().props.blurRadius).toBe(0);
+        expect(imageNode().props.placeholder?.uri).toBe(
+          imagePost.media[0].thumbnailUrl,
+        );
+      },
+    );
+
+    it("re-picks the packed source when connectivity drops (reactive)", () => {
+      beginPack(1);
+      upsertPackedItem({
+        id: imagePost.id,
+        title: imagePost.title,
+        community: imagePost.community.handle,
+        source: imagePost.source,
+        commentCount: 0,
+        origin: "feed",
+        status: "packed",
+      });
+      render(<PostCard post={imagePost} onPress={() => {}} />);
+      expect(imageNode().props.source.uri).toMatch(
+        /thumbnail=\d+&format=webp$/,
+      );
+      act(() => __setOffline(true));
+      // The packer cached the original url — that's what renders offline.
+      expect(imageNode().props.source.uri).toBe(imagePost.media[0].url);
+      act(() => __setOffline(false));
+      expect(imageNode().props.source.uri).toMatch(
+        /thumbnail=\d+&format=webp$/,
+      );
+    });
+
+    it("offline, an unpacked post keeps the rendition it already loaded", () => {
+      render(<PostCard post={imagePost} onPress={() => {}} />);
+      const online = imageNode().props.source.uri;
+      act(() => __setOffline(true));
+      expect(imageNode().props.source.uri).toBe(online);
+    });
   });
 });

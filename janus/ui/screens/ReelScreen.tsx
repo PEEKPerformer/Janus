@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   PanResponder,
   Pressable,
   ScrollView,
@@ -45,7 +46,7 @@ import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
 import { JText } from "../components/JText";
-import { showToast } from "../components/Toast";
+import { showToast, ToastHost } from "../components/Toast";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -390,6 +391,11 @@ export function ReelScreen({ route, navigation }: Props) {
           style={[styles.reveal, { top: insets.top + 4 }]}
         />
       ) : null}
+
+      {/* The Reel is a native fullScreenModal that covers the app's toast
+          layer — its own keeps offline-save / Saved to Photos / Photos-access
+          feedback visible in context. */}
+      <ToastHost />
     </View>
   );
 }
@@ -481,6 +487,14 @@ function ReelPage({
             ? "Allow Photos access in Settings to save images."
             : "Couldn't save the image.",
         tone: "warning",
+        icon: result === "denied" ? "images-outline" : "alert-circle",
+        action:
+          result === "denied"
+            ? {
+                label: "Settings",
+                onPress: () => void Linking.openSettings().catch(() => {}),
+              }
+            : undefined,
       });
     }
   };

@@ -23,8 +23,13 @@ function postText(post: Post): string {
   return `${post.title}\n${post.body.text ?? post.body.markdown ?? ""}`.toLowerCase();
 }
 
-/** Letters/digits (incl. accented + CJK) count as word characters. */
-const WORD_CHAR = /[a-z0-9_\u00c0-\uffff]/i;
+/**
+ * Word characters: any Unicode letter, digit or combining mark, plus `_`.
+ * Punctuation is a boundary, including the typographic kind iOS smart
+ * punctuation types (’ “ ” — … and CJK punctuation), which a code-unit range
+ * like `\u00c0-\uffff` wrongly counted as letters.
+ */
+const WORD_CHAR = /^[\p{L}\p{N}\p{M}_]$/u;
 
 /**
  * Whole-word containment: `needle` occurs in `haystack` with a non-word
@@ -38,13 +43,30 @@ export function containsWord(haystack: string, needle: string): boolean {
   for (;;) {
     const i = haystack.indexOf(needle, from);
     if (i < 0) return false;
-    const before = i > 0 ? haystack[i - 1] : "";
-    const after = haystack[i + needle.length] ?? "";
+    const before = codePointBefore(haystack, i);
+    const after = codePointAt(haystack, i + needle.length);
     const edgeL = !before || !WORD_CHAR.test(before);
     const edgeR = !after || !WORD_CHAR.test(after);
     if (edgeL && edgeR) return true;
     from = i + 1;
   }
+}
+
+/** The whole code point starting at `i` ("" past the end). */
+function codePointAt(s: string, i: number): string {
+  const cp = s.codePointAt(i);
+  return cp === undefined ? "" : String.fromCodePoint(cp);
+}
+
+/** The whole code point ending just before `i` ("" at the start). */
+function codePointBefore(s: string, i: number): string {
+  if (i <= 0) return "";
+  const lo = s.charCodeAt(i - 1);
+  const start =
+    i >= 2 && lo >= 0xdc00 && lo <= 0xdfff && /[\ud800-\udbff]/.test(s[i - 2])
+      ? i - 2
+      : i - 1;
+  return codePointAt(s, start);
 }
 
 type MuteKind = "community" | "user";

@@ -54,24 +54,29 @@ const store = createMMKV({ id: "janus.communityAffinity.v1" });
 
 /**
  * One-time move of the three Keychain-backed lists into MMKV. Idempotent: the
- * marker is written last, so an interrupted run simply retries. A value already
- * in MMKV always wins over the Keychain copy.
+ * marker is written last, and ONLY when every key was read (and its Keychain
+ * copy removed) — a transient Keychain error (device locked, a hiccup) leaves
+ * it unset so the next call retries, instead of visits/pins/hidden communities
+ * silently never moving over. A value already in MMKV always wins over the
+ * Keychain copy, so a retry never clobbers newer data.
  */
 let migrating: Promise<void> | null = null;
 async function migrate(): Promise<void> {
   if (store.getString(MIGRATED_KEY)) return;
   if (!migrating) {
     migrating = (async () => {
+      let complete = true;
       for (const k of [KEY, PIN_KEY, HIDE_KEY]) {
         try {
           const legacy = await SecureStore.getItemAsync(k);
           if (legacy && !store.getString(k)) store.set(k, legacy);
           if (legacy) await SecureStore.deleteItemAsync(k);
         } catch {
-          /* best-effort: a Keychain read failure just starts fresh */
+          // This session runs without that list; the next call retries.
+          complete = false;
         }
       }
-      store.set(MIGRATED_KEY, "1");
+      if (complete) store.set(MIGRATED_KEY, "1");
     })().finally(() => {
       migrating = null;
     });

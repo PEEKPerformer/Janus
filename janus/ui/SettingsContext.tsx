@@ -10,6 +10,7 @@ import React, {
 import {
   DEFAULT_SETTINGS,
   coerceSettings,
+  dropLegacySettingsBackup,
   migrateSettings,
   readSettingsSync,
   saveSettingsSync,
@@ -68,7 +69,12 @@ export function SettingsProvider({
   const readyRef = useRef(ready);
 
   useEffect(() => {
-    if (readyRef.current) return;
+    if (readyRef.current) {
+      // Migrated under the old keep-a-backup behaviour: drop the Keychain copy
+      // so a reinstall can't resurrect it (no-op once done, or with `initial`).
+      if (!initial) void dropLegacySettingsBackup();
+      return;
+    }
     let alive = true;
     void migrateSettings().then((loaded) => {
       if (!alive) return;

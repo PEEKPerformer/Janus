@@ -447,6 +447,9 @@ export function PostScreen({ route, navigation }: Props) {
     void initUserTags().then(() => setTagsVersion((v) => v + 1));
   }, []);
   const [tagTarget, setTagTarget] = useState<string | null>(null);
+  // The last handle tagged: keeps the editor's content during its slide-out.
+  const [tagHandle, setTagHandle] = useState<string | null>(null);
+  if (tagTarget !== null && tagTarget !== tagHandle) setTagHandle(tagTarget);
 
   // AI Lens — on-device "was this written by AI?" verdicts (Open Pangram).
   // Inference is local, so this works offline too; the actions only appear
@@ -2179,12 +2182,14 @@ export function PostScreen({ route, navigation }: Props) {
         text={selectText ?? ""}
         onClose={() => setSelectText(null)}
       />
-      {tagTarget ? (
+      {/* Stays mounted after closing (with the last handle) so the Sheet can
+          play its slide-out; it renders nothing until first opened. */}
+      {tagHandle ? (
         <UserTagEditor
-          visible
-          handle={tagTarget}
-          current={getUserTag(tagTarget)}
-          onSave={(tag) => saveTag(tagTarget, tag)}
+          visible={tagTarget !== null}
+          handle={tagHandle}
+          current={getUserTag(tagHandle)}
+          onSave={(tag) => saveTag(tagHandle, tag)}
           onClose={() => setTagTarget(null)}
         />
       ) : null}

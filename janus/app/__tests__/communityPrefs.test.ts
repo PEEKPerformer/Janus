@@ -63,3 +63,25 @@ describe("communityPrefs view + galleryOffered", () => {
     expect(await getCommunityView("c1")).toBeUndefined();
   });
 });
+
+describe("communityPrefs read errors", () => {
+  it("a failed read isn't cached as empty, so a write can't wipe every community", async () => {
+    await setCommunitySort("c1", "post", "top");
+    await setCommunityView("c2", "gallery");
+    __resetCommunityPrefs(); // a fresh session…
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("keychain locked"),
+    );
+    // …whose first read fails, then the user changes c3's view.
+    await setCommunityView("c3", "list");
+    expect(peekCommunityView("c3")).toBe("list"); // kept for this session
+    // The next read succeeds: nothing was lost, and c3's change lands too.
+    expect(await getCommunitySort("c1", "post")).toBe("top");
+    expect(await getCommunityView("c2")).toBe("gallery");
+    expect(await getCommunityView("c3")).toBe("list");
+    await setCommunitySort("c3", "post", "new");
+    const stored = JSON.parse((await SecureStore.getItemAsync(KEY))!);
+    expect(Object.keys(stored).sort()).toEqual(["c1", "c2", "c3"]);
+    expect(stored.c3).toEqual({ view: "list", post: "new" });
+  });
+});

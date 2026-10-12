@@ -14,7 +14,7 @@
  *   <Sheet
  *     visible: boolean
  *     onClose: () => void              // scrim tap, drag-dismiss, VoiceOver escape, Android back
- *     onDismissed?: () => void         // after the close animation has fully finished
+ *     onDismissed?: () => void         // after the slide-out finished AND the Modal unmounted (a later commit)
  *     title?: string                   // small header line under the grip (2 lines max)
  *     header?: ReactNode               // custom header (replaces title), stays pinned above the scroll
  *     maxHeight?: number               // fraction of window height (default 0.8)
@@ -109,10 +109,21 @@ export function Sheet({
   const dismissedRef = useRef(onDismissed);
   dismissedRef.current = onDismissed;
 
+  // onDismissed runs in an effect AFTER the commit that unmounts the Modal,
+  // not in the same one: a follow-up that presents another Modal (the add-
+  // account chooser, an Alert) in the same commit as this one's native
+  // dismissal can be silently refused by iOS.
+  const dismissPending = useRef(false);
   const finishClose = () => {
+    dismissPending.current = true;
     setMounted(false);
-    dismissedRef.current?.();
   };
+  useEffect(() => {
+    if (!mounted && dismissPending.current) {
+      dismissPending.current = false;
+      dismissedRef.current?.();
+    }
+  }, [mounted]);
 
   useEffect(() => {
     if (visible) {

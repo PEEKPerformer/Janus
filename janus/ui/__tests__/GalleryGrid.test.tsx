@@ -139,6 +139,20 @@ describe("GalleryGrid", () => {
     expect(screen.queryByText("NSFW")).toBeNull();
   });
 
+  it("an obscured cell gets no (unblurred) placeholder", () => {
+    // expo-image blurs only the main image, so a placeholder would show the
+    // NSFW thumbnail sharp while the blurred source loads (or forever, if it fails).
+    const first = renderGrid({ posts: [nsfwPost] });
+    let img = screen.getByTestId(`gallery-img-${nsfwPost.id}`);
+    expect(img.props.blurRadius).toBeGreaterThan(0);
+    expect(img.props.placeholder).toBeUndefined();
+    first.unmount();
+    renderGrid({ posts: [nsfwPost] }, { blurNsfw: false });
+    img = screen.getByTestId(`gallery-img-${nsfwPost.id}`);
+    expect(img.props.blurRadius).toBe(0);
+    expect(img.props.placeholder.uri).toBe(nsfwPost.media[0].thumbnailUrl);
+  });
+
   it("opens the reel at media 0 on tap; long-press opens actions", () => {
     const onOpenReel = jest.fn();
     const onLongPressPost = jest.fn();

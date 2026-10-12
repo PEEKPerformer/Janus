@@ -42,6 +42,21 @@ describe("whole-word keywords (S18)", () => {
     expect(containsWord("elon musk said", "elon musk")).toBe(true);
   });
 
+  it("treats smart punctuation (’ “ ” — … 、) as a word boundary", () => {
+    expect(containsWord("the art—really", "art")).toBe(true);
+    expect(containsWord("“art” show", "art")).toBe(true);
+    expect(containsWord("art… nice", "art")).toBe(true);
+    expect(containsWord("art’s great", "art")).toBe(true);
+    expect(containsWord("‘art’", "art")).toBe(true);
+    expect(containsWord("猫、art。", "art")).toBe(true);
+    // Letters in any script (and astral ones) still join a word.
+    expect(containsWord("ärt art", "ärt")).toBe(true);
+    expect(containsWord("partα", "part")).toBe(false);
+    expect(containsWord("日本art", "art")).toBe(false);
+    expect(containsWord("𝒜art", "art")).toBe(false);
+    expect(containsWord("art😀", "art")).toBe(true);
+  });
+
   it("is opt-in: substring matching stays the default", () => {
     const p = post({ title: "Let's party" });
     expect(

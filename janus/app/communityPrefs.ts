@@ -31,38 +31,85 @@ type Entry = {
 };
 type Store = Record<string, Entry>;
 
+/** The stored prefs, once they've been read successfully. */
 let cache: Store | null = null;
-let loading: Promise<Store> | null = null;
+/**
+ * Changes made while storage couldn't be read. They're NOT written then (that
+ * write would replace every other community's prefs with just this one); the
+ * next successful read merges them in and persists.
+ */
+let unsynced: Store = {};
+let loading: Promise<Store | null> | null = null;
 let writes: Promise<void> = Promise.resolve();
 
-async function readDisk(): Promise<Store> {
+/** The stored prefs; null when storage couldn't be read (retry later). */
+async function readDisk(): Promise<Store | null> {
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
+    raw = await SecureStore.getItemAsync(KEY);
+  } catch {
+    return null;
+  }
+  try {
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? (parsed as Store)
       : {};
   } catch {
-    return {};
+    return {}; // corrupt: unrecoverable either way
   }
 }
 
-async function load(): Promise<Store> {
+/** Whatever is known right now (stored, or this session's unsynced edits). */
+function known(): Store {
+  return cache ?? unsynced;
+}
+
+/**
+ * The stored prefs, read once and then served from memory. A failed read is
+ * NOT cached: it resolves null and the next call retries.
+ */
+async function load(): Promise<Store | null> {
   if (cache) return cache;
   if (!loading) {
     loading = readDisk().then((s) => {
-      cache = s;
       loading = null;
+      if (!s) return null;
+      const pending = Object.keys(unsynced);
+      for (const id of pending) {
+        s[id] = { ...s[id], ...unsynced[id] };
+      }
+      unsynced = {};
+      cache = s;
+      if (pending.length) void persist();
       return s;
     });
   }
   return loading;
 }
 
+function persist(): Promise<void> {
+  const run = async () => {
+    if (!cache) return;
+    try {
+      await SecureStore.setItemAsync(KEY, JSON.stringify(cache));
+    } catch {
+      /* non-fatal */
+    }
+  };
+  writes = writes.then(run, run);
+  return writes;
+}
+
 /** Merge `patch` into one community's entry and persist, one write at a time. */
 function mutate(communityId: string, patch: Partial<Entry>): Promise<void> {
   const run = async () => {
     const store = await load();
+    if (!store) {
+      // Unreadable storage: remember it for this session, write it later.
+      unsynced[communityId] = { ...unsynced[communityId], ...patch };
+      return;
+    }
     // Re-insert so the key becomes the newest (eviction drops the oldest).
     const prev = store[communityId];
     delete store[communityId];
@@ -90,8 +137,8 @@ export async function getCommunitySort(
   communityId: string,
   kind: CommunitySortKind,
 ): Promise<string | undefined> {
-  const store = await load();
-  return store[communityId]?.[kind];
+  await load();
+  return known()[communityId]?.[kind];
 }
 
 export function setCommunitySort(
@@ -106,8 +153,8 @@ export function setCommunitySort(
 export async function getCommunityView(
   communityId: string,
 ): Promise<CommunityView | undefined> {
-  const store = await load();
-  return validView(store[communityId]?.view);
+  await load();
+  return validView(known()[communityId]?.view);
 }
 
 /**
@@ -117,7 +164,7 @@ export async function getCommunityView(
 export function peekCommunityView(
   communityId: string,
 ): CommunityView | undefined {
-  return validView(cache?.[communityId]?.view);
+  return validView(known()[communityId]?.view);
 }
 
 export function setCommunityView(
@@ -129,13 +176,13 @@ export function setCommunityView(
 
 /** Whether the "View as gallery" suggestion was already shown here. */
 export async function wasGalleryOffered(communityId: string): Promise<boolean> {
-  const store = await load();
-  return !!store[communityId]?.galleryOffered;
+  await load();
+  return !!known()[communityId]?.galleryOffered;
 }
 
 /** Sync variant of {@link wasGalleryOffered}; false until prefs have loaded. */
 export function peekGalleryOffered(communityId: string): boolean {
-  return !!cache?.[communityId]?.galleryOffered;
+  return !!known()[communityId]?.galleryOffered;
 }
 
 export function markGalleryOffered(communityId: string): Promise<void> {
@@ -149,6 +196,7 @@ function validView(v: unknown): CommunityView | undefined {
 /** Test hook: drop the in-memory copy so the next read hits storage. */
 export function __resetCommunityPrefs(): void {
   cache = null;
+  unsynced = {};
   loading = null;
   writes = Promise.resolve();
 }

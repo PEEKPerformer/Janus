@@ -14,6 +14,8 @@ import { dedupeCommunities, mergeSubscriptionResults } from "./drawerData";
 import type { Community } from "../core/model";
 import type { SourceKind } from "../core/ids";
 
+const EMPTY_FAILED: SubscriptionsState["failed"] = [];
+
 // How long an optimistic follow/unfollow overrides the fetched list.
 const OVERLAY_TTL_MS = 2 * 60 * 1000;
 
@@ -66,7 +68,13 @@ export function useSubscriptions({
       ? subscriptionsCacheKey(signedIn.map((a) => a.account.id))
       : null;
 
-  const [failed, setFailed] = useState<SubscriptionsState["failed"]>([]);
+  // Keyed by the account set it was fetched for: a fetch that resolves after
+  // an account was added/removed must not name accounts that are gone (or
+  // overwrite the new set's outcome).
+  const [failed, setFailed] = useState<{
+    key: string | null;
+    list: SubscriptionsState["failed"];
+  }>({ key: null, list: [] });
   const fetchedAt = useRef(0);
 
   const state = useCachedAsync<Community[]>(
@@ -74,6 +82,7 @@ export function useSubscriptions({
     cacheKey,
     SUBSCRIPTIONS_TTL_MS,
     async () => {
+      const key = cacheKey;
       fetchedAt.current = Date.now();
       const adapters = manager.signedInAdapters();
       // Promise.resolve().then(...) turns a synchronous throw into a rejection,
@@ -90,11 +99,12 @@ export function useSubscriptions({
           value: r.status === "fulfilled" ? r.value : undefined,
         };
       });
-      setFailed(
-        results
+      setFailed({
+        key,
+        list: results
           .filter((r) => !r.ok)
           .map((r) => ({ source: r.source, instance: r.instance })),
-      );
+      });
       const previous = cacheKey
         ? SUBSCRIPTIONS_CACHE.read<Community[]>(
             cacheKey,
@@ -167,7 +177,7 @@ export function useSubscriptions({
     loading: !!cacheKey && state.loading && !state.data,
     revalidating: state.revalidating,
     error: state.data ? undefined : state.error,
-    failed: cacheKey ? failed : [],
+    failed: cacheKey && failed.key === cacheKey ? failed.list : EMPTY_FAILED,
     signedInCount: signedIn.length,
     reload,
     patch,

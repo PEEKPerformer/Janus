@@ -63,6 +63,27 @@ describe("Sheet", () => {
     expect(screen.queryByText("Body")).toBeNull();
   });
 
+  it("fires onDismissed only once the Modal has unmounted (not in the same commit)", () => {
+    // iOS can silently refuse a Modal presented in the same commit as another
+    // one's dismissal (QuickSwitch → "Add account" chooser).
+    let bodyAtDismiss: unknown = "not called";
+    const onDismissed = jest.fn(() => {
+      bodyAtDismiss = screen.queryByText("Body");
+    });
+    const { rerender } = render(
+      <Sheet visible onClose={() => {}} onDismissed={onDismissed}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    rerender(
+      <Sheet visible={false} onClose={() => {}} onDismissed={onDismissed}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(onDismissed).toHaveBeenCalledTimes(1);
+    expect(bodyAtDismiss).toBeNull();
+  });
+
   it("renders nothing when never opened", () => {
     const onDismissed = jest.fn();
     render(

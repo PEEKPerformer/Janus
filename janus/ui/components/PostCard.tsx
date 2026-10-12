@@ -14,7 +14,8 @@ import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { readableOn, useTheme } from "../theme";
 import { gridSource, targetPixels } from "../mediaSize";
-import { isOffline } from "../../app/offline";
+import { isPackedPost } from "../../app/offlinePack";
+import { useOffline } from "../hooks";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
 import { lemmyHome } from "../federation";
@@ -104,7 +105,10 @@ export const PostCard = React.memo(function PostCard({
   const t = useTheme();
   const { settings } = useSettings();
   const { width: winW } = useWindowDimensions();
-  const offline = isOffline();
+  // Reactive: a memoized card already on screen re-picks its source when
+  // connectivity drops or returns.
+  const offline = useOffline();
+  const packed = offline && isPackedPost(post.id);
   const companionCount = companions?.length ?? 0;
   // A compact summary of where else this is being discussed (source + community).
   const companionLabel = (companions ?? [])
@@ -183,7 +187,7 @@ export const PostCard = React.memo(function PostCard({
   const compactPx = targetPixels(COMPACT_THUMB);
   const fullPx = targetPixels(winW - 2 * (t.spacing.md + t.spacing.lg) - 2);
   const imageSrc = image
-    ? gridSource(image, compact ? compactPx : fullPx, { offline })
+    ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
     : undefined;
   const imageUri = imageSrc?.uri;
   const link = post.media.find((m) => m.kind === "link");
@@ -219,7 +223,7 @@ export const PostCard = React.memo(function PostCard({
   const videoPosterSrc = imageSrc
     ? imageSrc
     : video
-      ? gridSource(video, compact ? compactPx : fullPx, { offline })
+      ? gridSource(video, compact ? compactPx : fullPx, { offline, packed })
       : undefined;
   const videoPoster = videoPosterSrc?.uri;
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
@@ -547,8 +551,11 @@ export const PostCard = React.memo(function PostCard({
             >
               <Image
                 source={{ uri: thumbUri }}
+                // expo-image never blurs the placeholder — none while obscured.
                 placeholder={
-                  thumbPlaceholder ? { uri: thumbPlaceholder } : undefined
+                  !obscured && thumbPlaceholder
+                    ? { uri: thumbPlaceholder }
+                    : undefined
                 }
                 placeholderContentFit="cover"
                 style={[
@@ -671,8 +678,11 @@ export const PostCard = React.memo(function PostCard({
         >
           <Image
             source={{ uri: imageUri }}
+            // expo-image never blurs the placeholder — none while obscured.
             placeholder={
-              imageSrc?.placeholder ? { uri: imageSrc.placeholder } : undefined
+              !obscured && imageSrc?.placeholder
+                ? { uri: imageSrc.placeholder }
+                : undefined
             }
             placeholderContentFit="cover"
             style={[

@@ -12,6 +12,7 @@ import {
   type CommunityVisit,
   type VisitInput,
 } from "../communityAffinity";
+import * as SecureStore from "expo-secure-store";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -237,6 +238,33 @@ describe("storage migration (Keychain → MMKV, D31)", () => {
     await recordCommunityVisit(input("fresh"), 3_000);
     expect(mockStore.size).toBe(0);
     expect((await loadFavorites(3_001)).map((f) => f.id)).toContain("fresh");
+  });
+
+  it("a Keychain read error doesn't mark the migration done (next call retries)", async () => {
+    mockStore.set(
+      "janus.pinnedCommunities.v1",
+      JSON.stringify([visit("pinnedOld", 0, 1)]),
+    );
+    const get = SecureStore.getItemAsync as jest.Mock;
+    const real = get.getMockImplementation()!;
+    let failed = false;
+    get.mockImplementation(async (k: string) => {
+      if (k === "janus.pinnedCommunities.v1" && !failed) {
+        failed = true;
+        throw new Error("keychain locked");
+      }
+      return real(k);
+    });
+    // This session misses the list it couldn't read…
+    expect((await loadFavorites(2_000)).map((f) => f.id)).not.toContain(
+      "pinnedOld",
+    );
+    expect(mockStore.has("janus.pinnedCommunities.v1")).toBe(true);
+    // …but the next call retries, and the pins come over.
+    const favs = await loadFavorites(2_001);
+    expect(favs.map((f) => f.id)).toContain("pinnedOld");
+    expect(mockStore.size).toBe(0);
+    get.mockImplementation(real);
   });
 
   it("unhideFavorite undoes a hide", async () => {

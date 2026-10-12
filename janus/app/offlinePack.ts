@@ -51,12 +51,32 @@ function readManifest(): PackManifest | null {
   }
 }
 
+/** Ids of readable packed threads, memoized until the manifest changes. */
+let packedIds: Set<string> | null = null;
+
 function writeManifest(m: PackManifest): void {
+  packedIds = null;
   try {
     store.set(MANIFEST_KEY, JSON.stringify(m));
   } catch {
     /* best-effort */
   }
+}
+
+/**
+ * Whether a post's images were packed (its manifest row isn't `failed`), i.e.
+ * the packer's URLs are in the disk cache. Synchronous and cheap — safe to
+ * call while rendering every feed card.
+ */
+export function isPackedPost(id: string): boolean {
+  if (!packedIds) {
+    packedIds = new Set(
+      (readManifest()?.items ?? [])
+        .filter((i) => i.status !== "failed")
+        .map((i) => i.id),
+    );
+  }
+  return packedIds.has(id);
 }
 
 export function getPackManifest(): PackManifest | null {
@@ -106,6 +126,7 @@ export function packedCount(): number {
 }
 
 export function clearPack(): void {
+  packedIds = null;
   const m = readManifest();
   if (m) for (const i of m.items) store.remove(`post:${i.id}`);
   store.remove(MANIFEST_KEY);

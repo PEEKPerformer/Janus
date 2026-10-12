@@ -166,7 +166,7 @@ export function CommunityAvatar({
   community,
   size = 30,
 }: {
-  community: Pick<CommunityRowData, "icon" | "source">;
+  community: Pick<CommunityRowData, "icon" | "source"> & { id?: string };
   size?: number;
 }) {
   const t = useTheme();
@@ -178,6 +178,10 @@ export function CommunityAvatar({
         source={{ uri: community.icon }}
         style={[shape, { backgroundColor: t.colors.bg }]}
         contentFit="cover"
+        // Rows recycle (FlashList): clear the previous community's icon
+        // instead of showing it until (or, on failure, after) this one loads.
+        recyclingKey={community.id ?? community.icon}
+        testID="community-avatar-img"
         accessibilityIgnoresInvertColors
       />
     );

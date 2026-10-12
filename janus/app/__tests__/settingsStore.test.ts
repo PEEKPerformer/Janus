@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SWIPE,
   coerceSettings,
+  dropLegacySettingsBackup,
   loadSettings,
   migrateSettings,
   readSettingsSync,
@@ -23,6 +24,15 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 beforeEach(() => mockStore.clear());
+
+/** The module's MMKV store (same id → same backing map in the jest mock). */
+const mmkv = () =>
+  (
+    globalThis as unknown as { __mmkvById: Map<string, Map<string, string>> }
+  ).__mmkvById.get("janus.settings.v2")!;
+/** Simulate an uninstall: MMKV is wiped, the Keychain survives. */
+const clearMmkv = () => mmkv().clear();
+const clearDroppedMarker = () => mmkv().delete("legacyKeychainDropped");
 
 describe("coerceSettings", () => {
   it("returns defaults for an empty/garbage blob", () => {
@@ -170,6 +180,61 @@ describe("MMKV migration (S6)", () => {
     expect(s.appearance).toBe("system"); // this session runs on defaults…
     expect(readSettingsSync()).toBeNull(); // …but the next launch retries
     expect((await loadSettings()).appearance).toBe("dark");
+  });
+
+  it("deletes the Keychain copy after a verified migration, so a reinstall can't resurrect it", async () => {
+    mockStore.set(
+      LEGACY,
+      JSON.stringify({ appearance: "dark", shareUsageData: true }),
+    );
+    const migrated = await migrateSettings();
+    expect(migrated.shareUsageData).toBe(true);
+    expect(mockStore.has(LEGACY)).toBe(false);
+    // The user opts out after migrating…
+    saveSettingsSync({ ...migrated, shareUsageData: false });
+    // …then deletes and reinstalls: MMKV is wiped, the Keychain is not.
+    clearMmkv();
+    const fresh = await loadSettings();
+    expect(fresh.shareUsageData).toBe(false); // not resurrected from the Keychain
+    expect(fresh.appearance).toBe("system");
+  });
+
+  it("keeps the Keychain copy when the MMKV write fails", async () => {
+    mockStore.set(LEGACY, JSON.stringify({ appearance: "dark" }));
+    const spy = jest.spyOn(Map.prototype, "set").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await migrateSettings();
+    spy.mockRestore();
+    expect(mockStore.has(LEGACY)).toBe(true);
+    expect(readSettingsSync()).toBeNull(); // retried next launch
+  });
+
+  it("never re-migrates over settings already in MMKV (edits after a failed read)", async () => {
+    mockStore.set(LEGACY, JSON.stringify({ appearance: "dark" }));
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("keychain locked"),
+    );
+    await migrateSettings(); // that session runs on defaults…
+    // …and the user changes something during it.
+    saveSettingsSync({ ...DEFAULT_SETTINGS, fontScale: 1.2 });
+    const next = await loadSettings(); // next launch: Keychain readable again
+    expect(next.fontScale).toBe(1.2); // the edit survives
+    expect(next.appearance).toBe("system"); // the stale blob doesn't win
+    expect(readSettingsSync()?.fontScale).toBe(1.2);
+    expect(mockStore.has(LEGACY)).toBe(false);
+  });
+
+  it("drops a backup kept by an earlier build's migration", async () => {
+    mockStore.set(LEGACY, JSON.stringify({ appearance: "dark" }));
+    saveSettingsSync({ ...DEFAULT_SETTINGS, appearance: "light" });
+    // An earlier build migrated (marker set) and kept the Keychain copy.
+    await migrateSettings();
+    mockStore.set(LEGACY, JSON.stringify({ appearance: "dark" }));
+    clearDroppedMarker();
+    await dropLegacySettingsBackup();
+    expect(mockStore.has(LEGACY)).toBe(false);
+    expect(readSettingsSync()?.appearance).toBe("light");
   });
 
   it("writes in call order with no read-merge race", async () => {

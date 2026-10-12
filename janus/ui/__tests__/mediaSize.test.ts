@@ -68,9 +68,14 @@ describe("gridSource", () => {
     });
   });
 
-  it("offline: only the packed urls (url / thumbnailUrl) are used", () => {
-    expect(gridSource(redditImage, 570, { offline: true })?.uri).toBe(
+  it("offline + packed: exactly what the packer cached (url / thumbnailUrl)", () => {
+    const packedOffline = { offline: true, packed: true };
+    expect(gridSource(redditImage, 570, packedOffline)?.uri).toBe(
       redditImage.url,
+    );
+    // A thumbnail-sized box uses the small packed thumbnail, not the original.
+    expect(gridSource(redditImage, 180, packedOffline)?.uri).toBe(
+      redditImage.thumbnailUrl,
     );
     const poster: MediaItem = {
       kind: "video",
@@ -79,9 +84,48 @@ describe("gridSource", () => {
       variants,
       isNSFW: false,
     };
-    expect(gridSource(poster, 570, { offline: true })?.uri).toBe(
+    expect(gridSource(poster, 570, packedOffline)?.uri).toBe(
       "https://preview.redd.it/still.jpg",
     );
+  });
+
+  it("offline but not packed: keeps the online rendition (the one in the disk cache)", () => {
+    expect(gridSource(redditImage, 570, { offline: true })).toEqual(
+      gridSource(redditImage, 570),
+    );
+    // `packed` alone (online) changes nothing.
+    expect(gridSource(redditImage, 570, { packed: true })).toEqual(
+      gridSource(redditImage, 570),
+    );
+  });
+
+  it("the source itself competes when no variant is wide enough", () => {
+    // A 600px Reddit image: resolutions stop at 320.
+    const narrow: MediaItem = {
+      ...redditImage,
+      width: 600,
+      height: 600,
+      variants: variants.slice(0, 3),
+    };
+    expect(gridSource(narrow, 567)?.uri).toBe(narrow.url);
+    // …but a huge original never beats a variant for a smaller box.
+    const huge: MediaItem = { ...redditImage, width: 4000, height: 3000 };
+    expect(gridSource(huge, 570)?.uri).toBe(variants[3].uri);
+    expect(
+      gridSource({ ...huge, variants: variants.slice(0, 5) }, 1080)?.uri,
+    ).toBe(variants[4].uri); // 960 upscale beats a 4000px original
+  });
+
+  it("small targets prefer thumbnail-sized renditions over a raw original", () => {
+    const plain: MediaItem = {
+      kind: "image",
+      url: "https://example.com/photo.png",
+      thumbnailUrl: "https://example.com/photo-thumb.png",
+      isNSFW: false,
+    };
+    expect(gridSource(plain, 180)?.uri).toBe(plain.thumbnailUrl);
+    expect(gridSource(plain, 600)?.uri).toBe(plain.url);
+    expect(gridSource(redditImage, 180)?.uri).toBe(variants[1].uri); // 216
   });
 
   it("videos draw a (sized) poster; none without one", () => {
@@ -137,6 +181,9 @@ describe("url sizing helpers", () => {
     );
     expect(imgurSized("https://i.imgur.com/AbCdEfG.jpg", 900)).toBe(
       "https://i.imgur.com/AbCdEfGh.jpg",
+    );
+    expect(imgurSized("https://i.imgur.com/AbCdEfG.jpg", 180)).toBe(
+      "https://i.imgur.com/AbCdEfGm.jpg",
     );
     expect(imgurSized("https://i.imgur.com/AbCdEfGh.jpg", 900)).toBeUndefined();
   });

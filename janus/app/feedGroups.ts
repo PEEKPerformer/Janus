@@ -119,30 +119,94 @@ function isGroup(v: unknown): v is FeedGroup {
   );
 }
 
-export async function loadGroups(): Promise<FeedGroup[]> {
+function parseGroups(raw: string | null): FeedGroup[] {
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter(isGroup) : [];
   } catch {
+    return []; // a corrupt blob is unrecoverable either way
+  }
+}
+
+/** Display read: a Keychain error just shows no groups this time. */
+export async function loadGroups(): Promise<FeedGroup[]> {
+  try {
+    return parseGroups(await SecureStore.getItemAsync(KEY));
+  } catch {
     return [];
   }
+}
+
+/**
+ * Write-path read: a Keychain error THROWS. Treating it as "no groups" (as
+ * {@link loadGroups} does) would make the following write replace every
+ * other group with just the one being saved.
+ */
+async function readGroupsForWrite(): Promise<FeedGroup[]> {
+  return parseGroups(await SecureStore.getItemAsync(KEY));
 }
 
 async function writeGroups(groups: FeedGroup[]): Promise<void> {
   await SecureStore.setItemAsync(KEY, JSON.stringify(groups));
 }
 
-/** Add or replace a group (by id), then persist; returns the new list. */
-export async function saveGroup(group: FeedGroup): Promise<FeedGroup[]> {
-  const list = await loadGroups();
-  const next = [...list.filter((g) => g.id !== group.id), group];
-  await writeGroups(next);
-  return next;
+/**
+ * Every read-modify-write runs on one chain, so overlapping edits (a remove
+ * and its Undo tapped quickly, a rename mid-save) apply one after another
+ * instead of each starting from the same list and the last write winning.
+ */
+let writeChain: Promise<unknown> = Promise.resolve();
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(fn);
+  writeChain = run.catch(() => undefined);
+  return run;
 }
 
-export async function removeGroup(id: string): Promise<FeedGroup[]> {
-  const next = (await loadGroups()).filter((g) => g.id !== id);
-  await writeGroups(next);
-  return next;
+/** `list` with `group` replaced in place (by id), or appended when new. */
+function upsert(list: FeedGroup[], group: FeedGroup): FeedGroup[] {
+  return list.some((g) => g.id === group.id)
+    ? list.map((g) => (g.id === group.id ? group : g))
+    : [...list, group];
+}
+
+/**
+ * Add or replace a group (by id), then persist; returns the new list. An
+ * edited group keeps its place in the list; a new one goes last.
+ */
+export function saveGroup(group: FeedGroup): Promise<FeedGroup[]> {
+  return serialized(async () => {
+    const next = upsert(await readGroupsForWrite(), group);
+    await writeGroups(next);
+    return next;
+  });
+}
+
+export type GroupUpdate = "saved" | "unchanged" | "missing";
+
+/**
+ * Apply `fn` to the group as currently STORED, inside the write chain, so the
+ * read and the write can't interleave with another edit. `fn` returning null
+ * means "nothing to change". Throws on a storage error.
+ */
+export function updateGroup(
+  id: string,
+  fn: (group: FeedGroup) => FeedGroup | null,
+): Promise<GroupUpdate> {
+  return serialized(async () => {
+    const list = await readGroupsForWrite();
+    const current = list.find((g) => g.id === id);
+    if (!current) return "missing";
+    const next = fn(current);
+    if (!next) return "unchanged";
+    await writeGroups(upsert(list, { ...next, id }));
+    return "saved";
+  });
+}
+
+export function removeGroup(id: string): Promise<FeedGroup[]> {
+  return serialized(async () => {
+    const next = (await readGroupsForWrite()).filter((g) => g.id !== id);
+    await writeGroups(next);
+    return next;
+  });
 }
