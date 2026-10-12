@@ -65,17 +65,16 @@ export function PollView({ poll }: { poll: PollData }) {
               {picked ? (
                 <Ionicons
                   name="checkmark-circle"
-                  size={15}
+                  size={t.iconSize.sm}
                   color={t.colors.accentText}
                   style={{ marginRight: 6 }}
                 />
               ) : null}
               <Text
                 style={[
-                  t.type.meta,
+                  picked ? t.type.label : t.type.meta,
                   {
                     color: t.colors.text,
-                    fontWeight: picked ? "700" : "500",
                     flex: 1,
                   },
                 ]}

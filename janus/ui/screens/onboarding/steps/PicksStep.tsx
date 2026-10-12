@@ -235,7 +235,11 @@ export function PicksStep({
                       c.icon ? (
                         <Image
                           source={{ uri: c.icon }}
-                          style={{ width: 28, height: 28, borderRadius: 14 }}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: t.radius.pill,
+                          }}
                           accessible={false}
                         />
                       ) : (

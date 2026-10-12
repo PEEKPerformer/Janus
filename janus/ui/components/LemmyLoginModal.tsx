@@ -14,7 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { SourceAdapter, AccountRef } from "../../core/adapter";
-import { readableOn, useTheme } from "../theme";
+import { readableOn, singleLineInputType, useTheme } from "../theme";
 import { JText } from "./JText";
 import { LemmyInstanceModal } from "./LemmyInstanceModal";
 import { ScreenHeader } from "./ScreenHeader";
@@ -79,7 +79,8 @@ export function LemmyLoginModal({
 
   const inputStyle = [
     styles.input,
-    t.type.body,
+    // No lineHeight on single-line fields: iOS drops fast typing.
+    singleLineInputType(t.type.body),
     {
       color: t.colors.text,
       backgroundColor: t.colors.bgElevated,
@@ -134,7 +135,7 @@ export function LemmyLoginModal({
             >
               <Ionicons
                 name="server-outline"
-                size={16}
+                size={t.iconSize.sm}
                 color={t.colors.lemmy}
               />
               <Text
@@ -238,7 +239,7 @@ export function LemmyLoginModal({
               <View style={styles.errorRow} accessibilityRole="alert">
                 <Ionicons
                   name="alert-circle-outline"
-                  size={16}
+                  size={t.iconSize.sm}
                   color={t.colors.danger}
                 />
                 <Text

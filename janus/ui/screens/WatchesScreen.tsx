@@ -14,7 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { useTheme } from "../theme";
+import { spacing, useTheme } from "../theme";
 import { relativeTime } from "../format";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -193,12 +193,9 @@ export function WatchesScreen({ navigation }: Props) {
                     : t.colors.textTertiary
                 }
               />
-              <View style={{ flex: 1, marginLeft: 12 }}>
+              <View style={{ flex: 1, marginLeft: spacing.md }}>
                 <Text
-                  style={[
-                    t.type.body,
-                    { color: t.colors.text, fontWeight: "600" },
-                  ]}
+                  style={[t.type.headline, { color: t.colors.text }]}
                   numberOfLines={1}
                 >
                   {item.query}
@@ -219,7 +216,7 @@ export function WatchesScreen({ navigation }: Props) {
               {n === "err" ? (
                 <Ionicons
                   name="cloud-offline-outline"
-                  size={16}
+                  size={t.iconSize.sm}
                   color={t.colors.textTertiary}
                 />
               ) : typeof n === "number" && n > 0 ? (
@@ -242,7 +239,7 @@ export function WatchesScreen({ navigation }: Props) {
               ) : n === 0 ? (
                 <Ionicons
                   name="checkmark"
-                  size={16}
+                  size={t.iconSize.sm}
                   color={t.colors.textTertiary}
                 />
               ) : (
@@ -283,8 +280,8 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  badge: { paddingHorizontal: 8, paddingVertical: 2 },
+  badge: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs },
 });

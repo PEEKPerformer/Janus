@@ -11,7 +11,7 @@ import {
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { Chip } from "./Chip";
 import { Sheet } from "./Sheet";
 import { loadRecentEmoji, recordRecentEmoji } from "../recentEmoji";
@@ -196,7 +196,11 @@ export function EmojiPicker({
             },
           ]}
         >
-          <Ionicons name="search" size={15} color={t.colors.textTertiary} />
+          <Ionicons
+            name="search"
+            size={t.iconSize.sm}
+            color={t.colors.textTertiary}
+          />
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -204,7 +208,12 @@ export function EmojiPicker({
             autoCorrect={false}
             placeholder="Search emoji"
             placeholderTextColor={t.colors.textTertiary}
-            style={[t.type.meta, styles.searchInput, { color: t.colors.text }]}
+            style={[
+              singleLineInputType(t.type.meta),
+              { minHeight: 17 },
+              styles.searchInput,
+              { color: t.colors.text },
+            ]}
             accessibilityLabel="Search emoji"
           />
         </View>

@@ -27,7 +27,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme, withAlpha } from "../theme";
+import { radius, useTheme, withAlpha } from "../theme";
 import { useSettingsHighlight } from "./settingsHighlight";
 import { JText } from "./JText";
 import { ListRow, type RowPosition } from "./ListRow";
@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
   stepBtn: {
     width: 32,
     height: 32,
-    borderRadius: 8,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",

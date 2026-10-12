@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { ScreenHeader } from "./ScreenHeader";
@@ -95,7 +95,8 @@ export function LemmyInstanceModal({
                 placeholder="Custom instance (e.g. lemmy.zip)"
                 placeholderTextColor={t.colors.textTertiary}
                 style={[
-                  t.type.body,
+                  singleLineInputType(t.type.body),
+                  { minHeight: 41 },
                   styles.customInput,
                   { color: t.colors.text, marginLeft: t.spacing.sm },
                 ]}

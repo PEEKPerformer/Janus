@@ -9,7 +9,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
-import { useTheme } from "../theme";
+import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
 import { EmptyView, ErrorView, LoadingView } from "../components/StateViews";
@@ -251,10 +251,10 @@ export function SearchScreen({ navigation, route }: Props) {
           <Ionicons name="people" size={18} color={t.colors.textTertiary} />
         </View>
       )}
-      <View style={{ flex: 1, marginLeft: 12 }}>
+      <View style={{ flex: 1, marginLeft: spacing.md }}>
         <View style={styles.entityNameRow}>
           <Text
-            style={[t.type.meta, { color: t.colors.text, fontWeight: "700" }]}
+            style={[t.type.label, { color: t.colors.text }]}
             numberOfLines={1}
           >
             {c.handle}
@@ -273,7 +273,7 @@ export function SearchScreen({ navigation, route }: Props) {
       </View>
       <Ionicons
         name="chevron-forward"
-        size={16}
+        size={t.iconSize.sm}
         color={t.colors.textTertiary}
       />
     </Pressable>
@@ -308,10 +308,10 @@ export function SearchScreen({ navigation, route }: Props) {
           <Ionicons name="person" size={18} color={t.colors.textTertiary} />
         </View>
       )}
-      <View style={{ flex: 1, marginLeft: 12 }}>
+      <View style={{ flex: 1, marginLeft: spacing.md }}>
         <View style={styles.entityNameRow}>
           <Text
-            style={[t.type.meta, { color: t.colors.text, fontWeight: "700" }]}
+            style={[t.type.label, { color: t.colors.text }]}
             numberOfLines={1}
           >
             {u.handle}
@@ -335,7 +335,7 @@ export function SearchScreen({ navigation, route }: Props) {
       </View>
       <Ionicons
         name="chevron-forward"
-        size={16}
+        size={t.iconSize.sm}
         color={t.colors.textTertiary}
       />
     </Pressable>
@@ -411,7 +411,7 @@ export function SearchScreen({ navigation, route }: Props) {
               placeholder={placeholder}
               placeholderTextColor={t.colors.textTertiary}
               style={[
-                t.type.body,
+                singleLineInputType(t.type.body),
                 styles.searchInput,
                 { color: t.colors.text, marginLeft: t.spacing.sm },
               ]}
@@ -454,7 +454,7 @@ export function SearchScreen({ navigation, route }: Props) {
         <View style={[styles.inComm, { borderBottomColor: t.colors.border }]}>
           <Ionicons
             name={inCommunity.source === "reddit" ? "logo-reddit" : "planet"}
-            size={14}
+            size={t.iconSize.xs}
             color={
               inCommunity.source === "reddit" ? t.colors.reddit : t.colors.lemmy
             }
@@ -531,12 +531,11 @@ export function SearchScreen({ navigation, route }: Props) {
               >
                 <Text
                   style={[
-                    t.type.small,
+                    t.type.label,
                     {
                       color: active
                         ? t.colors.onAccent
                         : t.colors.textSecondary,
-                      fontWeight: "600",
                     },
                   ]}
                 >
@@ -566,11 +565,10 @@ export function SearchScreen({ navigation, route }: Props) {
               />
               <Text
                 style={[
-                  t.type.small,
+                  t.type.label,
                   {
                     color: t.colors.accentText,
                     marginLeft: t.spacing.xs,
-                    fontWeight: "600",
                   },
                 ]}
               >
@@ -580,7 +578,7 @@ export function SearchScreen({ navigation, route }: Props) {
                 name="chevron-down"
                 size={11}
                 color={t.colors.accentText}
-                style={{ marginLeft: 2 }}
+                style={{ marginLeft: spacing.xxs }}
               />
             </Pressable>
           ) : null}
@@ -616,8 +614,8 @@ export function SearchScreen({ navigation, route }: Props) {
                   {
                     color: t.colors.textTertiary,
                     textAlign: "center",
-                    marginTop: 32,
-                    paddingHorizontal: 24,
+                    marginTop: spacing.xxl,
+                    paddingHorizontal: spacing.xl,
                   },
                 ]}
               >
@@ -673,7 +671,7 @@ const styles = StyleSheet.create({
   inComm: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.lg,
     paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
@@ -682,23 +680,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexWrap: "wrap",
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: spacing.md,
     paddingVertical: 10,
   },
   sortPill: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
   },
   entityRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.lg,
     paddingVertical: 10,
   },
-  entityIcon: { width: 38, height: 38, borderRadius: 19 },
+  entityIcon: { width: 38, height: 38, borderRadius: radius.pill },
   entityIconFallback: {
     alignItems: "center",
     justifyContent: "center",

@@ -13,7 +13,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { radius, useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView, LoadingView } from "../components/StateViews";
 import { Button } from "../components/Button";
@@ -163,14 +163,14 @@ export function BriefingScreen({ navigation }: Props) {
           ) : (
             <Ionicons
               name="checkmark-circle"
-              size={15}
+              size={t.iconSize.sm}
               color={t.colors.textTertiary}
             />
           )}
         </View>
 
         <Text
-          style={[t.type.body, { color: t.colors.text, fontWeight: "700" }]}
+          style={[t.type.headline, { color: t.colors.text }]}
           numberOfLines={1}
         >
           {b.series.label}
@@ -180,7 +180,7 @@ export function BriefingScreen({ navigation }: Props) {
             t.type.small,
             {
               color: hasNews ? t.colors.accentText : t.colors.textTertiary,
-              marginTop: 2,
+              marginTop: spacing.xxs,
               fontWeight: hasNews ? "700" : "400",
             },
           ]}
@@ -217,7 +217,7 @@ export function BriefingScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textSecondary, marginLeft: 4 },
+                    { color: t.colors.textSecondary, marginLeft: spacing.xs },
                   ]}
                   numberOfLines={1}
                 >
@@ -226,11 +226,10 @@ export function BriefingScreen({ navigation }: Props) {
                 {w.unseen > 0 ? (
                   <Text
                     style={[
-                      t.type.small,
+                      t.type.label,
                       {
                         color: t.colors.accentText,
-                        fontWeight: "700",
-                        marginLeft: 4,
+                        marginLeft: spacing.xs,
                       },
                     ]}
                   >
@@ -243,7 +242,7 @@ export function BriefingScreen({ navigation }: Props) {
         ) : null}
 
         {b.topNew.length > 0 ? (
-          <View style={{ marginTop: 8 }}>
+          <View style={{ marginTop: spacing.sm }}>
             <SectionHeader
               title="Top new threads"
               inset={false}
@@ -265,12 +264,7 @@ export function BriefingScreen({ navigation }: Props) {
                 style={[styles.topNewRow, { borderTopColor: t.colors.border }]}
               >
                 <View style={styles.topNewMeta}>
-                  <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.accentText, fontWeight: "700" },
-                    ]}
-                  >
+                  <Text style={[t.type.label, { color: t.colors.accentText }]}>
                     ▲{compactNumber(c.score)}
                   </Text>
                   <Text
@@ -302,11 +296,10 @@ export function BriefingScreen({ navigation }: Props) {
             {b.edition ? (
               <Text
                 style={[
-                  t.type.small,
+                  t.type.label,
                   {
                     color: t.colors.textTertiary,
                     marginTop: 6,
-                    fontWeight: "600",
                   },
                 ]}
               >
@@ -426,33 +419,33 @@ export function BriefingScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  cardSection: { marginTop: 0, paddingBottom: 2 },
+  cardSection: { marginTop: 0, paddingBottom: spacing.xxs },
   card: {
-    marginHorizontal: 12,
+    marginHorizontal: spacing.md,
     marginVertical: 6,
-    padding: 12,
+    padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
   },
   cardHead: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 4,
+    marginBottom: spacing.xs,
   },
-  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
-  newPip: { width: 9, height: 9, borderRadius: 5 },
+  dot: { width: 7, height: 7, borderRadius: radius.pill, marginRight: 6 },
+  newPip: { width: 9, height: 9, borderRadius: radius.pill },
   watchRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    marginTop: 8,
+    marginTop: spacing.sm,
     gap: 6,
   },
   watchChip: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 11,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
     borderWidth: 1,
     maxWidth: 200,
   },
@@ -464,10 +457,10 @@ const styles = StyleSheet.create({
   suggestRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 12,
-    marginVertical: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    marginHorizontal: spacing.md,
+    marginVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },

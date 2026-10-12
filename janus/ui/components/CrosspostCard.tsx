@@ -2,7 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
@@ -78,11 +78,18 @@ export function CrosspostCard({
               <View
                 style={[
                   styles.play,
-                  { backgroundColor: t.colors.mediaScrim, borderRadius: 8 },
+                  {
+                    backgroundColor: t.colors.mediaScrim,
+                    borderRadius: t.radius.sm,
+                  },
                 ]}
                 pointerEvents="none"
               >
-                <Ionicons name="eye-off" size={14} color={t.colors.onMedia} />
+                <Ionicons
+                  name="eye-off"
+                  size={t.iconSize.xs}
+                  color={t.colors.onMedia}
+                />
               </View>
             ) : isVideo ? (
               <View style={styles.play} pointerEvents="none">
@@ -92,7 +99,11 @@ export function CrosspostCard({
                     { backgroundColor: t.colors.mediaScrim },
                   ]}
                 >
-                  <Ionicons name="play" size={14} color={t.colors.onMedia} />
+                  <Ionicons
+                    name="play"
+                    size={t.iconSize.xs}
+                    color={t.colors.onMedia}
+                  />
                 </View>
               </View>
             ) : null}
@@ -100,7 +111,7 @@ export function CrosspostCard({
         ) : null}
         <View style={{ flex: 1 }}>
           <Text
-            style={[t.type.meta, { color: t.colors.text, fontWeight: "600" }]}
+            style={[t.type.label, { color: t.colors.text }]}
             numberOfLines={3}
           >
             {post.title}
@@ -131,11 +142,11 @@ const styles = StyleSheet.create({
   labelRow: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
   body: { flexDirection: "row", alignItems: "flex-start" },
   thumbWrap: { marginRight: 10 },
-  thumb: { width: 64, height: 64, borderRadius: 8 },
+  thumb: { width: 64, height: 64, borderRadius: radius.sm },
   playDisc: {
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },

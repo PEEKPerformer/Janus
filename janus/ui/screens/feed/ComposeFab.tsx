@@ -2,7 +2,8 @@ import React from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../theme";
+import { SHADOW_COLOR } from "../../mediaColors";
+import { radius, useTheme } from "../../theme";
 
 /** The floating "new post" button (X22). */
 export function ComposeFab({
@@ -31,10 +32,10 @@ const styles = StyleSheet.create({
     right: 20,
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
+    shadowColor: SHADOW_COLOR,
     shadowOpacity: 0.3,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 3 },

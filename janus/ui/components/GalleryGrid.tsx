@@ -15,7 +15,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import type { Post, MediaItem } from "../../core/model";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { useSettings } from "../SettingsContext";
 import { isHttpUrl } from "../links";
 import { compactNumber } from "../format";
@@ -559,7 +559,7 @@ const styles = StyleSheet.create({
     bottom: INSET,
     width: 8,
     height: 8,
-    borderRadius: 4,
+    borderRadius: radius.pill,
     borderWidth: 1,
   },
 });

@@ -4,7 +4,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { WikiPage } from "../../core/model";
-import { useTheme } from "../theme";
+import { spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useCachedAsync } from "../hooks";
 import { createSwrCache } from "../../app/swrCache";
@@ -88,5 +88,5 @@ export function WikiScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  body: { padding: 16, paddingBottom: 48 },
+  body: { padding: spacing.lg, paddingBottom: 48 },
 });

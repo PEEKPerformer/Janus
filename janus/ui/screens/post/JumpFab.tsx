@@ -1,7 +1,8 @@
 import React from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../../theme";
+import { SHADOW_COLOR } from "../../mediaColors";
+import { radius, useTheme } from "../../theme";
 import { PRESS_SCALE } from "../../motion";
 
 /**
@@ -50,10 +51,10 @@ const styles = StyleSheet.create({
     right: 18,
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
+    shadowColor: SHADOW_COLOR,
     shadowOpacity: 0.3,
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },

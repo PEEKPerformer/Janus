@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { isHttpUrl } from "../../links";
 import { gridSource, targetPixels } from "../../mediaSize";
 import { InlineVideo } from "../../components/InlineVideo";
@@ -143,8 +143,16 @@ export function PostMedia({
           ]}
           pointerEvents="none"
         >
-          <Ionicons name="eye-off" size={20} color={t.colors.onMedia} />
-          <JText variant="label" tone="onMedia" style={{ marginTop: 4 }}>
+          <Ionicons
+            name="eye-off"
+            size={t.iconSize.md}
+            color={t.colors.onMedia}
+          />
+          <JText
+            variant="label"
+            tone="onMedia"
+            style={{ marginTop: spacing.xs }}
+          >
             {obscureLabel} · tap to view
           </JText>
         </View>
@@ -161,7 +169,11 @@ export function PostMedia({
           pointerEvents="none"
         >
           <Ionicons name="copy-outline" size={12} color={t.colors.onMedia} />
-          <JText variant="micro" tone="onMedia" style={{ marginLeft: 4 }}>
+          <JText
+            variant="micro"
+            tone="onMedia"
+            style={{ marginLeft: spacing.xs }}
+          >
             1/{count}
           </JText>
         </View>
@@ -183,7 +195,7 @@ const styles = StyleSheet.create({
     right: 8,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
   },
 });

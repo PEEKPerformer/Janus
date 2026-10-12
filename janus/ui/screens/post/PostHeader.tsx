@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import type { Post } from "../../../core/model";
 import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
-import { useTheme } from "../../theme";
+import { radius, spacing, useTheme } from "../../theme";
 import { relativeTime } from "../../format";
 import { isHttpUrl } from "../../links";
 import { isMediaPost } from "../../mediaSize";
@@ -126,7 +126,7 @@ export const PostHeader = React.memo(function PostHeader({
           <JText
             variant="label"
             numberOfLines={1}
-            style={{ flexShrink: 1, marginLeft: 8 }}
+            style={{ flexShrink: 1, marginLeft: spacing.sm }}
           >
             {post.community.handle}
           </JText>
@@ -284,8 +284,13 @@ export const PostHeader = React.memo(function PostHeader({
 const styles = StyleSheet.create({
   metaRow: { flexDirection: "row", alignItems: "center" },
   community: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  avatar: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
+  dot: { width: 9, height: 9, borderRadius: radius.pill },
+  avatar: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+  },
   tags: {
     flexDirection: "row",
     alignItems: "center",
@@ -296,12 +301,12 @@ const styles = StyleSheet.create({
   tag: {
     marginLeft: 6,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 4,
-    paddingHorizontal: 4,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.xs,
     overflow: "hidden",
   },
   flair: { marginLeft: 6, flexShrink: 1 },
-  author: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  aiRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
-  aiChip: { alignSelf: "flex-start", marginTop: 8 },
+  author: { flexDirection: "row", alignItems: "center", marginTop: spacing.xs },
+  aiRow: { flexDirection: "row", alignItems: "center", marginTop: spacing.sm },
+  aiChip: { alignSelf: "flex-start", marginTop: spacing.sm },
 });

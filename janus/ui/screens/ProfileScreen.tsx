@@ -19,7 +19,7 @@ import { usePushCommunity } from "../communityNav";
 import { useAsync, useFeed } from "../hooks";
 import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
 import { CommentComposer } from "../components/CommentComposer";
@@ -70,8 +70,8 @@ function ArchiveBanner({
       style={{
         flexDirection: "row",
         gap: 8,
-        marginHorizontal: 12,
-        marginBottom: 8,
+        marginHorizontal: spacing.md,
+        marginBottom: spacing.sm,
         padding: 10,
         borderRadius: t.radius.md,
         backgroundColor: t.colors.bgElevated,
@@ -81,7 +81,7 @@ function ArchiveBanner({
     >
       <Ionicons
         name="archive-outline"
-        size={16}
+        size={t.iconSize.sm}
         color={t.colors.textSecondary}
         style={{ marginTop: 1 }}
       />
@@ -309,10 +309,7 @@ export function ProfileScreen({ route, navigation }: Props) {
           </View>
         )}
         <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, fontSize: 18, marginTop: 10 },
-          ]}
+          style={[t.type.title, { color: t.colors.text, marginTop: 10 }]}
           numberOfLines={1}
         >
           {handle}
@@ -342,7 +339,7 @@ export function ProfileScreen({ route, navigation }: Props) {
           <Text
             style={[
               t.type.small,
-              { color: t.colors.textTertiary, marginTop: 4 },
+              { color: t.colors.textTertiary, marginTop: spacing.xs },
             ]}
           >
             Joined {relativeTime(user.data.createdAt)}
@@ -377,16 +374,15 @@ export function ProfileScreen({ route, navigation }: Props) {
             >
               <Ionicons
                 name="mail-outline"
-                size={15}
+                size={t.iconSize.sm}
                 color={t.colors.onAccent}
               />
               <Text
                 style={[
-                  t.type.meta,
+                  t.type.label,
                   {
                     color: t.colors.onAccent,
                     marginLeft: 6,
-                    fontWeight: "600",
                   },
                 ]}
               >
@@ -407,11 +403,15 @@ export function ProfileScreen({ route, navigation }: Props) {
                 },
               ]}
             >
-              <Ionicons name="ban-outline" size={15} color={t.colors.danger} />
+              <Ionicons
+                name="ban-outline"
+                size={t.iconSize.sm}
+                color={t.colors.danger}
+              />
               <Text
                 style={[
-                  t.type.meta,
-                  { color: t.colors.danger, marginLeft: 6, fontWeight: "600" },
+                  t.type.label,
+                  { color: t.colors.danger, marginLeft: 6 },
                 ]}
               >
                 Block
@@ -492,10 +492,9 @@ export function ProfileScreen({ route, navigation }: Props) {
               )}
               <Text
                 style={[
-                  t.type.meta,
+                  t.type.label,
                   {
                     color: t.colors.text,
-                    fontWeight: "600",
                     flexShrink: 1,
                     marginLeft: isHttpUrl(ctx.community.icon) ? 8 : 7,
                   },
@@ -510,9 +509,9 @@ export function ProfileScreen({ route, navigation }: Props) {
                 </Text>
                 <Ionicons
                   name="chevron-forward"
-                  size={13}
+                  size={t.iconSize.xs}
                   color={t.colors.textTertiary}
-                  style={{ marginLeft: 2 }}
+                  style={{ marginLeft: spacing.xxs }}
                 />
               </View>
             </View>
@@ -551,9 +550,7 @@ export function ProfileScreen({ route, navigation }: Props) {
             <View
               style={[styles.opBadge, { backgroundColor: t.colors.bgElevated }]}
             >
-              <Text
-                style={[styles.opBadgeText, { color: t.colors.accentText }]}
-              >
+              <Text style={[t.type.micro, { color: t.colors.accentText }]}>
                 OP
               </Text>
             </View>
@@ -563,16 +560,19 @@ export function ProfileScreen({ route, navigation }: Props) {
               name="shield-checkmark"
               size={12}
               color={t.colors.lemmy}
-              style={{ marginRight: 4 }}
+              style={{ marginRight: spacing.xs }}
             />
           ) : null}
-          <Ionicons name="arrow-up" size={13} color={t.colors.textTertiary} />
+          <Ionicons
+            name="arrow-up"
+            size={t.iconSize.xs}
+            color={t.colors.textTertiary}
+          />
           <Text
             style={[
-              t.type.meta,
+              t.type.label,
               {
                 color: t.colors.textSecondary,
-                fontWeight: "600",
                 marginLeft: 3,
               },
             ]}
@@ -583,7 +583,7 @@ export function ProfileScreen({ route, navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textTertiary, marginLeft: 8 },
+                { color: t.colors.textTertiary, marginLeft: spacing.sm },
               ]}
             >
               {relativeTime(comment.createdAt)}
@@ -647,11 +647,14 @@ export function ProfileScreen({ route, navigation }: Props) {
           >
             <Ionicons
               name="archive-outline"
-              size={16}
+              size={t.iconSize.sm}
               color={t.colors.onAccent}
             />
             <Text
-              style={[t.type.body, { color: t.colors.onAccent, marginLeft: 8 }]}
+              style={[
+                t.type.body,
+                { color: t.colors.onAccent, marginLeft: spacing.sm },
+              ]}
             >
               Show archived history
             </Text>
@@ -879,34 +882,34 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 10,
     paddingHorizontal: 18,
-    marginTop: 4,
+    marginTop: spacing.xs,
   },
   catChips: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   catChip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  avatar: { width: 72, height: 72, borderRadius: 36, borderWidth: 2 },
+  avatar: { width: 72, height: 72, borderRadius: radius.pill, borderWidth: 2 },
   avatarFallback: { alignItems: "center", justifyContent: "center" },
-  karmaRow: { flexDirection: "row", marginTop: 8 },
+  karmaRow: { flexDirection: "row", marginTop: spacing.sm },
   actions: { flexDirection: "row", marginTop: 14 },
   actionBtn: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
   toast: {
     position: "absolute",
     alignSelf: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.lg,
     paddingVertical: 10,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -918,19 +921,24 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: spacing.md,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
   },
   commentCard: {
-    marginHorizontal: 12,
-    marginVertical: 4,
-    padding: 12,
+    marginHorizontal: spacing.md,
+    marginVertical: spacing.xs,
+    padding: spacing.md,
     borderWidth: 1,
   },
   commentContext: { flexDirection: "row", alignItems: "center" },
-  contextAvatar: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
-  contextDot: { width: 9, height: 9, borderRadius: 5 },
+  contextAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+  },
+  contextDot: { width: 9, height: 9, borderRadius: radius.pill },
   headerTrail: {
     flexDirection: "row",
     alignItems: "center",
@@ -938,12 +946,15 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
   },
   replyingRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
-  commentFooter: { flexDirection: "row", alignItems: "center", marginTop: 8 },
+  commentFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: spacing.sm,
+  },
   opBadge: {
-    borderRadius: 4,
+    borderRadius: radius.sm,
     paddingHorizontal: 5,
     paddingVertical: 1,
     marginRight: 6,
   },
-  opBadgeText: { fontSize: 10, fontWeight: "700" },
 });

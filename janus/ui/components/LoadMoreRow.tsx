@@ -72,7 +72,7 @@ export function LoadMoreRow({
       ) : (
         <Ionicons
           name={failed ? "refresh-outline" : "add-circle-outline"}
-          size={15}
+          size={t.iconSize.sm}
           color={failed ? t.colors.danger : t.colors.accentText}
         />
       )}

@@ -46,6 +46,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { JText } from "./JText";
 import type { IoniconName } from "./IconButton";
 import { useTheme } from "../theme";
+import { SHADOW_COLOR } from "../mediaColors";
 import { DURATION, SPRING } from "../motion";
 import { playHaptic, type Haptic } from "../haptics";
 
@@ -252,7 +253,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: "#000",
+    shadowColor: SHADOW_COLOR,
     shadowOpacity: 0.18,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },

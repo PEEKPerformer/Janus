@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { useSettings } from "../../SettingsContext";
-import { useTheme } from "../../theme";
+import { singleLineInputType, useTheme } from "../../theme";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { Button } from "../../components/Button";
@@ -146,7 +146,12 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
               submitBehavior="submit"
               accessibilityLabel="Add a keyword filter"
               testID="keyword-input"
-              style={[t.type.body, styles.input, { color: t.colors.text }]}
+              style={[
+                singleLineInputType(t.type.body),
+                { minHeight: 33 },
+                styles.input,
+                { color: t.colors.text },
+              ]}
             />
             <Button
               title="Add"

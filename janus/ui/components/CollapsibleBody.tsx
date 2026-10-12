@@ -72,13 +72,13 @@ export function CollapsibleBody({
         >
           <Ionicons
             name={collapsed ? "chevron-down" : "chevron-up"}
-            size={15}
+            size={t.iconSize.sm}
             color={t.colors.accentText}
           />
           <Text
             style={[
-              t.type.meta,
-              { color: t.colors.accentText, fontWeight: "700", marginLeft: 6 },
+              t.type.label,
+              { color: t.colors.accentText, marginLeft: 6 },
             ]}
           >
             {collapsed ? "Read more" : "Show less"}

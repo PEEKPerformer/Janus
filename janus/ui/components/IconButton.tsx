@@ -32,7 +32,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { PressableScale } from "./PressableScale";
 import { JText } from "./JText";
-import { useTheme, type Palette } from "../theme";
+import { radius, useTheme, withAlpha, type Palette } from "../theme";
 import { playHaptic, type Haptic } from "../haptics";
 
 export type IoniconName = keyof typeof Ionicons.glyphMap;
@@ -151,7 +151,7 @@ export function IconButton({
                 backgroundColor: t.colors.mediaScrim,
                 // A faint ring keeps the circle visible over black media too.
                 borderWidth: StyleSheet.hairlineWidth,
-                borderColor: "rgba(255,255,255,0.22)",
+                borderColor: withAlpha(t.colors.onMedia, 0.22),
                 width: glyph + 14,
                 height: glyph + 14,
                 borderRadius: (glyph + 14) / 2,
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
     minWidth: 16,
     minHeight: 16,
     paddingHorizontal: 4,
-    borderRadius: 8,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
@@ -218,7 +218,7 @@ const styles = StyleSheet.create({
     right: 9,
     width: 9,
     height: 9,
-    borderRadius: 5,
+    borderRadius: radius.pill,
     borderWidth: 1,
   },
 });

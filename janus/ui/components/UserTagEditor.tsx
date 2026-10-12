@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { TAG_COLORS, type UserTag } from "../../app/userTags";
 import { Button } from "./Button";
 import { JText } from "./JText";
@@ -106,9 +106,11 @@ export function UserTagEditor({
               backgroundColor: t.colors.bg,
               paddingHorizontal: t.spacing.md,
               paddingVertical: t.spacing.md,
+              // The height the old body lineHeight gave it.
+              minHeight: 21 + 2 * t.spacing.md,
               marginTop: t.spacing.md,
             },
-            t.type.body,
+            singleLineInputType(t.type.body),
           ]}
         />
         <View

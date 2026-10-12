@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openExternal } from "../../links";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
@@ -58,7 +58,11 @@ export function LinkCard({ post, url }: { post: Post; url: string }) {
             { borderRadius: t.radius.sm, backgroundColor: t.colors.skeleton },
           ]}
         >
-          <Ionicons name="link" size={20} color={t.colors.textTertiary} />
+          <Ionicons
+            name="link"
+            size={t.iconSize.md}
+            color={t.colors.textTertiary}
+          />
         </View>
       )}
       <View style={styles.text}>
@@ -72,7 +76,7 @@ export function LinkCard({ post, url }: { post: Post; url: string }) {
             variant="small"
             tone="secondary"
             numberOfLines={2}
-            style={{ marginTop: 2 }}
+            style={{ marginTop: spacing.xxs }}
           >
             {og.description}
           </JText>

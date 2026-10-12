@@ -15,7 +15,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
-import { useTheme, withAlpha } from "../theme";
+import { radius, spacing, useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
@@ -124,7 +124,7 @@ export function MessagesScreen({ navigation }: Props) {
             <Ionicons name="person" size={18} color={t.colors.textTertiary} />
           </View>
         )}
-        <View style={{ flex: 1, marginLeft: 12 }}>
+        <View style={{ flex: 1, marginLeft: spacing.md }}>
           <View style={styles.metaRow}>
             <Text
               style={[
@@ -147,13 +147,13 @@ export function MessagesScreen({ navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textTertiary, marginLeft: 4 },
+                { color: t.colors.textTertiary, marginLeft: spacing.xs },
               ]}
             >
               {relativeTime(last.createdAt)}
             </Text>
           </View>
-          <View style={{ marginTop: 2 }} pointerEvents="none">
+          <View style={{ marginTop: spacing.xxs }} pointerEvents="none">
             <Markdown
               source={`${last.fromMe ? "You: " : ""}${last.body.text ?? ""}`}
               numberOfLines={2}
@@ -231,14 +231,14 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   avatar: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -246,10 +246,10 @@ const styles = StyleSheet.create({
   badge: {
     minWidth: 18,
     minHeight: 18,
-    borderRadius: 9,
-    paddingHorizontal: 4,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xs,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: 8,
+    marginLeft: spacing.sm,
   },
 });

@@ -2,7 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Vote } from "../../core/vote";
-import { useTheme } from "../theme";
+import { iconSize, useTheme } from "../theme";
 import { compactNumber } from "../format";
 import { playHaptic } from "../haptics";
 
@@ -12,7 +12,7 @@ export function VoteControl({
   scoreHidden,
   onVote,
   layout = "horizontal",
-  size = 20,
+  size = iconSize.md,
   target,
   allowDownvote = true,
 }: {

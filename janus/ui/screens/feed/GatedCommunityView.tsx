@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { Button } from "../../components/Button";
 import type { GatedContentError } from "../../../core/errors";
 
@@ -36,7 +36,7 @@ export function GatedCommunityView({
           t.type.body,
           {
             color: t.colors.textSecondary,
-            marginTop: 8,
+            marginTop: spacing.sm,
             textAlign: "center",
           },
         ]}
@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 32,
+    paddingHorizontal: spacing.xxl,
   },
   gatedBtn: { marginTop: 22 },
 });

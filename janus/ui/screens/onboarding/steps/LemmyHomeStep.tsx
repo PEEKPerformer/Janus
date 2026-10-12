@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../../theme";
+import { singleLineInputType, useTheme } from "../../../theme";
 import { useAdapters } from "../../../AdapterContext";
 import { useOffline } from "../../../hooks";
 import { JText } from "../../../components/JText";
@@ -354,7 +354,8 @@ export function LemmyHomeStep({ state, next }: StepProps) {
             placeholder="Search, or type an address like lemmy.ca"
             placeholderTextColor={t.colors.textTertiary}
             style={[
-              t.type.body,
+              singleLineInputType(t.type.body),
+              { minHeight: 41 },
               styles.input,
               { color: t.colors.text, marginLeft: t.spacing.sm },
             ]}

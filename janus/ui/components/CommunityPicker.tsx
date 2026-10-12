@@ -20,7 +20,7 @@ import {
 import type { Community } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { matchesQuery } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
@@ -378,7 +378,8 @@ export function CommunityPicker({
                 }
                 placeholderTextColor={c.textTertiary}
                 style={[
-                  t.type.body,
+                  singleLineInputType(t.type.body),
+                  { minHeight: 21 },
                   styles.searchInput,
                   { color: c.text, marginLeft: t.spacing.sm },
                 ]}

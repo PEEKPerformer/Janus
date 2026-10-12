@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { rateLimitInfo } from "../../feedFailures";
 
 export interface FeedFooterProps {
@@ -37,7 +37,7 @@ export function FeedFooter({
     return (
       <ActivityIndicator
         color={t.colors.accentText}
-        style={{ marginVertical: 24 }}
+        style={{ marginVertical: spacing.xl }}
       />
     );
   if (loadMoreError) {
@@ -54,7 +54,7 @@ export function FeedFooter({
       >
         <Ionicons
           name={rateLimited ? "hourglass-outline" : "refresh"}
-          size={15}
+          size={t.iconSize.xs}
           color={t.colors.accentText}
         />
         <Text
@@ -87,5 +87,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 18,
   },
-  caughtUp: { textAlign: "center", paddingVertical: 24 },
+  caughtUp: { textAlign: "center", paddingVertical: spacing.xl },
 });

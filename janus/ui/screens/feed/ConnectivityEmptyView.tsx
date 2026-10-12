@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { Button } from "../../components/Button";
 import type { ConnectivityEmptyCopy } from "../../../app/firstRunFeed";
 
@@ -73,6 +73,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 32,
+    padding: spacing.xxl,
   },
 });

@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { ensureContrast, useTheme, withAlpha } from "../theme";
+import { ensureContrast, radius, useTheme, withAlpha } from "../theme";
 import type { SourceKind } from "../../core/ids";
 
 /**
@@ -47,7 +47,16 @@ export function SourcePill({
       : source === "mixed"
         ? "mixed"
         : instance.replace(/^www\./, ""));
-  const fontSize = size === "xs" ? 9 : 10;
+  // "sm" is type.micro; "xs" is one notch (~90%) below it — no token that
+  // small exists, so derive it from micro to keep following the font scale.
+  const textType =
+    size === "xs"
+      ? {
+          ...t.type.micro,
+          fontSize: Math.round(t.type.micro.fontSize * 0.9),
+          lineHeight: Math.round(t.type.micro.lineHeight * 0.9),
+        }
+      : t.type.micro;
   return (
     <View
       style={[
@@ -62,7 +71,7 @@ export function SourcePill({
     >
       <View style={[styles.dot, { backgroundColor: brand }]} />
       <Text
-        style={[styles.text, { color: ink, fontSize }]}
+        style={[textType, styles.text, { color: ink }]}
         numberOfLines={1}
         maxFontSizeMultiplier={t.maxFontScale.micro}
       >
@@ -81,6 +90,6 @@ const styles = StyleSheet.create({
     maxWidth: 140,
     flexShrink: 1,
   },
-  dot: { width: 5, height: 5, borderRadius: 3, marginRight: 4 },
-  text: { fontWeight: "700", letterSpacing: 0.2, flexShrink: 1 },
+  dot: { width: 5, height: 5, borderRadius: radius.pill, marginRight: 4 },
+  text: { letterSpacing: 0.2, flexShrink: 1 },
 });

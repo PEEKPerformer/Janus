@@ -7,7 +7,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import type { Comment, Post } from "../../core/model";
 import type { JanusId, SourceKind } from "../../core/ids";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { compactNumber } from "../format";
@@ -218,7 +218,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
             <JText
               variant="label"
               numberOfLines={1}
-              style={{ flex: 1, marginLeft: 8 }}
+              style={{ flex: 1, marginLeft: spacing.sm }}
             >
               {item.post.community.handle}
             </JText>
@@ -229,7 +229,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
               name="open-outline"
               size={t.iconSize.sm}
               color={t.colors.accentText}
-              style={{ marginLeft: 8 }}
+              style={{ marginLeft: spacing.sm }}
             />
           </Pressable>
         );
@@ -321,35 +321,35 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  title: { paddingHorizontal: 16, paddingTop: 12 },
+  title: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   segments: {
     flexDirection: "row",
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sectionHead: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 12,
-    marginTop: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
+    borderRadius: radius.md,
   },
   inline: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
-  inlineText: { padding: 16 },
+  inlineText: { padding: spacing.lg },
   more: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     minHeight: 44,
     justifyContent: "center",
   },

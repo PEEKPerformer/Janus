@@ -14,7 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -182,7 +182,7 @@ export function ReadLaterScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textTertiary, marginLeft: 4 },
+                    { color: t.colors.textTertiary, marginLeft: spacing.xs },
                   ]}
                 >
                   {compactNumber(item.commentCount)}
@@ -190,11 +190,10 @@ export function ReadLaterScreen({ navigation }: Props) {
                 {grown > 0 ? (
                   <Text
                     style={[
-                      t.type.small,
+                      t.type.label,
                       {
                         color: t.colors.accentText,
-                        fontWeight: "700",
-                        marginLeft: 4,
+                        marginLeft: spacing.xs,
                       },
                     ]}
                   >
@@ -205,7 +204,7 @@ export function ReadLaterScreen({ navigation }: Props) {
                   <ActivityIndicator
                     size="small"
                     color={t.colors.accentText}
-                    style={{ marginLeft: 8 }}
+                    style={{ marginLeft: spacing.sm }}
                   />
                 ) : (
                   <Pressable
@@ -213,18 +212,21 @@ export function ReadLaterScreen({ navigation }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${item.title} from Read Later`}
                     hitSlop={14}
-                    style={{ marginLeft: 12 }}
+                    style={{ marginLeft: spacing.md }}
                   >
                     <Ionicons
                       name="close-circle"
-                      size={17}
+                      size={t.iconSize.sm}
                       color={t.colors.textTertiary}
                     />
                   </Pressable>
                 )}
               </View>
               <Text
-                style={[t.type.body, { color: t.colors.text, marginTop: 2 }]}
+                style={[
+                  t.type.body,
+                  { color: t.colors.text, marginTop: spacing.xxs },
+                ]}
                 numberOfLines={2}
               >
                 {item.title}
@@ -256,5 +258,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowMeta: { flexDirection: "row", alignItems: "center" },
-  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
+  dot: { width: 7, height: 7, borderRadius: radius.pill, marginRight: 6 },
 });

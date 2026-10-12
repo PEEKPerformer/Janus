@@ -15,7 +15,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
-import { useTheme } from "../theme";
+import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -126,7 +126,11 @@ export function HistoryScreen({ navigation }: Props) {
           },
         ]}
       >
-        <Ionicons name="search" size={15} color={t.colors.textTertiary} />
+        <Ionicons
+          name="search"
+          size={t.iconSize.sm}
+          color={t.colors.textTertiary}
+        />
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -134,7 +138,12 @@ export function HistoryScreen({ navigation }: Props) {
           placeholderTextColor={t.colors.textTertiary}
           autoCorrect={false}
           accessibilityLabel="Search history"
-          style={[t.type.meta, styles.searchInput, { color: t.colors.text }]}
+          style={[
+            singleLineInputType(t.type.meta),
+            { minHeight: 17 },
+            styles.searchInput,
+            { color: t.colors.text },
+          ]}
         />
         {query ? (
           <Pressable
@@ -145,7 +154,7 @@ export function HistoryScreen({ navigation }: Props) {
           >
             <Ionicons
               name="close-circle"
-              size={16}
+              size={t.iconSize.sm}
               color={t.colors.textTertiary}
             />
           </Pressable>
@@ -200,7 +209,7 @@ export function HistoryScreen({ navigation }: Props) {
               <Text
                 style={[
                   t.type.small,
-                  { color: t.colors.textTertiary, marginLeft: 4 },
+                  { color: t.colors.textTertiary, marginLeft: spacing.xs },
                 ]}
               >
                 {compactNumber(item.commentCount)}
@@ -209,12 +218,15 @@ export function HistoryScreen({ navigation }: Props) {
                 <ActivityIndicator
                   size="small"
                   color={t.colors.accentText}
-                  style={{ marginLeft: 8 }}
+                  style={{ marginLeft: spacing.sm }}
                 />
               ) : null}
             </View>
             <Text
-              style={[t.type.body, { color: t.colors.text, marginTop: 2 }]}
+              style={[
+                t.type.body,
+                { color: t.colors.text, marginTop: spacing.xxs },
+              ]}
               numberOfLines={2}
             >
               {item.title}
@@ -248,10 +260,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 8,
-    marginBottom: 8,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
   },
   searchInput: { flex: 1, marginLeft: 8, paddingVertical: 0 },
   row: {
@@ -259,5 +271,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowMeta: { flexDirection: "row", alignItems: "center" },
-  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
+  dot: { width: 7, height: 7, borderRadius: radius.pill, marginRight: 6 },
 });

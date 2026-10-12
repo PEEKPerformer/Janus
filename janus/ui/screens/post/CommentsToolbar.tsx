@@ -6,7 +6,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useTheme } from "../../theme";
+import { radius, spacing, useTheme } from "../../theme";
 import { compactNumber } from "../../format";
 import { useReduceMotion } from "../../motion";
 import { playHaptic } from "../../haptics";
@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
-    paddingVertical: 8,
+    paddingVertical: spacing.sm,
     minHeight: 44,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
@@ -190,8 +190,8 @@ const styles = StyleSheet.create({
   live: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: spacing.md,
     height: 32,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  dot: { width: 8, height: 8, borderRadius: radius.pill },
 });

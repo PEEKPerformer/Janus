@@ -22,7 +22,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
-import { useTheme } from "../theme";
+import { MEDIA_BLACK } from "../mediaColors";
+import { spacing, useTheme } from "../theme";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 
@@ -30,8 +31,6 @@ type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 // to eager-mount every full-res page; we keep a small window and let the rest be
 // cheap spacers, preloading the immediate neighbours so paging still feels instant.
 const WINDOW = 1;
-/** The lightbox is always over black, in both schemes (by design, not a token). */
-const LIGHTBOX_BLACK = "#000";
 
 /**
  * Full-screen in-app image viewer (lightbox). Pinch / double-tap to zoom, pan
@@ -155,7 +154,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
         {images.length > 1 ? (
           <View style={styles.counter}>
             <Text
-              style={[styles.counterText, { color: ink }]}
+              style={[t.type.label, { color: ink }]}
               maxFontSizeMultiplier={t.maxFontScale.label}
             >
               {current + 1} / {images.length}
@@ -178,7 +177,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           ) : (
             <Ionicons
               name={saveState === "saved" ? "checkmark" : "download-outline"}
-              size={24}
+              size={t.iconSize.lg}
               color={ink}
             />
           )}
@@ -195,7 +194,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           {sharing ? (
             <ActivityIndicator color={ink} />
           ) : (
-            <Ionicons name="share-outline" size={24} color={ink} />
+            <Ionicons name="share-outline" size={t.iconSize.lg} color={ink} />
           )}
         </Pressable>
       </View>
@@ -207,7 +206,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: "transparent" },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: LIGHTBOX_BLACK,
+    backgroundColor: MEDIA_BLACK,
   },
   topBar: {
     position: "absolute",
@@ -216,7 +215,7 @@ const styles = StyleSheet.create({
     right: 0,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: spacing.sm,
   },
   iconBtn: {
     width: 44,
@@ -225,5 +224,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   counter: { flex: 1, alignItems: "center" },
-  counterText: { fontWeight: "600", fontSize: 14 },
 });

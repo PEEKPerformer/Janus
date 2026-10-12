@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { buildId } from "../../core/ids";
@@ -127,7 +127,11 @@ export function CommunityTwinsCard({
   return (
     <View style={styles.section}>
       <Text
-        style={[t.type.small, styles.header, { color: t.colors.textTertiary }]}
+        style={[
+          t.type.caption,
+          styles.header,
+          { color: t.colors.textTertiary },
+        ]}
       >
         {community.source === "reddit" ? "ALSO ON LEMMY" : "ALSO ON REDDIT"}
       </Text>
@@ -156,13 +160,13 @@ export function CommunityTwinsCard({
           >
             <Ionicons
               name={s.source === "reddit" ? "logo-reddit" : "planet"}
-              size={15}
+              size={t.iconSize.sm}
               color={otherColor}
             />
           </View>
           <View style={{ flex: 1, marginLeft: 12 }}>
             <Text
-              style={[t.type.body, { color: t.colors.text, fontWeight: "600" }]}
+              style={[t.type.headline, { color: t.colors.text }]}
               numberOfLines={1}
             >
               {s.handle}
@@ -188,7 +192,7 @@ export function CommunityTwinsCard({
           ) : (
             <Ionicons
               name="chevron-forward"
-              size={16}
+              size={t.iconSize.sm}
               color={t.colors.textTertiary}
             />
           )}
@@ -200,7 +204,7 @@ export function CommunityTwinsCard({
 
 const styles = StyleSheet.create({
   section: { paddingHorizontal: 16, marginTop: 20 },
-  header: { fontWeight: "700", letterSpacing: 0.5, marginBottom: 8 },
+  header: { marginBottom: 8 },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -211,7 +215,7 @@ const styles = StyleSheet.create({
   icon: {
     width: 30,
     height: 30,
-    borderRadius: 15,
+    borderRadius: radius.pill,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",

@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
-import { useTheme } from "../theme";
+import { spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { useAsync } from "../hooks";
 import { compactNumber, relativeTime } from "../format";
@@ -84,7 +84,14 @@ export function StatsScreen({ navigation }: Props) {
                 size={t.iconSize.lg}
                 color={t.colors.accentText}
               />
-              <Text style={[styles.stat, { color: t.colors.text }]}>
+              <Text
+                style={[
+                  t.type.largeTitle,
+                  styles.stat,
+                  { color: t.colors.text },
+                ]}
+                maxFontSizeMultiplier={t.maxFontScale.largeTitle}
+              >
                 {compactNumber(stats ? (stats[c.key] as number) : 0)}
               </Text>
               <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
@@ -131,15 +138,15 @@ const styles = StyleSheet.create({
     width: "47%",
     flexGrow: 1,
     alignItems: "center",
-    paddingVertical: 24,
+    paddingVertical: spacing.xl,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  stat: { fontSize: 30, fontWeight: "800", marginTop: 8 },
+  stat: { marginTop: spacing.sm },
   resetBtn: {
     alignSelf: "center",
     justifyContent: "center",
     minHeight: 44,
-    marginTop: 24,
-    paddingHorizontal: 12,
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.md,
   },
 });

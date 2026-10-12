@@ -12,7 +12,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
-import { readableOn, useTheme } from "../theme";
+import { radius, readableOn, useTheme } from "../theme";
 import { gridSource, targetPixels } from "../mediaSize";
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
@@ -139,7 +139,7 @@ export const PostCard = React.memo(function PostCard({
       >
         <Ionicons
           name="git-merge-outline"
-          size={14}
+          size={t.iconSize.xs}
           color={t.colors.accentText}
         />
         <Text
@@ -160,7 +160,7 @@ export const PostCard = React.memo(function PostCard({
         </Text>
         <Ionicons
           name="chevron-forward"
-          size={13}
+          size={t.iconSize.xs}
           color={t.colors.accentText}
         />
       </Pressable>
@@ -360,11 +360,12 @@ export const PostCard = React.memo(function PostCard({
   const aiChip = aiChipLabel ? (
     <Text
       style={[
-        t.type.small,
+        t.type.micro,
         styles.aiChip,
         { color: aiChipColor, borderColor: aiChipColor },
       ]}
       numberOfLines={1}
+      maxFontSizeMultiplier={t.maxFontScale.micro}
     >
       {aiChipLabel}
     </Text>
@@ -394,10 +395,9 @@ export const PostCard = React.memo(function PostCard({
         )}
         <Text
           style={[
-            t.type.meta,
+            t.type.label,
             {
               color: t.colors.text,
-              fontWeight: "600",
               flexShrink: 1,
               marginLeft: hasIcon ? 8 : 7,
             },
@@ -439,11 +439,11 @@ export const PostCard = React.memo(function PostCard({
     >
       <Ionicons
         name={post.userVote === Vote.Down ? "arrow-down" : "arrow-up"}
-        size={14}
+        size={t.iconSize.xs}
         color={scoreColor}
         style={styles.scoreGlyph}
       />
-      <Text style={[t.type.meta, { color: scoreColor, fontWeight: "600" }]}>
+      <Text style={[t.type.label, { color: scoreColor }]}>
         {post.scoreHidden ? "• points" : `${compactNumber(post.score)} points`}
       </Text>
       <View
@@ -454,7 +454,7 @@ export const PostCard = React.memo(function PostCard({
       >
         <Ionicons
           name="chatbubble-outline"
-          size={14}
+          size={t.iconSize.xs}
           color={t.colors.textTertiary}
         />
         <Text
@@ -488,7 +488,7 @@ export const PostCard = React.memo(function PostCard({
       {post.saved ? (
         <Ionicons
           name="bookmark"
-          size={14}
+          size={t.iconSize.xs}
           color={t.colors.accentText}
           style={{ marginLeft: compact ? t.spacing.md : t.spacing.lg }}
         />
@@ -542,10 +542,7 @@ export const PostCard = React.memo(function PostCard({
           <View style={styles.compactMain}>
             {header}
             <Text
-              style={[
-                t.type.body,
-                { color: t.colors.text, fontWeight: "600", marginTop: 4 },
-              ]}
+              style={[t.type.headline, { color: t.colors.text, marginTop: 4 }]}
               numberOfLines={Math.min(2, settings.titleMaxLines)}
               testID="post-card-title"
             >
@@ -594,11 +591,19 @@ export const PostCard = React.memo(function PostCard({
                   ]}
                   pointerEvents="none"
                 >
-                  <Ionicons name="eye-off" size={16} color={t.colors.onMedia} />
+                  <Ionicons
+                    name="eye-off"
+                    size={t.iconSize.sm}
+                    color={t.colors.onMedia}
+                  />
                 </View>
               ) : isVideo ? (
                 <View style={styles.compactPlay} pointerEvents="none">
-                  <Ionicons name="play" size={16} color={t.colors.onMedia} />
+                  <Ionicons
+                    name="play"
+                    size={t.iconSize.sm}
+                    color={t.colors.onMedia}
+                  />
                 </View>
               ) : null}
             </Pressable>
@@ -617,7 +622,11 @@ export const PostCard = React.memo(function PostCard({
                 },
               ]}
             >
-              <Ionicons name="link" size={20} color={t.colors.textTertiary} />
+              <Ionicons
+                name="link"
+                size={t.iconSize.md}
+                color={t.colors.textTertiary}
+              />
             </Pressable>
           ) : null}
         </View>
@@ -790,7 +799,7 @@ export const PostCard = React.memo(function PostCard({
           </View>
           <Ionicons
             name="open-outline"
-            size={16}
+            size={t.iconSize.sm}
             color={t.colors.textTertiary}
           />
         </Pressable>
@@ -832,15 +841,19 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     flexShrink: 0,
   },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  avatar: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
+  dot: { width: 9, height: 9, borderRadius: radius.pill },
+  avatar: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+  },
   aiChip: {
     marginLeft: 6,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderWidth: 1,
-    borderRadius: 4,
-    fontSize: 10,
+    borderRadius: radius.sm,
     overflow: "hidden",
   },
   sourceTag: {
@@ -856,7 +869,7 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     marginTop: 8,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: radius.sm,
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
@@ -872,7 +885,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 8,
   },
-  linkThumb: { width: 44, height: 44, borderRadius: 8 },
+  linkThumb: { width: 44, height: 44, borderRadius: radius.sm },
   companions: {
     flexDirection: "row",
     alignItems: "center",

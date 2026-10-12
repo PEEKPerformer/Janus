@@ -22,7 +22,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { Post } from "../../core/model";
-import { readableOn, useTheme, withAlpha } from "../theme";
+import { MEDIA_BLACK } from "../mediaColors";
+import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
@@ -52,15 +53,13 @@ import { showToast, ToastHost } from "../components/Toast";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
-/** The reel is always over black, in both schemes (by design, not a token). */
-const REEL_BLACK = "#000";
 /** Legibility shadow under onMedia text drawn straight onto media. */
-const TEXT_SHADOW = "rgba(0,0,0,0.75)";
+const TEXT_SHADOW = withAlpha(MEDIA_BLACK, 0.75);
 /** Pull past the top this far (pt) to close. */
 const PULL_TO_CLOSE = 80;
 const EMPTY: Post[] = [];
 /** The rail's backing while the media is zoomed (denser than mediaScrim). */
-const RAIL_SCRIM_ZOOMED = "rgba(0,0,0,0.7)";
+const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
 
 /**
  * A single playable slide. A reel post can mix several images and videos (a
@@ -688,7 +687,7 @@ function ReelPage({
             </View>
           )}
           <Text
-            style={[styles.commHandle, { color: ink }]}
+            style={[t.type.label, styles.commHandle, { color: ink }]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.5}
           >
@@ -708,14 +707,14 @@ function ReelPage({
           </View>
         </View>
         <Text
-          style={[styles.title, { color: ink }]}
+          style={[t.type.headline, styles.title, { color: ink }]}
           numberOfLines={3}
           maxFontSizeMultiplier={1.5}
         >
           {post.title}
         </Text>
         <Text
-          style={[styles.meta, { color: withAlpha(ink, 0.85) }]}
+          style={[t.type.small, styles.meta, { color: withAlpha(ink, 0.85) }]}
           numberOfLines={1}
           maxFontSizeMultiplier={1.5}
         >
@@ -787,7 +786,7 @@ function ReelMedia({
       style={{ width, height }}
     >
       {slide.type === "video" && !slide.poster ? (
-        <View style={{ width, height, backgroundColor: REEL_BLACK }} />
+        <View style={{ width, height, backgroundColor: MEDIA_BLACK }} />
       ) : (
         <Image
           source={{
@@ -969,7 +968,7 @@ function RailButton({
       )}
       {label ? (
         <Text
-          style={[styles.railLabel, { color: t.colors.onMedia }]}
+          style={[t.type.label, styles.railLabel, { color: t.colors.onMedia }]}
           numberOfLines={1}
           maxFontSizeMultiplier={1.2}
         >
@@ -981,16 +980,16 @@ function RailButton({
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: REEL_BLACK },
+  fill: { flex: 1, backgroundColor: MEDIA_BLACK },
   center: { alignItems: "center", justifyContent: "center" },
   emptyBtn: {
-    marginTop: 16,
+    marginTop: spacing.lg,
     paddingHorizontal: 20,
     minHeight: 44,
     justifyContent: "center",
-    borderRadius: 22,
+    borderRadius: radius.pill,
   },
-  page: { backgroundColor: REEL_BLACK, justifyContent: "center" },
+  page: { backgroundColor: MEDIA_BLACK, justifyContent: "center" },
   mediaLayer: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "center",
@@ -1006,14 +1005,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 5,
   },
-  dot: { width: 6, height: 6, borderRadius: 3 },
+  dot: { width: 6, height: 6, borderRadius: radius.pill },
   rail: {
     position: "absolute",
     right: 6,
     alignItems: "center",
     gap: 14,
     paddingVertical: 10,
-    borderRadius: 30,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     // Above the media, like the rest of the chrome (see `chrome`).
     zIndex: 3,
@@ -1023,9 +1022,7 @@ const styles = StyleSheet.create({
   railDisabled: { opacity: 0.45 },
   railSpinner: { width: 34, height: 34, justifyContent: "center" },
   railLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 2,
+    marginTop: spacing.xxs,
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 3,
   },
@@ -1034,36 +1031,39 @@ const styles = StyleSheet.create({
     left: 14,
     right: 70,
   },
-  captionRow: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
-  commIcon: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5 },
+  captionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: spacing.sm,
+  },
+  commIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+  },
   commIconFallback: {
     alignItems: "center",
     justifyContent: "center",
   },
   commHandle: {
-    fontWeight: "700",
-    fontSize: 14,
-    marginLeft: 8,
+    marginLeft: spacing.sm,
     flexShrink: 1,
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 4,
   },
   badge: {
-    marginLeft: 8,
+    marginLeft: spacing.sm,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 5,
+    borderRadius: radius.sm,
     maxWidth: 120,
   },
   title: {
-    fontSize: 15,
-    fontWeight: "600",
-    lineHeight: 20,
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 5,
   },
   meta: {
-    fontSize: 12,
     marginTop: 6,
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 4,
@@ -1080,11 +1080,11 @@ const styles = StyleSheet.create({
     right: 72,
     bottom: 140,
     height: 3,
-    borderRadius: 1.5,
+    borderRadius: radius.pill,
     overflow: "hidden",
   },
   scrubFill: {
     height: 3,
-    borderRadius: 1.5,
+    borderRadius: radius.pill,
   },
 });

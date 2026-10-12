@@ -3,10 +3,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
-
-const VIDEO_BLACK = "#000";
+import { MEDIA_BLACK } from "../mediaColors";
 
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
@@ -81,7 +80,11 @@ export function InlineVideo({
           style={[styles.overlay, { backgroundColor: t.colors.mediaScrim }]}
           pointerEvents="none"
         >
-          <Ionicons name="eye-off" size={20} color={t.colors.onMedia} />
+          <Ionicons
+            name="eye-off"
+            size={t.iconSize.md}
+            color={t.colors.onMedia}
+          />
           <Text
             style={[t.type.meta, { color: t.colors.onMedia, marginTop: 4 }]}
           >
@@ -161,7 +164,7 @@ function ActiveVideo({
 
 const styles = StyleSheet.create({
   // Video letterboxing is black in both schemes (by design, not a token).
-  frame: { width: "100%", overflow: "hidden", backgroundColor: VIDEO_BLACK },
+  frame: { width: "100%", overflow: "hidden", backgroundColor: MEDIA_BLACK },
   playWrap: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
@@ -170,7 +173,7 @@ const styles = StyleSheet.create({
   playBadge: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
     paddingLeft: 3,

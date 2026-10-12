@@ -2,6 +2,7 @@ import React from "react";
 import { View } from "react-native";
 import { Banner } from "../../components/Banner";
 import { relativeTime } from "../../format";
+import { spacing } from "../../theme";
 
 /**
  * The thread's pinned status strips (T2), on the shared Banner: locked /
@@ -84,7 +85,7 @@ export function ThreadBanners({
           onDismiss={onDismissSeries}
           dismissLabel="Dismiss suggestion"
           testID="thread-series"
-          style={{ margin: 12 }}
+          style={{ margin: spacing.md }}
         />
       ) : null}
     </View>

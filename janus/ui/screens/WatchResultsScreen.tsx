@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
 import { relativeTime, compactNumber } from "../format";
@@ -167,10 +167,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
                     />
                   ) : null}
                   <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.textSecondary, fontWeight: "700" },
-                    ]}
+                    style={[t.type.label, { color: t.colors.textSecondary }]}
                     numberOfLines={1}
                   >
                     {item.author.handle}
@@ -255,9 +252,9 @@ const styles = StyleSheet.create({
     top: 8,
     right: 16,
     zIndex: 2,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
+    borderRadius: radius.sm,
   },
   commentRow: {
     paddingVertical: 10,
@@ -265,5 +262,5 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
   },
   commentMeta: { flexDirection: "row", alignItems: "center" },
-  newDot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
+  newDot: { width: 7, height: 7, borderRadius: radius.pill, marginRight: 6 },
 });

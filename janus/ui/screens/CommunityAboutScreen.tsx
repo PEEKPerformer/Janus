@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { Community, CommunityRule, RichText } from "../../core/model";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { createSwrCache } from "../../app/swrCache";
@@ -136,7 +136,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                   name={
                     community.source === "reddit" ? "logo-reddit" : "planet"
                   }
-                  size={24}
+                  size={t.iconSize.lg}
                   color={sourceColor}
                 />
               </View>
@@ -230,14 +230,14 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
               <Text
                 style={[
                   t.type.body,
-                  { color: t.colors.text, flex: 1, marginLeft: 12 },
+                  { color: t.colors.text, flex: 1, marginLeft: spacing.md },
                 ]}
               >
                 Wiki
               </Text>
               <Ionicons
                 name="chevron-forward"
-                size={16}
+                size={t.iconSize.sm}
                 color={t.colors.textTertiary}
               />
             </Pressable>
@@ -288,24 +288,19 @@ function RuleRow({ index, rule }: { index: number; rule: CommunityRule }) {
         >
           {index}.
         </Text>
-        <Text
-          style={[
-            t.type.body,
-            { color: t.colors.text, flex: 1, fontWeight: "600" },
-          ]}
-        >
+        <Text style={[t.type.headline, { color: t.colors.text, flex: 1 }]}>
           {rule.name}
         </Text>
         {detail ? (
           <Ionicons
             name={open ? "chevron-up" : "chevron-down"}
-            size={16}
+            size={t.iconSize.sm}
             color={t.colors.textTertiary}
           />
         ) : null}
       </Pressable>
       {open && detail ? (
-        <View style={{ marginLeft: 22, marginTop: 4 }}>
+        <View style={{ marginLeft: 22, marginTop: spacing.xs }}>
           <Markdown source={detail} color={t.colors.textSecondary} />
         </View>
       ) : null}
@@ -321,41 +316,41 @@ const styles = StyleSheet.create({
   headRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.lg,
     marginTop: -24,
   },
-  headText: { flex: 1, marginLeft: 12, paddingTop: 30 },
+  headText: { flex: 1, marginLeft: spacing.md, paddingTop: 30 },
   icon: {
     width: 64,
     height: 64,
-    borderRadius: 32,
+    borderRadius: radius.pill,
     borderWidth: 3,
   },
   iconFallback: { alignItems: "center", justifyContent: "center" },
   statsRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    marginTop: 12,
+    paddingHorizontal: spacing.lg,
+    marginTop: spacing.md,
   },
   stat: { flex: 1 },
   joinBtn: {
     minHeight: 36,
     justifyContent: "center",
-    paddingHorizontal: 24,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
   },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 16,
-    marginTop: 16,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
     minHeight: 44,
-    padding: 12,
+    padding: spacing.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  section: { paddingHorizontal: 16 },
+  section: { paddingHorizontal: spacing.lg },
   rule: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 10,

@@ -33,7 +33,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createMMKV } from "react-native-mmkv";
-import { singleLineInputType, useTheme } from "../theme";
+import { radius, singleLineInputType, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { DURATION, SPRING, rubberBand, useReduceMotion } from "../motion";
@@ -2190,7 +2190,7 @@ const styles = StyleSheet.create({
     right: -12,
     minWidth: 18,
     paddingHorizontal: 4,
-    borderRadius: 9,
+    borderRadius: radius.pill,
     borderWidth: 1.5,
     alignItems: "center",
   },

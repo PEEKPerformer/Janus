@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme, withAlpha } from "../../../theme";
+import { radius, spacing, useTheme, withAlpha } from "../../../theme";
 import { JText } from "../../../components/JText";
 import { Button } from "../../../components/Button";
 import { markHintSeen } from "../../../../app/hints";
@@ -81,9 +81,9 @@ const styles = StyleSheet.create({
   badge: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 16,
+    marginTop: spacing.lg,
   },
 });

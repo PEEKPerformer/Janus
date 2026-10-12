@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../../theme";
+import { singleLineInputType, useTheme } from "../../theme";
 import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
 
@@ -62,7 +62,12 @@ export function ThreadSearchBar({
           returnKeyType="search"
           onSubmitEditing={onNext}
           accessibilityLabel="Find in thread"
-          style={[t.type.body, styles.input, { color: t.colors.text }]}
+          style={[
+            singleLineInputType(t.type.body),
+            { minHeight: 33 },
+            styles.input,
+            { color: t.colors.text },
+          ]}
         />
         <JText
           variant="small"

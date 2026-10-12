@@ -14,7 +14,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
-import { useTheme } from "../theme";
+import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { openExternal } from "../links";
 import { getHfToken, setHfToken, clearHfToken } from "../../app/pangramToken";
@@ -300,21 +300,10 @@ export function AiLensScreen({ navigation }: Props) {
       <View
         style={[styles.stepBadge, { backgroundColor: t.colors.bgElevated }]}
       >
-        <Text
-          style={[
-            t.type.small,
-            { color: t.colors.accentText, fontWeight: "700" },
-          ]}
-        >
-          {n}
-        </Text>
+        <Text style={[t.type.label, { color: t.colors.accentText }]}>{n}</Text>
       </View>
       <View style={{ flex: 1 }}>
-        <Text
-          style={[t.type.body, { color: t.colors.text, fontWeight: "600" }]}
-        >
-          {title}
-        </Text>
+        <Text style={[t.type.headline, { color: t.colors.text }]}>{title}</Text>
         {body}
       </View>
     </View>
@@ -352,12 +341,7 @@ export function AiLensScreen({ navigation }: Props) {
               color={t.colors.accentText}
             />
             <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, fontWeight: "600" },
-                ]}
-              >
+              <Text style={[t.type.headline, { color: t.colors.text }]}>
                 Ready
                 {engineAvailable() ? "" : " — engine missing in this build"}
               </Text>
@@ -383,7 +367,7 @@ export function AiLensScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textSecondary, marginTop: 4 },
+                    { color: t.colors.textSecondary, marginTop: spacing.xs },
                   ]}
                 >
                   This build added a Neural Engine model (~10× faster).
@@ -399,7 +383,7 @@ export function AiLensScreen({ navigation }: Props) {
               >
                 <Ionicons
                   name="speedometer-outline"
-                  size={14}
+                  size={t.iconSize.xs}
                   color={t.colors.accentText}
                 />
                 <Text
@@ -420,7 +404,7 @@ export function AiLensScreen({ navigation }: Props) {
                   <Text
                     style={[
                       t.type.small,
-                      { color: t.colors.textSecondary, marginTop: 4 },
+                      { color: t.colors.textSecondary, marginTop: spacing.xs },
                     ]}
                   >
                     The Neural Engine model is built but inference is on the CPU
@@ -437,7 +421,7 @@ export function AiLensScreen({ navigation }: Props) {
                   >
                     <Ionicons
                       name="hardware-chip-outline"
-                      size={14}
+                      size={t.iconSize.xs}
                       color={t.colors.accentText}
                     />
                     <Text
@@ -454,7 +438,7 @@ export function AiLensScreen({ navigation }: Props) {
               <Text
                 style={[
                   t.type.small,
-                  { color: t.colors.textSecondary, marginTop: 4 },
+                  { color: t.colors.textSecondary, marginTop: spacing.xs },
                 ]}
               >
                 Tap "AI?" under any comment or post body, use the scan pill in a
@@ -506,12 +490,11 @@ export function AiLensScreen({ navigation }: Props) {
           <>
             <Text
               style={[
-                t.type.small,
+                t.type.caption,
                 {
                   color: t.colors.textTertiary,
-                  marginHorizontal: 16,
+                  marginHorizontal: spacing.lg,
                   marginTop: 14,
-                  fontWeight: "700",
                 },
               ]}
             >
@@ -522,9 +505,9 @@ export function AiLensScreen({ navigation }: Props) {
                 t.type.small,
                 {
                   color: t.colors.textSecondary,
-                  marginHorizontal: 16,
-                  marginTop: 4,
-                  marginBottom: 4,
+                  marginHorizontal: spacing.lg,
+                  marginTop: spacing.xs,
+                  marginBottom: spacing.xs,
                 },
               ]}
             >
@@ -570,13 +553,12 @@ export function AiLensScreen({ navigation }: Props) {
                       >
                         <Text
                           style={[
-                            t.type.small,
+                            t.type.label,
                             {
                               color:
                                 policy[key] === tr
                                   ? t.colors.onAccent
                                   : t.colors.textSecondary,
-                              fontWeight: "700",
                             },
                           ]}
                         >
@@ -591,12 +573,11 @@ export function AiLensScreen({ navigation }: Props) {
 
             <Text
               style={[
-                t.type.small,
+                t.type.caption,
                 {
                   color: t.colors.textTertiary,
-                  marginHorizontal: 16,
+                  marginHorizontal: spacing.lg,
                   marginTop: 14,
-                  fontWeight: "700",
                 },
               ]}
             >
@@ -607,9 +588,9 @@ export function AiLensScreen({ navigation }: Props) {
                 t.type.small,
                 {
                   color: t.colors.textSecondary,
-                  marginHorizontal: 16,
-                  marginTop: 4,
-                  marginBottom: 4,
+                  marginHorizontal: spacing.lg,
+                  marginTop: spacing.xs,
+                  marginBottom: spacing.xs,
                 },
               ]}
             >
@@ -642,13 +623,12 @@ export function AiLensScreen({ navigation }: Props) {
                     >
                       <Text
                         style={[
-                          t.type.small,
+                          t.type.label,
                           {
                             color:
                               policy.auto === mode
                                 ? t.colors.onAccent
                                 : t.colors.textSecondary,
-                            fontWeight: "700",
                           },
                         ]}
                       >
@@ -660,7 +640,7 @@ export function AiLensScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textSecondary, marginTop: 8 },
+                    { color: t.colors.textSecondary, marginTop: spacing.sm },
                   ]}
                 >
                   {AUTO_DESCRIPTIONS[policy.auto]}
@@ -686,14 +666,14 @@ export function AiLensScreen({ navigation }: Props) {
                 key={key}
                 style={[styles.step, { borderBottomColor: t.colors.border }]}
               >
-                <View style={{ flex: 1, marginRight: 12 }}>
+                <View style={{ flex: 1, marginRight: spacing.md }}>
                   <Text style={[t.type.body, { color: t.colors.text }]}>
                     {title}
                   </Text>
                   <Text
                     style={[
                       t.type.small,
-                      { color: t.colors.textTertiary, marginTop: 2 },
+                      { color: t.colors.textTertiary, marginTop: spacing.xxs },
                     ]}
                   >
                     {detail}
@@ -712,12 +692,11 @@ export function AiLensScreen({ navigation }: Props) {
 
             <Text
               style={[
-                t.type.small,
+                t.type.caption,
                 {
                   color: t.colors.textTertiary,
-                  marginHorizontal: 16,
+                  marginHorizontal: spacing.lg,
                   marginTop: 14,
-                  fontWeight: "700",
                 },
               ]}
             >
@@ -759,13 +738,12 @@ export function AiLensScreen({ navigation }: Props) {
                       >
                         <Text
                           style={[
-                            t.type.small,
+                            t.type.label,
                             {
                               color:
                                 policy[key] === n
                                   ? t.colors.onAccent
                                   : t.colors.textSecondary,
-                              fontWeight: "700",
                             },
                           ]}
                         >
@@ -789,7 +767,7 @@ export function AiLensScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textTertiary, marginTop: 2 },
+                    { color: t.colors.textTertiary, marginTop: spacing.xxs },
                   ]}
                 >
                   {PANGRAM_REPO} is gated: sign in with your own HF account and
@@ -807,7 +785,7 @@ export function AiLensScreen({ navigation }: Props) {
                   >
                     <Ionicons
                       name="open-outline"
-                      size={14}
+                      size={t.iconSize.xs}
                       color={t.colors.accentText}
                     />
                     <Text
@@ -827,12 +805,15 @@ export function AiLensScreen({ navigation }: Props) {
                       accessibilityLabel="Check whether your access request was approved"
                       style={[
                         styles.inlineBtn,
-                        { borderColor: t.colors.border, marginLeft: 8 },
+                        {
+                          borderColor: t.colors.border,
+                          marginLeft: spacing.sm,
+                        },
                       ]}
                     >
                       <Ionicons
                         name="refresh-outline"
-                        size={14}
+                        size={t.iconSize.xs}
                         color={t.colors.accentText}
                       />
                       <Text
@@ -854,7 +835,7 @@ export function AiLensScreen({ navigation }: Props) {
                         color: accessNote.startsWith("Access granted")
                           ? t.colors.accentText
                           : t.colors.textSecondary,
-                        marginTop: 8,
+                        marginTop: spacing.sm,
                       },
                     ]}
                   >
@@ -872,7 +853,7 @@ export function AiLensScreen({ navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.textTertiary, marginTop: 2 },
+                    { color: t.colors.textTertiary, marginTop: spacing.xxs },
                   ]}
                 >
                   From huggingface.co → Settings → Access Tokens. Stored in the
@@ -889,6 +870,7 @@ export function AiLensScreen({ navigation }: Props) {
                     secureTextEntry
                     accessibilityLabel="Hugging Face read token"
                     style={[
+                      singleLineInputType(t.type.body),
                       styles.tokenInput,
                       {
                         color: t.colors.text,
@@ -913,12 +895,11 @@ export function AiLensScreen({ navigation }: Props) {
                   >
                     <Text
                       style={[
-                        t.type.small,
+                        t.type.label,
                         {
                           color: tokenInput.trim()
                             ? t.colors.onAccent
                             : t.colors.textTertiary,
-                          fontWeight: "700",
                         },
                       ]}
                     >
@@ -934,7 +915,7 @@ export function AiLensScreen({ navigation }: Props) {
               <Text
                 style={[
                   t.type.small,
-                  { color: t.colors.textTertiary, marginTop: 2 },
+                  { color: t.colors.textTertiary, marginTop: spacing.xxs },
                 ]}
               >
                 ~1.4 GB download, straight from the Hub — Wi-Fi strongly
@@ -946,7 +927,7 @@ export function AiLensScreen({ navigation }: Props) {
             )}
 
             {working && progress ? (
-              <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
+              <View style={{ paddingHorizontal: spacing.lg, marginTop: 14 }}>
                 <View
                   style={[
                     styles.progressTrack,
@@ -992,7 +973,7 @@ export function AiLensScreen({ navigation }: Props) {
             >
               <Ionicons
                 name="cloud-download-outline"
-                size={16}
+                size={t.iconSize.sm}
                 color={
                   working || !tokenSaved
                     ? t.colors.textTertiary
@@ -1001,14 +982,13 @@ export function AiLensScreen({ navigation }: Props) {
               />
               <Text
                 style={[
-                  t.type.body,
+                  t.type.headline,
                   {
                     color:
                       working || !tokenSaved
                         ? t.colors.textTertiary
                         : t.colors.onAccent,
-                    fontWeight: "700",
-                    marginLeft: 8,
+                    marginLeft: t.spacing.sm,
                   },
                 ]}
               >
@@ -1023,11 +1003,15 @@ export function AiLensScreen({ navigation }: Props) {
             accessibilityLabel="Delete the model"
             style={[styles.bigBtn, { backgroundColor: t.colors.bgElevated }]}
           >
-            <Ionicons name="trash-outline" size={16} color={t.colors.reddit} />
+            <Ionicons
+              name="trash-outline"
+              size={t.iconSize.sm}
+              color={t.colors.reddit}
+            />
             <Text
               style={[
-                t.type.body,
-                { color: t.colors.reddit, fontWeight: "700", marginLeft: 8 },
+                t.type.headline,
+                { color: t.colors.reddit, marginLeft: t.spacing.sm },
               ]}
             >
               Delete model from device
@@ -1046,7 +1030,11 @@ export function AiLensScreen({ navigation }: Props) {
             }}
             accessibilityRole="button"
             accessibilityLabel="Forget the Hugging Face token"
-            style={{ alignSelf: "center", marginTop: 4, padding: 8 }}
+            style={{
+              alignSelf: "center",
+              marginTop: spacing.xs,
+              padding: spacing.sm,
+            }}
           >
             <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
               {tokenSaved ? "Forget HF token (no longer needed)" : ""}
@@ -1054,7 +1042,7 @@ export function AiLensScreen({ navigation }: Props) {
           </Pressable>
         ) : null}
 
-        <View style={{ margin: 16, marginTop: 20 }}>
+        <View style={{ margin: spacing.lg, marginTop: 20 }}>
           <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
             Detection is Open Pangram — research by Pangram Labs (the EditLens
             paper, ICLR 2026), released under {PANGRAM_LICENSE} for personal,
@@ -1065,7 +1053,11 @@ export function AiLensScreen({ navigation }: Props) {
             accusation.
           </Text>
           <View
-            style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }}
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              marginTop: spacing.sm,
+            }}
           >
             {(
               [
@@ -1084,7 +1076,7 @@ export function AiLensScreen({ navigation }: Props) {
                 accessibilityRole="link"
                 accessibilityLabel={label}
                 hitSlop={6}
-                style={{ marginRight: 14, marginTop: 2 }}
+                style={{ marginRight: 14, marginTop: spacing.xxs }}
               >
                 <Text style={[t.type.small, { color: t.colors.accentText }]}>
                   {label}
@@ -1103,77 +1095,85 @@ const styles = StyleSheet.create({
   intro: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginHorizontal: 16,
-    marginTop: 4,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.xs,
     marginBottom: 10,
-    padding: 12,
-    borderRadius: 10,
+    padding: spacing.md,
+    borderRadius: radius.md,
   },
   statusCard: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginHorizontal: 16,
+    marginHorizontal: spacing.lg,
     marginBottom: 10,
-    padding: 12,
-    borderRadius: 10,
+    padding: spacing.md,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
   step: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   stepBadge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
+    marginRight: spacing.md,
     marginTop: 1,
   },
   inlineBtn: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    marginTop: 8,
+    marginTop: spacing.sm,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
-  tokenRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
+  tokenRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: spacing.sm,
+  },
   tokenInput: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: radius.md,
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 14,
+    paddingVertical: spacing.sm,
   },
   saveBtn: {
-    marginLeft: 8,
+    marginLeft: spacing.sm,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 8,
+    borderRadius: radius.md,
   },
   bigBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: 16,
-    marginTop: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
   },
-  progressTrack: { height: 4, borderRadius: 2, overflow: "hidden" },
-  progressFill: { height: 4, borderRadius: 2 },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 },
+  progressTrack: { height: 4, borderRadius: radius.pill, overflow: "hidden" },
+  progressFill: { height: 4, borderRadius: radius.pill },
+  chipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: spacing.sm,
+    gap: 6,
+  },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: spacing.md,
     paddingVertical: 5,
-    borderRadius: 13,
+    borderRadius: radius.pill,
   },
 });

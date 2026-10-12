@@ -141,12 +141,12 @@ export function Chip({
       </JText>
       {count != null ? (
         <JText
-          variant="label"
+          variant="meta"
+          maxScale={t.maxFontScale.label}
           numberOfLines={1}
           style={{
             color: selected ? ink : c.textTertiary,
             marginLeft: t.spacing.xs,
-            fontWeight: "500",
           }}
         >
           {count}

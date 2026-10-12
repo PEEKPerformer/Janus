@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { PostScreen } from "../PostScreen";
 import type { Post } from "../../../core/model";
 import type { FeedNavigation } from "./types";
@@ -46,7 +46,7 @@ export function SplitDetailPane({
           <Text
             style={[
               t.type.body,
-              { color: t.colors.textTertiary, marginTop: 12 },
+              { color: t.colors.textTertiary, marginTop: spacing.md },
             ]}
           >
             Select a post to read it here

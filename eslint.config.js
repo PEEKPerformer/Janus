@@ -46,5 +46,51 @@ export default tseslint.config([
                 }
             ]
         }
-    }
+    },
+    {
+        // Design-token guard (janus/ui/theme.tsx). Colours come from
+        // useTheme().colors / withAlpha(); text sizes from t.type.*. Fixed
+        // media/shadow colours live as named constants in janus/ui/mediaColors.ts.
+        // "error": janus/ui reached zero violations when this guard landed.
+        files: ['janus/ui/**/*.{ts,tsx}'],
+        ignores: [
+            '**/__tests__/**',
+            '**/*.test.{ts,tsx}',
+            'janus/ui/theme.tsx',
+            'janus/ui/mediaColors.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    // { color: "#fff" }, { backgroundColor: cond ? "#000" : … }
+                    selector:
+                        "Property[key.name=/^(color|[a-zA-Z]+Color)$/] Literal[value=/^#[0-9a-fA-F]{3,8}$|^rgba?\\(/]",
+                    message:
+                        'Hard-coded colour in a style: use a theme token (t.colors.*, withAlpha(token, a)) or a named constant from janus/ui/mediaColors.ts.',
+                },
+                {
+                    // { color: `rgba(${r},…)` }
+                    selector:
+                        'Property[key.name=/^(color|[a-zA-Z]+Color)$/] TemplateElement[value.raw=/rgba?\\(/]',
+                    message:
+                        'Hard-coded colour in a style: use a theme token (t.colors.*, withAlpha(token, a)) or a named constant from janus/ui/mediaColors.ts.',
+                },
+                {
+                    // <Ionicons color="#fff" /> / color={"#fff"} / color={x ? "#fff" : …}
+                    selector:
+                        "JSXAttribute[name.name=/^(color|[a-zA-Z]+Color)$/] Literal[value=/^#[0-9a-fA-F]{3,8}$|^rgba?\\(/]",
+                    message:
+                        'Hard-coded colour prop: use a theme token (t.colors.*, withAlpha(token, a)) or a named constant from janus/ui/mediaColors.ts.',
+                },
+                {
+                    // { fontSize: 13 } / { fontSize: big ? 15 : 13 }
+                    selector:
+                        "Property[key.name='fontSize'] > Literal, Property[key.name='fontSize'] > ConditionalExpression > Literal",
+                    message:
+                        'Literal fontSize: use a t.type.* style (it follows the in-app font scale) or derive from one, and cap Dynamic Type via maxFontSizeMultiplier / JText.',
+                },
+            ],
+        },
+    },
 ]);

@@ -12,6 +12,7 @@ import type { JanusId } from "../../core/ids";
 import type { Comment, ArchiveProvenance } from "../../core/model";
 import { Vote } from "../../core/vote";
 import {
+  radius,
   useTheme,
   withAlpha,
   contrastRatio,
@@ -626,13 +627,13 @@ export const CommentItem = React.memo(function CommentItem({
         ) : collapsed ? (
           <Ionicons
             name="chevron-forward"
-            size={15}
+            size={t.iconSize.sm}
             color={t.colors.textTertiary}
           />
         ) : hasChildren ? (
           <Ionicons
             name="chevron-down"
-            size={15}
+            size={t.iconSize.sm}
             color={t.colors.textTertiary}
           />
         ) : null}
@@ -717,7 +718,7 @@ export const CommentItem = React.memo(function CommentItem({
             >
               <Ionicons
                 name="archive-outline"
-                size={14}
+                size={t.iconSize.xs}
                 color={t.colors.textSecondary}
               />
               <Text
@@ -761,7 +762,7 @@ export const CommentItem = React.memo(function CommentItem({
               score={score}
               userVote={vote}
               scoreHidden={comment.scoreHidden}
-              size={17}
+              size={t.iconSize.sm}
               target="comment"
               allowDownvote={allowDownvote}
               onVote={(next) => onVote!(comment, next)}
@@ -851,7 +852,7 @@ function ActionBtn({
       accessibilityLabel={label}
       style={[styles.actionBtn, styles.barBtn, style]}
     >
-      <Ionicons name={icon} size={14} color={color} />
+      <Ionicons name={icon} size={t.iconSize.xs} color={color} />
       {text ? (
         <Text style={[t.type.small, { color, marginLeft: 5 }]}>{text}</Text>
       ) : null}
@@ -887,7 +888,7 @@ const styles = StyleSheet.create({
   badge: {
     marginLeft: 6,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 4,
+    borderRadius: radius.sm,
     paddingHorizontal: 4,
     overflow: "hidden",
   },

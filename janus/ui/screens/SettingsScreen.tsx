@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import { singleLineInputType, useTheme } from "../theme";
+import { radius, singleLineInputType, useTheme } from "../theme";
 import { SettingsGroup } from "../components/ListGroup";
 import { ListRow } from "../components/ListRow";
 import { JText } from "../components/JText";
@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },

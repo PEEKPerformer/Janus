@@ -17,7 +17,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "../../types";
-import { useTheme } from "../../theme";
+import { radius, useTheme } from "../../theme";
 import { useAdapters } from "../../AdapterContext";
 import { useSettings } from "../../SettingsContext";
 import { IconButton } from "../../components/IconButton";
@@ -385,5 +385,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 44,
   },
-  dot: { height: 7, borderRadius: 4 },
+  dot: { height: 7, borderRadius: radius.pill },
 });

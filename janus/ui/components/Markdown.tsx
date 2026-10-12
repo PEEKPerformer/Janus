@@ -19,7 +19,7 @@ import {
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import { useTheme, type Theme } from "../theme";
+import { radius, useTheme, type Theme } from "../theme";
 import { openLink, openExternal, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { playHaptic } from "../haptics";
@@ -482,7 +482,7 @@ function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
       >
         <Ionicons
           name="image-outline"
-          size={14}
+          size={t.iconSize.xs}
           color={t.colors.textTertiary}
         />
         <Text
@@ -496,7 +496,7 @@ function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
         </Text>
         <Ionicons
           name={collapsed ? "chevron-down" : "chevron-up"}
-          size={16}
+          size={t.iconSize.sm}
           color={t.colors.textTertiary}
         />
       </Pressable>
@@ -872,8 +872,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
+    borderTopLeftRadius: radius.sm,
+    borderTopRightRadius: radius.sm,
   },
   codeBlock: {
     padding: 10,
@@ -884,7 +884,7 @@ const styles = StyleSheet.create({
   hr: { height: StyleSheet.hairlineWidth, marginVertical: 12 },
   table: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: radius.sm,
     marginVertical: 6,
     overflow: "hidden",
   },

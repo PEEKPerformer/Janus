@@ -2,7 +2,7 @@ import React from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useTheme } from "../../../theme";
+import { spacing, useTheme } from "../../../theme";
 import { JText } from "../../../components/JText";
 import { Button } from "../../../components/Button";
 import type { IoniconName } from "../../../components/IconButton";
@@ -26,7 +26,7 @@ export function WelcomeStep({ next, finish }: StepProps) {
         <View style={[styles.hero, { marginBottom: t.spacing.xl }]}>
           <Image
             source={require("../../../../../assets/images/icon.png")}
-            style={[styles.icon, { borderRadius: 20 }]}
+            style={[styles.icon, { borderRadius: t.radius.sheet }]}
             accessibilityIgnoresInvertColors
             accessible={false}
           />
@@ -74,7 +74,7 @@ export function WelcomeStep({ next, finish }: StepProps) {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", marginTop: 24 },
+  hero: { alignItems: "center", marginTop: spacing.xl },
   icon: { width: 88, height: 88 },
   row: { flexDirection: "row", alignItems: "center" },
   rowText: { flex: 1 },

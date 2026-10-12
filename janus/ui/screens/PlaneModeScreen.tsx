@@ -23,7 +23,7 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { useAsync, useOffline, usePackState } from "../hooks";
-import { useTheme } from "../theme";
+import { radius, spacing, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView } from "../components/StateViews";
 import { Button } from "../components/Button";
@@ -716,7 +716,11 @@ function PackedRow({
           size={12}
           color={t.colors.textTertiary}
         />
-        <JText variant="small" tone="tertiary" style={{ marginLeft: 4 }}>
+        <JText
+          variant="small"
+          tone="tertiary"
+          style={{ marginLeft: spacing.xs }}
+        >
           {compactNumber(item.commentCount)}
         </JText>
         {item.status !== "packed" ? (
@@ -725,7 +729,11 @@ function PackedRow({
           </JText>
         ) : null}
       </View>
-      <JText variant="body" numberOfLines={2} style={{ marginTop: 2 }}>
+      <JText
+        variant="body"
+        numberOfLines={2}
+        style={{ marginTop: spacing.xxs }}
+      >
         {item.title}
       </JText>
       {separator ? (
@@ -745,24 +753,28 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   packingWrap: {
     alignItems: "center",
-    paddingHorizontal: 32,
+    paddingHorizontal: spacing.xxl,
     paddingTop: 28,
-    paddingBottom: 16,
+    paddingBottom: spacing.lg,
   },
   progressTrack: {
     height: 4,
-    borderRadius: 2,
+    borderRadius: radius.pill,
     alignSelf: "stretch",
     marginTop: 18,
-    marginBottom: 8,
+    marginBottom: spacing.sm,
     overflow: "hidden",
   },
-  progressFill: { height: 4, borderRadius: 2 },
-  banner: { marginHorizontal: 16, marginBottom: 8 },
-  packBtn: { marginHorizontal: 16, marginTop: 24, marginBottom: 12 },
+  progressFill: { height: 4, borderRadius: radius.pill },
+  banner: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
+  packBtn: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.xl,
+    marginBottom: spacing.md,
+  },
   row: { paddingVertical: 10, minHeight: 44 },
   rowMeta: { flexDirection: "row", alignItems: "center" },
-  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  dot: { width: 8, height: 8, borderRadius: radius.pill, marginRight: 6 },
   separator: {
     position: "absolute",
     right: 0,
