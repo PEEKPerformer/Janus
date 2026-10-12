@@ -1,6 +1,11 @@
 import React from "react";
 import { Alert } from "react-native";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import {
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import {
   renderWithAdapters,
@@ -64,7 +69,11 @@ describe("ProfileScreen", () => {
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
 
-    expect(screen.getByText("alice")).toBeTruthy(); // header handle (route param)
+    // ScreenHeader title + the profile card both show the handle (route param).
+    expect(
+      within(screen.getByTestId("profile-header")).getByText("alice"),
+    ).toBeTruthy();
+    expect(screen.getAllByText("alice")).toHaveLength(2);
     expect(await screen.findByText("1.2k posts")).toBeTruthy(); // post score
     expect(await screen.findByText("A local image post")).toBeTruthy(); // overview default
 
@@ -161,7 +170,7 @@ describe("ProfileScreen", () => {
       },
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
-    await screen.findByText("alice");
+    await screen.findAllByText("alice");
     expect(screen.queryByLabelText("Saved")).toBeNull();
   });
 

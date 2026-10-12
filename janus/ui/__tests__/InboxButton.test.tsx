@@ -1,0 +1,114 @@
+import React from "react";
+import { AppState } from "react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { NavigationContext } from "@react-navigation/native";
+import { InboxButton } from "../components/InboxButton";
+import { makeAdapters, renderWithAdapters } from "./testUtils";
+import { buildId } from "../../core/ids";
+
+const lemmyAccount = {
+  account: {
+    id: buildId({
+      source: "lemmy",
+      instance: "lemmy.world",
+      kind: "user",
+      nativeId: "me",
+    }),
+    source: "lemmy" as const,
+    instance: "lemmy.world",
+    username: "me",
+    isGuest: false,
+  },
+};
+
+/** Fake navigation that records "focus" listeners so a test can fire them. */
+function fakeNavigation() {
+  const focus: (() => void)[] = [];
+  const nav = {
+    addListener: jest.fn((event: string, cb: () => void) => {
+      if (event === "focus") focus.push(cb);
+      return () => {
+        const i = focus.indexOf(cb);
+        if (i >= 0) focus.splice(i, 1);
+      };
+    }),
+    fireFocus: () => focus.forEach((cb) => cb()),
+  };
+  return nav;
+}
+
+describe("InboxButton", () => {
+  let appStateHandlers: ((s: string) => void)[];
+  beforeEach(() => {
+    appStateHandlers = [];
+    jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_type, handler) => {
+        appStateHandlers.push(handler as (s: string) => void);
+        return { remove: jest.fn() } as any;
+      });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("renders an inert 44pt placeholder when signed out", () => {
+    renderWithAdapters(<InboxButton onPress={() => {}} />);
+    const placeholder = screen.getByTestId("inbox-button-placeholder", {
+      includeHiddenElements: true,
+    });
+    expect(placeholder.props.style).toMatchObject({ width: 44, height: 44 });
+    expect(screen.queryByLabelText("Inbox")).toBeNull();
+  });
+
+  it("shows the unread count as a capped badge and opens the inbox", async () => {
+    const onPress = jest.fn();
+    const adapters = makeAdapters({
+      lemmy: { ...lemmyAccount, getUnreadCount: async () => 250 },
+    });
+    renderWithAdapters(<InboxButton onPress={onPress} />, { adapters });
+    expect(await screen.findByText("99+")).toBeTruthy();
+    const button = screen.getByLabelText("Inbox");
+    expect(button.props.accessibilityValue).toEqual({ text: "99+ new" });
+    fireEvent.press(button);
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  it("refetches the count when the hosting screen regains focus", async () => {
+    let unread = 3;
+    const getUnreadCount = jest.fn(async () => unread);
+    const adapters = makeAdapters({
+      lemmy: { ...lemmyAccount, getUnreadCount },
+    });
+    const nav = fakeNavigation();
+    renderWithAdapters(
+      <NavigationContext.Provider value={nav as any}>
+        <InboxButton onPress={() => {}} />
+      </NavigationContext.Provider>,
+      { adapters },
+    );
+    expect(await screen.findByText("3")).toBeTruthy();
+    expect(nav.addListener).toHaveBeenCalledWith("focus", expect.any(Function));
+
+    // e.g. back from the inbox after "Mark all read".
+    unread = 0;
+    await act(async () => nav.fireFocus());
+    expect(getUnreadCount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("3")).toBeNull();
+  });
+
+  it("refetches the count when the app returns to the foreground", async () => {
+    let unread = 1;
+    const getUnreadCount = jest.fn(async () => unread);
+    const adapters = makeAdapters({
+      lemmy: { ...lemmyAccount, getUnreadCount },
+    });
+    renderWithAdapters(<InboxButton onPress={() => {}} />, { adapters });
+    expect(await screen.findByText("1")).toBeTruthy();
+
+    unread = 7;
+    await act(async () => appStateHandlers.forEach((h) => h("background")));
+    expect(getUnreadCount).toHaveBeenCalledTimes(1);
+    await act(async () => appStateHandlers.forEach((h) => h("active")));
+    expect(getUnreadCount).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("7")).toBeTruthy();
+  });
+});

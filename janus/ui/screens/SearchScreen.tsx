@@ -1,12 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
@@ -19,7 +12,10 @@ import { resolveCommunityRef } from "../communityNav";
 import { useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
-import { EmptyView } from "../components/StateViews";
+import { EmptyView, ErrorView, LoadingView } from "../components/StateViews";
+import { IconButton } from "../components/IconButton";
+import { BACK_GLYPH } from "../components/ScreenHeader";
+import { SectionHeader } from "../components/SectionHeader";
 import { interleave } from "../unifiedFeed";
 import { track } from "../../app/analytics";
 import { compactNumber } from "../format";
@@ -76,7 +72,9 @@ export function SearchScreen({ navigation, route }: Props) {
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
   const [results, setResults] = useState<(Post | Community | User)[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<Error>();
+  // Bumped by ErrorView's "Try again" to re-run the current search.
+  const [retryNonce, setRetryNonce] = useState(0);
   const [trending, setTrending] = useState<Community[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const reqId = useRef(0);
@@ -196,16 +194,22 @@ export function SearchScreen({ navigation, route }: Props) {
           merged.length === 0 &&
           settled.every((r) => r.status === "rejected")
         ) {
-          setError("Couldn't search. Check your connection.");
+          const first = settled[0];
+          setError(
+            first?.status === "rejected" && first.reason instanceof Error
+              ? first.reason
+              : new Error("Couldn't search. Check your connection."),
+          );
         }
-      } catch {
-        if (id === reqId.current) setError("Couldn't search.");
+      } catch (e) {
+        if (id === reqId.current)
+          setError(e instanceof Error ? e : new Error("Couldn't search."));
       } finally {
         if (id === reqId.current) setLoading(false);
       }
     }, 350);
     return () => clearTimeout(timer);
-  }, [query, feedScope, effectiveScope, sort, timeWindow]);
+  }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
 
   const placeholder = inCommunity
     ? `Search ${inCommunity.handle}`
@@ -236,7 +240,13 @@ export function SearchScreen({ navigation, route }: Props) {
       {isHttpUrl(c.icon) ? (
         <Image source={{ uri: c.icon }} style={styles.entityIcon} />
       ) : (
-        <View style={[styles.entityIcon, styles.entityIconFallback]}>
+        <View
+          style={[
+            styles.entityIcon,
+            styles.entityIconFallback,
+            { backgroundColor: t.colors.cardPressed },
+          ]}
+        >
           <Ionicons name="people" size={18} color={t.colors.textTertiary} />
         </View>
       )}
@@ -287,7 +297,13 @@ export function SearchScreen({ navigation, route }: Props) {
       {isHttpUrl(u.avatar) ? (
         <Image source={{ uri: u.avatar }} style={styles.entityIcon} />
       ) : (
-        <View style={[styles.entityIcon, styles.entityIconFallback]}>
+        <View
+          style={[
+            styles.entityIcon,
+            styles.entityIconFallback,
+            { backgroundColor: t.colors.cardPressed },
+          ]}
+        >
           <Ionicons name="person" size={18} color={t.colors.textTertiary} />
         </View>
       )}
@@ -345,92 +361,97 @@ export function SearchScreen({ navigation, route }: Props) {
   };
 
   return (
-    <View
-      style={[
-        styles.fill,
-        { backgroundColor: t.colors.bg, paddingTop: insets.top + 8 },
-      ]}
-    >
-      <View style={[styles.searchWrap, { paddingHorizontal: t.spacing.md }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={{ marginRight: 8 }}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.text} />
-        </Pressable>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      {/* Same chrome as ScreenHeader (bgElevated, hairline, 26pt "Back"
+          chevron, minHeight 44) — the title slot holds the search field. */}
+      <View
+        style={{
+          paddingTop: insets.top,
+          backgroundColor: t.colors.bgElevated,
+          borderBottomColor: t.colors.border,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+        }}
+      >
         <View
           style={[
-            styles.searchBox,
+            styles.searchWrap,
             {
-              backgroundColor: t.colors.bgElevated,
-              borderColor: t.colors.border,
-              borderRadius: t.radius.md,
+              minHeight: t.headerHeight,
+              paddingLeft: t.spacing.xs,
+              paddingRight: t.spacing.xs,
+              paddingVertical: t.spacing.xs,
             },
           ]}
         >
-          <Ionicons name="search" size={16} color={t.colors.textTertiary} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            autoFocus
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            placeholder={placeholder}
-            placeholderTextColor={t.colors.textTertiary}
-            style={[t.type.body, styles.searchInput, { color: t.colors.text }]}
-            accessibilityLabel="Search"
+          <IconButton
+            icon="chevron-back"
+            label="Back"
+            glyphSize={BACK_GLYPH}
+            onPress={() => navigation.goBack()}
           />
-          {query.length > 0 ? (
-            <Pressable
-              onPress={() => setQuery("")}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-            >
-              <Ionicons
-                name="close-circle"
-                size={16}
-                color={t.colors.textTertiary}
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: t.colors.bg,
+                borderColor: t.colors.border,
+                borderRadius: t.radius.md,
+                paddingLeft: t.spacing.md,
+              },
+            ]}
+          >
+            <Ionicons
+              name="search"
+              size={t.iconSize.sm}
+              color={t.colors.textTertiary}
+            />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              placeholder={placeholder}
+              placeholderTextColor={t.colors.textTertiary}
+              style={[
+                t.type.body,
+                styles.searchInput,
+                { color: t.colors.text, marginLeft: t.spacing.sm },
+              ]}
+              accessibilityLabel="Search"
+            />
+            {query.length > 0 ? (
+              <IconButton
+                icon="close-circle"
+                label="Clear search"
+                size="sm"
+                tone="tertiary"
+                onPress={() => setQuery("")}
               />
-            </Pressable>
-          ) : null}
+            ) : null}
+          </View>
+          {canWatch ? (
+            <IconButton
+              icon="notifications-outline"
+              selectedIcon="notifications"
+              selected={watched}
+              label={
+                watched ? "Stop watching this search" : "Watch this search"
+              }
+              tone="secondary"
+              haptic="light"
+              onPress={onToggleWatch}
+            />
+          ) : (
+            <IconButton
+              icon="bookmarks-outline"
+              label="Saved searches"
+              tone="secondary"
+              onPress={() => navigation.navigate("Watches")}
+            />
+          )}
         </View>
-        {canWatch ? (
-          <Pressable
-            onPress={onToggleWatch}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityState={{ selected: watched }}
-            accessibilityLabel={
-              watched ? "Stop watching this search" : "Watch this search"
-            }
-            style={{ marginLeft: 8 }}
-          >
-            <Ionicons
-              name={watched ? "notifications" : "notifications-outline"}
-              size={22}
-              color={watched ? t.colors.accent : t.colors.textSecondary}
-            />
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => navigation.navigate("Watches")}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Saved searches"
-            style={{ marginLeft: 8 }}
-          >
-            <Ionicons
-              name="bookmarks-outline"
-              size={20}
-              color={t.colors.textSecondary}
-            />
-          </Pressable>
-        )}
       </View>
 
       {inCommunity ? (
@@ -516,7 +537,9 @@ export function SearchScreen({ navigation, route }: Props) {
                   style={[
                     t.type.small,
                     {
-                      color: active ? "#fff" : t.colors.textSecondary,
+                      color: active
+                        ? t.colors.onAccent
+                        : t.colors.textSecondary,
                       fontWeight: "600",
                     },
                   ]}
@@ -536,15 +559,23 @@ export function SearchScreen({ navigation, route }: Props) {
                 {
                   borderRadius: t.radius.pill,
                   backgroundColor: t.colors.bgElevated,
-                  borderColor: t.colors.accent,
+                  borderColor: t.colors.accentText,
                 },
               ]}
             >
-              <Ionicons name="time-outline" size={12} color={t.colors.accent} />
+              <Ionicons
+                name="time-outline"
+                size={12}
+                color={t.colors.accentText}
+              />
               <Text
                 style={[
                   t.type.small,
-                  { color: t.colors.accent, marginLeft: 4, fontWeight: "600" },
+                  {
+                    color: t.colors.accentText,
+                    marginLeft: t.spacing.xs,
+                    fontWeight: "600",
+                  },
                 ]}
               >
                 {TIME_WINDOW_LABELS[timeWindow]}
@@ -552,7 +583,7 @@ export function SearchScreen({ navigation, route }: Props) {
               <Ionicons
                 name="chevron-down"
                 size={11}
-                color={t.colors.accent}
+                color={t.colors.accentText}
                 style={{ marginLeft: 2 }}
               />
             </Pressable>
@@ -561,21 +592,9 @@ export function SearchScreen({ navigation, route }: Props) {
       ) : null}
 
       {(showTrending ? trendingLoading : loading) ? (
-        <ActivityIndicator color={t.colors.accent} style={{ marginTop: 32 }} />
+        <LoadingView label="Searching…" />
       ) : error && !showTrending ? (
-        <Text
-          style={[
-            t.type.meta,
-            {
-              color: t.colors.danger,
-              textAlign: "center",
-              marginTop: 32,
-              paddingHorizontal: 24,
-            },
-          ]}
-        >
-          {error}
-        </Text>
+        <ErrorView error={error} onRetry={() => setRetryNonce((n) => n + 1)} />
       ) : (
         <FlashList
           data={showTrending ? trending : results}
@@ -584,15 +603,7 @@ export function SearchScreen({ navigation, route }: Props) {
           renderItem={renderItem}
           ListHeaderComponent={
             showTrending && trending.length > 0 ? (
-              <Text
-                style={[
-                  t.type.small,
-                  styles.trendingHeader,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                TRENDING COMMUNITIES
-              </Text>
+              <SectionHeader title="Trending communities" first />
             ) : null
           }
           ListEmptyComponent={
@@ -644,16 +655,15 @@ export function SearchScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  searchWrap: { flexDirection: "row", alignItems: "center", paddingBottom: 10 },
+  searchWrap: { flexDirection: "row", alignItems: "center" },
   searchBox: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    height: 44,
+    minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  searchInput: { flex: 1, marginLeft: 8, paddingVertical: 0 },
+  searchInput: { flex: 1, paddingVertical: 0, minHeight: 40 },
   scopes: {
     flexDirection: "row",
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -696,14 +706,6 @@ const styles = StyleSheet.create({
   entityIconFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(127,127,127,0.15)",
   },
   entityNameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  trendingHeader: {
-    fontWeight: "700",
-    letterSpacing: 0.5,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 4,
-  },
 });

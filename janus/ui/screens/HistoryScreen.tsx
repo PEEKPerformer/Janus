@@ -10,7 +10,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -18,15 +17,15 @@ import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
-import { EmptyView } from "../components/StateViews";
+import { EmptyView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import {
   initThreadVisits,
   listHistory,
   clearHistory,
   type ThreadVisit,
 } from "../../app/threadVisits";
-import { parseId, type JanusId } from "../../core/ids";
-import type { SourceKind } from "../../core/ids";
+import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 
 type Props = NativeStackScreenProps<RootStackParamList, "History">;
 
@@ -43,10 +42,7 @@ export function HistoryScreen({ navigation }: Props) {
   const [version, setVersion] = useState(0);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
-  const ready = useAsync(
-    () => initThreadVisits().then(() => true),
-    [],
-  );
+  const ready = useAsync(() => initThreadVisits().then(() => true), []);
 
   const entries = useMemo(() => {
     void ready.data;
@@ -101,42 +97,23 @@ export function HistoryScreen({ navigation }: Props) {
     source === "reddit" ? t.colors.reddit : t.colors.lemmy;
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          History
-        </Text>
-        {entries.length > 0 || query ? (
-          <Pressable
-            onPress={confirmClear}
-            accessibilityRole="button"
-            accessibilityLabel="Clear history"
-            hitSlop={8}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={19}
-              color={t.colors.textSecondary}
-            />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title="History"
+        back={() => navigation.goBack()}
+        actions={
+          entries.length > 0 || query
+            ? [
+                {
+                  icon: "trash-outline",
+                  label: "Clear history",
+                  onPress: confirmClear,
+                  tone: "secondary",
+                },
+              ]
+            : undefined
+        }
+      />
 
       <View
         style={[
@@ -162,7 +139,7 @@ export function HistoryScreen({ navigation }: Props) {
         {query ? (
           <Pressable
             onPress={() => setQuery("")}
-            hitSlop={8}
+            hitSlop={14}
             accessibilityRole="button"
             accessibilityLabel="Clear search"
           >
@@ -245,35 +222,35 @@ export function HistoryScreen({ navigation }: Props) {
           </Pressable>
         )}
         ListEmptyComponent={
-          <EmptyView
-            title={query ? "No matches" : "No history yet"}
-            detail={
-              query
-                ? "Try a different search."
-                : "Threads you open will show up here."
-            }
-            icon="time-outline"
-          />
+          ready.loading && !ready.data ? (
+            <ListSkeleton variant="row" />
+          ) : (
+            <EmptyView
+              title={query ? "No matches" : "No history yet"}
+              detail={
+                query
+                  ? "Try a different search."
+                  : "Threads you open will show up here."
+              }
+              icon="time-outline"
+            />
+          )
         }
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-  },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 8,
     marginBottom: 8,
   },
   searchInput: { flex: 1, marginLeft: 8, paddingVertical: 0 },

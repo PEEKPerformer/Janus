@@ -1,8 +1,11 @@
-import React from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useRef } from "react";
+import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
+import { playHaptic } from "../haptics";
+import { JText } from "./JText";
+import { ListRow } from "./ListRow";
+import { Sheet } from "./Sheet";
 import type { ModAction } from "../../core/adapter";
 
 export interface ModMenuItem {
@@ -13,10 +16,13 @@ export interface ModMenuItem {
 }
 
 /**
- * Bottom-sheet of moderator actions. Source-agnostic — the caller assembles the
- * applicable {@link ModMenuItem}s (which already differ per source/entity) and
- * receives the chosen {@link ModAction}. Looks and dismisses like a native iOS
- * action sheet.
+ * Bottom-sheet of moderator actions, on the shared {@link Sheet} (drag to
+ * dismiss, VoiceOver modal + escape). Source-agnostic — the caller assembles
+ * the applicable {@link ModMenuItem}s (which already differ per source/entity)
+ * and receives the chosen {@link ModAction}.
+ *
+ * `onSelect` runs AFTER the slide-out finishes, so a follow-up Alert/prompt
+ * (ban reason, confirm) isn't dropped mid-dismiss on iOS.
  */
 export function ModActionSheet({
   visible,
@@ -32,116 +38,75 @@ export function ModActionSheet({
   onClose: () => void;
 }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const pending = useRef<ModAction | null>(null);
+  // Freeze what's shown while the sheet slides out (the caller clears the
+  // item source in onClose → items = []).
+  const shown = useRef({ title, items });
+  if (visible) shown.current = { title, items };
+  const view = visible ? { title, items } : shown.current;
+
   return (
-    <Modal
+    <Sheet
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-      <Pressable
-        style={styles.backdrop}
-        onPress={onClose}
-        accessibilityLabel="Dismiss moderation menu"
-      >
-        <Pressable
+      onClose={onClose}
+      dismissLabel="Dismiss moderation menu"
+      accessibilityLabel={view.title}
+      testID="mod-action-sheet"
+      onDismissed={() => {
+        const action = pending.current;
+        pending.current = null;
+        if (action) onSelect(action);
+      }}
+      header={
+        <View
           style={[
-            styles.sheet,
+            styles.titleRow,
             {
-              backgroundColor: t.colors.bgElevated,
-              borderColor: t.colors.border,
-              paddingBottom: insets.bottom + 8,
+              paddingHorizontal: t.spacing.lg,
+              paddingBottom: t.spacing.sm,
             },
           ]}
-          onPress={(e) => e.stopPropagation()}
         >
-          <View style={styles.handle}>
-            <View style={[styles.grip, { backgroundColor: t.colors.border }]} />
-          </View>
-          <View style={styles.titleRow}>
-            <Ionicons
-              name="shield-checkmark"
-              size={16}
-              color={t.colors.accent}
-            />
-            <Text
-              style={[
-                t.type.meta,
-                { color: t.colors.textSecondary, marginLeft: 8 },
-              ]}
-            >
-              {title}
-            </Text>
-          </View>
-          {items.map((item) => (
-            <Pressable
-              key={item.label}
-              onPress={() => {
-                onSelect(item.action);
-                onClose();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-              style={({ pressed }) => [
-                styles.item,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name={item.icon}
-                size={20}
-                color={item.destructive ? t.colors.danger : t.colors.text}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  {
-                    color: item.destructive ? t.colors.danger : t.colors.text,
-                    marginLeft: 14,
-                  },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </Pressable>
-      </Pressable>
-    </Modal>
+          <Ionicons
+            name="shield-checkmark"
+            size={t.iconSize.sm}
+            color={t.colors.accentText}
+          />
+          <JText
+            variant="label"
+            tone="secondary"
+            numberOfLines={2}
+            accessibilityRole="header"
+            style={[styles.flex, { marginLeft: t.spacing.sm }]}
+          >
+            {view.title}
+          </JText>
+        </View>
+      }
+    >
+      {view.items.map((item) => (
+        <ListRow
+          key={item.label}
+          title={item.label}
+          icon={item.icon}
+          iconTint={t.colors.text}
+          destructive={item.destructive}
+          surface="none"
+          style={{ borderRadius: t.radius.md }}
+          accessibilityLabel={item.label}
+          onPress={() => {
+            if (!visible) return;
+            playHaptic(item.destructive ? "warning" : "selection");
+            pending.current = item.action;
+            onClose();
+          }}
+        />
+      ))}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  sheet: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingTop: 6,
-  },
-  handle: { alignItems: "center", paddingVertical: 6 },
-  grip: { width: 36, height: 4, borderRadius: 2 },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 6,
-    paddingVertical: 8,
-  },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 13,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-  },
+  titleRow: { flexDirection: "row", alignItems: "center" },
+  flex: { flex: 1 },
 });

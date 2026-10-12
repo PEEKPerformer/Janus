@@ -14,8 +14,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { SourceAdapter, AccountRef } from "../../core/adapter";
-import { useTheme } from "../theme";
+import { readableOn, useTheme } from "../theme";
+import { JText } from "./JText";
 import { LemmyInstanceModal } from "./LemmyInstanceModal";
+import { ScreenHeader } from "./ScreenHeader";
 
 /**
  * Lemmy login is a plain credentials flow (unlike Reddit's WebView): the user
@@ -72,6 +74,9 @@ export function LemmyLoginModal({
     }
   };
 
+  // Ink on the filled lemmy button (contrast-safe for either scheme).
+  const submitInk = readableOn(t.colors.lemmyActive);
+
   const inputStyle = [
     styles.input,
     t.type.body,
@@ -84,27 +89,23 @@ export function LemmyLoginModal({
   ];
 
   return (
+    // A full-screen overlay (not an RN Modal): trap VoiceOver inside it and
+    // let the escape gesture (two-finger Z) cancel.
     <View
       style={[
         StyleSheet.absoluteFill,
         { backgroundColor: t.colors.bg, zIndex: 100 },
       ]}
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
+      testID="lemmy-login"
     >
-      <SafeAreaView style={styles.fill}>
-        <View style={[styles.bar, { borderBottomColor: t.colors.border }]}>
-          <Text style={[t.type.title, { color: t.colors.text }]}>
-            Log in to Lemmy
-          </Text>
-          <Pressable
-            onPress={onClose}
-            hitSlop={14}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel login"
-          >
-            <Ionicons name="close" size={24} color={t.colors.text} />
-          </Pressable>
-        </View>
-
+      <ScreenHeader
+        title="Log in to Lemmy"
+        back={false}
+        actions={[{ icon: "close", label: "Cancel login", onPress: onClose }]}
+      />
+      <SafeAreaView style={styles.fill} edges={["bottom", "left", "right"]}>
         <KeyboardAvoidingView
           style={styles.fill}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -145,14 +146,9 @@ export function LemmyLoginModal({
                 {adapter.instance}
               </Text>
               {onChangeInstance ? (
-                <Text
-                  style={[
-                    t.type.small,
-                    { color: t.colors.accent, fontWeight: "600" },
-                  ]}
-                >
+                <JText variant="label" tone="accent">
                   Change
-                </Text>
+                </JText>
               ) : null}
             </Pressable>
 
@@ -239,7 +235,7 @@ export function LemmyLoginModal({
             ) : null}
 
             {error ? (
-              <View style={styles.errorRow}>
+              <View style={styles.errorRow} accessibilityRole="alert">
                 <Ionicons
                   name="alert-circle-outline"
                   size={16}
@@ -266,19 +262,19 @@ export function LemmyLoginModal({
                 styles.submit,
                 {
                   borderRadius: t.radius.md,
-                  backgroundColor: canSubmit
-                    ? t.colors.lemmyActive
-                    : t.colors.border,
+                  backgroundColor:
+                    canSubmit || busy ? t.colors.lemmyActive : t.colors.border,
                 },
               ]}
             >
               {busy ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={submitInk} />
               ) : (
                 <Text
+                  maxFontSizeMultiplier={t.maxFontScale.title}
                   style={[
                     t.type.title,
-                    { color: canSubmit ? "#fff" : t.colors.textTertiary },
+                    { color: canSubmit ? submitInk : t.colors.textTertiary },
                   ]}
                 >
                   Log in
@@ -317,14 +313,6 @@ export function LemmyLoginModal({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   body: { padding: 20 },
   instanceRow: {
     flexDirection: "row",

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -15,6 +14,8 @@ import { compactNumber } from "../format";
 import { SourcePill } from "../components/SourcePill";
 import { CommentItem } from "../components/CommentItem";
 import { LoadingView, ErrorView } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { Chip } from "../components/Chip";
 import { buildCommentTree, flattenVisible } from "../../core/comment-tree";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MergedDiscussion">;
@@ -87,109 +88,60 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      <SafeAreaView style={styles.fill} edges={["top"]}>
-        <View style={[styles.bar, { borderBottomColor: t.colors.border }]}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <Ionicons name="chevron-back" size={26} color={t.colors.text} />
-          </Pressable>
-          <View style={{ flex: 1, marginLeft: 8 }}>
-            <Text
-              style={[t.type.title, { color: t.colors.text }]}
-              numberOfLines={1}
-            >
-              Discussions
-            </Text>
-            <Text
-              style={[t.type.small, { color: t.colors.textTertiary }]}
-              numberOfLines={1}
-            >
-              {posts.length} communities across both networks
-            </Text>
-          </View>
+      <ScreenHeader
+        title="Discussions"
+        subtitle={`${posts.length} communities across both networks`}
+        back={() => navigation.goBack()}
+      />
+
+      {showFilter ? (
+        <View
+          accessibilityRole="radiogroup"
+          style={[styles.segments, { borderBottomColor: t.colors.border }]}
+        >
+          {SEGMENTS.map((s) => (
+            <Chip
+              key={s.id}
+              label={s.label}
+              role="radio"
+              selected={filter === s.id}
+              onPress={() => setFilter(s.id)}
+            />
+          ))}
         </View>
+      ) : null}
 
-        {showFilter ? (
-          <View
-            style={[styles.segments, { borderBottomColor: t.colors.border }]}
+      {loading ? (
+        <LoadingView label="Gathering discussions…" />
+      ) : error ? (
+        <ErrorView error={error} onRetry={reload} />
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+          <Text
+            style={[
+              t.type.headline,
+              {
+                color: t.colors.text,
+                paddingHorizontal: 16,
+                paddingTop: 12,
+              },
+            ]}
+            numberOfLines={3}
           >
-            {SEGMENTS.map((s) => {
-              const active = filter === s.id;
-              return (
-                <Pressable
-                  key={s.id}
-                  onPress={() => setFilter(s.id)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    styles.segment,
-                    {
-                      backgroundColor: active
-                        ? t.colors.accentActive
-                        : t.colors.bgElevated,
-                      borderColor: active
-                        ? t.colors.accentActive
-                        : t.colors.border,
-                      borderRadius: t.radius.pill,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      t.type.small,
-                      {
-                        color: active ? "#fff" : t.colors.textSecondary,
-                        fontWeight: "600",
-                      },
-                    ]}
-                  >
-                    {s.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+            {lead.title}
+          </Text>
 
-        {loading ? (
-          <LoadingView label="Gathering discussions…" />
-        ) : error ? (
-          <ErrorView error={error} onRetry={reload} />
-        ) : (
-          <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-            <Text
-              style={[
-                t.type.body,
-                {
-                  color: t.colors.text,
-                  fontWeight: "700",
-                  paddingHorizontal: 16,
-                  paddingTop: 12,
-                },
-              ]}
-              numberOfLines={3}
-            >
-              {lead.title}
-            </Text>
-
-            {sections.map((section) => (
-              <DiscussionSection
-                key={section.post.id}
-                section={section}
-                collapsed={collapsed}
-                onToggle={toggle}
-                onOpen={() =>
-                  navigation.navigate("Post", { post: section.post })
-                }
-              />
-            ))}
-          </ScrollView>
-        )}
-      </SafeAreaView>
+          {sections.map((section) => (
+            <DiscussionSection
+              key={section.post.id}
+              section={section}
+              collapsed={collapsed}
+              onToggle={toggle}
+              onOpen={() => navigation.navigate("Post", { post: section.post })}
+            />
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -215,7 +167,7 @@ function DiscussionSection({
   const shown = all.slice(0, PER_SECTION);
 
   return (
-    <View style={{ marginTop: 14 }}>
+    <View style={{ marginTop: 16 }}>
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
@@ -231,8 +183,8 @@ function DiscussionSection({
         <SourcePill source={post.source} instance={post.instance} size="xs" />
         <Text
           style={[
-            t.type.meta,
-            { color: t.colors.text, fontWeight: "700", flex: 1, marginLeft: 8 },
+            t.type.label,
+            { color: t.colors.text, flex: 1, marginLeft: 8 },
           ]}
           numberOfLines={1}
         >
@@ -243,8 +195,8 @@ function DiscussionSection({
         </Text>
         <Ionicons
           name="open-outline"
-          size={15}
-          color={t.colors.accent}
+          size={t.iconSize.sm}
+          color={t.colors.accentText}
           style={{ marginLeft: 8 }}
         />
       </Pressable>
@@ -272,9 +224,7 @@ function DiscussionSection({
           accessibilityLabel="Open full discussion"
           style={styles.more}
         >
-          <Text
-            style={[t.type.meta, { color: t.colors.accent, fontWeight: "600" }]}
-          >
+          <Text style={[t.type.label, { color: t.colors.accentText }]}>
             Open full discussion ({compactNumber(all.length - shown.length)}{" "}
             more) →
           </Text>
@@ -286,33 +236,27 @@ function DiscussionSection({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   segments: {
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  segment: {
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   sectionHead: {
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 10,
   },
-  more: { paddingHorizontal: 16, paddingVertical: 12 },
+  more: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: "center",
+  },
 });

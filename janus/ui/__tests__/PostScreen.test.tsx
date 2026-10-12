@@ -1,6 +1,11 @@
 import React from "react";
 import { Alert, Share } from "react-native";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import {
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
 import { PostScreen } from "../screens/PostScreen";
 import {
   renderWithAdapters,
@@ -41,6 +46,19 @@ describe("PostScreen", () => {
     expect(screen.getByText("A local image post")).toBeTruthy(); // header from route param
     expect(await screen.findByText("OP top comment")).toBeTruthy();
     expect(screen.getByText("A reply")).toBeTruthy(); // nested
+  });
+
+  it("titles the header with the community handle and goes back from it", async () => {
+    const adapters = makeAdapters({
+      lemmy: { getComments: async () => ({ items: [] }) },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    const header = screen.getByTestId("post-header");
+    expect(within(header).getByText(post.community.handle)).toBeTruthy();
+    expect(within(header).queryByText("Post")).toBeNull();
+    fireEvent.press(within(header).getByLabelText("Back"));
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+    await screen.findByText("No comments yet");
   });
 
   it("offline: labels the thread as cached instead of looking frozen", async () => {

@@ -10,12 +10,12 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useTheme } from "../theme";
+import { ScreenHeader } from "../components/ScreenHeader";
 import { openExternal } from "../links";
 import { getHfToken, setHfToken, clearHfToken } from "../../app/pangramToken";
 import {
@@ -301,7 +301,10 @@ export function AiLensScreen({ navigation }: Props) {
         style={[styles.stepBadge, { backgroundColor: t.colors.bgElevated }]}
       >
         <Text
-          style={[t.type.small, { color: t.colors.accent, fontWeight: "700" }]}
+          style={[
+            t.type.small,
+            { color: t.colors.accentText, fontWeight: "700" },
+          ]}
         >
           {n}
         </Text>
@@ -318,32 +321,12 @@ export function AiLensScreen({ navigation }: Props) {
   );
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          AI Lens
-        </Text>
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader title="AI Lens" back={() => navigation.goBack()} />
 
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
         <View style={[styles.intro, { backgroundColor: t.colors.bgElevated }]}>
-          <Ionicons name="scan-outline" size={18} color={t.colors.accent} />
+          <Ionicons name="scan-outline" size={18} color={t.colors.accentText} />
           <Text
             style={[
               t.type.small,
@@ -362,7 +345,7 @@ export function AiLensScreen({ navigation }: Props) {
             <Ionicons
               name="checkmark-circle"
               size={18}
-              color={t.colors.accent}
+              color={t.colors.accentText}
             />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <Text
@@ -413,12 +396,12 @@ export function AiLensScreen({ navigation }: Props) {
                 <Ionicons
                   name="speedometer-outline"
                   size={14}
-                  color={t.colors.accent}
+                  color={t.colors.accentText}
                 />
                 <Text
                   style={[
                     t.type.small,
-                    { color: t.colors.accent, marginLeft: 6 },
+                    { color: t.colors.accentText, marginLeft: 6 },
                   ]}
                 >
                   {benchRunning ? "Timing two checks…" : "Run speed test"}
@@ -451,12 +434,12 @@ export function AiLensScreen({ navigation }: Props) {
                     <Ionicons
                       name="hardware-chip-outline"
                       size={14}
-                      color={t.colors.accent}
+                      color={t.colors.accentText}
                     />
                     <Text
                       style={[
                         t.type.small,
-                        { color: t.colors.accent, marginLeft: 6 },
+                        { color: t.colors.accentText, marginLeft: 6 },
                       ]}
                     >
                       {aneRetrying ? "Recompiling…" : "Retry on Neural Engine"}
@@ -576,7 +559,7 @@ export function AiLensScreen({ navigation }: Props) {
                           {
                             backgroundColor:
                               policy[key] === tr
-                                ? t.colors.accent
+                                ? t.colors.accentActive
                                 : t.colors.bgElevated,
                           },
                         ]}
@@ -587,7 +570,7 @@ export function AiLensScreen({ navigation }: Props) {
                             {
                               color:
                                 policy[key] === tr
-                                  ? t.colors.bg
+                                  ? t.colors.onAccent
                                   : t.colors.textSecondary,
                               fontWeight: "700",
                             },
@@ -648,7 +631,7 @@ export function AiLensScreen({ navigation }: Props) {
                         {
                           backgroundColor:
                             policy.auto === mode
-                              ? t.colors.accent
+                              ? t.colors.accentActive
                               : t.colors.bgElevated,
                         },
                       ]}
@@ -659,7 +642,7 @@ export function AiLensScreen({ navigation }: Props) {
                           {
                             color:
                               policy.auto === mode
-                                ? t.colors.bg
+                                ? t.colors.onAccent
                                 : t.colors.textSecondary,
                             fontWeight: "700",
                           },
@@ -765,7 +748,7 @@ export function AiLensScreen({ navigation }: Props) {
                           {
                             backgroundColor:
                               policy[key] === n
-                                ? t.colors.accent
+                                ? t.colors.accentActive
                                 : t.colors.bgElevated,
                           },
                         ]}
@@ -776,7 +759,7 @@ export function AiLensScreen({ navigation }: Props) {
                             {
                               color:
                                 policy[key] === n
-                                  ? t.colors.bg
+                                  ? t.colors.onAccent
                                   : t.colors.textSecondary,
                               fontWeight: "700",
                             },
@@ -821,12 +804,12 @@ export function AiLensScreen({ navigation }: Props) {
                     <Ionicons
                       name="open-outline"
                       size={14}
-                      color={t.colors.accent}
+                      color={t.colors.accentText}
                     />
                     <Text
                       style={[
                         t.type.small,
-                        { color: t.colors.accent, marginLeft: 6 },
+                        { color: t.colors.accentText, marginLeft: 6 },
                       ]}
                     >
                       Open model page
@@ -846,12 +829,12 @@ export function AiLensScreen({ navigation }: Props) {
                       <Ionicons
                         name="refresh-outline"
                         size={14}
-                        color={t.colors.accent}
+                        color={t.colors.accentText}
                       />
                       <Text
                         style={[
                           t.type.small,
-                          { color: t.colors.accent, marginLeft: 6 },
+                          { color: t.colors.accentText, marginLeft: 6 },
                         ]}
                       >
                         Check approval status
@@ -865,7 +848,7 @@ export function AiLensScreen({ navigation }: Props) {
                       t.type.small,
                       {
                         color: accessNote.startsWith("Access granted")
-                          ? t.colors.accent
+                          ? t.colors.accentText
                           : t.colors.textSecondary,
                         marginTop: 8,
                       },
@@ -919,7 +902,7 @@ export function AiLensScreen({ navigation }: Props) {
                       styles.saveBtn,
                       {
                         backgroundColor: tokenInput.trim()
-                          ? t.colors.accent
+                          ? t.colors.accentActive
                           : t.colors.bgElevated,
                       },
                     ]}
@@ -929,7 +912,7 @@ export function AiLensScreen({ navigation }: Props) {
                         t.type.small,
                         {
                           color: tokenInput.trim()
-                            ? t.colors.bg
+                            ? t.colors.onAccent
                             : t.colors.textTertiary,
                           fontWeight: "700",
                         },
@@ -999,7 +982,7 @@ export function AiLensScreen({ navigation }: Props) {
                   backgroundColor:
                     working || !tokenSaved
                       ? t.colors.bgElevated
-                      : t.colors.accent,
+                      : t.colors.accentActive,
                 },
               ]}
             >
@@ -1007,7 +990,9 @@ export function AiLensScreen({ navigation }: Props) {
                 name="cloud-download-outline"
                 size={16}
                 color={
-                  working || !tokenSaved ? t.colors.textTertiary : t.colors.bg
+                  working || !tokenSaved
+                    ? t.colors.textTertiary
+                    : t.colors.onAccent
                 }
               />
               <Text
@@ -1017,7 +1002,7 @@ export function AiLensScreen({ navigation }: Props) {
                     color:
                       working || !tokenSaved
                         ? t.colors.textTertiary
-                        : t.colors.bg,
+                        : t.colors.onAccent,
                     fontWeight: "700",
                     marginLeft: 8,
                   },
@@ -1097,7 +1082,7 @@ export function AiLensScreen({ navigation }: Props) {
                 hitSlop={6}
                 style={{ marginRight: 14, marginTop: 2 }}
               >
-                <Text style={[t.type.small, { color: t.colors.accent }]}>
+                <Text style={[t.type.small, { color: t.colors.accentText }]}>
                   {label}
                 </Text>
               </Pressable>
@@ -1105,13 +1090,12 @@ export function AiLensScreen({ navigation }: Props) {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: { flexDirection: "row", alignItems: "center", paddingVertical: 8 },
   intro: {
     flexDirection: "row",
     alignItems: "flex-start",

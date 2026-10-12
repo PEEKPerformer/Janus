@@ -247,8 +247,9 @@ export const CommentItem = React.memo(function CommentItem({
               styles.badge,
               styles.newBadge,
               {
-                backgroundColor: t.colors.accent,
-                borderColor: t.colors.accent,
+                color: t.colors.onAccent,
+                backgroundColor: t.colors.accentActive,
+                borderColor: t.colors.accentActive,
               },
             ]}
           >
@@ -565,7 +566,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexShrink: 1,
   },
-  newBadge: { color: "#fff", overflow: "hidden" },
+  newBadge: { overflow: "hidden" },
   actionRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
   verdictRow: {
     flexDirection: "row",

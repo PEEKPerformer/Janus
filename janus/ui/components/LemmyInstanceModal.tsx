@@ -3,15 +3,17 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
+import { IconButton } from "./IconButton";
+import { ListRow } from "./ListRow";
+import { ScreenHeader } from "./ScreenHeader";
+import { SectionHeader } from "./SectionHeader";
 import {
   POPULAR_LEMMY_INSTANCES,
   normalizeInstance,
@@ -37,32 +39,35 @@ export function LemmyInstanceModal({
   const customValid = customHost.includes(".") && !customHost.includes(" ");
 
   return (
+    // A full-screen overlay (not an RN Modal): trap VoiceOver inside it and
+    // let the escape gesture (two-finger Z) close it.
     <View
       style={[
         StyleSheet.absoluteFill,
         { backgroundColor: t.colors.bg, zIndex: 110 },
       ]}
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
+      testID="lemmy-instance-picker"
     >
-      <SafeAreaView style={styles.fill}>
-        <View style={[styles.bar, { borderBottomColor: t.colors.border }]}>
-          <Text style={[t.type.title, { color: t.colors.text }]}>
-            Choose instance
-          </Text>
-          <Pressable
-            onPress={onClose}
-            hitSlop={14}
-            accessibilityRole="button"
-            accessibilityLabel="Close instance picker"
-          >
-            <Ionicons name="close" size={24} color={t.colors.text} />
-          </Pressable>
-        </View>
-
+      <ScreenHeader
+        title="Choose instance"
+        back={false}
+        actions={[
+          { icon: "close", label: "Close instance picker", onPress: onClose },
+        ]}
+      />
+      <SafeAreaView style={styles.fill} edges={["bottom", "left", "right"]}>
         <KeyboardAvoidingView
           style={styles.fill}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <View style={styles.customWrap}>
+          <View
+            style={{
+              padding: t.spacing.lg,
+              paddingBottom: t.spacing.sm,
+            }}
+          >
             <View
               style={[
                 styles.customBox,
@@ -70,12 +75,13 @@ export function LemmyInstanceModal({
                   backgroundColor: t.colors.bgElevated,
                   borderColor: t.colors.border,
                   borderRadius: t.radius.md,
+                  paddingLeft: t.spacing.md,
                 },
               ]}
             >
               <Ionicons
                 name="globe-outline"
-                size={16}
+                size={t.iconSize.sm}
                 color={t.colors.textTertiary}
               />
               <TextInput
@@ -91,26 +97,19 @@ export function LemmyInstanceModal({
                 style={[
                   t.type.body,
                   styles.customInput,
-                  { color: t.colors.text },
+                  { color: t.colors.text, marginLeft: t.spacing.sm },
                 ]}
                 accessibilityLabel="Custom instance"
               />
               {custom.length > 0 ? (
-                <Pressable
-                  onPress={() => customValid && onSelect(customHost)}
+                <IconButton
+                  icon="arrow-forward-circle"
+                  label="Use custom instance"
+                  size="lg"
+                  tone={customValid ? "accent" : "tertiary"}
                   disabled={!customValid}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Use custom instance"
-                >
-                  <Ionicons
-                    name="arrow-forward-circle"
-                    size={22}
-                    color={
-                      customValid ? t.colors.accent : t.colors.textTertiary
-                    }
-                  />
-                </Pressable>
+                  onPress={() => customValid && onSelect(customHost)}
+                />
               ) : null}
             </View>
           </View>
@@ -120,53 +119,27 @@ export function LemmyInstanceModal({
             keyExtractor={(i) => i}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
-              <Text
-                style={[
-                  t.type.small,
-                  styles.sectionHeader,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                POPULAR INSTANCES
-              </Text>
+              <SectionHeader title="Popular instances" first />
             }
-            renderItem={({ item }) => {
-              const active = item === current;
-              return (
-                <Pressable
-                  onPress={() => onSelect(item)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={item}
-                  style={({ pressed }) => [
-                    styles.row,
-                    {
-                      borderBottomColor: t.colors.border,
-                      backgroundColor: pressed
-                        ? t.colors.cardPressed
-                        : "transparent",
-                    },
-                  ]}
-                >
-                  <Ionicons name="planet" size={18} color={t.colors.lemmy} />
-                  <Text
-                    style={[
-                      t.type.body,
-                      { color: t.colors.text, marginLeft: 12, flex: 1 },
-                    ]}
-                  >
-                    {item}
-                  </Text>
-                  {active ? (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={20}
-                      color={t.colors.accent}
-                    />
-                  ) : null}
-                </Pressable>
-              );
-            }}
+            renderItem={({ item, index }) => (
+              <ListRow
+                title={item}
+                icon="planet"
+                iconTint={t.colors.lemmy}
+                accessory="check"
+                selected={item === current}
+                surface="none"
+                position={
+                  index === POPULAR_LEMMY_INSTANCES.length - 1
+                    ? "last"
+                    : index === 0
+                      ? "first"
+                      : "middle"
+                }
+                accessibilityLabel={item}
+                onPress={() => onSelect(item)}
+              />
+            )}
           />
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -176,35 +149,11 @@ export function LemmyInstanceModal({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  customWrap: { padding: 16, paddingBottom: 8 },
   customBox: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    height: 46,
+    minHeight: 46,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  customInput: { flex: 1, marginLeft: 8, paddingVertical: 0 },
-  sectionHeader: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  customInput: { flex: 1, paddingVertical: 10 },
 });

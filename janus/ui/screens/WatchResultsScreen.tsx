@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -13,6 +11,7 @@ import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
 import { relativeTime, compactNumber } from "../format";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import { runWatch, runCommentWatch, type WatchAdapters } from "../runWatch";
 import {
   getSearch,
@@ -95,54 +94,30 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <View style={{ flex: 1, marginLeft: 8 }}>
-          <Text
-            style={[t.type.title, { color: t.colors.text }]}
-            numberOfLines={1}
-          >
-            {watch?.query ?? "Watch"}
-          </Text>
-          <Text
-            style={[
-              t.type.small,
-              {
-                color: newCount > 0 ? t.colors.accent : t.colors.textTertiary,
-                fontWeight: newCount > 0 ? "700" : "400",
-              },
-            ]}
-            numberOfLines={1}
-          >
-            {newCount > 0
-              ? `${newCount} new since last check`
-              : isComments
-                ? (watch?.seriesLabel ?? "comments")
-                : "no new results"}
-          </Text>
-        </View>
-        {isComments && editionPost ? (
-          <Pressable
-            onPress={() => openThread()}
-            accessibilityRole="button"
-            accessibilityLabel="Open the thread"
-            hitSlop={8}
-          >
-            <Ionicons name="open-outline" size={20} color={t.colors.accent} />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title={watch?.query ?? "Watch"}
+        subtitle={
+          newCount > 0
+            ? `${newCount} new since last check`
+            : isComments
+              ? (watch?.seriesLabel ?? "comments")
+              : "no new results"
+        }
+        back={() => navigation.goBack()}
+        actions={
+          isComments && editionPost
+            ? [
+                {
+                  icon: "open-outline",
+                  label: "Open the thread",
+                  onPress: () => openThread(),
+                  tone: "accent",
+                },
+              ]
+            : undefined
+        }
+      />
 
       {!watch ? (
         <EmptyView title="Watch not found" detail="It may have been removed." />
@@ -226,7 +201,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               icon="chatbubbles-outline"
             />
           }
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
         />
       ) : (
         <FlashList
@@ -236,10 +211,14 @@ export function WatchResultsScreen({ route, navigation }: Props) {
             <View>
               {!seenOnArrival.has(item.id) ? (
                 <View
-                  style={[styles.newTag, { backgroundColor: t.colors.accent }]}
+                  style={[
+                    styles.newTag,
+                    { backgroundColor: t.colors.accentActive },
+                  ]}
                 >
                   <Text
-                    style={[t.type.small, { color: "#fff", fontWeight: "700" }]}
+                    maxFontSizeMultiplier={t.maxFontScale.micro}
+                    style={[t.type.micro, { color: t.colors.onAccent }]}
                   >
                     NEW
                   </Text>
@@ -267,22 +246,21 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               icon="search-outline"
             />
           }
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: { flexDirection: "row", alignItems: "center", paddingVertical: 8 },
   newTag: {
     position: "absolute",
     top: 8,
     right: 16,
     zIndex: 2,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
   },

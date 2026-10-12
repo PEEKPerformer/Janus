@@ -1,21 +1,27 @@
 import React, { useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
 import { TAG_COLORS, type UserTag } from "../../app/userTags";
+import { Button } from "./Button";
+import { JText } from "./JText";
+import { Sheet } from "./Sheet";
+
+/** Spoken names for the fixed tag palette (VoiceOver reads these, not hex). */
+const COLOR_NAMES: Record<string, string> = {
+  "#8b7cff": "lavender",
+  "#ff6a3d": "ember",
+  "#18d6a6": "mint",
+  "#3d9bff": "sky",
+  "#f9ca24": "gold",
+  "#e84393": "rose",
+};
+
+const SWATCH = 30;
 
 /**
- * RES-style tag editor: a small sheet to pin a private label + color on a
- * user. Local-only; shown wherever the handle appears (both networks).
+ * RES-style tag editor: a small {@link Sheet} to pin a private label + color
+ * on a user. Local-only; shown wherever the handle appears (both networks).
  */
 export function UserTagEditor({
   visible,
@@ -50,159 +56,135 @@ export function UserTagEditor({
   };
 
   return (
-    <Modal
+    <Sheet
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
+      keyboardAware
+      dismissLabel="Close tag editor"
+      accessibilityLabel={`Tag ${handle}`}
+      testID="user-tag-editor"
     >
-      <Pressable
-        style={[styles.backdrop, { backgroundColor: t.colors.overlay }]}
-        onPress={onClose}
-        accessibilityLabel="Close tag editor"
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.center}
-        >
-          <Pressable
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: t.colors.bgElevated,
-                borderColor: t.colors.border,
-                borderRadius: t.radius.lg,
-              },
-            ]}
-            onPress={() => {}}
+      <View style={{ paddingHorizontal: t.spacing.md }}>
+        <View style={styles.headerRow}>
+          <Ionicons name="pricetag" size={t.iconSize.sm} color={color} />
+          <JText
+            variant="headline"
+            numberOfLines={1}
+            accessibilityRole="header"
+            style={[styles.flex, { marginLeft: t.spacing.sm }]}
           >
-            <View style={styles.headerRow}>
-              <Ionicons name="pricetag" size={16} color={color} />
-              <Text
+            Tag {handle}
+          </JText>
+        </View>
+        <JText
+          variant="small"
+          tone="tertiary"
+          style={{ marginTop: t.spacing.xxs }}
+        >
+          Private note, shown wherever they appear — on both networks.
+        </JText>
+        <TextInput
+          value={label}
+          onChangeText={setLabel}
+          placeholder="e.g. GPU expert · met in r/buildapc"
+          placeholderTextColor={t.colors.textTertiary}
+          autoFocus
+          maxLength={40}
+          returnKeyType="done"
+          onSubmitEditing={save}
+          accessibilityLabel="Tag text"
+          style={[
+            styles.input,
+            {
+              borderColor: t.colors.border,
+              borderRadius: t.radius.md,
+              color: t.colors.text,
+              backgroundColor: t.colors.bg,
+              paddingHorizontal: t.spacing.md,
+              paddingVertical: t.spacing.md,
+              marginTop: t.spacing.md,
+            },
+            t.type.body,
+          ]}
+        />
+        <View
+          style={[styles.swatchRow, { marginTop: t.spacing.sm }]}
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Tag color"
+        >
+          {TAG_COLORS.map((c) => (
+            <Pressable
+              key={c}
+              onPress={() => setColor(c)}
+              accessibilityRole="radio"
+              accessibilityLabel={`Tag color ${COLOR_NAMES[c] ?? c}`}
+              accessibilityState={{
+                checked: color === c,
+                selected: color === c,
+              }}
+              // 30pt dot inside a 44pt target.
+              style={styles.swatchHit}
+            >
+              <View
                 style={[
-                  t.type.body,
-                  {
-                    color: t.colors.text,
-                    fontWeight: "700",
-                    marginLeft: 8,
-                    flex: 1,
+                  styles.swatch,
+                  { backgroundColor: c },
+                  color === c && {
+                    borderWidth: 2.5,
+                    borderColor: t.colors.text,
                   },
                 ]}
-                numberOfLines={1}
-              >
-                Tag {handle}
-              </Text>
-            </View>
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textTertiary, marginTop: 2 },
-              ]}
-            >
-              Private note, shown wherever they appear — on both networks.
-            </Text>
-            <TextInput
-              value={label}
-              onChangeText={setLabel}
-              placeholder="e.g. GPU expert · met in r/buildapc"
-              placeholderTextColor={t.colors.textTertiary}
-              autoFocus
-              maxLength={40}
-              onSubmitEditing={save}
-              accessibilityLabel="Tag text"
-              style={[
-                styles.input,
-                {
-                  borderColor: t.colors.border,
-                  borderRadius: t.radius.md,
-                  color: t.colors.text,
-                  backgroundColor: t.colors.bg,
-                },
-                t.type.body,
-              ]}
+              />
+            </Pressable>
+          ))}
+        </View>
+        <View style={[styles.btnRow, { marginTop: t.spacing.md }]}>
+          {current ? (
+            <Button
+              title="Remove"
+              variant="destructive"
+              size="sm"
+              accessibilityLabel="Remove tag"
+              haptic="warning"
+              onPress={() => {
+                onSave(null);
+                onClose();
+              }}
             />
-            <View style={styles.swatchRow}>
-              {TAG_COLORS.map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setColor(c)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Tag color ${c}`}
-                  accessibilityState={{ selected: color === c }}
-                  style={[
-                    styles.swatch,
-                    { backgroundColor: c },
-                    color === c && {
-                      borderWidth: 2.5,
-                      borderColor: t.colors.text,
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-            <View style={styles.btnRow}>
-              {current ? (
-                <Pressable
-                  onPress={() => {
-                    onSave(null);
-                    onClose();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove tag"
-                  hitSlop={8}
-                >
-                  <Text style={[t.type.meta, { color: t.colors.danger }]}>
-                    Remove
-                  </Text>
-                </Pressable>
-              ) : null}
-              <View style={{ flex: 1 }} />
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-                hitSlop={8}
-                style={{ marginRight: 20 }}
-              >
-                <Text style={[t.type.meta, { color: t.colors.textSecondary }]}>
-                  Cancel
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={save}
-                accessibilityRole="button"
-                accessibilityLabel="Save tag"
-                hitSlop={8}
-              >
-                <Text
-                  style={[
-                    t.type.meta,
-                    { color: t.colors.accent, fontWeight: "700" },
-                  ]}
-                >
-                  Save
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+          ) : null}
+          <View style={styles.flex} />
+          <Button
+            title="Cancel"
+            variant="secondary"
+            size="sm"
+            accessibilityLabel="Cancel"
+            onPress={onClose}
+            style={{ marginRight: t.spacing.sm }}
+          />
+          <Button
+            title="Save"
+            size="sm"
+            accessibilityLabel="Save tag"
+            haptic="light"
+            onPress={save}
+          />
+        </View>
+      </View>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1 },
-  center: { flex: 1, justifyContent: "center", padding: 24 },
-  sheet: { padding: 18, borderWidth: StyleSheet.hairlineWidth },
+  flex: { flex: 1 },
   headerRow: { flexDirection: "row", alignItems: "center" },
-  input: {
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginTop: 12,
+  input: { borderWidth: StyleSheet.hairlineWidth },
+  swatchRow: { flexDirection: "row" },
+  swatchHit: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  swatchRow: { flexDirection: "row", marginTop: 14 },
-  swatch: { width: 30, height: 30, borderRadius: 15, marginRight: 12 },
-  btnRow: { flexDirection: "row", alignItems: "center", marginTop: 18 },
+  swatch: { width: SWATCH, height: SWATCH, borderRadius: SWATCH / 2 },
+  btnRow: { flexDirection: "row", alignItems: "center" },
 });

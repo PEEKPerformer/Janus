@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,15 +8,18 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
-import { EmptyView } from "../components/StateViews";
+import { EmptyView, LoadingView } from "../components/StateViews";
+import { Button } from "../components/Button";
+import { IconButton } from "../components/IconButton";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { SectionHeader } from "../components/SectionHeader";
 import {
   initThreadSeries,
   isFollowedSeries,
@@ -177,7 +179,7 @@ export function BriefingScreen({ navigation }: Props) {
           style={[
             t.type.small,
             {
-              color: hasNews ? t.colors.accent : t.colors.textTertiary,
+              color: hasNews ? t.colors.accentText : t.colors.textTertiary,
               marginTop: 2,
               fontWeight: hasNews ? "700" : "400",
             },
@@ -208,7 +210,9 @@ export function BriefingScreen({ navigation }: Props) {
                 <Ionicons
                   name="notifications-outline"
                   size={11}
-                  color={w.unseen > 0 ? t.colors.accent : t.colors.textTertiary}
+                  color={
+                    w.unseen > 0 ? t.colors.accentText : t.colors.textTertiary
+                  }
                 />
                 <Text
                   style={[
@@ -224,7 +228,7 @@ export function BriefingScreen({ navigation }: Props) {
                     style={[
                       t.type.small,
                       {
-                        color: t.colors.accent,
+                        color: t.colors.accentText,
                         fontWeight: "700",
                         marginLeft: 4,
                       },
@@ -240,14 +244,12 @@ export function BriefingScreen({ navigation }: Props) {
 
         {b.topNew.length > 0 ? (
           <View style={{ marginTop: 8 }}>
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textTertiary, marginBottom: 2 },
-              ]}
-            >
-              TOP NEW THREADS
-            </Text>
+            <SectionHeader
+              title="Top new threads"
+              inset={false}
+              first
+              style={styles.cardSection}
+            />
             {b.topNew.map((c) => (
               <Pressable
                 key={c.id}
@@ -266,7 +268,7 @@ export function BriefingScreen({ navigation }: Props) {
                   <Text
                     style={[
                       t.type.small,
-                      { color: t.colors.accent, fontWeight: "700" },
+                      { color: t.colors.accentText, fontWeight: "700" },
                     ]}
                   >
                     ▲{compactNumber(c.score)}
@@ -318,35 +320,20 @@ export function BriefingScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          Briefing
-        </Text>
-        {loading ? (
-          <ActivityIndicator size="small" color={t.colors.accent} />
-        ) : items ? (
-          <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-            {newsCount > 0 ? `${newsCount} to catch up` : "All caught up"}
-          </Text>
-        ) : null}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title="Briefing"
+        back={() => navigation.goBack()}
+        subtitle={
+          loading
+            ? "Checking…"
+            : items
+              ? newsCount > 0
+                ? `${newsCount} to catch up`
+                : "All caught up"
+              : undefined
+        }
+      />
 
       <ScrollView
         refreshControl={
@@ -360,18 +347,7 @@ export function BriefingScreen({ navigation }: Props) {
       >
         {suggestions.length > 0 ? (
           <View>
-            <Text
-              style={[
-                t.type.small,
-                {
-                  color: t.colors.textTertiary,
-                  marginHorizontal: 16,
-                  marginTop: 8,
-                },
-              ]}
-            >
-              FROM YOUR READING
-            </Text>
+            <SectionHeader title="From your reading" first />
             {suggestions.map((s) => (
               <View
                 key={`${s.communityId} ${s.seriesKey}`}
@@ -391,7 +367,12 @@ export function BriefingScreen({ navigation }: Props) {
                     {s.communityHandle} · you've read {s.editionsSeen} editions
                   </Text>
                 </View>
-                <Pressable
+                <Button
+                  title="Follow"
+                  variant="ghost"
+                  size="sm"
+                  haptic="light"
+                  accessibilityLabel={`Follow ${s.label}`}
                   onPress={() => {
                     followSeries({
                       title: s.sampleTitle,
@@ -403,20 +384,12 @@ export function BriefingScreen({ navigation }: Props) {
                     });
                     void refresh(true);
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Follow ${s.label}`}
-                  hitSlop={8}
-                >
-                  <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.accent, fontWeight: "700" },
-                    ]}
-                  >
-                    Follow
-                  </Text>
-                </Pressable>
-                <Pressable
+                />
+                <IconButton
+                  icon="close"
+                  size="sm"
+                  tone="tertiary"
+                  label={`Dismiss suggestion ${s.label}`}
                   onPress={() => {
                     dismissSeriesSuggestion(s.communityId, s.seriesKey);
                     setSuggestions((prev) =>
@@ -429,34 +402,14 @@ export function BriefingScreen({ navigation }: Props) {
                       ),
                     );
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Dismiss suggestion ${s.label}`}
-                  hitSlop={8}
-                  style={{ marginLeft: 14 }}
-                >
-                  <Ionicons
-                    name="close"
-                    size={15}
-                    color={t.colors.textTertiary}
-                  />
-                </Pressable>
+                />
               </View>
             ))}
           </View>
         ) : null}
 
         {items === null ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={t.colors.accent} />
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textTertiary, marginTop: 10 },
-              ]}
-            >
-              Checking your megathreads…
-            </Text>
-          </View>
+          <LoadingView label="Checking your megathreads…" />
         ) : items.length === 0 ? (
           <EmptyView
             title="No series followed yet"
@@ -467,23 +420,18 @@ export function BriefingScreen({ navigation }: Props) {
           items.map(card)
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-  },
-  center: { alignItems: "center", paddingTop: 80 },
+  cardSection: { marginTop: 0, paddingBottom: 2 },
   card: {
     marginHorizontal: 12,
     marginVertical: 6,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   cardHead: {
@@ -519,8 +467,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginVertical: 4,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
+    paddingVertical: 4,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
 });

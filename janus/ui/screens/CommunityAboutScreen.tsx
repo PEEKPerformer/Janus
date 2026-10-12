@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -17,6 +16,8 @@ import { isHttpUrl } from "../links";
 import { Markdown } from "../components/Markdown";
 import { CommunityTwinsCard } from "../components/CommunityTwinsCard";
 import { ErrorView, LoadingView } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { SectionHeader } from "../components/SectionHeader";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 
@@ -95,40 +96,15 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     }
   };
 
-  const header = (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ backgroundColor: t.colors.bgElevated }}
-    >
-      <View style={[styles.appBar, { borderBottomColor: t.colors.border }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={styles.barIcon}
-        >
-          <Ionicons name="chevron-back" size={26} color={t.colors.text} />
-        </Pressable>
-        <Text
-          style={[t.type.title, { color: t.colors.text, flex: 1 }]}
-          numberOfLines={1}
-        >
-          {community.handle}
-        </Text>
-      </View>
-    </SafeAreaView>
-  );
-
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      {header}
+      <ScreenHeader title={community.handle} back={() => navigation.goBack()} />
       {loading && !full ? (
         <LoadingView label="Loading community…" />
       ) : error && !full ? (
         <ErrorView error={error} onRetry={reload} />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxl }}>
           {isHttpUrl(community.banner) ? (
             <Image
               source={{ uri: community.banner }}
@@ -198,6 +174,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                     : `Join ${community.handle}`
                 }
                 accessibilityState={{ selected: subscribed }}
+                hitSlop={{ top: 4, bottom: 4 }}
                 style={[
                   styles.joinBtn,
                   {
@@ -212,11 +189,13 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                 ]}
               >
                 <Text
+                  maxFontSizeMultiplier={t.maxFontScale.headline}
                   style={[
-                    t.type.body,
+                    t.type.headline,
                     {
-                      color: subscribed ? t.colors.textSecondary : "#fff",
-                      fontWeight: "700",
+                      color: subscribed
+                        ? t.colors.textSecondary
+                        : t.colors.onAccent,
                     },
                   ]}
                 >
@@ -243,7 +222,11 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                 },
               ]}
             >
-              <Ionicons name="book-outline" size={20} color={t.colors.accent} />
+              <Ionicons
+                name="book-outline"
+                size={t.iconSize.md}
+                color={t.colors.accentText}
+              />
               <Text
                 style={[
                   t.type.body,
@@ -269,30 +252,14 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
 
           {description ? (
             <View style={styles.section}>
-              <Text
-                style={[
-                  t.type.small,
-                  styles.sectionTitle,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                ABOUT
-              </Text>
+              <SectionHeader title="About" inset={false} />
               <Markdown source={description} />
             </View>
           ) : null}
 
           {rules && rules.length > 0 ? (
             <View style={styles.section}>
-              <Text
-                style={[
-                  t.type.small,
-                  styles.sectionTitle,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                RULES
-              </Text>
+              <SectionHeader title="Rules" inset={false} />
               {rules.map((r, i) => (
                 <RuleRow key={`${r.name}-${i}`} index={i + 1} rule={r} />
               ))}
@@ -348,14 +315,6 @@ function RuleRow({ index, rule }: { index: number; rule: CommunityRule }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  appBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 48,
-    paddingHorizontal: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  barIcon: { padding: 8 },
   banner: { width: "100%", height: 110 },
   headRow: {
     flexDirection: "row",
@@ -374,12 +333,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    marginTop: 14,
+    marginTop: 12,
   },
   stat: { flex: 1 },
   joinBtn: {
-    paddingHorizontal: 22,
-    paddingVertical: 9,
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 8,
     borderWidth: StyleSheet.hairlineWidth,
   },
   linkRow: {
@@ -387,15 +348,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginHorizontal: 16,
     marginTop: 16,
-    padding: 14,
+    minHeight: 44,
+    padding: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  section: { paddingHorizontal: 16, marginTop: 20 },
-  sectionTitle: {
-    fontWeight: "700",
-    letterSpacing: 0.5,
-    marginBottom: 8,
-  },
+  section: { paddingHorizontal: 16 },
   rule: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 10,

@@ -16,10 +16,12 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useFeed } from "../hooks";
 import { useKeyboardHeight } from "../useKeyboardHeight";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { SourcePill } from "../components/SourcePill";
-import { ErrorView, SkeletonFeed } from "../components/StateViews";
+import { ErrorView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { showToast } from "../components/Toast";
 import { relativeTime } from "../format";
 import type { DirectMessage } from "../../core/model";
 
@@ -47,7 +49,6 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   const [pending, setPending] = useState<DirectMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState<string>();
   const counter = useRef(0);
 
   const merged = [...thread.items, ...pending].sort(
@@ -83,8 +84,11 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       setPending((p) => [...p, optimistic]);
       setDraft("");
     } catch {
-      setNotice("Couldn't send — try again");
-      setTimeout(() => setNotice(undefined), 2400);
+      showToast({
+        message: "Couldn't send — try again",
+        tone: "danger",
+        haptic: "warning",
+      });
     } finally {
       setSending(false);
     }
@@ -113,13 +117,18 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           <View pointerEvents="none">
             <Markdown
               source={item.body.text ?? ""}
-              color={mine ? "#fff" : t.colors.text}
+              color={mine ? t.colors.onAccent : t.colors.text}
             />
           </View>
           <Text
             style={[
+              t.type.small,
               styles.time,
-              { color: mine ? "rgba(255,255,255,0.7)" : t.colors.textTertiary },
+              {
+                color: mine
+                  ? withAlpha(t.colors.onAccent, 0.85)
+                  : t.colors.textTertiary,
+              },
             ]}
           >
             {relativeTime(item.createdAt)}
@@ -130,45 +139,26 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   };
 
   const header = (
-    <View
-      style={[
-        styles.bar,
-        { paddingTop: insets.top + 8, borderBottomColor: t.colors.border },
-      ]}
-    >
-      <Pressable
-        onPress={() => navigation.goBack()}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-      >
-        <Ionicons name="chevron-back" size={24} color={t.colors.text} />
-      </Pressable>
-      <Pressable
-        onPress={() =>
-          navigation.navigate("Profile", {
-            userId: correspondentId,
-            source,
-            handle,
-          })
-        }
-        style={styles.titleWrap}
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${handle}'s profile`}
-      >
-        <Text
-          style={[t.type.title, { color: t.colors.text }]}
-          numberOfLines={1}
-        >
-          {handle}
-        </Text>
+    <ScreenHeader
+      title={handle}
+      back={() => navigation.goBack()}
+      onTitlePress={() =>
+        navigation.navigate("Profile", {
+          userId: correspondentId,
+          source,
+          handle,
+        })
+      }
+      titleAccessibilityLabel={`Open ${handle}'s profile`}
+      titleAccessory={
         <SourcePill source={source} instance={instance} size="xs" />
-      </Pressable>
-    </View>
+      }
+    />
   );
 
   let body: React.ReactNode;
-  if (thread.loading && merged.length === 0) body = <SkeletonFeed />;
+  if (thread.loading && merged.length === 0)
+    body = <ListSkeleton variant="row" />;
   else if (thread.error && merged.length === 0)
     body = <ErrorView error={thread.error} onRetry={thread.refresh} />;
   else
@@ -190,20 +180,6 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {header}
       <View style={styles.fill}>{body}</View>
-      {notice ? (
-        <View
-          style={[
-            styles.toast,
-            {
-              bottom: (keyboard || insets.bottom) + 64,
-              backgroundColor: t.colors.bgElevated,
-              borderColor: t.colors.border,
-            },
-          ]}
-        >
-          <Text style={[t.type.meta, { color: t.colors.text }]}>{notice}</Text>
-        </View>
-      ) : null}
       <View
         style={[
           styles.composer,
@@ -234,9 +210,13 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         <Pressable
           onPress={send}
           disabled={sending || draft.trim().length === 0}
-          hitSlop={8}
+          hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Send message"
+          accessibilityState={{
+            disabled: sending || draft.trim().length === 0,
+            busy: sending,
+          }}
           style={[
             styles.send,
             {
@@ -248,12 +228,16 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           ]}
         >
           {sending ? (
-            <ActivityIndicator color="#fff" size="small" />
+            <ActivityIndicator color={t.colors.onAccent} size="small" />
           ) : (
             <Ionicons
               name="arrow-up"
               size={20}
-              color={draft.trim().length === 0 ? t.colors.textTertiary : "#fff"}
+              color={
+                draft.trim().length === 0
+                  ? t.colors.textTertiary
+                  : t.colors.onAccent
+              }
             />
           )}
         </Pressable>
@@ -264,21 +248,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  titleWrap: {
-    flex: 1,
-    marginLeft: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  bubbleRow: { flexDirection: "row", paddingHorizontal: 12, marginVertical: 3 },
+  bubbleRow: { flexDirection: "row", paddingHorizontal: 12, marginVertical: 2 },
   bubble: {
     maxWidth: "78%",
     paddingHorizontal: 12,
@@ -286,7 +256,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  time: { fontSize: 10, marginTop: 4, alignSelf: "flex-end" },
+  time: { marginTop: 4, alignSelf: "flex-end" },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -312,13 +282,5 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     alignItems: "center",
     justifyContent: "center",
-  },
-  toast: {
-    position: "absolute",
-    alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

@@ -16,7 +16,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Image } from "expo-image";
@@ -26,9 +25,13 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { useAsync, useOffline, usePackState } from "../hooks";
-import { useTheme } from "../theme";
+import { radius, useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView } from "../components/StateViews";
+import { Button } from "../components/Button";
+import { IconButton } from "../components/IconButton";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { SectionHeader } from "../components/SectionHeader";
 import { Wormhole } from "../components/Wormhole";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
@@ -273,11 +276,12 @@ export function PlaneModeScreen({ navigation }: Props) {
           accessibilityRole="button"
           accessibilityLabel={`${n} posts`}
           accessibilityState={{ selected: value === n }}
+          hitSlop={{ top: 9, bottom: 9 }}
           style={[
             styles.chip,
             {
               backgroundColor:
-                value === n ? t.colors.accent : t.colors.bgElevated,
+                value === n ? t.colors.accentActive : t.colors.bgElevated,
             },
           ]}
         >
@@ -285,7 +289,7 @@ export function PlaneModeScreen({ navigation }: Props) {
             style={[
               t.type.small,
               {
-                color: value === n ? t.colors.bg : t.colors.textSecondary,
+                color: value === n ? t.colors.onAccent : t.colors.textSecondary,
                 fontWeight: "700",
               },
             ]}
@@ -354,18 +358,15 @@ export function PlaneModeScreen({ navigation }: Props) {
                 : `${progress.done} / ${progress.total} · ${progress.title}`
               : "Starting…"}
           </Text>
-          <Pressable
+          <Button
+            title="Stop"
+            variant="secondary"
+            accessibilityLabel="Stop packing"
             onPress={() => {
               stopRef.current = true;
             }}
-            accessibilityRole="button"
-            accessibilityLabel="Stop packing"
-            style={[styles.cancelBtn, { borderColor: t.colors.border }]}
-          >
-            <Text style={[t.type.body, { color: t.colors.textSecondary }]}>
-              Stop
-            </Text>
-          </Pressable>
+            style={{ marginTop: t.spacing.lg }}
+          />
         </View>
       ) : (
         <View>
@@ -397,7 +398,7 @@ export function PlaneModeScreen({ navigation }: Props) {
                 { backgroundColor: t.colors.bgElevated },
               ]}
             >
-              <Ionicons name="airplane" size={15} color={t.colors.accent} />
+              <Ionicons name="airplane" size={15} color={t.colors.accentText} />
               <Text
                 style={[
                   t.type.small,
@@ -454,19 +455,13 @@ export function PlaneModeScreen({ navigation }: Props) {
                 Pack specific communities, beyond the home feed
               </Text>
             </View>
-            <Pressable
-              onPress={() => setPickerOpen(true)}
+            <IconButton
+              icon="add-circle-outline"
+              label="Add a community to the pack"
+              tone={offline ? "tertiary" : "accent"}
               disabled={packing || offline}
-              accessibilityRole="button"
-              accessibilityLabel="Add a community to the pack"
-              hitSlop={8}
-            >
-              <Ionicons
-                name="add-circle-outline"
-                size={22}
-                color={offline ? t.colors.textTertiary : t.colors.accent}
-              />
-            </Pressable>
+              onPress={() => setPickerOpen(true)}
+            />
           </View>
           {prefs.communities.length > 0 ? (
             <View
@@ -572,7 +567,7 @@ export function PlaneModeScreen({ navigation }: Props) {
                       styles.segment,
                       {
                         backgroundColor: active
-                          ? t.colors.accent
+                          ? t.colors.accentActive
                           : t.colors.bgElevated,
                       },
                     ]}
@@ -581,7 +576,9 @@ export function PlaneModeScreen({ navigation }: Props) {
                       style={[
                         t.type.small,
                         {
-                          color: active ? t.colors.bg : t.colors.textSecondary,
+                          color: active
+                            ? t.colors.onAccent
+                            : t.colors.textSecondary,
                           fontWeight: "700",
                         },
                       ]}
@@ -610,7 +607,7 @@ export function PlaneModeScreen({ navigation }: Props) {
             // Manual packs take over the whole screen, so the only way this
             // button is visible while packing is a background refresh in flight.
             const disabled = offline || estimate === 0 || packing;
-            const tint = disabled ? t.colors.textTertiary : t.colors.bg;
+            const tint = disabled ? t.colors.textTertiary : t.colors.onAccent;
             return (
               <Pressable
                 onPress={() => void startPack()}
@@ -628,9 +625,8 @@ export function PlaneModeScreen({ navigation }: Props) {
                   {
                     backgroundColor: disabled
                       ? t.colors.bgElevated
-                      : pressed
-                        ? t.colors.cardPressed
-                        : t.colors.accent,
+                      : t.colors.accentActive,
+                    opacity: pressed && !disabled ? 0.85 : 1,
                   },
                 ]}
               >
@@ -681,29 +677,16 @@ export function PlaneModeScreen({ navigation }: Props) {
           ) : null}
 
           {outbox.length > 0 ? (
-            <View style={{ marginBottom: 6 }}>
-              <View style={styles.sectionHead}>
-                <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                  OUTBOX — SENDS WHEN YOU'RE ONLINE
-                </Text>
-                {!offline ? (
-                  <Pressable
-                    onPress={() => void sendOutboxNow()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Send outbox now"
-                    hitSlop={8}
-                  >
-                    <Text
-                      style={[
-                        t.type.small,
-                        { color: t.colors.accent, fontWeight: "700" },
-                      ]}
-                    >
-                      Send now
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
+            <View style={{ marginBottom: t.spacing.sm }}>
+              <SectionHeader
+                title="Outbox — sends when you're online"
+                first
+                action={
+                  offline
+                    ? undefined
+                    : { label: "Send now", onPress: () => void sendOutboxNow() }
+                }
+              />
               {outbox.map((entry) => (
                 <View
                   key={entry.id}
@@ -741,32 +724,26 @@ export function PlaneModeScreen({ navigation }: Props) {
                       </Text>
                     ) : null}
                   </View>
-                  <Pressable
+                  <IconButton
+                    icon="close-circle"
+                    size="sm"
+                    tone="tertiary"
+                    label="Discard queued action"
                     onPress={() => {
                       removeOutboxEntry(entry.id);
                       setVersion((v) => v + 1);
                     }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Discard queued action"
-                    hitSlop={10}
-                  >
-                    <Ionicons
-                      name="close-circle"
-                      size={17}
-                      color={t.colors.textTertiary}
-                    />
-                  </Pressable>
+                  />
                 </View>
               ))}
             </View>
           ) : null}
 
           {manifest ? (
-            <View style={styles.sectionHead}>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                PACKED {relativeTime(manifest.packedAt).toUpperCase()}
-              </Text>
-            </View>
+            <SectionHeader
+              title={`Packed ${relativeTime(manifest.packedAt)}`}
+              first
+            />
           ) : null}
         </View>
       )}
@@ -774,42 +751,23 @@ export function PlaneModeScreen({ navigation }: Props) {
   );
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          Plane Mode
-        </Text>
-        {items.length > 0 && !packing ? (
-          <Pressable
-            onPress={confirmClear}
-            accessibilityRole="button"
-            accessibilityLabel="Clear pack"
-            hitSlop={8}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={19}
-              color={t.colors.textSecondary}
-            />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title="Plane Mode"
+        back={() => navigation.goBack()}
+        actions={
+          items.length > 0 && !packing
+            ? [
+                {
+                  icon: "trash-outline",
+                  label: "Clear pack",
+                  tone: "secondary",
+                  onPress: confirmClear,
+                },
+              ]
+            : undefined
+        }
+      />
 
       <FlashList
         data={packing ? [] : items}
@@ -906,17 +864,12 @@ export function PlaneModeScreen({ navigation }: Props) {
           onClose={() => setPickerOpen(false)}
         />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-  },
   packingWrap: {
     alignItems: "center",
     paddingHorizontal: 32,
@@ -932,13 +885,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   progressFill: { height: 4, borderRadius: 2 },
-  cancelBtn: {
-    marginTop: 16,
-    paddingHorizontal: 22,
-    paddingVertical: 8,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
   offlineBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -947,7 +893,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: radius.md,
   },
   scopeRow: {
     flexDirection: "row",
@@ -976,15 +922,8 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 12,
     paddingVertical: 12,
-    borderRadius: 12,
-  },
-  sectionHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
+    minHeight: 44,
+    borderRadius: radius.md,
   },
   outboxRow: {
     flexDirection: "row",

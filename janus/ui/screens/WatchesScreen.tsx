@@ -9,7 +9,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -17,7 +16,8 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useTheme } from "../theme";
 import { relativeTime } from "../format";
-import { EmptyView } from "../components/StateViews";
+import { EmptyView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import {
   runWatch,
   runCommentWatch,
@@ -63,15 +63,18 @@ export function WatchesScreen({ navigation }: Props) {
   };
 
   const [watches, setWatches] = useState<SavedSearch[]>([]);
-  const [counts, setCounts] = useState<Record<string, number | "err" | undefined>>(
-    {},
-  );
+  const [counts, setCounts] = useState<
+    Record<string, number | "err" | undefined>
+  >({});
   const [checking, setChecking] = useState(false);
+  // Until the store has been read once, show a skeleton, not "No saved searches".
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(async () => {
     await initSavedSearches();
     const list = listSavedSearches();
     setWatches(list);
+    setLoaded(true);
     if (list.length === 0) return;
     setChecking(true);
     // Fetch each watch's current results and diff against its seen ring.
@@ -82,7 +85,13 @@ export function WatchesScreen({ navigation }: Props) {
             w.kind === "comments"
               ? (await runCommentWatch(w, ctx)).matches.map((c) => c.id)
               : (await runWatch(w, ctx)).map((p) => p.id);
-          return [w.id, unseenIds(w.seenIds, ids.map((id) => ({ id }))).length] as const;
+          return [
+            w.id,
+            unseenIds(
+              w.seenIds,
+              ids.map((id) => ({ id })),
+            ).length,
+          ] as const;
         } catch {
           return [w.id, "err" as const] as const;
         }
@@ -99,7 +108,10 @@ export function WatchesScreen({ navigation }: Props) {
     }, [refresh]),
   );
   useEffect(() => {
-    void initSavedSearches().then(() => setWatches(listSavedSearches()));
+    void initSavedSearches().then(() => {
+      setWatches(listSavedSearches());
+      setLoaded(true);
+    });
   }, []);
 
   const confirmRemove = (w: SavedSearch) => {
@@ -117,37 +129,35 @@ export function WatchesScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[t.type.title, { color: t.colors.text, flex: 1, marginLeft: 8 }]}
-        >
-          Saved searches
-        </Text>
-        {checking ? (
-          <ActivityIndicator size="small" color={t.colors.accent} />
-        ) : (
-          <Pressable
-            onPress={() => void refresh()}
-            accessibilityRole="button"
-            accessibilityLabel="Refresh watches"
-            hitSlop={8}
-          >
-            <Ionicons name="refresh" size={18} color={t.colors.textSecondary} />
-          </Pressable>
-        )}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title="Saved searches"
+        back={() => navigation.goBack()}
+        actions={
+          checking
+            ? undefined
+            : [
+                {
+                  icon: "refresh",
+                  label: "Refresh watches",
+                  onPress: () => void refresh(),
+                  tone: "secondary",
+                },
+              ]
+        }
+        trailing={
+          checking ? (
+            <View
+              style={styles.headerSpinner}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Checking watches"
+            >
+              <ActivityIndicator size="small" color={t.colors.accent} />
+            </View>
+          ) : undefined
+        }
+      />
 
       <FlashList
         data={watches}
@@ -157,7 +167,9 @@ export function WatchesScreen({ navigation }: Props) {
           const n = counts[item.id];
           return (
             <Pressable
-              onPress={() => navigation.navigate("WatchResults", { id: item.id })}
+              onPress={() =>
+                navigation.navigate("WatchResults", { id: item.id })
+              }
               onLongPress={() => confirmRemove(item)}
               accessibilityRole="button"
               accessibilityLabel={`Watch for ${item.query}${
@@ -177,19 +189,25 @@ export function WatchesScreen({ navigation }: Props) {
                 size={18}
                 color={
                   typeof n === "number" && n > 0
-                    ? t.colors.accent
+                    ? t.colors.accentText
                     : t.colors.textTertiary
                 }
               />
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text
-                  style={[t.type.body, { color: t.colors.text, fontWeight: "600" }]}
+                  style={[
+                    t.type.body,
+                    { color: t.colors.text, fontWeight: "600" },
+                  ]}
                   numberOfLines={1}
                 >
                   {item.query}
                 </Text>
                 <Text
-                  style={[t.type.small, { color: t.colors.textTertiary, marginTop: 1 }]}
+                  style={[
+                    t.type.small,
+                    { color: t.colors.textTertiary, marginTop: 1 },
+                  ]}
                   numberOfLines={1}
                 >
                   {scopeLabel(item)} ·{" "}
@@ -208,10 +226,16 @@ export function WatchesScreen({ navigation }: Props) {
                 <View
                   style={[
                     styles.badge,
-                    { backgroundColor: t.colors.accent, borderRadius: t.radius.pill },
+                    {
+                      backgroundColor: t.colors.accentActive,
+                      borderRadius: t.radius.pill,
+                    },
                   ]}
                 >
-                  <Text style={[t.type.small, { color: "#fff", fontWeight: "700" }]}>
+                  <Text
+                    maxFontSizeMultiplier={t.maxFontScale.label}
+                    style={[t.type.label, { color: t.colors.onAccent }]}
+                  >
                     {n} new
                   </Text>
                 </View>
@@ -228,26 +252,39 @@ export function WatchesScreen({ navigation }: Props) {
           );
         }}
         ListEmptyComponent={
-          <EmptyView
-            title="No saved searches"
-            detail="Run a search, then tap the bell to watch it. New matches across Reddit and Lemmy show up here."
-            icon="notifications-outline"
-          />
+          loaded ? (
+            <EmptyView
+              title="No saved searches"
+              detail="Run a search, then tap the bell to watch it. New matches across Reddit and Lemmy show up here."
+              icon="notifications-outline"
+              action={{
+                label: "Search",
+                onPress: () => navigation.navigate("Search"),
+              }}
+            />
+          ) : (
+            <ListSkeleton variant="row" />
+          )
         }
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: { flexDirection: "row", alignItems: "center", paddingVertical: 8 },
+  headerSpinner: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  badge: { paddingHorizontal: 9, paddingVertical: 3 },
+  badge: { paddingHorizontal: 8, paddingVertical: 2 },
 });

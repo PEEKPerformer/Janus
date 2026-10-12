@@ -9,7 +9,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -17,7 +16,8 @@ import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
-import { EmptyView } from "../components/StateViews";
+import { EmptyView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import {
   initReadLater,
   listReadLater,
@@ -110,42 +110,23 @@ export function ReadLaterScreen({ navigation }: Props) {
     source === "reddit" ? t.colors.reddit : t.colors.lemmy;
 
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-      edges={["top"]}
-    >
-      <View style={[styles.topBar, { paddingHorizontal: t.spacing.lg }]}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={8}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.accent} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          Read Later
-        </Text>
-        {entries.length > 0 ? (
-          <Pressable
-            onPress={confirmClear}
-            accessibilityRole="button"
-            accessibilityLabel="Clear Read Later"
-            hitSlop={8}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={19}
-              color={t.colors.textSecondary}
-            />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title="Read Later"
+        back={() => navigation.goBack()}
+        actions={
+          entries.length > 0
+            ? [
+                {
+                  icon: "trash-outline",
+                  label: "Clear Read Later",
+                  onPress: confirmClear,
+                  tone: "secondary",
+                },
+              ]
+            : undefined
+        }
+      />
 
       <FlashList
         data={entries}
@@ -211,7 +192,7 @@ export function ReadLaterScreen({ navigation }: Props) {
                     style={[
                       t.type.small,
                       {
-                        color: t.colors.accent,
+                        color: t.colors.accentText,
                         fontWeight: "700",
                         marginLeft: 4,
                       },
@@ -231,8 +212,8 @@ export function ReadLaterScreen({ navigation }: Props) {
                     onPress={() => remove(item.id)}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${item.title} from Read Later`}
-                    hitSlop={10}
-                    style={{ marginLeft: 10 }}
+                    hitSlop={14}
+                    style={{ marginLeft: 12 }}
                   >
                     <Ionicons
                       name="close-circle"
@@ -252,25 +233,24 @@ export function ReadLaterScreen({ navigation }: Props) {
           );
         }}
         ListEmptyComponent={
-          <EmptyView
-            title="Nothing queued"
-            detail="Tap the clock on any post to save it for later — no account needed."
-            icon="time-outline"
-          />
+          ready.loading && !ready.data ? (
+            <ListSkeleton variant="row" />
+          ) : (
+            <EmptyView
+              title="Nothing queued"
+              detail="Tap the clock on any post to save it for later — no account needed."
+              icon="time-outline"
+            />
+          )
         }
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-  },
   row: {
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,

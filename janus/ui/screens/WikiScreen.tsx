@@ -1,7 +1,5 @@
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -13,6 +11,7 @@ import { createSwrCache } from "../../app/swrCache";
 import { relativeTime } from "../format";
 import { Markdown } from "../components/Markdown";
 import { ErrorView, EmptyView, LoadingView } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Wiki">;
 
@@ -53,37 +52,11 @@ export function WikiScreen({ route, navigation }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      <SafeAreaView
-        edges={["top"]}
-        style={{ backgroundColor: t.colors.bgElevated }}
-      >
-        <View style={[styles.appBar, { borderBottomColor: t.colors.border }]}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={styles.barIcon}
-          >
-            <Ionicons name="chevron-back" size={26} color={t.colors.text} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text
-              style={[t.type.title, { color: t.colors.text }]}
-              numberOfLines={1}
-            >
-              Wiki
-            </Text>
-            <Text
-              style={[t.type.small, { color: t.colors.textTertiary }]}
-              numberOfLines={1}
-            >
-              {community.handle}
-              {slug !== "index" ? ` · ${slug}` : ""}
-            </Text>
-          </View>
-        </View>
-      </SafeAreaView>
+      <ScreenHeader
+        title="Wiki"
+        subtitle={`${community.handle}${slug !== "index" ? ` · ${slug}` : ""}`}
+        back={() => navigation.goBack()}
+      />
 
       {loading ? (
         <LoadingView label="Loading wiki…" />
@@ -101,7 +74,7 @@ export function WikiScreen({ route, navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textTertiary, marginTop: 24 },
+                { color: t.colors.textTertiary, marginTop: t.spacing.xl },
               ]}
             >
               {revised}
@@ -115,14 +88,5 @@ export function WikiScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  appBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 48,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  barIcon: { padding: 8 },
   body: { padding: 16, paddingBottom: 48 },
 });

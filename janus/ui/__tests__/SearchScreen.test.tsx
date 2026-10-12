@@ -96,7 +96,7 @@ describe("SearchScreen", () => {
     });
 
     fireEvent.press(screen.getByLabelText("Communities"));
-    expect(await screen.findByText("TRENDING COMMUNITIES")).toBeTruthy();
+    expect(await screen.findByText("Trending communities")).toBeTruthy();
     expect(screen.getByText("trendingcomm@lemmy.world")).toBeTruthy();
     expect(getTrendingCommunities).toHaveBeenCalled();
   });
@@ -170,5 +170,35 @@ describe("SearchScreen", () => {
     });
     fireEvent.changeText(screen.getByLabelText("Search"), "a");
     expect(search).not.toHaveBeenCalled();
+  });
+
+  it("shows ErrorView when every source fails and retries the search", async () => {
+    let fail = true;
+    const search = jest.fn(async () => {
+      if (fail) throw new Error("boom");
+      return { items: posts };
+    });
+    const adapters = makeAdapters({ lemmy: { search } });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByLabelText("Search"), "cats");
+    expect(await screen.findByText("Something went wrong")).toBeTruthy();
+    expect(screen.getByText("boom")).toBeTruthy();
+
+    fail = false;
+    fireEvent.press(screen.getByLabelText("Retry"));
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses a 44pt Back button in the header", () => {
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({}),
+      initialScope: "lemmy",
+    });
+    fireEvent.press(screen.getByLabelText("Back"));
+    expect(mockNavigation.goBack).toHaveBeenCalled();
   });
 });

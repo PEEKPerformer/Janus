@@ -105,6 +105,7 @@ import { SwipeableVoteRow } from "../components/SwipeableVoteRow";
 import { LoadMoreRow } from "../components/LoadMoreRow";
 import { CommentComposer } from "../components/CommentComposer";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import {
   buildCommentTree,
   flattenVisible,
@@ -1409,11 +1410,22 @@ export function PostScreen({ route, navigation }: Props) {
             />
             {obscured ? (
               <View
-                style={[styles.obscure, { borderRadius: t.radius.md }]}
+                style={[
+                  styles.obscure,
+                  {
+                    borderRadius: t.radius.md,
+                    backgroundColor: t.colors.mediaScrim,
+                  },
+                ]}
                 pointerEvents="none"
               >
-                <Ionicons name="eye-off" size={20} color="#fff" />
-                <Text style={[t.type.meta, { color: "#fff", marginTop: 4 }]}>
+                <Ionicons name="eye-off" size={20} color={t.colors.onMedia} />
+                <Text
+                  style={[
+                    t.type.meta,
+                    { color: t.colors.onMedia, marginTop: 4 },
+                  ]}
+                >
                   {post.isNSFW ? "NSFW" : "SPOILER"}
                 </Text>
               </View>
@@ -1688,10 +1700,18 @@ export function PostScreen({ route, navigation }: Props) {
             hitSlop={8}
             style={[
               styles.newPill,
-              { backgroundColor: t.colors.accent, borderRadius: t.radius.pill },
+              {
+                backgroundColor: t.colors.accentActive,
+                borderRadius: t.radius.pill,
+              },
             ]}
           >
-            <Text style={[t.type.small, { color: "#fff", fontWeight: "700" }]}>
+            <Text
+              style={[
+                t.type.small,
+                { color: t.colors.onAccent, fontWeight: "700" },
+              ]}
+            >
               {newIndices.length} new ↓
             </Text>
           </Pressable>
@@ -1709,7 +1729,7 @@ export function PostScreen({ route, navigation }: Props) {
           style={[
             styles.livePill,
             live && {
-              backgroundColor: t.colors.accent,
+              backgroundColor: t.colors.accentActive,
               borderRadius: t.radius.pill,
             },
           ]}
@@ -1717,13 +1737,13 @@ export function PostScreen({ route, navigation }: Props) {
           <Ionicons
             name="radio-outline"
             size={14}
-            color={live ? "#fff" : t.colors.textSecondary}
+            color={live ? t.colors.onAccent : t.colors.textSecondary}
           />
           {live ? (
             <Text
               style={[
                 t.type.small,
-                { color: "#fff", fontWeight: "700", marginLeft: 4 },
+                { color: t.colors.onAccent, fontWeight: "700", marginLeft: 4 },
               ]}
             >
               LIVE
@@ -1744,7 +1764,7 @@ export function PostScreen({ route, navigation }: Props) {
             style={[
               styles.livePill,
               !!aiScanning && {
-                backgroundColor: t.colors.accent,
+                backgroundColor: t.colors.accentActive,
                 borderRadius: t.radius.pill,
               },
             ]}
@@ -1752,13 +1772,17 @@ export function PostScreen({ route, navigation }: Props) {
             <Ionicons
               name="scan-outline"
               size={14}
-              color={aiScanning ? "#fff" : t.colors.textSecondary}
+              color={aiScanning ? t.colors.onAccent : t.colors.textSecondary}
             />
             {aiScanning ? (
               <Text
                 style={[
                   t.type.small,
-                  { color: "#fff", fontWeight: "700", marginLeft: 4 },
+                  {
+                    color: t.colors.onAccent,
+                    fontWeight: "700",
+                    marginLeft: 4,
+                  },
                 ]}
               >
                 {aiScanning.total > 0
@@ -1806,6 +1830,11 @@ export function PostScreen({ route, navigation }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title={post.community.handle || "Post"}
+        back={() => navigation.goBack()}
+        testID="post-header"
+      />
       {searchOpen ? (
         <View
           style={[
@@ -2142,7 +2171,7 @@ export function PostScreen({ route, navigation }: Props) {
             },
           ]}
         >
-          <Ionicons name="chevron-down" size={22} color="#fff" />
+          <Ionicons name="chevron-down" size={22} color={t.colors.onAccent} />
         </Pressable>
       ) : null}
       <SelectTextModal
@@ -2215,7 +2244,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.25)",
   },
   linkRow: {
     flexDirection: "row",

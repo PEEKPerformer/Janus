@@ -25,6 +25,7 @@ import { Markdown } from "../components/Markdown";
 import { CommentComposer } from "../components/CommentComposer";
 import { popularEmojiFor } from "../emojiPopular";
 import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import { compactNumber, relativeTime } from "../format";
 import { isHttpUrl } from "../links";
 import type { Post, Comment, User } from "../../core/model";
@@ -362,11 +363,19 @@ export function ProfileScreen({ route, navigation }: Props) {
                 },
               ]}
             >
-              <Ionicons name="mail-outline" size={15} color="#fff" />
+              <Ionicons
+                name="mail-outline"
+                size={15}
+                color={t.colors.onAccent}
+              />
               <Text
                 style={[
                   t.type.meta,
-                  { color: "#fff", marginLeft: 6, fontWeight: "600" },
+                  {
+                    color: t.colors.onAccent,
+                    marginLeft: 6,
+                    fontWeight: "600",
+                  },
                 ]}
               >
                 Message
@@ -622,8 +631,14 @@ export function ProfileScreen({ route, navigation }: Props) {
               },
             ]}
           >
-            <Ionicons name="archive-outline" size={16} color="#fff" />
-            <Text style={[t.type.body, { color: "#fff", marginLeft: 8 }]}>
+            <Ionicons
+              name="archive-outline"
+              size={16}
+              color={t.colors.onAccent}
+            />
+            <Text
+              style={[t.type.body, { color: t.colors.onAccent, marginLeft: 8 }]}
+            >
               Show archived history
             </Text>
           </Pressable>
@@ -718,7 +733,11 @@ export function ProfileScreen({ route, navigation }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: active ? "#fff" : t.colors.textSecondary },
+                    {
+                      color: active
+                        ? t.colors.onAccent
+                        : t.colors.textSecondary,
+                    },
                   ]}
                 >
                   {c ?? "All"}
@@ -787,6 +806,11 @@ export function ProfileScreen({ route, navigation }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      <ScreenHeader
+        title={handle}
+        back={() => navigation.goBack()}
+        testID="profile-header"
+      />
       {header}
       <View style={styles.fill}>{body}</View>
       {notice ? (

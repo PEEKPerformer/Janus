@@ -14,10 +14,12 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
+import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
-import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
+import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
 import { relativeTime } from "../format";
 import type { Conversation } from "../../core/model";
 
@@ -55,26 +57,7 @@ export function MessagesScreen({ navigation }: Props) {
   );
 
   const header = (
-    <View
-      style={[
-        styles.bar,
-        { paddingTop: insets.top + 8, borderBottomColor: t.colors.border },
-      ]}
-    >
-      <Pressable
-        onPress={() => navigation.goBack()}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-      >
-        <Ionicons name="chevron-back" size={24} color={t.colors.text} />
-      </Pressable>
-      <Text
-        style={[t.type.title, { color: t.colors.text, flex: 1, marginLeft: 8 }]}
-      >
-        Messages
-      </Text>
-    </View>
+    <ScreenHeader title="Messages" back={() => navigation.goBack()} />
   );
 
   const renderItem = ({ item }: { item: Conversation }) => {
@@ -106,7 +89,12 @@ export function MessagesScreen({ navigation }: Props) {
           },
         ]}
       >
-        <View style={styles.avatar}>
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: withAlpha(t.colors.textTertiary, 0.15) },
+          ]}
+        >
           <Ionicons name="person" size={18} color={t.colors.textTertiary} />
         </View>
         <View style={{ flex: 1, marginLeft: 12 }}>
@@ -132,7 +120,7 @@ export function MessagesScreen({ navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textTertiary, marginLeft: 6 },
+                { color: t.colors.textTertiary, marginLeft: 4 },
               ]}
             >
               {relativeTime(last.createdAt)}
@@ -147,10 +135,12 @@ export function MessagesScreen({ navigation }: Props) {
           </View>
         </View>
         {unread ? (
-          <View style={[styles.badge, { backgroundColor: t.colors.accent }]}>
-            <Text style={styles.badgeText}>
+          <View
+            style={[styles.badge, { backgroundColor: t.colors.accentActive }]}
+          >
+            <JText variant="micro" tone="onAccent">
               {item.unreadCount > 9 ? "9+" : item.unreadCount}
-            </Text>
+            </JText>
           </View>
         ) : null}
       </Pressable>
@@ -158,7 +148,15 @@ export function MessagesScreen({ navigation }: Props) {
   };
 
   let body: React.ReactNode;
-  if (convos.loading) body = <SkeletonFeed />;
+  if (signedIn.length === 0)
+    body = (
+      <EmptyView
+        title="Not signed in"
+        detail="Sign in to a Reddit or Lemmy account to see your messages."
+        icon="chatbubbles-outline"
+      />
+    );
+  else if (convos.loading) body = <ListSkeleton variant="row" />;
   else if (convos.error && convos.items.length === 0)
     body = <ErrorView error={convos.error} onRetry={convos.refresh} />;
   else
@@ -202,13 +200,6 @@ export function MessagesScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -222,17 +213,15 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(127,127,127,0.15)",
   },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   badge: {
     minWidth: 18,
-    height: 18,
+    minHeight: 18,
     borderRadius: 9,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 8,
   },
-  badgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
 });

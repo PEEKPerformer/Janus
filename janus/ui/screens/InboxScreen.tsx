@@ -17,7 +17,9 @@ import { useAggregateFeed, type AggregateSource } from "../hooks";
 import { useTheme } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { SourcePill } from "../components/SourcePill";
-import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
+import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
+import { ScreenHeader } from "../components/ScreenHeader";
+import { Button } from "../components/Button";
 import { relativeTime } from "../format";
 import { notificationTarget } from "../inboxTarget";
 import type { JanusId } from "../../core/ids";
@@ -137,54 +139,28 @@ export function InboxScreen({ navigation }: Props) {
 
   const header = (
     <View>
-      <View
-        style={[
-          styles.bar,
-          { paddingTop: insets.top + 8, borderBottomColor: t.colors.border },
+      <ScreenHeader
+        title="Notifications"
+        back={() => navigation.goBack()}
+        actions={[
+          {
+            icon: "chatbubbles-outline",
+            label: "Messages",
+            onPress: () => navigation.navigate("Messages"),
+          },
         ]}
-      >
-        <Pressable
-          onPress={() => navigation.goBack()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={24} color={t.colors.text} />
-        </Pressable>
-        <Text
-          style={[
-            t.type.title,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-        >
-          Notifications
-        </Text>
-        <Pressable
-          onPress={() => navigation.navigate("Messages")}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Messages"
-          style={{ marginRight: 16 }}
-        >
-          <Ionicons
-            name="chatbubbles-outline"
-            size={22}
-            color={t.colors.text}
-          />
-        </Pressable>
-        <Pressable
-          onPress={markAll}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Mark all as read"
-        >
-          <Text
-            style={[t.type.meta, { color: t.colors.accent, fontWeight: "600" }]}
-          >
-            Mark all read
-          </Text>
-        </Pressable>
-      </View>
+        trailing={
+          signedIn.length > 0 ? (
+            <Button
+              title="Mark all read"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel="Mark all as read"
+              onPress={markAll}
+            />
+          ) : undefined
+        }
+      />
       <View style={styles.tabs}>
         {FILTERS.map((f) => {
           const active = f.id === filter;
@@ -242,7 +218,7 @@ export function InboxScreen({ navigation }: Props) {
         <Ionicons
           name={KIND_ICON[item.kind] ?? "notifications-outline"}
           size={18}
-          color={unread ? t.colors.accent : t.colors.textTertiary}
+          color={unread ? t.colors.accentText : t.colors.textTertiary}
           style={{ marginTop: 2 }}
         />
         <View style={{ flex: 1, marginLeft: 12 }}>
@@ -268,7 +244,7 @@ export function InboxScreen({ navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textTertiary, marginLeft: 6 },
+                { color: t.colors.textTertiary, marginLeft: 4 },
               ]}
             >
               {relativeTime(item.createdAt)}
@@ -278,7 +254,7 @@ export function InboxScreen({ navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.textSecondary, marginTop: 1 },
+                { color: t.colors.textSecondary, marginTop: 2 },
               ]}
               numberOfLines={1}
             >
@@ -286,7 +262,7 @@ export function InboxScreen({ navigation }: Props) {
             </Text>
           ) : null}
           {item.body.text ? (
-            <View style={{ marginTop: 3 }} pointerEvents="none">
+            <View style={{ marginTop: 4 }} pointerEvents="none">
               <Markdown
                 source={item.body.text}
                 numberOfLines={3}
@@ -308,7 +284,7 @@ export function InboxScreen({ navigation }: Props) {
             name="chevron-forward"
             size={16}
             color={t.colors.textTertiary}
-            style={{ marginLeft: 6, marginTop: 2 }}
+            style={{ marginLeft: 8, marginTop: 2 }}
           />
         ) : null}
       </Pressable>
@@ -324,7 +300,7 @@ export function InboxScreen({ navigation }: Props) {
         icon="notifications-off-outline"
       />
     );
-  else if (inbox.loading) body = <SkeletonFeed />;
+  else if (inbox.loading) body = <ListSkeleton variant="row" />;
   else if (inbox.error && inbox.items.length === 0)
     body = <ErrorView error={inbox.error} onRetry={inbox.refresh} />;
   else
@@ -369,13 +345,6 @@ export function InboxScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   tabs: {
     flexDirection: "row",
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -384,7 +353,9 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     alignItems: "center",
-    paddingVertical: 11,
+    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: "center",
     borderBottomWidth: 2,
   },
   row: {
