@@ -1,0 +1,294 @@
+import React from "react";
+import { FlashList } from "@shopify/flash-list";
+
+import { useTheme } from "../../theme";
+import { GalleryGrid } from "../../components/GalleryGrid";
+import {
+  EmptyView,
+  ErrorView,
+  ListSkeleton,
+  SkeletonFeed,
+} from "../../components/StateViews";
+import type { FeedState } from "../../hooks";
+import type { AiVerdict } from "../../../app/aiLens";
+import type { FeedEntry } from "../../../app/crosspostCollapse";
+import type { SwipeConfig } from "../../../app/settingsStore";
+import { GatedContentError } from "../../../core/errors";
+import type { SourceAdapter } from "../../../core/adapter";
+import type { JanusId } from "../../../core/ids";
+import type { Community, Post } from "../../../core/model";
+import { errorWantsRedditSignIn, feedErrorCopy } from "./feedErrors";
+import { FeedRow, type FeedRowActions } from "./FeedRow";
+import { GatedCommunityView } from "./GatedCommunityView";
+import { ConnectivityEmptyView } from "./ConnectivityEmptyView";
+import { isFeedConnectivityError } from "../../feedFailures";
+import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
+import type { AdapterForEntity, ViewMode } from "./types";
+
+/** What each list row needs; read fresh every render (the rows are memo'd). */
+export interface FeedListRows {
+  entries: FeedEntry[];
+  /** Optimistic posts, index-aligned with `entries` (also the grid's data). */
+  galleryPosts: Post[];
+  effectivePost: (p: Post) => Post;
+  adapterForEntity: AdapterForEntity;
+  allowDownvote: (p: Post) => boolean;
+  swipe: SwipeConfig;
+  haptics: boolean;
+  compact: boolean;
+  aiFeedVerdicts: Map<string, AiVerdict>;
+  showHumanChip: boolean;
+  isAiPending: (p: Post) => boolean;
+  /** The stable, created-once row handlers. */
+  actions: FeedRowActions;
+  /** Rows re-render when this changes (votes, AI verdicts). */
+  extraData: unknown;
+}
+
+export interface FeedBodyProps {
+  feed: FeedState<Post>;
+  viewMode: ViewMode;
+  community: Community | null;
+  communityAdapter: SourceAdapter | null;
+  /** Full-screen error: the source label and the feed's lone adapter, if any. */
+  sourceLabel: string;
+  singleAdapter: SourceAdapter | null;
+  onRedditSignIn: () => void;
+  /** Hides the "can't reach" state (the offline path has its own). */
+  offline: boolean;
+  /** The Lemmy home, when the feed is Lemmy-only (guest All / Lemmy scope). */
+  homeInstance?: string;
+  /** "Try another instance" (opens the instance picker). */
+  onTryAnotherInstance: () => void;
+  /** Header/footer ELEMENTS shared by the grid and the list (never components). */
+  listHeader: React.ReactElement | null;
+  footer: React.ReactElement;
+  bottomInset: number;
+  showSource: boolean;
+  gallery: {
+    onPressPost: (post: Post) => void;
+    onOpenReel: (post: Post, mediaIndex?: number) => void;
+    followsReelSession: (id: string | undefined) => boolean;
+    onLongPressPost: (post: Post) => void;
+    onSwitchToList: () => void;
+  };
+  rows: FeedListRows;
+  /** "You muted X": the empty list explains itself and offers Unmute. */
+  muted: {
+    ids: JanusId[];
+    label: string;
+    unmute: (ids: JanusId[], label: string) => void;
+  };
+}
+
+/**
+ * The feed's body: the skeleton (matching the layout about to appear, G17),
+ * the gated-community opt-in, the full-screen error, the gallery grid, or the
+ * list.
+ */
+export function FeedBody({
+  feed,
+  viewMode,
+  community,
+  communityAdapter,
+  sourceLabel,
+  singleAdapter,
+  onRedditSignIn,
+  offline,
+  homeInstance,
+  onTryAnotherInstance,
+  listHeader,
+  footer,
+  bottomInset,
+  showSource,
+  gallery,
+  rows,
+  muted,
+}: FeedBodyProps): React.ReactElement {
+  // A quarantined/gated community returns a warning instead of a feed; the
+  // user must accept before we can load it. Opt in, then refetch.
+  const gatedError =
+    feed.error instanceof GatedContentError ? feed.error : null;
+  const acceptGated = async () => {
+    if (!community || !communityAdapter?.optInToCommunity || !gatedError)
+      return;
+    try {
+      await communityAdapter.optInToCommunity(
+        community.id,
+        gatedError.optInKind,
+      );
+      feed.refresh();
+    } catch {
+      /* a failed opt-in just re-surfaces as the same gated error on refresh */
+    }
+  };
+
+  if (feed.loading) {
+    // G17: the skeleton matches the layout that's about to appear.
+    return viewMode === "gallery" ? (
+      <ListSkeleton variant="grid" />
+    ) : (
+      <SkeletonFeed />
+    );
+  }
+  if (gatedError && feed.items.length === 0) {
+    return (
+      <GatedCommunityView
+        error={gatedError}
+        onContinue={() => void acceptGated()}
+      />
+    );
+  }
+  if (feed.error && feed.items.length === 0) {
+    // Simply unreachable (not refused, not broken): a neutral state with
+    // Retry, and another instance for a Lemmy-only feed.
+    const unreachable = connectivityEmptyCopy({
+      isConnectivityError: isFeedConnectivityError(feed.error),
+      offline,
+      homeInstance,
+    });
+    if (unreachable)
+      return (
+        <ConnectivityEmptyView
+          copy={unreachable}
+          onRetry={feed.refresh}
+          onSwitchInstance={onTryAnotherInstance}
+        />
+      );
+    return (
+      <ErrorView
+        error={feed.error}
+        onRetry={feed.refresh}
+        sourceLabel={sourceLabel}
+        {...feedErrorCopy(feed.error, singleAdapter)}
+        action={
+          errorWantsRedditSignIn(feed.error, singleAdapter)
+            ? {
+                label: "Sign in to Reddit",
+                onPress: onRedditSignIn,
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (viewMode === "gallery") {
+    return (
+      <GalleryGrid
+        posts={rows.galleryPosts}
+        onPressPost={gallery.onPressPost}
+        onOpenReel={gallery.onOpenReel}
+        followsReelSession={gallery.followsReelSession}
+        onLongPressPost={gallery.onLongPressPost}
+        onSwitchToList={gallery.onSwitchToList}
+        // Its pump effect keys on this identity: pass feed.loadMore itself.
+        onEndReached={feed.loadMore}
+        loadingMore={feed.loadingMore}
+        atEnd={feed.atEnd}
+        showSource={showSource}
+        refreshing={feed.refreshing}
+        onRefresh={feed.refresh}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={footer}
+        contentBottomInset={bottomInset}
+      />
+    );
+  }
+  return (
+    <FeedList
+      feed={feed}
+      rows={rows}
+      showSource={showSource}
+      listHeader={listHeader}
+      footer={footer}
+      bottomInset={bottomInset}
+      emptyComponent={
+        muted.ids.length && community ? (
+          <EmptyView
+            icon="eye-off-outline"
+            title={`You muted ${muted.label}`}
+            detail="Its posts are hidden everywhere, including here."
+            action={{
+              label: "Unmute",
+              onPress: () => muted.unmute(muted.ids, community.handle),
+            }}
+          />
+        ) : (
+          <EmptyView
+            title="Nothing here yet"
+            detail="This feed has no posts."
+          />
+        )
+      }
+    />
+  );
+}
+
+/**
+ * The list layout: a real FlashList of memo'd FeedRows. `renderItem` stays an
+ * inline arrow (fresh each render, reading the latest row inputs) while
+ * `extraData` tells FlashList when rows must re-render.
+ */
+export function FeedList({
+  feed,
+  rows,
+  showSource,
+  listHeader,
+  footer,
+  bottomInset,
+  emptyComponent,
+}: {
+  feed: FeedState<Post>;
+  rows: FeedListRows;
+  showSource: boolean;
+  listHeader: React.ReactElement | null;
+  footer: React.ReactElement;
+  bottomInset: number;
+  emptyComponent: React.ReactElement;
+}) {
+  const t = useTheme();
+  return (
+    <FlashList
+      data={rows.entries}
+      keyExtractor={(e) => e.post.id}
+      renderItem={({ item, index }) => {
+        const post = item.post;
+        const shown = rows.galleryPosts[index] ?? rows.effectivePost(post);
+        const guest = rows.adapterForEntity(post).account.isGuest;
+        return (
+          <FeedRow
+            entry={item}
+            shown={shown}
+            guest={guest}
+            allowDownvote={rows.allowDownvote(post)}
+            swipe={rows.swipe}
+            haptics={rows.haptics}
+            compact={rows.compact}
+            showSource={showSource}
+            aiVerdict={rows.aiFeedVerdicts.get(post.id)}
+            showHumanChip={rows.showHumanChip}
+            aiPending={rows.isAiPending(post)}
+            actions={rows.actions}
+          />
+        );
+      }}
+      extraData={rows.extraData}
+      // FlashList v2 keeps the visible content anchored by default (a
+      // chat-list behavior). In a feed it can strand a phantom offset
+      // between rows when an early card grows during mount (image/companion
+      // strip arriving), leaving a blank band until the user scrolls.
+      maintainVisibleContentPosition={{ disabled: true }}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={emptyComponent}
+      onEndReached={feed.loadMore}
+      onEndReachedThreshold={0.6}
+      refreshing={feed.refreshing}
+      onRefresh={feed.refresh}
+      contentContainerStyle={{
+        paddingTop: t.spacing.xs,
+        paddingBottom: bottomInset,
+      }}
+      ListFooterComponent={footer}
+    />
+  );
+}

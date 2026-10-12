@@ -40,6 +40,33 @@ import { ToastProvider } from "../components/Toast";
 import { setPangramState } from "../../app/pangramModel";
 import { aiQueue } from "../../app/aiLensQueue";
 import { useAdapters } from "../AdapterContext";
+import { removeGroup, saveGroup } from "../../app/feedGroups";
+import {
+  __resetFirstRunForTests,
+  getFirstRun,
+  updateFirstRun,
+} from "../../app/firstRun";
+
+// These suites pin the pre-onboarding ("legacy" install) promo behavior; the
+// onboarding-aware cases set their own first-run state (see the end).
+beforeEach(() => {
+  __resetFirstRunForTests();
+  updateFirstRun({ status: "legacy" });
+});
+
+/** A signed-in account for `source` (Reddit stays in the merged feed). */
+const signedInAccount = (source: "reddit" | "lemmy") => ({
+  id: buildId({
+    source,
+    instance: source === "reddit" ? "www.reddit.com" : "lemmy.world",
+    kind: "user",
+    nativeId: "me",
+  }),
+  source,
+  instance: source === "reddit" ? "www.reddit.com" : "lemmy.world",
+  username: "me",
+  isGuest: false,
+});
 
 jest.mock("expo-clipboard", () => ({
   setStringAsync: jest.fn(async () => true),
@@ -146,16 +173,22 @@ describe("FeedScreen", () => {
     };
     const adapters = makeAdapters({
       reddit: {
+        // Signed in: a signed-out Reddit sits out of the merged feed.
+        account: signedInAccount("reddit"),
         getFeed: async () => ({ items: [redditPost], nextCursor: undefined }),
-      },
+      } as any,
       lemmy: {
         getFeed: async () => ({ items: [posts[0]], nextCursor: undefined }),
       },
     });
-    renderWithAdapters(<FeedScreen {...feedProps} />, {
-      adapters,
-      initialScope: "all",
-    });
+    renderWithAdapters(
+      // "All": with Reddit signed in, Subscribed would read Reddit alone.
+      withSettings(<FeedScreen {...feedProps} />, { defaultFeed: "all" }),
+      {
+        adapters,
+        initialScope: "all",
+      },
+    );
     // Unified sorts (not the Lemmy-specific "Active"); the header shows "Hot".
     expect(screen.getByLabelText("Sort: Hot")).toBeTruthy();
     expect(await screen.findByText("A reddit post")).toBeTruthy();
@@ -515,13 +548,14 @@ describe("FeedScreen — integration wiring", () => {
     expect(getReelSession(sessionId)).toBeNull();
   });
 
-  it("a guest's blocked Reddit shows Lemmy posts and a quiet banner, not an error", async () => {
+  it("a signed-out Reddit sits out of the merged feed: Lemmy posts, no strip, one Add Reddit card", async () => {
+    resetHints();
+    setPangramState({ phase: "none" });
+    const redditFeed = jest.fn(async () => {
+      throw new ForbiddenError();
+    });
     const adapters = makeAdapters({
-      reddit: {
-        getFeed: async () => {
-          throw new ForbiddenError();
-        },
-      },
+      reddit: { getFeed: redditFeed },
       lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
     });
     renderWithAdapters(<FeedScreen {...feedProps} />, {
@@ -529,42 +563,116 @@ describe("FeedScreen — integration wiring", () => {
       initialScope: "all",
     });
     expect(await screen.findByText("A local image post")).toBeTruthy();
-    // A compact strip in the list header; tapping it is the sign-in.
-    expect(
-      screen.getByLabelText("Reddit needs sign-in — tap to include it"),
-    ).toBeTruthy();
+    expect(redditFeed).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("feed-partial-failure")).toBeNull();
+    expect(screen.getAllByTestId("promo-add-reddit")).toHaveLength(1);
+    expect(screen.getByText("Add Reddit to this feed")).toBeTruthy();
+    // It outranks the AI Lens pitch; "Not now" retires it for good.
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Not now"));
+    expect(hasSeenHint("feed.addReddit")).toBe(true);
+    expect(screen.queryByTestId("promo-add-reddit")).toBeNull();
+    expect(screen.getByTestId("promo-ai-lens")).toBeTruthy();
+  });
+
+  it("Add Reddit → Sign in asks for the Reddit login and retires the card", async () => {
+    resetHints();
+    let loginSource: string | null = null;
+    const Probe = () => {
+      loginSource = useAdapters().loginSource;
+      return null;
+    };
+    renderWithAdapters(
+      <>
+        <Probe />
+        <FeedScreen {...feedProps} />
+      </>,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            getFeed: async () => ({ items: posts, nextCursor: undefined }),
+          },
+        }),
+        initialScope: "all",
+      },
+    );
+    await screen.findByText("A local image post");
+    fireEvent.press(screen.getByLabelText("Sign in"));
+    expect(loginSource).toBe("reddit");
+    expect(screen.queryByTestId("promo-add-reddit")).toBeNull();
+  });
+
+  it("choosing the Reddit scope still tries a signed-out Reddit (and says it needs sign-in)", async () => {
+    const redditFeed = jest.fn(async () => {
+      throw new ForbiddenError();
+    });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({ reddit: { getFeed: redditFeed } }),
+      initialScope: "reddit",
+    });
+    expect(await screen.findByText("Reddit needs sign-in")).toBeTruthy();
+    expect(redditFeed).toHaveBeenCalled();
+    expect(screen.getByLabelText("Sign in to Reddit")).toBeTruthy();
+  });
+
+  it("a signed-in source that fails shows the rest and a quiet banner, not an error", async () => {
+    const adapters = makeAdapters({
+      reddit: {
+        account: signedInAccount("reddit"),
+        getFeed: async () => {
+          throw new ForbiddenError();
+        },
+      } as any,
+      lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
+    });
+    renderWithAdapters(
+      // "All": with Reddit signed in, Subscribed would read Reddit alone.
+      withSettings(<FeedScreen {...feedProps} />, { defaultFeed: "all" }),
+      {
+        adapters,
+        initialScope: "all",
+      },
+    );
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    expect(screen.getByTestId("feed-partial-failure")).toBeTruthy();
     expect(screen.queryByText("Access blocked")).toBeNull();
 
     fireEvent.press(screen.getByTestId("feed-partial-failure-dismiss"));
-    expect(screen.queryByText(/Reddit needs sign-in/)).toBeNull();
+    expect(screen.queryByTestId("feed-partial-failure")).toBeNull();
     expect(screen.getByText("A local image post")).toBeTruthy();
   });
 
   it("when every source fails, the error names each source and its reason", async () => {
     const adapters = makeAdapters({
       reddit: {
+        account: signedInAccount("reddit"),
         getFeed: async () => {
           throw new ForbiddenError();
         },
-      },
+      } as any,
       lemmy: {
         getFeed: async () => {
           throw new NetworkError("Couldn't reach lemmy.world.");
         },
       },
     });
-    renderWithAdapters(<FeedScreen {...feedProps} />, {
-      adapters,
-      initialScope: "all",
-    });
+    renderWithAdapters(
+      // "All": with Reddit signed in, Subscribed would read Reddit alone.
+      withSettings(<FeedScreen {...feedProps} />, { defaultFeed: "all" }),
+      {
+        adapters,
+        initialScope: "all",
+      },
+    );
     expect(await screen.findByText("Couldn't load your feed")).toBeTruthy();
     expect(
       screen.getByText(
-        "Reddit blocked the request (sign in to Reddit to include it). lemmy.world couldn't be reached.",
+        "Reddit blocked the request. lemmy.world couldn't be reached.",
       ),
     ).toBeTruthy();
     expect(screen.getByLabelText("Retry")).toBeTruthy();
-    expect(screen.getByLabelText("Sign in to Reddit")).toBeTruthy();
+    // Signed in: the refusal isn't a sign-in problem.
+    expect(screen.queryByLabelText("Sign in to Reddit")).toBeNull();
   });
 
   it("tapping the title opens the drawer with its search focused; the hamburger doesn't focus", async () => {
@@ -837,16 +945,21 @@ describe("FeedScreen — promo slot (X3)", () => {
     jest.spyOn(aiLensReminder, "maybeCheckApproval").mockResolvedValue(true);
     const adapters = makeAdapters({
       reddit: {
+        account: signedInAccount("reddit"),
         getFeed: async () => {
           throw new ForbiddenError();
         },
-      },
+      } as any,
       lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
     });
-    renderWithAdapters(<FeedScreen {...feedProps} />, {
-      adapters,
-      initialScope: "all",
-    });
+    renderWithAdapters(
+      // "All": with Reddit signed in, Subscribed would read Reddit alone.
+      withSettings(<FeedScreen {...feedProps} />, { defaultFeed: "all" }),
+      {
+        adapters,
+        initialScope: "all",
+      },
+    );
     await screen.findByText("A local image post");
     expect(await screen.findByTestId("promo-approval")).toBeTruthy();
     expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
@@ -1118,5 +1231,213 @@ describe("FeedScreen — Community route (X2)", () => {
     // Never the global, owner-less shed that also dropped the root's backlog.
     expect(shed.mock.calls[0][0]).toEqual(expect.any(Object));
     shed.mockRestore();
+  });
+});
+
+// ── Onboarding-aware feed (firstRunFeed) ───────────────────────────────────
+
+describe("FeedScreen — after onboarding", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetHints();
+    setPangramState({ phase: "none" });
+    __resetFirstRunForTests();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const onboarded = (over: Parameters<typeof updateFirstRun>[0] = {}): void => {
+    updateFirstRun({ status: "done", launchesSinceDone: 0, ...over });
+  };
+
+  it("the very first session opens clean: no AI pitch, no tip", async () => {
+    onboarded({ choices: { aiLens: "later" } });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    expect(screen.queryByTestId("promo-tip")).toBeNull();
+  });
+
+  it("from the next launch the tip shows; 'Maybe later' brings the pitch back after 3 launches", async () => {
+    onboarded({ launchesSinceDone: 1, choices: { aiLens: "later" } });
+    const first = renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.getByTestId("promo-tip")).toBeTruthy();
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    first.unmount();
+
+    onboarded({ launchesSinceDone: 3, choices: { aiLens: "later" } });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.getByTestId("promo-ai-lens")).toBeTruthy();
+  });
+
+  it("'No thanks' to AI Lens never pitches it again", async () => {
+    onboarded({ launchesSinceDone: 9, choices: { aiLens: "no" } });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    expect(screen.getByTestId("promo-tip")).toBeTruthy();
+  });
+
+  it("a Lemmy-only choice never offers Reddit", async () => {
+    onboarded({ choices: { sources: "lemmy" } });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialScope: "all",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.queryByTestId("promo-add-reddit")).toBeNull();
+  });
+
+  it("a forced skip offers to finish setup; Continue restarts onboarding", async () => {
+    updateFirstRun({ status: "skipped", forcedSkip: true });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.getByTestId("promo-finish-setup")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Continue setup"));
+    expect(getFirstRun().status).toBe("pending");
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Onboarding");
+  });
+
+  it("a finish-setup 'Not now' retires the card", async () => {
+    updateFirstRun({ status: "skipped", forcedSkip: true });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    fireEvent.press(screen.getByLabelText("Not now"));
+    expect(hasSeenHint("feed.finishSetup")).toBe(true);
+    expect(screen.queryByTestId("promo-finish-setup")).toBeNull();
+  });
+
+  it("a guest's picks become their home: Subscribed reads the starter group", async () => {
+    const picks = [
+      { source: "lemmy" as const, instance: "lemmy.world", name: "technology" },
+    ];
+    onboarded({ choices: { picks } });
+    // Onboarding saves the picks as the (editable) "Your communities" group.
+    await saveGroup({
+      id: "starter",
+      name: "Your communities",
+      members: picks,
+    });
+    const getFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({
+        lemmy: {
+          getFeed,
+          resolveRemoteUrl: async () => ({ kind: "community", id: tech.id }),
+        } as any,
+      }),
+      initialScope: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(getFeed).toHaveBeenCalledWith(
+      expect.objectContaining({ communityId: tech.id }),
+      expect.anything(),
+    );
+    // No All-feed listing was fetched instead.
+    expect(getFeed).not.toHaveBeenCalledWith(
+      expect.objectContaining({ listingType: "All" }),
+      expect.anything(),
+    );
+    const header = screen.getByTestId("feed-header");
+    expect(within(header).getByText("Subscribed")).toBeTruthy();
+    expect(
+      within(header).getByText("Your communities · 1 communities"),
+    ).toBeTruthy();
+  });
+
+  it("with the starter group deleted a guest's Subscribed falls back to All", async () => {
+    await removeGroup("starter");
+    onboarded({
+      choices: {
+        picks: [
+          { source: "lemmy", instance: "lemmy.world", name: "technology" },
+        ],
+      },
+    });
+    const getFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({ lemmy: { getFeed } }),
+      initialScope: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(getFeed).toHaveBeenCalledWith(
+      expect.objectContaining({ listingType: "All" }),
+      expect.anything(),
+    );
+  });
+
+  it("an unreachable Lemmy home shows a neutral state with Retry and another instance", async () => {
+    onboarded();
+    let down = true;
+    const getFeed = jest.fn(async () => {
+      if (down) throw new NetworkError("Couldn't reach lemmy.world.");
+      return { items: posts, nextCursor: undefined };
+    });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({ lemmy: { getFeed } }),
+      initialScope: "lemmy",
+    });
+    expect(
+      await screen.findByText("Can't reach lemmy.world right now"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your feed")).toBeNull();
+
+    fireEvent.press(screen.getByLabelText("Try another instance"));
+    expect(screen.getByTestId("lemmy-instance-picker")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Close instance picker"));
+    expect(screen.queryByTestId("lemmy-instance-picker")).toBeNull();
+
+    down = false;
+    fireEvent.press(screen.getByLabelText("Retry"));
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+  });
+
+  it("a community feed that can't be reached gets the generic copy, no instance switch", async () => {
+    onboarded();
+    renderWithAdapters(
+      <FeedScreen
+        navigation={mockNavigation as any}
+        route={communityRoute(tech) as any}
+      />,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            getFeed: async () => {
+              throw new NetworkError("timed out");
+            },
+          },
+        }),
+        initialSource: "lemmy",
+      },
+    );
+    expect(
+      await screen.findByText("Can't reach your feeds right now"),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Try another instance")).toBeNull();
   });
 });

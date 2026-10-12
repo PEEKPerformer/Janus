@@ -1,0 +1,116 @@
+import React, { useCallback } from "react";
+
+import { PostCard } from "../../components/PostCard";
+import { DRAWER_EDGE_WIDTH } from "../../components/CommunityDrawer";
+import { SwipeableVoteRow } from "../../components/SwipeableVoteRow";
+import type { SwipeConfig } from "../../../app/settingsStore";
+import type { AiVerdict } from "../../../app/aiLens";
+import type { FeedEntry } from "../../../app/crosspostCollapse";
+import { Vote } from "../../../core/vote";
+import type { Post } from "../../../core/model";
+
+/** Stable (created-once) handlers every feed row shares. */
+export interface FeedRowActions {
+  /** Open the post; `companions` = its repost-collapse companion posts. */
+  open: (post: Post, companions: Post[]) => void;
+  menu: (post: Post) => void;
+  vote: (post: Post, dir: Vote) => void;
+  save: (post: Post) => void;
+  openCommunity: (c: Post["community"]) => void;
+  openMerged: (post: Post, companions: Post[]) => void;
+  openLinkedPost: (post: Post) => void;
+  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+}
+
+export interface FeedRowProps {
+  entry: FeedEntry;
+  /** The post with optimistic vote/save state applied. */
+  shown: Post;
+  guest: boolean;
+  allowDownvote: boolean;
+  swipe: SwipeConfig;
+  haptics: boolean;
+  compact: boolean;
+  showSource: boolean;
+  aiVerdict?: AiVerdict;
+  showHumanChip: boolean;
+  aiPending: boolean;
+  actions: FeedRowActions;
+}
+
+/**
+ * One list row: swipe-to-vote around a PostCard. Memo'd, with per-row stable
+ * callbacks, so a vote or an AI verdict re-renders only the row it touches
+ * (and PostCard's own memo holds).
+ */
+export const FeedRow = React.memo(function FeedRow({
+  entry,
+  shown,
+  guest,
+  allowDownvote,
+  swipe,
+  haptics,
+  compact,
+  showSource,
+  aiVerdict,
+  showHumanChip,
+  aiPending,
+  actions,
+}: FeedRowProps) {
+  const post = entry.post;
+  const companions = entry.companions;
+  const onPress = useCallback(
+    () => actions.open(post, companions),
+    [actions, post, companions],
+  );
+  const onMenu = useCallback(() => actions.menu(post), [actions, post]);
+  const onUpvote = useCallback(
+    () => actions.vote(post, Vote.Up),
+    [actions, post],
+  );
+  const onDownvote = useCallback(
+    () => actions.vote(post, Vote.Down),
+    [actions, post],
+  );
+  const onSave = useCallback(() => actions.save(post), [actions, post]);
+  const onOpenMerged = useCallback(
+    () => actions.openMerged(post, companions),
+    [actions, post, companions],
+  );
+  return (
+    <SwipeableVoteRow
+      enabled={!guest}
+      allowDownvote={allowDownvote}
+      userVote={shown.userVote}
+      saved={shown.saved}
+      config={swipe}
+      haptics={haptics}
+      // D2: leave the left edge to the drawer's edge-open swipe.
+      edgeBackInset={DRAWER_EDGE_WIDTH}
+      onUpvote={onUpvote}
+      onDownvote={onDownvote}
+      onSave={onSave}
+    >
+      <PostCard
+        post={shown}
+        companions={companions}
+        onPress={onPress}
+        onLongPress={onMenu}
+        onMore={onMenu}
+        onOpenCommunity={actions.openCommunity}
+        onOpenMerged={onOpenMerged}
+        onOpenPost={actions.openLinkedPost}
+        onOpenImage={actions.openImage}
+        // Guests can't vote or save; instances without downvotes don't get one.
+        onUpvote={guest ? undefined : onUpvote}
+        onDownvote={guest || !allowDownvote ? undefined : onDownvote}
+        onSave={guest ? undefined : onSave}
+        compact={compact}
+        showSource={showSource}
+        aiVerdict={aiVerdict}
+        showHumanChip={showHumanChip}
+        aiPending={aiPending}
+      />
+    </SwipeableVoteRow>
+  );
+});

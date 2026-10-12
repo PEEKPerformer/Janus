@@ -1,0 +1,402 @@
+/**
+ * renderHook tests for the FeedScreen leaf hooks (screens/feed/use*.ts).
+ */
+import { act, renderHook, waitFor } from "@testing-library/react-native";
+
+import { useCommunityFollow } from "../../screens/feed/useCommunityFollow";
+import { useDownvotePermissions } from "../../screens/feed/useDownvotePermissions";
+import { useFlairFilter } from "../../screens/feed/useFlairFilter";
+import { useMuteActions } from "../../screens/feed/useMuteActions";
+import { useMultiredditPicker } from "../../screens/feed/useMultiredditPicker";
+import { useOutboxDrain } from "../../screens/feed/useOutboxDrain";
+import { useSplitDetail } from "../../screens/feed/useSplitDetail";
+import { makeMockAdapter } from "../testUtils";
+import {
+  DEFAULT_SETTINGS,
+  type JanusSettings,
+} from "../../../app/settingsStore";
+import type { SettingsPatch } from "../../SettingsContext";
+import type { Community, Post } from "../../../core/model";
+
+jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("../../../app/subscriptionEvents", () => ({
+  emitSubscriptionChanged: jest.fn(),
+}));
+jest.mock("../../../app/outbox", () => ({
+  drainOutbox: jest.fn(async () => {}),
+  outboxCount: jest.fn(() => 1),
+}));
+jest.mock("../../../app/offline", () => ({ isOffline: jest.fn(() => false) }));
+
+/* eslint-disable import/first */
+import { showToast } from "../../components/Toast";
+import { emitSubscriptionChanged } from "../../../app/subscriptionEvents";
+import { drainOutbox, outboxCount } from "../../../app/outbox";
+import { isOffline } from "../../../app/offline";
+/* eslint-enable import/first */
+
+const toast = showToast as jest.Mock;
+
+const community = {
+  id: "lemmy:lemmy.world:community:7",
+  source: "lemmy",
+  instance: "lemmy.world",
+  name: "technology",
+  handle: "technology",
+  subscription: "notSubscribed",
+} as unknown as Community;
+
+const signedIn = (over: object = {}) =>
+  makeMockAdapter("lemmy", {
+    account: {
+      ...makeMockAdapter("lemmy").account,
+      isGuest: false,
+    },
+    ...over,
+  } as any);
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("useCommunityFollow", () => {
+  it("guests can't follow; no community, no follow", () => {
+    const { result } = renderHook(() =>
+      useCommunityFollow(community, makeMockAdapter("lemmy")),
+    );
+    expect(result.current.canFollow).toBe(false);
+    const none = renderHook(() => useCommunityFollow(null, null));
+    expect(none.result.current.canFollow).toBe(false);
+  });
+
+  it("seeds from the community's subscription and follows optimistically, once", async () => {
+    let release!: () => void;
+    const setSubscription = jest.fn(
+      () => new Promise<Community>((r) => (release = () => r(community))),
+    );
+    const adapter = signedIn({ setSubscription });
+    const { result } = renderHook(() => useCommunityFollow(community, adapter));
+    expect(result.current.following).toBe(false);
+    expect(result.current.canFollow).toBe(true);
+
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.toggleFollow();
+    });
+    expect(result.current.following).toBe(true); // optimistic
+    // Busy guard: a second tap while the first is in flight is ignored.
+    act(() => void result.current.toggleFollow());
+    expect(setSubscription).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+      await first;
+    });
+    expect(emitSubscriptionChanged).toHaveBeenCalledWith({
+      communityId: community.id,
+      subscribed: true,
+      community,
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Following technology" }),
+    );
+  });
+
+  it("rolls back and toasts on failure", async () => {
+    const adapter = signedIn({
+      setSubscription: jest.fn(async () => {
+        throw new Error("nope");
+      }),
+    });
+    const { result } = renderHook(() => useCommunityFollow(community, adapter));
+    await act(async () => result.current.toggleFollow());
+    expect(result.current.following).toBe(false);
+    expect(emitSubscriptionChanged).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith({
+      message: "Couldn't follow technology",
+      tone: "danger",
+    });
+  });
+
+  it("re-seeds when the community's subscription changes", () => {
+    const adapter = signedIn();
+    const { result, rerender } = renderHook(
+      ({ c }: { c: Community }) => useCommunityFollow(c, adapter),
+      { initialProps: { c: community } },
+    );
+    expect(result.current.following).toBe(false);
+    rerender({ c: { ...community, subscription: "subscribed" } as Community });
+    expect(result.current.following).toBe(true);
+  });
+});
+
+describe("useMuteActions", () => {
+  /** A tiny settings store the hook writes through. */
+  function store(initial: Partial<JanusSettings["filters"]> = {}) {
+    let settings: JanusSettings = {
+      ...DEFAULT_SETTINGS,
+      filters: { ...DEFAULT_SETTINGS.filters, ...initial },
+    };
+    const set = (patch: SettingsPatch) => {
+      const p = typeof patch === "function" ? patch(settings) : patch;
+      settings = { ...settings, ...p };
+    };
+    return { get: () => settings, set };
+  }
+  const lastAction = () =>
+    toast.mock.calls[toast.mock.calls.length - 1][0].action;
+
+  it("mutes with a label and an Undo that takes back only that mute", () => {
+    const s = store({ mutedCommunities: ["other" as any] });
+    const { result } = renderHook(() =>
+      useMuteActions({ filters: s.get().filters, set: s.set }),
+    );
+    result.current.mute("mutedCommunities", "c1", "technology");
+    expect(s.get().filters.mutedCommunities).toEqual(["other", "c1"]);
+    expect(s.get().filters.mutedLabels).toEqual({ c1: "technology" });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Muted technology" }),
+    );
+    lastAction().onPress();
+    expect(s.get().filters.mutedCommunities).toEqual(["other"]);
+    expect(s.get().filters.mutedLabels).toEqual({});
+  });
+
+  it("no Undo when it was already muted", () => {
+    const s = store({ mutedUsers: ["u1" as any] });
+    const { result } = renderHook(() =>
+      useMuteActions({ filters: s.get().filters, set: s.set }),
+    );
+    result.current.muteUser({
+      author: { id: "u1", handle: "bob" },
+    } as unknown as Post);
+    expect(lastAction()).toBeUndefined();
+    expect(s.get().filters.mutedUsers).toEqual(["u1"]);
+  });
+
+  it("unmute lifts every matching id; Undo restores ids and their labels", () => {
+    const s = store({
+      mutedCommunities: ["a" as any, "b" as any, "keep" as any],
+      mutedLabels: { a: "tech@x", b: "tech@y", keep: "k" },
+    });
+    const { result } = renderHook(() =>
+      useMuteActions({ filters: s.get().filters, set: s.set }),
+    );
+    result.current.unmuteCommunity(["a", "b"] as any, "technology");
+    expect(s.get().filters.mutedCommunities).toEqual(["keep"]);
+    expect(s.get().filters.mutedLabels).toEqual({ keep: "k" });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Unmuted technology" }),
+    );
+    lastAction().onPress();
+    expect(s.get().filters.mutedCommunities).toEqual(["keep", "a", "b"]);
+    expect(s.get().filters.mutedLabels).toEqual({
+      keep: "k",
+      a: "tech@x",
+      b: "tech@y",
+    });
+  });
+});
+
+describe("useOutboxDrain", () => {
+  const nav = () => {
+    const listeners: (() => void)[] = [];
+    return {
+      listeners,
+      addListener: jest.fn((_e: string, fn: () => void) => {
+        listeners.push(fn);
+        return () => {};
+      }),
+    };
+  };
+  const adapterForEntity = jest.fn() as any;
+
+  it("drains on mount and on focus while connected with a backlog", () => {
+    const n = nav();
+    renderHook(() =>
+      useOutboxDrain({
+        offline: false,
+        adapterForEntity,
+        navigation: n as any,
+      }),
+    );
+    expect(drainOutbox).toHaveBeenCalledTimes(1);
+    expect(n.addListener).toHaveBeenCalledWith("focus", expect.any(Function));
+    n.listeners[0]();
+    expect(drainOutbox).toHaveBeenCalledTimes(2);
+    (outboxCount as jest.Mock).mockReturnValueOnce(0);
+    n.listeners[0]();
+    expect(drainOutbox).toHaveBeenCalledTimes(2);
+  });
+
+  it("drains on the offline → online flip", () => {
+    (isOffline as jest.Mock).mockReturnValue(true);
+    const n = nav();
+    const { rerender } = renderHook(
+      ({ offline }: { offline: boolean }) =>
+        useOutboxDrain({ offline, adapterForEntity, navigation: n as any }),
+      { initialProps: { offline: true } },
+    );
+    expect(drainOutbox).not.toHaveBeenCalled();
+    (isOffline as jest.Mock).mockReturnValue(false);
+    rerender({ offline: false });
+    expect(drainOutbox).toHaveBeenCalledWith(adapterForEntity);
+  });
+});
+
+describe("useDownvotePermissions", () => {
+  it("probes each pool key once and defaults to allow", async () => {
+    const probe = jest.fn(async () => false);
+    const hexbear = {
+      ...makeMockAdapter("lemmy", { getDownvotesEnabled: probe } as any),
+      instance: "hexbear.net",
+    } as any;
+    const plain = makeMockAdapter("lemmy");
+    const { result, rerender } = renderHook(
+      ({ pool, key }: { pool: any[]; key: string }) =>
+        useDownvotePermissions(pool, key),
+      { initialProps: { pool: [hexbear], key: "lemmy:hexbear.net" } },
+    );
+    const post = (instance: string) =>
+      ({ source: "lemmy", instance }) as unknown as Post;
+    await waitFor(() =>
+      expect(result.current(post("hexbear.net"))).toBe(false),
+    );
+    expect(result.current(post("unknown.example"))).toBe(true);
+
+    // Same key, new pool identity: no re-probe (deps are [poolKey]).
+    rerender({ pool: [hexbear], key: "lemmy:hexbear.net" });
+    // New key including the probed instance: only the new one is probed.
+    rerender({
+      pool: [hexbear, plain],
+      key: "lemmy:hexbear.net,lemmy:lemmy.world",
+    });
+    await waitFor(() => expect(result.current(post("lemmy.world"))).toBe(true));
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useFlairFilter", () => {
+  const flaired = [
+    { id: "1", flair: { text: "News" } },
+    { id: "2", flair: { text: "News" } },
+    { id: "3", flair: { text: "Meta" } },
+  ] as unknown as Post[];
+
+  it("chips only on a community; the active flair resets on community change", () => {
+    const { result, rerender } = renderHook(
+      ({ c }: { c: Community | null }) => useFlairFilter(c, flaired),
+      { initialProps: { c: community as Community | null } },
+    );
+    expect(result.current.flairChips.map((f) => f.text)).toEqual([
+      "News",
+      "Meta",
+    ]);
+    act(() => result.current.setActiveFlair("News"));
+    expect(result.current.activeFlair).toBe("News");
+    rerender({ c: { ...community, id: "other" } as Community });
+    expect(result.current.activeFlair).toBeNull();
+    rerender({ c: null });
+    expect(result.current.flairChips).toEqual([]);
+  });
+});
+
+describe("useMultiredditPicker", () => {
+  it("lists the user's multis and adds the community; an empty list says so", async () => {
+    const addToMultireddit = jest.fn(async () => {});
+    const reddit = makeMockAdapter("reddit", {
+      getMultireddits: async () => [{ id: "m1", name: "news" }],
+      addToMultireddit,
+    } as any);
+    const { result } = renderHook(() => useMultiredditPicker(reddit));
+    await act(async () =>
+      result.current.openMultiPicker({ id: "c1", handle: "r/pics" } as any),
+    );
+    expect(result.current.multiPick?.title).toBe("Add r/pics to…");
+    result.current.multiPick!.items[0].onPress();
+    expect(addToMultireddit).toHaveBeenCalledWith("m1", "c1");
+    act(() => result.current.closeMultiPicker());
+    expect(result.current.multiPick).toBeNull();
+
+    const none = renderHook(() =>
+      useMultiredditPicker(makeMockAdapter("reddit")),
+    );
+    await act(async () =>
+      none.result.current.openMultiPicker({ id: "c1", handle: "r/x" } as any),
+    );
+    expect(none.result.current.multiPick).toEqual({
+      title: "No multireddits yet — create one in the menu.",
+      items: [],
+    });
+  });
+});
+
+describe("useSplitDetail", () => {
+  const post = {
+    id: "p1",
+    source: "lemmy",
+    instance: "lemmy.world",
+    community: { id: "c1", name: "t", handle: "t" },
+    media: [],
+  } as unknown as Post;
+
+  // jest-expo's window is 750pt wide (≥ 720): split view hinges on the setting.
+  it("split view opens the post in the detail pane", () => {
+    const navigation = { navigate: jest.fn() };
+    const { result } = renderHook(() =>
+      useSplitDetail({ navigation: navigation as any, splitViewSetting: true }),
+    );
+    expect(result.current.splitView).toBe(true);
+    act(() => result.current.openPost(post));
+    expect(result.current.detailPost).toBe(post);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it("without split view it pushes the Post screen", () => {
+    const navigation = { navigate: jest.fn() };
+    const { result } = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: false,
+      }),
+    );
+    expect(result.current.splitView).toBe(false);
+    act(() => result.current.openPost(post));
+    expect(navigation.navigate).toHaveBeenCalledWith("Post", { post });
+    expect(result.current.detailPost).toBeNull();
+  });
+
+  const companion = {
+    ...post,
+    id: "p2",
+    community: { id: "c2", name: "u", handle: "u" },
+  } as unknown as Post;
+
+  it("split view carries the companion posts into the detail pane", () => {
+    const { result } = renderHook(() =>
+      useSplitDetail({
+        navigation: { navigate: jest.fn() } as any,
+        splitViewSetting: true,
+      }),
+    );
+    expect(result.current.detailCompanions).toEqual([]);
+    act(() => result.current.openPost(post, [companion]));
+    expect(result.current.detailPost).toBe(post);
+    expect(result.current.detailCompanions).toEqual([companion]);
+    // A plain open afterwards drops them again.
+    act(() => result.current.openPost(post));
+    expect(result.current.detailCompanions).toEqual([]);
+  });
+
+  it("pushing the Post screen passes the companion posts along", () => {
+    const navigation = { navigate: jest.fn() };
+    const { result } = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: false,
+      }),
+    );
+    act(() => result.current.openPost(post, [companion]));
+    expect(navigation.navigate).toHaveBeenCalledWith("Post", {
+      post,
+      companions: [companion],
+    });
+  });
+});

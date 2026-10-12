@@ -64,6 +64,8 @@ interface AdapterContextValue {
   changeLemmyInstance: (instance: string) => void;
   /** User-defined cross-source feed groups (shared between feed + settings). */
   groups: FeedGroup[];
+  /** False until the stored groups have been read once (starter home seeding). */
+  groupsLoaded: boolean;
   reloadGroups: () => Promise<void>;
 }
 
@@ -98,9 +100,11 @@ export function AdapterProvider({
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
   );
   const [groups, setGroups] = useState<FeedGroup[]>([]);
+  const [groupsLoaded, setGroupsLoaded] = useState(false);
 
   const reloadGroups = useCallback(async () => {
     setGroups(await loadGroups());
+    setGroupsLoaded(true);
   }, []);
   useEffect(() => {
     void reloadGroups();
@@ -149,6 +153,7 @@ export function AdapterProvider({
       lemmyInstance: lemmy?.instance ?? focusedLemmy,
       changeLemmyInstance,
       groups,
+      groupsLoaded,
       reloadGroups,
     };
     // accountVersion is included so post-login/instance-switch re-derives the
@@ -163,6 +168,7 @@ export function AdapterProvider({
     focusedLemmy,
     changeLemmyInstance,
     groups,
+    groupsLoaded,
     reloadGroups,
   ]);
 
