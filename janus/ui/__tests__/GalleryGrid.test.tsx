@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import type { Post } from "../../core/model";
+import { __resetReelSession, reportReelActive } from "../reelSession";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world"); // image
 const linkPost = mapLemmyPost(lemmyListFixture.posts[1], "lemmy.world"); // link, no image
@@ -221,5 +222,20 @@ describe("GalleryGrid", () => {
     // Lemmy pictrs gets a server-sized rendition, the thumb as placeholder.
     expect(img.props.source.uri).toMatch(/\?thumbnail=\d+&format=webp$/);
     expect(img.props.placeholder.uri).toBe(imagePost.media[0].thumbnailUrl);
+  });
+});
+
+describe("GalleryGrid — following the reel", () => {
+  afterEach(() => __resetReelSession());
+
+  it("asks whose Reel reported, so a grid ignores another feed's Reel", () => {
+    const follows = jest.fn((sid: string | undefined) => sid === "reel-mine");
+    renderGrid({ posts: [imagePost], followsReelSession: follows });
+    reportReelActive(imagePost.id, "reel-other");
+    reportReelActive(imagePost.id, "reel-mine");
+    expect(follows.mock.calls.map((c) => c[0])).toEqual([
+      "reel-other",
+      "reel-mine",
+    ]);
   });
 });

@@ -19,14 +19,46 @@ describe("reelSession", () => {
     const a = { getPosts: () => [] };
     const idA = registerReelSession(a);
     expect(getReelSession(idA)).toBe(a);
+    // A second feed (pushed Community screen) registers its own session —
+    // the first stays live under its id.
     const b = { getPosts: () => [] };
     const idB = registerReelSession(b);
-    expect(getReelSession(idA)).toBeNull(); // stale id
+    expect(getReelSession(idA)).toBe(a);
     expect(getReelSession(idB)).toBe(b);
-    unregisterReelSession(idA); // not current: no-op
+    expect(getReelSession()).toBe(b); // no id: the most recent
+    unregisterReelSession(idA);
+    expect(getReelSession(idA)).toBeNull(); // dropped: Reel uses its params
+    expect(getReelSession(idB)).toBe(b);
+    // A feed that never opened a Reel unmounting can't drop anyone's.
+    unregisterReelSession(undefined);
     expect(getReelSession(idB)).toBe(b);
     unregisterReelSession(idB);
     expect(getReelSession(idB)).toBeNull();
+  });
+
+  it("two feeds' Reels don't cross: onActive and the active tag stay per session", () => {
+    const rootActive = jest.fn();
+    const communityActive = jest.fn();
+    const rootId = registerReelSession({
+      getPosts: () => [],
+      onActive: rootActive,
+    });
+    const communityId = registerReelSession({
+      getPosts: () => [],
+      onActive: communityActive,
+    });
+    const heard: [string | null, string | undefined][] = [];
+    const off = subscribeReelActive((p, sid) => heard.push([p, sid]));
+    reportReelActive("p1", communityId);
+    // Same post, other Reel: re-published with ITS session id.
+    reportReelActive("p1", rootId);
+    off();
+    expect(communityActive).toHaveBeenCalledWith("p1");
+    expect(rootActive).toHaveBeenCalledTimes(1); // still reachable
+    expect(heard).toEqual([
+      ["p1", communityId],
+      ["p1", rootId],
+    ]);
   });
 
   it("publishes the active post and forwards it to the session", () => {

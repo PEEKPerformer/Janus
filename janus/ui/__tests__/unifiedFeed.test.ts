@@ -183,6 +183,22 @@ describe("createUnifiedFeed", () => {
       l: "lC2",
     });
     expect(page.partialFailures?.map((f) => f.key)).toEqual(["l"]);
+    expect(page.okKeys).toEqual(["r"]);
+  });
+
+  it("reports okKeys for sources fetched successfully on the page (not skipped ones)", async () => {
+    const { adapters } = makeAdapters(
+      () => ({ items: [post("r2", "reddit")], nextCursor: "rC3" }),
+      () => ({ items: [post("l2", "lemmy")], nextCursor: "lC3" }),
+    );
+    const fetchPage = createUnifiedFeed(adapters, {});
+    // lemmy recovered on this page after failing earlier; reddit exhausted.
+    const page = await fetchPage({
+      cursor: JSON.stringify({ r: null, l: "lC2" }),
+      limit: 25,
+    });
+    expect(page.okKeys).toEqual(["l"]);
+    expect(page.partialFailures).toBeUndefined();
   });
 
   it("when every source fails, throws an aggregate naming each source's own reason", async () => {

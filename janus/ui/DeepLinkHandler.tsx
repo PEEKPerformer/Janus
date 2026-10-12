@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import * as Linking from "expo-linking";
 import {
   StackActions,
@@ -26,6 +26,35 @@ function pushCommunity(
 }
 
 /**
+ * The launch URL is handled at most once per process. iOS keeps returning the
+ * cold-start URL from getInitialURL() for the whole session, so re-reading it
+ * (e.g. on a remount) would push the same Community screen again.
+ */
+let initialUrlClaimed = false;
+
+/** Test-only: forget that the launch URL was handled. */
+export function __resetInitialUrlForTests(): void {
+  initialUrlClaimed = false;
+}
+
+/**
+ * Resolves once the navigation container can take actions. A cold-start link
+ * can arrive before the navigator has mounted; instead of dropping it, wait
+ * for the container's one-shot "ready" event.
+ */
+function whenNavReady(
+  navRef: NavigationContainerRefWithCurrent<RootStackParamList>,
+): Promise<void> {
+  if (navRef.isReady()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = navRef.addListener("ready", () => {
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+/**
  * Routes incoming Reddit/Lemmy share URLs (cold-start or while running) to the
  * right screen across both networks. Communities resolve reliably on both
  * sources; Lemmy posts/users use the adapter's federation resolve. Anything we
@@ -37,16 +66,22 @@ export function DeepLinkHandler({
   navRef: NavigationContainerRefWithCurrent<RootStackParamList>;
 }) {
   const { manager, adapters } = useAdapters();
+  // Read through a ref: the context value (and `adapters` with it) is rebuilt
+  // on every scope/login/account change, and re-running the effect below on
+  // each of those used to re-read the launch URL and push another screen.
+  const adaptersRef = useRef({ manager, adapters });
+  adaptersRef.current = { manager, adapters };
 
   useEffect(() => {
     // Returns true when the URL resolved to an in-app screen — also serves as
     // the tap-a-link-in-a-comment router (registered via setInAppUrlRouter).
     const handle = async (url: string): Promise<boolean> => {
       const target = parseShareUrl(url);
-      if (!target || !navRef.isReady()) return false;
+      if (!target) return false;
+      await whenNavReady(navRef);
       try {
         if (target.source === "reddit") {
-          const reddit = manager.reddit();
+          const reddit = adaptersRef.current.manager.reddit();
           if (target.kind === "community") {
             const id = buildId({
               source: "reddit",
@@ -79,7 +114,7 @@ export function DeepLinkHandler({
         }
 
         // Lemmy: resolve the URL on the focused instance (federation-aware).
-        const lemmy = adapters.lemmy;
+        const lemmy = adaptersRef.current.adapters.lemmy;
         const resolved = await lemmy.resolveRemoteUrl(url);
         if (resolved.kind === "community") {
           pushCommunity(navRef, await lemmy.getCommunity(resolved.id));
@@ -101,16 +136,20 @@ export function DeepLinkHandler({
       return false;
     };
 
-    void Linking.getInitialURL().then((u) => {
-      if (u) void handle(u);
-    });
+    if (!initialUrlClaimed) {
+      // Claimed synchronously so a remount racing the promise can't double up.
+      initialUrlClaimed = true;
+      void Linking.getInitialURL().then((u) => {
+        if (u) void handle(u);
+      });
+    }
     const sub = Linking.addEventListener("url", (e) => void handle(e.url));
     setInAppUrlRouter(handle);
     return () => {
       sub.remove();
       setInAppUrlRouter(null);
     };
-  }, [manager, adapters, navRef]);
+  }, [navRef]);
 
   return null;
 }

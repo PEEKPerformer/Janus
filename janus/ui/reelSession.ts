@@ -26,8 +26,13 @@ import type { Vote } from "../core/vote";
  * match the registered session (or that has none) falls back to
  * `route.params.posts`.
  *
+ * Sessions are keyed by id, so two mounted feeds (the root and a pushed
+ * Community screen) can each have a live Reel without clobbering the other's
+ * session. A feed re-opening its Reel unregisters its previous session first.
+ *
  * Independently of any session, the last post the Reel showed is published
- * via {@link subscribeReelActive} so the gallery grid can scroll to it.
+ * via {@link subscribeReelActive} — tagged with the session id — so a gallery
+ * grid can scroll to it, following only the Reel IT opened.
  */
 
 export interface ReelVoteState {
@@ -53,54 +58,65 @@ export interface ReelSession {
   isGuest?(post: Post): boolean;
 }
 
-let current: { id: string; session: ReelSession } | null = null;
+const sessions = new Map<string, ReelSession>();
+let latestId: string | null = null;
 let seq = 0;
 
-/** Register `session` as THE live reel session; returns its id for the route. */
+/** Register a live reel session; returns its id for the route. */
 export function registerReelSession(session: ReelSession): string {
   seq += 1;
   const id = `reel-${seq}`;
-  current = { id, session };
+  sessions.set(id, session);
+  latestId = id;
   return id;
 }
 
-/** Drop the session — only if `id` is still the registered one (or omitted). */
-export function unregisterReelSession(id?: string): void {
-  if (!current) return;
-  if (id === undefined || current.id === id) current = null;
+/**
+ * Drop session `id`. `undefined` (a feed that never opened a Reel) is a
+ * no-op — it must never drop another feed's live session.
+ */
+export function unregisterReelSession(id: string | undefined): void {
+  if (id === undefined) return;
+  sessions.delete(id);
+  if (latestId === id) latestId = null;
 }
 
 /**
- * The registered session. With an `id`, only when it's still that session —
- * a Reel opened from a stale or different feed gets null and uses its params.
+ * The session registered under `id` (omitted: the most recent one). A Reel
+ * whose session was dropped gets null and uses its params.
  */
 export function getReelSession(id?: string): ReelSession | null {
-  if (!current) return null;
-  if (id !== undefined && current.id !== id) return null;
-  return current.session;
+  const key = id ?? latestId;
+  if (key === null) return null;
+  return sessions.get(key) ?? null;
 }
 
 // --- Last active post (grid follows the reel) ------------------------------
 
 let lastActive: string | null = null;
-const activeListeners = new Set<(postId: string | null) => void>();
+let lastActiveSession: string | undefined;
+type ActiveListener = (postId: string | null, sessionId?: string) => void;
+const activeListeners = new Set<ActiveListener>();
 
-/** The Reel landed on `postId`: publish it and tell the session, if any. */
+/**
+ * The Reel landed on `postId`: publish it (with the session it belongs to)
+ * and tell THAT session, if it's still registered. A session-less Reel
+ * (params-only) never reaches another feed's session.
+ */
 export function reportReelActive(postId: string, sessionId?: string): void {
-  if (lastActive !== postId) {
+  if (lastActive !== postId || lastActiveSession !== sessionId) {
     lastActive = postId;
-    for (const l of [...activeListeners]) l(postId);
+    lastActiveSession = sessionId;
+    for (const l of [...activeListeners]) l(postId, sessionId);
   }
-  getReelSession(sessionId)?.onActive?.(postId);
+  if (sessionId !== undefined) sessions.get(sessionId)?.onActive?.(postId);
 }
 
 export function getLastReelActive(): string | null {
   return lastActive;
 }
 
-export function subscribeReelActive(
-  fn: (postId: string | null) => void,
-): () => void {
+export function subscribeReelActive(fn: ActiveListener): () => void {
   activeListeners.add(fn);
   return () => {
     activeListeners.delete(fn);
@@ -154,7 +170,9 @@ export function useReelSessionPosts(
 
 /** Test hook. */
 export function __resetReelSession(): void {
-  current = null;
+  sessions.clear();
+  latestId = null;
   lastActive = null;
+  lastActiveSession = undefined;
   activeListeners.clear();
 }

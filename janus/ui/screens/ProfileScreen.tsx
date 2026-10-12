@@ -15,7 +15,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { resolveCommunityRef } from "../communityNav";
+import { usePushCommunity } from "../communityNav";
 import { useAsync, useFeed } from "../hooks";
 import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
@@ -96,6 +96,7 @@ export function ProfileScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { userId, source, handle } = route.params;
   const { adapters, adapterForEntity } = useAdapters();
+  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
   const adapter = adapters[source];
 
   const [tab, setTab] = useState<UserContentKind>("overview");
@@ -759,12 +760,7 @@ export function ProfileScreen({ route, navigation }: Props) {
               post={item}
               onPress={() => openPost(item)}
               onLongPress={savedTab ? () => setCatTarget(item.id) : undefined}
-              onOpenCommunity={(c) => {
-                void resolveCommunityRef(adapterForEntity, c).then(
-                  (full) =>
-                    full && navigation.push("Community", { community: full }),
-                );
-              }}
+              onOpenCommunity={pushCommunity}
               compact
               showSource={false}
             />

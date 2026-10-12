@@ -132,6 +132,28 @@ function muteIndex(filters: PostFilters): MuteIndex {
   return idx;
 }
 
+/**
+ * The stored mute ids that hide this community/user — its own id, plus any
+ * mute of the same federated address made through another instance (S29).
+ * Empty = not muted. Lets a screen offer Unmute instead of a second Mute.
+ */
+export function matchingMuteIds(
+  filters: PostFilters,
+  kind: MuteKind,
+  id: string,
+  handle: string | undefined,
+): PostFilters["mutedCommunities"] {
+  const ids =
+    kind === "community" ? filters.mutedCommunities : filters.mutedUsers;
+  if (!ids.length) return [];
+  const labels = filters.mutedLabels ?? {};
+  const addr = federatedAddress(id, handle, kind);
+  return ids.filter(
+    (m) =>
+      m === id || (!!addr && federatedAddress(m, labels[m], kind) === addr),
+  );
+}
+
 /** True if the post should be HIDDEN under the given filters. */
 export function isFiltered(post: Post, opts: FilterOptions): boolean {
   const { filters, hideNsfw } = opts;

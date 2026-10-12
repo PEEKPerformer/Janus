@@ -309,4 +309,46 @@ describe("useFeed partial failures", () => {
     await waitFor(() => expect(result.current.items).toEqual([3]));
     expect(result.current.partialFailures).toEqual([]);
   });
+
+  it("clears a source's warning once it succeeds on a later page (okKeys)", async () => {
+    let call = 0;
+    const fetchPage = async (_p: PageRequest) => {
+      call += 1;
+      if (call === 1)
+        return {
+          items: [1],
+          nextCursor: "c2",
+          partialFailures: [fail("a"), fail("b")],
+          okKeys: ["c"],
+        };
+      // Page 2: "a" retried and recovered; "b" still failing.
+      if (call === 2)
+        return {
+          items: [2],
+          nextCursor: "c3",
+          partialFailures: [fail("b")],
+          okKeys: ["a", "c"],
+        };
+      // Page 3: "b" recovers too.
+      return { items: [3], nextCursor: "c4", okKeys: ["a", "b", "c"] };
+    };
+    const { result } = renderHook(() => useFeed<number>(fetchPage, []));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.partialFailures.map((f) => f.key)).toEqual([
+      "a",
+      "b",
+    ]);
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.items).toEqual([1, 2]));
+    expect(result.current.partialFailures.map((f) => f.key)).toEqual(["b"]);
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.items).toEqual([1, 2, 3]));
+    expect(result.current.partialFailures).toEqual([]);
+  });
 });

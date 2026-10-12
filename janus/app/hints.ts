@@ -35,12 +35,29 @@ function load(): HintState {
   }
 }
 
+const listeners = new Set<() => void>();
+function notify(): void {
+  for (const l of [...listeners]) l();
+}
+
+/**
+ * Notified whenever hint state changes, so every mounted screen (the root
+ * feed under a pushed Community screen) sees a hint marked seen elsewhere.
+ */
+export function subscribeHints(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 function save(state: HintState): void {
   try {
     store.set(KEY, JSON.stringify(state));
   } catch {
     /* best-effort */
   }
+  notify();
 }
 
 export function hasSeenHint(id: string): boolean {
@@ -60,6 +77,7 @@ export function markHintSeen(id: string): void {
 export function resetHints(): void {
   try {
     store.remove(KEY);
+    notify();
   } catch {
     save({ seen: [], dismissedSeries: [] });
   }

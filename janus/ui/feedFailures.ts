@@ -13,7 +13,11 @@
  *  - Every attempted source fails → {@link AggregateFeedError}, whose
  *    {@link describeAllFailed} copy lists each source with its own reason.
  */
-import { isConnectivityError, JanusError } from "../core/errors";
+import {
+  isConnectivityError,
+  JanusError,
+  RateLimitError,
+} from "../core/errors";
 import type { SourceKind } from "../core/ids";
 
 export interface SourceFailure {
@@ -50,6 +54,32 @@ export function isFeedConnectivityError(e: unknown): boolean {
       e.failures.every((f) => isConnectivityError(f.error))
     );
   return isConnectivityError(e);
+}
+
+/**
+ * Rate-limit details when a feed error means "slow down": a lone source's
+ * RATE_LIMITED error, or an aggregate where EVERY source was rate-limited
+ * (retry-after = the longest any source asked for). Null otherwise — so the
+ * load-more footer says "Rate-limited…" for an all-throttled Everything feed
+ * instead of the generic "Couldn't load more".
+ */
+export function rateLimitInfo(
+  e: unknown,
+): { retryAfterSeconds?: number } | null {
+  const one = (x: unknown) =>
+    x instanceof JanusError && x.code === "RATE_LIMITED"
+      ? {
+          retryAfterSeconds:
+            x instanceof RateLimitError ? x.retryAfterSeconds : undefined,
+        }
+      : null;
+  if (!(e instanceof AggregateFeedError)) return one(e);
+  const infos = e.failures.map((f) => one(f.error));
+  if (!infos.length || infos.some((i) => i === null)) return null;
+  const waits = infos
+    .map((i) => i!.retryAfterSeconds)
+    .filter((w): w is number => typeof w === "number");
+  return { retryAfterSeconds: waits.length ? Math.max(...waits) : undefined };
 }
 
 /** "Reddit" for Reddit, the instance host for Lemmy. */

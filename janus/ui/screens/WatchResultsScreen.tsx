@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { resolveCommunityRef } from "../communityNav";
+import { usePushCommunity } from "../communityNav";
 import { useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
@@ -31,6 +31,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "WatchResults">;
 export function WatchResultsScreen({ route, navigation }: Props) {
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
+  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
   const ctx: WatchAdapters = {
     reddit: adapters.reddit,
     lemmy: adapters.lemmy,
@@ -227,12 +228,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               <PostCard
                 post={item}
                 onPress={() => navigation.navigate("Post", { post: item })}
-                onOpenCommunity={(c) => {
-                  void resolveCommunityRef(adapterForEntity, c).then(
-                    (full) =>
-                      full && navigation.push("Community", { community: full }),
-                  );
-                }}
+                onOpenCommunity={pushCommunity}
                 compact
                 showSource={!watch.communityId && watch.source === "all"}
               />

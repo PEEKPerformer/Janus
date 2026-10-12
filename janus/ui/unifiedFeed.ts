@@ -24,8 +24,16 @@ import type { Page, PageRequest, PageCursor } from "../core/pagination";
 import type { TimeWindow } from "../core/capabilities";
 import { AggregateFeedError, type SourceFailure } from "./feedFailures";
 
-/** An aggregate page: the merged items plus any sources that failed on it. */
-export type AggregatePage = Page<Post> & { partialFailures?: SourceFailure[] };
+/**
+ * An aggregate page: the merged items, any sources that failed on it, and the
+ * keys of the sources fetched successfully on it (`okKeys`) — so a source that
+ * failed on an earlier page and recovered here can be cleared from the
+ * partial-failure banner.
+ */
+export type AggregatePage = Page<Post> & {
+  partialFailures?: SourceFailure[];
+  okKeys?: string[];
+};
 
 /** Sorts common to both Reddit and Lemmy, used when the feed scope is merged. */
 export const UNIFIED_FEED_SORTS = [
@@ -183,6 +191,9 @@ export function createAggregateFeed(
     const out: AggregatePage = {
       items,
       nextCursor: anyOpen ? JSON.stringify(next) : undefined,
+      okKeys: specs
+        .filter((_, i) => active[i] && settled[i].status === "fulfilled")
+        .map((s) => s.key),
     };
     if (failures.length) out.partialFailures = failures;
     return out;

@@ -8,7 +8,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { resolveCommunityRef } from "../communityNav";
+import { usePushCommunity } from "../communityNav";
 import { useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
@@ -61,6 +61,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { adapters, feedScope, adapterForEntity } = useAdapters();
+  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
 
   // When opened with a community, the search is scoped to it (posts only).
   const inCommunity = route.params?.community ?? null;
@@ -348,11 +349,7 @@ export function SearchScreen({ navigation, route }: Props) {
       <PostCard
         post={item as Post}
         onPress={() => navigation.navigate("Post", { post: item as Post })}
-        onOpenCommunity={(c) => {
-          void resolveCommunityRef(adapterForEntity, c).then(
-            (full) => full && navigation.push("Community", { community: full }),
-          );
-        }}
+        onOpenCommunity={pushCommunity}
         compact
         showSource={unified}
       />

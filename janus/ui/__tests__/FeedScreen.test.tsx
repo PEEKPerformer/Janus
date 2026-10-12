@@ -16,7 +16,12 @@ import {
 } from "./testUtils";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
-import { ForbiddenError, NetworkError } from "../../core/errors";
+import {
+  ForbiddenError,
+  NetworkError,
+  RateLimitError,
+} from "../../core/errors";
+import { FlashList } from "@shopify/flash-list";
 import { SettingsProvider, useSettings } from "../SettingsContext";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import {
@@ -26,13 +31,15 @@ import {
 } from "../../app/communityPrefs";
 import { getReelSession, __resetReelSession } from "../reelSession";
 import { Vote } from "../../core/vote";
-import type { Community } from "../../core/model";
+import type { Community, Post } from "../../core/model";
 import { buildId } from "../../core/ids";
-import { hasSeenHint, resetHints } from "../../app/hints";
+import { hasSeenHint, markHintSeen, resetHints } from "../../app/hints";
 import * as aiLensReminder from "../../app/aiLensReminder";
 import { isReadLater } from "../../app/readLater";
 import { ToastProvider } from "../components/Toast";
 import { setPangramState } from "../../app/pangramModel";
+import { aiQueue } from "../../app/aiLensQueue";
+import { useAdapters } from "../AdapterContext";
 
 jest.mock("expo-clipboard", () => ({
   setStringAsync: jest.fn(async () => true),
@@ -572,6 +579,42 @@ describe("FeedScreen — header and menus (X3/X5/X6)", () => {
     __resetCommunityPrefs();
   });
 
+  it("load-more with every source rate-limited shows the rate-limit copy, not a generic retry", async () => {
+    const page1 = (source: "reddit" | "lemmy") => ({
+      items: source === "lemmy" ? posts : [],
+      nextCursor: `${source}-2`,
+    });
+    const adapters = makeAdapters({
+      reddit: {
+        getFeed: async (_q: unknown, p: { cursor?: string }) => {
+          if (p.cursor) throw new RateLimitError(120);
+          return page1("reddit");
+        },
+      } as any,
+      lemmy: {
+        getFeed: async (_q: unknown, p: { cursor?: string }) => {
+          if (p.cursor) throw new RateLimitError(300);
+          return page1("lemmy");
+        },
+      } as any,
+    });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters,
+      initialScope: "all",
+    });
+    await screen.findByText("A local image post");
+    const list = screen
+      .UNSAFE_getAllByType(FlashList as any)
+      .find((l) => typeof l.props.onEndReached === "function")!;
+    await act(async () => list.props.onEndReached());
+    expect(
+      await screen.findByText(
+        "Rate-limited by the server — try again in ~5 min",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load more — tap to retry")).toBeNull();
+  });
+
   it("the sort sheet checks the current sort and applies a new one", async () => {
     const getFeed = jest.fn(async () => ({
       items: posts,
@@ -600,6 +643,78 @@ describe("FeedScreen — header and menus (X3/X5/X6)", () => {
       ),
     );
     expect(screen.getByLabelText("Sort: New")).toBeTruthy();
+  });
+
+  it("a sort the pool no longer offers snaps back when the pool becomes mixed (sign-in)", async () => {
+    const account = (source: "reddit" | "lemmy", isGuest: boolean) => ({
+      id: buildId({
+        source,
+        instance: source === "reddit" ? "www.reddit.com" : "lemmy.world",
+        kind: "user",
+        nativeId: "me",
+      }),
+      source,
+      instance: source === "reddit" ? "www.reddit.com" : "lemmy.world",
+      username: "me",
+      isGuest,
+    });
+    const redditFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    const lemmyFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    const lemmyAccount = account("lemmy", true);
+    const adapters = makeAdapters({
+      reddit: {
+        account: account("reddit", false),
+        getFeed: redditFeed,
+        getSubscriptions: async () => [],
+      } as any,
+      lemmy: {
+        account: lemmyAccount,
+        getFeed: lemmyFeed,
+        getSubscriptions: async () => [],
+      } as any,
+    });
+    let ctx: ReturnType<typeof useAdapters> | null = null;
+    const Probe = () => {
+      ctx = useAdapters();
+      return null;
+    };
+    renderWithAdapters(
+      withSettings(
+        <>
+          <Probe />
+          <FeedScreen {...feedProps} />
+        </>,
+        { defaultFeed: "subscribed" },
+      ),
+      { adapters, initialScope: "all" },
+    );
+    await screen.findAllByText("A local image post");
+    // Subscribed + only Reddit signed in: Reddit's own sorts, incl. Rising.
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    fireEvent.press(await screen.findByText("Rising"));
+    await waitFor(() =>
+      expect(redditFeed).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: "rising" }),
+        expect.anything(),
+      ),
+    );
+    expect(lemmyFeed).not.toHaveBeenCalled();
+
+    // Sign into Lemmy: the pool turns mixed, the sorts unified — no Rising.
+    lemmyAccount.isGuest = false;
+    await act(async () => ctx!.bumpAccountVersion());
+    await waitFor(() => expect(lemmyFeed).toHaveBeenCalled());
+    const label = screen.getByTestId("feed-sort").props
+      .accessibilityLabel as string;
+    expect(label).not.toMatch(/rising/i);
+    for (const call of lemmyFeed.mock.calls as unknown as [{ sort?: string }][])
+      expect(call[0].sort).not.toBe("rising");
   });
 
   it("⋯ holds Settings and the hide-read toggle; no sort-chip or layout-icon rows remain", async () => {
@@ -673,6 +788,22 @@ describe("FeedScreen — promo slot (X3)", () => {
     fireEvent.press(screen.getByTestId("promo-tip-dismiss"));
     expect(hasSeenHint("feed.longPress")).toBe(true);
     expect(screen.queryByTestId("promo-tip")).toBeNull();
+  });
+
+  it("the tip retires live when the hint is marked elsewhere (a pushed Community screen)", async () => {
+    setPangramState({ phase: "ready" }); // no AI pitch: the tip shows
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.getByTestId("promo-tip")).toBeTruthy();
+    // A long-press on the Community screen above marks the shared hint.
+    act(() => markHintSeen("feed.longPress"));
+    expect(screen.queryByTestId("promo-tip")).toBeNull();
+    // Settings → Reset tips brings it back without a remount.
+    act(() => resetHints());
+    expect(screen.getByTestId("promo-tip")).toBeTruthy();
   });
 
   it("the approval reminder outranks the AI Lens pitch; the failure strip shows alongside", async () => {
@@ -825,6 +956,54 @@ describe("FeedScreen — Community route (X2)", () => {
     expect(mockNavigation.goBack).toHaveBeenCalled();
   });
 
+  it("an already-muted community offers Unmute (not a second Mute) and says why it's empty", async () => {
+    // Muted earlier through ANOTHER instance — same federated community.
+    const otherId = "lemmy:lemmy.ml:community:99";
+    renderWithAdapters(
+      withSettings(
+        <ToastProvider>
+          <FeedScreen
+            navigation={mockNavigation as any}
+            route={communityRoute(tech) as any}
+          />
+        </ToastProvider>,
+        {
+          filters: {
+            ...DEFAULT_SETTINGS.filters,
+            mutedCommunities: [otherId as any],
+            mutedLabels: { [otherId]: "technology@lemmy.world" },
+          },
+        },
+      ),
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            getFeed: async () => ({
+              items: posts.filter((p: Post) => p.community.id === tech.id),
+              nextCursor: undefined,
+            }),
+          },
+        }),
+        initialSource: "lemmy",
+      },
+    );
+    expect(await screen.findByText("You muted technology")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("feed-more"));
+    expect(await screen.findByText("Unmute technology")).toBeTruthy();
+    expect(screen.queryByText("Mute technology")).toBeNull();
+
+    fireEvent.press(screen.getByText("Unmute technology"));
+    expect(liveSettings.filters.mutedCommunities).toEqual([]);
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    // Undo restores exactly the original mute (id AND its label).
+    fireEvent.press(await screen.findByText("Undo"));
+    expect(liveSettings.filters.mutedCommunities).toEqual([otherId]);
+    expect(liveSettings.filters.mutedLabels?.[otherId]).toBe(
+      "technology@lemmy.world",
+    );
+  });
+
   it("titles a remote Lemmy community by name, with its home instance below", async () => {
     const remote = {
       ...tech,
@@ -870,5 +1049,47 @@ describe("FeedScreen — Community route (X2)", () => {
       "Feed",
       expect.anything(),
     );
+  });
+
+  it("a double tap on a card's community pushes ONE Community screen", async () => {
+    mockNavigation.push.mockClear();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const getCommunity = jest.fn(async () => {
+      await gate;
+      return tech;
+    });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({
+        lemmy: {
+          getFeed: async () => ({ items: posts, nextCursor: undefined }),
+          getCommunity,
+        },
+      }),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    const name = screen.getAllByText("technology", {
+      includeHiddenElements: true,
+    })[0];
+    fireEvent.press(name);
+    fireEvent.press(name);
+    await act(async () => release());
+    await waitFor(() => expect(mockNavigation.push).toHaveBeenCalledTimes(1));
+    expect(getCommunity).toHaveBeenCalledTimes(1);
+  });
+
+  it("unmounting sheds only this screen's AI prefetch jobs (owner-scoped)", async () => {
+    const shed = jest.spyOn(aiQueue, "shedPrefetch");
+    const view = renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    view.unmount();
+    expect(shed).toHaveBeenCalledTimes(1);
+    // Never the global, owner-less shed that also dropped the root's backlog.
+    expect(shed.mock.calls[0][0]).toEqual(expect.any(Object));
+    shed.mockRestore();
   });
 });

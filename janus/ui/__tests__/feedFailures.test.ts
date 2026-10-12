@@ -5,6 +5,7 @@ import {
   failureSignature,
   isFeedConnectivityError,
   isGuestRedditBlock,
+  rateLimitInfo,
   type SourceFailure,
 } from "../feedFailures";
 import {
@@ -89,5 +90,41 @@ describe("feed failure copy", () => {
     expect(failureSignature([lemmyDown, redditGuest403])).toBe(
       failureSignature([redditGuest403, lemmyDown]),
     );
+  });
+});
+
+describe("rateLimitInfo", () => {
+  const throttled = (instance: string, wait?: number): SourceFailure => ({
+    key: `lemmy:${instance}`,
+    source: "lemmy",
+    instance,
+    guest: true,
+    error: new RateLimitError(wait),
+  });
+
+  it("a lone source's 429 carries its retry-after", () => {
+    expect(rateLimitInfo(new RateLimitError(90))).toEqual({
+      retryAfterSeconds: 90,
+    });
+    expect(rateLimitInfo(new NetworkError("x"))).toBeNull();
+  });
+
+  it("an aggregate is rate-limited only when EVERY source was; waits the longest", () => {
+    expect(
+      rateLimitInfo(
+        new AggregateFeedError([
+          throttled("lemmy.ml", 60),
+          throttled("lemmy.world", 180),
+        ]),
+      ),
+    ).toEqual({ retryAfterSeconds: 180 });
+    expect(
+      rateLimitInfo(new AggregateFeedError([throttled("a"), throttled("b")])),
+    ).toEqual({ retryAfterSeconds: undefined });
+    expect(
+      rateLimitInfo(
+        new AggregateFeedError([throttled("lemmy.ml", 60), lemmyDown]),
+      ),
+    ).toBeNull();
   });
 });

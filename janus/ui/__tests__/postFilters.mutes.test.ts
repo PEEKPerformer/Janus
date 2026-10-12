@@ -3,6 +3,7 @@ import {
   describeMute,
   federatedAddress,
   isFiltered,
+  matchingMuteIds,
 } from "../postFilters";
 import type { Post } from "../../core/model";
 import type { JanusId } from "../../core/ids";
@@ -155,5 +156,29 @@ describe("describeMute (S2)", () => {
     expect(
       describeMute("lemmy:lemmy.world:user:99", undefined, "user"),
     ).toMatchObject({ title: "User on lemmy.world", source: "lemmy" });
+  });
+});
+
+describe("matchingMuteIds", () => {
+  const world = "lemmy:lemmy.world:community:1" as JanusId;
+  const ml = "lemmy:lemmy.ml:community:42" as JanusId;
+
+  it("finds a mute by id, or by federated address through another instance", () => {
+    expect(matchingMuteIds(base, "community", world, "foo")).toEqual([]);
+    const byId = { ...base, mutedCommunities: [world] };
+    expect(matchingMuteIds(byId, "community", world, "foo")).toEqual([world]);
+    const viaMl = {
+      ...base,
+      mutedCommunities: [ml],
+      mutedLabels: { [ml]: "foo@lemmy.world" },
+    };
+    expect(matchingMuteIds(viaMl, "community", world, "foo")).toEqual([ml]);
+    // A different community with the same bare name elsewhere isn't a match.
+    const other = {
+      ...base,
+      mutedCommunities: [ml],
+      mutedLabels: { [ml]: "foo" }, // foo@lemmy.ml
+    };
+    expect(matchingMuteIds(other, "community", world, "foo")).toEqual([]);
   });
 });

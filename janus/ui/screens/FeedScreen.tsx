@@ -25,7 +25,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { useFeed, useOffline } from "../hooks";
+import { useFeed, useHintSeen, useOffline } from "../hooks";
 import { isOffline } from "../../app/offline";
 import { aiLensStatus } from "../../app/aiLensService";
 import { aiQueue } from "../../app/aiLensQueue";
@@ -41,7 +41,7 @@ import {
 import { enqueueVote, drainOutbox, outboxCount } from "../../app/outbox";
 import { packedFeedPage } from "../../app/offlinePack";
 import { hasSeenHint, markHintSeen } from "../../app/hints";
-import { resolveCommunityRef } from "../communityNav";
+import { resolveCommunityRef, usePushCommunity } from "../communityNav";
 import { useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { PostScreen } from "./PostScreen";
@@ -63,6 +63,7 @@ import {
   describePartialFailures,
   failureSignature,
   isGuestRedditBlock,
+  rateLimitInfo,
 } from "../feedFailures";
 import {
   createPostsChannel,
@@ -125,14 +126,14 @@ import { compactNumber } from "../format";
 import { applyVote } from "../swipeVote";
 import type { SwipeConfig } from "../../app/settingsStore";
 import { useSettings } from "../SettingsContext";
-import { filterPosts } from "../postFilters";
+import { filterPosts, matchingMuteIds } from "../postFilters";
+import type { JanusId } from "../../core/ids";
 import { postShareUrl } from "../links";
 import { promptReport } from "../reportFlow";
 import { Vote } from "../../core/vote";
 import {
   GatedContentError,
   JanusError,
-  RateLimitError,
   isConnectivityError,
 } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
@@ -319,7 +320,15 @@ export function FeedScreen({ navigation, route }: Props) {
     opts.find((s) => s.id === defaultSortRef.current)?.id ??
     opts[0]?.id ??
     "hot";
-  const [sort, setSort] = useState<string>(() => resolveSort(feedSorts));
+  const [sortChoice, setSort] = useState<string>(() => resolveSort(feedSorts));
+  // Always a sort this context offers. The sort set can change with the
+  // POOL's composition alone — in Subscribed with only Reddit signed in,
+  // signing into Lemmy makes the pool mixed and the sorts unified — and a sort
+  // that's no longer offered (Rising) must never be sent to Lemmy or shown as
+  // a raw id, not even for the one render before the effect below syncs it.
+  const sort = feedSorts.some((s) => s.id === sortChoice)
+    ? sortChoice
+    : resolveSort(feedSorts);
 
   // When the scope/mode/community changes, the available sorts change too. For a
   // community we honour its remembered sort (if enabled); otherwise snap back to
@@ -349,6 +358,14 @@ export function FeedScreen({ navigation, route }: Props) {
     group?.id,
     settings.rememberCommunitySort,
   ]);
+  // Persist the snap (see `sort` above) so the choice doesn't silently come
+  // back if the pool changes back.
+  const feedSortsKey = feedSorts.map((s) => s.id).join(",");
+  useEffect(() => {
+    setSort((cur) =>
+      feedSorts.some((s) => s.id === cur) ? cur : resolveSort(feedSorts),
+    );
+  }, [feedSortsKey]);
 
   // List vs gallery (G10): a community's remembered view wins, else the global
   // `defaultFeedView`. Home keeps its own session choice, seeded from (and
@@ -742,6 +759,8 @@ export function FeedScreen({ navigation, route }: Props) {
   const aiAuto = aiPolicy.auto;
   const aiSha = getPangramState().sha;
   const [aiFeedTick, setAiFeedTick] = useState(0);
+  // Identity token tagging this screen's prefetch jobs in the shared queue.
+  const [aiPrefetchOwner] = useState(() => ({}));
   useEffect(() => {
     if (!aiLensOn) return undefined;
     return aiQueue.subscribe(() => setAiFeedTick((v) => v + 1));
@@ -770,6 +789,7 @@ export function FeedScreen({ navigation, route }: Props) {
             rememberCommunitySort: settings.rememberCommunitySort,
           }),
         queue: aiQueue,
+        owner: aiPrefetchOwner,
         isOffline: () => isOffline(),
         modelSha: aiSha,
       }),
@@ -778,13 +798,19 @@ export function FeedScreen({ navigation, route }: Props) {
       settings.defaultCommentSort,
       settings.rememberCommunitySort,
       aiSha,
+      aiPrefetchOwner,
     ],
   );
   useEffect(() => {
     if (!aiLensOn || aiAuto !== "ahead" || offline) return;
     void aiPrefetcher(feedEntries.map((e) => e.post));
   }, [aiLensOn, aiAuto, offline, feedEntries, aiPrefetcher]);
-  useEffect(() => () => aiQueue.shedPrefetch(), []);
+  // Shed only THIS screen's backlog: a pushed Community screen popping must
+  // leave the root feed's queued prefetch alone.
+  useEffect(
+    () => () => aiQueue.shedPrefetch(aiPrefetchOwner),
+    [aiPrefetchOwner],
+  );
 
   const effectivePost = (p: Post): Post => {
     const o = voteOverlay[p.id];
@@ -889,9 +915,9 @@ export function FeedScreen({ navigation, route }: Props) {
   // Long-press context menu over a post.
   const [menuPost, setMenuPost] = useState<Post | null>(null);
   // One-time teach: the long-press menu gates Read Later, series following...
-  const [longPressTipSeen, setLongPressTipSeen] = useState(() =>
-    hasSeenHint("feed.longPress"),
-  );
+  // Live from the hints store: marking it on a pushed Community screen hides
+  // the tip on the root feed underneath too.
+  const longPressTipSeen = useHintSeen("feed.longPress");
 
   // AI Lens is the flagship — pitch it on first load, right in the feed,
   // until the user either sets it up or says no thanks. Auto-retires the
@@ -912,10 +938,7 @@ export function FeedScreen({ navigation, route }: Props) {
     );
   }, []);
   useEffect(() => {
-    if (menuPost && !longPressTipSeen) {
-      markHintSeen("feed.longPress");
-      setLongPressTipSeen(true);
-    }
+    if (menuPost && !longPressTipSeen) markHintSeen("feed.longPress");
   }, [menuPost, longPressTipSeen]);
   // Mutes save a readable label (S2) — also what lets a mute match the same
   // community/user across instances (S29). Functional form: built on the
@@ -925,6 +948,8 @@ export function FeedScreen({ navigation, route }: Props) {
     id: string,
     label: string,
   ) => {
+    // Undo must only take back THIS mute — never one that already existed.
+    const wasMuted = (settings.filters[list] as readonly string[]).includes(id);
     set((s) => ({
       filters: {
         ...s.filters,
@@ -935,20 +960,59 @@ export function FeedScreen({ navigation, route }: Props) {
     showToast({
       message: `Muted ${label}`,
       haptic: "warning",
+      action: wasMuted
+        ? undefined
+        : {
+            label: "Undo",
+            onPress: () =>
+              set((s) => {
+                const labels = { ...(s.filters.mutedLabels ?? {}) };
+                delete labels[id];
+                return {
+                  filters: {
+                    ...s.filters,
+                    [list]: s.filters[list].filter((x) => x !== id),
+                    mutedLabels: labels,
+                  },
+                };
+              }),
+          },
+    });
+  };
+  // Lift every stored mute that hides this community (incl. one made through
+  // another instance), with an Undo that restores exactly those.
+  const unmuteCommunity = (ids: JanusId[], label: string) => {
+    const savedLabels = settings.filters.mutedLabels ?? {};
+    const restore = Object.fromEntries(
+      ids.filter((m) => savedLabels[m]).map((m) => [m, savedLabels[m]]),
+    );
+    set((s) => {
+      const labels = { ...(s.filters.mutedLabels ?? {}) };
+      for (const m of ids) delete labels[m];
+      return {
+        filters: {
+          ...s.filters,
+          mutedCommunities: s.filters.mutedCommunities.filter(
+            (m) => !ids.includes(m),
+          ),
+          mutedLabels: labels,
+        },
+      };
+    });
+    showToast({
+      message: `Unmuted ${label}`,
       action: {
         label: "Undo",
         onPress: () =>
-          set((s) => {
-            const labels = { ...(s.filters.mutedLabels ?? {}) };
-            delete labels[id];
-            return {
-              filters: {
-                ...s.filters,
-                [list]: s.filters[list].filter((x) => x !== id),
-                mutedLabels: labels,
-              },
-            };
-          }),
+          set((s) => ({
+            filters: {
+              ...s.filters,
+              mutedCommunities: Array.from(
+                new Set([...s.filters.mutedCommunities, ...ids]),
+              ),
+              mutedLabels: { ...(s.filters.mutedLabels ?? {}), ...restore },
+            },
+          })),
       },
     });
   };
@@ -1117,8 +1181,12 @@ export function FeedScreen({ navigation, route }: Props) {
 
   // Drawer callbacks are stable (D4): the drawer is React.memo'd, and inline
   // lambdas would re-render its whole list on every feed render.
+  // Bumped by every feed selection, so a slow favorite hydration can tell
+  // the user has picked something else since and drop its late result.
+  const selectionSeq = useRef(0);
   const selectCommunity = useCallback(
     (sel: Community | null | "subscribed") => {
+      selectionSeq.current += 1;
       setGroup(null); // community/subscribed selection clears any active group
       setMulti(null);
       if (sel === "subscribed") {
@@ -1133,6 +1201,7 @@ export function FeedScreen({ navigation, route }: Props) {
   );
 
   const selectMulti = useCallback((m: Multireddit) => {
+    selectionSeq.current += 1;
     setCommunity(null);
     setGroup(null);
     setMulti(m);
@@ -1155,20 +1224,25 @@ export function FeedScreen({ navigation, route }: Props) {
         selectCommunity(snapshot);
         return;
       }
-      void resolveCommunityRef(adapterForEntity, snapshot).then((full) =>
-        selectCommunity(full ?? snapshot),
-      );
+      const seq = ++selectionSeq.current;
+      void resolveCommunityRef(adapterForEntity, snapshot).then((full) => {
+        // Picked another feed meanwhile? Don't yank them back here.
+        if (selectionSeq.current !== seq) return;
+        selectCommunity(full ?? snapshot);
+      });
     },
     [adapterForEntity, selectCommunity],
   );
 
   const selectGroup = useCallback((g: FeedGroup) => {
+    selectionSeq.current += 1;
     setCommunity(null);
     setMulti(null);
     setGroup(g);
   }, []);
 
   const selectScope = useCallback((m: FeedMode) => {
+    selectionSeq.current += 1;
     setCommunity(null);
     setGroup(null);
     setMulti(null);
@@ -1207,6 +1281,8 @@ export function FeedScreen({ navigation, route }: Props) {
     [navigation],
   );
 
+  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+
   // ── Row + reel wiring ────────────────────────────────────────────────────
   // Everything the rows and the reel call goes through `latest`, so the
   // handler objects below are created once and memo'd rows/cards hold (X7).
@@ -1216,6 +1292,7 @@ export function FeedScreen({ navigation, route }: Props) {
     openPost,
     allowDownvote,
     adapterForEntity,
+    pushCommunity,
     community,
   });
   latest.current = {
@@ -1224,6 +1301,7 @@ export function FeedScreen({ navigation, route }: Props) {
     openPost,
     allowDownvote,
     adapterForEntity,
+    pushCommunity,
     community,
   };
   const rowActions: FeedRowActions = useMemo(
@@ -1236,10 +1314,9 @@ export function FeedScreen({ navigation, route }: Props) {
         const l = latest.current;
         // Already showing it? A second tap is a no-op.
         if (l.community?.id === c.id) return;
-        // X2: push the community on top, so back returns to this feed.
-        void resolveCommunityRef(l.adapterForEntity, c).then(
-          (full) => full && navigation.push("Community", { community: full }),
-        );
+        // X2: push the community on top, so back returns to this feed
+        // (guarded against double taps and a focus change mid-resolve).
+        l.pushCommunity(c);
       },
       openMerged: (post, companions) => {
         track("merged_discussion_opened", {
@@ -1271,9 +1348,18 @@ export function FeedScreen({ navigation, route }: Props) {
   const reelSessionId = useRef<string | undefined>(undefined);
   useEffect(() => () => unregisterReelSession(reelSessionId.current), []);
   const loadMore = feed.loadMore;
+  // This feed's grid follows only the Reel this feed opened.
+  const followsReelSession = useCallback(
+    (id: string | undefined) =>
+      id !== undefined && id === reelSessionId.current,
+    [],
+  );
   const openReel = useCallback(
     (post: Post, mediaIndex?: number) => {
       markSeen(post.id);
+      // One live session per feed: re-opening replaces this feed's previous
+      // one (another mounted feed's session is left alone).
+      unregisterReelSession(reelSessionId.current);
       const sessionId = registerReelSession({
         getPosts: reelChannel.get,
         subscribe: reelChannel.subscribe,
@@ -1324,6 +1410,14 @@ export function FeedScreen({ navigation, route }: Props) {
     if (isCommunityRoute) navigation.goBack();
     else setCommunity(null);
   };
+  const communityMuteIds = community
+    ? matchingMuteIds(
+        settings.filters,
+        "community",
+        community.id,
+        community.handle,
+      )
+    : [];
   const moreItems: ActionItem[] = [];
   if (community) {
     const c = community;
@@ -1411,15 +1505,26 @@ export function FeedScreen({ navigation, route }: Props) {
   }
   if (community) {
     const c = community;
-    moreItems.push({
-      label: `Mute ${targetLabel}`,
-      icon: "eye-off-outline",
-      destructive: true,
-      onPress: () => {
-        mute("mutedCommunities", c.id, c.handle);
-        leaveMutedCommunity();
-      },
-    });
+    // Reachable for an already-muted community (via Search or a link): offer
+    // Unmute rather than a second Mute whose Undo would drop the original.
+    if (communityMuteIds.length) {
+      const ids = communityMuteIds;
+      moreItems.push({
+        label: `Unmute ${targetLabel}`,
+        icon: "eye-outline",
+        onPress: () => unmuteCommunity(ids, c.handle),
+      });
+    } else {
+      moreItems.push({
+        label: `Mute ${targetLabel}`,
+        icon: "eye-off-outline",
+        destructive: true,
+        onPress: () => {
+          mute("mutedCommunities", c.id, c.handle);
+          leaveMutedCommunity();
+        },
+      });
+    }
   }
 
   // ── List header (X3) ─────────────────────────────────────────────────────
@@ -1512,10 +1617,7 @@ export function FeedScreen({ navigation, route }: Props) {
         tone="info"
         icon="bulb-outline"
         message="Long-press any post for Read Later, follow series, mute and more."
-        onDismiss={() => {
-          markHintSeen("feed.longPress");
-          setLongPressTipSeen(true);
-        }}
+        onDismiss={() => markHintSeen("feed.longPress")}
         dismissLabel="Dismiss tip"
         testID="promo-tip"
       />
@@ -1687,12 +1789,10 @@ export function FeedScreen({ navigation, route }: Props) {
         />
       );
     if (feed.loadMoreError) {
-      const rateLimited =
-        feed.loadMoreError instanceof JanusError &&
-        feed.loadMoreError.code === "RATE_LIMITED";
-      const retryAfter = rateLimited
-        ? (feed.loadMoreError as RateLimitError).retryAfterSeconds
-        : undefined;
+      // A lone source's 429, or every source of an aggregate page throttled.
+      const rateLimit = rateLimitInfo(feed.loadMoreError);
+      const rateLimited = rateLimit !== null;
+      const retryAfter = rateLimit?.retryAfterSeconds;
       return (
         <Pressable
           onPress={feed.loadMore}
@@ -1864,6 +1964,7 @@ export function FeedScreen({ navigation, route }: Props) {
         posts={galleryPosts}
         onPressPost={openPost}
         onOpenReel={openReel}
+        followsReelSession={followsReelSession}
         onLongPressPost={setMenuPost}
         onSwitchToList={() => applyView("list")}
         onEndReached={feed.loadMore}
@@ -1917,10 +2018,23 @@ export function FeedScreen({ navigation, route }: Props) {
         maintainVisibleContentPosition={{ disabled: true }}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
-          <EmptyView
-            title="Nothing here yet"
-            detail="This feed has no posts."
-          />
+          communityMuteIds.length && community ? (
+            <EmptyView
+              icon="eye-off-outline"
+              title={`You muted ${targetLabel}`}
+              detail="Its posts are hidden everywhere, including here."
+              action={{
+                label: "Unmute",
+                onPress: () =>
+                  unmuteCommunity(communityMuteIds, community.handle),
+              }}
+            />
+          ) : (
+            <EmptyView
+              title="Nothing here yet"
+              detail="This feed has no posts."
+            />
+          )
         }
         onEndReached={feed.loadMore}
         onEndReachedThreshold={0.6}

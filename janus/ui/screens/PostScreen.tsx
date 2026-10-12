@@ -24,7 +24,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { resolveCommunityRef } from "../communityNav";
+import { usePushCommunity } from "../communityNav";
 import { useAsync, useCachedAsync, useOffline } from "../hooks";
 import {
   COMMENTS_CACHE,
@@ -133,6 +133,7 @@ export function PostScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { post, focusCommentId } = route.params;
   const { adapters, adapterForEntity } = useAdapters();
+  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
   const { settings, set } = useSettings();
   const adapter = adapters[post.source];
 
@@ -1269,12 +1270,7 @@ export function PostScreen({ route, navigation }: Props) {
       <View style={{ padding: t.spacing.lg }}>
         <View style={styles.metaRow}>
           <Pressable
-            onPress={() => {
-              void resolveCommunityRef(adapterForEntity, post.community).then(
-                (full) =>
-                  full && navigation.push("Community", { community: full }),
-              );
-            }}
+            onPress={() => pushCommunity(post.community)}
             accessibilityRole="button"
             accessibilityLabel={`Open ${post.community.handle}`}
             hitSlop={6}

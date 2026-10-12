@@ -22,6 +22,7 @@ import {
 } from "../app/offline";
 import { JanusError } from "../core/errors";
 import { track } from "../app/analytics";
+import { hasSeenHint, subscribeHints } from "../app/hints";
 import { isFeedConnectivityError, type SourceFailure } from "./feedFailures";
 
 /** Feed a fetch outcome into the offline-inference signal. */
@@ -37,6 +38,16 @@ function reportOutcome(error?: unknown): void {
  */
 export function usePackState() {
   return useSyncExternalStore(subscribePack, getPackState, getPackState);
+}
+
+/**
+ * Whether one-time hint `id` was seen — live across every mounted screen, so a
+ * tip dismissed (or taught) on a pushed Community screen is gone from the root
+ * feed underneath too. Settings → "Reset tips" brings it back everywhere.
+ */
+export function useHintSeen(id: string): boolean {
+  const get = useCallback(() => hasSeenHint(id), [id]);
+  return useSyncExternalStore(subscribeHints, get, get);
 }
 
 /** App-wide connectivity. True only when the device is definitely offline. */
@@ -302,20 +313,25 @@ export function useFeed<T>(
       setItems((prev) =>
         mode === "more" ? [...prev, ...page.items] : page.items,
       );
-      const failed = (page as Page<T> & { partialFailures?: SourceFailure[] })
-        .partialFailures;
-      setPartialFailures((prev) =>
-        mode === "more"
-          ? failed?.length
-            ? [
-                ...prev.filter((p) => !failed.some((f) => f.key === p.key)),
-                ...failed,
-              ]
-            : prev
-          : failed?.length
-            ? failed
-            : NO_FAILURES,
-      );
+      const { partialFailures: failed, okKeys } = page as Page<T> & {
+        partialFailures?: SourceFailure[];
+        okKeys?: string[];
+      };
+      setPartialFailures((prev) => {
+        if (mode !== "more") return failed?.length ? failed : NO_FAILURES;
+        // Load-more: a source that failed earlier but succeeded on this page
+        // has recovered — drop it; a re-failure replaces its old entry.
+        const kept = prev.filter(
+          (p) =>
+            !okKeys?.includes(p.key) && !failed?.some((f) => f.key === p.key),
+        );
+        const merged = failed?.length ? [...kept, ...failed] : kept;
+        if (merged.length === 0) return NO_FAILURES;
+        return merged.length === prev.length &&
+          merged.every((f, i) => f === prev[i])
+          ? prev
+          : merged;
+      });
     } catch (e) {
       reportOutcome(e);
       report(0, e);

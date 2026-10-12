@@ -1,4 +1,4 @@
-import { createAiQueue } from "../aiLensQueue";
+import { createAiQueue, isPrefetchShed } from "../aiLensQueue";
 import type { AiLensResult } from "../aiLens";
 
 const verdict = (label: string): AiLensResult => ({
@@ -83,6 +83,23 @@ describe("createAiQueue", () => {
     expect(await shedOutcome).toBe("prefetch shed");
     expect(order).toEqual(["first", "auto"]);
     expect(q.size()).toBe(0);
+  });
+
+  it("shedPrefetch(owner) drops only that owner's prefetch jobs", async () => {
+    const { check, order, release } = gatedCheck();
+    const q = createAiQueue(check, { sleep: async () => {} });
+    const root = {};
+    const community = {};
+    const first = q.run("first", 1);
+    const rootJob = q.run("root-prefetch", 2, root);
+    const communityJob = q.run("community-prefetch", 2, community);
+    const communityOutcome = communityJob.catch((e: unknown) => e);
+    // The pushed Community screen pops: only its own backlog goes.
+    q.shedPrefetch(community);
+    release();
+    await Promise.all([first, rootJob]);
+    expect(isPrefetchShed(await communityOutcome)).toBe(true);
+    expect(order).toEqual(["first", "root-prefetch"]);
   });
 
   it("a failing check rejects its caller but the queue keeps draining", async () => {

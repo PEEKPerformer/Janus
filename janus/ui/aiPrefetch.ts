@@ -9,7 +9,7 @@ import {
   commentsCacheKey,
 } from "../app/contentCaches";
 import { cachedVerdict } from "../app/aiLens";
-import type { AiQueue } from "../app/aiLensQueue";
+import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
 
 /**
  * "Ahead of you" prefetching: while the user browses the feed, judge what
@@ -34,6 +34,11 @@ export interface PrefetchDeps {
   }) => SourceAdapter;
   resolveSort: (adapter: SourceAdapter, communityId: string) => Promise<string>;
   queue: AiQueue;
+  /**
+   * Tags every job this prefetcher enqueues, so the owning screen can shed
+   * only its own backlog (`queue.shedPrefetch(owner)`) when it unmounts.
+   */
+  owner?: object;
   isOffline?: () => boolean;
   modelSha?: string;
   now?: () => number;
@@ -48,11 +53,17 @@ export const MIN_BODY_CHARS = 180; // shorter text is refused by the detector an
 export function createAiPrefetcher(deps: PrefetchDeps) {
   const seenPosts = new Set<string>();
   const seenThreads = new Set<string>();
-  const enqueue = (text: string) => {
+  /**
+   * `onShed` forgets the item so a later page render re-enqueues it — a
+   * shed job was never judged, and leaving it "seen" would strand the row
+   * on "judging…". A genuinely failed check stays seen (no retry storm).
+   */
+  const enqueue = (text: string, onShed: () => void) => {
     if (text.length < MIN_BODY_CHARS) return;
     if (cachedVerdict(text, deps.modelSha)) return;
-    deps.queue.run(text, 2).catch(() => {
-      /* shed or failed prefetch — it was speculative */
+    deps.queue.run(text, 2, deps.owner).catch((e: unknown) => {
+      if (isPrefetchShed(e)) onShed();
+      /* otherwise a failed prefetch — it was speculative */
     });
   };
 
@@ -61,7 +72,7 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
     for (const post of posts) {
       if (seenPosts.has(post.id)) continue;
       seenPosts.add(post.id);
-      enqueue(post.body?.text?.trim() ?? "");
+      enqueue(post.body?.text?.trim() ?? "", () => seenPosts.delete(post.id));
     }
 
     // Tier 2: comments for the threads most likely to be opened.
@@ -101,7 +112,10 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
           .filter((c) => !c.parentId)
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
           .slice(0, deps.rootsCap ?? 6);
-        for (const c of roots) enqueue(c.body?.text?.trim() ?? "");
+        for (const c of roots)
+          enqueue(c.body?.text?.trim() ?? "", () =>
+            seenThreads.delete(post.id),
+          );
       } catch {
         /* speculative — a failed thread prefetch costs nothing */
       }

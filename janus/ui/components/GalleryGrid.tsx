@@ -130,6 +130,7 @@ export function GalleryGrid({
   atEnd = false,
   showSource = false,
   followReel = true,
+  followsReelSession,
   ListHeaderComponent,
   ListFooterComponent,
   contentBottomInset = 24,
@@ -158,6 +159,12 @@ export function GalleryGrid({
   showSource?: boolean;
   /** Scroll to the post the reel last showed (default true). */
   followReel?: boolean;
+  /**
+   * Which Reel to follow: called with the reporting Reel's session id. With
+   * two feeds mounted (root + a pushed Community), each grid follows only the
+   * Reel it opened. Omitted = follow any Reel.
+   */
+  followsReelSession?: (sessionId: string | undefined) => boolean;
   ListHeaderComponent?: React.ComponentType | React.ReactElement | null;
   ListFooterComponent?: React.ComponentType | React.ReactElement | null;
   contentBottomInset?: number;
@@ -214,10 +221,13 @@ export function GalleryGrid({
   // --- Follow the reel: closing it lands on the last post you viewed.
   const cellsRef = useRef(cells);
   cellsRef.current = cells;
+  const followsRef = useRef(followsReelSession);
+  followsRef.current = followsReelSession;
   useEffect(() => {
     if (!followReel) return undefined;
-    return subscribeReelActive((postId) => {
+    return subscribeReelActive((postId, sessionId) => {
       if (!postId) return;
+      if (followsRef.current && !followsRef.current(sessionId)) return;
       const index = cellsRef.current.findIndex((c) => c.post.id === postId);
       if (index < 0) return;
       try {

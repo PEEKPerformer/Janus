@@ -18,21 +18,47 @@ import { engineBackend } from "./pangramEngine";
 
 export type AiPriority = 0 | 1 | 2;
 
+/** Rejection reason for prefetch jobs dropped by {@link AiQueue.shedPrefetch}. */
+export class PrefetchShedError extends Error {
+  constructor() {
+    super("prefetch shed");
+    this.name = "PrefetchShedError";
+  }
+}
+
+export function isPrefetchShed(e: unknown): boolean {
+  return e instanceof PrefetchShedError;
+}
+
 interface Job {
   text: string;
   priority: AiPriority;
   seq: number;
+  /** Who enqueued it — lets one screen shed its own speculative work only. */
+  owner?: object;
   resolve: (r: AiLensResult) => void;
   reject: (e: unknown) => void;
 }
 
 export interface AiQueue {
-  /** Enqueue and await one judgement. */
-  run(text: string, priority: AiPriority): Promise<AiLensResult>;
+  /**
+   * Enqueue and await one judgement. `owner` tags the job so
+   * {@link shedPrefetch} can drop just that owner's work.
+   */
+  run(
+    text: string,
+    priority: AiPriority,
+    owner?: object,
+  ): Promise<AiLensResult>;
   /** Pending jobs (excluding the one running). */
   size(): number;
-  /** Drop queued prefetch work (e.g. leaving the feed); rejects those jobs. */
-  shedPrefetch(): void;
+  /**
+   * Drop queued prefetch work (e.g. leaving a feed); rejects those jobs with
+   * {@link PrefetchShedError}. With an `owner`, only that owner's prefetch
+   * jobs go — a pushed Community screen unmounting must not shed the root
+   * feed's backlog. Without one, all prefetch work is shed.
+   */
+  shedPrefetch(owner?: object): void;
   /** Fires after each completed judgement — feeds re-read the verdict cache. */
   subscribe(fn: () => void): () => void;
 }
@@ -90,18 +116,22 @@ export function createAiQueue(
   };
 
   return {
-    run(text, priority) {
+    run(text, priority, owner) {
       return new Promise<AiLensResult>((resolve, reject) => {
-        jobs.push({ text, priority, seq: seq++, resolve, reject });
+        jobs.push({ text, priority, seq: seq++, owner, resolve, reject });
         void drain();
       });
     },
     size: () => jobs.length,
-    shedPrefetch() {
+    shedPrefetch(owner) {
       for (let i = jobs.length - 1; i >= 0; i--) {
-        if (jobs[i].priority === 2) {
-          const [job] = jobs.splice(i, 1);
-          job.reject(new Error("prefetch shed"));
+        const job = jobs[i];
+        if (
+          job.priority === 2 &&
+          (owner === undefined || job.owner === owner)
+        ) {
+          jobs.splice(i, 1);
+          job.reject(new PrefetchShedError());
         }
       }
     },

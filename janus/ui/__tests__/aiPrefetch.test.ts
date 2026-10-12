@@ -1,6 +1,10 @@
 import { createAiPrefetcher, type PrefetchDeps } from "../aiPrefetch";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
-import type { AiQueue, AiPriority } from "../../app/aiLensQueue";
+import {
+  createAiQueue,
+  type AiQueue,
+  type AiPriority,
+} from "../../app/aiLensQueue";
 import type { Post } from "../../core/model";
 
 const LONG = "x".repeat(400);
@@ -101,5 +105,40 @@ describe("createAiPrefetcher", () => {
       post("busy", { commentCount: 50 } as Partial<Post>),
     ]);
     expect(getComments).not.toHaveBeenCalled();
+  });
+
+  it("tags jobs with its owner and re-enqueues anything that gets shed", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const judged: string[] = [];
+    const queue = createAiQueue(
+      async (t) => {
+        if (t === "blocker") await gate;
+        judged.push(t);
+        return { kind: "too-short", tokens: 1 };
+      },
+      { sleep: async () => {} },
+    );
+    const owner = {};
+    const other = {};
+    const { deps } = makeDeps({ queue, owner, isOffline: () => true });
+    const prefetch = createAiPrefetcher(deps);
+    const blocker = queue.run("blocker", 1); // holds the lane
+    const page = [post("a", { body: { text: LONG } } as Partial<Post>)];
+    await prefetch(page);
+    // Another screen shedding its own work leaves ours queued...
+    queue.shedPrefetch(other);
+    expect(queue.size()).toBe(1);
+    // ...but shedding ours drops it, and the post is forgotten as "seen".
+    queue.shedPrefetch(owner);
+    expect(queue.size()).toBe(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    await prefetch(page); // next render of the same page
+    expect(queue.size()).toBe(1);
+    release();
+    await blocker;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(judged).toEqual(["blocker", LONG]);
   });
 });
