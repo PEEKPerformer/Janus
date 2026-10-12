@@ -64,6 +64,14 @@ export function pictrsUrl(instance: string, file: string): string {
 }
 
 /** Minimal multipart-capable fetch (global fetch by default; injectable for tests). */
+/**
+ * Sent on every Lemmy request. iOS's default UA ("Janus/x CFNetwork/y
+ * Darwin/z") gets the connection dropped by lemmy.ml — it rejects any UA
+ * containing "CFNetwork" — so this must never contain that token.
+ */
+export const LEMMY_USER_AGENT =
+  "Janus/1.0 (iOS; +https://github.com/PEEKPerformer/Janus)";
+
 export type UploadFetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: FormData },
@@ -149,7 +157,13 @@ export class LemmyAdapter implements SourceAdapter {
     this.uploadFetch =
       deps.uploadFetch ??
       ((url, init) =>
-        fetch(url, init) as Promise<{ json: () => Promise<any> }>);
+        fetch(url, {
+          ...init,
+          headers: {
+            "User-Agent": LEMMY_USER_AGENT,
+            ...(init?.headers as Record<string, string> | undefined),
+          },
+        }) as Promise<{ json: () => Promise<any> }>);
     this.jwt = deps.jwt;
     this.account = deps.account ?? guestAccount(deps.instance);
     this.base = `https://${deps.instance}/api/v3`;

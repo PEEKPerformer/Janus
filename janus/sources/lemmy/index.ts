@@ -3,21 +3,42 @@
  * provides it; no XHR quirks like Reddit needs) with typed-error mapping. The
  * adapter + mappers stay pure and unit-testable via an injected fetchJson.
  */
-import { LemmyAdapter, type FetchJson } from "./lemmy-adapter";
 import {
+  LemmyAdapter,
+  LEMMY_USER_AGENT,
+  type FetchJson,
+} from "./lemmy-adapter";
+import {
+  ForbiddenError,
   NotAuthenticatedError,
   NotFoundError,
   RateLimitError,
   NetworkError,
 } from "../../core/errors";
 
+const LEMMY_LOGIN_ERRORS = /not_logged_in|incorrect_login|missing_totp/;
+
+function hostOf(url: string): string {
+  return /^https?:\/\/([^/]+)/.exec(url)?.[1] ?? "the Lemmy instance";
+}
+
 const realFetchJson: FetchJson = async (url, init) => {
-  const res = await fetch(url, {
-    method: init?.method ?? "GET",
-    headers: init?.headers,
-    body: init?.body,
-    signal: init?.signal,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: init?.method ?? "GET",
+      headers: {
+        "User-Agent": LEMMY_USER_AGENT,
+        Accept: "application/json",
+        ...init?.headers,
+      },
+      body: init?.body,
+      signal: init?.signal,
+    });
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") throw e;
+    throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
+  }
   if (!res.ok) {
     // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
     // Carry that code into the thrown message so callers (e.g. login) can map
@@ -29,8 +50,12 @@ const realFetchJson: FetchJson = async (url, init) => {
     } catch {
       /* non-JSON body — ignore */
     }
-    if (res.status === 401 || res.status === 403)
+    if (res.status === 401)
       throw new NotAuthenticatedError(detail || undefined);
+    if (res.status === 403)
+      throw LEMMY_LOGIN_ERRORS.test(detail)
+        ? new NotAuthenticatedError(detail)
+        : new ForbiddenError(detail ? `Lemmy: ${detail}` : undefined);
     if (res.status === 404) throw new NotFoundError();
     if (res.status === 429) throw new RateLimitError();
     throw new NetworkError(
@@ -50,5 +75,5 @@ export function createLemmyAdapter(
   return new LemmyAdapter({ instance, fetchJson: realFetchJson, jwt });
 }
 
-export { LemmyAdapter } from "./lemmy-adapter";
+export { LemmyAdapter, LEMMY_USER_AGENT } from "./lemmy-adapter";
 export { LEMMY_CAPABILITIES } from "./capabilities";
