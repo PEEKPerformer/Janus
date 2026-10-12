@@ -75,6 +75,13 @@ export interface AccountManagerOptions {
    * Keeps RN/Keychain specifics out of this framework-free module.
    */
   onBeforeRestore?: (account: AccountRef) => Promise<void>;
+  /**
+   * Demo mode: run on `defaultLemmyInstance` and nothing else, ignoring the
+   * Keychain's stored home, browse list and accounts (they survive an app
+   * reinstall on iOS, so a device that once ran a normal build would mix its
+   * real instances into the fixtures). Nothing is persisted.
+   */
+  ephemeral?: boolean;
 }
 
 export class AccountManager {
@@ -102,7 +109,9 @@ export class AccountManager {
       opts.legacyLemmyInstance ?? LEGACY_DEFAULT_LEMMY_INSTANCE
     ).toLowerCase();
     this.onBeforeRestore = opts.onBeforeRestore;
+    this.ephemeral = !!opts.ephemeral;
   }
+  private ephemeral: boolean;
 
   /**
    * Synchronous construction from already-built adapters — the bridge for unit
@@ -174,6 +183,12 @@ export class AccountManager {
     const reddit = this.factories.createReddit();
     this.redditKeyCache = adapterKey("reddit", reddit.instance);
     this.registry.set(this.redditKeyCache, reddit);
+
+    if (this.ephemeral) {
+      // Demo: exactly the default home, no stored state (see `ephemeral`).
+      this.ensureLemmy(this.defaultLemmyInstance);
+      return;
+    }
 
     // Read BEFORE migrateLegacyIfNeeded, which writes the accounts store.
     await this.resolveHome();

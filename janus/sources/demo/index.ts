@@ -28,6 +28,8 @@ import type {
   UserContentKind,
   VoteResult,
   ResolvedRemote,
+  EditPostInput,
+  ReportOptions,
 } from "../../core/adapter";
 import type {
   Post,
@@ -39,8 +41,12 @@ import type {
   DirectMessage,
   RichText,
   Route,
+  AuthorRef,
+  CommunityRule,
+  PostFlairChoice,
 } from "../../core/model";
-import { buildId, dedupKey, type JanusId } from "../../core/ids";
+import { buildId, dedupKey, parseId, type JanusId } from "../../core/ids";
+import { NetworkError } from "../../core/errors";
 import { Vote } from "../../core/vote";
 import { emptyPage, type Page, type PageRequest } from "../../core/pagination";
 import { REDDIT_CAPABILITIES } from "../reddit/capabilities";
@@ -311,6 +317,156 @@ function demoComments(post: Post): Comment[] {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// Writes (composer QA): replies, edits, posts, uploads, DMs, reports.
+// ---------------------------------------------------------------------------
+
+/** How long a demo write "takes" (the composer's sending state is visible). */
+export const DEMO_WRITE_MS = 600;
+/** How long a demo image upload "takes" (long enough to see its progress). */
+export const DEMO_UPLOAD_MS = 1500;
+
+/** Write kinds that can be made to fail on purpose (Retry / error UI QA). */
+export type DemoFailKind = "submit" | "edit" | "upload" | "message" | "report";
+const FAIL_KINDS: DemoFailKind[] = [
+  "submit",
+  "edit",
+  "upload",
+  "message",
+  "report",
+];
+const armed = new Map<DemoFailKind, number>();
+
+/**
+ * Make the next `times` writes of `kind` (or of every kind) fail with a
+ * network error, then succeed again — so an error row's Retry works. Shared
+ * by every demo adapter.
+ */
+export function armDemoFailure(kind: DemoFailKind | "all", times = 1): void {
+  for (const k of kind === "all" ? FAIL_KINDS : [kind]) armed.set(k, times);
+}
+
+/** Disarm every pending demo failure. */
+export function resetDemoFailures(): void {
+  armed.clear();
+}
+
+/** Writes of `kind` still armed to fail. */
+export function pendingDemoFailures(kind: DemoFailKind): number {
+  return armed.get(kind) ?? 0;
+}
+
+function maybeFail(kind: DemoFailKind): void {
+  const n = armed.get(kind) ?? 0;
+  if (n <= 0) return;
+  armed.set(kind, n - 1);
+  throw new NetworkError("Demo: simulated server error", 503);
+}
+
+/**
+ * In-app control channel (a demo build has no debug menu): typing one of
+ * these into any community or post search — e.g. the drawer's "Jump to
+ * community" field — arms a failure. Exact matches only, so the prefixes
+ * typed on the way there never fire. Returns a confirmation line.
+ */
+export const DEMO_COMMANDS: Record<string, () => string> = {
+  "demo:fail-all": () => (
+    armDemoFailure("all"),
+    "Next write of each kind fails"
+  ),
+  "demo:fail-submit": () => (armDemoFailure("submit"), "Next post/reply fails"),
+  "demo:fail-edit": () => (armDemoFailure("edit"), "Next edit fails"),
+  "demo:fail-upload": () => (armDemoFailure("upload"), "Next upload fails"),
+  "demo:fail-message": () => (armDemoFailure("message"), "Next message fails"),
+  "demo:fail-report": () => (armDemoFailure("report"), "Next report fails"),
+  "demo:reset": () => (resetDemoFailures(), "Demo failures cleared"),
+};
+
+export function runDemoCommand(q: string): string | null {
+  const cmd = DEMO_COMMANDS[q.trim().toLowerCase()];
+  return cmd ? cmd() : null;
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new Error("aborted"));
+    });
+  });
+}
+
+/** Invented people for @mention autocomplete, profiles and DMs. */
+export const DEMO_USERS = [
+  "demo_reader",
+  "thread_regular",
+  "night_owl_dev",
+  "markdown_maven",
+  "curious_penguin",
+  "daily_lurker",
+  "openweb_enjoyer",
+  "git_blame_me",
+  "two_faced_fan",
+  "touched_grass_once",
+] as const;
+
+/** Extra communities for search / !mention autocomplete (beyond the feed's). */
+const EXTRA_COMMUNITIES = [
+  "linux",
+  "selfhosted",
+  "photography",
+  "programming",
+  "privacy",
+  "mechanicalkeyboards",
+];
+
+/** The DM correspondent and the sample back-and-forth. */
+export const DEMO_DM_CORRESPONDENT = "night_owl_dev";
+const DM_SAMPLE: { fromMe: boolean; ageMs: number; body: string }[] = [
+  {
+    fromMe: false,
+    ageMs: 2 * DAY,
+    body: "Hey! Saw your comment about **folding cross-posts** into one card. Is that a setting or always on?",
+  },
+  {
+    fromMe: true,
+    ageMs: 2 * DAY - 40 * MIN,
+    body: "Always on, but you can tap *Also in N communities* to see every copy.",
+  },
+  {
+    fromMe: false,
+    ageMs: 3 * HOUR,
+    body: "Nice. Last question: does it keep `inline code` and\n\n> quotes\n\nintact when you reply?",
+  },
+];
+
+/** Rules every demo community shares (the Report sheet and Compose show them). */
+export const DEMO_RULES: CommunityRule[] = [
+  {
+    name: "Be civil",
+    description: text("No personal attacks, harassment or slurs."),
+  },
+  {
+    name: "Stay on topic",
+    description: text("Posts must relate to the community's subject."),
+  },
+  {
+    name: "No spam or self-promotion",
+    description: text("Limit links to your own content to one in ten posts."),
+  },
+  { name: "Tag spoilers and NSFW content" },
+];
+
+const DEMO_FLAIRS: PostFlairChoice[] = [
+  { id: "discussion", text: "Discussion" },
+  { id: "question", text: "Question" },
+  { id: "meta", text: "Meta" },
+];
+
+let uploadSeq = 0;
+let writeSeq = 0;
+
 /** Minimal but honest SourceAdapter over the fixtures. */
 class DemoAdapter implements SourceAdapter {
   readonly source: "reddit" | "lemmy";
@@ -318,6 +474,14 @@ class DemoAdapter implements SourceAdapter {
   readonly account: AccountRef;
   readonly capabilities;
   private posts: Post[];
+  /** Posts written by demo_reader (seeded + composed); profile only. */
+  private ownPosts: Post[];
+  /** Replies written this session, by post id. */
+  private extraComments = new Map<string, Comment[]>();
+  /** Body edits to fixture comments, by comment id. */
+  private editedComments = new Map<string, RichText & { editedAt: number }>();
+  /** Messages sent this session, by correspondent id. */
+  private sent = new Map<JanusId, DirectMessage[]>();
 
   constructor(source: "reddit" | "lemmy", instance: string, posts: Post[]) {
     this.source = source;
@@ -326,12 +490,52 @@ class DemoAdapter implements SourceAdapter {
     this.capabilities =
       source === "reddit" ? REDDIT_CAPABILITIES : LEMMY_CAPABILITIES;
     this.account = {
-      id: buildId({ source, instance, kind: "user", nativeId: "demo_reader" }),
+      id: this.userId("demo_reader"),
       source,
       instance,
       username: "demo_reader",
       isGuest: false, // signed-in so the Subscribed feed pools this adapter
     };
+    // One post of your own per source, so Edit post is reachable from your
+    // profile without composing first. Not in the feed.
+    this.ownPosts = [
+      demoPost({
+        source,
+        instance,
+        native: source === "reddit" ? "demoown1" : "9101",
+        title:
+          source === "reddit"
+            ? "First post from Janus: reading two networks in one feed"
+            : "Trying Janus: one feed for Reddit and Lemmy",
+        community: source === "reddit" ? "outside" : "technology",
+        author: "demo_reader",
+        ageMs: 5 * HOUR,
+        score: 12,
+        comments: 0,
+        body: "Typed in the **Janus** composer. Edit me to try the edit flow.",
+      }),
+    ];
+  }
+
+  private userId(name: string): JanusId {
+    return buildId({
+      source: this.source,
+      instance: this.instance,
+      kind: "user",
+      nativeId: name,
+    });
+  }
+
+  private authorRef(name: string): AuthorRef {
+    return {
+      id: this.userId(name),
+      username: name,
+      handle: this.source === "reddit" ? `u/${name}` : name,
+    };
+  }
+
+  private allPosts(): Post[] {
+    return [...this.ownPosts, ...this.posts];
   }
 
   async beginLogin(): Promise<LoginChallenge> {
@@ -357,36 +561,69 @@ class DemoAdapter implements SourceAdapter {
     return { items: this.posts };
   }
   async getPost(id: JanusId): Promise<Post> {
-    const hit = this.posts.find((p) => p.id === id);
+    const hit = this.allPosts().find((p) => p.id === id);
     if (!hit) throw new Error("Demo post not found");
     return hit;
   }
   async getComments(postId: JanusId): Promise<Page<Comment>> {
-    const post = this.posts.find((p) => p.id === postId);
-    return { items: post ? demoComments(post) : [] };
+    const post = this.allPosts().find((p) => p.id === postId);
+    const base = post && post.commentCount > 0 ? demoComments(post) : [];
+    const edited = base.map((c) => {
+      const e = this.editedComments.get(c.id);
+      return e
+        ? {
+            ...c,
+            body: { markdown: e.markdown, text: e.text },
+            editedAt: e.editedAt,
+          }
+        : c;
+    });
+    return { items: [...edited, ...(this.extraComments.get(postId) ?? [])] };
   }
   async loadMoreComments(): Promise<Comment[]> {
     return [];
   }
 
-  async getCommunity(id: JanusId): Promise<Community> {
-    const post = this.posts.find((p) => p.community.id === id);
-    if (!post) throw new Error("Demo community not found");
+  private community(name: string): Community {
+    const id = buildId({
+      source: this.source,
+      instance: this.instance,
+      kind: "community",
+      nativeId: name,
+    });
     return {
       id,
       dedupKey: dedupKey(String(id)),
       source: this.source,
       instance: this.instance,
-      name: post.community.name,
-      handle: post.community.handle,
+      name,
+      handle: this.source === "reddit" ? `r/${name}` : name,
       subscriberCount: 12_400,
       subscription: "subscribed",
       isNSFW: false,
       isModerator: false,
       postingRestrictedToMods: false,
-      permalinkRoute: post.permalinkRoute,
-      ext: post.ext,
+      permalinkRoute: {
+        ...route(this.source, this.instance),
+        kind: "community",
+      },
+      ext:
+        this.source === "reddit"
+          ? { source: "reddit" }
+          : {
+              source: "lemmy",
+              apId: `https://${this.instance}/c/${name}`,
+              local: true,
+            },
     };
+  }
+
+  async getCommunity(id: JanusId): Promise<Community> {
+    const post = this.allPosts().find((p) => p.community.id === id);
+    const name = post?.community.name ?? parseId(id).nativeId;
+    if (!post && !EXTRA_COMMUNITIES.includes(name))
+      throw new Error("Demo community not found");
+    return this.community(name);
   }
   async getSubscriptions(): Promise<Community[]> {
     const seen = new Set<string>();
@@ -401,42 +638,274 @@ class DemoAdapter implements SourceAdapter {
   async setSubscription(id: JanusId): Promise<Community> {
     return this.getCommunity(id);
   }
-  async searchCommunities(): Promise<Page<Community>> {
-    return emptyPage();
+  async searchCommunities(
+    q: string,
+    page?: PageRequest,
+  ): Promise<Page<Community>> {
+    const confirmation = runDemoCommand(q);
+    if (confirmation)
+      return { items: [{ ...this.community("demo"), title: confirmation }] };
+    await wait(200, page?.signal);
+    const needle = q
+      .trim()
+      .toLowerCase()
+      .replace(/^(\/?[rc]\/|!)/, "");
+    if (!needle) return emptyPage();
+    const names = [
+      ...new Set([
+        ...this.posts.map((p) => p.community.name),
+        ...EXTRA_COMMUNITIES,
+      ]),
+    ];
+    return {
+      items: names
+        .filter((n) => n.toLowerCase().includes(needle))
+        .map((n) => this.community(n)),
+    };
   }
   async getTrendingCommunities(): Promise<Community[]> {
     return [];
   }
+  async getCommunityRules(): Promise<CommunityRule[]> {
+    await wait(150);
+    return DEMO_RULES;
+  }
+  async getPostFlairs(): Promise<PostFlairChoice[]> {
+    return this.source === "reddit" ? DEMO_FLAIRS : [];
+  }
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
-    const post = this.posts.find((p) => p.id === target);
+    const post = this.allPosts().find((p) => p.id === target);
     return { score: (post?.score ?? 0) + vote, userVote: vote };
   }
   async save(): Promise<void> {}
-  async submitPost(_input: SubmitPostInput): Promise<Post> {
-    throw new Error("Demo mode is read-only");
-  }
-  async submitComment(): Promise<Comment> {
-    throw new Error("Demo mode is read-only");
-  }
-  async editContent(): Promise<Post | Comment> {
-    throw new Error("Demo mode is read-only");
-  }
-  async deleteContent(): Promise<void> {
-    throw new Error("Demo mode is read-only");
-  }
-  async uploadImage(_file: JanusFile): Promise<{ url: string }> {
-    throw new Error("Demo mode is read-only");
+  async reportContent(
+    _target: JanusId,
+    _reason: string,
+    _opts?: ReportOptions,
+  ): Promise<void> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("report");
   }
 
+  async submitPost(input: SubmitPostInput): Promise<Post> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("submit");
+    const community = await this.getCommunity(input.communityId);
+    const native = `${this.source === "reddit" ? "demonew" : "92"}${++writeSeq}`;
+    const post = demoPost({
+      source: this.source,
+      instance: this.instance,
+      native,
+      title: input.title,
+      community: community.name,
+      author: "demo_reader",
+      ageMs: 0,
+      score: 1,
+      comments: 0,
+      body: input.markdown,
+      externalLink: input.kind === "link" ? input.url : undefined,
+    });
+    // Compose hands the uploaded image over as `url` (Lemmy) or `imageRef`.
+    const imageUrl =
+      input.kind === "image" ? (input.imageRef ?? input.url) : undefined;
+    const image = imageUrl
+      ? [
+          {
+            kind: "image" as const,
+            url: imageUrl,
+            thumbnailUrl: imageUrl,
+            width: 1200,
+            height: 900,
+            aspectRatio: 4 / 3,
+            isNSFW: !!input.nsfw,
+            altText: input.altText,
+          },
+        ]
+      : post.media;
+    const created: Post = {
+      ...post,
+      createdAt: Date.now(), // fixtures age from module load; this is new
+      isNSFW: !!input.nsfw,
+      isSpoiler: !!input.spoiler,
+      media: image,
+      thumbnail: image[0],
+      userVote: Vote.Up,
+    };
+    this.ownPosts.unshift(created);
+    return created;
+  }
+
+  async submitComment(input: {
+    parentId: JanusId;
+    postId: JanusId;
+    markdown: string;
+  }): Promise<Comment> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("submit");
+    const post = this.allPosts().find((p) => p.id === input.postId);
+    const all = (await this.getComments(input.postId)).items;
+    const parent = all.find((c) => c.id === input.parentId);
+    const n = ++writeSeq;
+    const comment: Comment = {
+      id: buildId({
+        source: this.source,
+        instance: this.instance,
+        kind: "comment",
+        nativeId: `demo-reply-${n}`,
+      }),
+      dedupKey: dedupKey(`demo-reply-${this.instance}-${n}`),
+      source: this.source,
+      instance: this.instance,
+      postId: input.postId,
+      parentId: parent ? parent.id : undefined,
+      author: this.authorRef("demo_reader"),
+      body: text(input.markdown),
+      createdAt: Date.now(),
+      score: 1,
+      scoreHidden: false,
+      userVote: Vote.Up,
+      saved: false,
+      isOP: post?.author.username === "demo_reader",
+      isStickied: false,
+      distinguished: null,
+      depth: parent ? parent.depth + 1 : 0,
+      childCount: 0,
+      permalinkRoute: post?.permalinkRoute ?? route(this.source, this.instance),
+      ext:
+        this.source === "reddit"
+          ? { source: "reddit" }
+          : {
+              source: "lemmy",
+              apId: `https://${this.instance}/comment/demo-${n}`,
+              local: true,
+            },
+    };
+    const list = this.extraComments.get(input.postId) ?? [];
+    this.extraComments.set(input.postId, [...list, comment]);
+    return comment;
+  }
+
+  async editContent(id: JanusId, markdown: string): Promise<Post | Comment> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("edit");
+    const now = Date.now();
+    const pi = this.ownPosts.findIndex((p) => p.id === id);
+    if (pi >= 0) {
+      const next = {
+        ...this.ownPosts[pi],
+        body: text(markdown),
+        editedAt: now,
+      };
+      this.ownPosts[pi] = next;
+      return next;
+    }
+    for (const [postId, list] of this.extraComments) {
+      const ci = list.findIndex((c) => c.id === id);
+      if (ci < 0) continue;
+      const next = { ...list[ci], body: text(markdown), editedAt: now };
+      this.extraComments.set(
+        postId,
+        list.map((c, i) => (i === ci ? next : c)),
+      );
+      return next;
+    }
+    for (const p of this.allPosts()) {
+      const hit = demoComments(p).find((c) => c.id === id);
+      if (!hit) continue;
+      this.editedComments.set(id, { ...text(markdown), editedAt: now });
+      return { ...hit, body: text(markdown), editedAt: now };
+    }
+    throw new Error("Demo: nothing to edit");
+  }
+
+  async editPost(input: EditPostInput): Promise<Post> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("edit");
+    const pi = this.ownPosts.findIndex((p) => p.id === input.id);
+    if (pi < 0) throw new Error("Demo: you can only edit your own posts");
+    const prev = this.ownPosts[pi];
+    const titleEditable = this.capabilities.postEdit?.title !== false;
+    const urlEditable = this.capabilities.postEdit?.url !== false;
+    const next: Post = {
+      ...prev,
+      title:
+        titleEditable && input.title !== undefined ? input.title : prev.title,
+      body: input.markdown !== undefined ? text(input.markdown) : prev.body,
+      externalLink:
+        urlEditable && input.url !== undefined
+          ? input.url || undefined
+          : prev.externalLink,
+      isNSFW: input.nsfw ?? prev.isNSFW,
+      isSpoiler: input.spoiler ?? prev.isSpoiler,
+      editedAt: Date.now(),
+    };
+    this.ownPosts[pi] = next;
+    return next;
+  }
+
+  async deleteContent(id: JanusId): Promise<void> {
+    this.ownPosts = this.ownPosts.filter((p) => p.id !== id);
+    for (const [postId, list] of this.extraComments)
+      this.extraComments.set(
+        postId,
+        list.filter((c) => c.id !== id),
+      );
+  }
+
+  async uploadImage(
+    _file: JanusFile,
+  ): Promise<{ url: string; deleteToken?: string }> {
+    await wait(DEMO_UPLOAD_MS);
+    maybeFail("upload");
+    const n = ++uploadSeq;
+    return {
+      url: pic(`janus-upload-${n}`, 1200, 900),
+      // Lemmy (pict-rs) uploads can be deleted again before posting.
+      deleteToken: this.source === "lemmy" ? `demo-delete-${n}` : undefined,
+    };
+  }
+  async deleteImage(): Promise<void> {}
+
   async getUser(id: JanusId): Promise<User> {
-    throw new Error(`Demo mode has no profiles (${id})`);
+    const name = parseId(id).nativeId;
+    if (!(DEMO_USERS as readonly string[]).includes(name))
+      throw new Error(`Demo mode has no profile for ${name}`);
+    return this.user(name);
+  }
+  private user(name: string): User {
+    return {
+      id: this.userId(name),
+      dedupKey: dedupKey(`${this.source}:${this.instance}:u:${name}`),
+      source: this.source,
+      instance: this.instance,
+      username: name,
+      handle: this.source === "reddit" ? `u/${name}` : name,
+      createdAt: NOW - 400 * DAY,
+      isBot: false,
+      isAdmin: false,
+      postScore: 1_234,
+      commentScore: 5_678,
+      ext:
+        this.source === "reddit"
+          ? { source: "reddit" }
+          : {
+              source: "lemmy",
+              apId: `https://${this.instance}/u/${name}`,
+              local: true,
+            },
+    };
   }
   async getUserContent(
-    _id: JanusId,
-    _kind: UserContentKind,
+    id: JanusId,
+    kind: UserContentKind,
   ): Promise<Page<Post | Comment>> {
-    return emptyPage();
+    if (parseId(id).nativeId !== "demo_reader" || kind === "saved")
+      return emptyPage();
+    const posts = kind === "comments" ? [] : this.ownPosts;
+    const comments =
+      kind === "posts" ? [] : [...this.extraComments.values()].flat();
+    return { items: [...posts, ...comments] };
   }
   async blockUser(): Promise<void> {}
 
@@ -448,20 +917,113 @@ class DemoAdapter implements SourceAdapter {
   }
   async markRead(): Promise<void> {}
   async markAllRead(): Promise<void> {}
-  async sendMessage(): Promise<void> {
-    throw new Error("Demo mode is read-only");
+
+  private dmThread(correspondent: string): DirectMessage[] {
+    const me = this.authorRef("demo_reader");
+    const them = this.authorRef(correspondent);
+    const base =
+      correspondent === DEMO_DM_CORRESPONDENT
+        ? DM_SAMPLE.map((m, i) => ({
+            id: buildId({
+              source: this.source,
+              instance: this.instance,
+              kind: "message",
+              nativeId: `demo-dm-${i}`,
+            }),
+            dedupKey: dedupKey(`demo-dm-${this.instance}-${i}`),
+            source: this.source,
+            instance: this.instance,
+            read: true,
+            createdAt: NOW - m.ageMs,
+            from: m.fromMe ? me : them,
+            to: m.fromMe ? them : me,
+            body: text(m.body),
+            fromMe: m.fromMe,
+          }))
+        : [];
+    return [...base, ...(this.sent.get(them.id) ?? [])];
+  }
+
+  async sendMessage(input: {
+    to: JanusId;
+    markdown: string;
+    subject?: string;
+  }): Promise<void> {
+    await wait(DEMO_WRITE_MS);
+    maybeFail("message");
+    const name = parseId(input.to).nativeId;
+    const n = ++writeSeq;
+    const msg: DirectMessage = {
+      id: buildId({
+        source: this.source,
+        instance: this.instance,
+        kind: "message",
+        nativeId: `demo-sent-${n}`,
+      }),
+      dedupKey: dedupKey(`demo-sent-${this.instance}-${n}`),
+      source: this.source,
+      instance: this.instance,
+      read: true,
+      createdAt: Date.now(),
+      from: this.authorRef("demo_reader"),
+      to: this.authorRef(name),
+      body: text(input.markdown),
+      fromMe: true,
+    };
+    const key = this.userId(name);
+    this.sent.set(key, [...(this.sent.get(key) ?? []), msg]);
   }
   async getConversations(): Promise<Page<Conversation>> {
-    return emptyPage();
+    const names = new Set<string>([DEMO_DM_CORRESPONDENT]);
+    for (const id of this.sent.keys()) names.add(parseId(id).nativeId);
+    const items: Conversation[] = [];
+    for (const name of names) {
+      const thread = this.dmThread(name);
+      if (!thread.length) continue;
+      items.push({
+        id: this.userId(name),
+        source: this.source,
+        instance: this.instance,
+        correspondent: this.authorRef(name),
+        lastMessage: thread[thread.length - 1],
+        unreadCount: 0,
+      });
+    }
+    return { items };
   }
-  async getMessageThread(): Promise<Page<DirectMessage>> {
-    return emptyPage();
+  async getMessageThread(
+    correspondentId: JanusId,
+  ): Promise<Page<DirectMessage>> {
+    await wait(150);
+    return { items: this.dmThread(parseId(correspondentId).nativeId) };
   }
 
   async search(
-    _q: string,
-    _kind: SearchKind,
+    q: string,
+    kind: SearchKind,
+    opts?: PageRequest,
   ): Promise<Page<Post | Comment | Community | User>> {
+    if (runDemoCommand(q)) return emptyPage();
+    const needle = q
+      .trim()
+      .toLowerCase()
+      .replace(/^(\/?u\/|@)/, "");
+    if (!needle) return emptyPage();
+    if (kind === "users") {
+      await wait(150, opts?.signal);
+      return {
+        items: DEMO_USERS.filter((u) => u.includes(needle)).map((u) =>
+          this.user(u),
+        ),
+      };
+    }
+    if (kind === "communities") return this.searchCommunities(q, opts);
+    if (kind === "posts" || kind === "all")
+      return {
+        items: this.allPosts().filter((p) =>
+          p.title.toLowerCase().includes(needle),
+        ),
+      };
     return emptyPage();
   }
   async resolveRemoteUrl(): Promise<ResolvedRemote> {
@@ -473,8 +1035,18 @@ export function createDemoRedditAdapter(): SourceAdapter {
   return new DemoAdapter("reddit", "www.reddit.com", DEMO_REDDIT_POSTS);
 }
 
+/** The one Lemmy instance the fixtures live on (demo mode's home instance). */
+export const DEMO_LEMMY_INSTANCE = "lemmy.world";
+
 export function createDemoLemmyAdapter(instance: string): SourceAdapter {
-  return new DemoAdapter("lemmy", instance, DEMO_LEMMY_POSTS);
+  // The fixtures are lemmy.world posts. An adapter for any other instance
+  // serves none of them — otherwise every community shows up twice (once
+  // per instance) and posts carry an instance their adapter isn't on.
+  return new DemoAdapter(
+    "lemmy",
+    instance,
+    instance === DEMO_LEMMY_INSTANCE ? DEMO_LEMMY_POSTS : [],
+  );
 }
 
 const DEMO_SHA = "demo0000rev";
