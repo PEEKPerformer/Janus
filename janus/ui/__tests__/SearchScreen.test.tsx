@@ -67,8 +67,9 @@ describe("SearchScreen", () => {
     );
 
     fireEvent.press(screen.getByLabelText("Open cats@lemmy.world"));
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("Feed", {
-      openCommunity: community,
+    // X2: pushed on top of Search, so back returns to the results.
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community,
     });
   });
 

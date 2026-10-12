@@ -246,7 +246,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
           <CommunityTwinsCard
             community={community}
             onOpenCommunity={(c) =>
-              navigation.navigate("Feed", { openCommunity: c })
+              navigation.push("Community", { community: c })
             }
           />
 

@@ -229,7 +229,7 @@ export function SearchScreen({ navigation, route }: Props) {
 
   const renderCommunity = (c: Community) => (
     <Pressable
-      onPress={() => navigation.navigate("Feed", { openCommunity: c })}
+      onPress={() => navigation.push("Community", { community: c })}
       accessibilityRole="button"
       accessibilityLabel={`Open ${c.handle}`}
       style={({ pressed }) => [
@@ -350,8 +350,7 @@ export function SearchScreen({ navigation, route }: Props) {
         onPress={() => navigation.navigate("Post", { post: item as Post })}
         onOpenCommunity={(c) => {
           void resolveCommunityRef(adapterForEntity, c).then(
-            (full) =>
-              full && navigation.navigate("Feed", { openCommunity: full }),
+            (full) => full && navigation.push("Community", { community: full }),
           );
         }}
         compact

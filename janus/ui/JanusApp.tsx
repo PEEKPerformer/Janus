@@ -234,6 +234,11 @@ function NavShell() {
           options={{ headerShown: false }}
         />
         <Stack.Screen
+          name="Community"
+          component={FeedScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
           name="Post"
           component={PostScreen}
           options={{ headerShown: false }}

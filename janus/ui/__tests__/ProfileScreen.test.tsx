@@ -87,6 +87,30 @@ describe("ProfileScreen", () => {
     );
   });
 
+  it("a post's community name pushes the Community route (X2)", async () => {
+    const full = { ...posts[0].community, subscriberCount: 1 } as any;
+    const getCommunity = jest.fn(async () => full);
+    const adapters = makeAdapters({
+      lemmy: {
+        getUser: async () => user,
+        getUserContent: async () => ({ items: posts, nextCursor: undefined }),
+        getCommunity,
+      },
+    });
+    renderWithAdapters(<ProfileScreen {...props} />, { adapters });
+    await screen.findByText("A local image post");
+    fireEvent.press(
+      screen.getAllByText(posts[0].community.handle, {
+        includeHiddenElements: true,
+      })[0],
+    );
+    await waitFor(() =>
+      expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+        community: full,
+      }),
+    );
+  });
+
   it("shows a Saved tab only on your own profile, fetching saved content", async () => {
     const getUserContent = jest.fn(async () => ({ items: posts }));
     // Own profile: the adapter's account id matches the viewed user id.

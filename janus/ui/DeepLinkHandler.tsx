@@ -1,14 +1,29 @@
 import { useEffect } from "react";
 import * as Linking from "expo-linking";
-import type { NavigationContainerRefWithCurrent } from "@react-navigation/native";
+import {
+  StackActions,
+  type NavigationContainerRefWithCurrent,
+} from "@react-navigation/native";
 
 import type { RootStackParamList } from "./types";
 import { useAdapters } from "./AdapterContext";
 import { parseShareUrl } from "../app/deepLinks";
 import { setInAppUrlRouter } from "./links";
 import { buildId } from "../core/ids";
+import type { Community } from "../core/model";
 
 const REDDIT_INSTANCE = "www.reddit.com";
+
+/**
+ * A community link opens the Community route on top of the current screen
+ * (X2), so back returns to whatever you were reading.
+ */
+function pushCommunity(
+  navRef: NavigationContainerRefWithCurrent<RootStackParamList>,
+  community: Community,
+): void {
+  navRef.dispatch(StackActions.push("Community", { community }));
+}
 
 /**
  * Routes incoming Reddit/Lemmy share URLs (cold-start or while running) to the
@@ -39,9 +54,7 @@ export function DeepLinkHandler({
               kind: "community",
               nativeId: target.name,
             });
-            navRef.navigate("Feed", {
-              openCommunity: await reddit.getCommunity(id),
-            });
+            pushCommunity(navRef, await reddit.getCommunity(id));
           } else if (target.kind === "post") {
             const id = buildId({
               source: "reddit",
@@ -69,9 +82,7 @@ export function DeepLinkHandler({
         const lemmy = adapters.lemmy;
         const resolved = await lemmy.resolveRemoteUrl(url);
         if (resolved.kind === "community") {
-          navRef.navigate("Feed", {
-            openCommunity: await lemmy.getCommunity(resolved.id),
-          });
+          pushCommunity(navRef, await lemmy.getCommunity(resolved.id));
         } else if (resolved.kind === "post") {
           navRef.navigate("Post", { post: await lemmy.getPost(resolved.id) });
         } else if (resolved.kind === "user") {

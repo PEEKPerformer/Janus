@@ -3,7 +3,13 @@ import type { JanusId, SourceKind } from "../core/ids";
 import type { SettingsPageId } from "./settingsIndex";
 
 export type RootStackParamList = {
-  Feed: { openCommunity?: Community } | undefined;
+  Feed: undefined;
+  /**
+   * One community's feed, pushed on top of whatever you were reading (X2) —
+   * the FeedScreen component with a back chevron instead of the drawer, so
+   * native swipe-back returns to the post/profile/search you came from.
+   */
+  Community: { community: Community };
   /** `focusCommentId` opens the thread scrolled to that comment (inbox taps). */
   Post: { post: Post; focusCommentId?: string };
   Profile: { userId: JanusId; source: SourceKind; handle: string };

@@ -1,6 +1,12 @@
 import React from "react";
 import { TextInput } from "react-native";
-import { screen, fireEvent, waitFor, act } from "@testing-library/react-native";
+import {
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+  within,
+} from "@testing-library/react-native";
 import { FeedScreen } from "../screens/FeedScreen";
 import {
   renderWithAdapters,
@@ -16,13 +22,21 @@ import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import {
   __resetCommunityPrefs,
   getCommunityView,
+  setCommunityView,
 } from "../../app/communityPrefs";
 import { getReelSession, __resetReelSession } from "../reelSession";
 import { Vote } from "../../core/vote";
 import type { Community } from "../../core/model";
 import { buildId } from "../../core/ids";
-import { hasSeenHint } from "../../app/hints";
+import { hasSeenHint, resetHints } from "../../app/hints";
+import * as aiLensReminder from "../../app/aiLensReminder";
+import { isReadLater } from "../../app/readLater";
+import { ToastProvider } from "../components/Toast";
 import { setPangramState } from "../../app/pangramModel";
+
+jest.mock("expo-clipboard", () => ({
+  setStringAsync: jest.fn(async () => true),
+}));
 
 const posts = lemmyListFixture.posts.map((pv: unknown) =>
   mapLemmyPost(pv, "lemmy.world"),
@@ -44,7 +58,9 @@ describe("FeedScreen", () => {
     });
     await screen.findByText("A local image post");
     expect(screen.getByText(/Know what's AI/)).toBeTruthy();
-    fireEvent.press(screen.getByLabelText("Set up AI Lens"));
+    // Still credits the detector, in the compact Banner form.
+    expect(screen.getByText(/Open Pangram by Pangram Labs/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Set up"));
     expect(mockNavigation.navigate).toHaveBeenCalledWith("AiLens");
     expect(hasSeenHint("aiLens.hero")).toBe(true);
     expect(screen.queryByText(/Know what's AI/)).toBeNull();
@@ -69,11 +85,13 @@ describe("FeedScreen", () => {
       initialSource: "lemmy",
     });
 
-    // Lemmy sort chip present immediately (in the header during loading).
-    expect(screen.getByText("Active")).toBeTruthy();
     // Posts arrive asynchronously.
     expect(await screen.findByText("A local image post")).toBeTruthy();
     expect(screen.getByText("A federated link post")).toBeTruthy();
+    // The header's sort button opens the adapter's sorts (Lemmy's "Active").
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(screen.getByText("Scaled")).toBeTruthy();
   });
 
   it("toggles to gallery view, showing image cells", async () => {
@@ -85,9 +103,10 @@ describe("FeedScreen", () => {
       initialSource: "lemmy",
     });
     await screen.findByText("A local image post"); // list view first
-    fireEvent.press(screen.getByLabelText("Switch to gallery view"));
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Gallery"));
     expect(
-      screen.getByLabelText(/image post: A local image post/),
+      await screen.findByLabelText(/image post: A local image post/),
     ).toBeTruthy();
   });
 
@@ -130,8 +149,8 @@ describe("FeedScreen", () => {
       adapters,
       initialScope: "all",
     });
-    // Unified sorts (not the Lemmy-specific "Active").
-    expect(screen.getByText("Hot")).toBeTruthy();
+    // Unified sorts (not the Lemmy-specific "Active"); the header shows "Hot".
+    expect(screen.getByLabelText("Sort: Hot")).toBeTruthy();
     expect(await screen.findByText("A reddit post")).toBeTruthy();
     expect(screen.getByText("A local image post")).toBeTruthy();
     // Source tags annotate each card.
@@ -152,21 +171,29 @@ describe("FeedScreen", () => {
       initialSource: "lemmy",
     });
     await screen.findByText("A local image post");
-    // No window control until a windowed sort is active.
-    expect(screen.queryByLabelText(/Time window:/)).toBeNull();
+    // No window in the label until a windowed sort is active.
+    expect(
+      screen.getByTestId("feed-sort").props.accessibilityLabel,
+    ).not.toMatch(/,/);
 
-    // Pick "Top": the window chip appears at the user's sticky default (day).
-    fireEvent.press(screen.getByLabelText("Sort by Top"));
+    // Pick "Top" in the sort sheet: it applies at the sticky default (day)
+    // and the time-window sheet follows (X5).
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    fireEvent.press(await screen.findByText("Top"));
     await waitFor(() =>
       expect(getFeed).toHaveBeenCalledWith(
         expect.objectContaining({ sort: "top", timeWindow: "day" }),
         expect.anything(),
       ),
     );
-    expect(screen.getByLabelText(/Time window: Today/)).toBeTruthy();
+    expect(screen.getByLabelText("Sort: Top, Today")).toBeTruthy();
+    expect(screen.getByText("Top · Today")).toBeTruthy();
 
-    // Open the sheet and switch to "This Week" → Lemmy will map this to TopWeek.
-    fireEvent.press(screen.getByLabelText(/Time window: Today/));
+    // The window sheet is open with Today checked → "This Week" (Lemmy maps
+    // this to TopWeek).
+    expect(
+      screen.getByLabelText("Today").props.accessibilityState,
+    ).toMatchObject({ selected: true });
     fireEvent.press(screen.getByText("This Week"));
     await waitFor(() =>
       expect(getFeed).toHaveBeenCalledWith(
@@ -174,6 +201,7 @@ describe("FeedScreen", () => {
         expect.anything(),
       ),
     );
+    expect(screen.getByText("Top · Week")).toBeTruthy();
   });
 
   it("keeps the time-window picker visible in gallery mode", async () => {
@@ -185,13 +213,16 @@ describe("FeedScreen", () => {
       initialSource: "lemmy",
     });
     await screen.findByText("A local image post");
-    fireEvent.press(screen.getByLabelText("Sort by Top"));
-    await screen.findByLabelText(/Time window: Today/);
-    // The sort/window toolbar lives above the body, so it survives the layout
-    // toggle — Top + a window is selectable whether you browse as list or grid.
-    fireEvent.press(screen.getByLabelText("Switch to gallery view"));
-    expect(screen.getByLabelText(/Time window: Today/)).toBeTruthy();
-    expect(screen.getByLabelText("Sort by Top")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    fireEvent.press(await screen.findByText("Top"));
+    await screen.findByLabelText("Sort: Top, Today");
+    fireEvent.press(screen.getByText("Today")); // close the window sheet
+    // The sort button lives in the pinned header, so it survives the layout
+    // switch — Top + a window is selectable whether you browse as list or grid.
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Gallery"));
+    await screen.findByLabelText(/image post: A local image post/);
+    expect(screen.getByLabelText("Sort: Top, Today")).toBeTruthy();
   });
 
   it("switches the listing via the drawer's scope tabs", async () => {
@@ -263,6 +294,32 @@ function withSettings(
   );
 }
 
+const tech = {
+  id: posts[0].community.id,
+  dedupKey: "technology@lemmy.world",
+  source: "lemmy",
+  instance: "lemmy.world",
+  name: "technology",
+  handle: "technology",
+  subscriberCount: 12345,
+  subscription: "notSubscribed",
+  isNSFW: false,
+  isModerator: false,
+  postingRestrictedToMods: false,
+  ext: {
+    source: "lemmy",
+    apId: "https://lemmy.world/c/technology",
+    local: true,
+  },
+} as unknown as Community;
+
+/** The pushed Community route (X2) for `c`. */
+const communityRoute = (c: Community) => ({
+  key: "community-1",
+  name: "Community",
+  params: { community: c },
+});
+
 const lemmyFeed = () =>
   makeAdapters({
     lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
@@ -285,31 +342,27 @@ describe("FeedScreen — integration wiring", () => {
     expect(
       await screen.findByLabelText(/image post: A local image post/),
     ).toBeTruthy();
-    expect(screen.getByLabelText("Switch to list view")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("feed-more"));
+    expect(
+      (await screen.findByLabelText("Gallery")).props.accessibilityState,
+    ).toMatchObject({ selected: true });
   });
 
   it("remembers the view per community when toggled there", async () => {
-    const tech = {
-      id: posts[0].community.id,
-      source: "lemmy",
-      instance: "lemmy.world",
-      name: "technology",
-      handle: "technology",
-    } as unknown as Community;
-    const navigation = { ...mockNavigation, setParams: jest.fn() };
     renderWithAdapters(
       withSettings(
         <FeedScreen
-          navigation={navigation as any}
-          route={mockRoute({ openCommunity: tech }) as any}
+          navigation={mockNavigation as any}
+          route={communityRoute(tech) as any}
         />,
       ),
       { adapters: lemmyFeed(), initialSource: "lemmy" },
     );
     await screen.findByText("A local image post");
-    fireEvent.press(screen.getByLabelText("Switch to gallery view"));
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Gallery"));
     expect(
-      screen.getByLabelText(/image post: A local image post/),
+      await screen.findByLabelText(/image post: A local image post/),
     ).toBeTruthy();
     await waitFor(async () =>
       expect(await getCommunityView(tech.id)).toBe("gallery"),
@@ -324,9 +377,24 @@ describe("FeedScreen — integration wiring", () => {
       { adapters: lemmyFeed(), initialSource: "lemmy" },
     );
     await screen.findByText("A local image post");
-    fireEvent.press(screen.getByLabelText("Switch to comfortable cards"));
+    fireEvent.press(screen.getByTestId("feed-more"));
+    expect(
+      (await screen.findByLabelText("Compact")).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    fireEvent.press(screen.getByText("Cards"));
     expect(liveSettings.postLayout).toBe("comfortable");
-    expect(screen.getByLabelText("Switch to compact cards")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("feed-more"));
+    expect(
+      (await screen.findByLabelText("Cards")).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    // Gallery keeps the card density; going back to Compact writes it again.
+    fireEvent.press(screen.getByText("Gallery"));
+    await screen.findByLabelText(/image post: A local image post/);
+    expect(liveSettings.postLayout).toBe("comfortable");
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Compact"));
+    expect(liveSettings.postLayout).toBe("compact");
+    expect(await screen.findByText("A local image post")).toBeTruthy();
   });
 
   it("changing the default sort doesn't reset the feed you're reading (S5)", async () => {
@@ -339,16 +407,11 @@ describe("FeedScreen — integration wiring", () => {
       initialSource: "lemmy",
     });
     await screen.findByText("A local image post");
-    fireEvent.press(screen.getByLabelText("Sort by New"));
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText("Sort by New").props.accessibilityState,
-      ).toMatchObject({ selected: true }),
-    );
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    fireEvent.press(await screen.findByText("New"));
+    await screen.findByLabelText("Sort: New");
     act(() => setSettings({ defaultPostSort: "top" }));
-    expect(
-      screen.getByLabelText("Sort by New").props.accessibilityState,
-    ).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("Sort: New")).toBeTruthy();
   });
 
   it("muting from the long-press menu saves a readable label", async () => {
@@ -432,16 +495,14 @@ describe("FeedScreen — integration wiring", () => {
       initialScope: "all",
     });
     expect(await screen.findByText("A local image post")).toBeTruthy();
+    // A compact strip in the list header; tapping it is the sign-in.
     expect(
-      screen.getByText(
-        "Reddit isn't loading (blocked without sign-in). Showing Lemmy only.",
-      ),
+      screen.getByLabelText("Reddit needs sign-in — tap to include it"),
     ).toBeTruthy();
-    expect(screen.getByLabelText("Sign in")).toBeTruthy();
     expect(screen.queryByText("Access blocked")).toBeNull();
 
     fireEvent.press(screen.getByTestId("feed-partial-failure-dismiss"));
-    expect(screen.queryByText(/Reddit isn't loading/)).toBeNull();
+    expect(screen.queryByText(/Reddit needs sign-in/)).toBeNull();
     expect(screen.getByText("A local image post")).toBeTruthy();
   });
 
@@ -494,9 +555,320 @@ describe("FeedScreen — integration wiring", () => {
     expect(drawer().props.accessibilityViewIsModal).toBe(false);
 
     fireEvent.press(
-      screen.getByTestId("feed-title", { includeHiddenElements: true }),
+      screen.getByLabelText("All, lemmy.world. Jump to community", {
+        includeHiddenElements: true,
+      }),
     );
     expect(drawer().props.accessibilityViewIsModal).toBe(true);
     await waitFor(() => expect(focus).toHaveBeenCalled());
+  });
+});
+
+// ── Phase 3b: header, promo slot, Community route ──────────────────────────
+
+describe("FeedScreen — header and menus (X3/X5/X6)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetCommunityPrefs();
+  });
+
+  it("the sort sheet checks the current sort and applies a new one", async () => {
+    const getFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
+      adapters: makeAdapters({ lemmy: { getFeed } }),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    const current = screen.getByTestId("feed-sort").props
+      .accessibilityLabel as string;
+    const currentLabel = current.replace(/^Sort: /, "");
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    expect(
+      (await screen.findByLabelText(currentLabel)).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("New").props.accessibilityState).toMatchObject(
+      { selected: false },
+    );
+    fireEvent.press(screen.getByText("New"));
+    await waitFor(() =>
+      expect(getFeed).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: "new" }),
+        expect.anything(),
+      ),
+    );
+    expect(screen.getByLabelText("Sort: New")).toBeTruthy();
+  });
+
+  it("⋯ holds Settings and the hide-read toggle; no sort-chip or layout-icon rows remain", async () => {
+    renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.queryByLabelText(/Sort by /)).toBeNull();
+    expect(screen.queryByLabelText(/Switch to (gallery|list) view/)).toBeNull();
+
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Hide read posts"));
+    expect(liveSettings.hideSeenPosts).toBe(true);
+
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Settings"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Settings");
+  });
+
+  it("copy link and read later confirm with a toast", async () => {
+    renderWithAdapters(
+      withSettings(
+        <ToastProvider>
+          <FeedScreen {...feedProps} />
+        </ToastProvider>,
+      ),
+      { adapters: lemmyFeed(), initialSource: "lemmy" },
+    );
+    fireEvent(await screen.findByText("A local image post"), "longPress");
+    fireEvent.press(await screen.findByText("Copy link"));
+    expect(await screen.findByText("Link copied")).toBeTruthy();
+
+    fireEvent(screen.getByText("A local image post"), "longPress");
+    fireEvent.press(await screen.findByText("Read later"));
+    expect(await screen.findByText("Added to Read Later")).toBeTruthy();
+    expect(isReadLater(posts[0].id)).toBe(true);
+    // Undo takes it back out.
+    fireEvent.press(screen.getByText("Undo"));
+    expect(isReadLater(posts[0].id)).toBe(false);
+
+    fireEvent(screen.getByText("A local image post"), "longPress");
+    fireEvent.press(await screen.findByText("Mute technology"));
+    expect(await screen.findByText("Muted technology")).toBeTruthy();
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+});
+
+describe("FeedScreen — promo slot (X3)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetHints();
+    setPangramState({ phase: "none" });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("shows one promo at a time: AI Lens first, then the tip", async () => {
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    expect(screen.getByTestId("promo-ai-lens")).toBeTruthy();
+    expect(screen.queryByTestId("promo-tip")).toBeNull();
+
+    fireEvent.press(screen.getByLabelText("Not now"));
+    expect(hasSeenHint("aiLens.hero")).toBe(true);
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    expect(screen.getByTestId("promo-tip")).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId("promo-tip-dismiss"));
+    expect(hasSeenHint("feed.longPress")).toBe(true);
+    expect(screen.queryByTestId("promo-tip")).toBeNull();
+  });
+
+  it("the approval reminder outranks the AI Lens pitch; the failure strip shows alongside", async () => {
+    jest.spyOn(aiLensReminder, "maybeCheckApproval").mockResolvedValue(true);
+    const adapters = makeAdapters({
+      reddit: {
+        getFeed: async () => {
+          throw new ForbiddenError();
+        },
+      },
+      lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
+    });
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters,
+      initialScope: "all",
+    });
+    await screen.findByText("A local image post");
+    expect(await screen.findByTestId("promo-approval")).toBeTruthy();
+    expect(screen.queryByTestId("promo-ai-lens")).toBeNull();
+    expect(screen.getByTestId("feed-partial-failure")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Finish setup"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("AiLens");
+    fireEvent.press(screen.getByTestId("promo-approval-dismiss"));
+    expect(screen.getByTestId("promo-ai-lens")).toBeTruthy();
+  });
+});
+
+describe("FeedScreen — Community route (X2)", () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    __resetCommunityPrefs();
+    // An earlier test remembered "gallery" for this community on disk.
+    await setCommunityView(tech.id, "list");
+  });
+
+  const signedInLemmy = {
+    account: {
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "user",
+        nativeId: "me",
+      }),
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "me",
+      isGuest: false,
+    },
+  };
+
+  it("shows a back chevron and no drawer, scoped to the community", async () => {
+    const getFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    renderWithAdapters(
+      withSettings(
+        <FeedScreen
+          navigation={mockNavigation as any}
+          route={communityRoute(tech) as any}
+        />,
+      ),
+      {
+        adapters: makeAdapters({ lemmy: { getFeed } }),
+        initialSource: "lemmy",
+      },
+    );
+    await screen.findByText("A local image post");
+    expect(getFeed).toHaveBeenCalledWith(
+      expect.objectContaining({ communityId: tech.id }),
+      expect.anything(),
+    );
+    expect(screen.getByText("technology")).toBeTruthy();
+    expect(screen.getByText("lemmy.world · 12k members")).toBeTruthy();
+    expect(screen.queryByLabelText("Open menu")).toBeNull();
+    expect(
+      screen.queryByTestId("community-drawer", { includeHiddenElements: true }),
+    ).toBeNull();
+    expect(screen.queryByLabelText(/Clear community filter/)).toBeNull();
+    // Guests get no Follow button.
+    expect(screen.queryByTestId("feed-follow")).toBeNull();
+
+    fireEvent.press(screen.getByTestId("feed-header-back"));
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+
+    // Search is scoped to the community.
+    fireEvent.press(screen.getByLabelText("Search in technology"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Search", {
+      community: tech,
+    });
+  });
+
+  it("Follow is a header button; once following, Unfollow moves to ⋯", async () => {
+    const setSubscription = jest.fn(async () => tech);
+    renderWithAdapters(
+      withSettings(
+        <FeedScreen
+          navigation={mockNavigation as any}
+          route={communityRoute(tech) as any}
+        />,
+      ),
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            ...signedInLemmy,
+            getFeed: async () => ({ items: posts, nextCursor: undefined }),
+            setSubscription,
+          },
+        }),
+        initialSource: "lemmy",
+      },
+    );
+    await screen.findByText("A local image post");
+    fireEvent.press(screen.getByLabelText("Follow technology"));
+    expect(setSubscription).toHaveBeenCalledWith(tech.id, true);
+    await waitFor(() => expect(screen.queryByTestId("feed-follow")).toBeNull());
+
+    fireEvent.press(screen.getByTestId("feed-more"));
+    expect(await screen.findByText("About")).toBeTruthy();
+    fireEvent.press(screen.getByText("Unfollow technology"));
+    await waitFor(() =>
+      expect(setSubscription).toHaveBeenCalledWith(tech.id, false),
+    );
+    expect(await screen.findByTestId("feed-follow")).toBeTruthy();
+  });
+
+  it("⋯ → About opens the About page; Mute goes back", async () => {
+    renderWithAdapters(
+      withSettings(
+        <FeedScreen
+          navigation={mockNavigation as any}
+          route={communityRoute(tech) as any}
+        />,
+      ),
+      { adapters: lemmyFeed(), initialSource: "lemmy" },
+    );
+    await screen.findByText("A local image post");
+    fireEvent.press(screen.getByTestId("feed-more"));
+    // No Settings / home entry on a pushed community.
+    expect(screen.queryByText("Settings")).toBeNull();
+    fireEvent.press(await screen.findByText("About"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CommunityAbout", {
+      community: tech,
+    });
+
+    fireEvent.press(screen.getByTestId("feed-more"));
+    fireEvent.press(await screen.findByText("Mute technology"));
+    expect(liveSettings.filters.mutedCommunities).toContain(tech.id);
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+  });
+
+  it("titles a remote Lemmy community by name, with its home instance below", async () => {
+    const remote = {
+      ...tech,
+      handle: "workreform@lemmy.zip",
+      subscriberCount: 18000,
+    } as Community;
+    renderWithAdapters(
+      withSettings(
+        <FeedScreen
+          navigation={mockNavigation as any}
+          route={communityRoute(remote) as any}
+        />,
+      ),
+      { adapters: lemmyFeed(), initialSource: "lemmy" },
+    );
+    await screen.findByText("A local image post");
+    const header = screen.getByTestId("feed-header");
+    expect(within(header).getByText("workreform")).toBeTruthy();
+    expect(within(header).getByText("lemmy.zip · 18k members")).toBeTruthy();
+  });
+
+  it("a card's community name pushes the Community route from the root feed", async () => {
+    const getCommunity = jest.fn(async () => tech);
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({
+        lemmy: {
+          getFeed: async () => ({ items: posts, nextCursor: undefined }),
+          getCommunity,
+        },
+      }),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    fireEvent.press(
+      screen.getAllByText("technology", { includeHiddenElements: true })[0],
+    );
+    await waitFor(() =>
+      expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+        community: tech,
+      }),
+    );
+    expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
+      "Feed",
+      expect.anything(),
+    );
   });
 });

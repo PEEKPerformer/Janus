@@ -230,8 +230,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
                 onOpenCommunity={(c) => {
                   void resolveCommunityRef(adapterForEntity, c).then(
                     (full) =>
-                      full &&
-                      navigation.navigate("Feed", { openCommunity: full }),
+                      full && navigation.push("Community", { community: full }),
                   );
                 }}
                 compact

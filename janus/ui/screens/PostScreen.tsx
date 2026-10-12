@@ -1272,7 +1272,7 @@ export function PostScreen({ route, navigation }: Props) {
             onPress={() => {
               void resolveCommunityRef(adapterForEntity, post.community).then(
                 (full) =>
-                  full && navigation.navigate("Feed", { openCommunity: full }),
+                  full && navigation.push("Community", { community: full }),
               );
             }}
             accessibilityRole="button"
