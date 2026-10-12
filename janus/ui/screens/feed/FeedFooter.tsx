@@ -6,10 +6,12 @@ import {
   Text,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { spacing, useTheme } from "../../theme";
 import { rateLimitInfo } from "../../feedFailures";
+import { useAnnounce } from "../../a11y";
+import { spokenQuantity } from "../../format";
+import { Icon } from "../../components/Icon";
 
 export interface FeedFooterProps {
   loadingMore: boolean;
@@ -33,38 +35,58 @@ export function FeedFooter({
   onRetry,
 }: FeedFooterProps): React.ReactElement {
   const t = useTheme();
+  // A lone source's 429, or every source of an aggregate page throttled.
+  const rateLimit =
+    !loadingMore && loadMoreError ? rateLimitInfo(loadMoreError) : null;
+  const retryAfter = rateLimit?.retryAfterSeconds;
+  const errorText =
+    loadingMore || !loadMoreError
+      ? null
+      : rateLimit
+        ? retryAfter
+          ? `Rate-limited by the server — try again in ~${Math.ceil(retryAfter / 60)} min`
+          : "Rate-limited by the server — give it a minute"
+        : "Couldn't load more — tap to retry";
+  // What VoiceOver says ("about 2 minutes", not "tilde 2 min").
+  const spokenError =
+    errorText === null
+      ? null
+      : rateLimit
+        ? retryAfter
+          ? `Rate-limited by the server. Try again in about ${spokenQuantity(Math.ceil(retryAfter / 60), "minute")}`
+          : "Rate-limited by the server. Give it a minute"
+        : "Couldn't load more posts";
+  // A29: a failed page is otherwise silent below the fold.
+  useAnnounce(spokenError);
   if (loadingMore)
     return (
       <ActivityIndicator
         color={t.colors.accentText}
         style={{ marginVertical: spacing.xl }}
+        accessible
+        accessibilityLabel="Loading more posts"
+        testID="feed-footer-loading"
       />
     );
-  if (loadMoreError) {
-    // A lone source's 429, or every source of an aggregate page throttled.
-    const rateLimit = rateLimitInfo(loadMoreError);
-    const rateLimited = rateLimit !== null;
-    const retryAfter = rateLimit?.retryAfterSeconds;
+  if (errorText) {
     return (
       <Pressable
         onPress={onRetry}
         accessibilityRole="button"
-        accessibilityLabel="Retry loading more"
+        // The whole message, rate-limit wait included, then the action.
+        accessibilityLabel={`${spokenError}. Retry`}
         style={styles.footerRetry}
+        testID="feed-footer-retry"
       >
-        <Ionicons
-          name={rateLimited ? "hourglass-outline" : "refresh"}
+        <Icon
+          name={rateLimit ? "hourglass-outline" : "refresh"}
           size={t.iconSize.xs}
           color={t.colors.accentText}
         />
         <Text
           style={[t.type.meta, { color: t.colors.accentText, marginLeft: 6 }]}
         >
-          {rateLimited
-            ? retryAfter
-              ? `Rate-limited by the server — try again in ~${Math.ceil(retryAfter / 60)} min`
-              : "Rate-limited by the server — give it a minute"
-            : "Couldn't load more — tap to retry"}
+          {errorText}
         </Text>
       </Pressable>
     );

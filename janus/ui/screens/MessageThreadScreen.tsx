@@ -14,7 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useFeed } from "../hooks";
-import { useKeyboardOffset } from "../useKeyboardHeight";
+import { useKeyboardFloating, useKeyboardOffset } from "../useKeyboardHeight";
 import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { useMarkdownEditor } from "../components/MarkdownInput";
@@ -23,7 +23,7 @@ import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
 import { ErrorView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { IdentityPill, identityLabel } from "../components/IdentityPill";
+import { IdentityPill } from "../components/IdentityPill";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
 import { showToast } from "../components/Toast";
@@ -161,7 +161,9 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       typed.current = true;
       setDraft(v);
     },
-    placeholder: `Message as ${identityLabel(adapter.account)}`,
+    // The identity pill above already says who's sending; repeating it here
+    // wrapped the one-line field's placeholder onto two lines.
+    placeholder: "Message",
     accessibilityLabel: "Message text",
     source,
     customEmojis: customEmojis.data ?? undefined,
@@ -243,18 +245,27 @@ export function MessageThreadScreen({ route, navigation }: Props) {
 
   // --- Announce incoming messages (A17) -------------------------------------
   // The first landed page is history, not news; afterwards a new message
-  // from them (a refresh or live poll) is spoken.
+  // from them (a refresh or live poll) is spoken. Only messages NEWER than
+  // the newest already heard count: an older page paged in by scrolling up
+  // (loadMore appends history) is not an arrival.
   const heard = useRef<Set<string> | null>(null);
+  const newestHeard = useRef(-Infinity);
   useEffect(() => {
     if (thread.items.length === 0) return;
+    const newest = Math.max(...thread.items.map((m) => m.createdAt));
     if (heard.current === null) {
       heard.current = new Set(thread.items.map((m) => m.id as string));
+      newestHeard.current = newest;
       return;
     }
     const fresh = thread.items.filter(
-      (m) => !m.fromMe && !heard.current!.has(m.id as string),
+      (m) =>
+        !m.fromMe &&
+        !heard.current!.has(m.id as string) &&
+        m.createdAt > newestHeard.current,
     );
     for (const m of thread.items) heard.current.add(m.id as string);
+    newestHeard.current = Math.max(newestHeard.current, newest);
     const last = fresh[fresh.length - 1];
     if (last)
       announce(
@@ -454,6 +465,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           <Markdown
             source={text}
             color={mine ? t.colors.onAccent : t.colors.text}
+            onAccent={mine}
           />
           <JText
             variant="small"
@@ -523,8 +535,13 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   // Lifted, the list's top slides under the header; once the keyboard has
   // settled, inset the scroll content by the same amount so the oldest
   // messages stay reachable.
+  // keyboard-controller reports a docked height even for a floating iPad
+  // keyboard (which lifts nothing — see useKeyboardOffset): no inset then.
   const settledKeyboard = useKeyboardState((s) => (s.isVisible ? s.height : 0));
-  const topInset = Math.max(settledKeyboard - insets.bottom, 0);
+  const floatingKeyboard = useKeyboardFloating();
+  const topInset = floatingKeyboard
+    ? 0
+    : Math.max(settledKeyboard - insets.bottom, 0);
 
   let body: React.ReactNode;
   if ((thread.loading || autoPaging) && rows.length === 0)

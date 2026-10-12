@@ -206,6 +206,9 @@ export function SearchScreen({ navigation, route }: Props) {
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
+      // Invalidate any search still in flight: its answer must not land
+      // (and be announced) over a cleared or shortened field.
+      reqId.current++;
       setResults([]);
       setLoading(false);
       setError(undefined);

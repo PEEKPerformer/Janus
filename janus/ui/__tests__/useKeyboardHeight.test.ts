@@ -47,3 +47,42 @@ describe("heightOf", () => {
     });
   });
 });
+
+describe("useKeyboardFloating (review-wave34: DM inset under a floating keyboard)", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { renderHook, act } = require("@testing-library/react-native");
+  const { Keyboard, Dimensions } = require("react-native");
+  const { useKeyboardFloating } = require("../useKeyboardHeight");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const H = Dimensions.get("screen").height;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("tracks docked vs floating from the frame events", () => {
+    const handlers: Record<string, (e?: unknown) => void> = {};
+    jest
+      .spyOn(Keyboard, "addListener")
+      .mockImplementation((name: unknown, fn: unknown) => {
+        handlers[name as string] = fn as (e?: unknown) => void;
+        return { remove: () => {} } as never;
+      });
+    const { result } = renderHook(() => useKeyboardFloating());
+    expect(result.current).toBe(false);
+    act(() => handlers.keyboardWillChangeFrame(evt(H / 3, 250)));
+    expect(result.current).toBe(true);
+    act(() => handlers.keyboardWillChangeFrame(evt(H - 300, 300)));
+    expect(result.current).toBe(false);
+    act(() => handlers.keyboardWillChangeFrame(evt(H / 3, 250)));
+    act(() => handlers.keyboardWillHide());
+    expect(result.current).toBe(false);
+  });
+
+  it("is seeded from a floating keyboard that's already up at mount", () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    jest
+      .spyOn(Keyboard, "metrics")
+      .mockReturnValue({ screenX: 0, screenY: H / 3, width: 400, height: 250 });
+    const { result } = renderHook(() => useKeyboardFloating());
+    expect(result.current).toBe(true);
+  });
+});

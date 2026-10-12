@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { VisibleComment } from "../../core/comment-tree";
@@ -29,7 +29,7 @@ import {
   markdownSpoilers,
   markdownToPlainText,
 } from "./Markdown";
-import { a11yActionProps, announce, useFocusWhen } from "../a11y";
+import { a11yActionProps, announce, focusOn } from "../a11y";
 import { isHttpUrl, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { VoteControl } from "./VoteControl";
@@ -517,7 +517,12 @@ export const CommentItem = React.memo(function CommentItem({
       }
     }
   };
-  useFocusWhen(rowRef, !!a11yFocus, 350);
+  // Keyed on the counter itself, not a boolean: PostScreen bumps `n` to focus
+  // the SAME comment again while the previous request is still set.
+  useEffect(() => {
+    if (!a11yFocus) return;
+    return focusOn(rowRef, 350);
+  }, [a11yFocus]);
 
   const tinted = searchHit || currentMatch;
 

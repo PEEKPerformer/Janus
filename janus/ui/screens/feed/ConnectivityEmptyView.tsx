@@ -1,8 +1,8 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { spacing, useTheme } from "../../theme";
+import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import type { ConnectivityEmptyCopy } from "../../../app/firstRunFeed";
 
@@ -24,7 +24,7 @@ export function ConnectivityEmptyView({
   const t = useTheme();
   return (
     <View style={styles.center} testID="feed-unreachable">
-      <Ionicons name={copy.icon} size={40} color={t.colors.textTertiary} />
+      <Icon name={copy.icon} size={40} color={t.colors.textTertiary} />
       <Text
         style={[
           t.type.title,

@@ -285,21 +285,29 @@ export function a11yActionProps(
   onAccessibilityAction?: (e: AccessibilityActionEvent) => void;
 } {
   if (!actions.length) return {};
-  const seen = new Set<string>();
+  // Spoken names must be unique (the native name IS the label): two links
+  // both read "Open link: github.com" become "…github.com" and
+  // "…github.com 2" instead of the second one silently vanishing.
+  const used = new Set<string>();
   const spoken: AccessibilityActionInfo[] = [];
+  const byName = new Map<string, string>();
+  const internal = new Set<string>();
   for (const a of actions) {
-    const name = a.label ?? STANDARD_LABELS[a.name] ?? a.name;
-    if (seen.has(name)) continue;
-    seen.add(name);
+    if (internal.has(a.name)) continue; // the same action listed twice
+    internal.add(a.name);
+    const base = a.label ?? STANDARD_LABELS[a.name] ?? a.name;
+    let name = base;
+    for (let i = 2; used.has(name); i++) name = `${base} ${i}`;
+    used.add(name);
     spoken.push({ name, label: name });
+    byName.set(name, a.name);
+    if (!byName.has(a.name)) byName.set(a.name, a.name);
   }
   return {
     accessibilityActions: spoken,
     onAccessibilityAction: (e) => {
-      const n = e.nativeEvent.actionName;
-      const hit =
-        actions.find((a) => a.name === n) ?? actions.find((a) => a.label === n);
-      if (hit) onAction(hit.name);
+      const hit = byName.get(e.nativeEvent.actionName);
+      if (hit !== undefined) onAction(hit);
     },
   };
 }

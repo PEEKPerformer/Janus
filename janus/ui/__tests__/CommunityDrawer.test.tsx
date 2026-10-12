@@ -17,7 +17,7 @@ import {
   CommunityDrawer,
 } from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters } from "./testUtils";
-import { useAdapters } from "../AdapterContext";
+import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
 import { ForbiddenError } from "../../core/errors";
 import type { Community } from "../../core/model";
@@ -31,6 +31,9 @@ import {
   recordCommunityVisit,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+
+const spoken = () =>
+  (globalThis as { __announcements?: string[] }).__announcements ?? [];
 
 const groups: FeedGroup[] = [
   {
@@ -614,6 +617,110 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
     });
     expect(spy).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+  it("the A–Z scrubber's adjust actions are spoken by label (a11yActionProps)", () => {
+    const onLetter = jest.fn();
+    render(<AlphabetScrubber letters={["A", "B", "C"]} onLetter={onLetter} />);
+    const scrubber = screen.getByTestId("drawer-scrubber");
+    expect(scrubber.props.accessibilityActions).toEqual([
+      { name: "Next letter", label: "Next letter" },
+      { name: "Previous letter", label: "Previous letter" },
+    ]);
+    // UIKit's adjustable swipe still delivers the standard name…
+    fireEvent(scrubber, "accessibilityAction", {
+      nativeEvent: { actionName: "increment" },
+    });
+    expect(onLetter).toHaveBeenLastCalledWith("A");
+    // …and the rotor delivers the spoken one.
+    fireEvent(scrubber, "accessibilityAction", {
+      nativeEvent: { actionName: "Next letter" },
+    });
+    expect(onLetter).toHaveBeenLastCalledWith("B");
+    fireEvent(scrubber, "accessibilityAction", {
+      nativeEvent: { actionName: "Previous letter" },
+    });
+    expect(onLetter).toHaveBeenLastCalledWith("A");
+  });
+
+  it("announces the search result count once the search settles (A29)", async () => {
+    const remote = lemmyCom("linux", "lemmy.ml");
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [
+          lemmyCom("privacy"),
+          lemmyCom("linuxmint"),
+        ],
+        searchCommunities: async (q: string) => ({
+          items: q.startsWith("li") ? [remote] : [],
+        }),
+      },
+      reddit: { searchCommunities: async () => ({ items: [] }) },
+    });
+    renderDrawer({}, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "linu");
+    // One local match + one remote match.
+    await waitFor(() => expect(spoken()).toContain("2 results"));
+    // Nothing was spoken while the remote search was still running.
+    expect(spoken()).not.toContain("1 result");
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "zzz");
+    await waitFor(() => expect(spoken()).toContain("No communities match zzz"));
+  });
+});
+
+describe("CommunityDrawer remounts (review-wave34 #2/#3)", () => {
+  // rerender() keeps this wrapper (renderWithAdapters' provider would be lost).
+  const adapters = makeAdapters();
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <AdapterProvider
+      adapters={adapters}
+      initialSource="lemmy"
+      initialScope="lemmy"
+    >
+      {children}
+    </AdapterProvider>
+  );
+  const mount = (
+    over: Partial<React.ComponentProps<typeof CommunityDrawer>>,
+  ) => {
+    const props = { ...baseProps(), ...over };
+    const r = render(<CommunityDrawer {...props} />, { wrapper });
+    return { props, ...r };
+  };
+  it("mounting the overlay drawer closed never dismisses the keyboard", () => {
+    const { Keyboard } = jest.requireActual("react-native");
+    const dismiss = jest
+      .spyOn(Keyboard, "dismiss")
+      .mockImplementation(() => {});
+    const { rerender, props } = mount({ open: false });
+    expect(dismiss).not.toHaveBeenCalled();
+    // A real open → closed transition still does.
+    rerender(<CommunityDrawer {...props} open />);
+    rerender(<CommunityDrawer {...props} open={false} />);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    dismiss.mockRestore();
+  });
+
+  it("a remounted sidebar doesn't refocus search for an old title-tap nonce", () => {
+    const focusOf = () => {
+      let n: any = screen.getByTestId("drawer-jump-input");
+      while (n && !n.instance?.focus) n = n.parent;
+      return n.instance.focus as jest.Mock;
+    };
+    // The TextInput mock's focus spy is shared: drop earlier tests' calls.
+    jest.clearAllMocks();
+    const { rerender, props } = mount({
+      variant: "sidebar",
+      open: false,
+      focusSearchNonce: 3,
+    });
+    expect(focusOf()).not.toHaveBeenCalled();
+    // A new title tap does focus it.
+    rerender(
+      <CommunityDrawer {...props} variant="sidebar" focusSearchNonce={4} />,
+    );
+    expect(focusOf()).toHaveBeenCalledTimes(1);
   });
 });
 

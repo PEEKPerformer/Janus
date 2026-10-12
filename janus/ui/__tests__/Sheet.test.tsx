@@ -33,6 +33,54 @@ describe("Sheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("puts the title first in the tree, as a heading, with the grip drawn above it (A22/A23)", () => {
+    render(
+      <Sheet visible title="Sort by" onClose={jest.fn()} testID="sheet">
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    const title = screen.getByRole("header", { name: "Sort by" });
+    expect(title).toBeTruthy();
+    // Tree order (VoiceOver's reading order): title, then the Dismiss grip…
+    const json = JSON.stringify(screen.toJSON());
+    expect(json.indexOf("Sort by")).toBeLessThan(json.indexOf("sheet-grip"));
+    // …while column-reverse keeps the grip visually on top.
+    expect(
+      StyleSheet.flatten(screen.getByTestId("sheet-header").props.style),
+    ).toMatchObject({
+      flexDirection: "column-reverse",
+    });
+  });
+
+  it("moves VoiceOver focus to the title when it opens (A23)", () => {
+    jest.useFakeTimers();
+    const { AccessibilityInfo } = jest.requireActual("react-native");
+    const spy = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
+    spy.mockClear();
+    const { rerender } = render(
+      <Sheet visible={false} title="Sort by" onClose={jest.fn()}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    rerender(
+      <Sheet visible title="Sort by" onClose={jest.fn()}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    jest.advanceTimersByTime(400);
+    expect(spy).toHaveBeenCalledWith(expect.anything(), "focus");
+    // A custom header (no title) leaves focus alone.
+    spy.mockClear();
+    render(
+      <Sheet visible header={<Text>Custom</Text>} onClose={jest.fn()}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    jest.advanceTimersByTime(400);
+    expect(spy).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
   it("is a VoiceOver modal whose escape gesture closes it", () => {
     const onClose = jest.fn();
     render(

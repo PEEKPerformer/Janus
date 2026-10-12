@@ -76,12 +76,15 @@ export function useSplitDetail({
     setDetailState(next);
   };
 
-  // Split → single column with a post open: carry it into a pushed Post
-  // screen instead of silently dropping it (I8).
-  const wasSplit = useRef(splitView);
+  // Split → single column with a post open IN THE PANE: carry it into a
+  // pushed Post screen instead of silently dropping it (I8). Keyed on the
+  // pane actually showing: a post waiting behind gallery mode (pane set
+  // aside) was never on screen, so a shrink mustn't push it — it keeps
+  // waiting for the pane to return.
+  const wasShown = useRef(paneShown);
   useEffect(() => {
-    const was = wasSplit.current;
-    wasSplit.current = splitView;
+    const was = wasShown.current;
+    wasShown.current = paneShown;
     if (!was || splitView || !detail) return;
     if (navigation.isFocused && !navigation.isFocused()) return;
     const { post, companions } = detail;
@@ -90,8 +93,8 @@ export function useSplitDetail({
       "Post",
       companions.length ? { post, companions } : { post },
     );
-    // Reacts to the layout flip only; `detail` is read at that moment.
-  }, [splitView]);
+    // Reacts to the pane/layout flip only; `detail` is read at that moment.
+  }, [paneShown]);
 
   const openPost = (post: Post, companions: Post[] = []) => {
     // Pay attention to usage: every post you open counts toward its community.

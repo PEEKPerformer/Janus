@@ -36,6 +36,8 @@ const MORE: {
 ];
 
 const BTN = 44;
+/** The bar's minimum height — a layout estimate before it's measured. */
+export const MARKDOWN_TOOLBAR_MIN_HEIGHT = BTN + 4;
 
 /**
  * The markdown editor's formatting bar (W25): Bold, Italic, Link, Quote,
@@ -239,7 +241,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 2,
-    minHeight: BTN + 4,
+    minHeight: MARKDOWN_TOOLBAR_MIN_HEIGHT,
   },
   flex: { flex: 1 },
   scroll: { alignItems: "center", paddingHorizontal: 2 },

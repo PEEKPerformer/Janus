@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { spacing, useTheme } from "../../theme";
-import { focusOn, visuallyHidden } from "../../a11y";
+import { Icon } from "../../components/Icon";
 import { PaneWidth } from "../../layout";
 import { PostScreen } from "../PostScreen";
 import type { Post } from "../../../core/model";
@@ -14,8 +13,9 @@ import type { FeedNavigation } from "./types";
  *
  * - Everything inside reads this pane's measured width from PaneWidthContext
  *   (readable insets, image renditions), not the window's.
- * - A30: opening a post moves VoiceOver focus into the pane, onto a heading
- *   naming it (otherwise focus stays on the tapped row and the pane is silent).
+ * - A30: the embedded PostScreen moves VoiceOver focus onto its own post
+ *   title each time a post opens here (otherwise focus stays on the tapped
+ *   row and the pane is silent).
  */
 export function SplitDetailPane({
   navigation,
@@ -29,29 +29,12 @@ export function SplitDetailPane({
 }) {
   const t = useTheme();
   const [paneW, setPaneW] = useState<number | undefined>(undefined);
-  const headingRef = useRef<Text>(null);
-  const detailId = detailPost?.id;
-  useEffect(() => {
-    if (!detailId) return;
-    return focusOn(headingRef, 350);
-  }, [detailId]);
   return (
     <View
       style={styles.fill}
       onLayout={(e) => setPaneW(Math.round(e.nativeEvent.layout.width))}
     >
       <PaneWidth width={paneW}>
-        {detailPost ? (
-          <Text
-            ref={headingRef}
-            key={`heading-${detailPost.id}`}
-            accessibilityRole="header"
-            style={visuallyHidden}
-            testID="split-detail-heading"
-          >
-            {`Post: ${detailPost.title}`}
-          </Text>
-        ) : null}
         {detailPost ? (
           <PostScreen
             key={detailPost.id}
@@ -60,7 +43,8 @@ export function SplitDetailPane({
               route: {
                 key: `detail-${detailPost.id}`,
                 name: "Post",
-                // Embedded: no back chevron / edge-back inset inside the pane.
+                // Embedded: no back chevron / edge-back inset inside the pane,
+                // and the post focuses its own title for VoiceOver (A30).
                 params: companions.length
                   ? { post: detailPost, embedded: true, companions }
                   : { post: detailPost, embedded: true },
@@ -69,13 +53,10 @@ export function SplitDetailPane({
           />
         ) : (
           <View style={[styles.fill, styles.splitEmpty]}>
-            <Ionicons
+            <Icon
               name="reader-outline"
               size={40}
               color={t.colors.textTertiary}
-              accessible={false}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
             />
             <Text
               style={[

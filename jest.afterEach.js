@@ -24,4 +24,12 @@ afterEach(() => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // The cached Reduce Motion answer (motion.ts): re-query per test, so a
+  // test's isReduceMotionEnabled spy applies.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/ui/motion").__setReduceMotion(undefined);
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
 });

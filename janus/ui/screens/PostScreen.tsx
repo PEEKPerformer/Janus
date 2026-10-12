@@ -27,6 +27,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type Text,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -47,7 +48,7 @@ import {
 } from "../../app/userTags";
 import { ancestorIds } from "../threadSearch";
 import { useTheme } from "../theme";
-import { announce } from "../a11y";
+import { announce, focusOn } from "../a11y";
 import { spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
 import { sortIcon } from "../sortIcons";
@@ -120,6 +121,14 @@ export function PostScreen({ route, navigation }: Props) {
   const pushCommunity = usePushCommunity(navigation, adapterForEntity);
   const { settings, set } = useSettings();
   const focused = useScreenFocused(navigation);
+
+  // A30: in the iPad detail pane nothing moves VoiceOver when a post opens
+  // (focus stays on the tapped feed row) — move it onto this post's title.
+  const postTitleRef = useRef<Text>(null);
+  useEffect(() => {
+    if (!embedded) return;
+    return focusOn(postTitleRef, 400);
+  }, [embedded, post.id]);
 
   // W2: every read and write on this screen goes through the adapter that
   // OWNS the post (its source + instance) — never the focused account. A
@@ -761,6 +770,7 @@ export function PostScreen({ route, navigation }: Props) {
         companions={companions.length}
         bodyClampHeight={bodyClampHeight}
         actions={headerActions}
+        titleRef={postTitleRef}
       />
       <CommentsToolbar
         commentCount={post.commentCount}

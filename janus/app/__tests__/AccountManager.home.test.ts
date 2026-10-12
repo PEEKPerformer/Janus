@@ -340,3 +340,36 @@ describe("instance stats", () => {
     });
   });
 });
+
+describe("ephemeral (demo mode)", () => {
+  it("runs on the default home only, ignoring the Keychain's home, browse list and accounts", async () => {
+    // State left behind by a normal build (it outlives a reinstall on iOS).
+    mockStore.clear();
+    const { saveHomeInstance } = jest.requireActual("../accountStore");
+    await saveHomeInstance("hexbear.net");
+    await addBrowseInstance("lemmy.ml");
+    await upsertAccount({
+      ref: {
+        id: accountId("lemmy", "feddit.org", "alice"),
+        source: "lemmy",
+        instance: "feddit.org",
+        username: "alice",
+        isGuest: false,
+      },
+      secret: { source: "lemmy", jwt: "jwt" },
+    });
+    const m = new AccountManager({
+      factories: {
+        createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+        createLemmy: (i) => fakeAdapter("lemmy", i),
+      },
+      defaultLemmyInstance: "lemmy.world",
+      ephemeral: true,
+    });
+    await m.init();
+    expect(m.defaultLemmy).toBe("lemmy.world");
+    expect(lemmyHosts(m)).toEqual(["lemmy.world"]);
+    // …and nothing was written over the real home.
+    expect(await loadHomeInstance()).toBe("hexbear.net");
+  });
+});

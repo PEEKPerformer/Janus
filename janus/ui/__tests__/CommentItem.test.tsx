@@ -550,6 +550,22 @@ describe("CommentItem VoiceOver (A5/A7/A9/A31)", () => {
     ).toHaveLength(5);
   });
 
+  it("re-focuses the same comment when the focus counter bumps while set (review-wave34 #7)", () => {
+    jest.useFakeTimers();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { AccessibilityInfo } = require("react-native");
+    const spy = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
+    spy.mockClear();
+    const { rerender } = render(
+      <CommentItem item={rootRow} onToggle={() => {}} a11yFocus={1} />,
+    );
+    jest.advanceTimersByTime(400);
+    rerender(<CommentItem item={rootRow} onToggle={() => {}} a11yFocus={2} />);
+    jest.advanceTimersByTime(400);
+    expect(spy.mock.calls.filter((c) => c[1] === "focus")).toHaveLength(2);
+    jest.useRealTimers();
+  });
+
   it("moves VoiceOver focus to the row when a11yFocus is set", () => {
     jest.useFakeTimers();
     // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -1,10 +1,10 @@
 import React from "react";
 import { Pressable, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { visuallyHidden } from "../../a11y";
 import { SHADOW_COLOR } from "../../mediaColors";
 import { radius, useTheme } from "../../theme";
+import { Icon } from "../../components/Icon";
 
 /**
  * The floating "new post" button (X22), pinned to the feed column's corner.
@@ -36,7 +36,7 @@ export function ComposeFab({
       testID="feed-compose"
       style={[styles.fab, { backgroundColor: t.colors.accentActive, bottom }]}
     >
-      <Ionicons name="create-outline" size={26} color={t.colors.onAccent} />
+      <Icon name="create-outline" size={26} color={t.colors.onAccent} />
     </Pressable>
   );
 }

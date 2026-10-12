@@ -17,6 +17,7 @@ import {
   createDemoRedditAdapter,
   createDemoLemmyAdapter,
   seedDemoState,
+  DEMO_LEMMY_INSTANCE,
 } from "./sources/demo";
 import { initAnalytics, track } from "./app/analytics";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
@@ -54,7 +55,11 @@ const manager = new AccountManager({
           }),
         createLemmy: (instance, jwt) => createLemmyAdapter(instance, jwt),
       },
-  defaultLemmyInstance: DEFAULT_LEMMY_INSTANCE,
+  // Demo: the fixtures' instance, so the signed-in demo Lemmy account and
+  // the posts it serves agree (one account, no duplicate communities).
+  defaultLemmyInstance: DEMO ? DEMO_LEMMY_INSTANCE : DEFAULT_LEMMY_INSTANCE,
+  // Demo: ignore the Keychain's stored home/accounts (they outlive a reinstall).
+  ephemeral: DEMO,
   // Reddit's session lives in the WebView cookie jar; re-inject it before the
   // adapter re-validates on cold launch. Lemmy needs no hook (JWT is in-secret).
   onBeforeRestore: async (account) => {

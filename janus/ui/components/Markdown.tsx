@@ -19,7 +19,7 @@ import {
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import { radius, useTheme, type Theme } from "../theme";
+import { radius, useTheme, withAlpha, type Theme } from "../theme";
 import { openLink, openExternal, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { playHaptic } from "../haptics";
@@ -628,6 +628,39 @@ function BlockText({
 }
 
 /**
+ * One-paragraph text for a clamped preview: block markers (quote `>`,
+ * heading `#`, list bullets) are dropped per line before the lines are
+ * joined — otherwise "> quoted" shows up as a literal "> quoted" mid-line.
+ */
+export function flattenForPreview(source: string): string {
+  return source
+    .split("\n")
+    .map((l) =>
+      l.replace(/^\s{0,3}(?:(?:>\s?)+|#{1,6}\s+|[-*+]\s+|\d+\.\s+)/, ""),
+    )
+    .filter((l) => !/^\s*(?:```|~~~)/.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The theme seen by markdown drawn on an accent fill (see `onAccent`). */
+function onAccentTheme(t: Theme): Theme {
+  const ink = t.colors.onAccent;
+  return {
+    ...t,
+    colors: {
+      ...t.colors,
+      text: ink,
+      textSecondary: ink,
+      accent: ink,
+      accentText: ink,
+      border: withAlpha(ink, 0.4),
+    },
+  };
+}
+
+/**
  * Memoized: a comment row re-rendering for an unrelated reason (a vote, a
  * search keystroke) never re-parses its body. Callers inside recycled list
  * cells should pass `key={comment.id}` so per-instance state (a revealed
@@ -637,12 +670,23 @@ export const Markdown = React.memo(function Markdown({
   source,
   color,
   numberOfLines,
+  onAccent = false,
 }: {
   source: string;
   color?: string;
   numberOfLines?: number;
+  /**
+   * Rendered ON an accent fill (your own DM bubble): links, inline code,
+   * quote bars and secondary text all take the `onAccent` ink — accent-
+   * coloured code or links on an accent fill are unreadable.
+   */
+  onAccent?: boolean;
 }) {
-  const t = useTheme();
+  const base = useTheme();
+  const t = useMemo(
+    () => (onAccent ? onAccentTheme(base) : base),
+    [base, onAccent],
+  );
   const textColor = color ?? t.colors.text;
   const blocks = useMemo(
     () => (numberOfLines || !source?.trim() ? [] : parseBlocks(source)),
@@ -657,11 +701,7 @@ export const Markdown = React.memo(function Markdown({
         numberOfLines={numberOfLines}
         style={[t.type.body, { color: textColor }]}
       >
-        <Inline
-          text={source.replace(/\n+/g, " ").trim()}
-          t={t}
-          color={textColor}
-        />
+        <Inline text={flattenForPreview(source)} t={t} color={textColor} />
       </Text>
     );
   }
@@ -705,7 +745,8 @@ export const Markdown = React.memo(function Markdown({
                   style={{
                     fontFamily: "SpaceMono",
                     fontSize: t.type.meta.fontSize,
-                    color: t.colors.textSecondary,
+                    // Its own bgElevated panel: the base ink, even on accent.
+                    color: base.colors.textSecondary,
                   }}
                 >
                   {b.text}

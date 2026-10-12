@@ -56,22 +56,56 @@ export const DURATION = {
  * doesn't already adapt (RN `Animated` loops, layout choreography). Reanimated
  * springs/timings respect the system setting on their own.
  */
+// Last known Reduce Motion state, shared by every hook instance. Each new
+// mount seeds from it, so a video card mounted after the first answer never
+// renders one "motion allowed" frame (and starts its player) before the
+// async query lands.
+let reduceMotionOn = false;
+let reducePrimed = false;
+const reduceListeners = new Set<(on: boolean) => void>();
+
+function setReduceMotion(on: boolean): void {
+  if (on === reduceMotionOn) return;
+  reduceMotionOn = on;
+  for (const l of reduceListeners) l(on);
+}
+
+function primeReduceMotion(): void {
+  if (reducePrimed) return;
+  reducePrimed = true;
+  void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.())
+    .then((v) => setReduceMotion(!!v))
+    .catch(() => {});
+  AccessibilityInfo.addEventListener?.("reduceMotionChanged", (v: boolean) =>
+    setReduceMotion(!!v),
+  );
+}
+
+/** Last known Reduce Motion state (false until the first native answer). */
+export function isReduceMotionOn(): boolean {
+  primeReduceMotion();
+  return reduceMotionOn;
+}
+
+/** Test hook: set (or with `undefined`, forget) the cached state. */
+export function __setReduceMotion(on: boolean | undefined): void {
+  if (on === undefined) {
+    reducePrimed = false;
+    setReduceMotion(false);
+    return;
+  }
+  reducePrimed = true;
+  setReduceMotion(on);
+}
+
 export function useReduceMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState(isReduceMotionOn);
   useEffect(() => {
-    let alive = true;
-    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.())
-      .then((v) => {
-        if (alive) setReduced(!!v);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.(
-      "reduceMotionChanged",
-      (v: boolean) => setReduced(!!v),
-    );
+    primeReduceMotion();
+    setReduced(reduceMotionOn);
+    reduceListeners.add(setReduced);
     return () => {
-      alive = false;
-      sub?.remove();
+      reduceListeners.delete(setReduced);
     };
   }, []);
   return reduced;

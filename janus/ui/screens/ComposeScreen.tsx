@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +31,7 @@ import { useAdapters } from "../AdapterContext";
 import { singleLineInputType, useTheme, withAlpha } from "../theme";
 import { CommunityPicker } from "../components/CommunityPicker";
 import { useMarkdownEditor } from "../components/MarkdownInput";
+import { MARKDOWN_TOOLBAR_MIN_HEIGHT } from "../components/MarkdownToolbar";
 import { IdentityPill, identityLabel } from "../components/IdentityPill";
 import { CharCounter, overLimit } from "../components/CharCounter";
 import { JText } from "../components/JText";
@@ -859,7 +861,12 @@ export function ComposeScreen({ route, navigation }: Props) {
   // `bottomOffset`. With the keyboard down (Preview), the bar sits above the
   // home indicator.
   const showToolbar = bodyAllowed && (bodyFocused || editor.previewing);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
+  // Seeded with the bar's known minimum: on the FIRST body focus the caret
+  // is scrolled into view before the toolbar's onLayout has run, and a 0
+  // there leaves the caret under the bar until the next selection change.
+  const [toolbarHeight, setToolbarHeight] = useState(
+    MARKDOWN_TOOLBAR_MIN_HEIGHT,
+  );
   const toolbarSpace = showToolbar ? toolbarHeight : 0;
 
   const kindOptions = [
@@ -1122,7 +1129,13 @@ export function ComposeScreen({ route, navigation }: Props) {
           <SegmentedControl
             options={kindOptions}
             value={kind}
-            onChange={(k) => setKind(k)}
+            onChange={(k) => {
+              // Switching kind re-lays the form out (an image box or URL
+              // field appears above the body), which would leave a focused
+              // body's caret under the keyboard: end the edit first.
+              if (k !== kind) Keyboard.dismiss();
+              setKind(k);
+            }}
             style={styles.gapTop}
             testID="post-kind"
           />

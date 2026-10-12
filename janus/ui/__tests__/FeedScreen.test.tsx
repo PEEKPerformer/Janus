@@ -1019,6 +1019,16 @@ describe("FeedScreen — Community route (X2)", () => {
     );
     expect(screen.getByText("technology")).toBeTruthy();
     expect(screen.getByText("lemmy.world · 12k members")).toBeTruthy();
+    // A29: the skeleton turning into posts is announced.
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toContainEqual(expect.stringMatching(/^[1-9]\d* posts? loaded$/));
+    // VoiceOver hears the count spelled out, not "12k" ("12 kilo…").
+    expect(
+      screen.getByLabelText(
+        "technology, lemmy.world, 12 thousand members. About this community",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("Open menu")).toBeNull();
     expect(
       screen.queryByTestId("community-drawer", { includeHiddenElements: true }),

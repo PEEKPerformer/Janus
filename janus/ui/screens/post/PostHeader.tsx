@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type Text } from "react-native";
 import { Image } from "expo-image";
 import type { Post } from "../../../core/model";
 import type { Vote } from "../../../core/vote";
@@ -73,6 +73,7 @@ export const PostHeader = React.memo(function PostHeader({
   companions,
   bodyClampHeight,
   actions,
+  titleRef,
 }: {
   post: Post;
   postBody: string | undefined;
@@ -93,6 +94,8 @@ export const PostHeader = React.memo(function PostHeader({
   /** Clamp the body only past this height (≈2.5 screens). */
   bodyClampHeight: number;
   actions: PostHeaderActions;
+  /** The title heading, for VoiceOver focus (the iPad detail pane, A30). */
+  titleRef?: React.Ref<Text>;
 }) {
   const t = useTheme();
   const sourceColor =
@@ -220,8 +223,10 @@ export const PostHeader = React.memo(function PostHeader({
       </Pressable>
 
       <JText
+        ref={titleRef}
         variant="title"
         accessibilityRole="header"
+        testID="post-title"
         style={{
           fontSize: t.type.title.fontSize + 3,
           lineHeight: t.type.title.lineHeight + 4,

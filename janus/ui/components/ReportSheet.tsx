@@ -214,7 +214,9 @@ export function ReportSheet({
               />
             </View>
           ) : rules && rules.length ? (
-            <ListGroup header={where ? `${where} rules` : "Community rules"}>
+            // Not "<handle> rules": the section header is uppercased, which
+            // turned "r/pics" into "R/PICS". The sheet title names it.
+            <ListGroup header="Community rules">
               {rules.map((r) => row(ruleKey(r.name), r.name))}
             </ListGroup>
           ) : null

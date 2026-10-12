@@ -6,7 +6,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
-import { useReduceMotion } from "../motion";
+import { useReduceMotion, isReduceMotionOn } from "../motion";
 
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
@@ -41,7 +41,11 @@ export function InlineVideo({
   const t = useTheme();
   const reduceMotion = useReduceMotion();
   // Autoplay starts active+muted, unless the post is obscured (NSFW/spoiler).
-  const [active, setActive] = useState((autoplay || gif) && !obscured);
+  // Seeded from the cached Reduce Motion answer, so a card mounted once that
+  // answer is known never starts its player for a frame (review-wave34 #6).
+  const [active, setActive] = useState(
+    () => (autoplay || gif) && !obscured && !isReduceMotionOn(),
+  );
   // Did the user start it? A tap always plays, even under Reduce Motion.
   const userStarted = useRef(false);
   useEffect(() => {

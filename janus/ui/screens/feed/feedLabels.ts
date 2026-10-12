@@ -1,4 +1,4 @@
-import { compactNumber } from "../../format";
+import { compactNumber, spokenQuantity } from "../../format";
 import type { FeedScope } from "../../AdapterContext";
 import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
@@ -30,6 +30,11 @@ export interface FeedLabels {
   sourceLabel: string;
   /** The header's small second line. */
   headerSubtitle: string;
+  /**
+   * The subtitle as VoiceOver should read it: member counts spelled out
+   * ("24 thousand members", not "24k members").
+   */
+  headerSubtitleSpoken: string;
 }
 
 /** Header title/subtitle and the error view's source label for a feed. */
@@ -85,10 +90,12 @@ export function deriveFeedLabels({
               : (activePool[0]?.instance ?? "Feed");
   // The header's small second line: which sources this feed draws from, or
   // for a community its network and size ("Reddit · 1.2M members").
-  const members =
+  const memberCount =
     community && typeof community.subscriberCount === "number"
-      ? ` · ${compactNumber(community.subscriberCount)} members`
-      : "";
+      ? community.subscriberCount
+      : null;
+  const members =
+    memberCount !== null ? ` · ${compactNumber(memberCount)} members` : "";
   const headerSubtitle = starterLabel
     ? starterLabel
     : community
@@ -108,7 +115,12 @@ export function deriveFeedLabels({
               : multiOrigin
                 ? "Lemmy"
                 : activePool[0].instance;
-  return { targetLabel, sourceLabel, headerSubtitle };
+  const headerSubtitleSpoken =
+    memberCount !== null && members && headerSubtitle.endsWith(members)
+      ? headerSubtitle.slice(0, -members.length) +
+        `, ${spokenQuantity(memberCount, "member")}`
+      : headerSubtitle;
+  return { targetLabel, sourceLabel, headerSubtitle, headerSubtitleSpoken };
 }
 
 /** The header sort chip's text ("Top · Week") and its spoken label. */

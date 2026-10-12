@@ -75,6 +75,41 @@ function isFloating(e: KeyboardEvent | undefined): boolean {
   return h > 0 && heightOf(e) === 0;
 }
 
+/**
+ * Is a keyboard ALREADY up and floating when a hook mounts? Seeds the floating
+ * state from RN's last known metrics, so a screen opened over a floating iPad
+ * keyboard doesn't assume "docked" until the next frame event.
+ */
+function floatingNow(): boolean {
+  try {
+    if (!Keyboard.isVisible?.()) return false;
+    const m = Keyboard.metrics?.();
+    return m ? isFloating({ endCoordinates: m } as KeyboardEvent) : false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True while the keyboard is up but undocked / floating (iPad), from RN's
+ * frame events. keyboard-controller's own state reports the docked height
+ * even then — gate anything that reads it on this.
+ */
+export function useKeyboardFloating(): boolean {
+  const [floating, setFloating] = useState(floatingNow);
+  useEffect(() => {
+    const show = Keyboard.addListener(SHOW_EVT, (e) =>
+      setFloating(isFloating(e)),
+    );
+    const hide = Keyboard.addListener(HIDE_EVT, () => setFloating(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return floating;
+}
+
 export function useKeyboardHeight(): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -96,7 +131,7 @@ export function useKeyboardOffset(): SharedValue<number> {
   const { height } = useReanimatedKeyboardAnimation();
   // keyboard-controller reports the docked keyboard's height even when it's
   // floating; the RN frame event says where it actually sits.
-  const docked = useSharedValue(1);
+  const docked = useSharedValue(floatingNow() ? 0 : 1);
   useEffect(() => {
     const sub = Keyboard.addListener(SHOW_EVT, (e) => {
       docked.value = isFloating(e) ? 0 : 1;

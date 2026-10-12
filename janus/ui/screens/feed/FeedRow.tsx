@@ -116,6 +116,7 @@ export const FeedRow = React.memo(function FeedRow({
         aiVerdict={aiVerdict}
         showHumanChip={showHumanChip}
         aiPending={aiPending}
+        selected={selected}
       />
     </SwipeableVoteRow>
   );

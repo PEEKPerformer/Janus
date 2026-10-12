@@ -159,6 +159,34 @@ describe("ComposeScreen", () => {
     });
   });
 
+  it("keeps the caret clear of the toolbar on the FIRST body focus (review-wave34)", async () => {
+    const adapters = makeAdapters({ lemmy: { account: me("lemmy") } });
+    renderWithAdapters(<ComposeScreen {...props(community)} />, { adapters });
+    await screen.findByTestId("posting-as");
+    fireEvent(screen.getByLabelText("Post body"), "focus");
+    expect(screen.getByTestId("compose-toolbar")).toBeTruthy();
+    // No toolbar onLayout has run yet: the offset already reserves the bar.
+    const scroll = screen.getByTestId("compose-scroll");
+    expect(scroll.props.bottomOffset).toBeGreaterThanOrEqual(48);
+  });
+
+  it("switching post kind ends the body edit (the caret would end up under the keyboard)", async () => {
+    const { Keyboard } = jest.requireActual("react-native");
+    const dismiss = jest
+      .spyOn(Keyboard, "dismiss")
+      .mockImplementation(() => {});
+    const adapters = makeAdapters({ lemmy: { account: me("lemmy") } });
+    renderWithAdapters(<ComposeScreen {...props(community)} />, { adapters });
+    await screen.findByTestId("posting-as");
+    fireEvent(screen.getByLabelText("Post body"), "focus");
+    fireEvent.press(screen.getByLabelText("Link post"));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    // Re-picking the current kind is not a change.
+    fireEvent.press(screen.getByLabelText("Link post"));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    dismiss.mockRestore();
+  });
+
   it("requires a community and a title before it can submit", () => {
     const submitPost = jest.fn(async () => createdPost);
     const adapters = makeAdapters({

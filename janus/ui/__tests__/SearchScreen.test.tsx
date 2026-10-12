@@ -263,6 +263,27 @@ describe("SearchScreen", () => {
     expect(screen.queryByLabelText("Clear search")).toBeNull();
   });
 
+  it("a search still in flight when the field is cleared never lands (review-wave34 #5)", async () => {
+    let answer: (v: { items: unknown[] }) => void = () => {};
+    const search = jest.fn(
+      () => new Promise<{ items: unknown[] }>((r) => (answer = r)),
+    );
+    const adapters = makeAdapters({ lemmy: { search } as any });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    await waitFor(() => expect(search).toHaveBeenCalled());
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    answer({ items: posts });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(screen.queryByText("A local image post")).toBeNull();
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements ?? [],
+    ).not.toContainEqual(expect.stringMatching(/results?$/));
+  });
+
   it("uses a 44pt Back button in the header", () => {
     renderWithAdapters(<SearchScreen {...props} />, {
       adapters: makeAdapters({}),

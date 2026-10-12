@@ -17,7 +17,6 @@ import {
   type AccessibilityActionEvent,
 } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { Ionicons } from "@expo/vector-icons";
 import {
   Gesture,
   GestureDetector,
@@ -80,7 +79,8 @@ import { JText } from "./JText";
 import { SourcePill } from "./SourcePill";
 import { ListSkeleton } from "./StateViews";
 import { showToast } from "./Toast";
-import { focusOn } from "../a11y";
+import { a11yActionProps, focusOn, useAnnounce } from "../a11y";
+import { Icon } from "./Icon";
 import type { Community, Multireddit } from "../../core/model";
 import type { JanusId, SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
@@ -278,6 +278,15 @@ type Item =
   | { type: "searching"; key: string }
   | { type: "searchPosts"; key: string; q: string };
 
+/** Rows that count as a search hit in the spoken result count (A29). */
+const SEARCH_RESULT_TYPES: ReadonlySet<Item["type"]> = new Set([
+  "sub",
+  "fav",
+  "remote",
+  "group",
+  "multi",
+]);
+
 function snapshotOf(c: CommunityRowData) {
   return {
     id: c.id,
@@ -405,7 +414,13 @@ function CommunityDrawerImpl({
   };
 
   // ── Motion ────────────────────────────────────────────────────────────────
+  // Only a real open → closed transition dismisses the keyboard: the overlay
+  // drawer is remounted closed when the iPad sidebar hides (rotation, Stage
+  // Manager resize), and that mount must not kill a keyboard elsewhere.
+  const prevOpen = useRef(open);
   useEffect(() => {
+    const wasOpen = prevOpen.current;
+    prevOpen.current = open;
     // The sidebar doesn't slide, and keeps its query across selections.
     if (sidebarRef.current) {
       setEverOpened(true);
@@ -413,7 +428,7 @@ function CommunityDrawerImpl({
     }
     if (open) {
       setEverOpened(true);
-    } else {
+    } else if (wasOpen) {
       Keyboard.dismiss();
       setQuery("");
     }
@@ -500,8 +515,13 @@ function CommunityDrawerImpl({
     return focusOn(accountRef, reduceMotion ? 50 : 350);
   }, [open]);
 
-  // Sidebar: the feed title focuses the jump field (no panel to open).
+  // Sidebar: the feed title focuses the jump field (no panel to open). Only
+  // a NEW nonce counts — the nonce outlives the sidebar (FeedScreen state),
+  // so a remount (Hide → Show, rotation) must not grab focus again.
+  const seenNonce = useRef(focusSearchNonce);
   useEffect(() => {
+    if (focusSearchNonce === seenNonce.current) return;
+    seenNonce.current = focusSearchNonce;
     if (!sidebarRef.current || !focusSearchNonce) return;
     inputRef.current?.focus();
   }, [focusSearchNonce]);
@@ -1328,6 +1348,21 @@ function CommunityDrawerImpl({
     () => items.filter((i) => i.type === "sub" || i.type === "fav"),
     [items],
   );
+
+  // A29: speak the result count once a search settles (local-only queries
+  // settle at once; a remote search when its answer for THIS query lands).
+  const searchSummary = useMemo(() => {
+    if (!q) return null;
+    if (
+      q.length >= MIN_SEARCH_CHARS &&
+      (remote.loading || remote.resultsQuery !== q)
+    )
+      return null;
+    const n = items.filter((i) => SEARCH_RESULT_TYPES.has(i.type)).length;
+    if (n > 0) return `${n} ${n === 1 ? "result" : "results"}`;
+    return remote.error ?? `No communities match ${q}`;
+  }, [q, items, remote.loading, remote.resultsQuery, remote.error]);
+  useAnnounce(searchSummary, { delayMs: 500 });
   const onSubmitSearch = () => {
     // Return opens the single local match; otherwise the remote section is
     // already running, so just get the keyboard out of the way.
@@ -1790,7 +1825,7 @@ function CommunityDrawerImpl({
             },
           ]}
         >
-          <Ionicons name="person-circle" size={34} color={c.accentText} />
+          <Icon name="person-circle" size={34} color={c.accentText} />
           <View style={[styles.accountText, { marginLeft: t.spacing.sm }]}>
             <JText variant="headline" numberOfLines={1}>
               {accountLine}
@@ -1817,7 +1852,7 @@ function CommunityDrawerImpl({
               </JText>
             )}
           </View>
-          <Ionicons
+          <Icon
             name="chevron-expand"
             size={t.iconSize.sm}
             color={c.textTertiary}
@@ -1856,14 +1891,7 @@ function CommunityDrawerImpl({
         ]}
       >
         {/* A28: decorative — not an empty VoiceOver stop. */}
-        <Ionicons
-          name="search"
-          size={t.iconSize.sm}
-          color={c.textTertiary}
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <Icon name="search" size={t.iconSize.sm} color={c.textTertiary} />
         <TextInput
           ref={inputRef}
           value={query}
@@ -2103,7 +2131,7 @@ function FooterTile({
       ]}
     >
       <View>
-        <Ionicons name={icon} size={t.iconSize.md} color={c.textSecondary} />
+        <Icon name={icon} size={t.iconSize.md} color={c.textSecondary} />
         {count ? (
           <View
             style={[
@@ -2207,10 +2235,13 @@ export function AlphabetScrubber({
         accessibilityRole="adjustable"
         accessibilityLabel="Jump to letter"
         accessibilityValue={{ text: current ?? letters[0] }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={(e) =>
-          step(e.nativeEvent.actionName === "increment" ? 1 : -1)
-        }
+        {...a11yActionProps(
+          [
+            { name: "increment", label: "Next letter" },
+            { name: "decrement", label: "Previous letter" },
+          ],
+          (name) => step(name === "increment" ? 1 : -1),
+        )}
         testID="drawer-scrubber"
       >
         {letters.map((l) => (

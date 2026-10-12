@@ -145,4 +145,31 @@ describe("a11yActionProps", () => {
   it("returns no props for an empty list", () => {
     expect(a11yActionProps([], () => {})).toEqual({});
   });
+
+  it("keeps same-label actions reachable by numbering them (review-wave34 #4)", () => {
+    const got: string[] = [];
+    const p = a11yActionProps(
+      [
+        { name: "link0", label: "Open link: github.com" },
+        { name: "link1", label: "Open link: here" },
+        { name: "link2", label: "Open link: github.com" },
+        { name: "link3", label: "Open link: here" },
+      ],
+      (n) => got.push(n),
+    );
+    expect(p.accessibilityActions!.map((a) => a.name)).toEqual([
+      "Open link: github.com",
+      "Open link: here",
+      "Open link: github.com 2",
+      "Open link: here 2",
+    ]);
+    for (const a of p.accessibilityActions!)
+      p.onAccessibilityAction!({
+        nativeEvent: { actionName: a.name },
+      } as never);
+    expect(got).toEqual(["link0", "link1", "link2", "link3"]);
+    // The internal names still dispatch (UIKit standard actions, tests).
+    p.onAccessibilityAction!({ nativeEvent: { actionName: "link2" } } as never);
+    expect(got[got.length - 1]).toBe("link2");
+  });
 });

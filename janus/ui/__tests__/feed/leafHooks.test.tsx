@@ -387,6 +387,30 @@ describe("useSplitDetail", () => {
     expect(navigation.navigate).toHaveBeenCalledTimes(1);
   });
 
+  it("I8: a post waiting behind gallery mode isn't pushed when the window shrinks (review-wave34)", () => {
+    const navigation = { navigate: jest.fn(), isFocused: () => true };
+    let paneHidden = false;
+    const { result, rerender } = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: true,
+        routeKey: "feed-g",
+        paneHidden,
+      }),
+    );
+    act(() => result.current.openPost(post));
+    paneHidden = true; // gallery mode sets the pane aside
+    rerender({});
+    isPad.mockReturnValue(false); // then the window drops to compact
+    rerender({});
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    // …and it's still waiting when the pane comes back.
+    isPad.mockReturnValue(true);
+    paneHidden = false;
+    rerender({});
+    expect(result.current.detailPost).toBe(post);
+  });
+
   it("I8: an unfocused feed keeps its post for when the window widens again", () => {
     const navigation = { navigate: jest.fn(), isFocused: () => false };
     const { result, rerender } = renderHook(() =>

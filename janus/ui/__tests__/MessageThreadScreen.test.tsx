@@ -242,7 +242,8 @@ describe("MessageThreadScreen", () => {
     });
     renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
     const input = await screen.findByLabelText("Message text");
-    expect(input.props.placeholder).toBe("Message as me · lemmy.world");
+    // Said once, by the pill — not again in a wrapping placeholder.
+    expect(input.props.placeholder).toBe("Message");
     expect(screen.getByLabelText("as me on lemmy.world")).toBeTruthy();
   });
 
@@ -306,6 +307,38 @@ describe("Lemmy DM paging (plausible)", () => {
     renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
     expect(await screen.findByText("finally, bob")).toBeTruthy();
     expect(getMessageThread).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("MessageThreadScreen: arrivals vs history (review-wave34 #1)", () => {
+  const spoken = () =>
+    (globalThis as { __announcements?: string[] }).__announcements ?? [];
+  const at = (m: any, createdAt: number) => ({ ...m, createdAt });
+
+  it("paging in OLDER history is not announced as a new message", async () => {
+    const getMessageThread = jest.fn(async (_who: unknown, page: any) =>
+      page.cursor === 2
+        ? { items: [at(dm("pm:old", "from last year", false), 1000)] }
+        : {
+            items: [at(dm("pm:new", "latest from bob", false), 5000)],
+            nextCursor: 2,
+          },
+    );
+    const adapters = makeAdapters({
+      lemmy: { getMessageThread } as any,
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    expect(await screen.findByText("latest from bob")).toBeTruthy();
+    // Scrolling to the top pages in the older message.
+    const list = screen.UNSAFE_root.find(
+      (n: { props: Record<string, any> }) =>
+        typeof n.props.onStartReached === "function",
+    );
+    await act(async () => {
+      list.props.onStartReached();
+    });
+    expect(await screen.findByText("from last year")).toBeTruthy();
+    expect(spoken().some((m) => m.startsWith("New message from"))).toBe(false);
   });
 });
 

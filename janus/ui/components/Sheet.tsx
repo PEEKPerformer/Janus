@@ -15,7 +15,8 @@
  *     visible: boolean
  *     onClose: () => void              // scrim tap, drag-dismiss, VoiceOver escape, Android back
  *     onDismissed?: () => void         // after the slide-out finished AND the Modal unmounted (a later commit)
- *     title?: string                   // small header line under the grip (2 lines max)
+ *     title?: string                   // small header line under the grip (2 lines max); a VoiceOver
+ *                                      // heading, first in the tree and focused on open (A22/A23)
  *     header?: ReactNode               // custom header (replaces title), stays pinned above the scroll
  *     maxHeight?: number               // fraction of window height (default 0.8)
  *     scrollable?: boolean             // wrap children in a ScrollView when taller than maxHeight (default true)
@@ -42,6 +43,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type Text,
 } from "react-native";
 import {
   Gesture,
@@ -61,6 +63,7 @@ import { useTheme } from "../theme";
 import { DURATION, SPRING } from "../motion";
 import { useKeyboardOffset } from "../useKeyboardHeight";
 import { useLayoutClass } from "../layout";
+import { focusOn } from "../a11y";
 
 /** The widest a sheet gets on iPad (a centered card, not a full-width sheet). */
 export const WIDE_SHEET_MAX_WIDTH = 540;
@@ -154,6 +157,16 @@ export function Sheet({
       dismissedRef.current?.();
     }
   }, [mounted]);
+
+  // A23: iOS orders a container's elements by position, so the tree order
+  // alone may still land VoiceOver on the grip above the title — move focus
+  // to the title once the sheet has slid in.
+  const titleRef = useRef<Text>(null);
+  const hasTitle = !header && !!title;
+  useEffect(() => {
+    if (!visible || !hasTitle) return;
+    return focusOn(titleRef, 350);
+  }, [visible, hasTitle]);
 
   useEffect(() => {
     if (visible) {
@@ -287,24 +300,23 @@ export function Sheet({
             ]}
           >
             <GestureDetector gesture={headerPan}>
-              <View>
-                <View
-                  style={[styles.handle, { paddingVertical: t.spacing.sm }]}
-                  accessible
-                  accessibilityRole="button"
-                  accessibilityLabel={dismissLabel}
-                  onAccessibilityTap={onClose}
-                >
-                  <View
-                    style={[styles.grip, { backgroundColor: t.colors.border }]}
-                  />
-                </View>
+              {/* A23: the title comes FIRST in the tree (VoiceOver opens on
+                  it, not on "Dismiss"); column-reverse keeps the grip drawn
+                  on top. */}
+              <View
+                style={styles.headerStack}
+                testID={testID ? `${testID}-header` : "sheet-header"}
+              >
                 {header ??
                   (title ? (
                     <JText
+                      ref={titleRef}
                       variant="label"
                       tone="tertiary"
                       numberOfLines={2}
+                      // A22: a heading for the rotor.
+                      accessibilityRole="header"
+                      testID={testID ? `${testID}-title` : "sheet-title"}
                       style={{
                         paddingHorizontal: t.spacing.lg,
                         paddingBottom: t.spacing.sm,
@@ -313,6 +325,18 @@ export function Sheet({
                       {title}
                     </JText>
                   ) : null)}
+                <View
+                  style={[styles.handle, { paddingVertical: t.spacing.sm }]}
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={dismissLabel}
+                  onAccessibilityTap={onClose}
+                  testID={testID ? `${testID}-grip` : "sheet-grip"}
+                >
+                  <View
+                    style={[styles.grip, { backgroundColor: t.colors.border }]}
+                  />
+                </View>
               </View>
             </GestureDetector>
             <GestureDetector gesture={bodyPan}>
@@ -332,6 +356,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdropFill: { ...StyleSheet.absoluteFillObject },
   sheet: { position: "absolute" },
+  headerStack: { flexDirection: "column-reverse" },
   handle: { alignItems: "center" },
   grip: { width: 38, height: 5, borderRadius: 3 },
   bodyWrap: { flexShrink: 1 },

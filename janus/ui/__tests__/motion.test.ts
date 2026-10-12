@@ -44,3 +44,25 @@ describe("rubberBand resistance", () => {
     expect(rubberBand(50, 80)).toBeLessThan(50);
   });
 });
+
+describe("useReduceMotion cache (review-wave34 #6)", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { renderHook, act } = require("@testing-library/react-native");
+  const motion = require("../motion") as typeof import("../motion");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+
+  it("seeds every new hook from the last known answer (no false first frame)", () => {
+    act(() => motion.__setReduceMotion(true));
+    const { result } = renderHook(() => motion.useReduceMotion());
+    expect(result.current).toBe(true);
+    expect(motion.isReduceMotionOn()).toBe(true);
+  });
+
+  it("live changes reach mounted hooks", () => {
+    motion.__setReduceMotion(false);
+    const { result } = renderHook(() => motion.useReduceMotion());
+    expect(result.current).toBe(false);
+    act(() => motion.__setReduceMotion(true));
+    expect(result.current).toBe(true);
+  });
+});

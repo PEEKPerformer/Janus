@@ -264,6 +264,43 @@ describe("CommentComposer — image uploads (review #4)", () => {
     expect(await screen.findByLabelText("Dismiss upload error")).toBeTruthy();
     expect(input().props.value).not.toMatch(/Uploading image/);
   });
+
+  it("keeps the caret after the image once the upload lands, not mid-URL (demo QA)", async () => {
+    let finish!: (url: string) => void;
+    const onUploadImage = jest.fn(
+      () => new Promise<string>((r) => (finish = r)),
+    );
+    setup({ onUploadImage, source: "lemmy" });
+    fireEvent.press(screen.getByLabelText("Insert image"));
+    await waitFor(() => expect(onUploadImage).toHaveBeenCalled());
+    await act(async () => finish("https://img.example/long/path/1200/900"));
+    const value: string = input().props.value;
+    // Caret right after "![](…) " (where it sat after the placeholder).
+    expect(input().props.selection).toEqual({
+      start: value.length,
+      end: value.length,
+    });
+  });
+
+  it("Retry re-sends the same image without re-picking (demo QA)", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const picker = require("../imagePicker").pickLibraryImage as jest.Mock;
+    picker.mockClear();
+    const onUploadImage = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce("https://img/ok.png");
+    setup({ onUploadImage, source: "lemmy" });
+    fireEvent.press(screen.getByLabelText("Insert image"));
+    fireEvent.press(await screen.findByLabelText("Retry upload"));
+    await waitFor(() =>
+      expect(input().props.value).toMatch(/!\[\]\(https:\/\/img\/ok\.png\)/),
+    );
+    expect(onUploadImage).toHaveBeenCalledTimes(2);
+    expect(onUploadImage.mock.calls[1][0]).toBe(onUploadImage.mock.calls[0][0]);
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Dismiss upload error")).toBeNull();
+  });
 });
 
 describe("CommentComposer — Save draft mid-submit (review #6)", () => {

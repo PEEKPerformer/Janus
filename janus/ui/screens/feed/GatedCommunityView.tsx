@@ -1,8 +1,8 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { spacing, useTheme } from "../../theme";
+import { Icon } from "../../components/Icon";
 import { Button } from "../../components/Button";
 import type { GatedContentError } from "../../../core/errors";
 
@@ -20,7 +20,7 @@ export function GatedCommunityView({
   const t = useTheme();
   return (
     <View style={styles.gated}>
-      <Ionicons name="warning-outline" size={40} color={t.colors.accentText} />
+      <Icon name="warning-outline" size={40} color={t.colors.accentText} />
       <Text
         style={[
           t.type.title,

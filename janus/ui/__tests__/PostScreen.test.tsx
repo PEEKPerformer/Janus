@@ -69,6 +69,37 @@ describe("PostScreen", () => {
     await screen.findByText("No comments yet");
   });
 
+  it("embedded in the iPad detail pane, it focuses its own post title (A30)", async () => {
+    const { AccessibilityInfo } = jest.requireActual("react-native");
+    const spy = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
+    const adapters = makeAdapters({
+      lemmy: { getComments: async () => ({ items: [] }) },
+    });
+    spy.mockClear();
+    const plain = renderWithAdapters(<PostScreen {...props} />, { adapters });
+    await screen.findByText("No comments yet");
+    await new Promise((r) => setTimeout(r, 500));
+    // A pushed (phone) Post screen leaves focus to the navigator.
+    expect(spy).not.toHaveBeenCalledWith(expect.anything(), "focus");
+    plain.unmount();
+
+    renderWithAdapters(
+      <PostScreen
+        navigation={mockNavigation as any}
+        route={mockRoute({ post, embedded: true }) as any}
+      />,
+      { adapters },
+    );
+    await screen.findByText("No comments yet");
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith(expect.anything(), "focus"),
+    );
+    // The target is the post title heading.
+    const target = spy.mock.calls.find((c) => c[1] === "focus")![0];
+    expect(target.props.accessibilityRole).toBe("header");
+    expect(target.props.children).toBe(post.title);
+  });
+
   it("tapping the community pushes the Community route (back returns here)", async () => {
     const full = { ...post.community, subscriberCount: 10 } as any;
     const getCommunity = jest.fn(async () => full);

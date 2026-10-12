@@ -18,6 +18,8 @@ export interface FeedHeaderProps {
   community: Community | null;
   title: string;
   subtitle: string;
+  /** The subtitle as spoken (counts spelled out); defaults to `subtitle`. */
+  subtitleA11y?: string;
   sortLabel: string;
   sortA11yLabel: string;
   onOpenSort: () => void;
@@ -54,6 +56,7 @@ export function FeedHeader({
   community,
   title,
   subtitle,
+  subtitleA11y,
   sortLabel,
   sortA11yLabel,
   onOpenSort,
@@ -146,7 +149,7 @@ export function FeedHeader({
           ? () => navigation.navigate("CommunityAbout", { community })
           : onOpenDrawerSearch
       }
-      titleAccessibilityLabel={`${title}, ${subtitle}. ${
+      titleAccessibilityLabel={`${title}, ${subtitleA11y ?? subtitle}. ${
         caps.titleAction === "about"
           ? "About this community"
           : "Jump to community"

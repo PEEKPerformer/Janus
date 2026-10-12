@@ -186,6 +186,8 @@ export function CommentComposer({
   const [parentOpen, setParentOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  /** Re-sends the image whose upload failed (same file, no re-pick). */
+  const uploadRetry = useRef<(() => void) | null>(null);
 
   // --- Drafts (W1) ---------------------------------------------------------
   const touched = useRef(false);
@@ -383,12 +385,14 @@ export function CommentComposer({
       touched.current = true;
       setText(v);
     },
-    onUploadError: (e) =>
+    onUploadError: (e, retry) => {
+      uploadRetry.current = retry ?? null;
       setUploadError(
         e instanceof Error && /^Photo library/.test(e.message)
           ? e.message
           : writeErrorMessage(e, { source, action: "upload" }),
-      ),
+      );
+    },
     placeholder,
     accessibilityLabel: "Comment text",
     source,
@@ -629,12 +633,30 @@ export function CommentComposer({
             >
               {uploadError}
             </JText>
+            {uploadRetry.current ? (
+              <Button
+                title="Retry"
+                variant="ghost"
+                size="sm"
+                accessibilityLabel="Retry upload"
+                testID="upload-retry"
+                onPress={() => {
+                  const retry = uploadRetry.current;
+                  uploadRetry.current = null;
+                  setUploadError(null);
+                  retry?.();
+                }}
+              />
+            ) : null}
             <Button
               title="Dismiss"
               variant="ghost"
               size="sm"
               accessibilityLabel="Dismiss upload error"
-              onPress={() => setUploadError(null)}
+              onPress={() => {
+                uploadRetry.current = null;
+                setUploadError(null);
+              }}
             />
           </View>
         ) : null}

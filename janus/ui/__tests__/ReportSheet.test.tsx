@@ -73,6 +73,9 @@ describe("ReportSheet (W17)", () => {
       }),
     );
     fireEvent.press(await screen.findByText("No memes"));
+    // The (uppercased) section header never carries the handle: "R/PICS".
+    expect(screen.getByText("Community rules")).toBeTruthy();
+    expect(screen.queryByText("r/pics rules")).toBeNull();
     fireEvent.press(reportBtn());
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith("No memes", {

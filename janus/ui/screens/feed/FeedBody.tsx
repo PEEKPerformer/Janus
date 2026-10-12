@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { FlashList } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
+import { announce } from "../../a11y";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
   EmptyView,
@@ -111,6 +112,17 @@ export function FeedBody({
   rows,
   muted,
 }: FeedBodyProps): React.ReactElement {
+  // A29: the skeleton turning into posts is silent for VoiceOver — say how
+  // many arrived (once per load; refreshes keep the list on screen).
+  const wasLoading = useRef(feed.loading);
+  const loadedCount = rows.entries.length;
+  useEffect(() => {
+    const was = wasLoading.current;
+    wasLoading.current = feed.loading;
+    if (!was || feed.loading || loadedCount === 0) return;
+    announce(`${loadedCount} ${loadedCount === 1 ? "post" : "posts"} loaded`);
+  }, [feed.loading, loadedCount]);
+
   // A quarantined/gated community returns a warning instead of a feed; the
   // user must accept before we can load it. Opt in, then refetch.
   const gatedError =

@@ -51,6 +51,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "r/pics",
       sourceLabel: "Reddit",
       headerSubtitle: "Reddit · 1.2m members",
+      headerSubtitleSpoken: "Reddit, 1.2 million members",
     });
   });
 
@@ -68,6 +69,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "workreform",
       sourceLabel: "lemmy.world",
       headerSubtitle: "lemmy.zip · 18k members",
+      headerSubtitleSpoken: "lemmy.zip, 18 thousand members",
     });
   });
 
@@ -91,6 +93,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "news",
       sourceLabel: "Multireddit · 3 subs",
       headerSubtitle: "Multireddit · 3 subs",
+      headerSubtitleSpoken: "Multireddit · 3 subs",
     });
   });
 
@@ -104,6 +107,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "Tech",
       sourceLabel: "2 communities",
       headerSubtitle: "2 communities",
+      headerSubtitleSpoken: "2 communities",
     });
   });
 
@@ -121,6 +125,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "Subscribed",
       sourceLabel: "Reddit + Lemmy",
       headerSubtitle: "Reddit + Lemmy",
+      headerSubtitleSpoken: "Reddit + Lemmy",
     });
   });
 
@@ -136,6 +141,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "Local",
       sourceLabel: "2 Lemmy instances",
       headerSubtitle: "Lemmy",
+      headerSubtitleSpoken: "Lemmy",
     });
   });
 
@@ -144,6 +150,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "All",
       sourceLabel: "lemmy.world",
       headerSubtitle: "lemmy.world",
+      headerSubtitleSpoken: "lemmy.world",
     });
     expect(
       deriveFeedLabels({ ...base, activePool: [reddit], feedScope: "reddit" }),
@@ -151,6 +158,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "All",
       sourceLabel: "www.reddit.com",
       headerSubtitle: "Reddit",
+      headerSubtitleSpoken: "Reddit",
     });
   });
 
@@ -171,6 +179,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "Subscribed",
       sourceLabel: "Your communities · 3 communities",
       headerSubtitle: "Your communities · 3 communities",
+      headerSubtitleSpoken: "Your communities · 3 communities",
     });
   });
 
@@ -179,6 +188,7 @@ describe("deriveFeedLabels", () => {
       targetLabel: "All",
       sourceLabel: "Feed",
       headerSubtitle: "Lemmy",
+      headerSubtitleSpoken: "Lemmy",
     });
     expect(
       deriveFeedLabels({ ...base, activePool: [], feedScope: "reddit" })

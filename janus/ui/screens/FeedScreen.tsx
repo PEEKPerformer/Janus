@@ -485,6 +485,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
               community={community}
               title={labels.targetLabel}
               subtitle={labels.headerSubtitle}
+              subtitleA11y={labels.headerSubtitleSpoken}
               sortLabel={sort.label}
               sortA11yLabel={sort.a11yLabel}
               onOpenSort={sort.sortSheet.open}

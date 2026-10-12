@@ -70,8 +70,11 @@ export interface MarkdownEditorOptions {
    * "Uploading…" placeholder in the meantime.
    */
   onUploadImage?: (file: JanusFile) => Promise<string>;
-  /** Called when an image pick/upload fails (host shows the error). */
-  onUploadError?: (e: unknown) => void;
+  /**
+   * Called when an image pick/upload fails (host shows the error). For a
+   * failed UPLOAD, `retry` re-sends the same picked file (no re-pick).
+   */
+  onUploadError?: (e: unknown, retry?: () => void) => void;
   /**
    * The adapter that OWNS what's being written (W2) — enables @user /
    * !community (Lemmy) and u/ / r/ (Reddit) autocomplete (W30): a suggestion
@@ -238,33 +241,57 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
         return;
       }
       if (pick.kind !== "picked") return;
-      const token = `![Uploading image ${++uploadSeq}…]()`;
-      insertText(`${token} `);
-      setUploading((n) => n + 1);
-      try {
-        const url = await onUploadImage(pick.file);
-        const v = valueRef.current;
-        if (v.includes(token)) {
-          const next = v.replace(token, `![](${url})`);
-          valueRef.current = next;
-          onChangeValue(next);
-          setAltPrompt({ start: v.indexOf(token), end: 0, alt: "", url });
-          // The placeholder just turned into a link — say so (A2).
-          announce(
-            "Image uploaded. Add alt text is available below the field.",
-          );
-        }
-      } catch (e) {
-        const v = valueRef.current;
-        const next = v.replace(`${token} `, "").replace(token, "");
-        valueRef.current = next;
-        onChangeValue(next);
-        onUploadError?.(e);
-      } finally {
-        setUploading((n) => n - 1);
-      }
+      await uploadFile(pick.file);
     } catch (e) {
       onUploadError?.(e);
+    }
+  };
+
+  // The upload placeholder at `at` (oldLen chars) became newLen chars: keep
+  // the caret where the user left it instead of mid-URL (QA: it landed
+  // inside "…/1200/900" after an upload).
+  const keepCaretAcross = (at: number, oldLen: number, newLen: number) => {
+    const move = (p: number) =>
+      p >= at + oldLen ? p + newLen - oldLen : p > at ? at + newLen : p;
+    const cur = selRef.current;
+    const next = { start: move(cur.start), end: move(cur.end) };
+    if (next.start === cur.start && next.end === cur.end) return;
+    selRef.current = next;
+    setSel(next);
+    setPendingSel(next);
+  };
+
+  // Upload one picked file at the caret; on failure the host gets a retry
+  // that re-sends the same file.
+  const uploadFile = async (file: JanusFile): Promise<void> => {
+    if (!onUploadImage) return;
+    const token = `![Uploading image ${++uploadSeq}…]()`;
+    insertText(`${token} `);
+    setUploading((n) => n + 1);
+    try {
+      const url = await onUploadImage(file);
+      const v = valueRef.current;
+      if (v.includes(token)) {
+        const image = `![](${url})`;
+        const next = v.replace(token, image);
+        valueRef.current = next;
+        onChangeValue(next);
+        keepCaretAcross(v.indexOf(token), token.length, image.length);
+        setAltPrompt({ start: v.indexOf(token), end: 0, alt: "", url });
+        // The placeholder just turned into a link — say so (A2).
+        announce("Image uploaded. Add alt text is available below the field.");
+      }
+    } catch (e) {
+      const v = valueRef.current;
+      const at = v.indexOf(token);
+      const removed = v.includes(`${token} `) ? `${token} ` : token;
+      const next = v.replace(removed, "");
+      valueRef.current = next;
+      onChangeValue(next);
+      if (at >= 0) keepCaretAcross(at, removed.length, 0);
+      onUploadError?.(e, () => void uploadFile(file));
+    } finally {
+      setUploading((n) => n - 1);
     }
   };
 
