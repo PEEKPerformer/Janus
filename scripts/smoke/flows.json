@@ -153,8 +153,9 @@
       "title": "open a (non-pinned) post -> community -> swipe back -> post -> back to feed",
       "steps": [
         {"wait": {"id": "^post-card$"}, "timeout": 45},
-        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
-        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
+        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 175, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
+        {"desc": "let scroll momentum settle (a tap during deceleration only stops the scroll)", "sleep": 2.0},
+        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 175, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
         {"desc": "post screen visible", "wait": {"id": "^post-header$"}},
         {"desc": "community link", "wait": {"any": "^(post-community-link|Open \\S+)$", "type": "Button"}},
         {"shot": "post", "delay": 1.0, "a11y": {"heading": true}},
@@ -177,8 +178,9 @@
       "title": "open a post -> Add a comment as a guest -> sign-in prompt (nothing is posted)",
       "steps": [
         {"wait": {"id": "^post-card$"}, "timeout": 45},
-        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
-        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
+        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 175, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
+        {"desc": "let scroll momentum settle (a tap during deceleration only stops the scroll)", "sleep": 2.0},
+        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 175, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
         {"desc": "post screen visible", "wait": {"id": "^post-header$"}},
         {"desc": "reply control", "scrollUntil": {"any": "^(post-reply|Add a comment)$", "type": "Button"}, "maxSwipes": 4},
         {"desc": "tap Add a comment", "tap": {"any": "^(post-reply|Add a comment)$", "type": "Button"}},
