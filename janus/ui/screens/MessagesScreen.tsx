@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -20,7 +21,9 @@ import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { showToast } from "../components/Toast";
 import { relativeTime } from "../format";
+import { isHttpUrl } from "../links";
 import type { Conversation } from "../../core/model";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
@@ -33,7 +36,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
 export function MessagesScreen({ navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { manager, accountVersion } = useAdapters();
+  const { manager, accountVersion, requestLogin, activeSource } = useAdapters();
 
   const signedIn = useMemo(
     () => manager.signedInAdapters(),
@@ -57,7 +60,22 @@ export function MessagesScreen({ navigation }: Props) {
   );
 
   const header = (
-    <ScreenHeader title="Messages" back={() => navigation.goBack()} />
+    <ScreenHeader
+      title="Messages"
+      back={() => navigation.goBack()}
+      actions={[
+        {
+          icon: "create-outline",
+          label: "New message",
+          // DMs need a recipient; they start from that person's profile.
+          onPress: () =>
+            showToast({
+              message: "Open someone's profile and tap Message",
+              icon: "person-circle-outline",
+            }),
+        },
+      ]}
+    />
   );
 
   const renderItem = ({ item }: { item: Conversation }) => {
@@ -89,14 +107,23 @@ export function MessagesScreen({ navigation }: Props) {
           },
         ]}
       >
-        <View
-          style={[
-            styles.avatar,
-            { backgroundColor: withAlpha(t.colors.textTertiary, 0.15) },
-          ]}
-        >
-          <Ionicons name="person" size={18} color={t.colors.textTertiary} />
-        </View>
+        {isHttpUrl(item.correspondent.avatarUrl) ? (
+          <Image
+            source={{ uri: item.correspondent.avatarUrl }}
+            style={styles.avatar}
+            contentFit="cover"
+            accessible={false}
+          />
+        ) : (
+          <View
+            style={[
+              styles.avatar,
+              { backgroundColor: withAlpha(t.colors.textTertiary, 0.15) },
+            ]}
+          >
+            <Ionicons name="person" size={18} color={t.colors.textTertiary} />
+          </View>
+        )}
         <View style={{ flex: 1, marginLeft: 12 }}>
           <View style={styles.metaRow}>
             <Text
@@ -154,6 +181,7 @@ export function MessagesScreen({ navigation }: Props) {
         title="Not signed in"
         detail="Sign in to a Reddit or Lemmy account to see your messages."
         icon="chatbubbles-outline"
+        action={{ label: "Sign in", onPress: () => requestLogin(activeSource) }}
       />
     );
   else if (convos.loading) body = <ListSkeleton variant="row" />;

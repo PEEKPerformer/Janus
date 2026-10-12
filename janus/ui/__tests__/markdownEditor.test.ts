@@ -1,4 +1,9 @@
-import { applyFormat } from "../markdownEditor";
+import {
+  applyFormat,
+  insertQuote,
+  linkifyPaste,
+  quoteBlock,
+} from "../markdownEditor";
 
 const sel = (start: number, end: number) => ({ start, end });
 
@@ -70,5 +75,59 @@ describe("applyFormat — code block + spoiler", () => {
   it("uses Lemmy spoiler block when source is lemmy", () => {
     const r = applyFormat("spoiler", "boo", sel(0, 3), { source: "lemmy" });
     expect(r.text).toBe("::: spoiler Spoiler\nboo\n:::");
+  });
+});
+
+describe("quote insert (W7)", () => {
+  it("quotes every line, keeping blank lines inside the block", () => {
+    expect(quoteBlock("one\n\ntwo\n")).toBe("> one\n>\n> two");
+  });
+
+  it("inserts into an empty composer with the caret on a fresh line", () => {
+    const r = insertQuote("", sel(0, 0), "hello there");
+    expect(r.text).toBe("> hello there\n\n");
+    expect(r.selection).toEqual(sel(r.text.length, r.text.length));
+  });
+
+  it("puts the quote on its own paragraph mid-text", () => {
+    const r = insertQuote("before after", sel(6, 6), "q");
+    expect(r.text).toBe("before\n\n> q\n\n after");
+    expect(r.text.slice(0, r.selection.start)).toBe("before\n\n> q\n\n");
+  });
+
+  it("replaces a selection", () => {
+    const r = insertQuote("a XX b", sel(2, 4), "q");
+    expect(r.text).toBe("a \n\n> q\n\n b");
+  });
+});
+
+describe("link with a known URL (W28)", () => {
+  it("uses the clipboard URL and selects the label placeholder", () => {
+    const r = applyFormat("link", "", sel(0, 0), { url: "https://x.y/z" });
+    expect(r.text).toBe("[text](https://x.y/z)");
+    expect(r.text.slice(r.selection.start, r.selection.end)).toBe("text");
+  });
+
+  it("wraps selected text and puts the caret after the link", () => {
+    const r = applyFormat("link", "see docs", sel(4, 8), {
+      url: "https://d.io",
+    });
+    expect(r.text).toBe("see [docs](https://d.io)");
+    expect(r.selection).toEqual(sel(r.text.length, r.text.length));
+  });
+});
+
+describe("linkifyPaste (W28)", () => {
+  it("wraps a URL pasted over a selection", () => {
+    const prev = "read the docs now";
+    const next = "read the https://d.io now";
+    const r = linkifyPaste(prev, next, sel(9, 13));
+    expect(r?.text).toBe("read the [docs](https://d.io) now");
+  });
+
+  it("ignores ordinary typing and pastes without a selection", () => {
+    expect(linkifyPaste("abc", "abcd", sel(3, 3))).toBeNull();
+    expect(linkifyPaste("a b", "a hello b", sel(2, 2))).toBeNull();
+    expect(linkifyPaste("a word b", "a text b", sel(2, 6))).toBeNull();
   });
 });

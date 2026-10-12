@@ -48,5 +48,12 @@ export const LEMMY_CAPABILITIES: SourceCapabilities = {
   supportsImageUpload: true,
   supportsRules: false,
   supportsWiki: false,
+  limits: {
+    title: 200,
+    postBody: 50000,
+    comment: 10000,
+    message: 10000,
+    reportReason: 1000,
+  },
   markdownInput: "markdown",
 };

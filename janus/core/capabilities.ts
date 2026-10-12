@@ -51,6 +51,16 @@ export type SubscribedState = "subscribed" | "pending" | "none";
 export type CrosspostSupport = "firstClass" | "urlGrouped" | "none";
 export type MarkdownInputMode = "html" | "markdown";
 
+/** Server-side length limits (characters) for user-written text. */
+export interface WriteLimits {
+  title: number;
+  postBody: number;
+  comment: number;
+  message: number;
+  /** Free-text report reason (Reddit truncates at 100). */
+  reportReason: number;
+}
+
 export interface SourceCapabilities {
   sorts: {
     feed: SortOption[];
@@ -76,4 +86,6 @@ export interface SourceCapabilities {
   supportsWiki: boolean;
   /** Reddit serves body_html; Lemmy serves markdown. Drives the renderer. */
   markdownInput: MarkdownInputMode;
+  /** Character limits for composers/counters. Optional for older mocks. */
+  limits?: WriteLimits;
 }

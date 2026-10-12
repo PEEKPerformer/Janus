@@ -49,9 +49,13 @@ export function UserTagEditor({
     }
   }, [visible, handle]);
 
+  // W38: an empty label never silently deletes a tag — Save is disabled
+  // (use Remove for that).
+  const trimmed = label.trim();
+  const canSave = trimmed.length > 0;
   const save = () => {
-    const trimmed = label.trim();
-    onSave(trimmed ? { label: trimmed, color } : null);
+    if (!canSave) return;
+    onSave({ label: trimmed, color });
     onClose();
   };
 
@@ -107,6 +111,33 @@ export function UserTagEditor({
             t.type.body,
           ]}
         />
+        <View
+          style={[styles.previewRow, { marginTop: t.spacing.sm }]}
+          accessible
+          accessibilityLabel={
+            canSave ? `Preview: ${handle}, tagged ${trimmed}` : undefined
+          }
+        >
+          <JText variant="small" tone="secondary" numberOfLines={1}>
+            {handle}
+          </JText>
+          {canSave ? (
+            <JText
+              variant="micro"
+              numberOfLines={1}
+              style={[
+                styles.previewTag,
+                { color, borderColor: color, borderRadius: t.radius.sm },
+              ]}
+            >
+              {trimmed}
+            </JText>
+          ) : (
+            <JText variant="small" tone="tertiary">
+              Type a label to preview
+            </JText>
+          )}
+        </View>
         <View
           style={[styles.swatchRow, { marginTop: t.spacing.sm }]}
           accessibilityRole="radiogroup"
@@ -166,6 +197,7 @@ export function UserTagEditor({
             size="sm"
             accessibilityLabel="Save tag"
             haptic="light"
+            disabled={!canSave}
             onPress={save}
           />
         </View>
@@ -179,6 +211,14 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center" },
   input: { borderWidth: StyleSheet.hairlineWidth },
   swatchRow: { flexDirection: "row" },
+  previewRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  previewTag: {
+    borderWidth: 1,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    overflow: "hidden",
+    maxWidth: 200,
+  },
   swatchHit: {
     width: 44,
     height: 44,

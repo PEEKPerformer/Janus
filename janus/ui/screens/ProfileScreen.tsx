@@ -30,6 +30,9 @@ import { compactNumber, relativeTime } from "../format";
 import { isHttpUrl } from "../links";
 import type { Post, Comment, User } from "../../core/model";
 import { JanusError } from "../../core/errors";
+import { parseId } from "../../core/ids";
+import { draftKeys } from "../../app/drafts";
+import { writeErrorInfo } from "../writeErrors";
 import type { UserContentKind } from "../../core/adapter";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import {
@@ -95,9 +98,12 @@ export function ProfileScreen({ route, navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, source, handle } = route.params;
-  const { adapters, adapterForEntity } = useAdapters();
+  const { adapterForEntity, requestLogin } = useAdapters();
   const pushCommunity = usePushCommunity(navigation, adapterForEntity);
-  const adapter = adapters[source];
+  // W2: the account that owns this user id (its instance), not whichever
+  // Lemmy account happens to be focused — Lemmy user ids are per-instance.
+  const instance = parseId(userId).instance;
+  const adapter = adapterForEntity({ source, instance });
 
   const [tab, setTab] = useState<UserContentKind>("overview");
 
@@ -192,41 +198,44 @@ export function ProfileScreen({ route, navigation }: Props) {
     !adapter.account.isGuest && adapter.account.id === userId;
   const TABS = isOwnProfile ? [...BASE_TABS, SAVED_TAB] : BASE_TABS;
   const [dmOpen, setDmOpen] = useState(false);
-  const [dmSubject, setDmSubject] = useState("");
   const [sendingDm, setSendingDm] = useState(false);
+  const [dmError, setDmError] = useState<{
+    message: string;
+    signIn: boolean;
+  }>();
   const [notice, setNotice] = useState<string>();
 
-  // Reddit DMs carry a subject; capture it before the body composer opens.
+  // W37: Reddit's subject lives inside the composer (no Alert.prompt step).
   const openDm = () => {
-    if (source === "reddit" && Alert.prompt) {
-      Alert.prompt(
-        "New message",
-        "Subject (optional)",
-        (s?: string) => {
-          setDmSubject(s ?? "");
-          setDmOpen(true);
-        },
-        "plain-text",
-      );
-    } else {
-      setDmSubject("");
-      setDmOpen(true);
-    }
+    setDmError(undefined);
+    setDmOpen(true);
   };
 
-  const sendDm = async (markdown: string) => {
+  const sendDm = async (markdown: string, extra?: { subject?: string }) => {
     if (sendingDm) return;
     setSendingDm(true);
+    setDmError(undefined);
     try {
       await adapter.sendMessage({
         to: userId,
         markdown,
-        subject: dmSubject || undefined,
+        subject: extra?.subject || undefined,
       });
       setDmOpen(false);
-      setNotice("Message sent");
-    } catch {
-      setNotice("Couldn't send — try again");
+      // W37: continue the conversation where it lives.
+      navigation.navigate("MessageThread", {
+        correspondentId: userId,
+        source,
+        instance: adapter.instance,
+        handle,
+      });
+    } catch (e) {
+      const info = writeErrorInfo(e, {
+        source,
+        instance: adapter.instance,
+        action: "message",
+      });
+      setDmError({ message: info.message, signIn: info.signIn });
     } finally {
       setSendingDm(false);
     }
@@ -831,6 +840,17 @@ export function ProfileScreen({ route, navigation }: Props) {
           contextLabel={`Message ${handle}`}
           submitting={sendingDm}
           submitLabel="Send"
+          mode="message"
+          placeholder={`Message ${handle}`}
+          identity={adapter.account}
+          draftKey={draftKeys.dm(source, adapter.instance, userId)}
+          subject={source === "reddit" ? {} : undefined}
+          error={dmError?.message}
+          errorAction={
+            dmError?.signIn
+              ? { label: "Sign in", onPress: () => requestLogin(source) }
+              : undefined
+          }
           source={source}
           customEmojis={customEmojis.data ?? undefined}
           popularEmoji={popularEmojiFor(adapter.instance)}

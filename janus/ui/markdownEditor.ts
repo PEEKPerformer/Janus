@@ -34,6 +34,11 @@ export type FormatAction =
 export interface FormatOptions {
   /** Spoiler syntax differs per source (Reddit >!…!< vs Lemmy ::: spoiler). */
   source?: "reddit" | "lemmy";
+  /**
+   * For "link": a URL to use instead of the literal `url` placeholder (W28 —
+   * the host passes a valid http(s) URL found on the clipboard).
+   */
+  url?: string;
 }
 
 function clampSel(text: string, sel: Selection): Selection {
@@ -58,12 +63,26 @@ function wrap(
   return { text: next, selection: { start, end: start + inner.length } };
 }
 
-/** Insert `[label](url)` and select the `url` placeholder for quick typing. */
-function link(text: string, sel: Selection): EditResult {
-  const label = text.slice(sel.start, sel.end) || "text";
-  const url = "url";
+/**
+ * Insert `[label](url)`. Without a known URL, select the `url` placeholder for
+ * quick typing. With one (clipboard), select the label if it's the placeholder
+ * (so you type the link text), else put the caret after the link.
+ */
+function link(text: string, sel: Selection, knownUrl?: string): EditResult {
+  const selected = text.slice(sel.start, sel.end);
+  const label = selected || "text";
+  const url = knownUrl || "url";
   const composed = `[${label}](${url})`;
   const next = text.slice(0, sel.start) + composed + text.slice(sel.end);
+  if (knownUrl) {
+    if (!selected)
+      return {
+        text: next,
+        selection: { start: sel.start + 1, end: sel.start + 1 + label.length },
+      };
+    const end = sel.start + composed.length;
+    return { text: next, selection: { start: end, end } };
+  }
   const urlStart = sel.start + 1 + label.length + 2; // after "[label]("
   return {
     text: next,
@@ -151,7 +170,7 @@ export function applyFormat(
     case "code":
       return wrap(text, sel, "`", "`", "code");
     case "link":
-      return link(text, sel);
+      return link(text, sel, opts.url);
     case "codeblock":
       return fence(text, sel);
     case "spoiler":
@@ -189,4 +208,76 @@ export function applyFormat(
         (l) => l.replace(/^# /, ""),
       );
   }
+}
+
+/**
+ * Turn markdown (or plain text) into a blockquote: every line gets `> `, blank
+ * lines become a bare `>` so the quote stays one block.
+ */
+export function quoteBlock(source: string): string {
+  return source
+    .replace(/\s+$/, "")
+    .split("\n")
+    .map((l) => (l.trim() ? `> ${l}` : ">"))
+    .join("\n");
+}
+
+/**
+ * Insert `quoted` as a blockquote at the selection (replacing it), on its own
+ * paragraph: a blank line before it (unless at the very start) and after it.
+ * The caret lands on the empty line after the quote, ready to reply (W7).
+ */
+export function insertQuote(
+  text: string,
+  rawSel: Selection,
+  quoted: string,
+): EditResult {
+  const sel = clampSel(text, rawSel);
+  const block = quoteBlock(quoted);
+  if (!block) return { text, selection: sel };
+  const before = text.slice(0, sel.start);
+  const after = text.slice(sel.end);
+  const lead =
+    before.length === 0
+      ? ""
+      : before.endsWith("\n\n")
+        ? ""
+        : before.endsWith("\n")
+          ? "\n"
+          : "\n\n";
+  const trail = after.startsWith("\n\n")
+    ? ""
+    : after.startsWith("\n")
+      ? "\n"
+      : "\n\n";
+  const next = before + lead + block + trail + after;
+  const caret = before.length + lead.length + block.length + trail.length;
+  return { text: next, selection: { start: caret, end: caret } };
+}
+
+/**
+ * W28: when a bare http(s) URL is pasted over selected text, wrap it as a
+ * link — `[selected text](url)`. Pass the text before the change, the text
+ * after, and the selection that was active before the change. Returns null when
+ * the change isn't such a paste.
+ */
+export function linkifyPaste(
+  prev: string,
+  next: string,
+  sel: Selection,
+): EditResult | null {
+  if (sel.end <= sel.start) return null;
+  const head = prev.slice(0, sel.start);
+  const tail = prev.slice(sel.end);
+  if (!next.startsWith(head) || !next.endsWith(tail)) return null;
+  const pasted = next.slice(head.length, next.length - tail.length);
+  if (!/^https?:\/\/\S+$/i.test(pasted.trim())) return null;
+  const label = prev.slice(sel.start, sel.end);
+  if (/^https?:\/\//i.test(label.trim()) || label.includes("\n")) return null;
+  const composed = `[${label}](${pasted.trim()})`;
+  const caret = head.length + composed.length;
+  return {
+    text: head + composed + tail,
+    selection: { start: caret, end: caret },
+  };
 }

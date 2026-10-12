@@ -1,0 +1,79 @@
+import { writeErrorInfo, writeErrorMessage } from "../writeErrors";
+import {
+  InstanceMismatchError,
+  SubmissionPendingError,
+} from "../../core/adapter";
+import {
+  ForbiddenError,
+  NetworkError,
+  NotAuthenticatedError,
+  RateLimitError,
+} from "../../core/errors";
+
+const lemmy = { source: "lemmy" as const, instance: "lemmy.ml" };
+
+describe("writeErrorInfo (W15)", () => {
+  it("turns raw Lemmy codes into plain language", () => {
+    expect(
+      writeErrorMessage(
+        new NetworkError("Lemmy: rate_limit_error", 400),
+        lemmy,
+      ),
+    ).toBe("Slow down — try again in a minute");
+    expect(
+      writeErrorMessage(
+        new ForbiddenError("Lemmy: only_mods_can_post_in_community"),
+        lemmy,
+      ),
+    ).toBe("Only moderators can post in this community");
+    const unknown = writeErrorInfo(new NetworkError("Lemmy: weird_code", 400), {
+      ...lemmy,
+      action: "comment",
+    });
+    expect(unknown.message).toBe("Couldn't post your comment — try again");
+    expect(unknown.message).not.toContain("weird_code");
+  });
+
+  it("asks you to sign in to the right instance", () => {
+    const info = writeErrorInfo(new NotAuthenticatedError(), {
+      ...lemmy,
+      action: "reply",
+    });
+    expect(info).toMatchObject({
+      kind: "auth",
+      signIn: true,
+      message: "Sign in to lemmy.ml to post your reply",
+    });
+  });
+
+  it("maps rate limits, offline, too-large and wrong-account", () => {
+    expect(writeErrorInfo(new RateLimitError()).kind).toBe("rateLimit");
+    const offline = writeErrorInfo(new NetworkError("Couldn't reach x"));
+    expect(offline).toMatchObject({ kind: "offline", retryable: true });
+    expect(
+      writeErrorMessage(new NetworkError("Image too large", 413), {
+        ...lemmy,
+        action: "upload",
+      }),
+    ).toBe("Image too large for lemmy.ml");
+    expect(
+      writeErrorInfo(new InstanceMismatchError("lemmy.world", "lemmy.ml")),
+    ).toMatchObject({ kind: "wrongAccount", retryable: false });
+  });
+
+  it("passes Reddit's readable rejection text through", () => {
+    expect(
+      writeErrorMessage(
+        new Error("Reddit rejected the post: that's too long (max: 300)"),
+        { source: "reddit" },
+      ),
+    ).toBe("That's too long (max: 300)");
+  });
+
+  it("never offers a retry for a pending (already-made) submission", () => {
+    expect(writeErrorInfo(new SubmissionPendingError())).toMatchObject({
+      kind: "pending",
+      retryable: false,
+    });
+  });
+});

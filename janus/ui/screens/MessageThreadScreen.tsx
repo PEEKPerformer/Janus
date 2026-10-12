@@ -1,128 +1,256 @@
-import React, { useCallback, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import * as Clipboard from "expo-clipboard";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useFeed } from "../hooks";
-import { useKeyboardHeight } from "../useKeyboardHeight";
+import { useKeyboardOffset } from "../useKeyboardHeight";
 import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
+import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
 import { ErrorView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { IdentityPill, identityLabel } from "../components/IdentityPill";
+import { ActionSheet, type ActionItem } from "../components/ActionSheet";
+import { SelectTextModal } from "../components/SelectTextModal";
 import { showToast } from "../components/Toast";
 import { relativeTime } from "../format";
+import { writeErrorInfo } from "../writeErrors";
+import {
+  draftKeys,
+  getCommentDraft,
+  writeCommentDraft,
+} from "../../app/drafts";
 import type { DirectMessage } from "../../core/model";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MessageThread">;
 
+type SendStatus = "sending" | "sent" | "failed";
+interface LocalMessage {
+  msg: DirectMessage;
+  status: SendStatus;
+  error?: string;
+}
+type Row = DirectMessage & { localStatus?: SendStatus; localError?: string };
+
+const DRAFT_DEBOUNCE_MS = 400;
+/** A sent local bubble is replaced by the server's copy within this window. */
+const ECHO_WINDOW_MS = 5 * 60 * 1000;
+
 /**
  * One DM conversation, rendered as a chat: their messages left, yours right.
- * Sends optimistically append a local bubble (some backends — Lemmy — don't
- * echo your own sent messages back in the thread list).
+ * Opens at the newest message (W18) and pages older history in from the top.
+ * Sends are instant (W19): the bubble appears at once (dimmed while sending),
+ * then settles as sent, or failed with "Not delivered · Tap to retry". Received
+ * unread messages are marked read on open, and the unsent text is kept as a
+ * per-conversation draft.
  */
 export function MessageThreadScreen({ route, navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const keyboard = useKeyboardHeight();
+  const keyboard = useKeyboardOffset();
   const { correspondentId, source, instance, handle } = route.params;
   const { adapterForEntity } = useAdapters();
   const adapter = adapterForEntity({ source, instance });
+  const draftKey = draftKeys.dm(source, instance, correspondentId);
 
   const thread = useFeed<DirectMessage>(
     (page) => adapter.getMessageThread(correspondentId, page),
     [correspondentId, instance],
   );
 
-  // Optimistic sent bubbles (id-deduped against whatever the backend echoes).
-  const [pending, setPending] = useState<DirectMessage[]>([]);
+  const [local, setLocal] = useState<LocalMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+  const [menuFor, setMenuFor] = useState<Row | null>(null);
+  const [selectText, setSelectText] = useState<string | null>(null);
   const counter = useRef(0);
+  const listRef = useRef<FlashListRef<Row>>(null);
+  const typed = useRef(false);
 
-  const merged = [...thread.items, ...pending].sort(
-    (a, b) => a.createdAt - b.createdAt,
+  // --- Draft per conversation ---------------------------------------------
+  useEffect(() => {
+    let alive = true;
+    void getCommentDraft(draftKey).then((d) => {
+      if (alive && d && !typed.current) setDraft(d);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [draftKey]);
+  useEffect(() => {
+    if (!typed.current) return;
+    const id = setTimeout(
+      () => writeCommentDraft(draftKey, draft),
+      DRAFT_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(id);
+  }, [draft, draftKey]);
+
+  // --- Mark received messages read on open (best-effort) -------------------
+  const marked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const m of thread.items) {
+      if (m.fromMe || m.read || marked.current.has(m.id)) continue;
+      marked.current.add(m.id);
+      Promise.resolve()
+        .then(() => adapter.markRead(m.id, true))
+        .catch(() => {
+          marked.current.delete(m.id);
+        });
+    }
+  }, [thread.items, adapter]);
+
+  // --- Merge server + local bubbles ----------------------------------------
+  const echoed = (l: LocalMessage) =>
+    l.status === "sent" &&
+    thread.items.some(
+      (m) =>
+        m.fromMe &&
+        (m.body.text ?? m.body.markdown) === l.msg.body.text &&
+        Math.abs(m.createdAt - l.msg.createdAt) < ECHO_WINDOW_MS,
+    );
+  const rows: Row[] = [
+    ...thread.items,
+    ...local
+      .filter((l) => !echoed(l))
+      .map((l) => ({
+        ...l.msg,
+        localStatus: l.status,
+        localError: l.error,
+      })),
+  ].sort((a, b) => a.createdAt - b.createdAt);
+
+  const deliver = useCallback(
+    async (localId: string, text: string) => {
+      setLocal((prev) =>
+        prev.map((l) =>
+          l.msg.id === localId
+            ? { ...l, status: "sending", error: undefined }
+            : l,
+        ),
+      );
+      try {
+        await adapter.sendMessage({ to: correspondentId, markdown: text });
+        setLocal((prev) =>
+          prev.map((l) =>
+            l.msg.id === localId ? { ...l, status: "sent" } : l,
+          ),
+        );
+      } catch (e) {
+        const info = writeErrorInfo(e, { source, instance, action: "message" });
+        setLocal((prev) =>
+          prev.map((l) =>
+            l.msg.id === localId
+              ? { ...l, status: "failed", error: info.message }
+              : l,
+          ),
+        );
+        showToast({ message: info.message, tone: "danger", haptic: "warning" });
+      }
+    },
+    [adapter, correspondentId, source, instance],
   );
 
-  const send = useCallback(async () => {
+  const send = () => {
     const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
-    try {
-      await adapter.sendMessage({ to: correspondentId, markdown: text });
-      const optimistic: DirectMessage = {
-        id: `local:${counter.current++}` as DirectMessage["id"],
-        dedupKey: `local:${counter.current}` as DirectMessage["dedupKey"],
-        source,
-        instance,
-        read: true,
-        createdAt: Date.now(),
-        from: {
-          id: adapter.account.id,
-          username: adapter.account.username,
-          handle:
-            source === "reddit"
-              ? `u/${adapter.account.username}`
-              : adapter.account.username,
-          avatarUrl: adapter.account.avatarUrl,
-        },
-        to: { id: correspondentId, username: handle, handle },
-        body: { text, markdown: text },
-        fromMe: true,
-      };
-      setPending((p) => [...p, optimistic]);
-      setDraft("");
-    } catch {
-      showToast({
-        message: "Couldn't send — try again",
-        tone: "danger",
-        haptic: "warning",
-      });
-    } finally {
-      setSending(false);
-    }
-  }, [draft, sending, adapter, correspondentId, source, instance, handle]);
+    if (!text) return;
+    const n = counter.current++;
+    const msg: DirectMessage = {
+      id: `local:${n}` as DirectMessage["id"],
+      dedupKey: `local:${n}` as DirectMessage["dedupKey"],
+      source,
+      instance,
+      read: true,
+      createdAt: Date.now(),
+      from: {
+        id: adapter.account.id,
+        username: adapter.account.username,
+        handle:
+          source === "reddit"
+            ? `u/${adapter.account.username}`
+            : adapter.account.username,
+        avatarUrl: adapter.account.avatarUrl,
+      },
+      to: { id: correspondentId, username: handle, handle },
+      body: { text, markdown: text },
+      fromMe: true,
+    };
+    setLocal((prev) => [...prev, { msg, status: "sending" }]);
+    setDraft("");
+    writeCommentDraft(draftKey, "");
+    requestAnimationFrame(() =>
+      listRef.current?.scrollToEnd({ animated: true }),
+    );
+    void deliver(msg.id, text);
+  };
 
-  const renderItem = ({ item }: { item: DirectMessage }) => {
+  const menuItems = (m: Row): ActionItem[] => {
+    const text = m.body.text ?? m.body.markdown ?? "";
+    return [
+      {
+        label: "Copy",
+        icon: "copy-outline",
+        onPress: () => {
+          void Clipboard.setStringAsync(text).then(() =>
+            showToast({ message: "Copied", icon: "checkmark-circle" }),
+          );
+        },
+      },
+      {
+        label: "Select text",
+        icon: "text-outline",
+        onPress: () => setSelectText(text),
+      },
+    ];
+  };
+
+  const renderItem = ({ item }: { item: Row }) => {
     const mine = item.fromMe;
+    const failed = item.localStatus === "failed";
+    const sending = item.localStatus === "sending";
+    const text = item.body.text ?? item.body.markdown ?? "";
     return (
       <View
         style={[
           styles.bubbleRow,
-          { justifyContent: mine ? "flex-end" : "flex-start" },
+          { alignItems: mine ? "flex-end" : "flex-start" },
         ]}
       >
-        <View
+        <Pressable
+          onPress={failed ? () => void deliver(item.id, text) : undefined}
+          onLongPress={() => setMenuFor(item)}
+          delayLongPress={350}
+          accessibilityRole={failed ? "button" : undefined}
+          accessibilityHint={
+            failed ? "Double-tap to retry" : "Long-press for options"
+          }
+          accessibilityState={{ busy: sending }}
+          testID={`dm-bubble-${item.id}`}
           style={[
             styles.bubble,
             {
               backgroundColor: mine ? t.colors.accentActive : t.colors.card,
-              borderColor: t.colors.border,
+              borderColor: failed ? t.colors.danger : t.colors.border,
               borderTopRightRadius: mine ? 4 : 16,
               borderTopLeftRadius: mine ? 16 : 4,
+              opacity: sending ? 0.6 : 1,
             },
           ]}
         >
-          <View pointerEvents="none">
-            <Markdown
-              source={item.body.text ?? ""}
-              color={mine ? t.colors.onAccent : t.colors.text}
-            />
-          </View>
-          <Text
+          <Markdown
+            source={text}
+            color={mine ? t.colors.onAccent : t.colors.text}
+          />
+          <JText
+            variant="small"
             style={[
-              t.type.small,
               styles.time,
               {
                 color: mine
@@ -131,9 +259,29 @@ export function MessageThreadScreen({ route, navigation }: Props) {
               },
             ]}
           >
-            {relativeTime(item.createdAt)}
-          </Text>
-        </View>
+            {sending ? "Sending…" : relativeTime(item.createdAt)}
+          </JText>
+        </Pressable>
+        {failed ? (
+          <Pressable
+            onPress={() => void deliver(item.id, text)}
+            accessibilityRole="button"
+            accessibilityLabel={`Not delivered${
+              item.localError ? `: ${item.localError}` : ""
+            }. Tap to retry`}
+            hitSlop={8}
+            style={styles.failedRow}
+          >
+            <Ionicons
+              name="alert-circle"
+              size={t.iconSize.xs}
+              color={t.colors.danger}
+            />
+            <JText variant="small" tone="danger" style={{ marginLeft: 4 }}>
+              Not delivered · Tap to retry
+            </JText>
+          </Pressable>
+        ) : null}
       </View>
     );
   };
@@ -157,98 +305,122 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   );
 
   let body: React.ReactNode;
-  if (thread.loading && merged.length === 0)
+  if (thread.loading && rows.length === 0)
     body = <ListSkeleton variant="row" />;
-  else if (thread.error && merged.length === 0)
+  else if (thread.error && rows.length === 0)
     body = <ErrorView error={thread.error} onRetry={thread.refresh} />;
   else
     body = (
       <FlashList
-        data={merged}
+        ref={listRef}
+        data={rows}
         keyExtractor={(m) => m.id}
         renderItem={renderItem}
-        onEndReached={thread.loadMore}
-        onEndReachedThreshold={0.6}
-        refreshing={thread.refreshing}
-        onRefresh={thread.refresh}
+        extraData={local}
+        // W18: open at the newest message; older pages load in at the top.
+        maintainVisibleContentPosition={{
+          startRenderingFromBottom: true,
+          autoscrollToBottomThreshold: 0.2,
+        }}
+        onStartReached={thread.loadMore}
+        onStartReachedThreshold={0.6}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
         ListFooterComponent={<View style={{ height: 12 }} />}
         contentContainerStyle={{ paddingTop: 8, paddingBottom: 8 }}
       />
     );
 
+  // W8: ride the keyboard on the UI thread. The keyboard height includes the
+  // home-indicator area that paddingBottom already reserves.
+  const composerStyle = useAnimatedStyle(() => ({
+    marginBottom: Math.max(keyboard.value - insets.bottom, 0),
+  }));
+
+  const canSend = draft.trim().length > 0;
+  const placeholder = `Message as ${identityLabel(adapter.account)}`;
+
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {header}
       <View style={styles.fill}>{body}</View>
-      <View
+      <Animated.View
         style={[
           styles.composer,
           {
             borderTopColor: t.colors.border,
             backgroundColor: t.colors.bg,
-            paddingBottom: keyboard > 0 ? 8 : insets.bottom + 8,
-            marginBottom: keyboard,
+            paddingBottom: insets.bottom + 8,
           },
+          composerStyle,
         ]}
       >
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={`Message ${handle}`}
-          placeholderTextColor={t.colors.textTertiary}
-          multiline
-          style={[
-            styles.input,
-            {
-              backgroundColor: t.colors.bgElevated,
-              borderColor: t.colors.border,
-              color: t.colors.text,
-            },
-          ]}
-          accessibilityLabel="Message text"
-        />
-        <Pressable
-          onPress={send}
-          disabled={sending || draft.trim().length === 0}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel="Send message"
-          accessibilityState={{
-            disabled: sending || draft.trim().length === 0,
-            busy: sending,
-          }}
-          style={[
-            styles.send,
-            {
-              backgroundColor:
-                draft.trim().length === 0
-                  ? t.colors.bgElevated
-                  : t.colors.accentActive,
-            },
-          ]}
-        >
-          {sending ? (
-            <ActivityIndicator color={t.colors.onAccent} size="small" />
-          ) : (
+        <View style={styles.identityRow}>
+          <IdentityPill account={adapter.account} prefix="as" />
+        </View>
+        <View style={styles.inputRow}>
+          <TextInput
+            value={draft}
+            onChangeText={(v) => {
+              typed.current = true;
+              setDraft(v);
+            }}
+            placeholder={placeholder}
+            placeholderTextColor={t.colors.textTertiary}
+            multiline
+            style={[
+              t.type.body,
+              styles.input,
+              {
+                backgroundColor: t.colors.bgElevated,
+                borderColor: t.colors.border,
+                color: t.colors.text,
+              },
+            ]}
+            accessibilityLabel="Message text"
+          />
+          <Pressable
+            onPress={send}
+            disabled={!canSend}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+            accessibilityState={{ disabled: !canSend }}
+            style={[
+              styles.send,
+              {
+                backgroundColor: canSend
+                  ? t.colors.accentActive
+                  : t.colors.bgElevated,
+              },
+            ]}
+          >
             <Ionicons
               name="arrow-up"
-              size={20}
-              color={
-                draft.trim().length === 0
-                  ? t.colors.textTertiary
-                  : t.colors.onAccent
-              }
+              size={t.iconSize.md}
+              color={canSend ? t.colors.onAccent : t.colors.textTertiary}
             />
-          )}
-        </Pressable>
-      </View>
+          </Pressable>
+        </View>
+      </Animated.View>
+      <ActionSheet
+        visible={menuFor !== null}
+        title="Message"
+        items={menuFor ? menuItems(menuFor) : []}
+        onClose={() => setMenuFor(null)}
+      />
+      <SelectTextModal
+        visible={selectText !== null}
+        text={selectText ?? ""}
+        onClose={() => setSelectText(null)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bubbleRow: { flexDirection: "row", paddingHorizontal: 12, marginVertical: 2 },
+  bubbleRow: { paddingHorizontal: 12, marginVertical: 2 },
   bubble: {
     maxWidth: "78%",
     paddingHorizontal: 12,
@@ -257,13 +429,19 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   time: { marginTop: 4, alignSelf: "flex-end" },
-  composer: {
+  failedRow: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
+    marginTop: 4,
+    minHeight: 24,
+  },
+  composer: {
     paddingHorizontal: 12,
-    paddingTop: 8,
+    paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  identityRow: { marginBottom: 6 },
+  inputRow: { flexDirection: "row", alignItems: "flex-end" },
   input: {
     flex: 1,
     minHeight: 40,
@@ -273,12 +451,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 10,
-    fontSize: 15,
   },
   send: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     marginLeft: 8,
     alignItems: "center",
     justifyContent: "center",

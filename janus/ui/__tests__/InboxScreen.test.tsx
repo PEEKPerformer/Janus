@@ -1,6 +1,7 @@
 import React from "react";
 import { screen, fireEvent, waitFor } from "@testing-library/react-native";
 import { InboxScreen } from "../screens/InboxScreen";
+import { ToastProvider } from "../components/Toast";
 import {
   renderWithAdapters,
   makeAdapters,
@@ -97,6 +98,11 @@ describe("InboxScreen", () => {
     });
     await screen.findByText("notification 1");
     fireEvent.press(screen.getByLabelText("Mark all as read"));
+    // W24: confirms first.
+    expect(markAllRead).not.toHaveBeenCalled();
+    // The sheet's confirm row (the header button shares the title).
+    await screen.findByText("Mark all read across 1 account?");
+    fireEvent.press(screen.getAllByText("Mark all read").at(-1)!);
     await waitFor(() => expect(markAllRead).toHaveBeenCalled());
   });
 
@@ -148,5 +154,224 @@ describe("InboxScreen", () => {
     });
     await screen.findByText("notification 1");
     expect(screen.queryByText("a private message")).toBeNull();
+  });
+
+  // A reply notification that points at a comment in a post.
+  const withTarget = (n: string, read: boolean): any => ({
+    ...notif(n, read),
+    contextRoute: {
+      source: "lemmy",
+      instance: "lemmy.world",
+      kind: "comment",
+      params: { id: "5", commentId: "77" },
+    },
+  });
+  const postId = buildId({
+    source: "lemmy",
+    instance: "lemmy.world",
+    kind: "post",
+    nativeId: "5",
+  });
+  const commentId = buildId({
+    source: "lemmy",
+    instance: "lemmy.world",
+    kind: "comment",
+    nativeId: "77",
+  });
+
+  it("describes each row in plain language, for sight and VoiceOver", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({
+          items: [notif("1", false), { ...notif("2", true), kind: "mention" }],
+        }),
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 1");
+    expect(screen.getByText("replied to your comment")).toBeTruthy();
+    expect(screen.getByText("mentioned you")).toBeTruthy();
+    expect(
+      screen.getByLabelText("bob replied to your comment, unread"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("bob mentioned you")).toBeTruthy();
+  });
+
+  it("toasts with a Retry when a notification can't be opened", async () => {
+    const getPost = jest.fn(async () => {
+      throw new Error("gone");
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [withTarget("1", true)] }),
+        getPost,
+        markRead: jest.fn(async () => {}),
+      },
+    });
+    renderWithAdapters(
+      <ToastProvider>
+        <InboxScreen {...props} />
+      </ToastProvider>,
+      { adapters },
+    );
+    fireEvent.press(await screen.findByText("notification 1"));
+    expect(
+      await screen.findByText("Couldn't open — it may have been deleted"),
+    ).toBeTruthy();
+    expect(getPost).toHaveBeenCalledWith(postId);
+  });
+
+  it("marks a read notification unread from the long-press menu", async () => {
+    const markRead = jest.fn(async () => {});
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [notif("2", true)] }),
+        markRead,
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 2");
+    fireEvent(
+      screen.getByLabelText("bob replied to your comment"),
+      "longPress",
+    );
+    fireEvent.press(await screen.findByText("Mark unread"));
+    await waitFor(() =>
+      expect(markRead).toHaveBeenCalledWith(notif("2", true).id, false),
+    );
+  });
+
+  it("toggles read via the row's swipe action (VoiceOver custom action)", async () => {
+    const markRead = jest.fn(async () => {});
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [notif("1", false)] }),
+        markRead,
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 1");
+    fireEvent(
+      screen.getByLabelText("bob replied to your comment, unread"),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "toggleRead" } },
+    );
+    await waitFor(() =>
+      expect(markRead).toHaveBeenCalledWith(notif("1", false).id, true),
+    );
+  });
+
+  it("replies in place, with the owning account, without opening the post", async () => {
+    const submitComment = jest.fn(async () => ({}) as any);
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [withTarget("1", true)] }),
+        submitComment,
+        markRead: jest.fn(async () => {}),
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 1");
+    fireEvent(
+      screen.getByLabelText("bob replied to your comment"),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "reply" } },
+    );
+    expect(await screen.findByText("Replying to bob")).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "thanks!");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    await waitFor(() =>
+      expect(submitComment).toHaveBeenCalledWith({
+        postId,
+        parentId: commentId,
+        markdown: "thanks!",
+      }),
+    );
+    expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
+      "Post",
+      expect.anything(),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Replying to bob")).toBeNull(),
+    );
+  });
+
+  it("keeps the reply composer open with an inline error when the reply fails", async () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const submitComment = jest.fn(async () => {
+      throw new NetworkError("Lemmy: rate_limit_error", 400);
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [withTarget("1", true)] }),
+        submitComment,
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 1");
+    fireEvent(
+      screen.getByLabelText("bob replied to your comment"),
+      "longPress",
+    );
+    fireEvent.press(await screen.findByText("Reply"));
+    fireEvent.changeText(await screen.findByLabelText("Comment text"), "hello");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(
+      await screen.findByText("Slow down — try again in a minute"),
+    ).toBeTruthy();
+    expect(screen.getByText("Replying to bob")).toBeTruthy();
+  });
+
+  it("badges the Messages button with unread DMs and mentions them when caught up", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [] }),
+        getUnreadCounts: async () => ({ inbox: 0, messages: 3 }),
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    expect(
+      await screen.findByText("No new notifications — 3 unread messages."),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText("Open Messages"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Messages");
+  });
+
+  it("puts back an account's items and says so when mark-all fails there", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [notif("1", false)] }),
+        markAllRead: jest.fn(async () => {
+          throw new Error("boom");
+        }),
+      },
+    });
+    renderWithAdapters(
+      <ToastProvider>
+        <InboxScreen {...props} />
+      </ToastProvider>,
+      { adapters },
+    );
+    await screen.findByText("notification 1");
+    fireEvent.press(screen.getByLabelText("Mark all as read"));
+    // The sheet's confirm row (the header button shares the title).
+    await screen.findByText("Mark all read across 1 account?");
+    fireEvent.press(screen.getAllByText("Mark all read").at(-1)!);
+    expect(
+      await screen.findByText("Couldn't mark lemmy.world read"),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("bob replied to your comment, unread", {
+        includeHiddenElements: true,
+      }),
+    ).toBeTruthy();
   });
 });

@@ -22,7 +22,10 @@ import type {
   ResolvedRemote,
   ModAction,
   RecoveredComment,
+  ReportOptions,
+  UnreadCounts,
 } from "../../core/adapter";
+import { SubmissionPendingError } from "../../core/adapter";
 import type {
   Post,
   Comment,
@@ -178,7 +181,13 @@ export interface RedditAdapterDeps {
    * global fetch; injectable for tests.
    */
   archiveFetch?: ArchiveFetch;
+  /** Delay used while polling for an async image submission (tests: instant). */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** How long submitPost waits for Reddit to finish an image post (W4). */
+const IMAGE_POLL_ATTEMPTS = 5;
+const IMAGE_POLL_INTERVAL_MS = 2000;
 
 export class RedditAdapter implements SourceAdapter {
   readonly source = "reddit" as const;
@@ -190,8 +199,11 @@ export class RedditAdapter implements SourceAdapter {
   private auth: RedditAuth;
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(deps: RedditAdapterDeps) {
+    this.sleep =
+      deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.transport = deps.transport;
     this.account = deps.account ?? guestAccount();
     this.auth = deps.auth ?? {};
@@ -345,15 +357,24 @@ export class RedditAdapter implements SourceAdapter {
     });
   }
 
-  async reportContent(target: JanusId, reason: string): Promise<void> {
+  async reportContent(
+    target: JanusId,
+    reason: string,
+    opts?: ReportOptions,
+  ): Promise<void> {
     // thing_id is the fullname (t3_/t1_), which is exactly nativeId here.
+    // A cited subreddit rule goes in `rule_reason` (what the mod queue groups
+    // by); `reason` mirrors readable text. Every field caps at 100 chars.
+    const rule = opts?.ruleReason?.trim().slice(0, 100);
     await this.transport.request(`${BASE}/api/report`, {
       method: "POST",
       requireAuth: true,
       auth: this.auth,
       body: {
+        api_type: "json",
         thing_id: parseId(target).nativeId,
-        reason: reason.slice(0, 100),
+        reason: (reason.trim() || rule || "other").slice(0, 100),
+        rule_reason: rule || undefined,
       },
       parse: "json",
     });
@@ -718,9 +739,51 @@ export class RedditAdapter implements SourceAdapter {
       );
     }
     const fullname: string | undefined = res?.json?.data?.name;
-    if (!fullname)
-      throw new NotFoundError("Reddit didn't return the new post.");
-    return this.getPost(rid("post", fullname));
+    if (fullname) return this.getPost(rid("post", fullname));
+    if (kind === "image") return this.awaitImageSubmission(sr, input.title);
+    throw new NotFoundError("Reddit didn't return the new post.");
+  }
+
+  /**
+   * W4: Reddit processes `kind=image` submissions asynchronously — the submit
+   * response carries `websocket_url`/`user_submitted_page` but no `name`, and
+   * PRAW waits on that websocket for the result. We can't easily hold a
+   * websocket here, so poll the user's newest submissions for a post in the
+   * same subreddit with the same title, created since we started. If it hasn't
+   * appeared after ~10 s, throw {@link SubmissionPendingError}: the post WAS
+   * made, so the UI must not offer a retry (it would duplicate).
+   *
+   * UNVERIFIED against a live image submit — the shape is inferred from PRAW
+   * and Reddit's web client. Conservative by design: every failure mode ends
+   * in "pending", never in an error that invites a resubmit.
+   */
+  private async awaitImageSubmission(sr: string, title: string): Promise<Post> {
+    const me = this.account.username;
+    const since = Date.now() / 1000 - 120;
+    for (let attempt = 0; attempt < IMAGE_POLL_ATTEMPTS; attempt++) {
+      await this.sleep(IMAGE_POLL_INTERVAL_MS);
+      if (!me || this.account.isGuest) break;
+      try {
+        const listing = await this.transport.request<any>(
+          withParams(`/user/${me}/submitted`, { limit: 5, sort: "new" }),
+          { requireAuth: true, auth: this.auth },
+        );
+        const hit = (listing?.data?.children ?? []).find(
+          (c: any) =>
+            c?.kind === "t3" &&
+            String(c.data?.subreddit ?? "").toLowerCase() ===
+              sr.toLowerCase() &&
+            c.data?.title === title &&
+            (c.data?.created_utc ?? 0) >= since,
+        );
+        if (hit) return mapPost(hit);
+      } catch {
+        /* keep polling; the submission itself succeeded */
+      }
+    }
+    throw new SubmissionPendingError(
+      "Posted — Reddit is still processing your image.",
+    );
   }
 
   async submitComment(input: {
@@ -1040,6 +1103,24 @@ export class RedditAdapter implements SourceAdapter {
       return (res?.data?.children ?? []).length;
     } catch {
       return 0;
+    }
+  }
+
+  async getUnreadCounts(): Promise<UnreadCounts> {
+    if (!this.auth.modhash) return { inbox: 0, messages: 0 };
+    try {
+      const res = await this.transport.request<any>(
+        withParams("/message/unread", { limit: 100 }),
+        { auth: this.auth },
+      );
+      const children: any[] = res?.data?.children ?? [];
+      // t4 = private message; t1 = comment reply / username mention.
+      const messages = children.filter(
+        (c) => c?.kind === "t4" && !c?.data?.was_comment,
+      ).length;
+      return { inbox: children.length - messages, messages };
+    } catch {
+      return { inbox: 0, messages: 0 };
     }
   }
 

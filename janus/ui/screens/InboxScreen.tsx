@@ -1,13 +1,21 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
-  Text,
   View,
+  type AccessibilityActionEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
+import * as Clipboard from "expo-clipboard";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -15,21 +23,31 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
 import { useTheme } from "../theme";
+import { SPRING } from "../motion";
+import { playHaptic } from "../haptics";
 import { Markdown } from "../components/Markdown";
+import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Button } from "../components/Button";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { ActionSheet, type ActionItem } from "../components/ActionSheet";
+import { CommentComposer } from "../components/CommentComposer";
+import { showToast } from "../components/Toast";
 import { relativeTime } from "../format";
 import { notificationTarget } from "../inboxTarget";
+import { writeErrorInfo } from "../writeErrors";
+import { draftKeys } from "../../app/drafts";
 import type { JanusId } from "../../core/ids";
-import type { Notification } from "../../core/model";
+import type { Notification, NotificationKind } from "../../core/model";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Inbox">;
-type Filter = "all" | "replies" | "mentions";
+type Filter = "all" | "unread" | "replies" | "mentions";
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "unread", label: "Unread" },
   { id: "replies", label: "Replies" },
   { id: "mentions", label: "Mentions" },
 ];
@@ -43,26 +61,152 @@ const KIND_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   subscribed: "notifications-outline",
 };
 
+/** Plain-language verb phrase per kind (W21) — never the internal enum name. */
+export const KIND_LABEL: Record<NotificationKind, string> = {
+  commentReply: "replied to your comment",
+  postReply: "replied to your post",
+  mention: "mentioned you",
+  modAction: "mod action",
+  privateMessage: "sent you a message",
+  subscribed: "new activity",
+};
+
+// Swipe tuning: travel before the pan claims the touch, and the commit point.
+const ACTIVATE_X = 14;
+const COMMIT_X = 72;
+const MAX_X = 110;
+
+/**
+ * A row with two swipe actions (W22a): leading (drag right) toggles read,
+ * trailing (drag left) replies. Built on gesture-handler + Reanimated like
+ * SwipeableVoteRow; vertical drags never activate, so the list scrolls freely.
+ * The same actions are VoiceOver custom actions on the row itself.
+ */
+function SwipeRow({
+  children,
+  unread,
+  canReply,
+  onToggleRead,
+  onReply,
+}: {
+  children: React.ReactNode;
+  unread: boolean;
+  canReply: boolean;
+  onToggleRead: () => void;
+  onReply: () => void;
+}) {
+  const t = useTheme();
+  const tx = useSharedValue(0);
+  const lastSide = useSharedValue(0);
+  const [side, setSide] = useState<"leading" | "trailing" | null>(null);
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-ACTIVATE_X, ACTIVATE_X])
+        .failOffsetY([-10, 10])
+        .onUpdate((e) => {
+          const x = Math.max(
+            -MAX_X,
+            Math.min(
+              MAX_X,
+              canReply ? e.translationX : Math.max(0, e.translationX),
+            ),
+          );
+          tx.value = x;
+          const next = x > 0 ? 1 : x < 0 ? -1 : 0;
+          if (next !== lastSide.value) {
+            lastSide.value = next;
+            runOnJS(setSide)(
+              next > 0 ? "leading" : next < 0 ? "trailing" : null,
+            );
+          }
+        })
+        .onEnd(() => {
+          if (tx.value > COMMIT_X) runOnJS(onToggleRead)();
+          else if (tx.value < -COMMIT_X && canReply) runOnJS(onReply)();
+          tx.value = withSpring(0, SPRING.snappy);
+        }),
+    [canReply, onToggleRead, onReply, tx, lastSide],
+  );
+  const rowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }],
+  }));
+
+  return (
+    <View>
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.swipeBg,
+          {
+            backgroundColor:
+              side === "trailing"
+                ? t.colors.accentActive
+                : t.colors.cardPressed,
+            justifyContent: side === "trailing" ? "flex-end" : "flex-start",
+          },
+        ]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Ionicons
+          name={
+            side === "trailing"
+              ? "arrow-undo"
+              : unread
+                ? "mail-open-outline"
+                : "mail-unread-outline"
+          }
+          size={t.iconSize.lg}
+          color={side === "trailing" ? t.colors.onAccent : t.colors.text}
+        />
+      </View>
+      <GestureDetector gesture={gesture}>
+        <Animated.View style={rowStyle}>{children}</Animated.View>
+      </GestureDetector>
+    </View>
+  );
+}
+
 /**
  * Unified notifications: replies, mentions and mod actions from EVERY signed-in
  * account (Reddit + each Lemmy instance), merged newest-first with a provenance
- * pill on every row. Replies/mentions tap through to the post; private messages
- * open the conversation thread. DMs live behind the header chat button.
+ * pill on every row. Tap opens the post at that comment; swipe right toggles
+ * read, swipe left replies in place (no PostScreen trip); long-press opens a
+ * menu. DMs live behind the header chat button, which carries its own badge.
  */
 export function InboxScreen({ navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { manager, adapterForEntity, accountVersion } = useAdapters();
+  const {
+    manager,
+    adapterForEntity,
+    accountVersion,
+    requestLogin,
+    activeSource,
+  } = useAdapters();
 
   const [filter, setFilter] = useState<Filter>("all");
-  const [readIds, setReadIds] = useState<Set<JanusId>>(new Set());
+  // Local read-state overrides (optimistic mark read/unread).
+  const [readOverride, setReadOverride] = useState<Map<JanusId, boolean>>(
+    () => new Map(),
+  );
   const [opening, setOpening] = useState<JanusId | null>(null);
+  const [menuFor, setMenuFor] = useState<Notification | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [replyTo, setReplyTo] = useState<Notification | null>(null);
+  const [replyError, setReplyError] = useState<string>();
+  const [replyErrorSignIn, setReplyErrorSignIn] = useState(false);
+  const [replying, setReplying] = useState(false);
+  const [messagesUnread, setMessagesUnread] = useState(0);
 
   const signedIn = useMemo(
     () => manager.signedInAdapters(),
 
     [manager, accountVersion],
   );
+  const fetchFilter = filter === "unread" ? "all" : filter;
   const sources = useMemo<AggregateSource<Notification>[]>(
     () =>
       signedIn.map((a) => ({
@@ -70,46 +214,96 @@ export function InboxScreen({ navigation }: Props) {
         // "messages" filter is intentionally excluded here — DMs have their own
         // conversation screen. The inbox is activity (replies/mentions/mod).
         fetch: (page) =>
-          a.getInbox(filter === "all" ? "all" : filter, page).then((p) => ({
+          a.getInbox(fetchFilter, page).then((p) => ({
             ...p,
             items: p.items.filter((n) => n.kind !== "privateMessage"),
           })),
       })),
-    [signedIn, filter],
+    [signedIn, fetchFilter],
   );
 
   const inbox = useAggregateFeed<Notification>(
     sources,
     (n) => n.id,
     (n) => n.createdAt,
-    [sources.map((s) => s.key).join("|"), filter],
+    [sources.map((s) => s.key).join("|"), fetchFilter],
   );
 
-  const markRead = async (n: Notification) => {
-    if (readIds.has(n.id) || n.read) return;
-    setReadIds((prev) => new Set(prev).add(n.id));
+  // W23: the Messages button carries the DM count the inbox doesn't list.
+  const loadMessageCount = useCallback(async () => {
+    const counts = await Promise.all(
+      signedIn.map(async (a) => {
+        try {
+          return (await a.getUnreadCounts?.())?.messages ?? 0;
+        } catch {
+          return 0;
+        }
+      }),
+    );
+    setMessagesUnread(counts.reduce((x, y) => x + y, 0));
+  }, [signedIn]);
+  useEffect(() => {
+    void loadMessageCount();
+    return navigation.addListener?.("focus", () => void loadMessageCount());
+  }, [navigation, loadMessageCount]);
+
+  const isRead = (n: Notification) => readOverride.get(n.id) ?? n.read;
+  const setRead = (ids: JanusId[], read: boolean | undefined) =>
+    setReadOverride((prev) => {
+      const next = new Map(prev);
+      for (const id of ids) {
+        if (read === undefined) next.delete(id);
+        else next.set(id, read);
+      }
+      return next;
+    });
+
+  const adapterOf = (n: Notification) =>
+    adapterForEntity({ source: n.source, instance: n.instance });
+
+  const markRead = async (n: Notification, read = true) => {
+    if (isRead(n) === read) return;
+    setRead([n.id], read);
     try {
-      await adapterForEntity({
-        source: n.source,
-        instance: n.instance,
-      }).markRead(n.id, true);
+      await adapterOf(n).markRead(n.id, read);
     } catch {
-      setReadIds((prev) => {
-        const next = new Set(prev);
-        next.delete(n.id);
-        return next;
+      setRead([n.id], !read);
+      showToast({
+        message: `Couldn't mark ${read ? "read" : "unread"}`,
+        tone: "warning",
       });
     }
   };
 
+  // W24: confirm, report per-account failures, put back what failed.
   const markAll = async () => {
-    const ids = new Set(inbox.items.map((n) => n.id));
-    setReadIds(ids);
-    await Promise.allSettled(signedIn.map((a) => a.markAllRead()));
+    const all = inbox.items;
+    setRead(
+      all.map((n) => n.id),
+      true,
+    );
+    const results = await Promise.allSettled(
+      signedIn.map((a) => a.markAllRead()),
+    );
+    results.forEach((r, i) => {
+      if (r.status !== "rejected") return;
+      const a = signedIn[i];
+      setRead(
+        all
+          .filter((n) => n.source === a.source && n.instance === a.instance)
+          .map((n) => n.id),
+        undefined,
+      );
+      showToast({
+        message: `Couldn't mark ${a.source === "reddit" ? "Reddit" : a.instance} read`,
+        tone: "warning",
+        haptic: "warning",
+      });
+    });
   };
 
   const openNotification = async (n: Notification) => {
-    void markRead(n);
+    void markRead(n, true);
     if (n.kind === "privateMessage" && n.author) {
       navigation.navigate("MessageThread", {
         correspondentId: n.author.id,
@@ -123,18 +317,114 @@ export function InboxScreen({ navigation }: Props) {
     if (!target) return;
     setOpening(n.id);
     try {
-      const adapter = adapterForEntity({
-        source: n.source,
-        instance: n.instance,
-      });
-      const post = await adapter.getPost(target.postId);
+      const post = await adapterOf(n).getPost(target.postId);
       // Open AT the comment the notification is about, not the thread root.
       navigation.navigate("Post", { post, focusCommentId: target.commentId });
     } catch {
-      /* best-effort — already marked read */
+      // W21: never fail silently — a deleted post just spun and stopped.
+      showToast({
+        message: "Couldn't open — it may have been deleted",
+        tone: "warning",
+        action: { label: "Retry", onPress: () => void openNotification(n) },
+      });
     } finally {
       setOpening(null);
     }
+  };
+
+  // --- Inline reply (W22b) --------------------------------------------------
+  const startReply = (n: Notification) => {
+    if (!notificationTarget(n)) return;
+    setReplyError(undefined);
+    setReplyErrorSignIn(false);
+    setReplyTo(n);
+  };
+  const replyTarget = replyTo ? notificationTarget(replyTo) : null;
+  const submitReply = async (markdown: string) => {
+    if (!replyTo || !replyTarget || replying) return;
+    setReplying(true);
+    setReplyError(undefined);
+    try {
+      await adapterOf(replyTo).submitComment({
+        postId: replyTarget.postId,
+        parentId: replyTarget.commentId ?? replyTarget.postId,
+        markdown,
+      });
+      void markRead(replyTo, true);
+      setReplyTo(null);
+      playHaptic("success");
+      showToast({
+        message: "Reply sent",
+        icon: "checkmark-circle",
+        tone: "success",
+      });
+    } catch (e) {
+      const info = writeErrorInfo(e, {
+        source: replyTo.source,
+        instance: replyTo.instance,
+        action: "reply",
+      });
+      setReplyError(info.message);
+      setReplyErrorSignIn(info.signIn);
+    } finally {
+      setReplying(false);
+    }
+  };
+
+  // --- Long-press menu (W22c) -----------------------------------------------
+  const menuItems = (n: Notification): ActionItem[] => {
+    const items: ActionItem[] = [];
+    if (notificationTarget(n)) {
+      items.push({
+        label: "Reply",
+        icon: "arrow-undo-outline",
+        onPress: () => startReply(n),
+      });
+      items.push({
+        label: "View context",
+        icon: "open-outline",
+        onPress: () => void openNotification(n),
+      });
+    }
+    items.push(
+      isRead(n)
+        ? {
+            label: "Mark unread",
+            icon: "mail-unread-outline",
+            onPress: () => void markRead(n, false),
+          }
+        : {
+            label: "Mark read",
+            icon: "mail-open-outline",
+            onPress: () => void markRead(n, true),
+          },
+    );
+    if (n.author) {
+      const author = n.author;
+      items.push({
+        label: "Open profile",
+        icon: "person-circle-outline",
+        onPress: () =>
+          navigation.navigate("Profile", {
+            userId: author.id,
+            source: n.source,
+            handle: author.handle,
+          }),
+      });
+    }
+    const text = n.body.markdown ?? n.body.text;
+    if (text) {
+      items.push({
+        label: "Copy text",
+        icon: "copy-outline",
+        onPress: () => {
+          void Clipboard.setStringAsync(text).then(() =>
+            showToast({ message: "Copied", icon: "checkmark-circle" }),
+          );
+        },
+      });
+    }
+    return items;
   };
 
   const header = (
@@ -146,6 +436,7 @@ export function InboxScreen({ navigation }: Props) {
           {
             icon: "chatbubbles-outline",
             label: "Messages",
+            badge: messagesUnread > 0 ? messagesUnread : undefined,
             onPress: () => navigation.navigate("Messages"),
           },
         ]}
@@ -156,140 +447,151 @@ export function InboxScreen({ navigation }: Props) {
               variant="ghost"
               size="sm"
               accessibilityLabel="Mark all as read"
-              onPress={markAll}
+              onPress={() => setConfirmAll(true)}
             />
           ) : undefined
         }
       />
-      <View style={styles.tabs}>
-        {FILTERS.map((f) => {
-          const active = f.id === filter;
-          return (
-            <Pressable
-              key={f.id}
-              onPress={() => setFilter(f.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={f.label}
-              style={[
-                styles.tab,
-                { borderBottomColor: active ? t.colors.accent : "transparent" },
-              ]}
-            >
-              <Text
-                style={[
-                  t.type.meta,
-                  {
-                    color: active ? t.colors.text : t.colors.textTertiary,
-                    fontWeight: active ? "700" : "500",
-                  },
-                ]}
-              >
-                {f.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <SegmentedControl
+        options={FILTERS}
+        value={filter}
+        onChange={setFilter}
+        style={[styles.tabs, { marginHorizontal: t.spacing.lg }]}
+      />
     </View>
   );
 
+  const visible =
+    filter === "unread"
+      ? // Keep rows you just read in place (dimmed) until the next refresh.
+        inbox.items.filter((n) => !n.read || readOverride.get(n.id) === false)
+      : inbox.items;
+
   const renderItem = ({ item }: { item: Notification }) => {
-    const unread = !item.read && !readIds.has(item.id);
-    const tappable =
-      item.kind === "privateMessage" || notificationTarget(item) !== null;
+    const unread = !isRead(item);
+    const target = notificationTarget(item);
+    const tappable = item.kind === "privateMessage" || target !== null;
+    const who = item.author?.handle ?? "Someone";
+    const kindLabel = KIND_LABEL[item.kind] ?? "notification";
+    const a11yLabel = [
+      `${who} ${kindLabel}`,
+      item.subject,
+      unread ? "unread" : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const actions = [
+      { name: "toggleRead", label: unread ? "Mark read" : "Mark unread" },
+      ...(target ? [{ name: "reply", label: "Reply" }] : []),
+      { name: "menu", label: "More options" },
+    ];
+    const onAction = (e: AccessibilityActionEvent) => {
+      const name = e.nativeEvent.actionName;
+      if (name === "toggleRead") void markRead(item, unread);
+      else if (name === "reply") startReply(item);
+      else if (name === "menu") setMenuFor(item);
+    };
     return (
-      <Pressable
-        onPress={() => openNotification(item)}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.kind} from ${item.author?.handle ?? "unknown"}${unread ? ", unread" : ""}`}
-        style={({ pressed }) => [
-          styles.row,
-          {
-            borderBottomColor: t.colors.border,
-            backgroundColor: pressed
-              ? t.colors.cardPressed
-              : unread
-                ? t.colors.bgElevated
-                : "transparent",
-          },
-        ]}
+      <SwipeRow
+        unread={unread}
+        canReply={!!target}
+        onToggleRead={() => void markRead(item, unread)}
+        onReply={() => startReply(item)}
       >
-        <Ionicons
-          name={KIND_ICON[item.kind] ?? "notifications-outline"}
-          size={18}
-          color={unread ? t.colors.accentText : t.colors.textTertiary}
-          style={{ marginTop: 2 }}
-        />
-        <View style={{ flex: 1, marginLeft: 12 }}>
-          <View style={styles.metaRow}>
-            <Text
-              style={[
-                t.type.meta,
-                {
-                  color: t.colors.text,
-                  fontWeight: unread ? "700" : "500",
-                  flexShrink: 1,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {item.author?.handle ?? "Notification"}
-            </Text>
-            <SourcePill
-              source={item.source}
-              instance={item.instance}
-              size="xs"
-            />
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textTertiary, marginLeft: 4 },
-              ]}
-            >
-              {relativeTime(item.createdAt)}
-            </Text>
-          </View>
-          {item.subject ? (
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textSecondary, marginTop: 2 },
-              ]}
-              numberOfLines={1}
-            >
-              {item.subject}
-            </Text>
-          ) : null}
-          {item.body.text ? (
-            <View style={{ marginTop: 4 }} pointerEvents="none">
-              <Markdown
-                source={item.body.text}
-                numberOfLines={3}
-                color={t.colors.textSecondary}
-              />
-            </View>
-          ) : null}
-        </View>
-        {opening === item.id ? (
-          <ActivityIndicator
-            color={t.colors.accentText}
-            size="small"
-            style={{ marginLeft: 8 }}
-          />
-        ) : unread ? (
-          <View style={[styles.dot, { backgroundColor: t.colors.accent }]} />
-        ) : tappable ? (
+        <Pressable
+          onPress={() => openNotification(item)}
+          onLongPress={() => setMenuFor(item)}
+          delayLongPress={350}
+          accessibilityRole="button"
+          accessibilityLabel={a11yLabel}
+          accessibilityActions={actions}
+          onAccessibilityAction={onAction}
+          style={({ pressed }) => [
+            styles.row,
+            {
+              borderBottomColor: t.colors.border,
+              backgroundColor: pressed
+                ? t.colors.cardPressed
+                : unread
+                  ? t.colors.bgElevated
+                  : t.colors.bg,
+            },
+          ]}
+        >
           <Ionicons
-            name="chevron-forward"
-            size={16}
-            color={t.colors.textTertiary}
-            style={{ marginLeft: 8, marginTop: 2 }}
+            name={KIND_ICON[item.kind] ?? "notifications-outline"}
+            size={18}
+            color={unread ? t.colors.accentText : t.colors.textTertiary}
+            style={{ marginTop: 2 }}
           />
-        ) : null}
-      </Pressable>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <View style={styles.metaRow}>
+              <JText
+                variant={unread ? "label" : "meta"}
+                numberOfLines={1}
+                style={{ flexShrink: 1 }}
+              >
+                {who}{" "}
+                <JText variant="meta" tone="secondary">
+                  {kindLabel}
+                </JText>
+              </JText>
+              <SourcePill
+                source={item.source}
+                instance={item.instance}
+                size="xs"
+              />
+              <JText variant="small" tone="tertiary">
+                · {relativeTime(item.createdAt)}
+              </JText>
+            </View>
+            {item.subject ? (
+              <JText
+                variant="small"
+                tone="secondary"
+                numberOfLines={1}
+                style={{ marginTop: 2 }}
+              >
+                {item.subject}
+              </JText>
+            ) : null}
+            {item.body.text ? (
+              <View style={{ marginTop: 4 }} pointerEvents="none">
+                <Markdown
+                  source={item.body.text}
+                  numberOfLines={3}
+                  color={t.colors.textSecondary}
+                />
+              </View>
+            ) : null}
+          </View>
+          {opening === item.id ? (
+            <ActivityIndicator
+              color={t.colors.accentText}
+              size="small"
+              style={{ marginLeft: 8 }}
+            />
+          ) : unread ? (
+            <View style={[styles.dot, { backgroundColor: t.colors.accent }]} />
+          ) : tappable ? (
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={t.colors.textTertiary}
+              style={{ marginLeft: 8, marginTop: 2 }}
+            />
+          ) : null}
+        </Pressable>
+      </SwipeRow>
     );
   };
+
+  const caughtUpDetail =
+    messagesUnread > 0
+      ? `No new notifications — ${messagesUnread} unread message${
+          messagesUnread === 1 ? "" : "s"
+        }.`
+      : "No new notifications.";
 
   let body: React.ReactNode;
   if (signedIn.length === 0)
@@ -298,6 +600,7 @@ export function InboxScreen({ navigation }: Props) {
         title="Not signed in"
         detail="Sign in to a Reddit or Lemmy account to see notifications."
         icon="notifications-off-outline"
+        action={{ label: "Sign in", onPress: () => requestLogin(activeSource) }}
       />
     );
   else if (inbox.loading) body = <ListSkeleton variant="row" />;
@@ -306,15 +609,23 @@ export function InboxScreen({ navigation }: Props) {
   else
     body = (
       <FlashList
-        data={inbox.items}
+        data={visible}
         keyExtractor={(n) => n.id}
-        extraData={`${readIds.size}:${opening}`}
+        extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}`}
         renderItem={renderItem}
         ListEmptyComponent={
           <EmptyView
             title="All caught up"
-            detail="No new notifications."
+            detail={caughtUpDetail}
             icon="checkmark-done-outline"
+            action={
+              messagesUnread > 0
+                ? {
+                    label: "Open Messages",
+                    onPress: () => navigation.navigate("Messages"),
+                  }
+                : undefined
+            }
           />
         }
         onEndReached={inbox.loadMore}
@@ -335,28 +646,76 @@ export function InboxScreen({ navigation }: Props) {
       />
     );
 
+  const accountsLabel = `${signedIn.length} account${
+    signedIn.length === 1 ? "" : "s"
+  }`;
+
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {header}
       <View style={styles.fill}>{body}</View>
+      <ActionSheet
+        visible={menuFor !== null}
+        title={
+          menuFor
+            ? `${menuFor.author?.handle ?? "Notification"} ${KIND_LABEL[menuFor.kind] ?? ""}`.trim()
+            : undefined
+        }
+        items={menuFor ? menuItems(menuFor) : []}
+        onClose={() => setMenuFor(null)}
+      />
+      <ActionSheet
+        visible={confirmAll}
+        title={`Mark all read across ${accountsLabel}?`}
+        items={[
+          {
+            label: "Mark all read",
+            icon: "checkmark-done-outline",
+            onPress: () => void markAll(),
+          },
+        ]}
+        onClose={() => setConfirmAll(false)}
+      />
+      {replyTo && replyTarget ? (
+        <CommentComposer
+          contextLabel={`Replying to ${replyTo.author?.handle ?? "notification"}`}
+          submitting={replying}
+          source={replyTo.source}
+          identity={adapterOf(replyTo).account}
+          parent={{
+            author: replyTo.author?.handle ?? "Notification",
+            markdown: replyTo.body.markdown ?? replyTo.body.text ?? "",
+          }}
+          draftKey={draftKeys.reply(
+            replyTarget.commentId ?? replyTarget.postId,
+          )}
+          error={replyError}
+          errorAction={
+            replyErrorSignIn
+              ? {
+                  label: "Sign in",
+                  onPress: () => {
+                    setReplyTo(null);
+                    requestLogin(replyTo.source);
+                  },
+                }
+              : undefined
+          }
+          onSubmit={submitReply}
+          onCancel={() => setReplyTo(null)}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  tabs: {
+  tabs: { marginTop: 4, marginBottom: 8 },
+  swipeBg: {
     flexDirection: "row",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "transparent",
-  },
-  tab: {
-    flex: 1,
     alignItems: "center",
-    paddingVertical: 12,
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 2,
+    paddingHorizontal: 24,
   },
   row: {
     flexDirection: "row",

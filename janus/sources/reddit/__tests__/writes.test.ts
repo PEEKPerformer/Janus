@@ -1,0 +1,145 @@
+/**
+ * Reddit writing-flow behaviour: rule-cited reports (W17), async image
+ * submissions (W4), split unread counts (W23).
+ */
+import { RedditAdapter } from "../reddit-adapter";
+import type { RedditTransport } from "../transport";
+import { rid } from "../mappers/shared";
+import { SubmissionPendingError } from "../../../core/adapter";
+import { buildId } from "../../../core/ids";
+
+const account = {
+  id: buildId({
+    source: "reddit",
+    instance: "www.reddit.com",
+    kind: "user",
+    nativeId: "alice",
+  }),
+  source: "reddit" as const,
+  instance: "www.reddit.com",
+  username: "alice",
+  isGuest: false,
+};
+
+function adapterWith(route: (url: string, body?: any) => any) {
+  const calls: { url: string; body?: any }[] = [];
+  const transport = {
+    request: async (url: string, opts?: { body?: unknown }) => {
+      calls.push({ url, body: opts?.body });
+      return route(url, opts?.body);
+    },
+  } as unknown as RedditTransport;
+  const adapter = new RedditAdapter({
+    transport,
+    account,
+    auth: { modhash: "mh" },
+    sleep: async () => {},
+  });
+  return { adapter, calls };
+}
+
+describe("RedditAdapter.reportContent rule_reason (W17)", () => {
+  it("sends a cited rule as rule_reason", async () => {
+    const { adapter, calls } = adapterWith(() => ({}));
+    await adapter.reportContent(rid("post", "t3_a"), "No memes", {
+      ruleReason: "No memes",
+    });
+    expect(calls[0].body).toMatchObject({
+      thing_id: "t3_a",
+      reason: "No memes",
+      rule_reason: "No memes",
+    });
+  });
+
+  it("omits rule_reason for a plain reason", async () => {
+    const { adapter, calls } = adapterWith(() => ({}));
+    await adapter.reportContent(rid("post", "t3_a"), "Spam");
+    expect(calls[0].body.rule_reason).toBeUndefined();
+  });
+});
+
+describe("RedditAdapter image submit (W4 — unverified against live Reddit)", () => {
+  const submitNoName = {
+    json: {
+      errors: [],
+      data: {
+        websocket_url: "wss://x",
+        user_submitted_page: "https://www.reddit.com/user/alice/submitted/",
+      },
+    },
+  };
+
+  it("polls the user's submissions and returns the new post when it appears", async () => {
+    let polls = 0;
+    const { adapter } = adapterWith((url) => {
+      if (url.includes("/api/submit")) return submitNoName;
+      if (url.includes("/user/alice/submitted")) {
+        polls++;
+        return {
+          data: {
+            children:
+              polls < 2
+                ? []
+                : [
+                    {
+                      kind: "t3",
+                      data: {
+                        name: "t3_new",
+                        id: "new",
+                        title: "My pic",
+                        subreddit: "pics",
+                        author: "alice",
+                        created_utc: Date.now() / 1000,
+                        url: "https://i.redd.it/new.jpg",
+                        permalink: "/r/pics/comments/new/my_pic/",
+                      },
+                    },
+                  ],
+          },
+        };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const post = await adapter.submitPost({
+      communityId: rid("community", "pics"),
+      title: "My pic",
+      kind: "image",
+      url: "https://reddit-uploaded-media.s3/x",
+    });
+    expect(post.title).toBe("My pic");
+    expect(polls).toBe(2);
+  });
+
+  it("throws SubmissionPendingError (not a retryable failure) when it never appears", async () => {
+    const { adapter } = adapterWith((url) => {
+      if (url.includes("/api/submit")) return submitNoName;
+      return { data: { children: [] } };
+    });
+    await expect(
+      adapter.submitPost({
+        communityId: rid("community", "pics"),
+        title: "My pic",
+        kind: "image",
+        url: "https://reddit-uploaded-media.s3/x",
+      }),
+    ).rejects.toBeInstanceOf(SubmissionPendingError);
+  });
+});
+
+describe("RedditAdapter.getUnreadCounts (W23)", () => {
+  it("splits DMs from replies/mentions", async () => {
+    const { adapter } = adapterWith(() => ({
+      data: {
+        children: [
+          { kind: "t4", data: { was_comment: false } },
+          { kind: "t1", data: { was_comment: true } },
+          { kind: "t1", data: { was_comment: true } },
+        ],
+      },
+    }));
+    await expect(adapter.getUnreadCounts()).resolves.toEqual({
+      inbox: 2,
+      messages: 1,
+    });
+  });
+});

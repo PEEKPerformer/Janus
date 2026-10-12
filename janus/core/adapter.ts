@@ -28,6 +28,7 @@ import type {
   PostFlairChoice,
 } from "./model";
 import type { JanusId, SourceKind } from "./ids";
+import { JanusError } from "./errors";
 import type { Page, PageRequest } from "./pagination";
 import type { Vote } from "./vote";
 import type {
@@ -136,12 +137,64 @@ export interface ResolvedRemote {
  * approve apply to both.
  */
 export type ModAction =
-  | { kind: "remove" }
+  /** `reason` is sent where the source accepts one (Lemmy); Reddit ignores it. */
+  | { kind: "remove"; reason?: string }
   | { kind: "approve" }
   | { kind: "lock"; locked: boolean }
   | { kind: "pin"; pinned: boolean }
   | { kind: "distinguish"; distinguished: boolean }
   | { kind: "markNsfw"; nsfw: boolean };
+
+/** Options for {@link SourceAdapter.reportContent}. */
+export interface ReportOptions {
+  /**
+   * The community rule the report cites (Reddit `rule_reason`). When set, the
+   * adapter sends it as the rule; `reason` still carries readable text.
+   */
+  ruleReason?: string;
+}
+
+/** Unread counts split the way the shell shows them (bell vs Messages). */
+export interface UnreadCounts {
+  /** Replies + mentions (+ mod mail on Reddit) — what the Inbox lists. */
+  inbox: number;
+  /** Unread direct messages — what the Messages screen lists. */
+  messages: number;
+}
+
+/**
+ * A write was aimed at an entity that belongs to a different instance than the
+ * adapter that was asked to perform it. Lemmy ids are only meaningful on the
+ * instance that minted them, so sending `post_id: 42` from lemmy.world for a
+ * lemmy.ml post would hit an unrelated post. Adapters throw this instead of
+ * silently writing to the wrong target; callers should route through
+ * `adapterForEntity` (W2).
+ */
+export class InstanceMismatchError extends JanusError {
+  readonly expected: string;
+  readonly actual: string;
+  constructor(expected: string, actual: string) {
+    super(
+      "FORBIDDEN",
+      `That belongs to ${actual}, but this account is on ${expected}.`,
+    );
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
+/**
+ * The source accepted a submission but hasn't produced the finished post yet
+ * (Reddit processes `kind=image` posts asynchronously and returns no fullname).
+ * The post WAS made — callers must not offer "try again" (it would duplicate);
+ * show "Posted — still processing" and leave the composer instead.
+ */
+export class SubmissionPendingError extends JanusError {
+  readonly pending = true;
+  constructor(message = "Posted — the image is still processing.") {
+    super("NOT_FOUND", message);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The interface
@@ -230,7 +283,11 @@ export interface SourceAdapter {
    * sources support this (Reddit /api/report; Lemmy /post|comment/report).
    * Optional so a source without reporting just hides the action.
    */
-  reportContent?(target: JanusId, reason: string): Promise<void>;
+  reportContent?(
+    target: JanusId,
+    reason: string,
+    opts?: ReportOptions,
+  ): Promise<void>;
   submitPost(input: SubmitPostInput): Promise<Post>;
   submitComment(input: {
     parentId: JanusId;
@@ -240,6 +297,12 @@ export interface SourceAdapter {
   editContent(id: JanusId, markdown: string): Promise<Post | Comment>;
   deleteContent(id: JanusId): Promise<void>;
   uploadImage(file: JanusFile): Promise<{ url: string; deleteToken?: string }>;
+  /**
+   * Delete a previously uploaded image (the user removed it before posting).
+   * Optional — only sources whose upload returns a `deleteToken` (Lemmy
+   * pict-rs). Best-effort: callers ignore failures.
+   */
+  deleteImage?(ref: { url: string; deleteToken: string }): Promise<void>;
 
   // --- Users ----------------------------------------------------------------
   /**
@@ -281,6 +344,12 @@ export interface SourceAdapter {
 
   // --- Inbox / notifications ------------------------------------------------
   getUnreadCount(): Promise<number>;
+  /**
+   * The unread total split into inbox activity vs direct messages, so the bell
+   * and the Messages button can each show their own badge. Optional — callers
+   * fall back to {@link getUnreadCount} (all inbox) when absent.
+   */
+  getUnreadCounts?(): Promise<UnreadCounts>;
   getInbox(
     filter: "all" | "replies" | "mentions" | "messages",
     page: PageRequest,

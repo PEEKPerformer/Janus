@@ -1,23 +1,129 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
-  Text,
+  TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
-import { useKeyboardHeight } from "../useKeyboardHeight";
-import { MarkdownInput } from "./MarkdownInput";
+import { useKeyboardHeight, useKeyboardOffset } from "../useKeyboardHeight";
+import { playHaptic } from "../haptics";
+import { useMarkdownEditor } from "./MarkdownInput";
+import { ActionSheet, type ActionItem } from "./ActionSheet";
+import { Button } from "./Button";
+import { IconButton } from "./IconButton";
+import { IdentityPill } from "./IdentityPill";
+import { JText } from "./JText";
+import { Markdown } from "./Markdown";
+import { SegmentedControl } from "./SegmentedControl";
+import { overLimit } from "./CharCounter";
+import {
+  getCommentDraft,
+  writeCommentDraft,
+  clearCommentDraft,
+} from "../../app/drafts";
 import type { CustomEmoji } from "../../core/model";
+import type { AccountRef, JanusFile } from "../../core/adapter";
+
+const DRAFT_DEBOUNCE_MS = 400;
+/** Default limit when the host doesn't pass one (Reddit + Lemmy comments/DMs). */
+const DEFAULT_LIMIT = 10000;
+
+export interface CommentComposerProps {
+  // --- Original props (PostScreen / ProfileScreen already pass these) ------
+  /** "Replying to u/x", "Editing comment", "Message u/x"… */
+  contextLabel: string;
+  /** The host's request is in flight: Post shows a spinner, input locks. */
+  submitting: boolean;
+  /** Pre-filled text (an edit's current body, or a quote). */
+  initialText?: string;
+  /** "Post" (a11y "Post comment"), "Save" (edit mode), "Send" (DM). */
+  submitLabel?: string;
+  /** Drives source-specific markdown (spoilers) and the default limit. */
+  source?: "reddit" | "lemmy";
+  customEmojis?: CustomEmoji[];
+  popularEmoji?: string[];
+  emojiInstance?: string;
+  /**
+   * Submit the trimmed markdown. `extra.subject` is set when the `subject`
+   * prop is on. May return a promise; a REJECTION keeps the draft (resolve or
+   * void both count as "handed off" — see `draftKey` for when it's cleared).
+   */
+  onSubmit: (
+    markdown: string,
+    extra?: { subject?: string },
+  ) => void | Promise<unknown>;
+  /** Close the composer. Called after the discard/save-draft choice (W1). */
+  onCancel: () => void;
+
+  // --- New, optional (W1/W3/W6/W7/W9/W29/W33/W37/W39) ----------------------
+  /**
+   * Persist the text as a draft under this key (W1). Use `draftKeys` from
+   * app/drafts: `reply:${targetId}`, `edit:${targetId}`,
+   * `dm:${source}:${instance}:${userId}`. Behaviour:
+   *  - on mount, a saved draft that differs from `initialText` is restored and
+   *    a "Draft restored · Discard" row appears;
+   *  - autosaves 400 ms after typing stops;
+   *  - cleared when the composer UNMOUNTS after a submit while no `error` is
+   *    showing (the host closed it on success), or on "Discard";
+   *  - Cancel with unsaved changes asks Discard / Save draft / Keep editing.
+   * Without a draftKey, Cancel with changes asks Discard / Keep editing.
+   */
+  draftKey?: string;
+  /** Who you're writing as (W6): `adapterForEntity(target).account`. */
+  identity?: AccountRef;
+  /** Makes the identity pill a button (switch account). */
+  onIdentityPress?: () => void;
+  /**
+   * What you're replying to (W7): shown as a collapsible 3-line excerpt above
+   * the input, with a "Quote" button that inserts it as `> ` lines at the caret.
+   */
+  parent?: { author: string; markdown: string };
+  /**
+   * Inline submit error (W3), shown above the toolbar in the danger tone with
+   * a Retry button; a warning haptic plays when it appears. The host clears it
+   * (e.g. on the next submit). Prefer this over a toast — toasts render behind
+   * the composer.
+   */
+  error?: string;
+  /** Retry handler; defaults to submitting the current text again. */
+  onRetry?: () => void;
+  /** An extra action next to Retry, e.g. `{ label: "Sign in", onPress }`. */
+  errorAction?: { label: string; onPress: () => void };
+  /**
+   * "edit" disables Save until the text actually changed (W33). Inferred as
+   * "edit" when `submitLabel === "Save"`, else "reply".
+   */
+  mode?: "reply" | "edit" | "message";
+  /** Show a Subject field above the body (Reddit DMs, W37). */
+  subject?: { initial?: string; placeholder?: string };
+  /** Character limit for the counter + submit gate (default 10,000). */
+  limit?: number;
+  /** Upload handler for the toolbar's Image button (W29), e.g. Lemmy pict-rs. */
+  onUploadImage?: (file: JanusFile) => Promise<string>;
+  /** Placeholder for the body (default "Share your thoughts…"). */
+  placeholder?: string;
+  testID?: string;
+}
 
 /**
- * Rich, Reddit-style markdown comment composer (bottom sheet). The editing
- * surface — formatting toolbar, custom emoji, live preview — is the shared
- * {@link MarkdownInput}, so comments, DMs, and post bodies all behave the same.
- * Output stays markdown so edits round-trip. Used for top-level comments and
- * replies (and DMs, with submitLabel="Send").
+ * Rich, Reddit-style markdown comment composer (bottom panel over the thread).
+ * The editing surface — formatting toolbar, custom emoji, preview — is the
+ * shared {@link MarkdownInput}, so comments, DMs, and post bodies all behave
+ * the same. Output stays markdown so edits round-trip.
+ *
+ * It is a proper modal: VoiceOver can't reach the thread behind it, the
+ * two-finger escape runs the cancel flow, and tapping the dimmed backdrop only
+ * dismisses the keyboard (it never throws your text away). It rides the
+ * keyboard on the UI thread (useKeyboardOffset) and can expand to full height.
+ * See {@link CommentComposerProps} for the optional draft / identity / parent /
+ * error / subject wiring.
  */
 export function CommentComposer({
   contextLabel,
@@ -30,113 +136,422 @@ export function CommentComposer({
   emojiInstance,
   onSubmit,
   onCancel,
-}: {
-  contextLabel: string;
-  submitting: boolean;
-  initialText?: string;
-  submitLabel?: string;
-  source?: "reddit" | "lemmy";
-  customEmojis?: CustomEmoji[];
-  popularEmoji?: string[];
-  emojiInstance?: string;
-  onSubmit: (markdown: string) => void;
-  onCancel: () => void;
-}) {
+  draftKey,
+  identity,
+  onIdentityPress,
+  parent,
+  error,
+  onRetry,
+  errorAction,
+  mode: modeProp,
+  subject,
+  limit = DEFAULT_LIMIT,
+  onUploadImage,
+  placeholder = "Share your thoughts…",
+  testID,
+}: CommentComposerProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const keyboard = useKeyboardHeight();
+  const { height: winH } = useWindowDimensions();
+  const keyboard = useKeyboardOffset();
+  const keyboardNow = useKeyboardHeight();
+  const mode = modeProp ?? (submitLabel === "Save" ? "edit" : "reply");
+
   const [text, setText] = useState(initialText);
-  const canSend = text.trim().length > 0 && !submitting;
+  const [subjectText, setSubjectText] = useState(subject?.initial ?? "");
+  const [restored, setRestored] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [parentOpen, setParentOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // --- Drafts (W1) ---------------------------------------------------------
+  const touched = useRef(false);
+  const submitted = useRef(false);
+  const discarded = useRef(false);
+  const errorRef = useRef(error);
+  errorRef.current = error;
+  const textRef = useRef(text);
+  textRef.current = text;
+
+  useEffect(() => {
+    if (!draftKey) return;
+    let alive = true;
+    void getCommentDraft(draftKey).then((d) => {
+      // Don't clobber anything typed while the draft was loading.
+      if (!alive || touched.current || !d || !d.trim()) return;
+      if (d === initialText) return;
+      setText(d);
+      setRestored(true);
+    });
+    return () => {
+      alive = false;
+    };
+    // Mount-only: a composer instance is bound to one target.
+  }, []);
+
+  useEffect(() => {
+    if (!draftKey || !touched.current) return;
+    const id = setTimeout(() => {
+      if (discarded.current) return;
+      if (text.trim() && text !== initialText)
+        writeCommentDraft(draftKey, text);
+      else writeCommentDraft(draftKey, "");
+    }, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [text, draftKey, initialText]);
+
+  // On unmount: a successful hand-off (submitted, no error showing) clears the
+  // draft; otherwise flush the latest text so nothing typed is lost.
+  useEffect(
+    () => () => {
+      if (!draftKey) return;
+      if (discarded.current || (submitted.current && !errorRef.current)) {
+        void clearCommentDraft(draftKey);
+        return;
+      }
+      const latest = textRef.current;
+      if (touched.current && latest.trim() && latest !== initialText)
+        writeCommentDraft(draftKey, latest);
+    },
+    [],
+  );
+
+  // --- Submit / error (W3, W9, W33) ----------------------------------------
+  const trimmed = text.trim();
+  const changed = mode !== "edit" || trimmed !== initialText.trim();
+  const tooLong = overLimit(text, limit);
+  const canSend = trimmed.length > 0 && changed && !tooLong && !submitting;
+
+  const submit = () => {
+    if (!canSend) return;
+    submitted.current = true;
+    const extra = subject ? { subject: subjectText.trim() } : undefined;
+    const result = extra ? onSubmit(trimmed, extra) : onSubmit(trimmed);
+    if (result && typeof (result as Promise<unknown>).then === "function") {
+      (result as Promise<unknown>).catch(() => {
+        submitted.current = false;
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (error) {
+      submitted.current = false;
+      playHaptic("warning");
+    }
+  }, [error]);
+
+  // --- Cancel (W1, W26) ------------------------------------------------------
+  const dirty = trimmed.length > 0 && text !== initialText;
+  const noun =
+    mode === "edit" ? "changes" : mode === "message" ? "message" : "reply";
+  const requestCancel = () => {
+    if (!dirty) {
+      if (draftKey && !text.trim()) void clearCommentDraft(draftKey);
+      onCancel();
+      return;
+    }
+    Keyboard.dismiss();
+    setConfirmOpen(true);
+  };
+  const confirmItems: ActionItem[] = [
+    {
+      label: `Discard ${noun}`,
+      icon: "trash-outline",
+      destructive: true,
+      onPress: () => {
+        discarded.current = true;
+        if (draftKey) writeCommentDraft(draftKey, "");
+        onCancel();
+      },
+    },
+    ...(draftKey
+      ? [
+          {
+            label: "Save draft",
+            icon: "bookmark-outline" as const,
+            onPress: () => {
+              writeCommentDraft(draftKey, text);
+              onCancel();
+            },
+          },
+        ]
+      : []),
+    {
+      label: "Keep editing",
+      icon: "create-outline",
+      onPress: () => editorRef.current?.focus(),
+    },
+  ];
+
+  const discardRestored = () => {
+    touched.current = true;
+    setText(initialText);
+    setRestored(false);
+    if (draftKey) writeCommentDraft(draftKey, "");
+  };
+
+  // --- Layout (W8, W39) ------------------------------------------------------
+  const sheetStyle = useAnimatedStyle(() => ({
+    marginBottom: Math.max(keyboard.value, insets.bottom),
+  }));
+  // Expanded: the input takes what's left above the keyboard under the chrome.
+  const chrome = 200 + (parent ? 64 : 0) + (subject ? 52 : 0);
+  const expandedMax = Math.max(
+    160,
+    winH - insets.top - Math.max(keyboardNow, insets.bottom) - chrome,
+  );
+  const inputMax = expanded ? expandedMax : 240;
+
+  const a11ySubmit = submitLabel === "Post" ? "Post comment" : submitLabel;
+
+  const editor = useMarkdownEditor({
+    value: text,
+    onChangeValue: (v) => {
+      touched.current = true;
+      setText(v);
+    },
+    placeholder,
+    accessibilityLabel: "Comment text",
+    source,
+    customEmojis,
+    popularEmoji,
+    emojiInstance,
+    autoFocus: true,
+    editable: !submitting,
+    maxHeight: inputMax,
+    limit,
+    onUploadImage,
+    previewing,
+    onPreviewingChange: setPreviewing,
+  });
+  const editorRef = { current: editor.handle };
 
   return (
     <View
-      style={[
-        StyleSheet.absoluteFill,
-        styles.backdrop,
-        styles.flexEnd,
-        { backgroundColor: t.colors.overlay },
-      ]}
+      style={[StyleSheet.absoluteFill, styles.backdrop, styles.flexEnd]}
+      testID={testID}
     >
+      {/* Tapping the dim only dismisses the keyboard (W1); not a VO element. */}
       <Pressable
-        style={StyleSheet.absoluteFill}
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss composer"
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim }]}
+        onPress={() => Keyboard.dismiss()}
+        accessible={false}
+        importantForAccessibility="no"
+        testID="composer-backdrop"
       />
-      <View
+      <Animated.View
+        accessibilityViewIsModal
+        onAccessibilityEscape={requestCancel}
         style={[
           styles.sheet,
           {
             backgroundColor: t.colors.bgElevated,
             borderColor: t.colors.border,
-            // Lift above the keyboard (deterministic), else respect the home bar.
-            marginBottom: keyboard > 0 ? keyboard : insets.bottom,
+            borderTopLeftRadius: t.radius.sheet,
+            borderTopRightRadius: t.radius.sheet,
+            paddingHorizontal: t.spacing.lg,
           },
+          expanded && { flex: 1, marginTop: insets.top + t.spacing.sm },
+          sheetStyle,
         ]}
       >
         <View style={styles.bar}>
-          <Pressable
-            onPress={onCancel}
-            hitSlop={10}
-            accessibilityRole="button"
+          <Button
+            title="Cancel"
+            variant="ghost"
+            size="sm"
             accessibilityLabel="Cancel comment"
-          >
-            <Text style={[t.type.meta, { color: t.colors.textSecondary }]}>
-              Cancel
-            </Text>
-          </Pressable>
-          <Text
-            style={[
-              t.type.meta,
-              { color: t.colors.textTertiary, flex: 1, textAlign: "center" },
-            ]}
-            numberOfLines={1}
-          >
-            {contextLabel}
-          </Text>
-          <Pressable
-            onPress={() => canSend && onSubmit(text.trim())}
-            disabled={!canSend}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={
-              submitLabel === "Post" ? "Post comment" : submitLabel
-            }
-            accessibilityState={{ disabled: !canSend }}
-          >
-            {submitting ? (
-              <ActivityIndicator color={t.colors.accentText} />
-            ) : (
-              <Text
-                style={[
-                  t.type.meta,
-                  {
-                    color: canSend
-                      ? t.colors.accentText
-                      : t.colors.textTertiary,
-                    fontWeight: "700",
-                  },
-                ]}
-              >
-                {submitLabel}
-              </Text>
-            )}
-          </Pressable>
+            onPress={requestCancel}
+          />
+          <View style={styles.center}>
+            <JText
+              variant="label"
+              tone="secondary"
+              numberOfLines={1}
+              style={styles.centerText}
+            >
+              {contextLabel}
+            </JText>
+            {identity ? (
+              <View style={styles.identity}>
+                <IdentityPill
+                  account={identity}
+                  prefix="as"
+                  onPress={onIdentityPress}
+                  testID="composer-identity"
+                />
+              </View>
+            ) : null}
+          </View>
+          {submitting ? (
+            <View style={styles.spinner}>
+              <ActivityIndicator
+                color={t.colors.accentText}
+                accessibilityLabel="Sending"
+              />
+            </View>
+          ) : (
+            <Button
+              title={submitLabel}
+              size="sm"
+              disabled={!canSend}
+              accessibilityLabel={a11ySubmit}
+              onPress={submit}
+            />
+          )}
         </View>
 
-        <MarkdownInput
-          value={text}
-          onChangeValue={setText}
-          placeholder="Share your thoughts…"
-          accessibilityLabel="Comment text"
-          source={source}
-          customEmojis={customEmojis}
-          popularEmoji={popularEmoji}
-          emojiInstance={emojiInstance}
-          autoFocus
-          editable={!submitting}
-        />
-      </View>
+        {restored ? (
+          <View style={styles.row}>
+            <JText variant="small" tone="tertiary" style={styles.flex}>
+              Draft restored
+            </JText>
+            <Button
+              title="Discard"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel="Discard restored draft"
+              onPress={discardRestored}
+            />
+          </View>
+        ) : null}
+
+        {parent ? (
+          <View
+            style={[
+              styles.parent,
+              {
+                borderLeftColor: t.colors.border,
+                maxHeight: parentOpen ? winH * 0.4 : undefined,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => setParentOpen((o) => !o)}
+              accessibilityRole="button"
+              accessibilityLabel={`${parent.author} wrote`}
+              accessibilityHint={
+                parentOpen ? "Collapse the excerpt" : "Expand the excerpt"
+              }
+              accessibilityState={{ expanded: parentOpen }}
+              style={styles.flex}
+            >
+              <JText variant="small" tone="tertiary">
+                {parent.author}
+              </JText>
+              {parentOpen ? (
+                <ScrollView style={{ maxHeight: winH * 0.4 - 24 }}>
+                  <Markdown source={parent.markdown} />
+                </ScrollView>
+              ) : (
+                <JText variant="small" tone="secondary" numberOfLines={3}>
+                  {parent.markdown}
+                </JText>
+              )}
+            </Pressable>
+            <Button
+              title="Quote"
+              variant="ghost"
+              size="sm"
+              icon="chatbox-ellipses-outline"
+              accessibilityLabel={`Quote ${parent.author}`}
+              disabled={previewing || submitting}
+              onPress={() => {
+                touched.current = true;
+                editorRef.current?.insertQuote(parent.markdown);
+              }}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.row}>
+          <SegmentedControl
+            label="Editor"
+            value={previewing ? "preview" : "write"}
+            onChange={(v) => setPreviewing(v === "preview")}
+            options={[
+              { id: "write", label: "Write" },
+              { id: "preview", label: "Preview" },
+            ]}
+            style={styles.segment}
+          />
+          <View style={styles.flex} />
+          <IconButton
+            icon={expanded ? "contract-outline" : "expand-outline"}
+            label={expanded ? "Shrink composer" : "Expand composer"}
+            size="md"
+            tone="secondary"
+            onPress={() => setExpanded((e) => !e)}
+          />
+        </View>
+
+        {subject ? (
+          <TextInput
+            value={subjectText}
+            onChangeText={(s) => {
+              touched.current = true;
+              setSubjectText(s);
+            }}
+            placeholder={subject.placeholder ?? "Subject (optional)"}
+            placeholderTextColor={t.colors.textTertiary}
+            maxLength={100}
+            editable={!submitting}
+            accessibilityLabel="Message subject"
+            style={[
+              t.type.body,
+              styles.subject,
+              { color: t.colors.text, borderBottomColor: t.colors.border },
+            ]}
+          />
+        ) : null}
+
+        <View style={expanded ? styles.flex : undefined}>{editor.input}</View>
+
+        {error ? (
+          <View
+            style={[styles.row, styles.error]}
+            accessibilityLiveRegion="assertive"
+          >
+            <JText
+              variant="small"
+              tone="danger"
+              style={styles.flex}
+              accessibilityRole="alert"
+            >
+              {error}
+            </JText>
+            {errorAction ? (
+              <Button
+                title={errorAction.label}
+                variant="ghost"
+                size="sm"
+                onPress={errorAction.onPress}
+              />
+            ) : null}
+            <Button
+              title="Retry"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel="Retry"
+              disabled={submitting}
+              onPress={onRetry ?? submit}
+            />
+          </View>
+        ) : null}
+
+        {/* Pinned under the input, riding the keyboard with the sheet. */}
+        {editor.toolbar}
+      </Animated.View>
+      {editor.overlays}
+
+      <ActionSheet
+        visible={confirmOpen}
+        title={`Discard this ${noun === "changes" ? "edit" : noun}?`}
+        items={confirmItems}
+        onClose={() => setConfirmOpen(false)}
+      />
     </View>
   );
 }
@@ -144,16 +559,32 @@ export function CommentComposer({
 const styles = StyleSheet.create({
   backdrop: { zIndex: 200 },
   flexEnd: { flex: 1, justifyContent: "flex-end" },
-  sheet: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-  },
+  flex: { flex: 1 },
+  sheet: { borderTopWidth: StyleSheet.hairlineWidth },
   bar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
-    gap: 12,
+    paddingVertical: 6,
+    gap: 8,
   },
+  center: { flex: 1, alignItems: "center" },
+  centerText: { textAlign: "center" },
+  identity: { marginTop: 2, maxWidth: "100%" },
+  spinner: { minWidth: 56, minHeight: 32, justifyContent: "center" },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  parent: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    borderLeftWidth: 3,
+    paddingLeft: 8,
+    marginVertical: 4,
+    gap: 4,
+  },
+  segment: { minWidth: 180 },
+  subject: {
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginBottom: 4,
+  },
+  error: { paddingVertical: 4 },
 });

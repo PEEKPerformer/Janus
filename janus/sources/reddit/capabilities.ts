@@ -51,5 +51,12 @@ export const REDDIT_CAPABILITIES: SourceCapabilities = {
   supportsImageUpload: true,
   supportsRules: true,
   supportsWiki: true,
+  limits: {
+    title: 300,
+    postBody: 40000,
+    comment: 10000,
+    message: 10000,
+    reportReason: 100,
+  },
   markdownInput: "html",
 };

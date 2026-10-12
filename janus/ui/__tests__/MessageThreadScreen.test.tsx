@@ -8,6 +8,11 @@ import {
   mockRoute,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
+import {
+  draftKeys,
+  writeCommentDraft,
+  peekCommentDraft,
+} from "../../app/drafts";
 
 const corr = buildId({
   source: "lemmy",
@@ -84,5 +89,107 @@ describe("MessageThreadScreen", () => {
       }),
     );
     expect(await screen.findByText("hello back")).toBeTruthy();
+  });
+
+  const me = {
+    account: {
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "user",
+        nativeId: "me",
+      }),
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "me",
+      isGuest: false,
+    },
+  };
+
+  it("shows a sending bubble at once, then a failed one that retries on tap", async () => {
+    let fail = true;
+    const sendMessage = jest.fn(
+      () =>
+        new Promise<void>((resolve, reject) =>
+          setTimeout(() => (fail ? reject(new Error("x")) : resolve()), 20),
+        ),
+    );
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    fireEvent.changeText(
+      await screen.findByLabelText("Message text"),
+      "are you there",
+    );
+    fireEvent.press(screen.getByLabelText("Send message"));
+    // Instant bubble, marked as sending, input cleared.
+    expect(screen.getByText("are you there")).toBeTruthy();
+    expect(screen.getByText("Sending…")).toBeTruthy();
+    expect(screen.getByLabelText("Message text").props.value).toBe("");
+
+    expect(
+      await screen.findByText("Not delivered · Tap to retry"),
+    ).toBeTruthy();
+    fail = false;
+    fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText("Not delivered · Tap to retry")).toBeNull(),
+    );
+    expect(screen.getByText("are you there")).toBeTruthy();
+  });
+
+  it("marks received unread messages read when the thread opens", async () => {
+    const markRead = jest.fn(async () => {});
+    const unread = { ...dm("pm:7", "ping", false), read: false };
+    const mine = { ...dm("pm:8", "pong", true), read: false };
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [unread, mine] }),
+        markRead,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await screen.findByText("ping");
+    await waitFor(() => expect(markRead).toHaveBeenCalledWith(unread.id, true));
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores and keeps a per-conversation draft", async () => {
+    const key = draftKeys.dm("lemmy", "lemmy.world", corr);
+    writeCommentDraft(key, "half typed");
+    const sendMessage = jest.fn(async () => {});
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Message text").props.value).toBe(
+        "half typed",
+      ),
+    );
+    fireEvent.press(screen.getByLabelText("Send message"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    expect(peekCommentDraft(key)).toBeUndefined();
+  });
+
+  it("says which account is sending", async () => {
+    const adapters = makeAdapters({
+      lemmy: { ...me, getMessageThread: async () => ({ items: [] }) },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    const input = await screen.findByLabelText("Message text");
+    expect(input.props.placeholder).toBe("Message as me · lemmy.world");
+    expect(screen.getByLabelText("as me on lemmy.world")).toBeTruthy();
   });
 });

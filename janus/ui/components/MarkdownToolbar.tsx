@@ -1,80 +1,129 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons, Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
+import { ActionSheet, type ActionItem } from "./ActionSheet";
 import type { FormatAction } from "../markdownEditor";
 
 type McIcon = keyof typeof MaterialCommunityIcons.glyphMap;
 
-const ACTIONS: { action: FormatAction; icon: McIcon; label: string }[] = [
+interface ToolDef {
+  action: FormatAction;
+  icon: McIcon;
+  label: string;
+}
+
+/** Ordered by how often they're used (W25); the rest live under "More". */
+const PRIMARY: ToolDef[] = [
   { action: "bold", icon: "format-bold", label: "Bold" },
   { action: "italic", icon: "format-italic", label: "Italic" },
-  {
-    action: "strikethrough",
-    icon: "format-strikethrough",
-    label: "Strikethrough",
-  },
   { action: "link", icon: "link-variant", label: "Link" },
   { action: "quote", icon: "format-quote-close", label: "Quote" },
-  { action: "bullet", icon: "format-list-bulleted", label: "Bulleted list" },
-  { action: "numbered", icon: "format-list-numbered", label: "Numbered list" },
-  { action: "heading", icon: "format-header-pound", label: "Heading" },
-  { action: "code", icon: "code-tags", label: "Inline code" },
-  { action: "codeblock", icon: "code-braces", label: "Code block" },
   { action: "spoiler", icon: "eye-off-outline", label: "Spoiler" },
+  { action: "bullet", icon: "format-list-bulleted", label: "Bulleted list" },
 ];
 
+const MORE: {
+  action: FormatAction;
+  icon: ActionItem["icon"];
+  label: string;
+}[] = [
+  { action: "strikethrough", icon: "remove-outline", label: "Strikethrough" },
+  { action: "numbered", icon: "list-outline", label: "Numbered list" },
+  { action: "heading", icon: "text-outline", label: "Heading" },
+  { action: "code", icon: "code-outline", label: "Inline code" },
+  { action: "codeblock", icon: "code-slash-outline", label: "Code block" },
+];
+
+const BTN = 44;
+
 /**
- * The comment editor's formatting bar. Rendered inside an InputAccessoryView so
- * it sits directly above the keyboard (the old hint-row buttons were hidden
- * behind it). Hosts the markdown format actions plus — prominently — the custom
- * emoji button and a preview toggle.
+ * The markdown editor's formatting bar (W25): Bold, Italic, Link, Quote,
+ * Spoiler, Bulleted list, then "More formatting" (an ActionSheet with the
+ * rest). Trailing: emoji (when the instance has custom emoji), image (when the
+ * host can upload), and the preview toggle (unless the host shows its own
+ * Write/Preview control). Every button is a 44pt target. While previewing, the
+ * format/emoji/image buttons are disabled — they'd edit text you can't see.
+ *
+ * API:
+ *   <MarkdownToolbar
+ *     onFormat(action)            // a format button (or a "More" item) tapped
+ *     onEmoji?                    // show the custom-emoji button
+ *     onImage?                    // show the insert-image button (W29)
+ *     imageBusy?                  // an upload is in flight (button shows busy)
+ *     onTogglePreview?            // show the preview toggle
+ *     previewing                  // preview mode → format buttons disabled
+ *     trailing?: ReactNode        // e.g. a CharCounter, right-aligned
+ *   />
  */
 export function MarkdownToolbar({
   onFormat,
   onEmoji,
+  onImage,
+  imageBusy,
   onTogglePreview,
   previewing,
+  trailing,
 }: {
   onFormat: (action: FormatAction) => void;
   /** Shown only when the instance has custom emoji (e.g. hexbear). */
   onEmoji?: () => void;
-  onTogglePreview: () => void;
+  onImage?: () => void;
+  imageBusy?: boolean;
+  onTogglePreview?: () => void;
   previewing: boolean;
+  trailing?: React.ReactNode;
 }) {
   const t = useTheme();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [overflow, setOverflow] = useState({ content: 0, viewport: 0, x: 0 });
+  const showFade =
+    overflow.content > overflow.viewport + 2 &&
+    overflow.x + overflow.viewport < overflow.content - 2;
+
   const btn = (
     key: string,
-    icon: McIcon,
+    icon: React.ReactNode,
     label: string,
     onPress: () => void,
-    active = false,
+    opts: { active?: boolean; disabled?: boolean; busy?: boolean } = {},
   ) => (
     <Pressable
       key={key}
       onPress={onPress}
+      disabled={opts.disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
+      accessibilityState={{
+        selected: !!opts.active,
+        disabled: !!opts.disabled,
+        busy: !!opts.busy,
+      }}
       style={({ pressed }) => [
         styles.btn,
         {
-          backgroundColor: active
+          backgroundColor: opts.active
             ? t.colors.accentActive
             : pressed
               ? t.colors.cardPressed
               : "transparent",
           borderRadius: t.radius.sm,
+          opacity: opts.disabled ? 0.35 : 1,
         },
       ]}
     >
-      <MaterialCommunityIcons
-        name={icon}
-        size={20}
-        color={active ? "#fff" : t.colors.text}
-      />
+      {icon}
     </Pressable>
   );
+  const mc = (name: McIcon, active = false) => (
+    <MaterialCommunityIcons
+      name={name}
+      size={t.iconSize.md}
+      color={active ? t.colors.onAccent : t.colors.text}
+    />
+  );
+
+  const fadeSteps = [0.0, 0.45, 0.8];
 
   return (
     <View
@@ -86,46 +135,100 @@ export function MarkdownToolbar({
         },
       ]}
     >
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="always"
-        contentContainerStyle={styles.scroll}
-        style={styles.flex}
-      >
-        {ACTIONS.map((a) =>
-          btn(a.action, a.icon, a.label, () => onFormat(a.action)),
-        )}
-      </ScrollView>
+      <View style={styles.flex}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="always"
+          contentContainerStyle={styles.scroll}
+          onLayout={(e) => {
+            const viewport = e.nativeEvent.layout.width;
+            setOverflow((o) => ({ ...o, viewport }));
+          }}
+          onContentSizeChange={(content) =>
+            setOverflow((o) => ({ ...o, content }))
+          }
+          onScroll={(e) => {
+            const x = e.nativeEvent.contentOffset.x;
+            setOverflow((o) => (Math.abs(o.x - x) > 4 ? { ...o, x } : o));
+          }}
+          scrollEventThrottle={64}
+        >
+          {PRIMARY.map((a) =>
+            btn(a.action, mc(a.icon), a.label, () => onFormat(a.action), {
+              disabled: previewing,
+            }),
+          )}
+          {btn(
+            "more",
+            mc("dots-horizontal"),
+            "More formatting",
+            () => setMoreOpen(true),
+            { disabled: previewing },
+          )}
+        </ScrollView>
+        {/* Trailing-edge fade: hints the row scrolls (no gradient lib, so a
+            few stepped strips of the bar colour). */}
+        {showFade ? (
+          <View pointerEvents="none" style={styles.fade}>
+            {fadeSteps.map((a) => (
+              <View
+                key={a}
+                style={[
+                  styles.fadeStep,
+                  { backgroundColor: withAlpha(t.colors.bgElevated, a) },
+                ]}
+              />
+            ))}
+          </View>
+        ) : null}
+      </View>
 
       <View style={[styles.trailing, { borderLeftColor: t.colors.border }]}>
-        {onEmoji
-          ? btn("emoji", "emoticon-happy-outline", "Insert emoji", onEmoji)
+        {trailing}
+        {onImage
+          ? btn(
+              "image",
+              mc("image-outline"),
+              imageBusy ? "Uploading image" : "Insert image",
+              onImage,
+              { disabled: previewing || imageBusy, busy: imageBusy },
+            )
           : null}
-        <Pressable
-          onPress={onTogglePreview}
-          accessibilityRole="button"
-          accessibilityLabel={previewing ? "Edit" : "Preview"}
-          accessibilityState={{ selected: previewing }}
-          style={({ pressed }) => [
-            styles.btn,
-            {
-              backgroundColor: previewing
-                ? t.colors.accentActive
-                : pressed
-                  ? t.colors.cardPressed
-                  : "transparent",
-              borderRadius: t.radius.sm,
-            },
-          ]}
-        >
-          <Ionicons
-            name={previewing ? "create-outline" : "eye-outline"}
-            size={20}
-            color={previewing ? "#fff" : t.colors.text}
-          />
-        </Pressable>
+        {onEmoji
+          ? btn(
+              "emoji",
+              mc("emoticon-happy-outline"),
+              "Insert emoji",
+              onEmoji,
+              { disabled: previewing },
+            )
+          : null}
+        {onTogglePreview
+          ? btn(
+              "preview",
+              <Ionicons
+                name={previewing ? "create-outline" : "eye-outline"}
+                size={t.iconSize.md}
+                color={previewing ? t.colors.onAccent : t.colors.text}
+              />,
+              previewing ? "Edit" : "Preview",
+              onTogglePreview,
+              { active: previewing },
+            )
+          : null}
       </View>
+
+      <ActionSheet
+        visible={moreOpen}
+        title="Formatting"
+        items={MORE.map((m) => ({
+          label: m.label,
+          icon: m.icon,
+          onPress: () => onFormat(m.action),
+        }))}
+        onClose={() => setMoreOpen(false)}
+      />
     </View>
   );
 }
@@ -135,22 +238,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 4,
-    minHeight: 46,
+    paddingHorizontal: 2,
+    minHeight: BTN + 4,
   },
   flex: { flex: 1 },
-  scroll: { alignItems: "center", gap: 2, paddingHorizontal: 2 },
+  scroll: { alignItems: "center", paddingHorizontal: 2 },
+  fade: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    flexDirection: "row",
+  },
+  fadeStep: { width: 8 },
   trailing: {
     flexDirection: "row",
     alignItems: "center",
     borderLeftWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 4,
+    paddingLeft: 2,
     marginLeft: 2,
-    gap: 2,
   },
   btn: {
-    width: 38,
-    height: 38,
+    width: BTN,
+    height: BTN,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -5,7 +5,11 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { EmojiPicker, filterEmoji } from "../components/EmojiPicker";
+import {
+  EmojiPicker,
+  emojiSpokenLabel,
+  filterEmoji,
+} from "../components/EmojiPicker";
 import * as Recent from "../recentEmoji";
 import type { CustomEmoji } from "../../core/model";
 
@@ -63,7 +67,7 @@ describe("EmojiPicker", () => {
 
     // Search narrows the grid; tapping inserts.
     fireEvent.changeText(screen.getByLabelText("Search emoji"), "lenin");
-    fireEvent.press(screen.getByLabelText(":lenin-laugh:"));
+    fireEvent.press(screen.getByLabelText("lenin laugh"));
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ shortcode: "lenin-laugh" }),
     );
@@ -92,10 +96,21 @@ describe("EmojiPicker", () => {
 
     // Picking records to the instance's recent list.
     fireEvent.changeText(screen.getByLabelText("Search emoji"), "marx");
-    fireEvent.press(screen.getByLabelText(":marx-hi:"));
+    fireEvent.press(screen.getByLabelText("marx hi"));
     expect(record).toHaveBeenCalledWith("hexbear.net", "marx-hi");
 
     load.mockRestore();
     record.mockRestore();
+  });
+});
+
+describe("emojiSpokenLabel", () => {
+  it("prefers alt text, else speaks the shortcode as words", () => {
+    expect(
+      emojiSpokenLabel({ ...emoji("cat_girl-heart", "Cats"), altText: "" }),
+    ).toBe("cat girl heart");
+    expect(
+      emojiSpokenLabel({ ...emoji("x", "Cats"), altText: "A waving cat" }),
+    ).toBe("A waving cat");
   });
 });

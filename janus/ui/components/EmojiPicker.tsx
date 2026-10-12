@@ -6,12 +6,14 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { useTheme } from "../theme";
+import { Chip } from "./Chip";
+import { Sheet } from "./Sheet";
 import { loadRecentEmoji, recordRecentEmoji } from "../recentEmoji";
 import type { CustomEmoji } from "../../core/model";
 
@@ -52,6 +54,49 @@ export function filterEmoji(
 }
 
 const COLS = 6;
+
+/** What VoiceOver reads for an emoji: its alt text, else the shortcode as words (W31). */
+export function emojiSpokenLabel(e: CustomEmoji): string {
+  const alt = e.altText?.trim();
+  if (alt) return alt;
+  return e.shortcode.replace(/[-_:]+/g, " ").trim();
+}
+
+/**
+ * The picker presented on the shared {@link Sheet} (keyboard-aware, so the
+ * search keyboard lifts the grid instead of covering it). Mount it once in the
+ * editor and drive it with `visible`.
+ */
+export function EmojiPickerSheet({
+  visible,
+  onClose,
+  ...picker
+}: {
+  visible: boolean;
+  emojis: CustomEmoji[];
+  popular: string[];
+  instance?: string;
+  onSelect: (emoji: CustomEmoji) => void;
+  onClose: () => void;
+}) {
+  const { height } = useWindowDimensions();
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      keyboardAware
+      scrollable={false}
+      maxHeight={0.75}
+      dismissLabel="Close emoji picker"
+      accessibilityLabel="Emoji picker"
+      testID="emoji-sheet"
+    >
+      <View style={{ height: Math.round(height * 0.5) }}>
+        <EmojiPicker {...picker} onClose={onClose} />
+      </View>
+    </Sheet>
+  );
+}
 
 /**
  * Custom-emoji picker for the composer. Thousands of emoji, so it's a
@@ -139,154 +184,114 @@ export function EmojiPicker({
   }, [searching, query, tab, emojis, recentList, popularList, popularIndex]);
 
   return (
-    <View
-      style={[
-        StyleSheet.absoluteFill,
-        styles.backdrop,
-        { backgroundColor: t.colors.overlay },
-      ]}
-    >
-      <SafeAreaView
-        edges={["bottom"]}
-        style={[
-          styles.sheet,
-          {
-            backgroundColor: t.colors.bgElevated,
-            borderColor: t.colors.border,
-          },
-        ]}
-      >
-        <View style={styles.bar}>
-          <View
-            style={[
-              styles.search,
-              {
-                backgroundColor: t.colors.bg,
-                borderColor: t.colors.border,
-                borderRadius: t.radius.md,
-              },
-            ]}
-          >
-            <Ionicons name="search" size={15} color={t.colors.textTertiary} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Search emoji"
-              placeholderTextColor={t.colors.textTertiary}
-              style={[
-                t.type.meta,
-                styles.searchInput,
-                { color: t.colors.text },
-              ]}
-              accessibilityLabel="Search emoji"
-            />
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close emoji picker"
-            style={{ marginLeft: 10 }}
-          >
-            <Ionicons name="close" size={22} color={t.colors.text} />
-          </Pressable>
-        </View>
-
-        {!searching ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.tabsWrap}
-            contentContainerStyle={{ paddingHorizontal: 8, gap: 6 }}
-          >
-            {categories.map((c) => {
-              const active = c === tab;
-              return (
-                <Pressable
-                  key={c}
-                  onPress={() => setTab(c)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={c}
-                  style={[
-                    styles.tab,
-                    { borderRadius: t.radius.pill },
-                    active
-                      ? { backgroundColor: t.colors.accentActive }
-                      : { backgroundColor: t.colors.bg },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      t.type.small,
-                      {
-                        color: active ? "#fff" : t.colors.textSecondary,
-                        fontWeight: "600",
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {c}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : null}
-
-        <View style={styles.gridWrap}>
-          <FlashList
-            data={grid}
-            numColumns={COLS}
-            keyExtractor={(e) => e.shortcode}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="none"
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => select(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`:${item.shortcode}:`}
-                style={styles.cell}
-              >
-                <Image
-                  source={{ uri: item.url }}
-                  style={styles.emoji}
-                  contentFit="contain"
-                  recyclingKey={item.shortcode}
-                  cachePolicy="memory-disk"
-                />
-              </Pressable>
-            )}
-            ListEmptyComponent={
-              <Text
-                style={[
-                  t.type.meta,
-                  {
-                    color: t.colors.textTertiary,
-                    textAlign: "center",
-                    marginTop: 24,
-                  },
-                ]}
-              >
-                No emoji found.
-              </Text>
-            }
+    <View style={styles.fill}>
+      <View style={styles.bar}>
+        <View
+          style={[
+            styles.search,
+            {
+              backgroundColor: t.colors.bg,
+              borderColor: t.colors.border,
+              borderRadius: t.radius.md,
+            },
+          ]}
+        >
+          <Ionicons name="search" size={15} color={t.colors.textTertiary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Search emoji"
+            placeholderTextColor={t.colors.textTertiary}
+            style={[t.type.meta, styles.searchInput, { color: t.colors.text }]}
+            accessibilityLabel="Search emoji"
           />
         </View>
-      </SafeAreaView>
+        <Pressable
+          onPress={onClose}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Close emoji picker"
+          style={styles.close}
+        >
+          <Ionicons name="close" size={t.iconSize.lg} color={t.colors.text} />
+        </Pressable>
+      </View>
+
+      {!searching ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsWrap}
+          contentContainerStyle={{ paddingHorizontal: 8, gap: 6 }}
+        >
+          {categories.map((c) => (
+            <Chip
+              key={c}
+              label={c}
+              role="tab"
+              tone="accent"
+              selected={c === tab}
+              onPress={() => setTab(c)}
+              accessibilityLabel={c}
+              style={styles.tab}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      <View style={styles.gridWrap}>
+        <FlashList
+          data={grid}
+          numColumns={COLS}
+          keyExtractor={(e) => e.shortcode}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="none"
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => select(item)}
+              accessibilityRole="button"
+              accessibilityLabel={emojiSpokenLabel(item)}
+              style={styles.cell}
+            >
+              <Image
+                source={{ uri: item.url }}
+                style={styles.emoji}
+                contentFit="contain"
+                recyclingKey={item.shortcode}
+                cachePolicy="memory-disk"
+              />
+            </Pressable>
+          )}
+          ListEmptyComponent={
+            <Text
+              style={[
+                t.type.meta,
+                {
+                  color: t.colors.textTertiary,
+                  textAlign: "center",
+                  marginTop: 24,
+                },
+              ]}
+            >
+              No emoji found.
+            </Text>
+          }
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { zIndex: 300, justifyContent: "flex-end" },
-  sheet: {
-    height: "55%",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+  fill: { flex: 1 },
+  close: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
   },
   bar: {
     flexDirection: "row",
@@ -303,8 +308,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   searchInput: { flex: 1, marginLeft: 6, paddingVertical: 0 },
-  tabsWrap: { flexGrow: 0, maxHeight: 40 },
-  tab: { paddingHorizontal: 12, paddingVertical: 7, maxWidth: 180 },
+  tabsWrap: { flexGrow: 0, paddingVertical: 6 },
+  tab: { maxWidth: 180 },
   gridWrap: { flex: 1, paddingHorizontal: 6 },
   cell: {
     flex: 1,
