@@ -322,7 +322,11 @@ export function AiLensScreen({ navigation }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      <ScreenHeader title="AI Lens" back={() => navigation.goBack()} />
+      <ScreenHeader
+        title="AI Lens"
+        back={() => navigation.goBack()}
+        testID="ai-lens-header"
+      />
 
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
         <View style={[styles.intro, { backgroundColor: t.colors.bgElevated }]}>

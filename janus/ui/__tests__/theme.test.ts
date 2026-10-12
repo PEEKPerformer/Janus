@@ -15,6 +15,7 @@ import {
   hit,
   type,
   maxFontScale,
+  singleLineInputType,
 } from "../theme";
 
 describe("clampHex", () => {
@@ -180,5 +181,15 @@ describe("scales", () => {
     expect(Object.keys(maxFontScale).sort()).toEqual(Object.keys(type).sort());
     expect(maxFontScale.micro).toBe(1.2);
     expect(maxFontScale.body).toBeUndefined();
+  });
+});
+
+describe("singleLineInputType", () => {
+  it("drops lineHeight and keeps the rest of the variant", () => {
+    const s = singleLineInputType(type.body);
+    expect(s).toEqual({ fontSize: 15, fontWeight: "400" });
+    expect("lineHeight" in s).toBe(false);
+    // The shared scale itself is untouched.
+    expect(type.body.lineHeight).toBe(21);
   });
 });

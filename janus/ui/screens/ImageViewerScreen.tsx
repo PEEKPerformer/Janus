@@ -146,6 +146,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel="Close image viewer"
+          testID="image-viewer-close"
           style={styles.iconBtn}
         >
           <Ionicons name="close" size={26} color={ink} />

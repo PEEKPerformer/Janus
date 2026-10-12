@@ -383,6 +383,7 @@ const GalleryCellView = React.memo(function GalleryCellView({
       delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={label}
+      testID="gallery-cell"
       accessibilityHint={
         onLongPress
           ? "Opens full screen. Long-press for actions."

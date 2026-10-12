@@ -5,6 +5,7 @@ import type { RootStackParamList } from "../../types";
 import type { SettingsPageId } from "../../settingsIndex";
 import {
   HighlightLabelContext,
+  SettingsPageIdContext,
   type SettingsNav,
   type SettingsPageProps,
 } from "./SettingsLayout";
@@ -45,11 +46,18 @@ export function SettingsPageScreen({ navigation, route }: Props) {
   const nav = navigation as unknown as SettingsNav;
   const { page, groupId, highlight } = route.params;
   if (page === "group")
-    return <GroupDetailPage navigation={nav} groupId={groupId} />;
-  const Page = PAGES[page] ?? PAGES.feed;
+    return (
+      <SettingsPageIdContext.Provider value="group">
+        <GroupDetailPage navigation={nav} groupId={groupId} />
+      </SettingsPageIdContext.Provider>
+    );
+  const id = PAGES[page] ? page : "feed";
+  const Page = PAGES[id];
   return (
-    <HighlightLabelContext.Provider value={highlight}>
-      <Page navigation={nav} />
-    </HighlightLabelContext.Provider>
+    <SettingsPageIdContext.Provider value={id}>
+      <HighlightLabelContext.Provider value={highlight}>
+        <Page navigation={nav} />
+      </HighlightLabelContext.Provider>
+    </SettingsPageIdContext.Provider>
   );
 }

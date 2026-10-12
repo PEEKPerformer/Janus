@@ -84,6 +84,7 @@ export function FeedHeader({
         icon="search"
         label={community ? `Search in ${community.handle}` : "Search"}
         glyphSize={22}
+        testID="feed-search"
         onPress={() =>
           navigation.navigate("Search", community ? { community } : undefined)
         }
@@ -116,6 +117,7 @@ export function FeedHeader({
             label="Open menu"
             glyphSize={26}
             onPress={onOpenDrawer}
+            testID="feed-menu"
           />
         ) : undefined
       }
@@ -131,6 +133,13 @@ export function FeedHeader({
           ? "About this community"
           : "Jump to community"
       }`}
+      // A pushed community's title opens its About page; the root feed's is
+      // the community jumper. Distinct ids tell the two screens apart.
+      titleTestID={
+        caps.titleAction === "about" && community
+          ? "community-header"
+          : "feed-title"
+      }
       trailing={headerTrailing}
     />
   );

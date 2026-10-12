@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import {
   screen,
   fireEvent,
@@ -124,6 +124,35 @@ function signedInLemmy(subs: Community[] | (() => Promise<Community[]>)) {
 }
 
 describe("CommunityDrawer", () => {
+  it("keeps every keystroke of a fast burst in the jump field", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [lemmyCom("linux"), lemmyCom("privacy")],
+        searchCommunities: async () => ({ items: [] }),
+      },
+      reddit: { searchCommunities: async () => ({ items: [] }) },
+    });
+    renderDrawer({}, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    const input = screen.getByTestId("drawer-jump-input");
+    // One change event per keystroke, back to back (a hardware-keyboard burst).
+    for (const v of ["l", "li", "lin", "linu", "linux"])
+      fireEvent.changeText(input, v);
+    expect(input).toHaveDisplayValue("linux");
+    expect(screen.getByTestId("drawer-jump-clear")).toBeTruthy();
+    expect(screen.getByTestId("drawer-result-linux@lemmy.world")).toBeTruthy();
+    expect(
+      screen.queryByTestId("drawer-result-privacy@lemmy.world"),
+    ).toBeNull();
+    // The iOS cause: a lineHeight on this single-line field made UIKit drop
+    // the rest of the burst after the first character. Keep it off.
+    expect(StyleSheet.flatten(input.props.style).lineHeight).toBeUndefined();
+    fireEvent.press(screen.getByTestId("drawer-jump-clear"));
+    expect(input).toHaveDisplayValue("");
+    expect(screen.queryByTestId("drawer-jump-clear")).toBeNull();
+  });
+
   it("leads with FEEDS (+ source scope), then custom feeds, with a jump field", async () => {
     renderDrawer({}, { adapters: signedInLemmy([]) });
     expect(screen.getByLabelText("Subscribed feed")).toBeTruthy();

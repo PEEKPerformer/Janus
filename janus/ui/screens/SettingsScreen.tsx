@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { SettingsGroup } from "../components/ListGroup";
 import { ListRow } from "../components/ListRow";
 import { JText } from "../components/JText";
@@ -139,7 +139,8 @@ export function SettingsScreen({ navigation }: Props) {
           accessibilityLabel="Search settings"
           testID="settings-search"
           style={[
-            t.type.body,
+            // No lineHeight: it made iOS drop fast typing (singleLineInputType).
+            singleLineInputType(t.type.body),
             styles.searchInput,
             { color: t.colors.text, marginLeft: t.spacing.sm },
           ]}
@@ -233,23 +234,27 @@ export function SettingsScreen({ navigation }: Props) {
               icon={SETTINGS_PAGES.feed.icon}
               value={labelFor(FEED_MODES, settings.defaultFeed)}
               onPress={() => go("feed")}
+              testID="settings-row-feed"
             />
             <NavRow
               title="Comments"
               icon={SETTINGS_PAGES.comments.icon}
               value={labelFor(COMMENT_SORTS, settings.defaultCommentSort)}
               onPress={() => go("comments")}
+              testID="settings-row-comments"
             />
             <NavRow
               title="Custom feeds"
               icon={SETTINGS_PAGES.groups.icon}
               value={groups.length ? String(groups.length) : undefined}
               onPress={() => go("groups")}
+              testID="settings-row-groups"
             />
             <NavRow
               title="Gestures"
               icon={SETTINGS_PAGES.gestures.icon}
               onPress={() => go("gestures")}
+              testID="settings-row-gestures"
             />
           </SettingsGroup>
 
@@ -259,6 +264,7 @@ export function SettingsScreen({ navigation }: Props) {
               icon={SETTINGS_PAGES.appearance.icon}
               value={labelFor(APPEARANCES, settings.appearance)}
               onPress={() => go("appearance")}
+              testID="settings-row-appearance"
             />
           </SettingsGroup>
 
@@ -268,18 +274,21 @@ export function SettingsScreen({ navigation }: Props) {
               icon={SETTINGS_PAGES.filters.icon}
               value={muteCount ? String(muteCount) : undefined}
               onPress={() => go("filters")}
+              testID="settings-row-filters"
             />
             <NavRow
               title="Sensitive Content"
               icon={SETTINGS_PAGES.sensitive.icon}
               value={sensitiveValue}
               onPress={() => go("sensitive")}
+              testID="settings-row-sensitive"
             />
             <NavRow
               title="Media & Links"
               icon={SETTINGS_PAGES.media.icon}
               value={labelFor(LINK_HANDLING, settings.linkHandling)}
               onPress={() => go("media")}
+              testID="settings-row-media"
             />
             <NavRow
               title="AI Lens"
@@ -287,12 +296,14 @@ export function SettingsScreen({ navigation }: Props) {
               value={aiReady ? `Auto: ${AI_AUTO_LABELS[aiAuto]}` : "Not set up"}
               accessibilityLabel="AI Lens — on-device AI writing detection"
               onPress={() => navigation.navigate("AiLens")}
+              testID="settings-row-ai-lens"
             />
             <NavRow
               title="Plane Mode"
               icon="airplane-outline"
               value={`Auto: ${PACK_REFRESH_LABELS[packRefresh]}`}
               onPress={() => navigation.navigate("PlaneMode")}
+              testID="settings-row-plane-mode"
             />
           </SettingsGroup>
 
@@ -302,12 +313,14 @@ export function SettingsScreen({ navigation }: Props) {
               title="Privacy & Data"
               icon={SETTINGS_PAGES.privacy.icon}
               onPress={() => go("privacy")}
+              testID="settings-row-privacy"
             />
             <NavRow
               title="About Janus"
               icon={SETTINGS_PAGES.about.icon}
               value={versionLabel()}
               onPress={() => go("about")}
+              testID="settings-row-about"
             />
           </SettingsGroup>
         </>

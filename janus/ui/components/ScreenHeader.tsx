@@ -18,6 +18,7 @@
  *     leading?: ReactNode               // replaces the back button slot (e.g. hamburger IconButton)
  *     onTitlePress?: () => void         // makes the title block a button (feed switcher)
  *     titleAccessibilityLabel?: string
+ *     titleTestID?: string              // testID of the title block (the button when onTitlePress)
  *     titleAccessory?: ReactNode        // inline after the title (e.g. a chevron-down glyph)
  *     actions?: Array<{ icon; label; onPress; badge?; selected?; selectedIcon?; tone?; disabled?; testID? }>
  *                                       // rendered as IconButtons (glyph lg/24)
@@ -68,6 +69,8 @@ export interface ScreenHeaderProps {
   leading?: React.ReactNode;
   onTitlePress?: () => void;
   titleAccessibilityLabel?: string;
+  /** testID of the title block (the title button when `onTitlePress`). */
+  titleTestID?: string;
   titleAccessory?: React.ReactNode;
   actions?: HeaderAction[];
   trailing?: React.ReactNode;
@@ -90,6 +93,7 @@ export function ScreenHeader({
   leading,
   onTitlePress,
   titleAccessibilityLabel,
+  titleTestID,
   titleAccessory,
   actions,
   trailing,
@@ -184,6 +188,7 @@ export function ScreenHeader({
               (subtitle ? `${title}, ${subtitle}` : title)
             }
             hitSlop={{ top: 6, bottom: 6 }}
+            testID={titleTestID}
             style={({ pressed }) => [
               styles.titleBlock,
               { opacity: pressed ? 0.6 : 1 },
@@ -194,6 +199,7 @@ export function ScreenHeader({
         ) : (
           <View
             style={styles.titleBlock}
+            testID={titleTestID}
             accessible={!!titleAccessibilityLabel}
             accessibilityLabel={titleAccessibilityLabel}
           >

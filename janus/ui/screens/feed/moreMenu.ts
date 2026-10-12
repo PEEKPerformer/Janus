@@ -135,24 +135,28 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
       label: "Cards",
       icon: "reorder-two-outline",
       selected: layout === "cards",
+      testID: "feed-layout-cards",
       onPress: () => chooseLayout("cards"),
     },
     {
       label: "Compact",
       icon: "reorder-four-outline",
       selected: layout === "compact",
+      testID: "feed-layout-compact",
       onPress: () => chooseLayout("compact"),
     },
     {
       label: "Gallery",
       icon: "grid-outline",
       selected: layout === "gallery",
+      testID: "feed-layout-gallery",
       onPress: () => chooseLayout("gallery"),
     },
     {
       label: "Hide read posts",
       icon: "checkmark-done-outline",
       selected: hideSeenPosts,
+      testID: "feed-hide-read",
       onPress: toggleHideSeen,
     },
   );
@@ -167,6 +171,7 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
     moreItems.push({
       label: "Settings",
       icon: "settings-outline",
+      testID: "feed-menu-settings",
       onPress: () => navigation.navigate("Settings"),
     });
   }

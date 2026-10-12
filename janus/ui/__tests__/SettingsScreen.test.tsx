@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { SettingsProvider } from "../SettingsContext";
@@ -101,6 +102,40 @@ describe("SettingsScreen (root)", () => {
     expect(screen.getByText(/No settings match/)).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Clear search"));
     expect(screen.getByText("Browsing")).toBeTruthy();
+  });
+
+  it("keeps a fast burst of typing in the search field (no lineHeight)", async () => {
+    await renderRoot();
+    const input = screen.getByTestId("settings-search");
+    for (const v of ["o", "ol", "ole", "oled"]) fireEvent.changeText(input, v);
+    expect(input).toHaveDisplayValue("oled");
+    expect(screen.getByLabelText("True black")).toBeTruthy();
+    // A lineHeight on a single-line iOS field drops a burst after its first key.
+    expect(StyleSheet.flatten(input.props.style).lineHeight).toBeUndefined();
+  });
+
+  it("gives every sub-page row a stable testID", async () => {
+    await renderRoot();
+    for (const slug of [
+      "feed",
+      "comments",
+      "groups",
+      "gestures",
+      "appearance",
+      "filters",
+      "sensitive",
+      "media",
+      "ai-lens",
+      "plane-mode",
+      "privacy",
+      "about",
+    ])
+      expect(
+        screen.getByTestId(`settings-row-${slug}`, {
+          includeHiddenElements: true,
+        }),
+      ).toBeTruthy();
+    expect(screen.getByTestId("settings-accounts")).toBeTruthy();
   });
 
   it("goes back with the header's Back button", async () => {

@@ -69,6 +69,20 @@ describe("buildFeedMoreItems", () => {
     expect(labels(input())).toEqual([...LAYOUT, "Settings"]);
   });
 
+  it("gives the layout / hide-read / Settings items stable testIDs + selected", () => {
+    const items = buildFeedMoreItems(input({ layout: "compact" }));
+    expect(items.map((x) => x.testID)).toEqual([
+      "feed-layout-cards",
+      "feed-layout-compact",
+      "feed-layout-gallery",
+      "feed-hide-read",
+      "feed-menu-settings",
+    ]);
+    expect(items.filter((x) => x.selected).map((x) => x.testID)).toEqual([
+      "feed-layout-compact",
+    ]);
+  });
+
   it("root feed scoped to a group or multi: Back to <mode>", () => {
     const i = input({
       group: { id: "g", name: "G", members: [] },

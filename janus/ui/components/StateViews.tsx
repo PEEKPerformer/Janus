@@ -117,7 +117,7 @@ export function ErrorView({
   const title = titleOverride ?? human.title;
   const detail = detailOverride ?? human.detail;
   return (
-    <View style={styles.center} accessibilityRole="alert">
+    <View style={styles.center} accessibilityRole="alert" testID="error-view">
       <Ionicons
         name="cloud-offline-outline"
         size={40}

@@ -33,7 +33,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createMMKV } from "react-native-mmkv";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { DURATION, SPRING, rubberBand, useReduceMotion } from "../motion";
@@ -803,6 +803,12 @@ function CommunityDrawerImpl({
     setMenu({ title: row.handle, items });
   };
 
+  // Search hits get a stable id ("drawer-result-linux@lemmy.ml") for UI tests.
+  const resultTestID = (row: CommunityRowData) =>
+    q
+      ? `drawer-result-${row.name.toLowerCase()}@${originKeyOf(row)}`
+      : undefined;
+
   const rowA11y = (
     row: CommunityRowData,
     full: Community | undefined,
@@ -1367,6 +1373,7 @@ function CommunityDrawerImpl({
             onPress={() => selectRow(row, full)}
             onLongPress={() => openRowMenu(row, full, item.frequent)}
             {...rowA11y(row, full, item.frequent)}
+            testID={resultTestID(row)}
             trailing={
               f.pinned ? (
                 <IconButton
@@ -1394,6 +1401,7 @@ function CommunityDrawerImpl({
             onPress={() => selectRow(com, com)}
             onLongPress={() => openRowMenu(com, com, false)}
             {...rowA11y(com, com, false)}
+            testID={resultTestID(com)}
             trailing={
               item.type === "sub" ? (
                 <IconButton
@@ -1860,10 +1868,13 @@ function CommunityDrawerImpl({
                     returnKeyType="go"
                     clearButtonMode="never"
                     onSubmitEditing={onSubmitSearch}
+                    testID="drawer-jump-input"
                     accessibilityLabel="Jump to community"
                     accessibilityHint="Filters your communities and searches Reddit and Lemmy"
                     style={[
-                      t.type.body,
+                      // No lineHeight: it made iOS drop a fast burst of
+                      // keystrokes after the first (see singleLineInputType).
+                      singleLineInputType(t.type.body),
                       styles.searchInput,
                       { color: c.text, marginLeft: t.spacing.sm },
                     ]}
@@ -1875,6 +1886,7 @@ function CommunityDrawerImpl({
                       size="sm"
                       tone="tertiary"
                       onPress={() => setQuery("")}
+                      testID="drawer-jump-clear"
                       style={styles.clear}
                     />
                   ) : null}
@@ -1929,6 +1941,7 @@ function CommunityDrawerImpl({
                     {tiles.map((tile) => (
                       <FooterTile
                         key={tile.key}
+                        testID={`drawer-tile-${tile.key}`}
                         icon={tile.icon}
                         label={tile.label}
                         badge={tile.badge}
@@ -1970,11 +1983,13 @@ function FooterTile({
   label,
   badge,
   onPress,
+  testID,
 }: {
   icon: IoniconName;
   label: string;
   badge?: number;
   onPress: () => void;
+  testID?: string;
 }) {
   const t = useTheme();
   const c = t.colors;
@@ -1983,6 +1998,7 @@ function FooterTile({
   return (
     <Pressable
       onPress={onPress}
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label === "Later" ? "Read later" : label}
       accessibilityValue={count ? { text: `${count} queued` } : undefined}

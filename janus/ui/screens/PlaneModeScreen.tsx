@@ -587,6 +587,7 @@ export function PlaneModeScreen({ navigation }: Props) {
       <ScreenHeader
         title="Plane Mode"
         back={() => navigation.goBack()}
+        testID="plane-mode-header"
         actions={
           items.length > 0 && !packing
             ? [

@@ -106,6 +106,32 @@ describe("SettingsPageScreen", () => {
     expect(screen.getByText("Comments")).toBeTruthy();
     expect(screen.getByLabelText("Default comment sort")).toBeTruthy();
   });
+
+  it("gives every page stable ids: settings-page-<id> and its Back button", async () => {
+    await renderPage(
+      <SettingsPageScreen
+        navigation={nav}
+        route={{ key: "k", name: "SettingsPage", params: { page: "privacy" } }}
+      />,
+    );
+    expect(screen.getByTestId("settings-page-privacy")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("settings-page-privacy-header-back"));
+    expect(nav.goBack).toHaveBeenCalled();
+  });
+
+  it("keeps an explicit page testID (Accounts)", async () => {
+    await renderPage(
+      <SettingsPageScreen
+        navigation={nav}
+        route={{ key: "k", name: "SettingsPage", params: { page: "accounts" } }}
+      />,
+    );
+    expect(screen.getByTestId("settings-accounts-page")).toBeTruthy();
+    expect(
+      screen.getByTestId("settings-accounts-page-header-back"),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("settings-page-accounts")).toBeNull();
+  });
 });
 
 describe("Settings search highlight", () => {

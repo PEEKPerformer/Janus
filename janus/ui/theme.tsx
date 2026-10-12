@@ -195,6 +195,28 @@ export const maxFontScale: Record<TypeVariant, number | undefined> = {
 /** Cap for text inside fixed chrome (header titles, tab labels). */
 export const CHROME_MAX_FONT_SCALE = 1.3;
 
+/**
+ * A type style for a SINGLE-LINE `<TextInput>`: the variant minus its
+ * `lineHeight`. On iOS (Fabric), a field styled with a lineHeight drops every
+ * keystroke after the first in a fast burst typed into it for the first time
+ * ("linux" from a hardware keyboard lands as "l"; later bursts are fine). The
+ * lineHeight gives the text an NSParagraphStyle the field's initial typing
+ * attributes lack, and RN re-syncs typing attributes from the first character;
+ * that one-time change resets UIKit's pending key input. Controlled or not
+ * makes no difference; dropping the lineHeight does. Single-line fields don't
+ * need it (UITextField centres its one line), so size them with padding /
+ * minHeight instead.
+ *
+ *   <TextInput style={[singleLineInputType(t.type.body), styles.input]} />
+ */
+export function singleLineInputType<T extends { lineHeight?: number }>(
+  style: T,
+): Omit<T, "lineHeight"> {
+  const out: Partial<T> = { ...style };
+  delete out.lineHeight;
+  return out as Omit<T, "lineHeight">;
+}
+
 /** Multiply every text style's fontSize + lineHeight by the user's font scale. */
 function scaleType(scale: number): TypeScale {
   if (scale === 1) return baseType;

@@ -30,11 +30,18 @@ What a run does:
    rebuild into `ios/build_sim` can't swap the bundle mid-install. If the app is
    missing, the runner polls for up to 15 minutes (`--wait-app`).
 3. For each appearance (`xcrun simctl ui <udid> appearance light|dark`), it
-   uninstalls and reinstalls the app to get a fresh guest state. Use `--erase`
-   to wipe the whole simulator instead, or `--no-install` to keep the current
-   install.
+   uninstalls the app, resets the simulator's Keychain
+   (`xcrun simctl keychain <udid> reset`, see below) and reinstalls it, to get
+   a fresh guest state. Use `--erase` to wipe the whole simulator instead, or
+   `--no-install` to keep the current install.
 4. Runs each flow from `scripts/smoke/flows.json`. Every flow starts by
    relaunching the app, so a failure in one flow can't cascade into the next.
+   The shared `launchSteps` then tap `onboarding-skip` (or the header Skip)
+   if first-run onboarding is showing, and wait for the feed. A flow marked
+   `"fresh": true` (the `onboarding` flow) needs a never-launched install: it
+   runs on the appearance pass's fresh install, or reinstalls first if an
+   earlier flow already launched the app. Under `--no-install` it's reported
+   as `SKIP`.
    Inside a flow, the first failing step stops the flow and marks the remaining
    steps `skip`.
 5. Writes `report.md` and `report.json` to `--out` (default
@@ -48,14 +55,16 @@ What a run does:
 
 | Flow | What it checks |
 |---|---|
-| `launch-feed` | Fresh launch shows the feed header and at least one post card. Fails on the full-screen error view (`Retry` button). |
+| `onboarding` | Fresh install → first-run onboarding, every step: Get started → Sources: Continue → Reddit: Not now → Lemmy home: "Continue as guest on hexbear.net" (the default) → Picks: Skip → AI Lens: Maybe later (skipped on devices that can't run it) → Privacy: Don't share → the feed (home hexbear.net) lists posts and shows the "Add Reddit to this feed" card. |
+| `launch-feed` | Launch shows the feed header and at least one `post-card`. Fails on the full-screen `error-view`. |
 | `sort-new` | The sort sheet opens, picking **New** changes the header to `Sort: New` and posts reload. The flow then restores **Hot**. |
 | `gallery-reel` | ⋯ → **Gallery** shows `gallery-grid` and a media cell. Opening the cell shows the reel (`reel-close`, `reel-rail`). Closing the reel returns to the grid. The flow then restores **Compact**. |
 | `layout` | ⋯ → **Cards** (large media), then ⋯ → **Compact** (the default layout). |
-| `drawer-jump` | The menu button opens the drawer. The flow types `linux` into **Jump to community** and checks that the field holds `linux`, that community results appear, that clearing the query works, and that tapping the scrim closes the drawer. |
+| `drawer-jump` | The menu button opens the drawer. The flow types `linux` into **Jump to community** in ONE burst and checks that the field holds `linux` (regression test: only `l` used to land), that `drawer-result-linux@…` rows appear, that clearing the query works, and that tapping the scrim closes the drawer. |
 | `drawer-edge` | An edge swipe opens the drawer and a swipe on the scrim closes it. |
-| `post-community` | Opens the first post (`post-header`, vote buttons), taps the community name to open the pushed Community screen (`feed-header-back`, "About this community"), swipes back from the left edge to the post, then goes back to the feed. |
-| `settings` | Drawer → Settings. Opens each of the 13 sub-pages, checks its title heading, and goes back. **Privacy & Data** and **About** are scrolled into view first. |
+| `post-community` | Scrolls to the first non-pinned post (hexbear.net pins several long megathreads at the top), opens it, taps `post-community-link` to open the pushed Community screen (`community-header`, `feed-header-back`), swipes back from the left edge to the post, scrolls to the vote buttons, then goes back to the feed. Community names can be bare ("news"), so the flow matches the testID, not an `r/x` / `x@instance` label. |
+| `compose-guest` | Opens a non-pinned post and taps **Add a comment** (`post-reply`) as a guest: expects the sign-in toast and no composer. Nothing is ever posted. |
+| `settings` | Drawer → `drawer-tile-settings`. Opens each of the 13 sub-pages by its `settings-row-<slug>` (label fallback), checks the page id (`settings-page-<slug>`, `settings-accounts-page`, `ai-lens-header`, `plane-mode-header`) and its title heading, and goes back with the page's `…-header-back` button. **Privacy & Data** and **About** are scrolled into view first. |
 
 ## Step DSL (`flows.json`)
 
@@ -82,6 +91,28 @@ elements whose center is on screen count.
 | `{"sleep": s}` | Pause. |
 | `{"shot": "name", "delay": s, "mask": [[x,y,w,h]], "threshold": pct, "strictDiff": bool}` | Take a screenshot and diff it against the baseline. |
 | `{"launch": true}` | Relaunch the app. Every flow already starts with one, unless the flow sets `"relaunch": false`. |
+| `{"reinstall": true}` | Uninstall, reset the Keychain and reinstall (what a `"fresh"` flow gets automatically). |
+
+Flow-level keys: `"fresh": true` (needs a never-launched install, see above),
+`"launchSteps": false` (skip the shared launch steps, e.g. so onboarding isn't
+skipped), `"relaunch": false`, `"lightOnly": true`.
+
+### Stable test IDs
+
+Prefer testIDs over labels. Where a label fallback is useful, use an `any`
+selector such as `{"any": "^(feed-layout-gallery|Gallery)$"}`. The IDs the
+flows rely on:
+
+| Where | testID |
+|---|---|
+| Feed header | `feed-header` (+ `feed-header-back` on a pushed community), `feed-menu`, `feed-title` (root) / `community-header` (pushed community; opens About), `feed-sort`, `feed-search`, `feed-more` |
+| Post cards | `post-card` (the card button; its label says `, pinned.` for pinned posts), `post-card-title` |
+| Sort sheet | `sort-option-<id>` (e.g. `sort-option-new`), time-window sheet `sort-window-<window>`; rows carry `accessibilityState.selected` |
+| ⋯ menu | `feed-layout-cards` / `-compact` / `-gallery`, `feed-hide-read` (all with `selected`), `feed-menu-settings` |
+| Drawer | `community-drawer`, `drawer-jump-input`, `drawer-jump-clear`, `drawer-result-<name>@<origin>` (search hits), `drawer-tile-<key>` (`later`, `watches`, `briefing`, `plane`, `settings`, `profile`), `drawer-scrim` |
+| Post screen | `post-header`, `post-header-back`, `post-community-link`, `post-reply` |
+| Settings | `settings-root`, `settings-search`, `settings-accounts`, `settings-row-<slug>`; pages `settings-page-<slug>` + `settings-page-<slug>-header-back` (Accounts keeps `settings-accounts-page`); `ai-lens-header(-back)`, `plane-mode-header(-back)` |
+| Other | `gallery-grid`, `gallery-cell`, `reel-close`, `reel-rail`, `image-viewer-close`, `error-view`, `toast`, `promo-add-reddit`, `onboarding-*` (see the onboarding step files) |
 
 Every step also accepts `desc`, `timeout`, `settle` (seconds to wait after an
 input) and `retries`. An action step can also take a post-condition:
@@ -137,14 +168,37 @@ assertions.
   design, so the feed is Lemmy-only and shows the "Reddit needs sign-in"
   banner. The flows never sign in.
 - **Network-dependent.** Feed, gallery, community and search content come from
-  live Lemmy instances. Each flow needs *some* post, an image cell in the New
-  gallery, and a `linux` community result. If lemmy.ml or its federation is
-  down, `launch-feed` fails, which is correct, and the later flows fail too.
+  live Lemmy instances. The guest home is hexbear.net (the onboarding
+  default, and what Skip applies), whose All feed opens with several pinned
+  megathreads. Each flow needs *some* post, a non-pinned post within a few
+  screens, an image cell in the gallery, and a `linux` community result from
+  the cross-instance search. If hexbear.net is down, `launch-feed` fails,
+  which is correct, and the later flows fail too.
   The same live content makes image diffs noisy, which is why they're
   advisory.
-- **Typing.** HID typing is near-instant, and the drawer's controlled
-  `TextInput` drops every keystroke after the first in a burst. The runner
-  types one character at a time and reads the value back.
+- **Typing.** HID typing is near-instant. Single-line `TextInput`s styled
+  with a `lineHeight` used to drop every keystroke after the first in the
+  first burst typed into them; that's fixed (`singleLineInputType` in
+  `janus/ui/theme.tsx`) and `drawer-jump` types its query in one burst to
+  guard it (the jest suite asserts the style too, so the deterministic bug
+  can't come back silently). One residual remains: while the main thread is
+  busy (feed images still loading behind the drawer, remote results arriving
+  mid-burst), a machine-speed burst can occasionally lose or reorder a
+  keystroke (`l`, `lnux`, `linu`, `liuxn`). It isn't app code: a build whose
+  field had no `value` and no `onChangeText` at all (nothing in JS reacts to
+  a keystroke) dropped keys the same way. So `drawer-jump` waits for a post
+  card, pauses 1s after focusing, and allows one retry. A "passed on attempt
+  2" note on that step means the race happened, not that the lineHeight bug
+  is back. `"charDelay": s` on an `input` step still types one
+  character at a time when a field needs it.
+- **Keychain survives uninstall.** Janus counts stored accounts and the
+  legacy Keychain settings key as evidence of an existing install, and then
+  never shows first-run onboarding. `simctl uninstall` keeps the simulator's
+  Keychain, so the runner resets it on every reinstall with
+  `xcrun simctl keychain <udid> reset`. This wipes every app's Keychain on
+  that simulator, which is why the smoke test has its own simulator. When
+  reinstalling by hand to test onboarding, run the same command between the
+  uninstall and the install.
 - **Load-sensitive.** `axe describe-ui` usually takes 0.3–3 s. On a host
   that's busy with parallel `xcodebuild`/jest runs, simctl and AXe calls can
   take more than 60 s, and steps then fail on timeouts rather than on app bugs.
@@ -152,7 +206,7 @@ assertions.
   180 s for simctl launch and terminate. `--timeout-scale 2` multiplies every
   wait. The report records the host load average at the start and end of the
   run, and the runner warns when the load is above 4× the core count. On an
-  idle-ish machine (load average around 12) a full light+dark run takes about 7 minutes. Under heavy load it takes 13 minutes or more.
+  idle-ish machine (load average around 5–13) a full light+dark run (10 flows × 2) takes about 9 minutes. Under heavy load (30+) it takes 18 minutes or more.
 - **Single device geometry.** The fallback coordinates and edge-swipe points
   assume a 402×874 pt screen (iPhone 17 or 17 Pro). Element-based taps work on
   any size.

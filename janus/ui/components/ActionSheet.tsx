@@ -8,7 +8,7 @@
  *   <ActionSheet
  *     visible: boolean
  *     title?: string
- *     items: ActionItem[]     // { label, icon, onPress, destructive?, selected?, subtitle?, disabled? }
+ *     items: ActionItem[]     // { label, icon, onPress, destructive?, selected?, subtitle?, disabled?, testID? }
  *     onClose: () => void     // caller flips `visible` false here
  *     onDismissed?: () => void
  *   />
@@ -37,6 +37,8 @@ export interface ActionItem {
   /** Optional second line. */
   subtitle?: string;
   disabled?: boolean;
+  /** Stable id for tests / UI automation (the row's testID). */
+  testID?: string;
 }
 
 export function ActionSheet({
@@ -88,6 +90,7 @@ export function ActionSheet({
           surface="none"
           style={{ borderRadius: t.radius.md }}
           accessibilityLabel={item.label}
+          testID={item.testID}
           onPress={() => {
             if (!visible) return;
             playHaptic("selection");

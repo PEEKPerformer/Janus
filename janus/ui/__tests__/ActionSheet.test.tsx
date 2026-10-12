@@ -65,6 +65,7 @@ describe("ActionSheet", () => {
         icon: "flame-outline",
         onPress: () => {},
         selected: true,
+        testID: "sort-option-hot",
       },
       {
         label: "New",
@@ -91,6 +92,10 @@ describe("ActionSheet", () => {
       },
     );
     expect(screen.getByLabelText("Report")).toBeTruthy();
+    // An item's testID lands on its row (UI automation targets).
+    expect(screen.getByTestId("sort-option-hot")).toBe(
+      screen.getByLabelText("Hot"),
+    );
   });
 
   it("keeps its legacy 'Dismiss menu' label (grip) and scrim-tap close", () => {

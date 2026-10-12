@@ -39,6 +39,15 @@ export function openSettingsPage(
   });
 }
 
+/**
+ * The sub-page being rendered (SettingsPageScreen provides it). Gives every
+ * page stable ids without each one passing them: the page root is
+ * `settings-page-<id>` and its Back button `settings-page-<id>-header-back`.
+ */
+export const SettingsPageIdContext = React.createContext<
+  SettingsPageId | undefined
+>(undefined);
+
 /** How long a settings-search hit stays tinted after the page opens. */
 const HIGHLIGHT_MS = 1800;
 
@@ -78,6 +87,8 @@ export function SettingsPageLayout({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   const label = React.useContext(HighlightLabelContext);
+  const pageId = React.useContext(SettingsPageIdContext);
+  const rootTestID = testID ?? (pageId ? `settings-page-${pageId}` : undefined);
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   const revealed = useRef(false);
@@ -112,7 +123,7 @@ export function SettingsPageLayout({
   return (
     <SettingsHighlightProvider value={highlight}>
       <View
-        testID={testID}
+        testID={rootTestID}
         style={[styles.fill, { backgroundColor: t.colors.bg }]}
       >
         <ScreenHeader
@@ -120,7 +131,7 @@ export function SettingsPageLayout({
           subtitle={subtitle}
           back={() => navigation.goBack()}
           actions={actions}
-          testID={testID ? `${testID}-header` : undefined}
+          testID={rootTestID ? `${rootTestID}-header` : undefined}
         />
         {top ? (
           <View

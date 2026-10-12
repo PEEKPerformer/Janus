@@ -86,6 +86,10 @@ class Sim:
         else:
             run(["xcrun", "simctl", "terminate", self.udid, BUNDLE_ID], check=False, timeout=180)
             run(["xcrun", "simctl", "uninstall", self.udid, BUNDLE_ID], check=False, timeout=180)
+            # The Keychain survives an uninstall. Janus treats stored accounts / the legacy Keychain
+            # settings key as "existing install" evidence and then skips first-run onboarding, so wipe
+            # the simulator's Keychain to make this a genuinely fresh install.
+            run(["xcrun", "simctl", "keychain", self.udid, "reset"], check=False, timeout=120)
         run(["xcrun", "simctl", "install", self.udid, str(app)], timeout=300)
 
     def launch(self) -> None:
@@ -258,6 +262,9 @@ class Runner:
         self.appearance = "light"
         self.magick = have_magick()
         self.status_mask = spec.get("statusBarMask", [0, 0, 402, 62])
+        # True right after a fresh install, until the first launch. Flows marked "fresh" (e.g.
+        # onboarding) need it; they reinstall first when an earlier flow already launched the app.
+        self.pristine = False
 
     # --- selectors
     @staticmethod
@@ -299,8 +306,12 @@ class Runner:
         tmo = float(step.get("timeout", self.defaults.get("timeout", 15)))
         settle = float(step.get("settle", self.defaults.get("settle", 0.6)))
 
-        if "launch" in step:
+        if "reinstall" in step:
+            sim.reinstall(Path(self.a.app_copy))
+            self.pristine = True
+        elif "launch" in step:
             sim.launch()
+            self.pristine = False
         elif "wait" in step:
             el = self.wait_for(self.selector(step, "wait"), tmo)
             rec["matched"] = el["label"][:80] or el["id"]
@@ -442,9 +453,22 @@ class Runner:
         name = flow["name"]
         fr = {"flow": name, "appearance": self.appearance, "steps": [], "status": "pass"}
         t0 = time.monotonic()
-        steps = list(flow["steps"])
+        prefix: list[dict] = []
+        if flow.get("fresh") and not self.pristine:
+            # Needs a never-launched install (first-run onboarding): reinstall unless the
+            # appearance pass's own fresh install hasn't been launched yet.
+            if self.a.no_install:
+                print("    skip  (flow needs a fresh install; --no-install given)", flush=True)
+                fr["status"] = "skip"
+                fr["ms"] = 0
+                return fr
+            prefix.append({"reinstall": True, "desc": "fresh install (uninstall + Keychain reset)"})
         if flow.get("relaunch", True):
-            steps = [{"launch": True, "desc": "relaunch app", "retries": 1}] + list(self.spec.get("launchSteps", [])) + steps
+            prefix.append({"launch": True, "desc": "relaunch app", "retries": 1})
+            # "launchSteps": false — the flow handles what the app shows first (e.g. onboarding).
+            if flow.get("launchSteps", True):
+                prefix += list(self.spec.get("launchSteps", []))
+        steps = prefix + list(flow["steps"])
         failed = False
         for i, step in enumerate(steps):
             desc = step.get("desc") or json.dumps({k: v for k, v in step.items() if k != "desc"})[:90]
@@ -504,6 +528,7 @@ class Runner:
                 self.sim.appearance(mode)
                 if not self.a.no_install:
                     self.sim.reinstall(Path(self.a.app_copy), erase=self.a.erase)
+                    self.pristine = True
             except StepError as e:
                 print(f"    FAIL setup: {e}", flush=True)
                 self.results.append({"flow": "setup", "appearance": mode, "status": "fail", "ms": 0,
@@ -522,7 +547,7 @@ class Runner:
 
 
 def write_report(out: Path, meta: dict, results: list[dict]) -> tuple[Path, Path, bool]:
-    ok = all(r["status"] == "pass" for r in results)
+    ok = all(r["status"] in ("pass", "skip") for r in results)
     j = out / "report.json"
     j.write_text(json.dumps({**meta, "ok": ok, "flows": results}, indent=2))
     lines = [f"# Janus smoke — {'PASS' if ok else 'FAIL'}", "",

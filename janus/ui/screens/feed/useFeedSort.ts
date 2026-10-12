@@ -164,6 +164,7 @@ export function useFeedSort({
     label: s.label,
     icon: sortIcon(s.id),
     selected: s.id === sort,
+    testID: `sort-option-${s.id}`,
     subtitle: s.needsTimeWindow ? "Choose a time window next" : undefined,
     onPress: () => {
       if (s.needsTimeWindow) {
@@ -182,6 +183,7 @@ export function useFeedSort({
       icon: "time-outline",
       // Only check the live window when re-picking the live sort's.
       selected: pendingSort == null && w === topWindow,
+      testID: `sort-window-${w}`,
       onPress: () => {
         // Sort + window land in one render → one reload.
         if (pendingSort) chooseSort(pendingSort);
