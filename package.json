@@ -11,7 +11,8 @@
     "lint:fix": "eslint **/*.ts **/*.tsx --fix",
     "tsc": "tsc --noEmit",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "smoke": "python3 scripts/smoke/smoke.py"
   },
   "jest": {
     "preset": "jest-expo",
