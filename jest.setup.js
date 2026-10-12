@@ -28,6 +28,8 @@ jest.mock("react-native-reanimated", () => {
     useSharedValue: (init) => ({ value: init }),
     useAnimatedStyle: () => ({}),
     useAnimatedReaction: () => {},
+    // Derived values compute once from the (static) inputs.
+    useDerivedValue: (fn) => ({ value: fn() }),
     // Animations "complete" instantly: the optional completion callback fires
     // synchronously with finished=true, so code that defers work until an
     // exit animation ends (Sheet's onDismissed, ActionSheet item actions)
@@ -53,6 +55,33 @@ jest.mock("react-native-reanimated", () => {
     useEvent: () => () => {},
     useHandler: () => ({ context: {}, doDependenciesDiffer: false }),
     setGestureState: () => {},
+  };
+});
+
+// react-native-keyboard-controller: the library's shipped jest mock (views as
+// plain Views/ScrollViews, the provider as a passthrough host), with the hooks
+// the app reads re-stubbed as plain functions — the shipped ones are jest.fn()
+// with mockReturnValue, which a suite's restoreAllMocks() would wipe.
+jest.mock("react-native-keyboard-controller", () => {
+  const mock = jest.requireActual("react-native-keyboard-controller/jest");
+  const reanimated = {
+    height: { value: 0, get: () => 0, set: () => {} },
+    progress: { value: 0, get: () => 0, set: () => {} },
+  };
+  const state = {
+    height: 0,
+    duration: 0,
+    timestamp: 0,
+    target: 0,
+    type: "default",
+    appearance: "default",
+    isVisible: false,
+  };
+  return {
+    ...mock,
+    useReanimatedKeyboardAnimation: () => reanimated,
+    useKeyboardHandler: () => {},
+    useKeyboardState: (selector) => (selector ? selector(state) : state),
   };
 });
 

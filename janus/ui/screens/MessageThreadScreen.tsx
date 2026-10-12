@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import {
+  KeyboardGestureArea,
+  useKeyboardState,
+} from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { useFeed } from "../hooks";
+import { useAsync, useFeed } from "../hooks";
 import { useKeyboardOffset } from "../useKeyboardHeight";
 import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
+import { useMarkdownEditor } from "../components/MarkdownInput";
+import { popularEmojiFor } from "../emojiPopular";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
 import { ErrorView, ListSkeleton } from "../components/StateViews";
@@ -90,6 +96,15 @@ export function echoedLocalIds(
  * then settles as sent, or failed with "Not delivered · Tap to retry". Received
  * unread messages are marked read on open, and the unsent text is kept as a
  * per-conversation draft.
+ *
+ * The composer is the shared markdown editor in a compact chat layout: a
+ * growing input, a send button, the formatting bar collapsed behind "Aa", and
+ * @mention autocomplete searched on the conversation's own account.
+ *
+ * Keyboard: the list and composer ride the keyboard together, frame-synced
+ * (keyboard-controller), and the list dismisses it interactively — drag down
+ * through the composer and the keyboard follows your finger, the composer and
+ * the newest messages with it.
  */
 export function MessageThreadScreen({ route, navigation }: Props) {
   const t = useTheme();
@@ -116,11 +131,44 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     ),
   );
   const [draft, setDraft] = useState("");
+  /** The "Aa" toggle: the formatting bar is collapsed by default. */
+  const [formatOpen, setFormatOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<Row | null>(null);
   const [selectText, setSelectText] = useState<string | null>(null);
   const counter = useRef(0);
   const listRef = useRef<FlashListRef<Row>>(null);
   const typed = useRef(false);
+
+  // --- Composer: the shared markdown editor, compact -----------------------
+  const customEmojis = useAsync(
+    () =>
+      adapter.getCustomEmojis ? adapter.getCustomEmojis() : Promise.resolve([]),
+    [source, instance],
+  );
+  const editor = useMarkdownEditor({
+    value: draft,
+    onChangeValue: (v) => {
+      typed.current = true;
+      setDraft(v);
+    },
+    placeholder: `Message as ${identityLabel(adapter.account)}`,
+    accessibilityLabel: "Message text",
+    source,
+    customEmojis: customEmojis.data ?? undefined,
+    popularEmoji: popularEmojiFor(instance),
+    emojiInstance: instance,
+    minHeight: 40,
+    maxHeight: 120,
+    // @user / !community autocomplete, searched as the account you write from.
+    mentionAdapter: adapter.account.isGuest ? null : adapter,
+    inputStyle: [
+      styles.input,
+      {
+        backgroundColor: t.colors.bgElevated,
+        borderColor: t.colors.border,
+      },
+    ],
+  });
 
   // --- Draft per conversation ---------------------------------------------
   useEffect(() => {
@@ -408,6 +456,20 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     />
   );
 
+  // Ride the keyboard on the UI thread, frame-synced — including an
+  // interactive drag-to-dismiss. The keyboard covers the home-indicator area
+  // the composer's paddingBottom already reserves, so lift by the rest. The
+  // list moves WITH the composer (translate, not a resize), so the newest
+  // messages stay glued above it the way they do in Messages.
+  const liftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.max(keyboard.value - insets.bottom, 0) }],
+  }));
+  // Lifted, the list's top slides under the header; once the keyboard has
+  // settled, inset the scroll content by the same amount so the oldest
+  // messages stay reachable.
+  const settledKeyboard = useKeyboardState((s) => (s.isVisible ? s.height : 0));
+  const topInset = Math.max(settledKeyboard - insets.bottom, 0);
+
   let body: React.ReactNode;
   if ((thread.loading || autoPaging) && rows.length === 0)
     body = <ListSkeleton variant="row" />;
@@ -428,85 +490,103 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         }}
         onStartReached={thread.loadMore}
         onStartReachedThreshold={0.6}
+        // Drag down to take the keyboard away with your finger; the lifted
+        // composer and list follow it frame by frame.
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
+        contentInset={{ top: topInset }}
+        scrollIndicatorInsets={{ top: topInset }}
         ListFooterComponent={<View style={{ height: 12 }} />}
         contentContainerStyle={{ paddingTop: 8, paddingBottom: 8 }}
       />
     );
 
-  // W8: ride the keyboard on the UI thread. The keyboard height includes the
-  // home-indicator area that paddingBottom already reserves.
-  const composerStyle = useAnimatedStyle(() => ({
-    marginBottom: Math.max(keyboard.value - insets.bottom, 0),
-  }));
-
-  const canSend = draft.trim().length > 0;
-  const placeholder = `Message as ${identityLabel(adapter.account)}`;
+  const canSend = draft.trim().length > 0 && !editor.uploading;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {header}
-      <View style={styles.fill}>{body}</View>
-      <Animated.View
-        style={[
-          styles.composer,
-          {
-            borderTopColor: t.colors.border,
-            backgroundColor: t.colors.bg,
-            paddingBottom: insets.bottom + 8,
-          },
-          composerStyle,
-        ]}
-      >
-        <View style={styles.identityRow}>
-          <IdentityPill account={adapter.account} prefix="as" />
-        </View>
-        <View style={styles.inputRow}>
-          <TextInput
-            value={draft}
-            onChangeText={(v) => {
-              typed.current = true;
-              setDraft(v);
-            }}
-            placeholder={placeholder}
-            placeholderTextColor={t.colors.textTertiary}
-            multiline
+      {/* Clips the lifted list under the header. The gesture area gives
+          Android the iOS-style finger-following dismissal; on iOS the list's
+          keyboardDismissMode="interactive" does it natively. No `offset` /
+          textInputNativeID: on iOS that's an invisible input accessory view,
+          and with one attached (keyboard-controller 1.20.7) the keyboard
+          stays up over the previous screen when you go back mid-typing. */}
+      <KeyboardGestureArea style={styles.clip} interpolator="ios">
+        <Animated.View style={[styles.fill, liftStyle]}>
+          <View style={styles.fill}>{body}</View>
+          <View
             style={[
-              t.type.body,
-              styles.input,
+              styles.composer,
               {
-                backgroundColor: t.colors.bgElevated,
-                borderColor: t.colors.border,
-                color: t.colors.text,
+                borderTopColor: t.colors.border,
+                backgroundColor: t.colors.bg,
+                paddingBottom: insets.bottom + 8,
               },
             ]}
-            accessibilityLabel="Message text"
-          />
-          <Pressable
-            onPress={send}
-            disabled={!canSend}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            accessibilityState={{ disabled: !canSend }}
-            style={[
-              styles.send,
-              {
-                backgroundColor: canSend
-                  ? t.colors.accentActive
-                  : t.colors.bgElevated,
-              },
-            ]}
+            testID="dm-composer"
           >
-            <Ionicons
-              name="arrow-up"
-              size={t.iconSize.md}
-              color={canSend ? t.colors.onAccent : t.colors.textTertiary}
-            />
-          </Pressable>
-        </View>
-      </Animated.View>
+            <View style={styles.identityRow}>
+              <IdentityPill account={adapter.account} prefix="as" />
+            </View>
+            {/* Mention suggestions / alt-text chip show even while the
+                formatting bar is collapsed. */}
+            {editor.assist}
+            {formatOpen ? editor.formatBar : null}
+            <View style={styles.inputRow}>
+              <Pressable
+                onPress={() => setFormatOpen((o) => !o)}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Formatting"
+                accessibilityHint={
+                  formatOpen
+                    ? "Hides the formatting bar"
+                    : "Shows bold, italic, links and more"
+                }
+                accessibilityState={{ expanded: formatOpen }}
+                testID="dm-format-toggle"
+                style={[
+                  styles.aa,
+                  formatOpen && { backgroundColor: t.colors.bgElevated },
+                ]}
+              >
+                <JText
+                  variant="headline"
+                  tone={formatOpen ? "accent" : "secondary"}
+                  maxScale={1.2}
+                >
+                  Aa
+                </JText>
+              </Pressable>
+              <View style={styles.fill}>{editor.input}</View>
+              <Pressable
+                onPress={send}
+                disabled={!canSend}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                accessibilityState={{ disabled: !canSend }}
+                style={[
+                  styles.send,
+                  {
+                    backgroundColor: canSend
+                      ? t.colors.accentActive
+                      : t.colors.bgElevated,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="arrow-up"
+                  size={t.iconSize.md}
+                  color={canSend ? t.colors.onAccent : t.colors.textTertiary}
+                />
+              </Pressable>
+            </View>
+          </View>
+        </Animated.View>
+      </KeyboardGestureArea>
+      {editor.overlays}
       <ActionSheet
         visible={menuFor !== null}
         title="Message"
@@ -524,6 +604,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  clip: { flex: 1, overflow: "hidden" },
   bubbleRow: { paddingHorizontal: 12, marginVertical: 2 },
   bubble: {
     maxWidth: "78%",
@@ -547,14 +628,19 @@ const styles = StyleSheet.create({
   identityRow: { marginBottom: 6 },
   inputRow: { flexDirection: "row", alignItems: "flex-end" },
   input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 10,
+  },
+  aa: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginRight: 4,
+    alignItems: "center",
+    justifyContent: "center",
   },
   send: {
     width: 44,

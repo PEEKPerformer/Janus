@@ -8,6 +8,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import {
   NavigationContainer,
   createNavigationContainerRef,
@@ -491,11 +492,15 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <SettingsProvider>
-          <ThemedNavigation manager={manager} />
-        </SettingsProvider>
-      </SafeAreaProvider>
+      {/* Frame-synced keyboard tracking (incl. interactive dismissal) for the
+          composers, the DM thread, Compose and keyboard-aware sheets. */}
+      <KeyboardProvider>
+        <SafeAreaProvider>
+          <SettingsProvider>
+            <ThemedNavigation manager={manager} />
+          </SettingsProvider>
+        </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

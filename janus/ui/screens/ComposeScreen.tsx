@@ -17,14 +17,17 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import {
+  KeyboardAwareScrollView,
+  KeyboardStickyView,
+} from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NavigationContext, usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { useTheme, withAlpha } from "../theme";
+import { singleLineInputType, useTheme, withAlpha } from "../theme";
 import { CommunityPicker } from "../components/CommunityPicker";
 import { useMarkdownEditor } from "../components/MarkdownInput";
 import { IdentityPill, identityLabel } from "../components/IdentityPill";
@@ -42,7 +45,6 @@ import { AltTextSheet } from "../components/AltTextSheet";
 import { showToast } from "../components/Toast";
 import { popularEmojiFor } from "../emojiPopular";
 import { isHttpUrl } from "../links";
-import { useKeyboardOffset } from "../useKeyboardHeight";
 import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
 import {
   getPostDraft,
@@ -831,18 +833,16 @@ export function ComposeScreen({ route, navigation }: Props) {
     onFocus: () => setBodyFocused(true),
     onBlur: () => setBodyFocused(false),
   });
-  // The toolbar OVERLAYS the bottom (absolute, riding the keyboard) instead of
-  // pushing the ScrollView up: the ScrollView's automaticallyAdjustKeyboardInsets
-  // already insets it by the keyboard, so shrinking it too double-counted the
-  // keyboard (a keyboard-tall blank gap under the body). The content gets the
-  // toolbar's own height as padding so nothing hides under it.
-  const kb = useKeyboardOffset();
-  const bottomInset = insets.bottom;
-  const barStyle = useAnimatedStyle(() => ({
-    bottom: Math.max(kb.value, bottomInset),
-  }));
+  // Keyboard (W8/W12): the form is a KeyboardAwareScrollView — it insets
+  // itself by the keyboard and scrolls the CARET (not just the field) into
+  // view as you type, frame-synced with the keyboard. The toolbar OVERLAYS the
+  // bottom in a KeyboardStickyView riding the keyboard; the content gets the
+  // toolbar's height as padding, and the caret is kept above it via
+  // `bottomOffset`. With the keyboard down (Preview), the bar sits above the
+  // home indicator.
   const showToolbar = bodyAllowed && (bodyFocused || editor.previewing);
   const [toolbarHeight, setToolbarHeight] = useState(0);
+  const toolbarSpace = showToolbar ? toolbarHeight : 0;
 
   const kindOptions = [
     { id: "self" as const, label: "Text", accessibilityLabel: "Text post" },
@@ -899,14 +899,15 @@ export function ComposeScreen({ route, navigation }: Props) {
           }}
         />
       ) : null}
-      <ScrollView
+      <KeyboardAwareScrollView
         style={styles.fill}
         contentContainerStyle={[
           styles.body,
           showToolbar && { paddingBottom: 32 + toolbarHeight },
         ]}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
+        bottomOffset={toolbarSpace + t.spacing.lg}
+        testID="compose-scroll"
       >
         {otherDraft && otherDraft.community ? (
           <Banner
@@ -1166,7 +1167,7 @@ export function ComposeScreen({ route, navigation }: Props) {
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              style={[t.type.body, styles.input, input]}
+              style={[singleLineInputType(t.type.body), styles.input, input]}
               accessibilityLabel="Link URL"
               editable={!submitting}
             />
@@ -1347,20 +1348,17 @@ export function ComposeScreen({ route, navigation }: Props) {
           onPress={() => void submit()}
           style={styles.submit}
         />
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       {showToolbar ? (
-        <Animated.View
+        <KeyboardStickyView
+          offset={{ closed: -insets.bottom, opened: 0 }}
           onLayout={(e) => setToolbarHeight(e.nativeEvent.layout.height)}
-          style={[
-            styles.toolbarBar,
-            { backgroundColor: t.colors.bgElevated },
-            barStyle,
-          ]}
+          style={[styles.toolbarBar, { backgroundColor: t.colors.bgElevated }]}
           testID="compose-toolbar"
         >
           {editor.toolbar}
-        </Animated.View>
+        </KeyboardStickyView>
       ) : null}
       {editor.overlays}
 
@@ -1493,5 +1491,11 @@ const styles = StyleSheet.create({
   submit: { marginTop: 20 },
   rule: { marginBottom: 12 },
   altRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
-  toolbarBar: { borderTopWidth: 0, position: "absolute", left: 0, right: 0 },
+  toolbarBar: {
+    borderTopWidth: 0,
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
 });

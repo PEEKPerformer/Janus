@@ -15,8 +15,10 @@ export function isOwnAuthor(
 ): boolean {
   if (!account || account.isGuest) return false;
   if (author.id === account.id) return true;
+  // Defensive: fixture/deleted authors and half-restored accounts can lack a
+  // username — never let ownership checks crash the thread.
+  const a = author.username?.toLowerCase();
   return (
-    account.source === "reddit" &&
-    author.username.toLowerCase() === account.username.toLowerCase()
+    account.source === "reddit" && !!a && a === account.username?.toLowerCase()
   );
 }

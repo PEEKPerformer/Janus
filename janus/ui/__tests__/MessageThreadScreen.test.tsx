@@ -1,5 +1,5 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react-native";
 import {
   MessageThreadScreen,
   echoedLocalIds,
@@ -290,5 +290,109 @@ describe("DM echo dedupe (review #12)", () => {
       [local("local:1", "ok", []), local("local:2", "ok", [])],
     );
     expect([...out]).toEqual(["local:1"]);
+  });
+});
+
+describe("MessageThreadScreen composer (shared markdown editor)", () => {
+  const meAccount = {
+    id: buildId({
+      source: "lemmy",
+      instance: "lemmy.world",
+      kind: "user",
+      nativeId: "me",
+    }),
+    source: "lemmy" as const,
+    instance: "lemmy.world",
+    username: "me",
+    isGuest: false,
+  };
+
+  it("keeps formatting behind the Aa toggle, and formats the draft", async () => {
+    const sendMessage = jest.fn(async () => {});
+    const adapters = makeAdapters({
+      lemmy: {
+        account: meAccount,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    const input = await screen.findByLabelText("Message text");
+    // Collapsed by default: no format buttons.
+    expect(screen.queryByLabelText("Bold")).toBeNull();
+    const toggle = screen.getByLabelText("Formatting");
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+
+    fireEvent.press(toggle);
+    expect(
+      screen.getByLabelText("Formatting").props.accessibilityState,
+    ).toEqual({ expanded: true });
+    fireEvent.changeText(input, "hi");
+    fireEvent(input, "selectionChange", {
+      nativeEvent: { selection: { start: 0, end: 2 } },
+    });
+    fireEvent.press(screen.getByLabelText("Bold"));
+    expect(screen.getByLabelText("Message text").props.value).toBe("**hi**");
+
+    fireEvent.press(screen.getByLabelText("Send message"));
+    await waitFor(() =>
+      expect(sendMessage).toHaveBeenCalledWith({
+        to: corr,
+        markdown: "**hi**",
+      }),
+    );
+
+    fireEvent.press(screen.getByLabelText("Formatting"));
+    expect(screen.queryByLabelText("Bold")).toBeNull();
+  });
+
+  it("autocompletes @mentions through the conversation's account", async () => {
+    jest.useFakeTimers();
+    try {
+      const search = jest.fn(async () => ({
+        items: [
+          {
+            id: buildId({
+              source: "lemmy",
+              instance: "lemmy.world",
+              kind: "user",
+              nativeId: "alice",
+            }),
+            source: "lemmy",
+            instance: "lemmy.world",
+            username: "alice",
+            handle: "alice",
+            ext: { source: "lemmy" },
+          },
+        ],
+      }));
+      const adapters = makeAdapters({
+        lemmy: {
+          account: meAccount,
+          getMessageThread: async () => ({ items: [] }),
+          search,
+        } as any,
+      });
+      renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+      await act(async () => {});
+      const input = screen.getByLabelText("Message text");
+      fireEvent(input, "focus");
+      fireEvent.changeText(input, "ask @al");
+      fireEvent(input, "selectionChange", {
+        nativeEvent: { selection: { start: 7, end: 7 } },
+      });
+      act(() => jest.advanceTimersByTime(200));
+      await act(async () => {});
+      expect(search).toHaveBeenCalledWith(
+        "al",
+        "users",
+        expect.objectContaining({ limit: 8 }),
+      );
+      // The strip shows even with the formatting bar collapsed.
+      expect(screen.getByTestId("mention-suggestions")).toBeTruthy();
+      expect(screen.queryByLabelText("Bold")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

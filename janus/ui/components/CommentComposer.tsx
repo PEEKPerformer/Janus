@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "../theme";
+import { singleLineInputType, useTheme } from "../theme";
 import { useKeyboardHeight, useKeyboardOffset } from "../useKeyboardHeight";
 import { playHaptic } from "../haptics";
 import { stripUploadPlaceholders, useMarkdownEditor } from "./MarkdownInput";
@@ -129,7 +129,9 @@ export interface CommentComposerProps {
  * It is a proper modal: VoiceOver can't reach the thread behind it, the
  * two-finger escape runs the cancel flow, and tapping the dimmed backdrop only
  * dismisses the keyboard (it never throws your text away). It rides the
- * keyboard on the UI thread (useKeyboardOffset) and can expand to full height.
+ * keyboard on the UI thread, frame-synced (useKeyboardOffset, backed by
+ * react-native-keyboard-controller) — toolbar and mention strip included, as
+ * they live inside the sheet — and can expand to full height.
  * See {@link CommentComposerProps} for the optional draft / identity / parent /
  * error / subject wiring.
  */
@@ -342,9 +344,25 @@ export function CommentComposer({
   };
 
   // --- Layout (W8, W39) ------------------------------------------------------
-  const sheetStyle = useAnimatedStyle(() => ({
-    marginBottom: Math.max(keyboard.value, insets.bottom),
-  }));
+  // Collapsed, the sheet slides on the keyboard (a transform: no per-frame
+  // layout). Expanded, it must fill exactly the space above the keyboard, so
+  // the margin itself follows the keyboard.
+  const bottomInset = insets.bottom;
+  const sheetStyle = useAnimatedStyle(
+    () =>
+      expanded
+        ? {
+            marginBottom: Math.max(keyboard.value, bottomInset),
+            transform: [{ translateY: 0 }],
+          }
+        : {
+            marginBottom: bottomInset,
+            transform: [
+              { translateY: -Math.max(keyboard.value - bottomInset, 0) },
+            ],
+          },
+    [expanded, bottomInset],
+  );
   // Expanded: the input takes what's left above the keyboard under the chrome.
   const chrome = 200 + (parent ? 64 : 0) + (subject ? 52 : 0);
   const expandedMax = Math.max(
@@ -558,7 +576,8 @@ export function CommentComposer({
             editable={!submitting}
             accessibilityLabel="Message subject"
             style={[
-              t.type.body,
+              singleLineInputType(t.type.body),
+              { minHeight: 37 },
               styles.subject,
               { color: t.colors.text, borderBottomColor: t.colors.border },
             ]}

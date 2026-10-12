@@ -94,4 +94,27 @@ describe("Sheet", () => {
     expect(screen.queryByText("Body")).toBeNull();
     expect(onDismissed).not.toHaveBeenCalled();
   });
+
+  it("only keyboardAware sheets get the keyboard spacer", () => {
+    const { rerender } = render(
+      <Sheet visible onClose={() => {}}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(
+      screen.queryByTestId("sheet-keyboard-spacer", {
+        includeHiddenElements: true,
+      }),
+    ).toBeNull();
+    rerender(
+      <Sheet visible keyboardAware onClose={() => {}}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(
+      screen.getByTestId("sheet-keyboard-spacer", {
+        includeHiddenElements: true,
+      }),
+    ).toBeTruthy();
+  });
 });

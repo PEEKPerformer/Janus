@@ -196,7 +196,7 @@ export function useThreadComments({
     autoModSeeded.current = post.id;
     const botIds = roots
       .filter(
-        (r) => r.comment.author.username.toLowerCase() === "automoderator",
+        (r) => r.comment.author.username?.toLowerCase() === "automoderator",
       )
       .map((r) => r.comment.id);
     if (botIds.length) {

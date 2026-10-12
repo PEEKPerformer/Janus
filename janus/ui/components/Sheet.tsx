@@ -19,7 +19,7 @@
  *     header?: ReactNode               // custom header (replaces title), stays pinned above the scroll
  *     maxHeight?: number               // fraction of window height (default 0.8)
  *     scrollable?: boolean             // wrap children in a ScrollView when taller than maxHeight (default true)
- *     keyboardAware?: boolean          // lift above the keyboard (sheets with a TextInput)
+ *     keyboardAware?: boolean          // ride the keyboard, frame-synced (sheets with a TextInput)
  *     scrollRef?: Ref<ScrollView>      // the body ScrollView (e.g. scroll a focused input into view)
  *     dismissLabel?: string            // a11y label of the scrim (default "Dismiss")
  *     accessibilityLabel?: string      // label for the sheet container
@@ -55,7 +55,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { JText } from "./JText";
 import { useTheme } from "../theme";
 import { DURATION, SPRING } from "../motion";
-import { useKeyboardHeight } from "../useKeyboardHeight";
+import { useKeyboardOffset } from "../useKeyboardHeight";
 
 // Past this drag (or with enough downward flick velocity) on release, dismiss.
 const DISMISS_DY = 110;
@@ -78,9 +78,18 @@ export interface SheetProps {
   children?: React.ReactNode;
 }
 
-function KeyboardSpacer() {
-  const h = useKeyboardHeight();
-  return <View style={{ height: h }} />;
+/**
+ * Grows with the keyboard, frame-synced on the UI thread (keyboard-controller),
+ * so a keyboardAware sheet rides up WITH the keyboard instead of jumping after
+ * it. The sheet already pads the home-indicator inset, which the keyboard
+ * covers — subtract it so the gap above the keyboard stays `spacing.sm`.
+ */
+function KeyboardSpacer({ bottomInset }: { bottomInset: number }) {
+  const kb = useKeyboardOffset();
+  const style = useAnimatedStyle(() => ({
+    height: Math.max(0, kb.value - bottomInset),
+  }));
+  return <Animated.View style={style} testID="sheet-keyboard-spacer" />;
 }
 
 export function Sheet({
@@ -275,7 +284,9 @@ export function Sheet({
             <GestureDetector gesture={bodyPan}>
               <View style={styles.bodyWrap}>{body}</View>
             </GestureDetector>
-            {keyboardAware ? <KeyboardSpacer /> : null}
+            {keyboardAware ? (
+              <KeyboardSpacer bottomInset={insets.bottom} />
+            ) : null}
           </Animated.View>
         </View>
       </GestureHandlerRootView>

@@ -6,25 +6,28 @@ import {
   type KeyboardEvent,
 } from "react-native";
 import {
-  Easing,
+  useDerivedValue,
   useSharedValue,
-  withTiming,
   type SharedValue,
 } from "react-native-reanimated";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 
 /**
  * Keyboard tracking for bottom-anchored composers.
  *
+ * - {@link useKeyboardOffset} — a Reanimated shared value (0 when hidden) that
+ *   is FRAME-SYNCED with the keyboard: react-native-keyboard-controller tracks
+ *   the keyboard view itself on the UI thread, so a composer bound via
+ *   `useAnimatedStyle` moves in lockstep — including while the keyboard is
+ *   dragged by an interactive dismissal (`keyboardDismissMode="interactive"`).
+ *   Needs `<KeyboardProvider>` (JanusApp mounts it); outside one (unit tests,
+ *   where the library is mocked) it reads 0.
  * - {@link useKeyboardHeight} — the plain number (0 when hidden), re-rendering
- *   on change. Fine for spacers that don't animate (Sheet's KeyboardSpacer).
- * - {@link useKeyboardOffset} — a Reanimated shared value that animates WITH the
- *   keyboard (W8): on iOS `keyboardWillChangeFrame` carries the system
- *   animation's duration, and we replay it with the keyboard's own curve, so a
- *   composer bound via `useAnimatedStyle` moves in lockstep instead of popping
- *   into place a frame or two late.
+ *   when the keyboard's frame changes. For values that don't animate (the
+ *   composer's expanded max height).
  *
- * InputAccessoryView isn't an option for the toolbar: iOS doesn't support it
- * for multiline TextInputs.
+ * For a view that should simply sit on the keyboard, prefer the library's
+ * `KeyboardStickyView`; for a form, `KeyboardAwareScrollView`.
  */
 
 const SHOW_EVT =
@@ -50,6 +53,12 @@ export function heightOf(
   return Math.max(0, Math.min(h, windowHeight - end.screenY));
 }
 
+/** True for a keyboard that has a size but covers nothing at the bottom edge. */
+function isFloating(e: KeyboardEvent | undefined): boolean {
+  const h = e?.endCoordinates?.height ?? 0;
+  return h > 0 && heightOf(e) === 0;
+}
+
 export function useKeyboardHeight(): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -64,28 +73,19 @@ export function useKeyboardHeight(): number {
 }
 
 /**
- * The keyboard height as an animated shared value (0 when hidden), driven with
- * the iOS keyboard curve and the event's own duration.
+ * The keyboard's height as a frame-synced shared value (0 when hidden, and 0
+ * for a floating iPad keyboard, which covers nothing at the bottom edge).
  */
 export function useKeyboardOffset(): SharedValue<number> {
-  const offset = useSharedValue(0);
+  const { height } = useReanimatedKeyboardAnimation();
+  // keyboard-controller reports the docked keyboard's height even when it's
+  // floating; the RN frame event says where it actually sits.
+  const docked = useSharedValue(1);
   useEffect(() => {
-    const animate = (to: number, e?: KeyboardEvent) => {
-      const duration = e?.duration && e.duration > 0 ? e.duration : 250;
-      // Approximation of UIKit's keyboard curve (private curve 7).
-      offset.value = withTiming(to, {
-        duration,
-        easing: Easing?.bezier
-          ? Easing.bezier(0.17, 0.59, 0.4, 0.77)
-          : undefined,
-      });
-    };
-    const show = Keyboard.addListener(SHOW_EVT, (e) => animate(heightOf(e), e));
-    const hide = Keyboard.addListener(HIDE_EVT, (e) => animate(0, e));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, [offset]);
-  return offset;
+    const sub = Keyboard.addListener(SHOW_EVT, (e) => {
+      docked.value = isFloating(e) ? 0 : 1;
+    });
+    return () => sub.remove();
+  }, [docked]);
+  return useDerivedValue(() => docked.value * Math.max(0, -height.value));
 }

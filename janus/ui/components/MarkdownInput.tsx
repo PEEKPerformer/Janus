@@ -121,7 +121,10 @@ export function stripUploadPlaceholders(text: string): string {
  *
  * Returns `{ input, toolbar, overlays, handle, previewing }`: render `input`
  * where the text goes, `toolbar` where the bar goes, and `overlays` anywhere
- * (the emoji sheet).
+ * (the emoji sheet). `toolbar` is `assist` (the mention strip / alt-text chip,
+ * or null) stacked on `formatBar`; a compact host (the DM composer) can place
+ * them separately, e.g. keep `assist` visible while the format bar is
+ * collapsed.
  */
 export function useMarkdownEditor(opts: MarkdownEditorOptions) {
   const {
@@ -461,6 +464,8 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
   return {
     input,
     toolbar,
+    assist,
+    formatBar: toolbarBar,
     overlays,
     handle,
     previewing,
