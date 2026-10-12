@@ -1,0 +1,284 @@
+/**
+ * Sheet — the shared bottom-sheet chrome (base of ActionSheet; QuickSwitch,
+ * ModActionSheet and UserTagEditor should port onto it).
+ *
+ * Motion (Reanimated, UI thread): springs up with SPRING.gentle; drag down to
+ * dismiss (a short drag snaps back with your release velocity, a long drag or
+ * firm flick throws it closed); the scrim fades with the drag; slide-out is a
+ * DURATION.dismiss timing. Closing is a single path: every dismisser calls
+ * `onClose`, the caller flips `visible` false, the slide-out plays, THEN
+ * `onDismissed` fires — run follow-up work there (presenting an Alert or
+ * another modal mid-dismiss gets dropped on iOS).
+ *
+ * API:
+ *   <Sheet
+ *     visible: boolean
+ *     onClose: () => void              // scrim tap, drag-dismiss, VoiceOver escape, Android back
+ *     onDismissed?: () => void         // after the close animation has fully finished
+ *     title?: string                   // small header line under the grip (2 lines max)
+ *     header?: ReactNode               // custom header (replaces title), stays pinned above the scroll
+ *     maxHeight?: number               // fraction of window height (default 0.8)
+ *     scrollable?: boolean             // wrap children in a ScrollView when taller than maxHeight (default true)
+ *     keyboardAware?: boolean          // lift above the keyboard (sheets with a TextInput)
+ *     dismissLabel?: string            // a11y label of the scrim (default "Dismiss")
+ *     accessibilityLabel?: string      // label for the sheet container
+ *     testID?
+ *   >{children}</Sheet>
+ *
+ * Drag-to-dismiss: always from the grip/header; from the body too unless the
+ * content is actually scrolling (so scroll and drag don't fight).
+ * A11y: accessibilityViewIsModal + onAccessibilityEscape (two-finger Z) → onClose.
+ */
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { JText } from "./JText";
+import { useTheme } from "../theme";
+import { DURATION, SPRING } from "../motion";
+import { useKeyboardHeight } from "../useKeyboardHeight";
+
+// Past this drag (or with enough downward flick velocity) on release, dismiss.
+const DISMISS_DY = 110;
+const DISMISS_VY = 800;
+
+export interface SheetProps {
+  visible: boolean;
+  onClose: () => void;
+  onDismissed?: () => void;
+  title?: string;
+  header?: React.ReactNode;
+  maxHeight?: number;
+  scrollable?: boolean;
+  keyboardAware?: boolean;
+  dismissLabel?: string;
+  accessibilityLabel?: string;
+  testID?: string;
+  children?: React.ReactNode;
+}
+
+function KeyboardSpacer() {
+  const h = useKeyboardHeight();
+  return <View style={{ height: h }} />;
+}
+
+export function Sheet({
+  visible,
+  onClose,
+  onDismissed,
+  title,
+  header,
+  maxHeight = 0.8,
+  scrollable = true,
+  keyboardAware,
+  dismissLabel = "Dismiss",
+  accessibilityLabel,
+  testID,
+  children,
+}: SheetProps) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
+  // Stay mounted through the close animation so the slide-out can play.
+  const [mounted, setMounted] = useState(visible);
+  const translateY = useSharedValue(0);
+  const sheetH = useSharedValue(600);
+  const [viewportH, setViewportH] = useState(0);
+  const [contentH, setContentH] = useState(0);
+  const needsScroll = scrollable && contentH > viewportH + 1;
+
+  // Latest callbacks, read when the animation completes.
+  const dismissedRef = useRef(onDismissed);
+  dismissedRef.current = onDismissed;
+
+  const finishClose = () => {
+    setMounted(false);
+    dismissedRef.current?.();
+  };
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      translateY.value = sheetH.value; // start just below its own height
+      translateY.value = withSpring(0, SPRING.gentle);
+    } else if (mounted) {
+      translateY.value = withTiming(
+        sheetH.value,
+        { duration: DURATION.dismiss },
+        (done) => {
+          if (done) runOnJS(finishClose)();
+        },
+      );
+    }
+    // finishClose reads refs/setters only.
+  }, [visible, mounted, translateY, sheetH]);
+
+  const makePan = () =>
+    Gesture.Pan()
+      .activeOffsetY(8)
+      .onUpdate((e) => {
+        translateY.value = Math.max(0, e.translationY);
+      })
+      .onEnd((e) => {
+        if (e.translationY > DISMISS_DY || e.velocityY > DISMISS_VY) {
+          runOnJS(onClose)(); // visible → false drives the slide-out
+        } else {
+          translateY.value = withSpring(0, {
+            ...SPRING.snappy,
+            velocity: e.velocityY,
+          });
+        }
+      });
+  const headerPan = makePan();
+  const bodyPan = makePan().enabled(!needsScroll);
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
+  const backdropStyle = useAnimatedStyle(() => {
+    const h = sheetH.value || 1;
+    const progress = 1 - Math.min(1, Math.max(0, translateY.value / h));
+    return { opacity: progress };
+  });
+
+  if (!mounted) return null;
+
+  const body = scrollable ? (
+    <ScrollView
+      style={styles.scroll}
+      scrollEnabled={needsScroll}
+      bounces={needsScroll}
+      showsVerticalScrollIndicator={needsScroll}
+      keyboardShouldPersistTaps="handled"
+      onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
+      onContentSizeChange={(_w, h) => setContentH(h)}
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    <View>{children}</View>
+  );
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      {/* A Modal mounts in its own native hierarchy, outside the app's root. */}
+      <GestureHandlerRootView style={styles.fill}>
+        <View style={styles.fill}>
+          <Animated.View
+            style={[
+              styles.backdropFill,
+              { backgroundColor: t.colors.scrim },
+              backdropStyle,
+            ]}
+            pointerEvents="none"
+          />
+          {/* Scrim: tap to close. Not a VoiceOver element — the sheet is
+              accessibilityViewIsModal, so VO reaches "dismiss" via the grip
+              button or the escape (two-finger Z) gesture instead. */}
+          <Pressable
+            style={styles.fill}
+            onPress={onClose}
+            accessible={false}
+            testID={testID ? `${testID}-scrim` : "sheet-scrim"}
+          />
+          <Animated.View
+            testID={testID}
+            accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
+            accessibilityLabel={accessibilityLabel}
+            onLayout={(e) => {
+              sheetH.value = e.nativeEvent.layout.height || sheetH.value;
+            }}
+            style={[
+              styles.sheet,
+              sheetStyle,
+              {
+                maxHeight: winH * maxHeight,
+                backgroundColor: t.colors.bgElevated,
+                borderColor: t.colors.border,
+                borderTopLeftRadius: t.radius.sheet,
+                borderTopRightRadius: t.radius.sheet,
+                paddingBottom: insets.bottom + t.spacing.sm,
+                paddingHorizontal: t.spacing.sm,
+              },
+            ]}
+          >
+            <GestureDetector gesture={headerPan}>
+              <View>
+                <View
+                  style={[styles.handle, { paddingVertical: t.spacing.sm }]}
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={dismissLabel}
+                  onAccessibilityTap={onClose}
+                >
+                  <View
+                    style={[styles.grip, { backgroundColor: t.colors.border }]}
+                  />
+                </View>
+                {header ??
+                  (title ? (
+                    <JText
+                      variant="label"
+                      tone="tertiary"
+                      numberOfLines={2}
+                      style={{
+                        paddingHorizontal: t.spacing.lg,
+                        paddingBottom: t.spacing.sm,
+                      }}
+                    >
+                      {title}
+                    </JText>
+                  ) : null)}
+              </View>
+            </GestureDetector>
+            <GestureDetector gesture={bodyPan}>
+              <View style={styles.bodyWrap}>{body}</View>
+            </GestureDetector>
+            {keyboardAware ? <KeyboardSpacer /> : null}
+          </Animated.View>
+        </View>
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  backdropFill: { ...StyleSheet.absoluteFillObject },
+  sheet: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  handle: { alignItems: "center" },
+  grip: { width: 38, height: 5, borderRadius: 3 },
+  bodyWrap: { flexShrink: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+});

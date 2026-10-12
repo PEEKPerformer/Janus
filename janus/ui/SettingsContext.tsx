@@ -13,6 +13,7 @@ import {
   type JanusSettings,
 } from "../app/settingsStore";
 import { setLinkPreferences } from "./links";
+import { setHapticsEnabled } from "./haptics";
 import { setAnalyticsEnabled } from "../app/analytics";
 
 /**
@@ -69,6 +70,11 @@ export function SettingsProvider({
       externalBrowser: settings.externalBrowser,
     });
   }, [settings.linkHandling, settings.readerMode, settings.externalBrowser]);
+
+  // Same for the haptics gate, so every playHaptic() honours the setting.
+  useEffect(() => {
+    setHapticsEnabled(settings.haptics);
+  }, [settings.haptics]);
 
   // Consent gate: analytics only run while the user has opted in. Waits for
   // `ready` so the persisted choice — not the default — drives the gate.

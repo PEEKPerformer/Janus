@@ -1,4 +1,21 @@
-import { clampHex, darken, applyOverrides, palettes } from "../theme";
+import {
+  clampHex,
+  darken,
+  lighten,
+  applyOverrides,
+  palettes,
+  relativeLuminance,
+  contrastRatio,
+  readableOn,
+  ensureContrast,
+  withAlpha,
+  spacing,
+  radius,
+  iconSize,
+  hit,
+  type,
+  maxFontScale,
+} from "../theme";
 
 describe("clampHex", () => {
   it("accepts #rrggbb and bare rrggbb, lowercasing", () => {
@@ -38,5 +55,130 @@ describe("applyOverrides", () => {
     expect(applyOverrides(palettes.light, "light", "", true).bg).toBe(
       palettes.light.bg,
     );
+  });
+});
+
+describe("contrast math", () => {
+  it("relativeLuminance spans black → white", () => {
+    expect(relativeLuminance("#000000")).toBe(0);
+    expect(relativeLuminance("#ffffff")).toBeCloseTo(1, 5);
+  });
+
+  it("contrastRatio matches the WCAG reference values", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrastRatio("#ffffff", "#ffffff")).toBeCloseTo(1, 5);
+    // Order-independent.
+    expect(contrastRatio("#777777", "#ffffff")).toBeCloseTo(
+      contrastRatio("#ffffff", "#777777"),
+      10,
+    );
+    // #767676 is the classic "just passes AA on white" grey.
+    expect(contrastRatio("#767676", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("readableOn picks white on dark fills and dark ink on light ones", () => {
+    expect(readableOn("#5a48d6")).toBe("#ffffff");
+    expect(readableOn("#000000")).toBe("#ffffff");
+    expect(readableOn("#f9ca24")).toBe("#111111");
+    expect(readableOn("#ffffff")).toBe("#111111");
+  });
+
+  it("ensureContrast leaves passing colours alone and fixes failing ones", () => {
+    expect(ensureContrast("#000000", ["#ffffff"])).toBe("#000000");
+    const fixed = ensureContrast("#f9ca24", ["#ffffff", "#f6f6f8"]);
+    expect(fixed).not.toBe("#f9ca24");
+    expect(contrastRatio(fixed, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(fixed, "#f6f6f8")).toBeGreaterThanOrEqual(4.5);
+    // On dark surfaces it lightens instead.
+    const lifted = ensureContrast("#202060", ["#0b0b0f", "#181822"]);
+    expect(relativeLuminance(lifted)).toBeGreaterThan(
+      relativeLuminance("#202060"),
+    );
+    expect(contrastRatio(lifted, "#181822")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("withAlpha / lighten", () => {
+    expect(withAlpha("#ff8000", 0.5)).toBe("rgba(255,128,0,0.5)");
+    expect(lighten("#000000", 0.5)).toBe("#808080");
+    expect(lighten("#ffffff", 0.5)).toBe("#ffffff");
+  });
+});
+
+describe("derived accent tokens", () => {
+  const schemes = ["light", "dark"] as const;
+  const accents = [
+    undefined, // default indigo
+    "#f9ca24", // yellow preset — the known offender
+    "#00bc8c", // green preset
+    "#ffffff", // worst-case custom
+    "#000000",
+    "#ff4500",
+  ];
+
+  it("a yellow #f9ca24 accent gets dark onAccent ink", () => {
+    for (const scheme of schemes) {
+      const p = applyOverrides(palettes[scheme], scheme, "#f9ca24");
+      expect(p.onAccent).toBe("#111111");
+    }
+  });
+
+  it("the default indigo keeps white ink on its fills", () => {
+    expect(palettes.dark.onAccent).toBe("#ffffff");
+    expect(palettes.light.onAccent).toBe("#ffffff");
+  });
+
+  it.each(
+    schemes.flatMap((scheme) =>
+      accents.flatMap((accent) =>
+        [false, true].map((oled) => [scheme, accent, oled] as const),
+      ),
+    ),
+  )(
+    "%s / accent %s / oled %s → AA-legible accent text + ink",
+    (scheme, accent, oled) => {
+      const p = applyOverrides(palettes[scheme], scheme, accent, oled);
+      for (const surface of [p.bg, p.card, p.bgElevated]) {
+        expect(contrastRatio(p.accentText, surface)).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
+      // Ink on the fill: AA, or the best achievable of white / near-black.
+      const ink = contrastRatio(p.onAccent, p.accentActive);
+      const best = Math.max(
+        contrastRatio("#ffffff", p.accentActive),
+        contrastRatio("#111111", p.accentActive),
+      );
+      expect(ink).toBeGreaterThanOrEqual(Math.min(4.5, best));
+    },
+  );
+
+  it("success / warning tokens clear AA on their surfaces", () => {
+    for (const scheme of schemes) {
+      const p = palettes[scheme];
+      for (const surface of [p.bg, p.card]) {
+        expect(contrastRatio(p.success, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(p.warning, surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("scrim mirrors the legacy overlay token", () => {
+    expect(palettes.dark.scrim).toBe(palettes.dark.overlay);
+    expect(palettes.light.scrim).toBe(palettes.light.overlay);
+  });
+});
+
+describe("scales", () => {
+  it("exposes the new spacing/radius/icon/type tokens", () => {
+    expect(spacing.xxs).toBe(2);
+    expect(radius.sheet).toBe(20);
+    expect(iconSize).toEqual({ xs: 14, sm: 16, md: 20, lg: 24 });
+    expect(hit).toBe(44);
+    expect(type.caption.textTransform).toBe("uppercase");
+    expect(type.micro.fontSize).toBe(10);
+    // Every type variant has an entry in the Dynamic Type cap map.
+    expect(Object.keys(maxFontScale).sort()).toEqual(Object.keys(type).sort());
+    expect(maxFontScale.micro).toBe(1.2);
+    expect(maxFontScale.body).toBeUndefined();
   });
 });

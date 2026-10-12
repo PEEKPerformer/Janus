@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react-native";
 import { SettingsProvider, useSettings } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
+import { hapticsAllowed, setHapticsEnabled } from "../haptics";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -70,5 +71,35 @@ describe("useSettings outside a provider", () => {
     // set() is a no-op here; pressing must not throw.
     fireEvent.press(screen.getByLabelText("go-comfortable"));
     expect(screen.getByTestId("layout").props.children).toBe("compact");
+  });
+});
+
+describe("haptics gate sync", () => {
+  afterEach(() => setHapticsEnabled(true));
+
+  it("pushes settings.haptics into the haptics module", () => {
+    const { rerender } = render(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, haptics: false }}>
+        <Probe />
+      </SettingsProvider>,
+    );
+    expect(hapticsAllowed()).toBe(false);
+    rerender(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, haptics: true }}>
+        <Probe />
+      </SettingsProvider>,
+    );
+    // `initial` is only a seed — the provider keeps its own state.
+    expect(hapticsAllowed()).toBe(false);
+  });
+
+  it("enables haptics with the default settings", () => {
+    setHapticsEnabled(false);
+    render(
+      <SettingsProvider initial={DEFAULT_SETTINGS}>
+        <Probe />
+      </SettingsProvider>,
+    );
+    expect(hapticsAllowed()).toBe(true);
   });
 });

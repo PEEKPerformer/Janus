@@ -1,15 +1,32 @@
+/**
+ * Loading / error / empty states, shared by every list screen.
+ *
+ * API:
+ *   <LoadingView label? />
+ *   <ErrorView error onRetry? sourceLabel? />          // human copy per JanusError code; "Try again" Button
+ *   <EmptyView title detail? icon? action?={{ label, onPress }} />
+ *   <ListSkeleton variant?="post"|"row"|"grid" count? />
+ *        post = PostCard-shaped cards (feeds)          — label "Loading posts"
+ *        row  = avatar + two lines (inbox, messages, lists) — label "Loading"
+ *        grid = 2-column masonry blocks (gallery)      — label "Loading media"
+ *   <SkeletonFeed count? />                            // legacy alias of ListSkeleton variant="post"
+ *
+ * The skeleton pulse is static when iOS Reduce Motion is on.
+ */
 import React, { useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   Animated,
-  Pressable,
   StyleSheet,
   Text,
   View,
+  type DimensionValue,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
+import { useReduceMotion } from "../motion";
 import { JanusError } from "../../core/errors";
+import { Button } from "./Button";
 
 export function LoadingView({ label }: { label?: string }) {
   const t = useTheme();
@@ -61,7 +78,7 @@ function humanError(
       case "FORBIDDEN":
         return {
           title: "Access blocked",
-          detail: `${sourceLabel ?? "This source"} refused the request. On a real device this usually works.`,
+          detail: `${sourceLabel ?? "This source"} refused the request. Try again in a moment.`,
         };
       case "NETWORK":
         return {
@@ -122,24 +139,13 @@ export function ErrorView({
         {detail}
       </Text>
       {onRetry ? (
-        <Pressable
-          onPress={onRetry}
-          accessibilityRole="button"
+        <Button
+          title="Try again"
+          icon="refresh"
           accessibilityLabel="Retry"
-          style={({ pressed }) => [
-            styles.retry,
-            {
-              backgroundColor: t.colors.accent,
-              opacity: pressed ? 0.8 : 1,
-              borderRadius: t.radius.pill,
-            },
-          ]}
-        >
-          <Ionicons name="refresh" size={16} color="#fff" />
-          <Text style={[t.type.meta, { color: "#fff", marginLeft: 6 }]}>
-            Try again
-          </Text>
-        </Pressable>
+          onPress={onRetry}
+          style={{ marginTop: t.spacing.xl }}
+        />
       ) : null}
     </View>
   );
@@ -149,10 +155,13 @@ export function EmptyView({
   title,
   detail,
   icon = "documents-outline",
+  action,
 }: {
   title: string;
   detail?: string;
   icon?: keyof typeof Ionicons.glyphMap;
+  /** Optional call to action ("Show as list", "Edit filters"). */
+  action?: { label: string; onPress: () => void };
 }) {
   const t = useTheme();
   return (
@@ -185,15 +194,24 @@ export function EmptyView({
           {detail}
         </Text>
       ) : null}
+      {action ? (
+        <Button
+          title={action.label}
+          variant="secondary"
+          onPress={action.onPress}
+          style={{ marginTop: t.spacing.xl }}
+        />
+      ) : null}
     </View>
   );
 }
 
-/** Shimmer placeholders matching PostCard geometry, for first-load + source switch. */
-export function SkeletonFeed({ count = 6 }: { count?: number }) {
-  const t = useTheme();
+/** Opacity pulse shared by every skeleton block; static under Reduce Motion. */
+function usePulse(): Animated.Value | number {
+  const reduced = useReduceMotion();
   const pulse = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
+    if (reduced) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
@@ -210,70 +228,177 @@ export function SkeletonFeed({ count = 6 }: { count?: number }) {
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
-  const sk = t.colors.skeleton;
-  const bar = (w: number | string, h: number, mt: number, br = 4) => (
+  }, [pulse, reduced]);
+  return reduced ? 0.7 : pulse;
+}
+
+function Block({
+  w,
+  h,
+  mt = 0,
+  ml = 0,
+  br = 4,
+  opacity,
+}: {
+  w: DimensionValue;
+  h: number;
+  mt?: number;
+  ml?: number;
+  br?: number;
+  opacity: Animated.Value | number;
+}) {
+  const t = useTheme();
+  return (
     <Animated.View
       style={{
-        width: w as number,
+        width: w,
         height: h,
         marginTop: mt,
+        marginLeft: ml,
         borderRadius: br,
-        backgroundColor: sk,
-        opacity: pulse,
+        backgroundColor: t.colors.skeleton,
+        opacity,
       }}
     />
   );
+}
+
+function PostSkeleton({ opacity }: { opacity: Animated.Value | number }) {
+  const t = useTheme();
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="Loading posts">
-      {Array.from({ length: count }).map((_, i) => (
-        <View
-          key={i}
-          style={[
-            styles.skelCard,
-            {
-              backgroundColor: t.colors.card,
-              borderColor: t.colors.border,
-              borderRadius: t.radius.lg,
-              marginHorizontal: t.spacing.md,
-              marginVertical: t.spacing.sm / 2,
-              padding: t.spacing.lg,
-            },
-          ]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Animated.View
-              style={{
-                width: 16,
-                height: 16,
-                borderRadius: 8,
-                backgroundColor: sk,
-                opacity: pulse,
-              }}
+    <View
+      style={[
+        styles.skelCard,
+        {
+          backgroundColor: t.colors.card,
+          borderColor: t.colors.border,
+          borderRadius: t.radius.lg,
+          marginHorizontal: t.spacing.md,
+          marginVertical: t.spacing.xs,
+          padding: t.spacing.lg,
+        },
+      ]}
+    >
+      <View style={styles.rowCenter}>
+        <Block w={16} h={16} br={8} opacity={opacity} />
+        <Block w={120} h={11} ml={t.spacing.sm} opacity={opacity} />
+      </View>
+      <Block w="86%" h={15} mt={t.spacing.md} opacity={opacity} />
+      <Block w="55%" h={15} mt={t.spacing.sm} opacity={opacity} />
+      <Block
+        w="100%"
+        h={150}
+        mt={t.spacing.md}
+        br={t.radius.md}
+        opacity={opacity}
+      />
+      <View style={[styles.rowCenter, { marginTop: t.spacing.md }]}>
+        <Block w={40} h={11} opacity={opacity} />
+        <Block w={40} h={11} ml={t.spacing.lg} opacity={opacity} />
+      </View>
+    </View>
+  );
+}
+
+function RowSkeleton({ opacity }: { opacity: Animated.Value | number }) {
+  const t = useTheme();
+  return (
+    <View
+      style={[
+        styles.rowCenter,
+        {
+          paddingHorizontal: t.spacing.lg,
+          paddingVertical: t.spacing.md,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: t.colors.border,
+        },
+      ]}
+    >
+      <Block w={36} h={36} br={18} opacity={opacity} />
+      <View style={[styles.flex, { marginLeft: t.spacing.md }]}>
+        <Block w="45%" h={12} opacity={opacity} />
+        <Block w="80%" h={12} mt={t.spacing.sm} opacity={opacity} />
+      </View>
+    </View>
+  );
+}
+
+// Varied heights so the grid reads as masonry, not a table.
+const GRID_HEIGHTS = [180, 130, 150, 210, 120, 170, 200, 140];
+
+function GridSkeleton({
+  count,
+  opacity,
+}: {
+  count: number;
+  opacity: Animated.Value | number;
+}) {
+  const t = useTheme();
+  const gutter = t.spacing.xs;
+  const cols: number[][] = [[], []];
+  for (let i = 0; i < count; i++) cols[i % 2].push(i);
+  return (
+    <View style={[styles.gridRow, { padding: gutter / 2 }]}>
+      {cols.map((col, ci) => (
+        <View key={ci} style={[styles.flex, { paddingHorizontal: gutter / 2 }]}>
+          {col.map((i) => (
+            <Block
+              key={i}
+              w="100%"
+              h={GRID_HEIGHTS[i % GRID_HEIGHTS.length]}
+              mt={gutter}
+              br={t.radius.sm}
+              opacity={opacity}
             />
-            <Animated.View
-              style={{
-                width: 120,
-                height: 11,
-                marginLeft: 8,
-                borderRadius: 4,
-                backgroundColor: sk,
-                opacity: pulse,
-              }}
-            />
-          </View>
-          {bar("86%", 15, 12)}
-          {bar("55%", 15, 6)}
-          {bar("100%", 150, 12, t.radius.md)}
-          <View style={{ flexDirection: "row", marginTop: 14 }}>
-            {bar(40, 11, 0)}
-            <View style={{ width: 16 }} />
-            {bar(40, 11, 0)}
-          </View>
+          ))}
         </View>
       ))}
     </View>
   );
+}
+
+export type SkeletonVariant = "post" | "row" | "grid";
+
+const SKELETON_LABEL: Record<SkeletonVariant, string> = {
+  post: "Loading posts",
+  row: "Loading",
+  grid: "Loading media",
+};
+
+/** Placeholder list shaped like the content that's loading. */
+export function ListSkeleton({
+  variant = "post",
+  count,
+}: {
+  variant?: SkeletonVariant;
+  count?: number;
+}) {
+  const opacity = usePulse();
+  const n = count ?? (variant === "row" ? 10 : variant === "grid" ? 8 : 6);
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={SKELETON_LABEL[variant]}
+      testID={`skeleton-${variant}`}
+    >
+      {variant === "grid" ? (
+        <GridSkeleton count={n} opacity={opacity} />
+      ) : (
+        Array.from({ length: n }).map((_, i) =>
+          variant === "row" ? (
+            <RowSkeleton key={i} opacity={opacity} />
+          ) : (
+            <PostSkeleton key={i} opacity={opacity} />
+          ),
+        )
+      )}
+    </View>
+  );
+}
+
+/** Shimmer placeholders matching PostCard geometry (alias of ListSkeleton "post"). */
+export function SkeletonFeed({ count = 6 }: { count?: number }) {
+  return <ListSkeleton variant="post" count={count} />;
 }
 
 const styles = StyleSheet.create({
@@ -283,12 +408,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 32,
   },
-  retry: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    marginTop: 20,
-  },
   skelCard: { borderWidth: StyleSheet.hairlineWidth },
+  rowCenter: { flexDirection: "row", alignItems: "center" },
+  flex: { flex: 1 },
+  gridRow: { flexDirection: "row" },
 });

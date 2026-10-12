@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -44,7 +44,8 @@ import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import RedditCookies from "../sources/reddit/RedditCookies";
 import type { AccountManager } from "../app/AccountManager";
 import type { RootStackParamList } from "./types";
-import { palettes, ThemeProvider } from "./theme";
+import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
+import { ToastProvider } from "./components/Toast";
 import { SettingsProvider, useSettings } from "./SettingsContext";
 import { setImageViewerOpener } from "./imageViewer";
 import { trackScreen } from "../app/analytics";
@@ -138,7 +139,14 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
   const scheme =
     settings.appearance === "system" ? system : settings.appearance;
 
-  const colors = scheme === "light" ? palettes.light : palettes.dark;
+  // Only for the pre-ready splash; everything inside ThemeProvider reads
+  // useTheme() so OLED black + a custom accent are respected (X10).
+  const colors = applyOverrides(
+    scheme === "light" ? palettes.light : palettes.dark,
+    scheme,
+    settings.themeAccent,
+    settings.oledBlack,
+  );
 
   // Hold the tree until persisted settings load, so screens that seed local
   // state from a preference (default feed/sort/layout) mount with the real
@@ -158,19 +166,6 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
       </View>
     );
   }
-  const base = scheme === "light" ? DefaultTheme : DarkTheme;
-  const navTheme: NavTheme = {
-    ...base,
-    colors: {
-      ...base.colors,
-      background: colors.bg,
-      card: colors.bgElevated,
-      text: colors.text,
-      border: colors.border,
-      primary: colors.accent,
-    },
-  };
-
   return (
     <ThemeProvider
       appearance={settings.appearance}
@@ -181,144 +176,176 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
       <StatusBar style={scheme === "light" ? "dark" : "light"} />
       <AdapterProvider manager={manager} initialSource="lemmy">
         <BackgroundPackService />
-        <NavigationContainer
-          ref={navRef}
-          theme={navTheme}
-          onReady={reportCurrentScreen}
-          onStateChange={reportCurrentScreen}
-        >
-          <Stack.Navigator
-            screenOptions={{
-              headerStyle: { backgroundColor: colors.bgElevated },
-              headerTintColor: colors.text,
-              headerShadowVisible: false,
-              contentStyle: { backgroundColor: colors.bg },
-            }}
-          >
-            <Stack.Screen
-              name="Feed"
-              component={FeedScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Post"
-              component={PostScreen}
-              options={{ title: "Post" }}
-            />
-            <Stack.Screen
-              name="Profile"
-              component={ProfileScreen}
-              options={({ route }) => ({ title: route.params.handle })}
-            />
-            <Stack.Screen
-              name="Compose"
-              component={ComposeScreen}
-              options={{ title: "New post", presentation: "modal" }}
-            />
-            <Stack.Screen
-              name="Search"
-              component={SearchScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Inbox"
-              component={InboxScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Messages"
-              component={MessagesScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="MessageThread"
-              component={MessageThreadScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Settings"
-              component={SettingsScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Stats"
-              component={StatsScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="History"
-              component={HistoryScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="ReadLater"
-              component={ReadLaterScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Watches"
-              component={WatchesScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Briefing"
-              component={BriefingScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="AiLens"
-              component={AiLensScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="PlaneMode"
-              component={PlaneModeScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="WatchResults"
-              component={WatchResultsScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="MergedDiscussion"
-              component={MergedDiscussionScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="ImageViewer"
-              component={ImageViewerScreen}
-              options={{
-                headerShown: false,
-                presentation: "transparentModal",
-                animation: "fade",
-              }}
-            />
-            <Stack.Screen
-              name="Reel"
-              component={ReelScreen}
-              options={{
-                headerShown: false,
-                presentation: "fullScreenModal",
-                animation: "slide_from_bottom",
-              }}
-            />
-            <Stack.Screen
-              name="CommunityAbout"
-              component={CommunityAboutScreen}
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="Wiki"
-              component={WikiScreen}
-              options={{ headerShown: false }}
-            />
-          </Stack.Navigator>
-        </NavigationContainer>
-        <LoginHost />
-        <DeepLinkHandler navRef={navRef} />
+        <ToastProvider>
+          <NavShell />
+          <LoginHost />
+          <DeepLinkHandler navRef={navRef} />
+        </ToastProvider>
       </AdapterProvider>
     </ThemeProvider>
+  );
+}
+
+/**
+ * The navigator, themed from {@link useTheme} — i.e. AFTER applyOverrides — so
+ * native headers (Post/Profile/Compose), the stack's content background (seen
+ * during transitions and overscroll) and the nav theme all match OLED black and
+ * a custom accent instead of the raw palette (X10).
+ */
+function NavShell() {
+  const t = useTheme();
+  const colors = t.colors;
+  const navTheme = useMemo<NavTheme>(() => {
+    const base = t.scheme === "light" ? DefaultTheme : DarkTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: colors.bg,
+        card: colors.bgElevated,
+        text: colors.text,
+        border: colors.border,
+        primary: colors.accentText,
+      },
+    };
+  }, [t.scheme, colors]);
+  const screenOptions = useMemo(
+    () => ({
+      headerStyle: { backgroundColor: colors.bgElevated },
+      headerTintColor: colors.text,
+      headerShadowVisible: false,
+      contentStyle: { backgroundColor: colors.bg },
+    }),
+    [colors],
+  );
+  return (
+    <NavigationContainer
+      ref={navRef}
+      theme={navTheme}
+      onReady={reportCurrentScreen}
+      onStateChange={reportCurrentScreen}
+    >
+      <Stack.Navigator screenOptions={screenOptions}>
+        <Stack.Screen
+          name="Feed"
+          component={FeedScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Post"
+          component={PostScreen}
+          options={{ title: "Post" }}
+        />
+        <Stack.Screen
+          name="Profile"
+          component={ProfileScreen}
+          options={({ route }) => ({ title: route.params.handle })}
+        />
+        <Stack.Screen
+          name="Compose"
+          component={ComposeScreen}
+          options={{ title: "New post", presentation: "modal" }}
+        />
+        <Stack.Screen
+          name="Search"
+          component={SearchScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Inbox"
+          component={InboxScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Messages"
+          component={MessagesScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="MessageThread"
+          component={MessageThreadScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Stats"
+          component={StatsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="History"
+          component={HistoryScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ReadLater"
+          component={ReadLaterScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Watches"
+          component={WatchesScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Briefing"
+          component={BriefingScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="AiLens"
+          component={AiLensScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="PlaneMode"
+          component={PlaneModeScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="WatchResults"
+          component={WatchResultsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="MergedDiscussion"
+          component={MergedDiscussionScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ImageViewer"
+          component={ImageViewerScreen}
+          options={{
+            headerShown: false,
+            presentation: "transparentModal",
+            animation: "fade",
+          }}
+        />
+        <Stack.Screen
+          name="Reel"
+          component={ReelScreen}
+          options={{
+            headerShown: false,
+            presentation: "fullScreenModal",
+            animation: "slide_from_bottom",
+          }}
+        />
+        <Stack.Screen
+          name="CommunityAbout"
+          component={CommunityAboutScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Wiki"
+          component={WikiScreen}
+          options={{ headerShown: false }}
+        />
+      </Stack.Navigator>
+    </NavigationContainer>
   );
 }
 

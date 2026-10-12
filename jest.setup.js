@@ -28,8 +28,18 @@ jest.mock("react-native-reanimated", () => {
     useSharedValue: (init) => ({ value: init }),
     useAnimatedStyle: () => ({}),
     useAnimatedReaction: () => {},
-    withSpring: (to) => to,
-    withTiming: (to) => to,
+    // Animations "complete" instantly: the optional completion callback fires
+    // synchronously with finished=true, so code that defers work until an
+    // exit animation ends (Sheet's onDismissed, ActionSheet item actions)
+    // still runs in tests.
+    withSpring: (to, _config, cb) => {
+      if (cb) cb(true);
+      return to;
+    },
+    withTiming: (to, _config, cb) => {
+      if (cb) cb(true);
+      return to;
+    },
     withDelay: (_d, v) => v,
     runOnJS:
       (fn) =>

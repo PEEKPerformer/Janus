@@ -17,8 +17,26 @@ import * as Haptics from "expo-haptics";
  */
 export type Haptic = "selection" | "light" | "medium" | "success" | "warning";
 
+// The user's global "Haptics" setting, pushed in by SettingsProvider (same
+// pattern as links.setLinkPreferences) so no call site has to thread it.
+let hapticsEnabled = true;
+
+/** Global gate for every {@link playHaptic} call — synced from Settings. */
+export function setHapticsEnabled(enabled: boolean): void {
+  hapticsEnabled = enabled;
+}
+
+/** Whether haptics are currently allowed by the user's setting. */
+export function hapticsAllowed(): boolean {
+  return hapticsEnabled;
+}
+
+/**
+ * Fire a haptic. A no-op when the user has turned Haptics off (global gate) or
+ * when the optional per-call `enabled` is false.
+ */
 export function playHaptic(kind: Haptic, enabled = true): void {
-  if (!enabled) return;
+  if (!enabled || !hapticsEnabled) return;
   try {
     switch (kind) {
       case "selection":

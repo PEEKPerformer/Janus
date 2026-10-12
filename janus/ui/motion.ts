@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { AccessibilityInfo } from "react-native";
 import type { WithSpringConfig } from "react-native-reanimated";
 
 /**
@@ -30,6 +32,50 @@ export const SPRING: Record<"snappy" | "gentle" | "playful", WithSpringConfig> =
 
 /** Press-down dip for any tappable cell/button; springs back with `snappy`. */
 export const PRESS_SCALE = 0.97;
+
+/**
+ * The few places a fixed duration beats a spring — exits, where nothing is
+ * being thrown and the surface just needs to get out of the way.
+ *
+ *  - `dismiss` — a sheet/drawer sliding out (the Sheet's `onDismissed` fires
+ *                when this completes).
+ *  - `fade`    — a toast or overlay fading in/out (and the Reduce Motion
+ *                replacement for a slide).
+ *  - `toast`   — how long a toast stays up; `toastWithAction` when it carries
+ *                an Undo-style button the user needs time to reach.
+ */
+export const DURATION = {
+  dismiss: 190,
+  fade: 180,
+  toast: 3000,
+  toastWithAction: 5000,
+} as const;
+
+/**
+ * Live iOS "Reduce Motion" preference, for the JS-driven animations Reanimated
+ * doesn't already adapt (RN `Animated` loops, layout choreography). Reanimated
+ * springs/timings respect the system setting on their own.
+ */
+export function useReduceMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.())
+      .then((v) => {
+        if (alive) setReduced(!!v);
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.(
+      "reduceMotionChanged",
+      (v: boolean) => setReduced(!!v),
+    );
+    return () => {
+      alive = false;
+      sub?.remove();
+    };
+  }, []);
+  return reduced;
+}
 
 /**
  * iOS rubber-band resistance. Past a limit, motion shouldn't track 1:1 — it

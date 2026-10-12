@@ -1,4 +1,4 @@
-import { playHaptic } from "../haptics";
+import { playHaptic, setHapticsEnabled, hapticsAllowed } from "../haptics";
 import * as Haptics from "expo-haptics";
 
 jest.mock("expo-haptics", () => ({
@@ -11,7 +11,10 @@ jest.mock("expo-haptics", () => ({
 
 const h = Haptics as jest.Mocked<typeof Haptics>;
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => {
+  jest.clearAllMocks();
+  setHapticsEnabled(true);
+});
 
 describe("playHaptic", () => {
   it("routes each tier to the right Taptic call", () => {
@@ -37,5 +40,20 @@ describe("playHaptic", () => {
       throw new Error("haptics unavailable");
     });
     expect(() => playHaptic("light")).not.toThrow();
+  });
+
+  it("the global gate (Settings → Haptics off) silences every call", () => {
+    setHapticsEnabled(false);
+    expect(hapticsAllowed()).toBe(false);
+    playHaptic("selection");
+    playHaptic("medium");
+    playHaptic("success");
+    expect(h.selectionAsync).not.toHaveBeenCalled();
+    expect(h.impactAsync).not.toHaveBeenCalled();
+    expect(h.notificationAsync).not.toHaveBeenCalled();
+
+    setHapticsEnabled(true);
+    playHaptic("selection");
+    expect(h.selectionAsync).toHaveBeenCalledTimes(1);
   });
 });

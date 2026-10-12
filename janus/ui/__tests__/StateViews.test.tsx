@@ -1,7 +1,17 @@
 import React from "react";
 import { render, fireEvent, screen } from "@testing-library/react-native";
-import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
-import { NotAuthenticatedError, NetworkError } from "../../core/errors";
+import {
+  LoadingView,
+  ErrorView,
+  EmptyView,
+  ListSkeleton,
+  SkeletonFeed,
+} from "../components/StateViews";
+import {
+  JanusError,
+  NotAuthenticatedError,
+  NetworkError,
+} from "../../core/errors";
 
 describe("StateViews", () => {
   it("LoadingView exposes an accessible progress label", () => {
@@ -26,5 +36,43 @@ describe("StateViews", () => {
     render(<EmptyView title="Nothing here yet" detail="No posts." />);
     expect(screen.getByText("Nothing here yet")).toBeTruthy();
     expect(screen.getByText("No posts.")).toBeTruthy();
+  });
+
+  it("EmptyView renders an optional action button", () => {
+    const onPress = jest.fn();
+    render(
+      <EmptyView
+        title="No media"
+        action={{ label: "Show as list", onPress }}
+      />,
+    );
+    fireEvent.press(screen.getByRole("button", { name: "Show as list" }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("FORBIDDEN copy no longer leaks developer notes (X20)", () => {
+    render(
+      <ErrorView
+        error={new JanusError("FORBIDDEN", "403")}
+        sourceLabel="Reddit"
+      />,
+    );
+    expect(screen.getByText("Access blocked")).toBeTruthy();
+    expect(screen.queryByText(/real device/)).toBeNull();
+  });
+
+  it.each([
+    ["post", "Loading posts"],
+    ["row", "Loading"],
+    ["grid", "Loading media"],
+  ] as const)("ListSkeleton %s is labelled %s", (variant, label) => {
+    render(<ListSkeleton variant={variant} count={3} />);
+    expect(screen.getByLabelText(label)).toBeTruthy();
+    expect(screen.getByTestId(`skeleton-${variant}`)).toBeTruthy();
+  });
+
+  it("SkeletonFeed stays exported as the post skeleton", () => {
+    render(<SkeletonFeed count={2} />);
+    expect(screen.getByLabelText("Loading posts")).toBeTruthy();
   });
 });

@@ -1,0 +1,226 @@
+/**
+ * ScreenHeader — the one custom header bar (replaces the five variants).
+ * Left-aligned title, bgElevated, hairline bottom border, 26pt "Back" chevron,
+ * `minHeight` 44 (never a fixed height, so large text grows instead of
+ * clipping), and the top safe-area inset applied by default.
+ *
+ * API:
+ *   <ScreenHeader
+ *     title: string
+ *     subtitle?: string                 // small tertiary line under the title
+ *     back?: "auto" | (() => void) | false
+ *         "auto" (default) → shows when the navigator can go back; calls navigation.goBack()
+ *         fn               → always shows; calls fn (use for custom close / testability)
+ *         false            → no back button
+ *     backLabel?: string                // VoiceOver label (default "Back")
+ *     backIcon?: IoniconName            // default "chevron-back" ("close" for modal-ish pages)
+ *     leading?: ReactNode               // replaces the back button slot (e.g. hamburger IconButton)
+ *     onTitlePress?: () => void         // makes the title block a button (feed switcher)
+ *     titleAccessibilityLabel?: string
+ *     titleAccessory?: ReactNode        // inline after the title (e.g. a chevron-down glyph)
+ *     actions?: Array<{ icon; label; onPress; badge?; selected?; selectedIcon?; tone?; disabled?; testID? }>
+ *                                       // rendered as IconButtons (glyph lg/24)
+ *     trailing?: ReactNode              // after the actions (e.g. a Follow <Button size="sm"/>)
+ *     variant?="elevated"|"plain"       // elevated: bgElevated + hairline (default); plain: bg, no border
+ *     safeArea?: boolean                // pad by insets.top (default true; false inside modals/sheets)
+ *     testID?, style?
+ *   />
+ *
+ * Example:
+ *   <ScreenHeader title="Read later" subtitle="12 posts"
+ *     actions={[{ icon: "trash-outline", label: "Clear all", onPress: clear }]} />
+ */
+import React, { useContext } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { NavigationContext } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { IconButton, type IconTone, type IoniconName } from "./IconButton";
+import { JText } from "./JText";
+import { CHROME_MAX_FONT_SCALE, useTheme } from "../theme";
+
+export interface HeaderAction {
+  icon: IoniconName;
+  label: string;
+  onPress: () => void;
+  badge?: number | boolean;
+  selected?: boolean;
+  selectedIcon?: IoniconName;
+  tone?: IconTone;
+  disabled?: boolean;
+  testID?: string;
+}
+
+export interface ScreenHeaderProps {
+  title: string;
+  subtitle?: string;
+  back?: "auto" | (() => void) | false;
+  backLabel?: string;
+  backIcon?: IoniconName;
+  leading?: React.ReactNode;
+  onTitlePress?: () => void;
+  titleAccessibilityLabel?: string;
+  titleAccessory?: React.ReactNode;
+  actions?: HeaderAction[];
+  trailing?: React.ReactNode;
+  variant?: "elevated" | "plain";
+  safeArea?: boolean;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Back chevron glyph — slightly larger than toolbar icons, per iOS. */
+export const BACK_GLYPH = 26;
+
+export function ScreenHeader({
+  title,
+  subtitle,
+  back = "auto",
+  backLabel = "Back",
+  backIcon = "chevron-back",
+  leading,
+  onTitlePress,
+  titleAccessibilityLabel,
+  titleAccessory,
+  actions,
+  trailing,
+  variant = "elevated",
+  safeArea = true,
+  testID,
+  style,
+}: ScreenHeaderProps) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  // Read the context directly (not useNavigation) so the header also renders
+  // outside a navigator — isolated screen tests, previews.
+  const navigation = useContext(NavigationContext);
+
+  let onBack: (() => void) | null = null;
+  if (typeof back === "function") onBack = back;
+  else if (back === "auto" && navigation?.canGoBack?.())
+    onBack = () => navigation.goBack();
+
+  const elevated = variant === "elevated";
+  const leadingNode = leading ? (
+    leading
+  ) : onBack ? (
+    <IconButton
+      icon={backIcon}
+      label={backLabel}
+      glyphSize={BACK_GLYPH}
+      onPress={onBack}
+      testID={testID ? `${testID}-back` : undefined}
+    />
+  ) : null;
+
+  const titleBlock = (
+    <>
+      <View style={styles.titleRow}>
+        <JText
+          variant="title"
+          maxScale={CHROME_MAX_FONT_SCALE}
+          numberOfLines={1}
+          accessibilityRole={onTitlePress ? undefined : "header"}
+          style={styles.flexShrink}
+        >
+          {title}
+        </JText>
+        {titleAccessory ? (
+          <View style={{ marginLeft: t.spacing.xs }}>{titleAccessory}</View>
+        ) : null}
+      </View>
+      {subtitle ? (
+        <JText
+          variant="small"
+          tone="tertiary"
+          maxScale={CHROME_MAX_FONT_SCALE}
+          numberOfLines={1}
+        >
+          {subtitle}
+        </JText>
+      ) : null}
+    </>
+  );
+
+  return (
+    <View
+      testID={testID}
+      style={[
+        {
+          paddingTop: safeArea ? insets.top : 0,
+          backgroundColor: elevated ? t.colors.bgElevated : t.colors.bg,
+          borderBottomColor: t.colors.border,
+          borderBottomWidth: elevated ? StyleSheet.hairlineWidth : 0,
+        },
+        style,
+      ]}
+    >
+      <View
+        style={[
+          styles.bar,
+          {
+            minHeight: t.headerHeight,
+            paddingLeft: leadingNode ? t.spacing.xs : t.spacing.lg,
+            paddingRight: t.spacing.xs,
+          },
+        ]}
+      >
+        {leadingNode}
+        {onTitlePress ? (
+          <Pressable
+            onPress={onTitlePress}
+            accessibilityRole="button"
+            accessibilityLabel={
+              titleAccessibilityLabel ??
+              (subtitle ? `${title}, ${subtitle}` : title)
+            }
+            hitSlop={{ top: 6, bottom: 6 }}
+            style={({ pressed }) => [
+              styles.titleBlock,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            {titleBlock}
+          </Pressable>
+        ) : (
+          <View
+            style={styles.titleBlock}
+            accessible={!!titleAccessibilityLabel}
+            accessibilityLabel={titleAccessibilityLabel}
+          >
+            {titleBlock}
+          </View>
+        )}
+        {actions?.map((a) => (
+          <IconButton
+            key={a.label}
+            icon={a.icon}
+            label={a.label}
+            onPress={a.onPress}
+            badge={a.badge}
+            selected={a.selected}
+            selectedIcon={a.selectedIcon}
+            tone={a.tone}
+            disabled={a.disabled}
+            testID={a.testID}
+          />
+        ))}
+        {trailing ? (
+          <View style={{ marginLeft: t.spacing.xs }}>{trailing}</View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: { flexDirection: "row", alignItems: "center" },
+  titleBlock: { flex: 1, justifyContent: "center", paddingVertical: 4 },
+  titleRow: { flexDirection: "row", alignItems: "center" },
+  flexShrink: { flexShrink: 1 },
+});
