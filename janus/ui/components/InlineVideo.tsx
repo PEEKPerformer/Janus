@@ -6,6 +6,8 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 
+const VIDEO_BLACK = "#000";
+
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
  * poster + play badge — so a feed of video posts costs nothing until one is
@@ -75,16 +77,23 @@ export function InlineVideo({
         />
       ) : null}
       {obscured ? (
-        <View style={styles.overlay} pointerEvents="none">
-          <Ionicons name="eye-off" size={20} color="#fff" />
-          <Text style={[t.type.meta, { color: "#fff", marginTop: 4 }]}>
+        <View
+          style={[styles.overlay, { backgroundColor: t.colors.mediaScrim }]}
+          pointerEvents="none"
+        >
+          <Ionicons name="eye-off" size={20} color={t.colors.onMedia} />
+          <Text
+            style={[t.type.meta, { color: t.colors.onMedia, marginTop: 4 }]}
+          >
             {obscureLabel} · tap to play
           </Text>
         </View>
       ) : (
         <View style={styles.playWrap} pointerEvents="none">
-          <View style={styles.playBadge}>
-            <Ionicons name="play" size={26} color="#fff" />
+          <View
+            style={[styles.playBadge, { backgroundColor: t.colors.mediaScrim }]}
+          >
+            <Ionicons name="play" size={26} color={t.colors.onMedia} />
           </View>
         </View>
       )}
@@ -108,6 +117,7 @@ function ActiveVideo({
     p.play();
   });
   const [paused, setPaused] = useState(false);
+  const t = useTheme();
 
   const video = (
     <VideoView
@@ -138,8 +148,10 @@ function ActiveVideo({
       {video}
       {paused ? (
         <View style={styles.playWrap} pointerEvents="none">
-          <View style={styles.playBadge}>
-            <Ionicons name="play" size={26} color="#fff" />
+          <View
+            style={[styles.playBadge, { backgroundColor: t.colors.mediaScrim }]}
+          >
+            <Ionicons name="play" size={26} color={t.colors.onMedia} />
           </View>
         </View>
       ) : null}
@@ -148,7 +160,8 @@ function ActiveVideo({
 }
 
 const styles = StyleSheet.create({
-  frame: { width: "100%", overflow: "hidden", backgroundColor: "#000" },
+  // Video letterboxing is black in both schemes (by design, not a token).
+  frame: { width: "100%", overflow: "hidden", backgroundColor: VIDEO_BLACK },
   playWrap: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
@@ -158,7 +171,6 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: "rgba(0,0,0,0.55)",
     alignItems: "center",
     justifyContent: "center",
     paddingLeft: 3,
@@ -167,6 +179,5 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.35)",
   },
 });

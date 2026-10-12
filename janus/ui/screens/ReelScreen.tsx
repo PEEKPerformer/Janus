@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   PanResponder,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -19,38 +21,67 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { Post } from "../../core/model";
-import { useTheme } from "../theme";
+import { readableOn, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
-import { isHttpUrl, openExternal } from "../links";
+import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { applyVote } from "../swipeVote";
+import { playHaptic } from "../haptics";
+import { isMediaPost } from "../mediaSize";
+import {
+  getReelSession,
+  reportReelActive,
+  useReelSessionPosts,
+  type ReelVoteState,
+} from "../reelSession";
 import { Vote } from "../../core/vote";
 import { isConnectivityError } from "../../core/errors";
 import { isOffline } from "../../app/offline";
 import { enqueueVote } from "../../app/outbox";
+import { markSeen } from "../../app/seenPosts";
+import { ZoomableImage } from "../components/ZoomableImage";
+import { IconButton } from "../components/IconButton";
+import { PressableScale } from "../components/PressableScale";
+import { JText } from "../components/JText";
+import { showToast } from "../components/Toast";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
+
+/** The reel is always over black, in both schemes (by design, not a token). */
+const REEL_BLACK = "#000";
+/** Legibility shadow under onMedia text drawn straight onto media. */
+const TEXT_SHADOW = "rgba(0,0,0,0.75)";
+/** Pull past the top this far (pt) to close. */
+const PULL_TO_CLOSE = 80;
+const EMPTY: Post[] = [];
 
 /**
  * A single playable slide. A reel post can mix several images and videos (a
  * Reddit gallery, a Lemmy single image, a Reddit-hosted video). We keep the
  * source's own media order so a gallery reads left-to-right as posted.
  */
-interface ReelSlide {
+export interface ReelSlide {
   type: "image" | "video";
   uri: string;
+  /** Video poster, or the image's cached low-res copy (shown while decoding). */
   poster?: string;
   /** Silent looping clip (Reddit gif-as-mp4): muted, no transport controls. */
   isGif?: boolean;
   isNSFW: boolean;
+  isSpoiler: boolean;
 }
 
-/** Source-agnostic: turn any Post's media into playable reel slides. */
-function reelSlides(post: Post): ReelSlide[] {
+/**
+ * Source-agnostic: turn any Post's media into playable reel slides. Link and
+ * article posts have none — their preview image is decoration, not content.
+ */
+export function reelSlides(post: Post): ReelSlide[] {
+  if (!isMediaPost(post)) return [];
   const slides: ReelSlide[] = [];
   for (const m of post.media) {
+    const thumb = isHttpUrl(m.thumbnailUrl) ? m.thumbnailUrl : undefined;
     if (m.kind === "video") {
       const uri = isHttpUrl(m.hlsUrl)
         ? m.hlsUrl
@@ -61,24 +92,28 @@ function reelSlides(post: Post): ReelSlide[] {
         slides.push({
           type: "video",
           uri,
-          poster: isHttpUrl(m.thumbnailUrl) ? m.thumbnailUrl : undefined,
+          poster: thumb,
           isGif: m.isGif,
-          isNSFW: m.isNSFW,
+          isNSFW: m.isNSFW || post.isNSFW,
+          isSpoiler: post.isSpoiler,
         });
     } else if (m.kind === "image" || m.kind === "gallery") {
-      const uri = isHttpUrl(m.url)
-        ? m.url
-        : isHttpUrl(m.thumbnailUrl)
-          ? m.thumbnailUrl
-          : undefined;
-      if (uri) slides.push({ type: "image", uri, isNSFW: m.isNSFW });
+      const uri = isHttpUrl(m.url) ? m.url : thumb;
+      if (uri)
+        slides.push({
+          type: "image",
+          uri,
+          poster: thumb && thumb !== uri ? thumb : undefined,
+          isNSFW: m.isNSFW || post.isNSFW,
+          isSpoiler: post.isSpoiler,
+        });
     }
   }
   return slides;
 }
 
 /** A post belongs in the reel only if it has at least one playable slide. */
-function hasReelMedia(post: Post): boolean {
+export function hasReelMedia(post: Post): boolean {
   return reelSlides(post).length > 0;
 }
 
@@ -98,28 +133,36 @@ export function scrubTime(
   return ((next % duration) + duration) % duration;
 }
 
-interface VoteState {
-  userVote: Vote;
-  score: number;
-  saved: boolean;
-}
+type VoteState = ReelVoteState;
 
 /**
  * TikTok-style media reel. Swipe UP/DOWN to move between posts, swipe LEFT/RIGHT
- * to page through a post's gallery, with native video/GIF playback. Works over
- * the merged Reddit + Lemmy feed — every page is just a {@link Post}, so a
- * subreddit gallery and a Lemmy image sit in the same vertical scroll.
+ * to page through a post's gallery, pinch or double-tap to zoom, pull down at
+ * the top to close. Works over the merged Reddit + Lemmy feed — every page is
+ * just a {@link Post}.
+ *
+ * Opened with a `sessionId` (ui/reelSession.ts) it is a LIVE view of the feed:
+ * it loads more near the end, reports the post it lands on (the grid scrolls
+ * there, the post is marked seen), and pushes votes/saves back to the list.
+ * Without one it pages over the `posts` snapshot in its params.
  *
  * Only the active page autoplays; off-screen pages are virtualized away by the
  * FlatList (windowSize), which releases their video players.
  */
 export function ReelScreen({ route, navigation }: Props) {
+  const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const { adapterForEntity } = useAdapters();
   const { settings, set } = useSettings();
 
-  const { posts, postId } = route.params;
+  const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
+  // Bound to the session that opened us; a stale/foreign one is ignored.
+  const session = useMemo(
+    () => (sessionId ? getReelSession(sessionId) : null),
+    [sessionId],
+  );
+  const posts = useReelSessionPosts(session, route.params.posts ?? EMPTY);
   const reelPosts = useMemo(() => posts.filter(hasReelMedia), [posts]);
   // Show the reveal toggle only when blur is on and there's actually NSFW here.
   const hasNsfw = useMemo(
@@ -127,27 +170,72 @@ export function ReelScreen({ route, navigation }: Props) {
     [reelPosts],
   );
   const showRevealToggle = settings.blurNsfw && hasNsfw;
-  const start = Math.max(
-    0,
-    reelPosts.findIndex((p) => p.id === postId),
-  );
+  // initialScrollIndex is read once, at mount.
+  const start = useRef(
+    Math.max(
+      0,
+      reelPosts.findIndex((p) => p.id === postId),
+    ),
+  ).current;
 
   // Measure the viewport so paging snap and item height agree exactly.
   const [pageH, setPageH] = useState(winH);
-  const [activeIndex, setActiveIndex] = useState(start);
+  // Track the active page by post id: a live feed can grow under us.
+  const [activeId, setActiveId] = useState<string | undefined>(
+    reelPosts[start]?.id,
+  );
+  const activeIndex = Math.max(
+    0,
+    reelPosts.findIndex((p) => p.id === activeId),
+  );
+  const [zoomed, setZoomed] = useState(false);
+
+  const land = (post: Post | undefined) => {
+    if (!post) return;
+    setActiveId(post.id);
+    markSeen(post.id);
+    reportReelActive(post.id, sessionId);
+  };
+  useEffect(() => {
+    land(reelPosts[start]);
+    // Mount only: the opening post.
+  }, []);
 
   // Optimistic vote/save overlay, keyed by post id (survives page recycling).
   const [overlay, setOverlay] = useState<Record<string, VoteState>>({});
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
   const effective = (p: Post): VoteState =>
     overlay[p.id] ?? { userVote: p.userVote, score: p.score, saved: p.saved };
 
+  const isGuest = (p: Post): boolean =>
+    session?.isGuest?.(p) ?? !!adapterForEntity(p).account.isGuest;
+  const allowDownvote = (p: Post): boolean =>
+    session?.allowDownvote?.(p) ?? true;
+
+  /** Set (or clear, with null) the overlay and mirror it to the feed. */
+  const commit = (post: Post, next: VoteState | null) => {
+    setOverlay((o) => {
+      const copy = { ...o };
+      if (next) copy[post.id] = next;
+      else delete copy[post.id];
+      return copy;
+    });
+    session?.onVote?.(
+      post.id,
+      next ?? { userVote: post.userVote, score: post.score, saved: post.saved },
+    );
+  };
+
   const vote = (post: Post, target: Vote) => {
+    if (isGuest(post)) return;
     const cur = effective(post);
     const voted = applyVote(
       { userVote: cur.userVote, score: cur.score },
       target,
     );
-    setOverlay((o) => ({ ...o, [post.id]: { ...voted, saved: cur.saved } }));
+    playHaptic("light");
+    commit(post, { ...voted, saved: cur.saved });
     // Offline / transient drop: keep the optimistic state, queue for landing.
     if (isOffline()) {
       enqueueVote(post.id, voted.userVote);
@@ -156,53 +244,69 @@ export function ReelScreen({ route, navigation }: Props) {
     adapterForEntity(post)
       .vote(post.id, voted.userVote)
       .then((res) =>
-        setOverlay((o) => ({
-          ...o,
-          [post.id]: {
-            userVote: res.userVote,
-            score: res.score,
-            saved: o[post.id]?.saved ?? cur.saved,
-          },
-        })),
+        commit(post, {
+          userVote: res.userVote,
+          score: res.score,
+          saved: overlayRef.current[post.id]?.saved ?? cur.saved,
+        }),
       )
       .catch((e) => {
         if (isConnectivityError(e)) {
           enqueueVote(post.id, voted.userVote);
           return;
         }
-        setOverlay((o) => {
-          const next = { ...o };
-          delete next[post.id];
-          return next;
-        });
+        commit(post, null);
       });
   };
 
   const save = (post: Post) => {
+    if (isGuest(post)) return;
+    if (isOffline()) {
+      showToast({
+        message: "You're offline. Save this post when you're back online.",
+        tone: "warning",
+        icon: "cloud-offline-outline",
+      });
+      return;
+    }
     const cur = effective(post);
     const nextSaved = !cur.saved;
-    setOverlay((o) => ({ ...o, [post.id]: { ...cur, saved: nextSaved } }));
+    playHaptic("light");
+    commit(post, { ...cur, saved: nextSaved });
     adapterForEntity(post)
       .save(post.id, nextSaved)
-      .catch(() =>
-        setOverlay((o) => ({
-          ...o,
-          [post.id]: { ...(o[post.id] ?? cur), saved: cur.saved },
-        })),
-      );
+      .catch(() => {
+        const now = overlayRef.current[post.id] ?? cur;
+        commit(post, { ...now, saved: cur.saved });
+      });
   };
 
   const onMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.y / pageH);
-    if (i !== activeIndex) setActiveIndex(i);
+    const post = reelPosts[i];
+    if (post && post.id !== activeId) land(post);
+  };
+
+  // The chevron-down promises it: pulling down past the top closes.
+  const onScrollEndDrag = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (e.nativeEvent.contentOffset.y < -PULL_TO_CLOSE) {
+      playHaptic("light");
+      navigation.goBack();
+    }
   };
 
   if (reelPosts.length === 0) {
     return (
       <View style={[styles.fill, styles.center]}>
-        <Text style={{ color: "#fff" }}>No media to show</Text>
-        <Pressable onPress={() => navigation.goBack()} style={styles.emptyBtn}>
-          <Text style={{ color: "#fff", fontWeight: "700" }}>Close</Text>
+        <JText tone="onMedia">No media to show</JText>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          style={[styles.emptyBtn, { backgroundColor: t.colors.mediaScrim }]}
+        >
+          <JText variant="headline" tone="onMedia">
+            Close
+          </JText>
         </Pressable>
       </View>
     );
@@ -216,20 +320,30 @@ export function ReelScreen({ route, navigation }: Props) {
       <FlatList
         data={reelPosts}
         keyExtractor={(p) => p.id}
-        renderItem={({ item, index }) => (
-          <ReelPage
-            post={item}
-            vote={effective(item)}
-            active={index === activeIndex}
-            height={pageH}
-            onUpvote={() => vote(item, Vote.Up)}
-            onDownvote={() => vote(item, Vote.Down)}
-            onSave={() => save(item)}
-            onOpenPost={() => navigation.navigate("Post", { post: item })}
-            bottomInset={insets.bottom}
-          />
-        )}
+        renderItem={({ item, index }) => {
+          const guest = isGuest(item);
+          return (
+            <ReelPage
+              post={item}
+              vote={effective(item)}
+              active={index === activeIndex}
+              height={pageH}
+              initialMediaIndex={item.id === postId ? startMedia : 0}
+              canVote={!guest}
+              canDownvote={!guest && allowDownvote(item)}
+              onUpvote={() => vote(item, Vote.Up)}
+              onDownvote={() => vote(item, Vote.Down)}
+              onSave={() => save(item)}
+              onOpenPost={() => navigation.navigate("Post", { post: item })}
+              onZoomChange={setZoomed}
+              bottomInset={insets.bottom}
+            />
+          );
+        }}
+        // Votes/saves and the active page live outside `data`.
+        extraData={{ overlay, activeIndex }}
         pagingEnabled
+        scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
         getItemLayout={(_, i) => ({
           length: pageH,
@@ -238,6 +352,9 @@ export function ReelScreen({ route, navigation }: Props) {
         })}
         initialScrollIndex={start}
         onMomentumScrollEnd={onMomentumScrollEnd}
+        onScrollEndDrag={onScrollEndDrag}
+        onEndReached={session?.loadMore ? () => session.loadMore?.() : null}
+        onEndReachedThreshold={2}
         windowSize={3}
         maxToRenderPerBatch={2}
         initialNumToRender={1}
@@ -245,35 +362,33 @@ export function ReelScreen({ route, navigation }: Props) {
       />
 
       {/* Close — sits above every page. */}
-      <Pressable
+      <IconButton
+        icon="chevron-down"
+        label="Close reel"
+        hint="Or pull down from the first post"
+        tone="onMedia"
+        backdrop
+        glyphSize={28}
         onPress={() => navigation.goBack()}
-        hitSlop={12}
-        accessibilityRole="button"
-        accessibilityLabel="Close reel"
-        style={[styles.close, { top: insets.top + 6 }]}
-      >
-        <Ionicons name="chevron-down" size={28} color="#fff" />
-      </Pressable>
+        style={[styles.close, { top: insets.top + 4 }]}
+        testID="reel-close"
+      />
 
       {/* Reveal-all NSFW toggle — one tap instead of unblurring every image. */}
       {showRevealToggle ? (
-        <Pressable
-          onPress={() => set({ revealNsfwInReel: !settings.revealNsfwInReel })}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel={
+        <IconButton
+          icon={settings.revealNsfwInReel ? "eye-off" : "eye"}
+          label={
             settings.revealNsfwInReel
               ? "Blur NSFW media"
               : "Reveal NSFW media in this gallery"
           }
-          style={[styles.reveal, { top: insets.top + 6 }]}
-        >
-          <Ionicons
-            name={settings.revealNsfwInReel ? "eye-off" : "eye"}
-            size={22}
-            color="#fff"
-          />
-        </Pressable>
+          tone="onMedia"
+          backdrop
+          haptic="selection"
+          onPress={() => set({ revealNsfwInReel: !settings.revealNsfwInReel })}
+          style={[styles.reveal, { top: insets.top + 4 }]}
+        />
       ) : null}
     </View>
   );
@@ -284,32 +399,56 @@ function ReelPage({
   vote,
   active,
   height,
+  initialMediaIndex,
+  canVote,
+  canDownvote,
   onUpvote,
   onDownvote,
   onSave,
   onOpenPost,
+  onZoomChange,
   bottomInset,
 }: {
   post: Post;
   vote: VoteState;
   active: boolean;
   height: number;
+  initialMediaIndex: number;
+  canVote: boolean;
+  canDownvote: boolean;
   onUpvote: () => void;
   onDownvote: () => void;
   onSave: () => void;
   onOpenPost: () => void;
+  onZoomChange: (zoomed: boolean) => void;
   bottomInset: number;
 }) {
   const t = useTheme();
+  const ink = t.colors.onMedia;
   const { width } = useWindowDimensions();
   const slides = useMemo(() => reelSlides(post), [post]);
-  const [mediaIndex, setMediaIndex] = useState(0);
+  const firstIndex = Math.min(
+    Math.max(0, initialMediaIndex),
+    Math.max(0, slides.length - 1),
+  );
+  const [mediaIndex, setMediaIndex] = useState(firstIndex);
+  const [zoomed, setZoomed] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
+    "idle",
+  );
+
+  const handleZoom = (z: boolean) => {
+    setZoomed(z);
+    onZoomChange(z);
+  };
 
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i !== mediaIndex) setMediaIndex(i);
   };
 
+  const sourceFill =
+    post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
   const sourceColor =
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   const sourceBadge = post.source === "reddit" ? "reddit" : post.instance;
@@ -318,11 +457,45 @@ function ReelPage({
   const onShare = () => {
     if (!current) return;
     if (current.type === "image") void shareImage(current.uri);
-    else void openExternal(current.uri);
+    // A raw mp4/HLS URL is useless to share; share the post itself.
+    else void Share.share({ url: postShareUrl(post) }).catch(() => {});
   };
-  const onDownload = () => {
-    if (current?.type === "image") void saveImageToLibrary(current.uri);
+  const onDownload = async () => {
+    if (current?.type !== "image" || saveState === "saving") return;
+    setSaveState("saving");
+    const result = await saveImageToLibrary(current.uri);
+    if (result === "saved") {
+      setSaveState("saved");
+      showToast({
+        message: "Saved to Photos",
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+      setTimeout(() => setSaveState("idle"), 1800);
+    } else {
+      setSaveState("idle");
+      showToast({
+        message:
+          result === "denied"
+            ? "Allow Photos access in Settings to save images."
+            : "Couldn't save the image.",
+        tone: "warning",
+      });
+    }
   };
+
+  const media = (s: ReelSlide, i: number) => (
+    <ReelMedia
+      key={`${s.uri}-${i}`}
+      slide={s}
+      width={width}
+      height={height}
+      active={active && i === mediaIndex}
+      label={`${post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
+      onZoomChange={handleZoom}
+    />
+  );
 
   return (
     <View style={[styles.page, { height, width }]}>
@@ -330,26 +503,15 @@ function ReelPage({
         <ScrollView
           horizontal
           pagingEnabled
+          scrollEnabled={!zoomed}
           showsHorizontalScrollIndicator={false}
+          contentOffset={{ x: firstIndex * width, y: 0 }}
           onMomentumScrollEnd={onScrollEnd}
         >
-          {slides.map((s, i) => (
-            <ReelMedia
-              key={`${s.uri}-${i}`}
-              slide={s}
-              width={width}
-              height={height}
-              active={active && i === mediaIndex}
-            />
-          ))}
+          {slides.map(media)}
         </ScrollView>
       ) : current ? (
-        <ReelMedia
-          slide={current}
-          width={width}
-          height={height}
-          active={active}
-        />
+        media(current, 0)
       ) : null}
 
       {/* Gallery position dots */}
@@ -364,8 +526,7 @@ function ReelPage({
               style={[
                 styles.dot,
                 {
-                  backgroundColor:
-                    i === mediaIndex ? "#fff" : "rgba(255,255,255,0.4)",
+                  backgroundColor: i === mediaIndex ? ink : withAlpha(ink, 0.4),
                 },
               ]}
             />
@@ -384,45 +545,54 @@ function ReelPage({
               ? "arrow-up-circle"
               : "arrow-up-circle-outline"
           }
-          tint={vote.userVote === Vote.Up ? t.colors.upvote : "#fff"}
+          tint={vote.userVote === Vote.Up ? t.colors.upvote : ink}
           label={post.scoreHidden ? "•" : compactNumber(vote.score)}
           onPress={onUpvote}
-          a11y="Upvote"
+          disabled={!canVote}
+          selected={vote.userVote === Vote.Up}
+          a11y={canVote ? "Upvote" : "Upvote (sign in to vote)"}
         />
-        <RailButton
-          icon={
-            vote.userVote === Vote.Down
-              ? "arrow-down-circle"
-              : "arrow-down-circle-outline"
-          }
-          tint={vote.userVote === Vote.Down ? t.colors.downvote : "#fff"}
-          onPress={onDownvote}
-          a11y="Downvote"
-        />
+        {canDownvote ? (
+          <RailButton
+            icon={
+              vote.userVote === Vote.Down
+                ? "arrow-down-circle"
+                : "arrow-down-circle-outline"
+            }
+            tint={vote.userVote === Vote.Down ? t.colors.downvote : ink}
+            onPress={onDownvote}
+            selected={vote.userVote === Vote.Down}
+            a11y="Downvote"
+          />
+        ) : null}
         <RailButton
           icon="chatbubble-outline"
-          tint="#fff"
+          tint={ink}
           label={compactNumber(post.commentCount)}
           onPress={onOpenPost}
           a11y="Open comments"
         />
-        <RailButton
-          icon={vote.saved ? "bookmark" : "bookmark-outline"}
-          tint={vote.saved ? t.colors.accent : "#fff"}
-          onPress={onSave}
-          a11y={vote.saved ? "Unsave" : "Save"}
-        />
+        {canVote ? (
+          <RailButton
+            icon={vote.saved ? "bookmark" : "bookmark-outline"}
+            tint={vote.saved ? t.colors.accent : ink}
+            onPress={onSave}
+            selected={vote.saved}
+            a11y={vote.saved ? "Unsave" : "Save"}
+          />
+        ) : null}
         {current?.type === "image" ? (
           <RailButton
-            icon="download-outline"
-            tint="#fff"
+            icon={saveState === "saved" ? "checkmark" : "download-outline"}
+            tint={ink}
             onPress={onDownload}
+            busy={saveState === "saving"}
             a11y="Save to Photos"
           />
         ) : null}
         <RailButton
           icon="share-outline"
-          tint="#fff"
+          tint={ink}
           onPress={onShare}
           a11y="Share"
         />
@@ -447,7 +617,10 @@ function ReelPage({
               style={[
                 styles.commIcon,
                 styles.commIconFallback,
-                { borderColor: sourceColor },
+                {
+                  borderColor: sourceColor,
+                  backgroundColor: t.colors.mediaScrim,
+                },
               ]}
             >
               <Ionicons
@@ -457,19 +630,35 @@ function ReelPage({
               />
             </View>
           )}
-          <Text style={styles.commHandle} numberOfLines={1}>
+          <Text
+            style={[styles.commHandle, { color: ink }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.5}
+          >
             {post.community.handle}
           </Text>
-          <View style={[styles.badge, { backgroundColor: sourceColor }]}>
-            <Text style={styles.badgeText} numberOfLines={1}>
+          <View style={[styles.badge, { backgroundColor: sourceFill }]}>
+            <JText
+              variant="micro"
+              numberOfLines={1}
+              style={{ color: readableOn(sourceFill) }}
+            >
               {sourceBadge}
-            </Text>
+            </JText>
           </View>
         </View>
-        <Text style={styles.title} numberOfLines={3}>
+        <Text
+          style={[styles.title, { color: ink }]}
+          numberOfLines={3}
+          maxFontSizeMultiplier={1.5}
+        >
           {post.title}
         </Text>
-        <Text style={styles.meta} numberOfLines={1}>
+        <Text
+          style={[styles.meta, { color: withAlpha(ink, 0.85) }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.5}
+        >
           {post.author.handle} · {relativeTime(post.createdAt)}
         </Text>
       </Pressable>
@@ -482,57 +671,82 @@ function ReelMedia({
   width,
   height,
   active,
+  label,
+  onZoomChange,
 }: {
   slide: ReelSlide;
   width: number;
   height: number;
   active: boolean;
+  label: string;
+  onZoomChange: (zoomed: boolean) => void;
 }) {
+  const t = useTheme();
   const { settings } = useSettings();
   const [revealed, setRevealed] = useState(false);
-  // The session-wide reveal toggle skips per-image taps; a single tap still
-  // reveals just this image when the toggle is off.
-  const obscure =
-    slide.isNSFW &&
-    settings.blurNsfw &&
-    !settings.revealNsfwInReel &&
-    !revealed;
+  // The session-wide reveal toggle skips per-image taps for NSFW; spoilers
+  // follow Blur spoilers. A single tap reveals just this slide.
+  const nsfwBlur =
+    slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel;
+  const spoilerBlur = slide.isSpoiler && settings.blurSpoilers;
+  const obscure = (nsfwBlur || spoilerBlur) && !revealed;
 
-  const media =
-    slide.type === "video" ? (
-      <ReelVideo
-        uri={slide.uri}
-        active={active && !obscure}
-        isGif={slide.isGif}
-        width={width}
-        height={height}
-      />
-    ) : (
-      // expo-image animates GIFs natively, so a .gif image "just works" here.
-      <Image
-        source={{ uri: slide.uri }}
-        style={{ width, height }}
-        contentFit="contain"
-        blurRadius={obscure ? 60 : 0}
-        cachePolicy="memory-disk"
-        transition={120}
-        accessibilityLabel="Image"
-      />
+  if (!obscure) {
+    return (
+      <View style={{ width, height }}>
+        {slide.type === "video" ? (
+          <ReelVideo
+            uri={slide.uri}
+            active={active}
+            isGif={slide.isGif}
+            width={width}
+            height={height}
+          />
+        ) : (
+          // expo-image animates GIFs natively, so a .gif image "just works".
+          <ZoomableImage
+            uri={slide.uri}
+            placeholder={slide.poster}
+            dismissible={false}
+            width={width}
+            height={height}
+            onZoomChange={onZoomChange}
+            accessibilityLabel={`${label}. Double-tap to zoom.`}
+          />
+        )}
+      </View>
     );
+  }
 
-  if (!obscure) return <View style={{ width, height }}>{media}</View>;
-
+  const what = nsfwBlur ? "NSFW" : "Spoiler";
   return (
     <Pressable
       onPress={() => setRevealed(true)}
       accessibilityRole="button"
-      accessibilityLabel="NSFW. Tap to reveal."
+      accessibilityLabel={`${what}. Tap to reveal.`}
       style={{ width, height }}
     >
-      {media}
+      {slide.type === "video" && !slide.poster ? (
+        <View style={{ width, height, backgroundColor: REEL_BLACK }} />
+      ) : (
+        <Image
+          source={{
+            uri:
+              slide.type === "video"
+                ? slide.poster
+                : (slide.poster ?? slide.uri),
+          }}
+          style={{ width, height }}
+          contentFit="contain"
+          blurRadius={60}
+          cachePolicy="memory-disk"
+        />
+      )}
       <View style={styles.nsfw} pointerEvents="none">
-        <Ionicons name="eye-off" size={26} color="#fff" />
-        <Text style={styles.nsfwText}>NSFW · tap to reveal</Text>
+        <Ionicons name="eye-off" size={26} color={t.colors.onMedia} />
+        <JText variant="label" tone="onMedia" style={styles.nsfwText}>
+          {what} · tap to reveal
+        </JText>
       </View>
     </Pressable>
   );
@@ -560,6 +774,7 @@ function ReelVideo({
   width: number;
   height: number;
 }) {
+  const t = useTheme();
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.
@@ -631,8 +846,19 @@ function ReelVideo({
         fullscreenOptions={{ enable: !isGif }}
       />
       {scrub !== null ? (
-        <View style={styles.scrubTrack} pointerEvents="none">
-          <View style={[styles.scrubFill, { width: `${scrub * 100}%` }]} />
+        <View
+          style={[
+            styles.scrubTrack,
+            { backgroundColor: withAlpha(t.colors.onMedia, 0.25) },
+          ]}
+          pointerEvents="none"
+        >
+          <View
+            style={[
+              styles.scrubFill,
+              { width: `${scrub * 100}%`, backgroundColor: t.colors.onMedia },
+            ]}
+          />
         </View>
       ) : null}
     </View>
@@ -645,62 +871,68 @@ function RailButton({
   label,
   onPress,
   a11y,
+  selected,
+  disabled,
+  busy,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   tint: string;
   label?: string;
   onPress: () => void;
   a11y: string;
+  selected?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
 }) {
+  const t = useTheme();
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
+      disabled={disabled || busy}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      style={styles.railBtn}
+      accessibilityState={{
+        selected: !!selected,
+        disabled: !!disabled,
+        busy: !!busy,
+      }}
+      accessibilityValue={label && label !== "•" ? { text: label } : undefined}
+      style={[styles.railBtn, disabled ? styles.railDisabled : null]}
     >
-      <Ionicons name={icon} size={34} color={tint} />
+      {busy ? (
+        <View style={styles.railSpinner}>
+          <ActivityIndicator color={t.colors.onMedia} />
+        </View>
+      ) : (
+        <Ionicons name={icon} size={34} color={tint} />
+      )}
       {label ? (
-        <Text style={styles.railLabel} numberOfLines={1}>
+        <Text
+          style={[styles.railLabel, { color: t.colors.onMedia }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
           {label}
         </Text>
       ) : null}
-    </Pressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: "#000" },
+  fill: { flex: 1, backgroundColor: REEL_BLACK },
   center: { alignItems: "center", justifyContent: "center" },
   emptyBtn: {
     marginTop: 16,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.18)",
   },
-  page: { backgroundColor: "#000", justifyContent: "center" },
-  close: {
-    position: "absolute",
-    left: 10,
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: "rgba(0,0,0,0.35)",
-  },
-  reveal: {
-    position: "absolute",
-    right: 10,
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: "rgba(0,0,0,0.35)",
-  },
+  page: { backgroundColor: REEL_BLACK, justifyContent: "center" },
+  close: { position: "absolute", left: 6 },
+  reveal: { position: "absolute", right: 6 },
   dots: {
     position: "absolute",
     alignSelf: "center",
@@ -714,13 +946,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 18,
   },
-  railBtn: { alignItems: "center", width: 52 },
+  railBtn: { alignItems: "center", width: 52, minHeight: 44 },
+  railDisabled: { opacity: 0.45 },
+  railSpinner: { width: 34, height: 34, justifyContent: "center" },
   railLabel: {
-    color: "#fff",
     fontSize: 12,
     fontWeight: "700",
     marginTop: 2,
-    textShadowColor: "rgba(0,0,0,0.6)",
+    textShadowColor: TEXT_SHADOW,
     textShadowRadius: 3,
   },
   caption: {
@@ -733,15 +966,13 @@ const styles = StyleSheet.create({
   commIconFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.4)",
   },
   commHandle: {
-    color: "#fff",
     fontWeight: "700",
     fontSize: 14,
     marginLeft: 8,
     flexShrink: 1,
-    textShadowColor: "rgba(0,0,0,0.7)",
+    textShadowColor: TEXT_SHADOW,
     textShadowRadius: 4,
   },
   badge: {
@@ -751,25 +982,17 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     maxWidth: 120,
   },
-  badgeText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 9,
-    letterSpacing: 0.2,
-  },
   title: {
-    color: "#fff",
     fontSize: 15,
     fontWeight: "600",
     lineHeight: 20,
-    textShadowColor: "rgba(0,0,0,0.8)",
+    textShadowColor: TEXT_SHADOW,
     textShadowRadius: 5,
   },
   meta: {
-    color: "rgba(255,255,255,0.85)",
     fontSize: 12,
     marginTop: 6,
-    textShadowColor: "rgba(0,0,0,0.8)",
+    textShadowColor: TEXT_SHADOW,
     textShadowRadius: 4,
   },
   nsfw: {
@@ -777,7 +1000,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  nsfwText: { color: "#fff", marginTop: 6, fontWeight: "600" },
+  nsfwText: { marginTop: 6 },
   scrubTrack: {
     position: "absolute",
     left: 16,
@@ -785,12 +1008,10 @@ const styles = StyleSheet.create({
     bottom: 140,
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: "rgba(255,255,255,0.25)",
     overflow: "hidden",
   },
   scrubFill: {
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: "#fff",
   },
 });

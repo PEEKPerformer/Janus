@@ -42,4 +42,18 @@ describe("ZoomableImage", () => {
       tree.getByLabelText(/Double-tap to zoom, swipe to close/),
     ).toBeTruthy();
   });
+  it("zoom-only mode (the Reel): no swipe-to-close, custom label", () => {
+    const tree = render(
+      <ZoomableImage
+        uri="https://example.com/full.jpg"
+        dismissible={false}
+        width={300}
+        height={600}
+        accessibilityLabel="Cat, image 1 of 2. Double-tap to zoom."
+      />,
+    );
+    expect(
+      tree.getByLabelText("Cat, image 1 of 2. Double-tap to zoom."),
+    ).toBeTruthy();
+  });
 });

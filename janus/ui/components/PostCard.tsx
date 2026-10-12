@@ -1,9 +1,20 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../core/model";
-import { useTheme } from "../theme";
+import { Vote } from "../../core/vote";
+import { readableOn, useTheme } from "../theme";
+import { gridSource, targetPixels } from "../mediaSize";
+import { isOffline } from "../../app/offline";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
 import { lemmyHome } from "../federation";
@@ -14,6 +25,9 @@ import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { openExternal, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
+
+/** Compact layout thumbnail edge (pt). */
+const COMPACT_THUMB = 60;
 
 function clampRatio(r?: number): number {
   if (!r || !Number.isFinite(r)) return 1.6;
@@ -32,8 +46,13 @@ export interface PostCardProps {
   /**
    * Open the in-app image viewer at the given image index. When omitted (e.g.
    * isolated tests) image taps fall back to opening the URL externally.
+   * `placeholders[i]` is an already-cached low-res copy of `images[i]`.
    */
-  onOpenImage?: (images: string[], index: number) => void;
+  onOpenImage?: (
+    images: string[],
+    index: number,
+    placeholders?: string[],
+  ) => void;
   /** Open another post (used for the crosspost original). Falls back to onPress. */
   onOpenPost?: (post: Post) => void;
   /** Tap the community name/icon → that community's feed. */
@@ -52,6 +71,15 @@ export interface PostCardProps {
   aiPending?: boolean;
   /** Render judged-human posts with the quiet green chip. */
   showHumanChip?: boolean;
+  /**
+   * VoiceOver actions (swipe up/down on the focused card). Each is offered
+   * only when provided; pass stable callbacks so the memo holds.
+   */
+  onUpvote?: () => void;
+  onDownvote?: () => void;
+  onSave?: () => void;
+  /** "More actions" (the post menu). Falls back to onLongPress. */
+  onMore?: () => void;
 }
 
 export const PostCard = React.memo(function PostCard({
@@ -68,9 +96,15 @@ export const PostCard = React.memo(function PostCard({
   aiVerdict,
   aiPending = false,
   showHumanChip = false,
+  onUpvote,
+  onDownvote,
+  onSave,
+  onMore,
 }: PostCardProps) {
   const t = useTheme();
   const { settings } = useSettings();
+  const { width: winW } = useWindowDimensions();
+  const offline = isOffline();
   const companionCount = companions?.length ?? 0;
   // A compact summary of where else this is being discussed (source + community).
   const companionLabel = (companions ?? [])
@@ -98,12 +132,16 @@ export const PostCard = React.memo(function PostCard({
           },
         ]}
       >
-        <Ionicons name="git-merge-outline" size={14} color={t.colors.accent} />
+        <Ionicons
+          name="git-merge-outline"
+          size={14}
+          color={t.colors.accentText}
+        />
         <Text
           style={[
             t.type.small,
             {
-              color: t.colors.accent,
+              color: t.colors.accentText,
               marginLeft: 6,
               flex: 1,
               fontWeight: "600",
@@ -115,11 +153,18 @@ export const PostCard = React.memo(function PostCard({
           {companionCount === 1 ? "community" : "communities"}
           {companionLabel ? ` · ${companionLabel}` : ""}
         </Text>
-        <Ionicons name="chevron-forward" size={13} color={t.colors.accent} />
+        <Ionicons
+          name="chevron-forward"
+          size={13}
+          color={t.colors.accentText}
+        />
       </Pressable>
     ) : null;
   const sourceColor =
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  // Filled tag: the darker "active" brand tones clear 4.5:1 under white text.
+  const sourceFill =
+    post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
   const crossPost =
     post.ext.source === "reddit" ? post.ext.crossPost : undefined;
   const crossImage = crossPost?.media.find(
@@ -133,11 +178,14 @@ export const PostCard = React.memo(function PostCard({
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
   );
-  const imageUri = isHttpUrl(image?.thumbnailUrl)
-    ? image!.thumbnailUrl
-    : isHttpUrl(image?.url)
-      ? image!.url
-      : undefined;
+  // Sized renditions (see mediaSize.ts): the cached thumbnail is the
+  // placeholder, so images sharpen in place and offline packs still render.
+  const compactPx = targetPixels(COMPACT_THUMB);
+  const fullPx = targetPixels(winW - 2 * (t.spacing.md + t.spacing.lg) - 2);
+  const imageSrc = image
+    ? gridSource(image, compact ? compactPx : fullPx, { offline })
+    : undefined;
+  const imageUri = imageSrc?.uri;
   const link = post.media.find((m) => m.kind === "link");
   // The off-site URL of a link post, if any. A link post can also carry a
   // preview image, so this is what decides "link post" — not the media kind.
@@ -153,16 +201,27 @@ export const PostCard = React.memo(function PostCard({
     : undefined;
   const bodyPreview =
     !imageUri && !externalUrl ? post.body.text?.trim() : undefined;
-  // Every full-resolution image/gallery URL, for the in-app viewer.
-  const galleryImages = post.media
-    .filter((m) => m.kind === "image" || m.kind === "gallery")
-    .map((m) => (isHttpUrl(m.url) ? m.url : m.thumbnailUrl))
-    .filter((u): u is string => isHttpUrl(u));
+  // Every full-resolution image/gallery URL, for the in-app viewer, with the
+  // copy already on screen/cached as each one's placeholder.
+  const galleryMedia = post.media.filter(
+    (m) =>
+      (m.kind === "image" || m.kind === "gallery") &&
+      (isHttpUrl(m.url) || isHttpUrl(m.thumbnailUrl)),
+  );
+  const galleryImages = galleryMedia.map((m) =>
+    isHttpUrl(m.url) ? m.url : m.thumbnailUrl!,
+  );
+  const galleryPlaceholders = galleryMedia.map((m, i) =>
+    i === 0 && imageUri ? imageUri : (m.thumbnailUrl ?? ""),
+  );
   const isLinkPost = isHttpUrl(externalUrl);
   const isVideo = !!videoUri && !isLinkPost;
-  const videoPoster =
-    imageUri ??
-    (isHttpUrl(video?.thumbnailUrl) ? video!.thumbnailUrl : undefined);
+  const videoPosterSrc = imageSrc
+    ? imageSrc
+    : video
+      ? gridSource(video, compact ? compactPx : fullPx, { offline })
+      : undefined;
+  const videoPoster = videoPosterSrc?.uri;
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
   // clicks through to the LINK (even when it has a preview image); an image-only
   // post opens the in-app image viewer. Distinct from tapping the card body.
@@ -172,7 +231,7 @@ export const PostCard = React.memo(function PostCard({
     } else if (isLinkPost) {
       void openExternal(externalUrl!);
     } else if (galleryImages.length) {
-      if (onOpenImage) onOpenImage(galleryImages, 0);
+      if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
     }
   };
@@ -188,11 +247,67 @@ export const PostCard = React.memo(function PostCard({
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
   const hasIcon = isHttpUrl(post.community.icon);
 
+  const voteWord =
+    post.userVote === Vote.Up
+      ? ", upvoted"
+      : post.userVote === Vote.Down
+        ? ", downvoted"
+        : "";
   const a11y =
     `${post.community.handle}, ${relativeTime(post.createdAt)}` +
     `${post.isNSFW ? ", NSFW" : ""}${post.isStickied ? ", pinned" : ""}. ` +
-    `${post.title}. ${post.scoreHidden ? "" : `${compactNumber(post.score)} points, `}` +
-    `${compactNumber(post.commentCount)} comments, by ${post.author.handle}`;
+    `${post.title}. ${post.scoreHidden ? "" : `${compactNumber(post.score)} points${voteWord}, `}` +
+    `${compactNumber(post.commentCount)} comments, by ${post.author.handle}` +
+    `${post.saved ? ", saved" : ""}`;
+
+  // VoiceOver can't reach the swipe gestures or the nested community button,
+  // so expose them as actions on the card itself.
+  const more = onMore ?? onLongPress;
+  const a11yActions: AccessibilityActionInfo[] = [];
+  if (onUpvote)
+    a11yActions.push({
+      name: "upvote",
+      label: post.userVote === Vote.Up ? "Remove upvote" : "Upvote",
+    });
+  if (onDownvote)
+    a11yActions.push({
+      name: "downvote",
+      label: post.userVote === Vote.Down ? "Remove downvote" : "Downvote",
+    });
+  if (onSave)
+    a11yActions.push({ name: "save", label: post.saved ? "Unsave" : "Save" });
+  if (onOpenCommunity)
+    a11yActions.push({
+      name: "openCommunity",
+      label: `Open ${post.community.handle}`,
+    });
+  if (more) a11yActions.push({ name: "more", label: "More actions" });
+  const onA11yAction = (e: AccessibilityActionEvent) => {
+    switch (e.nativeEvent.actionName) {
+      case "upvote":
+        onUpvote?.();
+        break;
+      case "downvote":
+        onDownvote?.();
+        break;
+      case "save":
+        onSave?.();
+        break;
+      case "openCommunity":
+        onOpenCommunity?.(post.community);
+        break;
+      case "more":
+        more?.();
+        break;
+    }
+  };
+  const cardA11y = {
+    accessibilityRole: "button" as const,
+    accessibilityLabel: a11y,
+    accessibilityHint: "Opens the post",
+    accessibilityActions: a11yActions.length ? a11yActions : undefined,
+    onAccessibilityAction: a11yActions.length ? onA11yAction : undefined,
+  };
 
   const originLabel =
     post.source === "reddit"
@@ -202,10 +317,18 @@ export const PostCard = React.memo(function PostCard({
     <View
       style={[
         styles.sourceTag,
-        { backgroundColor: sourceColor, borderRadius: t.radius.sm },
+        { backgroundColor: sourceFill, borderRadius: t.radius.sm },
       ]}
     >
-      <Text style={[t.type.small, styles.sourceTagText]} numberOfLines={1}>
+      <Text
+        style={[
+          t.type.micro,
+          styles.sourceTagText,
+          { color: readableOn(sourceFill) },
+        ]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={t.maxFontScale.micro}
+      >
         {originLabel}
       </Text>
     </View>
@@ -287,17 +410,25 @@ export const PostCard = React.memo(function PostCard({
     </View>
   );
 
+  // Your vote, at a glance: the score takes the vote colour.
+  const scoreColor =
+    post.userVote === Vote.Up
+      ? t.colors.upvote
+      : post.userVote === Vote.Down
+        ? t.colors.downvote
+        : t.colors.textSecondary;
   const footer = (
     <View
       style={[styles.footer, compact ? null : { marginTop: t.spacing.md }]}
       importantForAccessibility="no-hide-descendants"
     >
-      <Text
-        style={[
-          t.type.meta,
-          { color: t.colors.textSecondary, fontWeight: "600" },
-        ]}
-      >
+      <Ionicons
+        name={post.userVote === Vote.Down ? "arrow-down" : "arrow-up"}
+        size={14}
+        color={scoreColor}
+        style={styles.scoreGlyph}
+      />
+      <Text style={[t.type.meta, { color: scoreColor, fontWeight: "600" }]}>
         {post.scoreHidden ? "• points" : `${compactNumber(post.score)} points`}
       </Text>
       <View
@@ -327,7 +458,11 @@ export const PostCard = React.memo(function PostCard({
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.accent, fontWeight: "700", marginLeft: 5 },
+                {
+                  color: t.colors.accentText,
+                  fontWeight: "700",
+                  marginLeft: 5,
+                },
               ]}
             >
               +{compactNumber(grown)}
@@ -339,7 +474,7 @@ export const PostCard = React.memo(function PostCard({
         <Ionicons
           name="bookmark"
           size={14}
-          color={t.colors.accent}
+          color={t.colors.accentText}
           style={{ marginLeft: compact ? t.spacing.md : t.spacing.lg }}
         />
       ) : null}
@@ -375,14 +510,17 @@ export const PostCard = React.memo(function PostCard({
       videoPoster ??
       crossThumb ??
       (isHttpUrl(link?.thumbnailUrl) ? link!.thumbnailUrl : undefined);
+    const thumbPlaceholder = imageUri
+      ? imageSrc?.placeholder
+      : videoPoster
+        ? videoPosterSrc?.placeholder
+        : undefined;
     return (
       <Pressable
         onPress={onPress}
         onLongPress={onLongPress}
         delayLongPress={300}
-        accessibilityRole="button"
-        accessibilityLabel={a11y}
-        accessibilityHint="Opens the post"
+        {...cardA11y}
         style={cardStyle}
       >
         <View style={styles.compactRow}>
@@ -409,6 +547,10 @@ export const PostCard = React.memo(function PostCard({
             >
               <Image
                 source={{ uri: thumbUri }}
+                placeholder={
+                  thumbPlaceholder ? { uri: thumbPlaceholder } : undefined
+                }
+                placeholderContentFit="cover"
                 style={[
                   styles.compactThumb,
                   {
@@ -424,14 +566,20 @@ export const PostCard = React.memo(function PostCard({
               />
               {obscured ? (
                 <View
-                  style={[styles.compactObscure, { borderRadius: t.radius.md }]}
+                  style={[
+                    styles.compactObscure,
+                    {
+                      borderRadius: t.radius.md,
+                      backgroundColor: t.colors.mediaScrim,
+                    },
+                  ]}
                   pointerEvents="none"
                 >
-                  <Ionicons name="eye-off" size={16} color="#fff" />
+                  <Ionicons name="eye-off" size={16} color={t.colors.onMedia} />
                 </View>
               ) : isVideo ? (
                 <View style={styles.compactPlay} pointerEvents="none">
-                  <Ionicons name="play" size={16} color="#fff" />
+                  <Ionicons name="play" size={16} color={t.colors.onMedia} />
                 </View>
               ) : null}
             </Pressable>
@@ -462,9 +610,9 @@ export const PostCard = React.memo(function PostCard({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      accessibilityHint="Opens the post"
+      onLongPress={onLongPress}
+      delayLongPress={300}
+      {...cardA11y}
       style={cardStyle}
     >
       {header}
@@ -523,6 +671,10 @@ export const PostCard = React.memo(function PostCard({
         >
           <Image
             source={{ uri: imageUri }}
+            placeholder={
+              imageSrc?.placeholder ? { uri: imageSrc.placeholder } : undefined
+            }
+            placeholderContentFit="cover"
             style={[
               styles.image,
               {
@@ -539,11 +691,19 @@ export const PostCard = React.memo(function PostCard({
           />
           {obscured ? (
             <View
-              style={[styles.obscure, { borderRadius: t.radius.md }]}
+              style={[
+                styles.obscure,
+                {
+                  borderRadius: t.radius.md,
+                  backgroundColor: t.colors.mediaScrim,
+                },
+              ]}
               pointerEvents="none"
             >
-              <Ionicons name="eye-off" size={18} color="#fff" />
-              <Text style={[t.type.meta, { color: "#fff", marginTop: 4 }]}>
+              <Ionicons name="eye-off" size={18} color={t.colors.onMedia} />
+              <Text
+                style={[t.type.meta, { color: t.colors.onMedia, marginTop: 4 }]}
+              >
                 {obscureLabel} · tap to view
               </Text>
             </View>
@@ -667,12 +827,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     maxWidth: 120,
   },
-  sourceTagText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 9,
-    letterSpacing: 0.2,
-  },
+  sourceTagText: { letterSpacing: 0.2 },
+  scoreGlyph: { marginRight: 2 },
   flair: {
     alignSelf: "flex-start",
     marginTop: 8,
@@ -686,7 +842,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.25)",
   },
   linkChip: {
     flexDirection: "row",
@@ -709,7 +864,7 @@ const styles = StyleSheet.create({
   compactRow: { flexDirection: "row", alignItems: "flex-start" },
   compactMain: { flex: 1, minWidth: 0 },
   compactThumbWrap: { marginLeft: 12 },
-  compactThumb: { width: 60, height: 60 },
+  compactThumb: { width: COMPACT_THUMB, height: COMPACT_THUMB },
   compactLinkBox: {
     alignItems: "center",
     justifyContent: "center",
@@ -720,7 +875,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.3)",
   },
   compactPlay: {
     position: "absolute",

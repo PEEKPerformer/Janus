@@ -179,6 +179,8 @@ export function extractMedia(data: any): ExtractedMedia {
               ? img.variants.mp4.source.width / img.variants.mp4.source.height
               : undefined,
           thumbnailUrl: variants[0]?.uri ?? source?.uri,
+          // Poster-still renditions, so grids can pick a sharp size.
+          variants: variants.length ? variants : undefined,
           isGif: true,
           isNSFW,
         });
@@ -191,6 +193,9 @@ export function extractMedia(data: any): ExtractedMedia {
       if (videoItem) {
         if (!videoItem.thumbnailUrl)
           videoItem.thumbnailUrl = variants[0]?.uri ?? source.uri;
+        // Poster-still renditions (thumbnailUrl stays the smallest for packs).
+        if (!videoItem.variants && variants.length)
+          videoItem.variants = variants;
         if (!videoItem.aspectRatio && source.width && source.height)
           videoItem.aspectRatio = source.width / source.height;
         continue;

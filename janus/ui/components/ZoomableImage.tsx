@@ -34,6 +34,11 @@ const DISMISS_VY = 800;
  * paging ScrollView can move between gallery images; `onZoomChange` lets the
  * parent disable paging while zoomed. `backdrop` is a shared value owned by the
  * host screen so every page fades the one backdrop.
+ *
+ * `dismissible={false}` (the Reel) drops swipe-to-dismiss: at 1× the pan is
+ * disabled outright so the host's vertical/horizontal pagers own every drag,
+ * and only pinch / double-tap zoom remain. Pass `width`/`height` when the page
+ * isn't the window (the Reel measures its own viewport).
  */
 export function ZoomableImage({
   uri,
@@ -41,15 +46,27 @@ export function ZoomableImage({
   backdrop,
   onRequestClose,
   onZoomChange,
+  dismissible = true,
+  width: widthProp,
+  height: heightProp,
+  accessibilityLabel,
 }: {
   uri: string;
   /** Low-res URI shown (blurred) until the full image loads. */
   placeholder?: string;
-  backdrop: SharedValue<number>;
-  onRequestClose: () => void;
+  /** Host-owned backdrop opacity, faded by the dismiss drag. */
+  backdrop?: SharedValue<number>;
+  onRequestClose?: () => void;
   onZoomChange?: (zoomed: boolean) => void;
+  /** Swipe-to-dismiss at 1× (default true). False = zoom only. */
+  dismissible?: boolean;
+  width?: number;
+  height?: number;
+  accessibilityLabel?: string;
 }) {
-  const { width, height } = useWindowDimensions();
+  const win = useWindowDimensions();
+  const width = widthProp ?? win.width;
+  const height = heightProp ?? win.height;
   const [zoomed, setZoomedState] = useState(false);
 
   const scale = useSharedValue(1);
@@ -106,7 +123,8 @@ export function ZoomableImage({
           // 1×: track the finger and fade the backdrop with the pull distance.
           ty.value = e.translationY;
           tx.value = e.translationX * 0.5;
-          backdrop.value = clamp(1 - Math.abs(e.translationY) / 400, 0.15, 1);
+          if (backdrop)
+            backdrop.value = clamp(1 - Math.abs(e.translationY) / 400, 0.15, 1);
         }
       })
       .onEnd((e) => {
@@ -115,16 +133,20 @@ export function ZoomableImage({
           savedTy.value = ty.value;
           return;
         }
-        if (Math.abs(e.translationY) > DISMISS_DY || e.velocityY > DISMISS_VY) {
-          backdrop.value = withTiming(0, { duration: 160 });
-          const dir = e.translationY >= 0 ? 1 : -1;
+        const far = Math.abs(e.translationY) > DISMISS_DY;
+        // A fling dismisses in either direction (an upward throw used to be
+        // ignored even though a long upward drag closed).
+        if (far || Math.abs(e.velocityY) > DISMISS_VY) {
+          if (backdrop) backdrop.value = withTiming(0, { duration: 160 });
+          const toward = far ? e.translationY : e.velocityY;
+          const dir = toward >= 0 ? 1 : -1;
           ty.value = withTiming(dir * height, { duration: 200 }, (done) => {
-            if (done) runOnJS(onRequestClose)();
+            if (done && onRequestClose) runOnJS(onRequestClose)();
           });
         } else {
           tx.value = withSpring(0, SPRING.snappy);
           ty.value = withSpring(0, { ...SPRING.snappy, velocity: e.velocityY });
-          backdrop.value = withSpring(1, SPRING.gentle);
+          if (backdrop) backdrop.value = withSpring(1, SPRING.gentle);
         }
       });
     // At 1× claim only vertical (dismiss), letting horizontal pass to the pager;
@@ -132,6 +154,8 @@ export function ZoomableImage({
     pan = zoomed
       ? pan.activeOffsetX([-5, 5]).activeOffsetY([-5, 5])
       : pan.activeOffsetY([-12, 12]).failOffsetX([-12, 12]);
+    // Not dismissible: nothing to drag at 1×, so leave every drag to the host.
+    if (!dismissible) pan = pan.enabled(zoomed);
 
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
@@ -148,7 +172,7 @@ export function ZoomableImage({
       });
 
     return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
-  }, [zoomed, width, height, uri]);
+  }, [zoomed, width, height, uri, dismissible]);
 
   const imgStyle = useAnimatedStyle(() => ({
     transform: [
@@ -170,7 +194,12 @@ export function ZoomableImage({
             contentFit="contain"
             cachePolicy="memory-disk"
             transition={150}
-            accessibilityLabel="Image. Double-tap to zoom, swipe to close."
+            accessibilityLabel={
+              accessibilityLabel ??
+              (dismissible
+                ? "Image. Double-tap to zoom, swipe to close."
+                : "Image. Double-tap to zoom.")
+            }
           />
         </Animated.View>
       </Animated.View>

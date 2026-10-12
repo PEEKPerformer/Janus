@@ -1,15 +1,23 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
-import { GalleryGrid, galleryCells } from "../components/GalleryGrid";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  GalleryGrid,
+  cellImageWidth,
+  columnsFor,
+  galleryCells,
+} from "../components/GalleryGrid";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import type { Post } from "../../core/model";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world"); // image
 const linkPost = mapLemmyPost(lemmyListFixture.posts[1], "lemmy.world"); // link, no image
 // A gif-as-mp4 post the way the Reddit mapper now produces them (r/gifs etc.)
-const gifPost = {
+const gifPost: Post = {
   ...imagePost,
-  id: `${imagePost.id}-gif` as typeof imagePost.id,
+  id: `${imagePost.id}-gif` as Post["id"],
   title: "A gif post",
   media: [
     {
@@ -21,64 +29,183 @@ const gifPost = {
     },
   ],
 };
+const galleryPost: Post = {
+  ...imagePost,
+  id: `${imagePost.id}-gallery` as Post["id"],
+  title: "Three photos",
+  media: [1, 2, 3].map((n) => ({
+    kind: "gallery" as const,
+    url: `https://i.redd.it/${n}.jpg`,
+    thumbnailUrl: `https://preview.redd.it/${n}-108.jpg`,
+    isNSFW: false,
+  })),
+};
+const nsfwPost: Post = {
+  ...imagePost,
+  id: `${imagePost.id}-nsfw` as Post["id"],
+  title: "Spicy",
+  isNSFW: true,
+};
+
+const noop = () => {};
+function renderGrid(
+  props: Partial<React.ComponentProps<typeof GalleryGrid>> & { posts: Post[] },
+  settings?: Partial<JanusSettings>,
+) {
+  return render(
+    <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+      <GalleryGrid
+        onPressPost={noop}
+        onEndReached={noop}
+        refreshing={false}
+        onRefresh={noop}
+        atEnd
+        {...props}
+      />
+    </SettingsProvider>,
+  );
+}
 
 describe("galleryCells", () => {
-  it("includes only posts with renderable media", () => {
-    const cells = galleryCells([imagePost, linkPost]);
-    expect(cells).toHaveLength(1);
-    expect(cells[0].post.id).toBe(imagePost.id);
-    expect(cells[0].uri).toBe(imagePost.media[0].thumbnailUrl);
-    expect(cells[0].key).toBe(`${imagePost.id}:0`);
+  it("one cell per media post, keyed by post, with a media count", () => {
+    const cells = galleryCells([imagePost, linkPost, galleryPost]);
+    expect(cells.map((c) => c.key)).toEqual([imagePost.id, galleryPost.id]);
+    expect(cells[1].count).toBe(3);
+    expect(cells[1].media.url).toBe("https://i.redd.it/1.jpg");
   });
 
-  it("returns nothing for a media-less feed", () => {
-    expect(galleryCells([linkPost])).toEqual([]);
-  });
-
-  it("includes video/gif posts via their poster still (r/gifs blank-grid bug)", () => {
-    const cells = galleryCells([gifPost]);
-    expect(cells).toHaveLength(1);
-    expect(cells[0].uri).toBe("https://preview.redd.it/cat-still.jpg");
-  });
-
-  it("skips a video with no poster (nothing to render in an image grid)", () => {
-    const bare = {
-      ...gifPost,
-      media: [
-        { kind: "video" as const, url: "https://x/clip.mp4", isNSFW: false },
-      ],
+  it("excludes link posts even when they carry a preview image", () => {
+    const linkWithPreview = {
+      ...imagePost,
+      externalLink: "https://example.com/story",
     };
-    expect(galleryCells([bare])).toEqual([]);
+    expect(galleryCells([linkWithPreview, linkPost])).toEqual([]);
+  });
+
+  it("includes gif posts, and videos without a poster (as a play tile)", () => {
+    const bare: Post = {
+      ...gifPost,
+      id: "bare" as Post["id"],
+      media: [{ kind: "video", url: "https://x/clip.mp4", isNSFW: false }],
+    };
+    expect(galleryCells([gifPost, bare]).map((c) => c.key)).toEqual([
+      gifPost.id,
+      "bare",
+    ]);
+  });
+});
+
+describe("grid geometry", () => {
+  it("2 columns on phone, 3–5 on iPad, from the measured width", () => {
+    expect(columnsFor(390)).toBe(2);
+    expect(columnsFor(400)).toBe(2); // iPad split-view feed pane
+    expect(columnsFor(768)).toBe(4);
+    expect(columnsFor(1366)).toBe(5);
+  });
+  it("cell width accounts for outer + cell padding exactly", () => {
+    // (400 - 2*2) / 2 - 2*2 = 194
+    expect(cellImageWidth(400, 2)).toBe(194);
   });
 });
 
 describe("GalleryGrid", () => {
-  it("renders a tappable cell per image with an accessible label", () => {
-    render(
-      <GalleryGrid
-        posts={[imagePost, linkPost]}
-        onPressPost={() => {}}
-        onEndReached={() => {}}
-        refreshing={false}
-        onRefresh={() => {}}
-      />,
-    );
+  it("renders a cell per media post with a descriptive label", () => {
+    renderGrid({ posts: [imagePost, linkPost] });
     expect(
-      screen.getByLabelText(/image post: A local image post/),
+      screen.getByLabelText(/^image post: A local image post\. technology/),
     ).toBeTruthy();
+    expect(screen.queryByLabelText(/A federated link post/)).toBeNull();
   });
 
   it("renders gif posts with a GIF badge and gif-labelled cell", () => {
-    render(
-      <GalleryGrid
-        posts={[gifPost]}
-        onPressPost={() => {}}
-        onEndReached={() => {}}
-        refreshing={false}
-        onRefresh={() => {}}
-      />,
-    );
+    renderGrid({ posts: [gifPost] });
     expect(screen.getByLabelText(/gif post: A gif post/)).toBeTruthy();
     expect(screen.getByText("GIF")).toBeTruthy();
+  });
+
+  it("shows a stack badge with the image count on multi-image posts", () => {
+    renderGrid({ posts: [galleryPost] });
+    expect(screen.getByLabelText(/Three photos.*3 images/)).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+  });
+
+  it("blur follows Settings (NSFW chip only while Blur NSFW is on)", () => {
+    const first = renderGrid({ posts: [nsfwPost] });
+    expect(screen.getByLabelText(/^NSFW image post: Spicy/)).toBeTruthy();
+    expect(screen.getByText("NSFW")).toBeTruthy();
+    first.unmount();
+    renderGrid({ posts: [nsfwPost] }, { blurNsfw: false });
+    expect(screen.getByLabelText(/^image post: Spicy/)).toBeTruthy();
+    expect(screen.queryByText("NSFW")).toBeNull();
+  });
+
+  it("opens the reel at media 0 on tap; long-press opens actions", () => {
+    const onOpenReel = jest.fn();
+    const onLongPressPost = jest.fn();
+    renderGrid({ posts: [imagePost], onOpenReel, onLongPressPost });
+    const cell = screen.getByLabelText(/A local image post/);
+    fireEvent.press(cell);
+    expect(onOpenReel).toHaveBeenCalledWith(imagePost, 0);
+    fireEvent(cell, "longPress");
+    expect(onLongPressPost).toHaveBeenCalledWith(imagePost);
+  });
+
+  it("empty feed: explains and offers 'Show as list'", () => {
+    const onSwitchToList = jest.fn();
+    renderGrid({ posts: [linkPost], onSwitchToList });
+    expect(screen.getByText("No images in this feed")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Show as list"));
+    expect(onSwitchToList).toHaveBeenCalled();
+  });
+
+  it("shows the grid skeleton while a sparse feed is still loading", () => {
+    renderGrid({ posts: [linkPost], loadingMore: true });
+    expect(screen.getByTestId("skeleton-grid")).toBeTruthy();
+  });
+
+  it("auto-loads more when images are sparse, bounded and not at the end", () => {
+    const onEndReached = jest.fn();
+    const view = renderGrid({ posts: [imagePost], onEndReached, atEnd: false });
+    expect(onEndReached).toHaveBeenCalledTimes(1);
+    // Same page, still loading-free: doesn't re-ask for the same page.
+    view.rerender(
+      <SettingsProvider initial={DEFAULT_SETTINGS}>
+        <GalleryGrid
+          posts={[imagePost]}
+          onPressPost={noop}
+          onEndReached={onEndReached}
+          refreshing={false}
+          onRefresh={noop}
+          atEnd={false}
+        />
+      </SettingsProvider>,
+    );
+    expect(onEndReached).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not auto-load at the end of the feed", () => {
+    const onEndReached = jest.fn();
+    renderGrid({ posts: [imagePost], onEndReached, atEnd: true });
+    expect(onEndReached).not.toHaveBeenCalled();
+  });
+
+  it("draws a source dot only in mixed feeds", () => {
+    const first = renderGrid({ posts: [imagePost] });
+    expect(screen.queryByTestId("gallery-source-lemmy")).toBeNull();
+    first.unmount();
+    renderGrid({ posts: [imagePost], showSource: true });
+    expect(screen.getByTestId("gallery-source-lemmy")).toBeTruthy();
+  });
+
+  it("sizes cells from the measured width, not the window", () => {
+    renderGrid({ posts: [imagePost] });
+    fireEvent(screen.getByTestId("gallery-grid"), "layout", {
+      nativeEvent: { layout: { width: 400, height: 800 } },
+    });
+    const img = screen.getByTestId(`gallery-img-${imagePost.id}`);
+    expect(img.props.style.width).toBe(194);
+    // Lemmy pictrs gets a server-sized rendition, the thumb as placeholder.
+    expect(img.props.source.uri).toMatch(/\?thumbnail=\d+&format=webp$/);
+    expect(img.props.placeholder.uri).toBe(imagePost.media[0].thumbnailUrl);
   });
 });

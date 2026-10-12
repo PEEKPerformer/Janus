@@ -1,6 +1,7 @@
 import React from "react";
 import { render, fireEvent, screen } from "@testing-library/react-native";
 import { PostCard } from "../components/PostCard";
+import { Vote } from "../../core/vote";
 import * as links from "../links";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -72,6 +73,8 @@ describe("PostCard", () => {
     expect(onOpenImage).toHaveBeenCalledWith(
       expect.arrayContaining([expect.stringMatching(/^https?:\/\//)]),
       0,
+      // The thumbnail already on screen is the viewer's placeholder.
+      [expect.stringMatching(/thumbnail=\d+&format=webp$/)],
     );
     expect(onPress).not.toHaveBeenCalled(); // tapping the image must not open the post
   });
@@ -180,5 +183,78 @@ describe("PostCard", () => {
     render(<PostCard post={videoPost} onPress={onPress} compact />);
     fireEvent.press(screen.getByLabelText("Play video"));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+  it("long-press opens the menu in both densities", () => {
+    for (const compact of [true, false]) {
+      const onLongPress = jest.fn();
+      const view = render(
+        <PostCard
+          post={imagePost}
+          onPress={() => {}}
+          onLongPress={onLongPress}
+          compact={compact}
+        />,
+      );
+      fireEvent(
+        screen.getByLabelText(/A local image post.*by alice/),
+        "longPress",
+      );
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  });
+
+  it("shows your vote: score label and VoiceOver state", () => {
+    const opts = { includeHiddenElements: true };
+    render(
+      <PostCard
+        post={{ ...imagePost, userVote: Vote.Up }}
+        onPress={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText(/points, upvoted/)).toBeTruthy();
+    expect(screen.getByText("321 points", opts)).toBeTruthy();
+  });
+
+  it("exposes vote/save/community/menu as accessibility actions", () => {
+    const onUpvote = jest.fn();
+    const onDownvote = jest.fn();
+    const onSave = jest.fn();
+    const onOpenCommunity = jest.fn();
+    const onLongPress = jest.fn();
+    render(
+      <PostCard
+        post={{ ...imagePost, userVote: Vote.None }}
+        onPress={() => {}}
+        onUpvote={onUpvote}
+        onDownvote={onDownvote}
+        onSave={onSave}
+        onOpenCommunity={onOpenCommunity}
+        onLongPress={onLongPress}
+      />,
+    );
+    const card = screen.getByLabelText(/A local image post.*by alice/);
+    expect(
+      card.props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toEqual(["upvote", "downvote", "save", "openCommunity", "more"]);
+    for (const actionName of [
+      "upvote",
+      "downvote",
+      "save",
+      "openCommunity",
+      "more",
+    ])
+      fireEvent(card, "accessibilityAction", { nativeEvent: { actionName } });
+    expect(onUpvote).toHaveBeenCalled();
+    expect(onDownvote).toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalled();
+    expect(onOpenCommunity).toHaveBeenCalledWith(imagePost.community);
+    expect(onLongPress).toHaveBeenCalled(); // "more" falls back to the menu
+  });
+
+  it("no accessibility actions without handlers", () => {
+    render(<PostCard post={imagePost} onPress={() => {}} />);
+    const card = screen.getByLabelText(/A local image post.*by alice/);
+    expect(card.props.accessibilityActions).toBeUndefined();
   });
 });

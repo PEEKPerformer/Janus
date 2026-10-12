@@ -39,4 +39,17 @@ describe("ImageViewerScreen", () => {
     fireEvent.press(screen.getByLabelText("Close image viewer"));
     expect((navigation as { goBack: jest.Mock }).goBack).toHaveBeenCalled();
   });
+
+  it("shows the cached feed thumbnail as each page's placeholder", () => {
+    const navigation = { goBack: jest.fn() } as never;
+    const route = {
+      params: {
+        images: ["https://a/full.jpg"],
+        placeholders: ["https://a/thumb.jpg"],
+      },
+    } as never;
+    render(<ImageViewerScreen navigation={navigation} route={route} />);
+    const img = screen.getByLabelText(/Double-tap to zoom/);
+    expect(img.props.placeholder).toEqual({ uri: "https://a/thumb.jpg" });
+  });
 });

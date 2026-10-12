@@ -22,6 +22,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
+import { useTheme } from "../theme";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 
@@ -29,6 +30,8 @@ type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 // to eager-mount every full-res page; we keep a small window and let the rest be
 // cheap spacers, preloading the immediate neighbours so paging still feels instant.
 const WINDOW = 1;
+/** The lightbox is always over black, in both schemes (by design, not a token). */
+const LIGHTBOX_BLACK = "#000";
 
 /**
  * Full-screen in-app image viewer (lightbox). Pinch / double-tap to zoom, pan
@@ -39,7 +42,13 @@ const WINDOW = 1;
 export function ImageViewerScreen({ route, navigation }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { images, index = 0 } = route.params;
+  const t = useTheme();
+  const ink = t.colors.onMedia;
+  const { images, index = 0, placeholders } = route.params;
+  const placeholderAt = (i: number) => {
+    const p = placeholders?.[i];
+    return p && p !== images[i] ? p : undefined;
+  };
   const start = Math.min(Math.max(index, 0), Math.max(0, images.length - 1));
 
   const backdrop = useSharedValue(1);
@@ -108,6 +117,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
               <ZoomableImage
                 key={`${uri}-${i}`}
                 uri={uri}
+                placeholder={placeholderAt(i)}
                 backdrop={backdrop}
                 onRequestClose={close}
                 onZoomChange={setZoomed}
@@ -120,6 +130,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
       ) : (
         <ZoomableImage
           uri={images[0]}
+          placeholder={placeholderAt(0)}
           backdrop={backdrop}
           onRequestClose={close}
           onZoomChange={setZoomed}
@@ -137,12 +148,15 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           accessibilityLabel="Close image viewer"
           style={styles.iconBtn}
         >
-          <Ionicons name="close" size={26} color="#fff" />
+          <Ionicons name="close" size={26} color={ink} />
         </Pressable>
 
         {images.length > 1 ? (
           <View style={styles.counter}>
-            <Text style={styles.counterText}>
+            <Text
+              style={[styles.counterText, { color: ink }]}
+              maxFontSizeMultiplier={t.maxFontScale.label}
+            >
               {current + 1} / {images.length}
             </Text>
           </View>
@@ -159,12 +173,12 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           style={styles.iconBtn}
         >
           {saveState === "saving" ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={ink} />
           ) : (
             <Ionicons
               name={saveState === "saved" ? "checkmark" : "download-outline"}
               size={24}
-              color="#fff"
+              color={ink}
             />
           )}
         </Pressable>
@@ -178,9 +192,9 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           style={styles.iconBtn}
         >
           {sharing ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={ink} />
           ) : (
-            <Ionicons name="share-outline" size={24} color="#fff" />
+            <Ionicons name="share-outline" size={24} color={ink} />
           )}
         </Pressable>
       </View>
@@ -190,7 +204,10 @@ export function ImageViewerScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: "transparent" },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "#000" },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: LIGHTBOX_BLACK,
+  },
   topBar: {
     position: "absolute",
     top: 0,
@@ -207,5 +224,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   counter: { flex: 1, alignItems: "center" },
-  counterText: { color: "#fff", fontWeight: "600", fontSize: 14 },
+  counterText: { fontWeight: "600", fontSize: 14 },
 });
