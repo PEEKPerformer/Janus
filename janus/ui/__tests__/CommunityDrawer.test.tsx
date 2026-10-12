@@ -19,6 +19,7 @@ import {
 import { renderWithAdapters, makeAdapters } from "./testUtils";
 import { useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
+import { ForbiddenError } from "../../core/errors";
 import type { Community } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
 import {
@@ -271,6 +272,29 @@ describe("CommunityDrawer", () => {
     expect(onOpenSearchScreen).toHaveBeenCalledWith("li");
     fireEvent.press(row);
     expect(props.onSelectCommunity).toHaveBeenCalledWith(remote);
+  });
+
+  it("skips guest Reddit's refused search quietly — no error row (Everywhere)", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [lemmyCom("privacy")],
+        searchCommunities: async () => ({ items: [] }),
+      },
+      // Guest Reddit (the default mock account): /subreddits/search 403s.
+      reddit: {
+        searchCommunities: async () => {
+          throw new ForbiddenError();
+        },
+      },
+    });
+    renderDrawer({}, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "zz");
+    expect(
+      await screen.findByText("No other communities match “zz”."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Couldn't search communities/)).toBeNull();
   });
 
   it("ignores a hidden origin filter while searching and resets a stale one (D7)", async () => {

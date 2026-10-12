@@ -1,7 +1,8 @@
 import React from "react";
-import { FlatList, ScrollView } from "react-native";
+import { FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ReelScreen, reelSlides } from "../screens/ReelScreen";
+import { ReelScreen, reelSlides, reelSourceTag } from "../screens/ReelScreen";
+import { originKeyOf } from "../drawerData";
 import { renderWithAdapters } from "./testUtils";
 import {
   __resetReelSession,
@@ -65,7 +66,91 @@ describe("reelSlides", () => {
   });
 });
 
+describe("reelSourceTag", () => {
+  // A lemmy.world community federated in, fetched through lemmy.ml.
+  const federated: Post = {
+    ...imagePost,
+    instance: "lemmy.ml",
+    community: { ...imagePost.community, handle: "pics@lemmy.world" },
+  };
+  it("attributes to the community's home instance, like the feed card", () => {
+    expect(reelSourceTag(federated)).toBe("lemmy.world");
+    expect(reelSourceTag(federated)).toBe(
+      originKeyOf({
+        source: "lemmy",
+        instance: "lemmy.ml",
+        handle: "pics@lemmy.world",
+      }),
+    );
+  });
+  it("is the fetching instance for a local community, and 'reddit' for Reddit", () => {
+    expect(
+      reelSourceTag({
+        ...federated,
+        community: { ...federated.community, handle: "pics" },
+      }),
+    ).toBe("lemmy.ml");
+    expect(
+      reelSourceTag({
+        ...federated,
+        source: "reddit",
+        instance: "www.reddit.com",
+      }),
+    ).toBe("reddit");
+  });
+});
+
 describe("ReelScreen", () => {
+  it("badges the post with its community's home instance", () => {
+    // Fetched through lemmy.world; the community lives on lemmy.ml.
+    const federated: Post = {
+      ...imagePost,
+      instance: "lemmy.world",
+      community: { ...imagePost.community, handle: "pics@lemmy.ml" },
+    };
+    renderReel({ posts: [federated], postId: federated.id });
+    expect(screen.getByText("lemmy.ml")).toBeTruthy();
+    expect(screen.queryByText("lemmy.world")).toBeNull();
+  });
+
+  it("draws the action rail above the media, over a scrim, and keeps it tappable", () => {
+    const signedInPost: Post = { ...imagePost, userVote: Vote.None };
+    const channel = createPostsChannel([signedInPost]);
+    const onVote = jest.fn();
+    const sessionId = registerReelSession({
+      getPosts: channel.get,
+      subscribe: channel.subscribe,
+      onVote,
+      isGuest: () => false,
+    });
+    renderReel({ postId: imagePost.id, sessionId });
+    const media = screen.getByTestId("reel-media-layer");
+    const rail = screen.getByTestId("reel-rail");
+    const mediaStyle = StyleSheet.flatten(media.props.style);
+    const railStyle = StyleSheet.flatten(rail.props.style);
+    // Raised above the media layer explicitly (not by render order alone).
+    expect(railStyle.zIndex).toBeGreaterThan(mediaStyle.zIndex ?? 0);
+    expect(railStyle.backgroundColor).toBeTruthy();
+    // And rendered after it, so it also wins on platforms that ignore zIndex.
+    // (findAll walks the tree depth-first, i.e. in render order.)
+    type Node = { type: unknown; props: { testID?: string } };
+    const order = screen.UNSAFE_root.findAll(
+      (n: Node) =>
+        typeof n.type === "string" &&
+        ["reel-media-layer", "reel-rail"].includes(n.props.testID ?? ""),
+    ).map((n: Node) => n.props.testID);
+    expect(order).toEqual(["reel-media-layer", "reel-rail"]);
+    // The zoomable image is beneath, but taps on the rail still land.
+    expect(
+      screen.getByLabelText(/image 1 of 1. Double-tap to zoom/),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Upvote"));
+    expect(onVote).toHaveBeenCalledWith(
+      imagePost.id,
+      expect.objectContaining({ userVote: Vote.Up }),
+    );
+  });
+
   it("opens at the tapped post from a params snapshot (no session)", () => {
     renderReel({ posts: [imagePost, linkPost], postId: imagePost.id });
     expect(screen.getByText("A local image post")).toBeTruthy();

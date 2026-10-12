@@ -31,6 +31,7 @@ import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { applyVote } from "../swipeVote";
 import { playHaptic } from "../haptics";
 import { isMediaPost } from "../mediaSize";
+import { originKeyOf } from "../drawerData";
 import {
   getReelSession,
   reportReelActive,
@@ -111,6 +112,19 @@ export function reelSlides(post: Post): ReelSlide[] {
     }
   }
   return slides;
+}
+
+/**
+ * The origin tag under a reel post — the same attribution the feed card shows:
+ * "reddit", or the community's HOME instance (a lemmy.world community fetched
+ * through lemmy.ml reads "lemmy.world"), not whichever instance served it.
+ */
+export function reelSourceTag(post: Post): string {
+  return originKeyOf({
+    source: post.source,
+    instance: post.instance,
+    handle: post.community.handle,
+  });
 }
 
 /** A post belongs in the reel only if it has at least one playable slide. */
@@ -457,7 +471,7 @@ function ReelPage({
     post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
   const sourceColor =
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
-  const sourceBadge = post.source === "reddit" ? "reddit" : post.instance;
+  const sourceBadge = reelSourceTag(post);
   const current = slides[mediaIndex] ?? slides[0];
 
   const onShare = () => {
@@ -513,25 +527,32 @@ function ReelPage({
 
   return (
     <View style={[styles.page, { height, width }]}>
-      {slides.length > 1 ? (
-        <ScrollView
-          horizontal
-          pagingEnabled
-          scrollEnabled={!zoomed}
-          showsHorizontalScrollIndicator={false}
-          contentOffset={{ x: firstIndex * width, y: 0 }}
-          onMomentumScrollEnd={onScrollEnd}
-        >
-          {slides.map(media)}
-        </ScrollView>
-      ) : current ? (
-        media(current, 0)
-      ) : null}
+      {/* Media sits on its own bottom layer. The chrome below (dots, rail,
+          caption) is explicitly raised above it: a transformed (zoomable)
+          image must never paint over the controls, and touches on the rail
+          hit the rail — the image's gesture detector is a sibling underneath,
+          not an ancestor, so it can't swallow them. */}
+      <View style={styles.mediaLayer} testID="reel-media-layer">
+        {slides.length > 1 ? (
+          <ScrollView
+            horizontal
+            pagingEnabled
+            scrollEnabled={!zoomed}
+            showsHorizontalScrollIndicator={false}
+            contentOffset={{ x: firstIndex * width, y: 0 }}
+            onMomentumScrollEnd={onScrollEnd}
+          >
+            {slides.map(media)}
+          </ScrollView>
+        ) : current ? (
+          media(current, 0)
+        ) : null}
+      </View>
 
       {/* Gallery position dots */}
       {slides.length > 1 ? (
         <View
-          style={[styles.dots, { top: height * 0.12 }]}
+          style={[styles.dots, styles.chrome, { top: height * 0.12 }]}
           pointerEvents="none"
         >
           {slides.map((_, i) => (
@@ -550,8 +571,12 @@ function ReelPage({
 
       {/* Right action rail — vote / comments / save / share */}
       <View
-        style={[styles.rail, { bottom: bottomInset + 120 }]}
+        style={[
+          styles.rail,
+          { bottom: bottomInset + 120, backgroundColor: t.colors.mediaScrim },
+        ]}
         pointerEvents="box-none"
+        testID="reel-rail"
       >
         <RailButton
           icon={
@@ -617,7 +642,7 @@ function ReelPage({
         onPress={onOpenPost}
         accessibilityRole="button"
         accessibilityLabel={`${post.title}. Open post.`}
-        style={[styles.caption, { bottom: bottomInset + 16 }]}
+        style={[styles.caption, styles.chrome, { bottom: bottomInset + 16 }]}
       >
         <View style={styles.captionRow}>
           {isHttpUrl(post.community.icon) ? (
@@ -945,6 +970,13 @@ const styles = StyleSheet.create({
     borderRadius: 22,
   },
   page: { backgroundColor: REEL_BLACK, justifyContent: "center" },
+  mediaLayer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    zIndex: 0,
+  },
+  /** Page chrome: always above the media layer (elevation for Android). */
+  chrome: { zIndex: 2, elevation: 2 },
   close: { position: "absolute", left: 6 },
   reveal: { position: "absolute", right: 6 },
   dots: {
@@ -956,9 +988,14 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3 },
   rail: {
     position: "absolute",
-    right: 8,
+    right: 6,
     alignItems: "center",
-    gap: 18,
+    gap: 14,
+    paddingVertical: 10,
+    borderRadius: 30,
+    // Above the media, like the rest of the chrome (see `chrome`).
+    zIndex: 3,
+    elevation: 3,
   },
   railBtn: { alignItems: "center", width: 52, minHeight: 44 },
   railDisabled: { opacity: 0.45 },

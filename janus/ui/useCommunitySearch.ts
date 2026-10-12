@@ -4,6 +4,7 @@ import { interleaveN } from "./unifiedFeed";
 import { originKeyOf } from "./drawerData";
 import type { Community } from "../core/model";
 import type { SourceAdapter } from "../core/adapter";
+import { ForbiddenError, NotAuthenticatedError } from "../core/errors";
 
 export interface CommunitySearchState {
   results: Community[];
@@ -39,13 +40,52 @@ function copyRank(c: Community, signedIn: ReadonlySet<string>): number {
   return originKeyOf(c) === c.instance ? 1 : 0;
 }
 
+/** Lowercased bare name: drops "r/", "/r/", "c/", "!" prefixes and "@host". */
+function bareName(s: string): { name: string; host?: string } {
+  const t = s
+    .trim()
+    .toLowerCase()
+    .replace(/^\/?[rc]\/|^!/, "");
+  const at = t.indexOf("@");
+  return at >= 0
+    ? { name: t.slice(0, at), host: t.slice(at + 1) || undefined }
+    : { name: t };
+}
+
 /**
- * Merge per-source result lists round-robin (each source's relevance order is
- * preserved) and collapse federated duplicates by `dedupKey`.
+ * How well a community's name answers the query: 0 = exact name ("linux" for
+ * "linux", "r/linux", "!linux" or "linux@lemmy.ml" from lemmy.ml), 1 = the name
+ * starts with it, 2 = anything else the source thought relevant. A query that
+ * names a host ("linux@lemmy.ml") only gives an exact match to that home.
+ */
+export function nameMatchTier(c: Community, query: string): 0 | 1 | 2 {
+  const q = bareName(query);
+  if (!q.name) return 2;
+  const name = bareName(c.name || c.handle).name;
+  if (name === q.name && (!q.host || originKeyOf(c) === q.host)) return 0;
+  return name.startsWith(q.name) ? 1 : 2;
+}
+
+/** A positive member count, or -1 when unknown (mappers coerce missing → 0). */
+function members(c: Community): number {
+  const n = c.subscriberCount;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : -1;
+}
+
+/**
+ * Merge per-source result lists and collapse federated duplicates by
+ * `dedupKey`, then rank: exact name match, then prefix match, then by member
+ * count (largest first; unknown/zero counts after known ones). Ties keep the
+ * round-robin order (each source's own relevance order, sources interleaved).
+ *
+ * Every key is a property of the community itself (or its fixed position in
+ * its own source's list), so as later sources answer, their results slot in
+ * at their rank rather than reshuffling what's already on screen.
  */
 export function mergeSearchResults(
   lists: Community[][],
   signedInLemmy: ReadonlySet<string> = new Set(),
+  query = "",
 ): Community[] {
   const out: Community[] = [];
   const at = new Map<string, number>();
@@ -59,7 +99,29 @@ export function mergeSearchResults(
       out[i] = c;
     }
   }
-  return out;
+  const ranked = out.map((c, order) => ({
+    c,
+    order,
+    tier: nameMatchTier(c, query),
+    members: members(c),
+  }));
+  ranked.sort(
+    (a, b) => a.tier - b.tier || b.members - a.members || a.order - b.order,
+  );
+  return ranked.map((r) => r.c);
+}
+
+/**
+ * Reddit's anonymous web API refuses subreddit search (403) for some clients.
+ * For a guest that's "Reddit search is unavailable", not a failed search: the
+ * source is skipped quietly instead of counting toward the error state.
+ */
+export function isQuietlyUnavailable(a: SourceAdapter, e: unknown): boolean {
+  return (
+    a.source === "reddit" &&
+    !!a.account.isGuest &&
+    (e instanceof ForbiddenError || e instanceof NotAuthenticatedError)
+  );
 }
 
 /**
@@ -128,22 +190,26 @@ export function useCommunitySearch(
       const lists: Community[][] = sources.map(() => []);
       let pending = sources.length;
       let failed = 0;
+      // Sources that can't search at all (guest Reddit): neither results nor
+      // failures — "every source failed" is judged over the rest.
+      let unavailable = 0;
       let shown = false;
-      const settle = (i: number, items: Community[] | null) => {
+      const settle = (i: number, items: Community[] | null, quiet = false) => {
         if (id !== reqId.current) return;
         pending--;
         if (items) lists[i] = items;
+        else if (quiet) unavailable++;
         else failed++;
         // Swap in the new query's results on its first answer (the previous
         // ones stay up until then), then grow as more sources answer.
         if (items?.length || (!shown && pending === 0)) {
           shown = true;
-          setResults(mergeSearchResults(lists, signedInLemmy));
+          setResults(mergeSearchResults(lists, signedInLemmy, q));
           setResultsQuery(q);
         }
         if (pending > 0) return;
         setError(
-          failed === sources.length
+          failed > 0 && failed + unavailable === sources.length
             ? "Couldn't search communities. Check your connection."
             : undefined,
         );
@@ -172,7 +238,7 @@ export function useCommunitySearch(
         ])
           .then(
             (page) => settle(i, page.items),
-            () => settle(i, null),
+            (e: unknown) => settle(i, null, isQuietlyUnavailable(a, e)),
           )
           .finally(() => clearTimeout(deadline));
       });

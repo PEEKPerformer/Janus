@@ -2,9 +2,13 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react-native";
 import {
   mergeSearchResults,
+  isQuietlyUnavailable,
+  nameMatchTier,
   SOURCE_TIMEOUT_MS,
   useCommunitySearch,
 } from "../useCommunitySearch";
+import { ForbiddenError, NetworkError } from "../../core/errors";
+import type { SourceAdapter } from "../../core/adapter";
 import { AdapterProvider } from "../AdapterContext";
 import { makeAdapters } from "./testUtils";
 import type { Community } from "../../core/model";
@@ -16,6 +20,7 @@ function com(
   source: "reddit" | "lemmy",
   instance: string,
   handle: string,
+  subscriberCount?: number,
 ): Community {
   return {
     id,
@@ -24,6 +29,7 @@ function com(
     instance,
     name: handle.split("@")[0],
     handle,
+    subscriberCount,
   } as unknown as Community;
 }
 
@@ -56,6 +62,74 @@ describe("mergeSearchResults", () => {
   });
 });
 
+describe("ranking", () => {
+  const lem = (id: string, handle: string, subs?: number) =>
+    com(id, `k-${id}`, "lemmy", "lemmy.world", handle, subs);
+
+  it("tiers exact name, then prefix, then the rest", () => {
+    expect(nameMatchTier(lem("a", "linux"), "Linux")).toBe(0);
+    expect(nameMatchTier(lem("a", "linux@lemmy.ml"), "!linux")).toBe(0);
+    expect(
+      nameMatchTier(com("r", "t5", "reddit", "x", "r/linux"), "r/linux"),
+    ).toBe(0);
+    expect(nameMatchTier(lem("a", "linuxmemes"), "linux")).toBe(1);
+    expect(nameMatchTier(lem("a", "gnulinux"), "linux")).toBe(2);
+    // A host-qualified query is exact only for that home instance.
+    expect(nameMatchTier(lem("a", "linux@lemmy.ml"), "linux@lemmy.ml")).toBe(0);
+    expect(nameMatchTier(lem("a", "linux"), "linux@lemmy.ml")).toBe(1);
+  });
+
+  it("exact > prefix > by members desc, unknown and zero counts last", () => {
+    const out = mergeSearchResults(
+      [
+        [lem("dead", "linux_empty", 0), lem("big", "gnulinux", 90_000)],
+        [lem("pre", "linuxmemes", 5), lem("exact", "linux", 1)],
+        [lem("mid", "asklinux", 400), lem("unk", "linuxhelp")],
+      ],
+      new Set(),
+      "linux",
+    );
+    expect(out.map((c) => c.id)).toEqual([
+      "exact",
+      "pre", // prefix, 5 members
+      "dead", // prefix, 0 members → after known counts
+      "unk", // prefix, unknown (ties keep merge order)
+      "big",
+      "mid",
+    ]);
+  });
+
+  it("keeps on-screen order stable as later sources arrive (insert by rank)", () => {
+    const a = [lem("a1", "linuxa", 50), lem("a2", "linuxb", 50)];
+    const b = [lem("b1", "linuxc", 50), lem("b2", "linuxd", 10_000)];
+    const first = mergeSearchResults([a, []], new Set(), "linux");
+    const later = mergeSearchResults([a, b], new Set(), "linux");
+    expect(first.map((c) => c.id)).toEqual(["a1", "a2"]);
+    // a1 stays before a2; b's results slot in at their rank.
+    expect(later.map((c) => c.id)).toEqual(["b2", "a1", "b1", "a2"]);
+  });
+});
+
+describe("isQuietlyUnavailable", () => {
+  const adapter = (source: "reddit" | "lemmy", isGuest: boolean) =>
+    ({ source, account: { isGuest } }) as unknown as SourceAdapter;
+  it("only a guest Reddit refusing search is skipped quietly", () => {
+    expect(
+      isQuietlyUnavailable(adapter("reddit", true), new ForbiddenError()),
+    ).toBe(true);
+    // Signed in, a 403 is a real failure; so is any other error, or Lemmy.
+    expect(
+      isQuietlyUnavailable(adapter("reddit", false), new ForbiddenError()),
+    ).toBe(false);
+    expect(
+      isQuietlyUnavailable(adapter("reddit", true), new NetworkError("x")),
+    ).toBe(false);
+    expect(
+      isQuietlyUnavailable(adapter("lemmy", true), new ForbiddenError()),
+    ).toBe(false);
+  });
+});
+
 describe("useCommunitySearch (progressive, time-boxed)", () => {
   const redditHit = com("r1", "t5_a", "reddit", "www.reddit.com", "r/linux");
   const lemmyHit = com(
@@ -69,6 +143,7 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
   function setup(
     reddit: (q: string, p: PageRequest) => Promise<Page<Community>>,
     lemmy: (q: string, p: PageRequest) => Promise<Page<Community>>,
+    scope: "all" | "reddit" | "lemmy" = "all",
   ) {
     const adapters = makeAdapters({
       reddit: { searchCommunities: jest.fn(reddit) },
@@ -85,7 +160,8 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
         children,
       );
     const hook = renderHook(
-      ({ q }: { q: string }) => useCommunitySearch(q, { debounceMs: 10 }),
+      ({ q }: { q: string }) =>
+        useCommunitySearch(q, { debounceMs: 10, scope }),
       { wrapper, initialProps: { q: "linux" } },
     );
     return { hook, adapters };
@@ -145,6 +221,65 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
     });
     expect(hook.result.current.loading).toBe(false);
     expect(hook.result.current.error).toMatch(/Couldn't search/);
+  });
+
+  it("skips guest Reddit quietly when it refuses search (403)", async () => {
+    const { hook } = setup(
+      async () => {
+        throw new ForbiddenError();
+      },
+      async () => ({ items: [lemmyHit] }),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(10);
+    });
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.error).toBeUndefined();
+    expect(hook.result.current.results.map((c) => c.id)).toEqual(["l1"]);
+  });
+
+  it("guest Reddit 403 alone isn't an error; a real failure alongside it is", async () => {
+    const quiet = setup(
+      async () => {
+        throw new ForbiddenError();
+      },
+      async () => ({ items: [] }),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(10);
+    });
+    expect(quiet.hook.result.current.error).toBeUndefined();
+    expect(quiet.hook.result.current.results).toEqual([]);
+
+    const broken = setup(
+      async () => {
+        throw new ForbiddenError();
+      },
+      async () => {
+        throw new Error("offline");
+      },
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(10);
+    });
+    expect(broken.hook.result.current.error).toMatch(/Couldn't search/);
+  });
+
+  it("a Reddit-only search (picker tab) for a guest settles empty, not errored", async () => {
+    const { hook } = setup(
+      async () => {
+        throw new ForbiddenError();
+      },
+      async () => ({ items: [lemmyHit] }),
+      "reddit",
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(10);
+    });
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.error).toBeUndefined();
+    expect(hook.result.current.results).toEqual([]);
+    expect(hook.result.current.resultsQuery).toBe("linux");
   });
 
   it("aborts the previous query's requests when the query changes", async () => {
