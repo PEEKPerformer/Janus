@@ -22,7 +22,6 @@ import {
   Pressable,
   StyleSheet,
   View,
-  type AccessibilityActionEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -35,6 +34,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
 import type { IoniconName } from "./IconButton";
 import { playHaptic } from "../haptics";
+import { a11yActionProps } from "../a11y";
 
 interface PositionProps {
   /** Injected by SettingsGroup; omit for a free-standing row. */
@@ -176,8 +176,10 @@ export function SegmentedRow<T extends string>({
   const t = useTheme();
   return (
     <SettingRowShell position={position} testID={testID} highlightKey={label}>
+      {/* Not a VoiceOver stop: every segment already reads "Label: Option". */}
       <JText
         variant="body"
+        accessible={false}
         style={{ color: disabled ? t.colors.textTertiary : t.colors.text }}
       >
         {label}
@@ -238,6 +240,7 @@ export function PickerRow<T extends string>({
     subtitle: o.subtitle,
     disabled: o.disabled,
     selected: o.id === value,
+    role: "radio" as const,
     onPress: () => {
       if (o.id !== value) onChange(o.id);
     },
@@ -258,6 +261,7 @@ export function PickerRow<T extends string>({
           />
         }
         disabled={disabled}
+        expanded={open}
         onPress={() => setOpen(true)}
         hint={hint ? `${hint} Opens a menu.` : "Opens a menu."}
         position={position}
@@ -343,9 +347,9 @@ export function StepperRow({
     playHaptic("selection");
     onChange(n);
   };
-  const onAction = (e: AccessibilityActionEvent) => {
-    if (e.nativeEvent.actionName === "increment") go(up);
-    if (e.nativeEvent.actionName === "decrement") go(down);
+  const onAction = (name: string) => {
+    if (name === "increment") go(up);
+    if (name === "decrement") go(down);
   };
   const btn = (n: number | null, icon: "remove" | "add", a11y: string) => (
     <Pressable
@@ -376,11 +380,13 @@ export function StepperRow({
         accessibilityLabel={label}
         accessibilityHint={hint}
         accessibilityValue={{ text: display }}
-        accessibilityActions={[
-          { name: "increment", label: `Increase ${label}` },
-          { name: "decrement", label: `Decrease ${label}` },
-        ]}
-        onAccessibilityAction={onAction}
+        {...a11yActionProps(
+          [
+            { name: "increment", label: `Increase ${label}` },
+            { name: "decrement", label: `Decrease ${label}` },
+          ],
+          onAction,
+        )}
       >
         <View style={styles.rowText}>
           <JText variant="body">{label}</JText>

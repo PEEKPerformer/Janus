@@ -66,7 +66,10 @@ describe("SearchScreen", () => {
       expect.anything(),
     );
 
-    fireEvent.press(screen.getByLabelText("Open cats@lemmy.world"));
+    // A36: the row says what it is (handle + spoken members), not "Open …".
+    fireEvent.press(
+      screen.getByLabelText("cats@lemmy.world, 1.2 thousand members"),
+    );
     // X2: pushed on top of Search, so back returns to the results.
     expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
       community,
@@ -192,6 +195,72 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByLabelText("Retry"));
     expect(await screen.findByText("A local image post")).toBeTruthy();
     expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the field uncontrolled and searches once per typing burst", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    const adapters = makeAdapters({ lemmy: { search } });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    const input = screen.getByTestId("search-input");
+    // No `value` prop is pushed back to the native field (keystroke drops).
+    expect(input.props.value).toBeUndefined();
+    for (const partial of ["l", "li", "lin", "linu", "linux"])
+      fireEvent.changeText(input, partial);
+    await screen.findByText("A local image post");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("linux", "posts", expect.anything());
+  });
+
+  it("announces the result count and has a Search heading (A21)", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    const adapters = makeAdapters({ lemmy: { search } });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    expect(screen.getByRole("header", { name: "Search" })).toBeTruthy();
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    await screen.findByText("A local image post");
+    await waitFor(() =>
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toContain(`${posts.length} result${posts.length === 1 ? "" : "s"}`),
+    );
+  });
+
+  it("announces No results", async () => {
+    const search = jest.fn(async () => ({ items: [] }));
+    const adapters = makeAdapters({ lemmy: { search } });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByTestId("search-input"), "zzzz");
+    await screen.findByText("Try different keywords.");
+    await waitFor(() =>
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toContain("No results"),
+    );
+  });
+
+  it("Clear empties the native field and the results", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    const adapters = makeAdapters({ lemmy: { search } });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    await screen.findByText("A local image post");
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    await waitFor(() =>
+      expect(screen.queryByText("A local image post")).toBeNull(),
+    );
+    expect(screen.queryByLabelText("Clear search")).toBeNull();
   });
 
   it("uses a 44pt Back button in the header", () => {

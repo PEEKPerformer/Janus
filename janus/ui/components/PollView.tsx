@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme, withAlpha } from "../theme";
-import { compactNumber } from "../format";
+import { compactNumber, spokenQuantity } from "../format";
 import type { PollData } from "../../core/model";
 
 /**
@@ -98,6 +98,7 @@ export function PollView({ poll }: { poll: PollData }) {
       })}
       <Text
         style={[t.type.small, { color: t.colors.textTertiary, marginTop: 8 }]}
+        accessibilityLabel={`${spokenQuantity(total, "vote")}, ${status}`}
       >
         {compactNumber(total)} vote{total === 1 ? "" : "s"} · {status}
       </Text>

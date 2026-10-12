@@ -1,5 +1,5 @@
 import React from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import { render, fireEvent, screen } from "@testing-library/react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -75,7 +75,7 @@ describe("ScreenHeader", () => {
     expect(screen.getByText("Follow")).toBeTruthy();
   });
 
-  it("onTitlePress turns the title block into a button", () => {
+  it("onTitlePress makes the title pressable but keeps it a heading (A22)", () => {
     const onTitlePress = jest.fn();
     render(
       <ScreenHeader
@@ -83,12 +83,21 @@ describe("ScreenHeader", () => {
         subtitle="Reddit + Lemmy"
         back={false}
         onTitlePress={onTitlePress}
+        titleHint="Double-tap to switch feeds"
       />,
     );
-    fireEvent.press(
-      screen.getByRole("button", { name: "Subscribed, Reddit + Lemmy" }),
-    );
+    const title = screen.getByRole("header", {
+      name: "Subscribed, Reddit + Lemmy",
+    });
+    expect(title.props.accessibilityHint).toBe("Double-tap to switch feeds");
+    fireEvent.press(title);
     expect(onTitlePress).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes the title element through titleRef (for focus on open)", () => {
+    const ref = React.createRef<View>();
+    render(<ScreenHeader title="Sign in" back={false} titleRef={ref} />);
+    expect(ref.current).toBeTruthy();
   });
 
   it("uses minHeight (never a fixed height) so large text grows", () => {

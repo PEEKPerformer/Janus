@@ -232,6 +232,8 @@ export function EmojiPicker({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          accessibilityRole="tablist"
+          accessibilityLabel="Emoji categories"
           style={styles.tabsWrap}
           contentContainerStyle={{ paddingHorizontal: 8, gap: 6 }}
         >

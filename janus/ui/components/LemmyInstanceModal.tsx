@@ -1,15 +1,19 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  Text,
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
+// I11: keyboard-controller's KAV tracks the real keyboard frame (floating
+// iPad keyboard, Stage Manager windows); RN's adds bogus padding there.
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { singleLineInputType, useTheme } from "../theme";
+import { focusOn } from "../a11y";
+import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { ScreenHeader } from "./ScreenHeader";
@@ -37,6 +41,9 @@ export function LemmyInstanceModal({
   const [custom, setCustom] = useState("");
   const customHost = normalizeInstance(custom);
   const customValid = customHost.includes(".") && !customHost.includes(" ");
+  const titleRef = useRef<View | Text>(null);
+  // VoiceOver: land on the title when the overlay opens (A3).
+  useEffect(() => focusOn(titleRef), []);
 
   return (
     // A full-screen overlay (not an RN Modal): trap VoiceOver inside it and
@@ -52,6 +59,7 @@ export function LemmyInstanceModal({
     >
       <ScreenHeader
         title="Choose instance"
+        titleRef={titleRef}
         back={false}
         actions={[
           { icon: "close", label: "Close instance picker", onPress: onClose },
@@ -59,7 +67,8 @@ export function LemmyInstanceModal({
       />
       <SafeAreaView style={styles.fill} edges={["bottom", "left", "right"]}>
         <KeyboardAvoidingView
-          style={styles.fill}
+          // I10: a readable column on iPad, full width on a phone.
+          style={[styles.fill, styles.column]}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <View
@@ -79,7 +88,7 @@ export function LemmyInstanceModal({
                 },
               ]}
             >
-              <Ionicons
+              <Icon
                 name="globe-outline"
                 size={t.iconSize.sm}
                 color={t.colors.textTertiary}
@@ -128,6 +137,7 @@ export function LemmyInstanceModal({
                 icon="planet"
                 iconTint={t.colors.lemmy}
                 accessory="check"
+                role="radio"
                 selected={item === current}
                 surface="none"
                 position={
@@ -150,6 +160,7 @@ export function LemmyInstanceModal({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   customBox: {
     flexDirection: "row",
     alignItems: "center",

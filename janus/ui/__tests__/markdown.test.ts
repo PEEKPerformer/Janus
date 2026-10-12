@@ -178,3 +178,63 @@ describe("markdownToPlainText (VoiceOver labels)", () => {
     expect(markdownToPlainText("   ")).toBe("");
   });
 });
+
+describe("VoiceOver helpers (A7/A8/A36)", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const md =
+    require("../components/Markdown") as typeof import("../components/Markdown");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+
+  it("markdownLinks finds links and images in reading order, deduped", () => {
+    const links = md.markdownLinks(
+      "# [Head](https://h.example)\n\nsee [docs](https://d.example) and https://d.example\n\n" +
+        "- ![cat](https://i.example/c.png)\n\n| a | b |\n|---|---|\n| [x](https://x.example) | y |\n\n" +
+        '![:blob:](https://e.example/blob.png "emoji blob")',
+    );
+    expect(links).toEqual([
+      { kind: "link", text: "Head", url: "https://h.example" },
+      { kind: "link", text: "docs", url: "https://d.example" },
+      { kind: "image", text: "cat", url: "https://i.example/c.png" },
+      { kind: "link", text: "x", url: "https://x.example" },
+    ]);
+    expect(md.markdownLinks("")).toEqual([]);
+  });
+
+  it("linkSpokenName prefers text, falls back to the host", () => {
+    expect(
+      md.linkSpokenName({ kind: "link", text: "docs", url: "https://a.b" }),
+    ).toBe("docs");
+    expect(
+      md.linkSpokenName({
+        kind: "link",
+        text: "https://www.rust-lang.org/learn",
+        url: "https://www.rust-lang.org/learn",
+      }),
+    ).toBe("rust-lang.org");
+  });
+
+  it("markdownSpoilers lists spoiler texts", () => {
+    expect(md.markdownSpoilers("a >!one!< b\n\n- >!two!<")).toEqual([
+      "one",
+      "two",
+    ]);
+  });
+
+  it("spoilerBar never contains the hidden text", () => {
+    const bar = md.spoilerBar("Bruce Willis was dead all along");
+    expect(bar).not.toMatch(/\S/);
+    expect(bar.length).toBeGreaterThan(2);
+  });
+
+  it("labels table rows with their headers", () => {
+    const [table] = md.parseBlocks(
+      "| Name | Age |\n|---|---|\n| **Ann** | 30 |\n| Bob | |",
+    );
+    if (table.type !== "table") throw new Error("not a table");
+    expect(md.tableA11yHeader(table)).toBe(
+      "Table, 2 columns, 2 rows. Name, Age",
+    );
+    expect(md.tableA11yRow(table, 0)).toBe("Row 1. Name: Ann, Age: 30");
+    expect(md.tableA11yRow(table, 1)).toBe("Row 2. Name: Bob, Age: empty");
+  });
+});

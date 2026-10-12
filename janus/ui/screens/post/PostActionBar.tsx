@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Vote } from "../../../core/vote";
 import { useTheme } from "../../theme";
-import { compactNumber } from "../../format";
+import { compactNumber, spokenQuantity } from "../../format";
 import { VoteControl } from "../../components/VoteControl";
 import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
@@ -63,7 +63,14 @@ export function PostActionBar({
           allowDownvote={allowDownvote}
         />
       ) : (
-        <JText variant="meta" tone="secondary" style={styles.staticScore}>
+        <JText
+          variant="meta"
+          tone="secondary"
+          style={styles.staticScore}
+          accessibilityLabel={
+            scoreHidden ? "Score hidden" : spokenQuantity(score, "point")
+          }
+        >
           {scoreHidden ? "•" : `↑ ${compactNumber(score)}`}
         </JText>
       )}
@@ -73,8 +80,14 @@ export function PostActionBar({
         accessibilityRole="button"
         accessibilityLabel={
           replyLocked
-            ? `${compactNumber(commentCount)} comments. Comments are locked`
+            ? `${spokenQuantity(commentCount, "comment")}. Comments are locked`
             : "Add a comment"
+        }
+        // The visible count, spoken in words (A32): "Add a comment, 12 comments".
+        accessibilityValue={
+          replyLocked
+            ? undefined
+            : { text: spokenQuantity(commentCount, "comment") }
         }
         style={[styles.stat, { marginLeft: t.spacing.lg, minHeight: t.hit }]}
       >

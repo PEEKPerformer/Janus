@@ -34,6 +34,8 @@ export interface CommentRowActions {
   authorPress: (c: Comment) => void;
   authorLongPress: (c: Comment) => void;
   recover: (c: Comment) => void;
+  /** VoiceOver "Save"/"Unsave" (A31). */
+  save: (c: Comment) => void;
   checkWriting: (c: Comment) => void;
   revealAi: (c: Comment) => void;
   aiDetail: (c: Comment) => void;
@@ -59,6 +61,8 @@ export interface CommentRowConfig {
   canModerate: boolean;
   canReport: boolean;
   canRecover: boolean;
+  /** Signed in (guests can't save). */
+  canSave?: boolean;
   aiLensOn: boolean;
   me: string | null;
   /** The signed-in account (null for a guest) — ownership is by user id. */
@@ -115,6 +119,7 @@ export const CommentRow = React.memo(function CommentRow({
   aiRevealed,
   aiStatus,
   aiChipNote,
+  a11yFocus = 0,
 }: {
   item: VisibleComment;
   actions: CommentRowActions;
@@ -134,6 +139,8 @@ export const CommentRow = React.memo(function CommentRow({
   aiRevealed: boolean;
   aiStatus?: string;
   aiChipNote?: string;
+  /** Nonce: move VoiceOver focus to this row when it changes (A5). */
+  a11yFocus?: number;
 }) {
   const c = item.comment;
   const isOwn = isOwnAuthor(c.author, config.account);
@@ -194,6 +201,8 @@ export const CommentRow = React.memo(function CommentRow({
         showHumanChip={config.showHumanChip}
         aiStatus={aiStatus}
         aiChipNote={aiChipNote}
+        onToggleSave={config.canSave ? actions.save : undefined}
+        a11yFocus={a11yFocus}
       />
     </SwipeableVoteRow>
   );

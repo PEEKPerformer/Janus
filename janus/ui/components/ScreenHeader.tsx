@@ -16,7 +16,10 @@
  *     backLabel?: string                // VoiceOver label (default "Back")
  *     backIcon?: IoniconName            // default "chevron-back" ("close" for modal-ish pages)
  *     leading?: ReactNode               // replaces the back button slot (e.g. hamburger IconButton)
- *     onTitlePress?: () => void         // makes the title block a button (feed switcher)
+ *     onTitlePress?: () => void         // makes the title block pressable (feed switcher); it keeps the
+ *                                       // header role (VoiceOver rotor) and gets `titleHint`
+ *     titleHint?: string                // VoiceOver hint for a pressable title (default "Double-tap to open")
+ *     titleRef?: Ref<View | Text>       // the title's accessible element, for focusOn() when an overlay opens
  *     titleAccessibilityLabel?: string
  *     titleTestID?: string              // testID of the title block (the button when onTitlePress)
  *     titleAccessory?: ReactNode        // inline after the title (e.g. a chevron-down glyph)
@@ -35,6 +38,7 @@
 import React, { useContext } from "react";
 import {
   Pressable,
+  Text,
   StyleSheet,
   View,
   type StyleProp,
@@ -68,6 +72,10 @@ export interface ScreenHeaderProps {
   backIcon?: IoniconName;
   leading?: React.ReactNode;
   onTitlePress?: () => void;
+  /** VoiceOver hint when the title is pressable. */
+  titleHint?: string;
+  /** Ref to the title's accessible element (for `focusOn` on open). */
+  titleRef?: React.Ref<View | Text>;
   titleAccessibilityLabel?: string;
   /** testID of the title block (the title button when `onTitlePress`). */
   titleTestID?: string;
@@ -92,6 +100,8 @@ export function ScreenHeader({
   backIcon = "chevron-back",
   leading,
   onTitlePress,
+  titleHint = "Double-tap to open",
+  titleRef,
   titleAccessibilityLabel,
   titleTestID,
   titleAccessory,
@@ -130,6 +140,11 @@ export function ScreenHeader({
     <>
       <View style={styles.titleRow}>
         <JText
+          ref={
+            onTitlePress || titleAccessibilityLabel
+              ? undefined
+              : (titleRef as React.Ref<Text>)
+          }
           variant="title"
           maxScale={CHROME_MAX_FONT_SCALE}
           numberOfLines={1}
@@ -181,8 +196,12 @@ export function ScreenHeader({
         {leadingNode}
         {onTitlePress ? (
           <Pressable
+            ref={titleRef as React.Ref<View>}
             onPress={onTitlePress}
-            accessibilityRole="button"
+            // A header (so the rotor finds the screen's title) that still
+            // activates on double-tap; the hint says so.
+            accessibilityRole="header"
+            accessibilityHint={titleHint}
             accessibilityLabel={
               titleAccessibilityLabel ??
               (subtitle ? `${title}, ${subtitle}` : title)
@@ -198,9 +217,15 @@ export function ScreenHeader({
           </Pressable>
         ) : (
           <View
+            ref={
+              titleAccessibilityLabel
+                ? (titleRef as React.Ref<View>)
+                : undefined
+            }
             style={styles.titleBlock}
             testID={titleTestID}
             accessible={!!titleAccessibilityLabel}
+            accessibilityRole={titleAccessibilityLabel ? "header" : undefined}
             accessibilityLabel={titleAccessibilityLabel}
           >
             {titleBlock}

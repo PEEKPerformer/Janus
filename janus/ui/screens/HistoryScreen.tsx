@@ -16,7 +16,14 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { radius, singleLineInputType, spacing, useTheme } from "../theme";
-import { relativeTime, compactNumber } from "../format";
+import {
+  relativeTime,
+  compactNumber,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import { IconButton } from "../components/IconButton";
+import { spokenSource } from "../spokenExcerpt";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
@@ -26,6 +33,7 @@ import {
   type ThreadVisit,
 } from "../../app/threadVisits";
 import { parseId, type JanusId, type SourceKind } from "../../core/ids";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "History">;
 
@@ -36,6 +44,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "History">;
  * routes to whichever adapter (Reddit or any Lemmy instance) owns the post.
  */
 export function HistoryScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapterForEntity } = useAdapters();
   const [query, setQuery] = useState("");
@@ -130,6 +139,7 @@ export function HistoryScreen({ navigation }: Props) {
           name="search"
           size={t.iconSize.sm}
           color={t.colors.textTertiary}
+          accessible={false}
         />
         <TextInput
           value={query}
@@ -146,18 +156,14 @@ export function HistoryScreen({ navigation }: Props) {
           ]}
         />
         {query ? (
-          <Pressable
+          // A34: a 44pt target, not a 16pt glyph with hitSlop.
+          <IconButton
+            icon="close-circle"
+            label="Clear search"
+            size="sm"
+            tone="tertiary"
             onPress={() => setQuery("")}
-            hitSlop={14}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-          >
-            <Ionicons
-              name="close-circle"
-              size={t.iconSize.sm}
-              color={t.colors.textTertiary}
-            />
-          </Pressable>
+          />
         ) : null}
       </View>
 
@@ -169,7 +175,14 @@ export function HistoryScreen({ navigation }: Props) {
           <Pressable
             onPress={() => open(item)}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${item.title}`}
+            // A36: content, not "Open …" (the role already says it's tappable).
+            accessibilityLabel={`${item.title}. ${item.community}, ${spokenSource(
+              item.source,
+            )}, visited ${spokenRelativeTime(item.visitedAt)}, ${spokenQuantity(
+              item.commentCount,
+              "comment",
+            )}`}
+            accessibilityState={{ busy: openingId === item.id }}
             style={({ pressed }) => [
               styles.row,
               {
@@ -248,7 +261,7 @@ export function HistoryScreen({ navigation }: Props) {
             />
           )
         }
-        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
+        contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
       />
     </View>
   );

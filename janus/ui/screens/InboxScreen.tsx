@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  View,
-  type AccessibilityActionEvent,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
@@ -35,12 +29,15 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { CommentComposer } from "../components/CommentComposer";
 import { showToast } from "../components/Toast";
-import { relativeTime } from "../format";
+import { relativeTime, spokenRelativeTime } from "../format";
+import { a11yActionProps } from "../a11y";
+import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
 import { writeErrorInfo } from "../writeErrors";
 import { draftKeys } from "../../app/drafts";
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Inbox">;
 type Filter = "all" | "unread" | "replies" | "mentions";
@@ -177,6 +174,7 @@ function SwipeRow({
  * menu. DMs live behind the header chat button, which carries its own badge.
  */
 export function InboxScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const {
@@ -476,20 +474,24 @@ export function InboxScreen({ navigation }: Props) {
     const tappable = item.kind === "privateMessage" || target !== null;
     const who = item.author?.handle ?? "Someone";
     const kindLabel = KIND_LABEL[item.kind] ?? "notification";
+    // A18: what the row shows — who/what, subject, the excerpt, where and
+    // when (spoken, not "5m"), and unread state.
     const a11yLabel = [
       `${who} ${kindLabel}`,
       item.subject,
       unread ? "unread" : undefined,
+      spokenSource(item.source, item.instance),
+      spokenRelativeTime(item.createdAt),
     ]
       .filter(Boolean)
-      .join(", ");
+      .join(", ")
+      .concat(item.body.text ? `. ${spokenExcerpt(item.body.text)}` : "");
     const actions = [
       { name: "toggleRead", label: unread ? "Mark read" : "Mark unread" },
       ...(target ? [{ name: "reply", label: "Reply" }] : []),
       { name: "menu", label: "More options" },
     ];
-    const onAction = (e: AccessibilityActionEvent) => {
-      const name = e.nativeEvent.actionName;
+    const onAction = (name: string) => {
       if (name === "toggleRead") void markRead(item, unread);
       else if (name === "reply") startReply(item);
       else if (name === "menu") setMenuFor(item);
@@ -507,8 +509,8 @@ export function InboxScreen({ navigation }: Props) {
           delayLongPress={350}
           accessibilityRole="button"
           accessibilityLabel={a11yLabel}
-          accessibilityActions={actions}
-          onAccessibilityAction={onAction}
+          accessibilityState={{ busy: opening === item.id }}
+          {...a11yActionProps(actions, onAction)}
           style={({ pressed }) => [
             styles.row,
             {
@@ -645,7 +647,10 @@ export function InboxScreen({ navigation }: Props) {
             <View style={{ height: 20 }} />
           )
         }
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{
+          ...readable,
+          paddingBottom: insets.bottom + 24,
+        }}
       />
     );
 

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Vote } from "../../core/vote";
 import { iconSize, useTheme } from "../theme";
-import { compactNumber } from "../format";
+import { compactNumber, spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
 
 export function VoteControl({
@@ -36,9 +36,9 @@ export function VoteControl({
   const display = scoreHidden ? "•" : compactNumber(score);
   const scoreColor =
     userVote === Vote.Up
-      ? t.colors.upvote
+      ? t.colors.upvoteText
       : userVote === Vote.Down
-        ? t.colors.downvote
+        ? t.colors.downvoteText
         : t.colors.textSecondary;
 
   const press = (dir: Vote) => () => {
@@ -59,12 +59,18 @@ export function VoteControl({
         <Ionicons
           name="arrow-up"
           size={size}
-          color={userVote === Vote.Up ? t.colors.upvote : t.colors.textTertiary}
+          color={
+            userVote === Vote.Up ? t.colors.upvoteText : t.colors.textTertiary
+          }
         />
       </Pressable>
       <Text
         style={[t.type.meta, styles.score, { color: scoreColor }]}
-        accessibilityLabel={`Score ${display}`}
+        accessibilityLabel={
+          scoreHidden
+            ? "Score hidden"
+            : `Score ${spokenQuantity(score, "point")}`
+        }
       >
         {display}
       </Text>
@@ -81,7 +87,9 @@ export function VoteControl({
             name="arrow-down"
             size={size}
             color={
-              userVote === Vote.Down ? t.colors.downvote : t.colors.textTertiary
+              userVote === Vote.Down
+                ? t.colors.downvoteText
+                : t.colors.textTertiary
             }
           />
         </Pressable>

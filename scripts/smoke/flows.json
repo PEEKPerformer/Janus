@@ -1,6 +1,6 @@
 {
-  "_doc": "Janus smoke flows. Step DSL: see docs/SMOKE.md. Selectors are Python regexes (re.search) matched against an element's AXLabel, AXUniqueId (testID) or AXValue; a dict selector {\"id\": ..., \"label\": ..., \"type\": ...} narrows it. Coordinates are in points (402x874 on iPhone 17 / 17 Pro; screenshot px / 3). Prefer testIDs ({\"id\": ...}); {\"any\": \"^(some-id|Label)$\"} keeps a label fallback.",
-  "defaults": {"timeout": 20, "settle": 0.7, "poll": 0.5, "diffThreshold": 25},
+  "_doc": "Janus smoke flows. Step DSL: see docs/SMOKE.md. Every shot also runs the VoiceOver audit (light pass; defaults.a11y, per-shot \"a11y\": false | {\"heading\": true, \"actions\": [{\"select\": {...}, \"require\": [regex]}]}; allowlist in a11y-allow.json). Selectors are Python regexes (re.search) matched against an element's AXLabel, AXUniqueId (testID) or AXValue; a dict selector {\"id\": ..., \"label\": ..., \"type\": ...} narrows it. Coordinates are in points (402x874 on iPhone 17 / 17 Pro; screenshot px / 3). Prefer testIDs ({\"id\": ...}); {\"any\": \"^(some-id|Label)$\"} keeps a label fallback.",
+  "defaults": {"timeout": 20, "settle": 0.7, "poll": 0.5, "diffThreshold": 25, "a11y": true},
   "statusBarMask": [0, 0, 402, 62],
   "launchSteps": [
     {"desc": "app up (feed header, or first-run onboarding)", "wait": {"id": "^(feed-header|onboarding-skip|onboarding-header-skip)$"}, "timeout": 45},
@@ -15,7 +15,7 @@
       "launchSteps": false,
       "steps": [
         {"desc": "welcome step", "wait": {"id": "^onboarding-step-welcome$"}, "timeout": 45},
-        {"shot": "welcome"},
+        {"shot": "welcome", "a11y": {"heading": true}},
         {"desc": "Get started", "tap": {"any": "^(onboarding-start|Get started)$", "type": "Button"}},
         {"desc": "sources step", "wait": {"id": "^onboarding-step-sources$"}},
         {"assertVisible": {"id": "^onboarding-source-(reddit|lemmy)$"}},
@@ -53,7 +53,7 @@
         {"desc": "menu + search buttons present", "assertVisible": {"id": "^feed-menu$"}},
         {"assertVisible": {"id": "^feed-search$"}},
         {"desc": "root feed title (not a community header)", "assertVisible": {"id": "^feed-title$"}},
-        {"shot": "feed", "delay": 1.5}
+        {"shot": "feed", "delay": 1.5, "a11y": {"actions": [{"select": {"id": "^post-card$"}, "require": ["^More actions$", "^Open \\S+"]}]}}
       ]
     },
     {
@@ -153,11 +153,11 @@
       "title": "open a (non-pinned) post -> community -> swipe back -> post -> back to feed",
       "steps": [
         {"wait": {"id": "^post-card$"}, "timeout": 45},
-        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!\\S+, [^,]+(, NSFW)?, pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
-        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!\\S+, [^,]+(, NSFW)?, pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
+        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
+        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
         {"desc": "post screen visible", "wait": {"id": "^post-header$"}},
         {"desc": "community link", "wait": {"any": "^(post-community-link|Open \\S+)$", "type": "Button"}},
-        {"shot": "post", "delay": 1.0},
+        {"shot": "post", "delay": 1.0, "a11y": {"heading": true}},
         {"desc": "tap community name", "tap": {"any": "^(post-community-link)$", "type": "Button"}},
         {"desc": "pushed Community screen", "wait": {"id": "^community-header$"}},
         {"assertVisible": {"label": "About this community$"}},
@@ -177,8 +177,8 @@
       "title": "open a post -> Add a comment as a guest -> sign-in prompt (nothing is posted)",
       "steps": [
         {"wait": {"id": "^post-card$"}, "timeout": 45},
-        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!\\S+, [^,]+(, NSFW)?, pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
-        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!\\S+, [^,]+(, NSFW)?, pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
+        {"desc": "scroll to a non-pinned post", "scrollUntil": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "maxSwipes": 12, "by": [201, 720, 201, 280]},
+        {"desc": "open it (tap its title line, not the media/community)", "tap": {"id": "^post-card$", "label": "^(?!Pinned\\. )", "below": 110, "above": 700}, "at": [0.3, 0], "offset": [0, 50]},
         {"desc": "post screen visible", "wait": {"id": "^post-header$"}},
         {"desc": "reply control", "scrollUntil": {"any": "^(post-reply|Add a comment)$", "type": "Button"}, "maxSwipes": 4},
         {"desc": "tap Add a comment", "tap": {"any": "^(post-reply|Add a comment)$", "type": "Button"}},
@@ -198,7 +198,7 @@
         {"desc": "drawer Settings tile", "tap": {"any": "^(drawer-tile-settings|Settings)$", "type": "Button"}},
         {"desc": "settings root", "wait": {"id": "^settings-root$"}},
         {"wait": {"label": "^Settings$", "type": "Heading"}},
-        {"shot": "settings-root"},
+        {"shot": "settings-root", "a11y": {"heading": true}},
         {"tap": {"any": "^(settings-accounts|Accounts.*)$", "type": "Button"}},
         {"wait": {"id": "^settings-accounts-page$"}},
         {"assertVisible": {"label": "^Accounts & Instances$", "type": "Heading"}},

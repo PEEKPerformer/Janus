@@ -24,7 +24,10 @@ import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { useAsync, useOffline, usePackState } from "../hooks";
 import { radius, spacing, useTheme } from "../theme";
-import { relativeTime, compactNumber } from "../format";
+import { compactNumber, spokenQuantity, spokenRelativeTime } from "../format";
+import { useAnnounce } from "../a11y";
+import { progressBarA11y, useProgressAnnouncements } from "../progressA11y";
+import { Icon } from "../components/Icon";
 import { EmptyView } from "../components/StateViews";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
@@ -77,6 +80,7 @@ import {
   type OutboxEntry,
 } from "../../app/outbox";
 import { aiLensStatus, checkTextWithAiLens } from "../../app/aiLensService";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PlaneMode">;
 
@@ -105,6 +109,7 @@ const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = [
  * everything else: Reddit threads and Lemmy threads pack identically.
  */
 export function PlaneModeScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
   const { settings } = useSettings();
@@ -257,6 +262,24 @@ export function PlaneModeScreen({ navigation }: Props) {
     progress && progress.phase === "pack" && progress.total > 0
       ? progress.done / progress.total
       : 0;
+  const progressText = progress
+    ? progress.phase === "gather"
+      ? `Gathering… ${progress.title}`
+      : `${progress.done} / ${progress.total} · ${progress.title}`
+    : "Starting…";
+  const summaryText = summary
+    ? `${summary.cancelled ? "Stopped early — " : ""}${summary.packed} packed${
+        summary.partial > 0 ? `, ${summary.partial} partial` : ""
+      }${summary.failed > 0 ? `, ${summary.failed} unreachable` : ""}.`
+    : null;
+
+  // VoiceOver (A20): a manual pack runs for minutes behind a takeover —
+  // speak its start and each quarter; the summary covers done vs stopped.
+  useProgressAnnouncements(
+    "Packing",
+    packing && packSource === "manual" ? pct : null,
+  );
+  useAnnounce(summaryText);
 
   const toggle = (
     label: string,
@@ -303,6 +326,13 @@ export function PlaneModeScreen({ navigation }: Props) {
             images are coming aboard.
           </JText>
           <View
+            {...progressBarA11y(
+              "Packing progress",
+              pct,
+              progress && progress.phase === "pack"
+                ? `${progress.done} of ${progress.total} threads`
+                : "gathering threads",
+            )}
             style={[styles.progressTrack, { backgroundColor: t.colors.border }]}
           >
             <View
@@ -315,12 +345,15 @@ export function PlaneModeScreen({ navigation }: Props) {
               ]}
             />
           </View>
-          <JText variant="small" tone="tertiary" numberOfLines={1}>
-            {progress
-              ? progress.phase === "gather"
-                ? `Gathering… ${progress.title}`
-                : `${progress.done} / ${progress.total} · ${progress.title}`
-              : "Starting…"}
+          <JText
+            variant="small"
+            tone="tertiary"
+            numberOfLines={1}
+            // The bar's value carries the count; "12 / 40" reads badly.
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {progressText}
           </JText>
           <Button
             title="Stop"
@@ -422,7 +455,7 @@ export function PlaneModeScreen({ navigation }: Props) {
                   />
                 }
                 accessory={
-                  <Ionicons
+                  <Icon
                     name="close-circle"
                     size={t.iconSize.md}
                     color={t.colors.textTertiary}
@@ -480,8 +513,8 @@ export function PlaneModeScreen({ navigation }: Props) {
               label="Auto-refresh"
               hint={
                 manifest?.packedAt
-                  ? `Keep it fresh when stale (>6h). Packed ${relativeTime(manifest.packedAt)}.`
-                  : "Re-pack automatically once the pack is over 6h old"
+                  ? `Keep it fresh when stale (over 6 hours). Packed ${spokenRelativeTime(manifest.packedAt)}.`
+                  : "Re-pack automatically once the pack is over 6 hours old"
               }
               value={prefs.autoRefresh}
               options={AUTO_REFRESH}
@@ -522,10 +555,7 @@ export function PlaneModeScreen({ navigation }: Props) {
               tone="secondary"
               style={{ textAlign: "center", marginBottom: t.spacing.sm }}
             >
-              {summary.cancelled ? "Stopped early — " : ""}
-              {summary.packed} packed
-              {summary.partial > 0 ? `, ${summary.partial} partial` : ""}
-              {summary.failed > 0 ? `, ${summary.failed} unreachable` : ""}.
+              {summaryText}
             </JText>
           ) : null}
 
@@ -573,8 +603,9 @@ export function PlaneModeScreen({ navigation }: Props) {
           ) : null}
 
           {manifest && items.length > 0 ? (
+            // Spoken form on screen too: "PACKED 5M" read as "5 meters" (A9).
             <SectionHeader
-              title={`Packed ${relativeTime(manifest.packedAt)}`}
+              title={`Packed ${spokenRelativeTime(manifest.packedAt)}`}
             />
           ) : null}
         </View>
@@ -630,7 +661,7 @@ export function PlaneModeScreen({ navigation }: Props) {
             />
           )
         }
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ ...readable, paddingBottom: 40 }}
       />
 
       {pickerOpen ? (
@@ -681,7 +712,10 @@ function PackedRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Open ${item.title}`}
+      accessibilityLabel={`${item.title}. ${item.source === "reddit" ? "Reddit" : "Lemmy"}, ${item.community}, ${spokenQuantity(item.commentCount, "comment")}${
+        item.status === "packed" ? "" : `, ${item.status}`
+      }`}
+      accessibilityHint="Opens the packed thread"
       style={({ pressed }) => [
         styles.row,
         {

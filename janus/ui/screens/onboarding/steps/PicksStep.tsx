@@ -262,6 +262,9 @@ export function PicksStep({
                     accessory="check"
                     selected={picked.has(suggestionKey(c))}
                     accessibilityLabel={`${nameBesideOrigin(c)} on ${where}, ${spokenCount(count)} subscribers`}
+                    // The label already speaks the subtitle (with the count
+                    // spelled out); don't read it again as the hint (A35).
+                    hint=""
                     onPress={() => toggle(c)}
                     testID={`onboarding-pick-${suggestionKey(c)}`}
                   />

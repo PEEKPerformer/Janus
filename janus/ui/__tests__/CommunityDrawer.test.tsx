@@ -268,7 +268,7 @@ describe("CommunityDrawer", () => {
     await screen.findByLabelText("privacy on lemmy.world");
     const input = screen.getByLabelText("Jump to community");
     fireEvent.changeText(input, "li");
-    await screen.findByLabelText("linux@lemmy.ml on lemmy.ml");
+    await screen.findByLabelText(/^linux@lemmy\.ml on lemmy\.ml/);
     // A new query: "li"'s lone result is still on screen while it debounces.
     fireEvent.changeText(input, "lix");
     fireEvent(input, "submitEditing");
@@ -296,7 +296,7 @@ describe("CommunityDrawer", () => {
     await screen.findByLabelText("privacy on lemmy.world");
     fireEvent.changeText(screen.getByLabelText("Jump to community"), "li");
     expect(screen.getByText("Everywhere")).toBeTruthy();
-    const row = await screen.findByLabelText("linux@lemmy.ml on lemmy.ml");
+    const row = await screen.findByLabelText(/^linux@lemmy\.ml on lemmy\.ml/);
     fireEvent.press(screen.getByText("Search posts for “li”"));
     expect(onOpenSearchScreen).toHaveBeenCalledWith("li");
     fireEvent.press(row);
@@ -572,5 +572,78 @@ describe("AlphabetScrubber", () => {
     const scrubber = await screen.findByTestId("drawer-scrubber");
     const style = Object.assign({}, ...[scrubber.props.style].flat(3));
     expect(style.position).not.toBe("absolute");
+  });
+});
+
+describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
+  it("has a Close menu button in the header (A4)", () => {
+    const { props } = renderDrawer();
+    fireEvent.press(screen.getByRole("button", { name: "Close menu" }));
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("group rows offer More actions from the rotor, with no long-press hint (A26)", () => {
+    renderDrawer();
+    const row = screen.getByLabelText("Privacy group");
+    expect(row.props.accessibilityHint).toBeUndefined();
+    // Native name = spoken label (a11yActionProps; RN Fabric speaks `name`).
+    expect(row.props.accessibilityActions).toEqual([
+      { name: "More actions", label: "More actions" },
+    ]);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "longpress" },
+    });
+    expect(screen.getByText("Rename")).toBeTruthy();
+  });
+
+  it("moves VoiceOver focus to the account row when it opens (A3)", () => {
+    jest.useFakeTimers();
+    const { AccessibilityInfo } = jest.requireActual("react-native");
+    const spy = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
+    spy.mockClear();
+    renderDrawer();
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(spy).toHaveBeenCalledWith(expect.anything(), "focus");
+    spy.mockClear();
+    // The title tap's search entry focuses the field instead.
+    renderDrawer({ focusSearch: true });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(spy).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+});
+
+describe("CommunityDrawer variant=sidebar (I17)", () => {
+  it("renders as a plain, non-modal column with no scrim, edge or close button", () => {
+    renderDrawer({ variant: "sidebar", open: false, width: 264 });
+    const panel = screen.getByTestId("community-drawer");
+    expect(panel.props.accessibilityViewIsModal).toBeFalsy();
+    expect(panel.props.accessibilityElementsHidden).toBeFalsy();
+    expect(StyleSheet.flatten(panel.props.style).width).toBe(264);
+    expect(screen.queryByTestId("drawer-scrim")).toBeNull();
+    expect(screen.queryByTestId("drawer-edge")).toBeNull();
+    expect(screen.queryByTestId("drawer-close")).toBeNull();
+    // Live although `open` is false: the rows are there.
+    expect(screen.getByLabelText("All feed")).toBeTruthy();
+  });
+
+  it("selecting a row never asks to close (close is a no-op)", () => {
+    const { props } = renderDrawer({ variant: "sidebar", open: false });
+    fireEvent.press(screen.getByLabelText("All feed"));
+    expect(props.onSelectScope).toHaveBeenCalledWith("all");
+    fireEvent.press(screen.getByLabelText("Privacy group"));
+    expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps its jump query across selections", () => {
+    renderDrawer({ variant: "sidebar", open: false });
+    fireEvent.changeText(screen.getByTestId("drawer-jump-input"), "pri");
+    fireEvent.press(screen.getByLabelText("Privacy group"));
+    expect(screen.getByTestId("drawer-jump-input").props.value).toBe("pri");
   });
 });

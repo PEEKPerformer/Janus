@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import type { VisibleComment } from "../../../core/comment-tree";
 import { playHaptic } from "../../haptics";
+import { useReduceMotion } from "../../motion";
 import {
   indexByIdOf,
   nextAfterWrapping,
@@ -18,7 +19,22 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
  * that position — next/previous top-level comment, next NEW comment, scroll
  * correction after collapsing a comment you'd scrolled into.
  */
-export function useThreadNavigation(visible: VisibleComment[]) {
+export function useThreadNavigation(
+  visible: VisibleComment[],
+  opts: {
+    /**
+     * A jump (next/previous root, next NEW) landed on row `index` — the
+     * screen moves VoiceOver focus there (A5).
+     */
+    onJump?: (index: number) => void;
+  } = {},
+) {
+  const onJumpRef = useRef(opts.onJump);
+  onJumpRef.current = opts.onJump;
+  // Under Reduce Motion jumps land instantly (A5).
+  const reduceMotion = useReduceMotion();
+  const reduceRef = useRef(reduceMotion);
+  reduceRef.current = reduceMotion;
   const listRef = useRef<FlashListRef<VisibleComment> | null>(null);
   const firstVisibleRef = useRef(-1);
   const scrollYRef = useRef(0);
@@ -55,10 +71,14 @@ export function useThreadNavigation(visible: VisibleComment[]) {
   }, []);
 
   const scrollTo = useCallback(
-    (index: number, viewPosition = 0, animated = true) => {
+    (index: number, viewPosition = 0, animated?: boolean) => {
       if (index < 0 || index >= visibleRef.current.length) return;
       jumpAnchorRef.current = { index: -1, rows: visibleRef.current };
-      listRef.current?.scrollToIndex({ index, animated, viewPosition });
+      listRef.current?.scrollToIndex({
+        index,
+        animated: animated ?? !reduceRef.current,
+        viewPosition,
+      });
       // Viewability catches up asynchronously; assume we landed so a quick
       // second tap continues from here.
       firstVisibleRef.current = index;
@@ -76,6 +96,7 @@ export function useThreadNavigation(visible: VisibleComment[]) {
       }
       playHaptic("selection");
       scrollTo(target, 0);
+      onJumpRef.current?.(target);
       return true;
     },
     [rootIndices, currentIndex, scrollTo],
@@ -94,6 +115,7 @@ export function useThreadNavigation(visible: VisibleComment[]) {
       playHaptic("selection");
       scrollTo(target, 0.2);
       jumpAnchorRef.current = { index: target, rows: visibleRef.current };
+      onJumpRef.current?.(target);
     },
     [currentIndex, scrollTo],
   );

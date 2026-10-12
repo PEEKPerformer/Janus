@@ -46,6 +46,7 @@ import { showToast } from "../components/Toast";
 import { popularEmojiFor } from "../emojiPopular";
 import { isHttpUrl } from "../links";
 import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
+import { useAnnounce } from "../a11y";
 import {
   getPostDraft,
   listPostDrafts,
@@ -329,11 +330,28 @@ export function ComposeScreen({ route, navigation }: Props) {
   const target: Community | null = writer?.community ?? community;
   const limits = active?.capabilities.limits;
   const noAccount = !!community && eligible.length === 0;
+  // iOS ignores role="alert": speak each error / upload state as it appears (A2).
+  useAnnounce(error?.message);
+  useAnnounce(resolveError);
   const where = community
     ? community.source === "reddit"
       ? "Reddit"
       : community.instance
     : "";
+  useAnnounce(noAccount ? `No signed-in account on ${where}` : null);
+  // Upload progress: "Uploading", then the outcome. "Image uploaded" only
+  // follows an upload seen here (not a restored draft's finished image).
+  const uploadSeen = useRef(false);
+  if (image?.status === "uploading") uploadSeen.current = true;
+  useAnnounce(
+    image?.status === "uploading"
+      ? "Uploading image"
+      : image?.status === "failed"
+        ? `Upload failed${image.error ? `. ${image.error}` : ""}`
+        : image?.status === "done" && uploadSeen.current
+          ? "Image uploaded"
+          : null,
+  );
 
   // --- Drafts (W10) -----------------------------------------------------------
   // The draft slot this composer's content lives in (W10 / review #7: one
@@ -964,7 +982,9 @@ export function ComposeScreen({ route, navigation }: Props) {
             <ListRow
               icon={editPost.source === "reddit" ? "logo-reddit" : "planet"}
               iconTint={
-                editPost.source === "reddit" ? t.colors.reddit : t.colors.lemmy
+                editPost.source === "reddit"
+                  ? t.colors.redditText
+                  : t.colors.lemmyText
               }
               title={editPost.community.handle}
               accessibilityLabel={`Editing a post in ${editPost.community.handle}`}
@@ -991,8 +1011,8 @@ export function ComposeScreen({ route, navigation }: Props) {
               iconTint={
                 community
                   ? community.source === "reddit"
-                    ? t.colors.reddit
-                    : t.colors.lemmy
+                    ? t.colors.redditText
+                    : t.colors.lemmyText
                   : t.colors.textTertiary
               }
               title={community ? community.handle : "Choose a community"}
@@ -1192,7 +1212,19 @@ export function ComposeScreen({ route, navigation }: Props) {
                   },
                 ]}
                 contentFit="cover"
-                accessibilityLabel="Attached image preview"
+                // expo-image is invisible to VoiceOver without `accessible`
+                // (A36); the label carries the alt text and upload state.
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={`Attached image${
+                  imageAlt.trim() ? `: ${imageAlt.trim()}` : ""
+                }${
+                  image.status === "uploading"
+                    ? ", uploading"
+                    : image.status === "failed"
+                      ? ", upload failed"
+                      : ""
+                }`}
               />
               {image.status !== "done" ? (
                 <View style={styles.imageOverlay}>

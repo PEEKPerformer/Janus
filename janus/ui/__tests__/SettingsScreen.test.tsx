@@ -104,6 +104,28 @@ describe("SettingsScreen (root)", () => {
     expect(screen.getByText("Browsing")).toBeTruthy();
   });
 
+  it("announces the result count once typing pauses (A29)", async () => {
+    jest.useFakeTimers();
+    try {
+      await renderRoot();
+      const input = screen.getByLabelText("Search settings");
+      fireEvent.changeText(input, "zzq");
+      fireEvent.changeText(input, "zzqx");
+      act(() => jest.advanceTimersByTime(700));
+      const spoken = (globalThis as { __announcements?: string[] })
+        .__announcements;
+      // Debounced: only the settled query is spoken.
+      expect(spoken).toEqual(["No results"]);
+      fireEvent.changeText(input, "oled");
+      act(() => jest.advanceTimersByTime(700));
+      expect(spoken?.[1]).toMatch(/^\d+ results?$/);
+      // The clear button is a 44pt IconButton (A34).
+      expect(screen.getByTestId("settings-search-clear")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("keeps a fast burst of typing in the search field (no lineHeight)", async () => {
     await renderRoot();
     const input = screen.getByTestId("settings-search");

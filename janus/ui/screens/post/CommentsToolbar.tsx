@@ -7,7 +7,8 @@ import {
   View,
 } from "react-native";
 import { radius, spacing, useTheme } from "../../theme";
-import { compactNumber } from "../../format";
+import { compactNumber, spokenQuantity } from "../../format";
+import { announce } from "../../a11y";
 import { useReduceMotion } from "../../motion";
 import { playHaptic } from "../../haptics";
 import { sortIcon } from "../../sortIcons";
@@ -83,6 +84,12 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
   onStopScan: () => void;
 }) {
   const t = useTheme();
+  // A29: a new sort finished loading — say so (the list changed silently).
+  const wasLoading = useRef(sortLoading);
+  useEffect(() => {
+    if (wasLoading.current && !sortLoading) announce(`Sorted by ${sortLabel}`);
+    wasLoading.current = sortLoading;
+  }, [sortLoading, sortLabel]);
   return (
     <View
       style={[
@@ -95,7 +102,14 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
         },
       ]}
     >
-      <JText variant="meta" tone="secondary" style={styles.count}>
+      <JText
+        variant="meta"
+        tone="secondary"
+        style={styles.count}
+        // The comments section's heading for the rotor (A22), spoken in words.
+        accessibilityRole="header"
+        accessibilityLabel={spokenQuantity(commentCount, "comment")}
+      >
         {compactNumber(commentCount)} comments
       </JText>
       {newCount > 0 ? (

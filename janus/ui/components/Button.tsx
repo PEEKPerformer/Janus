@@ -137,8 +137,10 @@ export function Button({
       <View style={styles.labelWrap}>
         <JText
           variant={sm ? "label" : "headline"}
-          maxScale={1.5}
-          numberOfLines={1}
+          // md buttons are full-size actions that may grow (and wrap) with
+          // Dynamic Type; sm ones sit in tight rows.
+          maxScale={sm ? 1.5 : 2.0}
+          numberOfLines={sm ? 1 : 2}
           style={{ color: ink }}
         >
           {title}

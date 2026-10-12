@@ -1,0 +1,11 @@
+{
+  "_doc": "Allowlist for the smoke VoiceOver audit (smoke.py a11y_audit). Each entry: {rule, flow (glob, default *), label / id / detail (regex, optional), why (required)}. An issue matching an entry is reported as 'allowed' and never fails the run. Keep every entry justified and as narrow as possible.",
+  "allow": [
+    {
+      "rule": "target-size",
+      "label": "^Dismiss( menu)?$",
+      "detail": "< 24",
+      "why": "Sheet grip (Sheet.tsx, Agent P): a 21pt-tall full-width bar whose hitSlop takes it past 44pt; it's VoiceOver's dismiss control, and the escape gesture also closes every sheet."
+    }
+  ]
+}

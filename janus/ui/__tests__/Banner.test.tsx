@@ -22,7 +22,9 @@ describe("Banner", () => {
     ).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Open" }));
     fireEvent.press(screen.getByRole("button", { name: "Not now" }));
-    fireEvent.press(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.press(
+      screen.getByRole("button", { name: "Dismiss You're approved" }),
+    );
     expect(primary).toHaveBeenCalledTimes(1);
     expect(secondary).toHaveBeenCalledTimes(1);
     expect(dismiss).toHaveBeenCalledTimes(1);

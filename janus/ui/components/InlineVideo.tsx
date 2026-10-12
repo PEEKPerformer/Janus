@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
@@ -6,6 +6,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
+import { useReduceMotion } from "../motion";
 
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
@@ -13,6 +14,9 @@ import { MEDIA_BLACK } from "../mediaColors";
  * actually watched. On tap we mount a real {@link VideoView} with the platform's
  * native transport controls and fullscreen affordance, which is what makes it
  * feel native on iOS (the same chrome Safari/Photos use).
+ *
+ * Reduce Motion: nothing starts on its own — autoplay clips and GIF loops
+ * wait for a tap on the play badge (WCAG 2.2.2), like any other video.
  */
 export function InlineVideo({
   uri,
@@ -35,8 +39,15 @@ export function InlineVideo({
   gif?: boolean;
 }) {
   const t = useTheme();
+  const reduceMotion = useReduceMotion();
   // Autoplay starts active+muted, unless the post is obscured (NSFW/spoiler).
   const [active, setActive] = useState((autoplay || gif) && !obscured);
+  // Did the user start it? A tap always plays, even under Reduce Motion.
+  const userStarted = useRef(false);
+  useEffect(() => {
+    // The Reduce Motion answer arrives async; stop a clip that auto-started.
+    if (reduceMotion && active && !userStarted.current) setActive(false);
+  }, [reduceMotion, active]);
   const ratio = Math.min(Math.max(aspectRatio, 0.5), 1.9);
 
   if (active) {
@@ -54,9 +65,12 @@ export function InlineVideo({
 
   return (
     <Pressable
-      onPress={() => setActive(true)}
+      onPress={() => {
+        userStarted.current = true;
+        setActive(true);
+      }}
       accessibilityRole="button"
-      accessibilityLabel="Play video"
+      accessibilityLabel={gif ? "Play GIF" : "Play video"}
       style={[
         styles.frame,
         {
@@ -145,7 +159,7 @@ function ActiveVideo({
         setPaused(!paused);
       }}
       accessibilityRole="button"
-      accessibilityLabel={paused ? "Resume gif" : "Pause gif"}
+      accessibilityLabel={paused ? "Resume GIF" : "Pause GIF"}
       style={StyleSheet.absoluteFill}
     >
       {video}

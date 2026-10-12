@@ -32,7 +32,9 @@ export const TAG_COLORS = [
 let cache: Map<string, UserTag> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-const norm = (handle: string) => handle.trim().toLowerCase();
+// Null-safe: a demo/partial author can arrive without a handle.
+const norm = (handle: string | null | undefined) =>
+  (handle ?? "").trim().toLowerCase();
 
 /** Load tags into memory once. Safe to call repeatedly. */
 export async function initUserTags(): Promise<void> {

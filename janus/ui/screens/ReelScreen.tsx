@@ -26,7 +26,14 @@ import { MEDIA_BLACK } from "../mediaColors";
 import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import { compactNumber, relativeTime } from "../format";
+import {
+  compactNumber,
+  relativeTime,
+  spokenCount,
+  spokenRelativeTime,
+} from "../format";
+import { useReduceMotion } from "../motion";
+import { announce, useFocusWhen, useScreenReader } from "../a11y";
 import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { applyVote } from "../swipeVote";
@@ -164,7 +171,12 @@ type VoteState = ReelVoteState;
  * Without one it pages over the `posts` snapshot in its params.
  *
  * Only the active page autoplays; off-screen pages are virtualized away by the
- * FlatList (windowSize), which releases their video players.
+ * FlatList (windowSize), which releases their video players. Under Reduce
+ * Motion nothing autoplays: a video/GIF waits behind a play button.
+ *
+ * VoiceOver: landing on a post moves focus to its caption (title, community,
+ * author, time); paging a gallery announces "image 2 of 5"; the escape (Z)
+ * gesture closes. Rotation re-anchors both pagers on the current page (I9).
  */
 export function ReelScreen({ route, navigation }: Props) {
   const t = useTheme();
@@ -213,6 +225,21 @@ export function ReelScreen({ route, navigation }: Props) {
     reelPosts.findIndex((p) => p.id === activeId),
   );
   const [zoomed, setZoomed] = useState(false);
+  const listRef = useRef<FlatList<Post>>(null);
+  // Rotation / window resize: pages are re-measured, so the old offset now
+  // lands between posts. Re-anchor on the active one.
+  const lastPageH = useRef(pageH);
+  useEffect(() => {
+    if (lastPageH.current === pageH) return;
+    lastPageH.current = pageH;
+    if (reelPosts.length === 0) return;
+    try {
+      listRef.current?.scrollToIndex({ index: activeIndex, animated: false });
+    } catch {
+      /* list not laid out yet */
+    }
+    // only on a page-height change (the ref/index reads are deliberately the latest values)
+  }, [pageH]);
 
   const land = (post: Post | undefined) => {
     if (!post) return;
@@ -340,8 +367,10 @@ export function ReelScreen({ route, navigation }: Props) {
     <View
       style={styles.fill}
       onLayout={(e) => setPageH(e.nativeEvent.layout.height)}
+      onAccessibilityEscape={() => navigation.goBack()}
     >
       <FlatList
+        ref={listRef}
         data={reelPosts}
         keyExtractor={(p) => p.id}
         renderItem={({ item, index }) => {
@@ -473,8 +502,34 @@ function ReelPage({
 
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
-    if (i !== mediaIndex) setMediaIndex(i);
+    if (i !== mediaIndex) {
+      setMediaIndex(i);
+      const s = slides[i];
+      if (s)
+        announce(
+          `${s.type === "video" ? "Video" : "Image"} ${i + 1} of ${slides.length}`,
+        );
+    }
   };
+
+  // I9: the gallery pager's pages are window-wide; re-anchor on rotation.
+  const galleryRef = useRef<ScrollView>(null);
+  const lastWidth = useRef(width);
+  useEffect(() => {
+    if (lastWidth.current === width) return;
+    lastWidth.current = width;
+    galleryRef.current?.scrollTo({
+      x: mediaIndex * width,
+      y: 0,
+      animated: false,
+    });
+    // only on a width change (the ref/index reads are deliberately the latest values)
+  }, [width]);
+
+  // A32: landing on a post moves VoiceOver to its caption.
+  const screenReader = useScreenReader();
+  const captionRef = useRef<View>(null);
+  useFocusWhen(captionRef, active && screenReader, 350);
 
   const sourceFill =
     post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
@@ -544,6 +599,7 @@ function ReelPage({
       <View style={styles.mediaLayer} testID="reel-media-layer">
         {slides.length > 1 ? (
           <ScrollView
+            ref={galleryRef}
             horizontal
             pagingEnabled
             scrollEnabled={!zoomed}
@@ -603,6 +659,9 @@ function ReelPage({
           }
           tint={vote.userVote === Vote.Up ? t.colors.upvote : ink}
           label={post.scoreHidden ? "•" : compactNumber(vote.score)}
+          value={
+            post.scoreHidden ? undefined : `${spokenCount(vote.score)} points`
+          }
           onPress={onUpvote}
           disabled={!canVote}
           selected={vote.userVote === Vote.Up}
@@ -625,6 +684,7 @@ function ReelPage({
           icon="chatbubble-outline"
           tint={ink}
           label={compactNumber(post.commentCount)}
+          value={`${spokenCount(post.commentCount)} comments`}
           onPress={onOpenPost}
           a11y="Open comments"
         />
@@ -643,7 +703,7 @@ function ReelPage({
             tint={ink}
             onPress={onDownload}
             busy={saveState === "saving"}
-            a11y="Save to Photos"
+            a11y={saveState === "saved" ? "Saved to Photos" : "Save to Photos"}
           />
         ) : null}
         <RailButton
@@ -656,10 +716,26 @@ function ReelPage({
 
       {/* Bottom caption — community, title, meta. Tapping opens the post. */}
       <Pressable
+        ref={captionRef}
         onPress={onOpenPost}
         accessibilityRole="button"
-        accessibilityLabel={`${post.title}. Open post.`}
-        style={[styles.caption, styles.chrome, { bottom: bottomInset + 16 }]}
+        accessibilityLabel={
+          `${post.title}. ${post.community.handle} on ${sourceBadge}, ` +
+          `by ${post.author.handle}, ${spokenRelativeTime(post.createdAt)}`
+        }
+        accessibilityHint="Opens the post"
+        testID="reel-caption"
+        style={[
+          styles.caption,
+          styles.chrome,
+          {
+            bottom: bottomInset + 16,
+            // A36: a scrim so the caption reads over any image.
+            backgroundColor: t.colors.mediaScrim,
+            borderRadius: t.radius.md,
+            padding: t.spacing.sm,
+          },
+        ]}
       >
         <View style={styles.captionRow}>
           {isHttpUrl(post.community.icon) ? (
@@ -770,7 +846,7 @@ function ReelMedia({
             width={width}
             height={height}
             onZoomChange={onZoomChange}
-            accessibilityLabel={`${label}. Double-tap to zoom.`}
+            accessibilityLabel={label}
           />
         )}
       </View>
@@ -843,10 +919,17 @@ function ReelVideo({
   // Scrub progress (0..1) while a finger is down; null hides the sliver.
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubBase = useRef(0);
+  // Reduce Motion: no autoplay — the user starts each clip (A16).
+  const reduceMotion = useReduceMotion();
+  const [userPlay, setUserPlay] = useState(false);
+  useEffect(() => {
+    if (!active) setUserPlay(false);
+  }, [active]);
+  const shouldPlay = active && (!reduceMotion || userPlay);
 
   useEffect(() => {
     try {
-      if (active) {
+      if (shouldPlay) {
         player.play();
         startedRef.current = true;
       } else if (startedRef.current) {
@@ -855,7 +938,7 @@ function ReelVideo({
     } catch {
       /* player may be released mid-transition */
     }
-  }, [active, player]);
+  }, [shouldPlay, player]);
 
   const pan = useMemo(() => {
     if (!isGif) return null;
@@ -904,6 +987,19 @@ function ReelVideo({
         nativeControls={!isGif}
         fullscreenOptions={{ enable: !isGif }}
       />
+      {active && !shouldPlay ? (
+        <View style={styles.playWrap} pointerEvents="box-none">
+          <IconButton
+            icon="play"
+            label={isGif ? "Play GIF" : "Play video"}
+            tone="onMedia"
+            backdrop
+            glyphSize={34}
+            onPress={() => setUserPlay(true)}
+            testID="reel-play"
+          />
+        </View>
+      ) : null}
       {scrub !== null ? (
         <View
           style={[
@@ -928,6 +1024,7 @@ function RailButton({
   icon,
   tint,
   label,
+  value,
   onPress,
   a11y,
   selected,
@@ -937,6 +1034,8 @@ function RailButton({
   icon: keyof typeof Ionicons.glyphMap;
   tint: string;
   label?: string;
+  /** Spoken form of `label` ("1.2 thousand points"); VoiceOver misreads "1.2k". */
+  value?: string;
   onPress: () => void;
   a11y: string;
   selected?: boolean;
@@ -956,7 +1055,7 @@ function RailButton({
         disabled: !!disabled,
         busy: !!busy,
       }}
-      accessibilityValue={label && label !== "•" ? { text: label } : undefined}
+      accessibilityValue={value ? { text: value } : undefined}
       style={[styles.railBtn, disabled ? styles.railDisabled : null]}
     >
       {busy ? (
@@ -1074,6 +1173,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   nsfwText: { marginTop: 6 },
+  playWrap: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   scrubTrack: {
     position: "absolute",
     left: 16,

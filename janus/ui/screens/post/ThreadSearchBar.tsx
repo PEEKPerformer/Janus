@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { singleLineInputType, useTheme } from "../../theme";
 import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
+import { useAnnounce } from "../../a11y";
 
 /**
  * Find-in-thread bar (T19): the field, a "3 of 12" / "No matches" status
@@ -35,6 +36,8 @@ export function ThreadSearchBar({
 }) {
   const t = useTheme();
   const canWatch = query.trim().length >= 2;
+  // iOS ignores live regions: speak the status once typing pauses (A2).
+  useAnnounce(query.trim() ? status : null, { delayMs: 600 });
   return (
     <View>
       <View
@@ -72,7 +75,6 @@ export function ThreadSearchBar({
         <JText
           variant="small"
           tone={status === "No matches" ? "danger" : "tertiary"}
-          accessibilityLiveRegion="polite"
           accessibilityLabel={status || undefined}
         >
           {status}

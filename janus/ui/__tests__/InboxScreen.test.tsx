@@ -193,9 +193,14 @@ describe("InboxScreen", () => {
     expect(screen.getByText("replied to your comment")).toBeTruthy();
     expect(screen.getByText("mentioned you")).toBeTruthy();
     expect(
-      screen.getByLabelText("bob replied to your comment, unread"),
+      screen.getByLabelText(/^bob replied to your comment, unread,/),
     ).toBeTruthy();
-    expect(screen.getByLabelText("bob mentioned you")).toBeTruthy();
+    expect(screen.getByLabelText(/^bob mentioned you, /)).toBeTruthy();
+    // A18: source, spoken time and the excerpt are in the label.
+    const label = screen.getByLabelText(/^bob replied to your comment, unread,/)
+      .props.accessibilityLabel as string;
+    expect(label).toMatch(/lemmy\.world/);
+    expect(label).toMatch(/ ago\. notification 1$|just now\. notification 1$/);
   });
 
   it("toasts with a Retry when a notification can't be opened", async () => {
@@ -235,7 +240,7 @@ describe("InboxScreen", () => {
     renderWithAdapters(<InboxScreen {...props} />, { adapters });
     await screen.findByText("notification 2");
     fireEvent(
-      screen.getByLabelText("bob replied to your comment"),
+      screen.getByLabelText(/^bob replied to your comment, (?!unread)/),
       "longPress",
     );
     fireEvent.press(await screen.findByText("Mark unread"));
@@ -256,7 +261,7 @@ describe("InboxScreen", () => {
     renderWithAdapters(<InboxScreen {...props} />, { adapters });
     await screen.findByText("notification 1");
     fireEvent(
-      screen.getByLabelText("bob replied to your comment, unread"),
+      screen.getByLabelText(/^bob replied to your comment, unread,/),
       "accessibilityAction",
       { nativeEvent: { actionName: "toggleRead" } },
     );
@@ -278,7 +283,7 @@ describe("InboxScreen", () => {
     renderWithAdapters(<InboxScreen {...props} />, { adapters });
     await screen.findByText("notification 1");
     fireEvent(
-      screen.getByLabelText("bob replied to your comment"),
+      screen.getByLabelText(/^bob replied to your comment, (?!unread)/),
       "accessibilityAction",
       { nativeEvent: { actionName: "reply" } },
     );
@@ -316,7 +321,7 @@ describe("InboxScreen", () => {
     renderWithAdapters(<InboxScreen {...props} />, { adapters });
     await screen.findByText("notification 1");
     fireEvent(
-      screen.getByLabelText("bob replied to your comment"),
+      screen.getByLabelText(/^bob replied to your comment, (?!unread)/),
       "longPress",
     );
     fireEvent.press(await screen.findByText("Reply"));
@@ -369,7 +374,7 @@ describe("InboxScreen", () => {
       await screen.findByText("Couldn't mark lemmy.world read"),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText("bob replied to your comment, unread", {
+      screen.getByLabelText(/^bob replied to your comment, unread,/, {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();

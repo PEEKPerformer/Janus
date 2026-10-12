@@ -139,6 +139,13 @@ describe("MessageThreadScreen", () => {
     expect(
       await screen.findByText("Not delivered · Tap to retry"),
     ).toBeTruthy();
+    // The failed bubble says so, and offers retry as a custom action.
+    const failed = screen.getByLabelText(
+      /^You, .*: are you there\. Not delivered$/,
+    );
+    expect(
+      failed.props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toContain("Retry sending");
     fail = false;
     fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
@@ -146,6 +153,48 @@ describe("MessageThreadScreen", () => {
       expect(screen.queryByText("Not delivered · Tap to retry")).toBeNull(),
     );
     expect(screen.getByText("are you there")).toBeTruthy();
+  });
+
+  it("labels bubbles with sender and time, with menu actions (A17)", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({
+          items: [dm("pm:1", "**hi** there", false), dm("pm:2", "yo", true)],
+        }),
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    const theirs = await screen.findByLabelText(/^bob, .+ ago: hi there$/);
+    expect(screen.getByLabelText(/^You, .+ ago: yo$/)).toBeTruthy();
+    expect(theirs.props.accessibilityHint).toBeUndefined();
+    // VoiceOver speaks the native action name, so it is the label.
+    expect(
+      theirs.props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toEqual(["Copy", "More options"]);
+    fireEvent(theirs, "accessibilityAction", {
+      nativeEvent: { actionName: "menu" },
+    });
+    expect(await screen.findByText("Select text")).toBeTruthy();
+  });
+
+  it("announces a sent message", async () => {
+    const sendMessage = jest.fn(async () => {});
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    fireEvent.changeText(await screen.findByLabelText("Message text"), "hey");
+    fireEvent.press(screen.getByLabelText("Send message"));
+    await waitFor(() =>
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toContain("Message sent"),
+    );
   });
 
   it("marks received unread messages read when the thread opens", async () => {

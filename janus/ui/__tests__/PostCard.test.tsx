@@ -246,7 +246,14 @@ describe("PostCard", () => {
     const card = screen.getByLabelText(/A local image post.*by alice/);
     expect(
       card.props.accessibilityActions.map((a: { name: string }) => a.name),
-    ).toEqual(["upvote", "downvote", "save", "openCommunity", "more"]);
+    ).toEqual([
+      "Upvote",
+      "Downvote",
+      "Save",
+      `Open ${imagePost.community.handle}`,
+      "View image",
+      "More actions",
+    ]);
     for (const actionName of [
       "upvote",
       "downvote",
@@ -262,10 +269,95 @@ describe("PostCard", () => {
     expect(onLongPress).toHaveBeenCalled(); // "more" falls back to the menu
   });
 
-  it("no accessibility actions without handlers", () => {
+  it("without handlers, only the media action is offered", () => {
     render(<PostCard post={imagePost} onPress={() => {}} />);
     const card = screen.getByLabelText(/A local image post.*by alice/);
+    // Native name = the spoken label (RN Fabric speaks `name`).
+    expect(card.props.accessibilityActions).toEqual([
+      { name: "View image", label: "View image" },
+    ]);
+  });
+
+  it("a text-only post with no handlers has no actions", () => {
+    const textPost = {
+      ...imagePost,
+      media: [],
+      externalLink: undefined,
+      poll: undefined,
+    };
+    render(<PostCard post={textPost} onPress={() => {}} />);
+    const card = screen.getByTestId("post-card");
     expect(card.props.accessibilityActions).toBeUndefined();
+  });
+
+  it("speaks title first, with spoken time/counts and flags (A10)", () => {
+    const now = Date.now();
+    render(
+      <PostCard
+        post={{
+          ...imagePost,
+          createdAt: now - 5 * 60_000,
+          score: 1234,
+          commentCount: 1,
+          isStickied: true,
+          isSpoiler: true,
+          saved: true,
+          userVote: Vote.None,
+        }}
+        onPress={() => {}}
+        aiVerdict={{ index: 3, confidence: 0.9 }}
+      />,
+    );
+    const label = screen.getByTestId("post-card").props.accessibilityLabel;
+    expect(label).toBe(
+      "Pinned. A local image post. technology, 5 minutes ago, spoiler. Image. " +
+        "AI Lens: AI-written. 1.2 thousand points, 1 comment, by alice, saved",
+    );
+    // No compact forms ("5m", "1.2k") reach VoiceOver.
+    expect(label).not.toMatch(/\b\d+[mhdwy]\b|\dk\b/);
+  });
+
+  it("non-pinned labels start with the title (smoke selector contract)", () => {
+    render(
+      <PostCard
+        post={{ ...imagePost, isStickied: false }}
+        onPress={() => {}}
+      />,
+    );
+    const label = screen.getByTestId("post-card").props.accessibilityLabel;
+    expect(label).toMatch(/^A local image post\. technology, /);
+    expect(label).not.toMatch(/^Pinned\. /);
+  });
+
+  it("media / merged / crosspost actions reach the nested controls (A6)", () => {
+    const onOpenImage = jest.fn();
+    const onOpenMerged = jest.fn();
+    render(
+      <PostCard
+        post={imagePost}
+        onPress={() => {}}
+        onOpenImage={onOpenImage}
+        companions={[linkPost]}
+        onOpenMerged={onOpenMerged}
+      />,
+    );
+    const card = screen.getByTestId("post-card");
+    const names = card.props.accessibilityActions.map(
+      (a: { name: string }) => a.name,
+    );
+    expect(names).toEqual(["View image", "View all discussions"]);
+    fireEvent(card, "accessibilityAction", {
+      nativeEvent: { actionName: "media" },
+    });
+    expect(onOpenImage).toHaveBeenCalledWith(
+      expect.any(Array),
+      0,
+      expect.any(Array),
+    );
+    fireEvent(card, "accessibilityAction", {
+      nativeEvent: { actionName: "merged" },
+    });
+    expect(onOpenMerged).toHaveBeenCalled();
   });
 
   describe("media source", () => {
@@ -335,5 +427,18 @@ describe("PostCard", () => {
       act(() => __setOffline(true));
       expect(imageNode().props.source.uri).toBe(online);
     });
+  });
+});
+
+describe("PostCard split-view selection (I4)", () => {
+  it("reports selected to VoiceOver only when it is the open post", () => {
+    const { rerender } = render(
+      <PostCard post={linkPost} onPress={() => {}} />,
+    );
+    const state = () =>
+      screen.getByTestId("post-card").props.accessibilityState ?? {};
+    expect(state().selected).toBeFalsy();
+    rerender(<PostCard post={linkPost} onPress={() => {}} selected />);
+    expect(state().selected).toBe(true);
   });
 });

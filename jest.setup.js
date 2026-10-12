@@ -290,3 +290,29 @@ jest.mock("expo-alternate-app-icons", () => ({
   setAlternateAppIcon: jest.fn(async () => null),
   getAppIconName: jest.fn(() => null),
 }));
+
+// AccessibilityInfo: RN's preset already stubs it with jest.fn()s. Pin the
+// announce/focus entry points to recording implementations (immune to a
+// suite's mockReset) so tests can assert what VoiceOver would have spoken:
+//   expect(globalThis.__announcements).toContain("3 results")
+// or spy on AccessibilityInfo.announceForAccessibilityWithOptions directly.
+// The list is cleared after every test (jest.afterEach.js).
+{
+  const { AccessibilityInfo } = require("react-native");
+  const spoken = (globalThis.__announcements =
+    globalThis.__announcements || []);
+  const focused = (globalThis.__a11yFocus = globalThis.__a11yFocus || []);
+  AccessibilityInfo.announceForAccessibility = jest.fn((msg) => {
+    spoken.push(msg);
+  });
+  AccessibilityInfo.announceForAccessibilityWithOptions = jest.fn((msg) => {
+    spoken.push(msg);
+  });
+  AccessibilityInfo.setAccessibilityFocus = jest.fn((tag) => {
+    focused.push(tag);
+  });
+  AccessibilityInfo.sendAccessibilityEvent = jest.fn((target, type) => {
+    if (type === "focus") focused.push(target);
+  });
+  AccessibilityInfo.isScreenReaderEnabled = jest.fn(async () => false);
+}

@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 import CookieManager from "@preeternal/react-native-cookie-manager";
-import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { SourceAdapter, AccountRef } from "../../core/adapter";
 import { useTheme } from "../theme";
+import { announce, focusOn, useAnnounce } from "../a11y";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { JText } from "./JText";
 import { ScreenHeader } from "./ScreenHeader";
 import RedditCookies from "../../sources/reddit/RedditCookies";
@@ -40,11 +41,18 @@ export function RedditLoginModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const finished = useRef(false);
+  const titleRef = useRef<View | Text>(null);
+
+  // VoiceOver: land on the title when the overlay opens (A3) and speak a
+  // failure — iOS ignores role="alert" (A2).
+  useEffect(() => focusOn(titleRef), []);
+  useAnnounce(error ? `Couldn't log in. ${error}` : null);
 
   const finish = async () => {
     if (finished.current) return;
     finished.current = true;
     setBusy(true);
+    announce("Finishing sign-in");
     try {
       const cookies = await CookieManager.get("https://www.reddit.com");
       const sessionCookie = cookies?.reddit_session?.value ?? "";
@@ -85,44 +93,48 @@ export function RedditLoginModal({
     >
       <ScreenHeader
         title="Log in to Reddit"
+        titleRef={titleRef}
         back={false}
         actions={[{ icon: "close", label: "Cancel login", onPress: onClose }]}
       />
       <SafeAreaView style={styles.fill} edges={["bottom", "left", "right"]}>
-        {error ? (
-          <View style={[styles.center, { padding: t.spacing.xl }]}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={36}
-              color={t.colors.danger}
+        {/* I10: a readable column on iPad, full width on a phone. */}
+        <View style={[styles.fill, styles.column]}>
+          {error ? (
+            <View style={[styles.center, { padding: t.spacing.xl }]}>
+              <Icon
+                name="alert-circle-outline"
+                size={36}
+                color={t.colors.danger}
+              />
+              <JText
+                accessibilityRole="alert"
+                style={[styles.errorText, { marginTop: t.spacing.md }]}
+              >
+                {error}
+              </JText>
+              <Button
+                title="Close"
+                onPress={onClose}
+                style={{ marginTop: t.spacing.xl }}
+              />
+            </View>
+          ) : (
+            <WebView
+              source={{
+                uri: "https://www.reddit.com/login?dest=https://www.reddit.com/",
+              }}
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
+              onLoadStart={(e) => {
+                const url = e.nativeEvent.url;
+                if (!ALLOWED_URLS.some((u) => url.includes(u))) finish();
+              }}
+              onMessage={() => {}}
+              style={styles.fill}
             />
-            <JText
-              accessibilityRole="alert"
-              style={[styles.errorText, { marginTop: t.spacing.md }]}
-            >
-              {error}
-            </JText>
-            <Button
-              title="Close"
-              onPress={onClose}
-              style={{ marginTop: t.spacing.xl }}
-            />
-          </View>
-        ) : (
-          <WebView
-            source={{
-              uri: "https://www.reddit.com/login?dest=https://www.reddit.com/",
-            }}
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            onLoadStart={(e) => {
-              const url = e.nativeEvent.url;
-              if (!ALLOWED_URLS.some((u) => url.includes(u))) finish();
-            }}
-            onMessage={() => {}}
-            style={styles.fill}
-          />
-        )}
+          )}
+        </View>
         {busy ? (
           <View
             style={[styles.overlay, { backgroundColor: t.colors.scrim }]}
@@ -146,6 +158,7 @@ export function RedditLoginModal({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   center: {
     flex: 1,
     alignItems: "center",

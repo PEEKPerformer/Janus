@@ -23,8 +23,11 @@
  *   showToast({ message: `Muted ${handle}`, haptic: "warning",
  *               action: { label: "Undo", onPress: () => unmute(id) } });
  *
- * VoiceOver: the message is announced on show; the toast is non-modal and the
- * action button is focusable while it's up. Native-stack modals (Compose,
+ * VoiceOver: the message is announced on show (queued, so a toast fired as a
+ * sheet closes isn't cut off); the toast is non-modal and the action button is
+ * focusable while it's up. With VoiceOver running, a toast with an action
+ * stays at least 10 s so the action can be reached, and the magic tap
+ * (two-finger double-tap) runs the action. Native-stack modals (Compose,
  * Reel) and RN <Modal>s present above the root, so the root layer is hidden
  * while one is open. A screen that toasts while presented mounts its own
  * `<ToastHost />` (the Reel does): hosts stack, `showToast` always reaches the
@@ -33,7 +36,7 @@
  * post-dismiss).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -41,14 +44,18 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { JText } from "./JText";
+import { Icon } from "./Icon";
 import type { IoniconName } from "./IconButton";
 import { useTheme } from "../theme";
 import { SHADOW_COLOR } from "../mediaColors";
 import { DURATION, SPRING } from "../motion";
 import { playHaptic, type Haptic } from "../haptics";
+import { announce, isScreenReaderOn } from "../a11y";
+
+/** Minimum on-screen time for an actionable toast while VoiceOver runs. */
+export const SCREEN_READER_ACTION_MS = 10000;
 
 export interface ToastOptions {
   message: string;
@@ -127,11 +134,13 @@ export function ToastHost() {
       setToast({ ...o, id });
       progress.value = withSpring(1, SPRING.snappy);
       if (o.haptic) playHaptic(o.haptic);
-      AccessibilityInfo.announceForAccessibility?.(
+      announce(
         o.action ? `${o.message}. ${o.action.label} available.` : o.message,
       );
-      const ms =
+      let ms =
         o.durationMs ?? (o.action ? DURATION.toastWithAction : DURATION.toast);
+      if (o.action && isScreenReaderOn())
+        ms = Math.max(ms, SCREEN_READER_ACTION_MS);
       timer.current = setTimeout(hide, ms);
     },
     [progress, hide],
@@ -162,6 +171,11 @@ export function ToastHost() {
 
   if (!toast) return null;
   const c = t.colors;
+  const runAction = () => {
+    const act = toast.action;
+    hide();
+    act?.onPress();
+  };
   const iconColor =
     toast.tone === "success"
       ? c.success
@@ -179,6 +193,7 @@ export function ToastHost() {
       <Animated.View
         testID="toast"
         accessibilityLiveRegion="polite"
+        onMagicTap={toast.action ? runAction : undefined}
         style={[
           styles.toast,
           {
@@ -194,7 +209,7 @@ export function ToastHost() {
         ]}
       >
         {toast.icon ? (
-          <Ionicons
+          <Icon
             name={toast.icon}
             size={t.iconSize.md}
             color={iconColor}
@@ -210,11 +225,7 @@ export function ToastHost() {
         </JText>
         {toast.action ? (
           <Pressable
-            onPress={() => {
-              const act = toast.action;
-              hide();
-              act?.onPress();
-            }}
+            onPress={runAction}
             accessibilityRole="button"
             accessibilityLabel={toast.action.label}
             style={({ pressed }) => [

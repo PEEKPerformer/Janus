@@ -1,5 +1,5 @@
 import React from "react";
-import { Text } from "react-native";
+import { Platform, StyleSheet, Text } from "react-native";
 import { render, fireEvent, screen } from "@testing-library/react-native";
 import { Sheet } from "../components/Sheet";
 
@@ -116,5 +116,42 @@ describe("Sheet", () => {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();
+  });
+
+  describe("I6: iPad layout", () => {
+    afterEach(() => jest.restoreAllMocks());
+    const sheetStyle = () =>
+      StyleSheet.flatten(screen.getByTestId("sheet").props.style);
+
+    it("a phone gets the full-width bottom sheet", () => {
+      render(
+        <Sheet visible onClose={() => {}} testID="sheet">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      const st = sheetStyle();
+      expect(st).toMatchObject({ left: 0, right: 0, bottom: 0 });
+      expect(st.width).toBeUndefined();
+      expect(st.borderBottomLeftRadius).toBeUndefined();
+    });
+
+    // jest's window is 750pt wide: a pad window that size is "medium".
+    it("a pad window gets a centered card, ≤540 wide, lifted, all corners round", () => {
+      jest
+        .spyOn(Platform as unknown as { isPad: boolean }, "isPad", "get")
+        .mockReturnValue(true);
+      render(
+        <Sheet visible onClose={() => {}} testID="sheet">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      const st = sheetStyle();
+      expect(st.width).toBe(540);
+      expect(st.left).toBe((750 - 540) / 2);
+      expect(st.right).toBeUndefined();
+      expect(st.bottom).toBeGreaterThanOrEqual(24);
+      expect(st.borderRadius).toBeGreaterThan(0);
+      expect(st.borderTopLeftRadius).toBeUndefined();
+    });
   });
 });

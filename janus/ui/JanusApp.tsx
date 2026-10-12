@@ -175,9 +175,9 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
 
   // Let navigation-free renderers (markdown images) open the image viewer.
   useEffect(() => {
-    setImageViewerOpener((images, index, placeholders) => {
+    setImageViewerOpener((images, index, placeholders, labels) => {
       if (navRef.isReady())
-        navRef.navigate("ImageViewer", { images, index, placeholders });
+        navRef.navigate("ImageViewer", { images, index, placeholders, labels });
     });
     return () => setImageViewerOpener(null);
   }, []);
@@ -218,7 +218,10 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
         }}
       >
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
-        <ActivityIndicator color={colors.accentText} />
+        <ActivityIndicator
+          color={colors.accentText}
+          accessibilityLabel="Loading Janus"
+        />
       </View>
     );
   }
@@ -484,7 +487,10 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
             justifyContent: "center",
           }}
         >
-          <ActivityIndicator color={colors.accentText} />
+          <ActivityIndicator
+            color={colors.accentText}
+            accessibilityLabel="Loading Janus"
+          />
         </View>
       </SafeAreaProvider>
     );

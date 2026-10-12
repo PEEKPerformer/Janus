@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { singleLineInputType, useTheme } from "../../../theme";
 import { useAdapters } from "../../../AdapterContext";
 import { useOffline } from "../../../hooks";
 import { JText } from "../../../components/JText";
+import { Icon } from "../../../components/Icon";
+import { useAnnounce } from "../../../a11y";
 import { Button } from "../../../components/Button";
 import { Banner } from "../../../components/Banner";
 import { ListGroup } from "../../../components/ListGroup";
@@ -67,6 +68,8 @@ export function LemmyHomeStep({ state, next }: StepProps) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<"continue" | "signin" | null>(null);
   const [error, setError] = useState<string | undefined>();
+  // iOS ignores the live region below; speak the error (A2).
+  useAnnounce(error);
   const [warning, setWarning] = useState<string | undefined>();
 
   // ── Search: directory filter + a live-checked custom address ─────────────
@@ -305,7 +308,7 @@ export function LemmyHomeStep({ state, next }: StepProps) {
             accessibilityLabel={`Signed in as ${signedInHere.username} on ${signedInHere.instance}`}
             testID="onboarding-lemmy-signed-in"
           >
-            <Ionicons
+            <Icon
               name="checkmark-circle"
               size={t.iconSize.lg}
               color={t.colors.success}
@@ -338,7 +341,7 @@ export function LemmyHomeStep({ state, next }: StepProps) {
             },
           ]}
         >
-          <Ionicons
+          <Icon
             name="search"
             size={t.iconSize.sm}
             color={t.colors.textTertiary}
@@ -384,14 +387,15 @@ export function LemmyHomeStep({ state, next }: StepProps) {
                   title={e.host}
                   subtitle={e.blurb}
                   value={mau !== undefined ? compactCount(mau) : undefined}
+                  valueLabel={
+                    mau !== undefined
+                      ? `${spokenCount(mau)} monthly users`
+                      : undefined
+                  }
                   role="radio"
                   accessory="check"
                   selected={selected === e.host}
-                  accessibilityLabel={
-                    mau !== undefined
-                      ? `${e.host}, ${spokenCount(mau)} monthly users`
-                      : e.host
-                  }
+                  accessibilityLabel={e.host}
                   hint={e.blurb}
                   onPress={() => select(e.host)}
                   testID={`onboarding-home-${e.host}`}

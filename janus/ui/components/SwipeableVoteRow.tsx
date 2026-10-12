@@ -203,9 +203,9 @@ export function SwipeableVoteRow({
   // (orange), downvote cool (blue), save the app accent.
   const colorFor = (a: RowSwipeAction): string =>
     a === "downvote"
-      ? t.colors.downvote
+      ? t.colors.downvoteText
       : a === "upvote"
-        ? t.colors.upvote
+        ? t.colors.upvoteText
         : a === "none"
           ? t.colors.textTertiary
           : t.colors.accentText;

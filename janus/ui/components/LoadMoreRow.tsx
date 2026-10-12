@@ -44,12 +44,17 @@ export function LoadMoreRow({
     : item.loadMore
       ? moreLabel(item.loadMore)
       : "Load more replies";
+  // Which thread level the hidden replies belong to (A29); the rail shows it
+  // visually. "tap" → "double-tap" for VoiceOver.
+  const spoken = `${failed ? "Couldn't load replies, double-tap to retry" : label}${
+    item.depth > 0 ? `, reply level ${item.depth + 1}` : ""
+  }`;
   return (
     <Pressable
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={busy ? `Loading replies` : spoken}
       accessibilityState={{ busy, disabled: busy }}
       style={({ pressed }) => [
         styles.row,
@@ -68,7 +73,11 @@ export function LoadMoreRow({
       ]}
     >
       {busy ? (
-        <ActivityIndicator size="small" color={t.colors.accentText} />
+        <ActivityIndicator
+          size="small"
+          color={t.colors.accentText}
+          accessibilityLabel="Loading replies"
+        />
       ) : (
         <Ionicons
           name={failed ? "refresh-outline" : "add-circle-outline"}

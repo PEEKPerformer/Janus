@@ -1,7 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 import { Banner } from "../../components/Banner";
-import { relativeTime } from "../../format";
+import { spokenRelativeTime } from "../../format";
 import { spacing } from "../../theme";
 
 /**
@@ -68,7 +68,7 @@ export function ThreadBanners({
           icon="airplane"
           message={
             packedAt
-              ? `Offline — packed ${relativeTime(packedAt)}`
+              ? `Offline — packed ${spokenRelativeTime(packedAt)}`
               : hasCachedComments
                 ? "Offline — showing cached comments"
                 : "Offline — this thread isn't packed"

@@ -14,4 +14,14 @@ afterEach(() => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // VoiceOver mocks (jest.setup.js) and the a11y helper's module state.
+  if (Array.isArray(globalThis.__announcements))
+    globalThis.__announcements.length = 0;
+  if (Array.isArray(globalThis.__a11yFocus)) globalThis.__a11yFocus.length = 0;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/ui/a11y").__resetA11y();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
 });

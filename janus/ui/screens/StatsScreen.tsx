@@ -14,12 +14,18 @@ import type { RootStackParamList } from "../types";
 import { spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { useAsync } from "../hooks";
-import { compactNumber, relativeTime } from "../format";
+import {
+  compactNumber,
+  relativeTime,
+  spokenCount,
+  spokenRelativeTime,
+} from "../format";
 import {
   loadUsageStats,
   resetUsageStats,
   type UsageStats,
 } from "../../app/usageStats";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Stats">;
 
@@ -39,6 +45,7 @@ const CARDS: {
  * both networks. A small "year in review" surface, never uploaded anywhere.
  */
 export function StatsScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { data, reload } = useAsync<UsageStats>(() => loadUsageStats(), []);
   const stats = data;
@@ -63,13 +70,19 @@ export function StatsScreen({ navigation }: Props) {
       <ScrollView
         contentContainerStyle={{
           padding: t.spacing.lg,
+          paddingHorizontal: t.spacing.lg + readable.paddingHorizontal,
           paddingBottom: t.spacing.xxl + t.spacing.sm,
         }}
       >
         <View style={styles.grid}>
           {CARDS.map((c) => (
+            // A36: one VoiceOver element per tile ("1.2 thousand Posts viewed").
             <View
               key={c.key}
+              accessible
+              accessibilityLabel={`${spokenCount(
+                stats ? (stats[c.key] as number) : 0,
+              )} ${c.label}`}
               style={[
                 styles.card,
                 {
@@ -102,6 +115,11 @@ export function StatsScreen({ navigation }: Props) {
         </View>
 
         <Text
+          accessibilityLabel={
+            stats?.since
+              ? `Since ${spokenRelativeTime(stats.since)}, on this device only`
+              : undefined
+          }
           style={[
             t.type.small,
             {

@@ -33,3 +33,36 @@ describe("relativeTime", () => {
     expect(relativeTime(0, now)).toBe("");
   });
 });
+
+describe("spoken forms (VoiceOver)", () => {
+  const { spokenCount, spokenQuantity, spokenRelativeTime } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("../format") as typeof import("../format");
+  const now = 1_700_000_000_000;
+  it("spells out compact counts", () => {
+    expect(spokenCount(999)).toBe("999");
+    expect(spokenCount(1234)).toBe("1.2 thousand");
+    expect(spokenCount(12345)).toBe("12 thousand");
+    expect(spokenCount(999_999)).toBe("1 million");
+    expect(spokenCount(1_500_000)).toBe("1.5 million");
+    expect(spokenCount(NaN)).toBe("0");
+  });
+  it("pluralises quantities", () => {
+    expect(spokenQuantity(1, "point")).toBe("1 point");
+    expect(spokenQuantity(0, "point")).toBe("0 points");
+    expect(spokenQuantity(2300, "comment")).toBe("2.3 thousand comments");
+    expect(spokenQuantity(2, "reply", "replies")).toBe("2 replies");
+  });
+  it("speaks relative times in the same buckets as the compact form", () => {
+    expect(spokenRelativeTime(0, now)).toBe("");
+    expect(spokenRelativeTime(now - 10_000, now)).toBe("just now");
+    expect(spokenRelativeTime(now - 60_000, now)).toBe("1 minute ago");
+    expect(spokenRelativeTime(now - 5 * 60_000, now)).toBe("5 minutes ago");
+    expect(spokenRelativeTime(now - 3_600_000, now)).toBe("1 hour ago");
+    expect(spokenRelativeTime(now - 3 * 86_400_000, now)).toBe("3 days ago");
+    expect(spokenRelativeTime(now - 14 * 86_400_000, now)).toBe("2 weeks ago");
+    expect(spokenRelativeTime(now - 800 * 86_400_000, now)).toBe("2 years ago");
+    // never "0 years"
+    expect(spokenRelativeTime(now - 364 * 86_400_000, now)).toBe("1 year ago");
+  });
+});

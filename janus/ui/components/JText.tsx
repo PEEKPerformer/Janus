@@ -7,6 +7,7 @@
  *     variant?="largeTitle"|"title"|"headline"|"body"|"label"|"meta"|"small"|"caption"|"micro"  (default "body")
  *     tone?="primary"|"secondary"|"tertiary"|"accent"|"danger"|"success"|"warning"|"onAccent"|"onMedia"  (default "primary")
  *     maxScale?={number}      // overrides the variant cap (e.g. CHROME_MAX_FONT_SCALE)
+ *     ref?                    // forwarded to the Text (React 19 ref-as-prop), e.g. for a11y focusOn
  *     ...any Text prop (numberOfLines, style, accessibilityRole, …)
  *   >text</JText>
  *
@@ -55,6 +56,8 @@ export interface JTextProps extends TextProps {
   variant?: TypeVariant;
   tone?: TextTone;
   maxScale?: number;
+  /** React 19 ref-as-prop: reaches the underlying Text (e.g. for focusOn). */
+  ref?: React.Ref<Text>;
 }
 
 export function JText({

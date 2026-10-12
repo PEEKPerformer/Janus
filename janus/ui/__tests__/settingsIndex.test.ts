@@ -42,4 +42,13 @@ describe("settings search index", () => {
     ]);
     expect(searchSettings("nsfw zebra")).toEqual([]);
   });
+
+  it("leaves iPad-only rows out on a phone (I1)", () => {
+    expect(searchSettings("split view", SETTINGS_INDEX, false)).toEqual([]);
+    expect(
+      searchSettings("split view", SETTINGS_INDEX, true).map((e) => e.id),
+    ).toEqual(["appearance.splitView"]);
+    // jest isn't a pad: the default hides it too.
+    expect(searchSettings("split view")).toEqual([]);
+  });
 });

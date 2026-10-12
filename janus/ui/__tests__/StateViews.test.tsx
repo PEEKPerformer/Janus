@@ -75,4 +75,19 @@ describe("StateViews", () => {
     render(<SkeletonFeed count={2} />);
     expect(screen.getByLabelText("Loading posts")).toBeTruthy();
   });
+
+  it("ErrorView announces its copy and titles are headers (A2/A22)", () => {
+    render(<ErrorView error={new Error("boom")} onRetry={() => {}} />);
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toContain("Something went wrong. boom");
+    expect(
+      screen.getByRole("header", { name: "Something went wrong" }),
+    ).toBeTruthy();
+  });
+
+  it("EmptyView title is a header", () => {
+    render(<EmptyView title="Nothing here" />);
+    expect(screen.getByRole("header", { name: "Nothing here" })).toBeTruthy();
+  });
 });

@@ -207,7 +207,12 @@ export function chipLabelFor(index: number, showHuman = false): string | null {
         : null;
 }
 
-/** Chip/stub accent per level (calm green → amber → red-orange ramp). */
+/**
+ * Chip/stub accent per level (calm green → amber → red-orange ramp). These raw
+ * hues are only 2.4–3.6:1 on a light background: use them for fills/borders,
+ * and run them through `readableText(chipColorFor(i), t.colors)` (ui/theme)
+ * before using one as TEXT or a glyph colour.
+ */
 export function chipColorFor(index: number): string {
   if (index === 0) return "#5bb98c";
   return index >= 3 ? "#e05d44" : index === 2 ? "#d99a2b" : "#8a8a93";

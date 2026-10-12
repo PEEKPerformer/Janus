@@ -54,6 +54,7 @@ import { LemmyHomeStep } from "./steps/LemmyHomeStep";
 import { PicksStep } from "./steps/PicksStep";
 import { AiLensStep } from "./steps/AiLensStep";
 import { PrivacyStep } from "./steps/PrivacyStep";
+import { StepProgressContext } from "./StepScaffold";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Onboarding">;
 
@@ -367,7 +368,9 @@ export function OnboardingScreen({ navigation }: Props) {
         </View>
       </View>
       <Animated.View key={stepId} style={[styles.fill, animatedStyle]}>
-        <Step {...stepProps} />
+        <StepProgressContext.Provider value={{ index, total: steps.length }}>
+          <Step {...stepProps} />
+        </StepProgressContext.Provider>
       </Animated.View>
     </View>
   );

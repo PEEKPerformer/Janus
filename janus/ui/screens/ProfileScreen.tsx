@@ -26,7 +26,15 @@ import { CommentComposer } from "../components/CommentComposer";
 import { popularEmojiFor } from "../emojiPopular";
 import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { compactNumber, relativeTime } from "../format";
+import {
+  compactNumber,
+  relativeTime,
+  spokenCount,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import { a11yActionProps, useAnnounce } from "../a11y";
+import { spokenExcerpt } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
 import type { Post, Comment, User } from "../../core/model";
 import { JanusError } from "../../core/errors";
@@ -41,6 +49,7 @@ import {
   setCategory,
   listCategories,
 } from "../../app/savedCategories";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
@@ -95,6 +104,7 @@ function ArchiveBanner({
 }
 
 export function ProfileScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, source, handle } = route.params;
@@ -190,6 +200,9 @@ export function ProfileScreen({ route, navigation }: Props) {
     );
 
   const sourceColor = source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  // Glyphs/text in the source colour use the contrast-safe token (A13).
+  const sourceInk =
+    source === "reddit" ? t.colors.redditText : t.colors.lemmyText;
 
   // Can message/block only when signed in and not viewing your own profile.
   const canInteract = !adapter.account.isGuest && adapter.account.id !== userId;
@@ -261,6 +274,8 @@ export function ProfileScreen({ route, navigation }: Props) {
     ]);
   };
 
+  // A2: the bottom notice is an alert visually; speak it for VoiceOver.
+  useAnnounce(notice);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(undefined), 2400);
@@ -305,7 +320,7 @@ export function ProfileScreen({ route, navigation }: Props) {
               },
             ]}
           >
-            <Ionicons name="person" size={28} color={sourceColor} />
+            <Ionicons name="person" size={28} color={sourceInk} />
           </View>
         )}
         <Text
@@ -317,13 +332,21 @@ export function ProfileScreen({ route, navigation }: Props) {
         {user.data ? (
           <View style={styles.karmaRow}>
             {user.data.postScore !== undefined ? (
-              <Text style={[t.type.meta, { color: t.colors.textSecondary }]}>
+              <Text
+                accessibilityLabel={`${spokenCount(user.data.postScore)} ${
+                  source === "reddit" ? "post karma" : "posts"
+                }`}
+                style={[t.type.meta, { color: t.colors.textSecondary }]}
+              >
                 {compactNumber(user.data.postScore)}{" "}
                 {source === "reddit" ? "post karma" : "posts"}
               </Text>
             ) : null}
             {user.data.commentScore !== undefined ? (
               <Text
+                accessibilityLabel={`${spokenCount(user.data.commentScore)} ${
+                  source === "reddit" ? "comment karma" : "comments"
+                }`}
                 style={[
                   t.type.meta,
                   { color: t.colors.textSecondary, marginLeft: 14 },
@@ -337,6 +360,7 @@ export function ProfileScreen({ route, navigation }: Props) {
         ) : null}
         {user.data?.createdAt ? (
           <Text
+            accessibilityLabel={`Joined ${spokenRelativeTime(user.data.createdAt)}`}
             style={[
               t.type.small,
               { color: t.colors.textTertiary, marginTop: spacing.xs },
@@ -422,6 +446,7 @@ export function ProfileScreen({ route, navigation }: Props) {
       </View>
 
       <View
+        accessibilityRole="tablist"
         style={[
           styles.tabs,
           {
@@ -559,7 +584,7 @@ export function ProfileScreen({ route, navigation }: Props) {
             <Ionicons
               name="shield-checkmark"
               size={12}
-              color={t.colors.lemmy}
+              color={t.colors.lemmyText}
               style={{ marginRight: spacing.xs }}
             />
           ) : null}
@@ -596,18 +621,39 @@ export function ProfileScreen({ route, navigation }: Props) {
 
   // A profile/saved comment row: tapping opens its thread at that comment;
   // the saved tab adds long-press to file it under a category.
-  const commentRow = (comment: Comment, onLongPress?: () => void) => (
-    <Pressable
-      onPress={() => openCommentThread(comment)}
-      onLongPress={onLongPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Comment in ${
-        comment.context?.community.handle ?? "a thread"
-      }. Opens the thread.`}
-    >
-      {renderComment(comment)}
-    </Pressable>
-  );
+  // A19: the label carries the comment itself (excerpt, when, points), not
+  // just where it was posted; filing under a category is a custom action too.
+  const commentRow = (comment: Comment, onLongPress?: () => void) => {
+    const ctx = comment.context;
+    const label = [
+      `Comment in ${ctx?.community.handle ?? "a thread"}`,
+      spokenRelativeTime(comment.createdAt),
+      spokenQuantity(comment.score, "point"),
+      ctx?.postTitle ? `on ${ctx.postTitle}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ")
+      .concat(
+        comment.body.text ? `. ${spokenExcerpt(comment.body.text, 280)}` : "",
+      );
+    return (
+      <Pressable
+        onPress={() => openCommentThread(comment)}
+        onLongPress={onLongPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint="Opens the thread"
+        {...(onLongPress
+          ? a11yActionProps(
+              [{ name: "category", label: "File under category" }],
+              () => onLongPress(),
+            )
+          : {})}
+      >
+        {renderComment(comment)}
+      </Pressable>
+    );
+  };
 
   const whatTab = tab === "posts" || tab === "comments" ? tab : "post history";
 
@@ -697,7 +743,10 @@ export function ProfileScreen({ route, navigation }: Props) {
               <View style={{ height: 20 }} />
             )
           }
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          contentContainerStyle={{
+            ...readable,
+            paddingBottom: insets.bottom + 24,
+          }}
         />
       );
     } else {
@@ -776,6 +825,7 @@ export function ProfileScreen({ route, navigation }: Props) {
               post={item}
               onPress={() => openPost(item)}
               onLongPress={savedTab ? () => setCatTarget(item.id) : undefined}
+              moreLabel={savedTab ? "File under category" : undefined}
               onOpenCommunity={pushCommunity}
               compact
               showSource={false}
@@ -810,7 +860,10 @@ export function ProfileScreen({ route, navigation }: Props) {
             <View style={{ height: 20 }} />
           )
         }
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{
+          ...readable,
+          paddingBottom: insets.bottom + 24,
+        }}
       />
     );
   }

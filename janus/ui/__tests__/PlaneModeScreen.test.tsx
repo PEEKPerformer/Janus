@@ -3,6 +3,11 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 
 import { PlaneModeScreen } from "../screens/PlaneModeScreen";
 import { getPackPrefs, setPackPrefs } from "../../app/packPrefs";
+import {
+  __resetPackLock,
+  beginPacking,
+  reportPackProgress,
+} from "../../app/packLock";
 import { mockNavigation, mockRoute, renderWithAdapters } from "./testUtils";
 
 // Rendered outside a navigator: run focus effects like plain effects.
@@ -74,5 +79,28 @@ describe("PlaneModeScreen", () => {
     );
     expect(getPackPrefs().communities).toHaveLength(0);
     screen.getByLabelText("Add a community to the pack");
+  });
+
+  it("exposes manual packing as a VoiceOver progressbar and announces it (A20)", async () => {
+    try {
+      beginPacking("manual");
+      reportPackProgress({ phase: "pack", done: 0, total: 40, title: "a" });
+      await renderScreen();
+      act(() =>
+        reportPackProgress({ phase: "pack", done: 11, total: 40, title: "b" }),
+      );
+      const bar = screen.getByRole("progressbar", { name: "Packing progress" });
+      expect(bar.props.accessibilityValue).toEqual({
+        min: 0,
+        max: 100,
+        now: 28,
+        text: "28 percent, 11 of 40 threads",
+      });
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toEqual(["Packing started", "Packing 25 percent"]);
+    } finally {
+      __resetPackLock();
+    }
   });
 });

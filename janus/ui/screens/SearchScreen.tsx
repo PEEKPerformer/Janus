@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,7 +24,8 @@ import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { interleave } from "../unifiedFeed";
 import { track } from "../../app/analytics";
-import { compactNumber } from "../format";
+import { compactNumber, spokenCount } from "../format";
+import { announce, visuallyHidden } from "../a11y";
 import { isHttpUrl } from "../links";
 import type { Post, Community, User } from "../../core/model";
 import type { SourceKind } from "../../core/ids";
@@ -32,6 +39,7 @@ import {
   toggleSearch,
   type WatchSource,
 } from "../../app/savedSearches";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
@@ -41,6 +49,13 @@ const SCOPES: { id: Scope; kind: SearchKind; label: string }[] = [
   { id: "communities", kind: "communities", label: "Communities" },
   { id: "users", kind: "users", label: "People" },
 ];
+
+/**
+ * How long typing must pause before the query "settles" and a search runs.
+ * The field itself is uncontrolled: keystrokes never re-render the screen
+ * (see the input comment), only this settled value does.
+ */
+export const SEARCH_DEBOUNCE_MS = 350;
 
 // A small cross-source post-sort set (each adapter maps these onto its own
 // native sorts; unknown ones fall back to the source default).
@@ -58,6 +73,7 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
  * just the active source. Debounced, with a request-id race guard.
  */
 export function SearchScreen({ navigation, route }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { adapters, feedScope, adapterForEntity } = useAdapters();
@@ -67,7 +83,44 @@ export function SearchScreen({ navigation, route }: Props) {
   const inCommunity = route.params?.community ?? null;
 
   const [scope, setScope] = useState<Scope>("posts");
-  const [query, setQuery] = useState(route.params?.query ?? "");
+  // `query` is the SETTLED query (updated SEARCH_DEBOUNCE_MS after typing
+  // pauses), not the live field text. The TextInput is uncontrolled: its live
+  // text lives in `draft` (a ref), so a keystroke never re-renders this screen
+  // or pushes a `value` back to the native field. A controlled field that
+  // re-renders per keystroke loses keys in a fast burst whenever JS is busy
+  // (the debounced search kicking off, results mounting): the stale `value`
+  // echoed back from JS overwrites characters UIKit already accepted.
+  const initialQuery = route.params?.query ?? "";
+  const [query, setQuery] = useState(initialQuery);
+  const draft = useRef(initialQuery);
+  const inputRef = useRef<TextInput>(null);
+  // Only flips at empty <-> non-empty, so typing doesn't re-render per key.
+  const [hasText, setHasText] = useState(initialQuery.length > 0);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+  const onChangeText = useCallback((text: string) => {
+    draft.current = text;
+    setHasText(text.length > 0);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      // A transition: React may interrupt this render for input events.
+      startTransition(() => setQuery(draft.current));
+    }, SEARCH_DEBOUNCE_MS);
+  }, []);
+  const clearQuery = useCallback(() => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = null;
+    draft.current = "";
+    inputRef.current?.clear();
+    setHasText(false);
+    setQuery("");
+  }, []);
   const [sort, setSort] = useState("relevance");
   const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
@@ -161,6 +214,8 @@ export function SearchScreen({ navigation, route }: Props) {
     const id = ++reqId.current;
     setLoading(true);
     setError(undefined);
+    // The typing debounce already happened (onChangeText); this just keeps
+    // the network kick-off out of the render/commit that set `query`.
     const timer = setTimeout(async () => {
       try {
         const settled = await Promise.allSettled(
@@ -183,7 +238,18 @@ export function SearchScreen({ navigation, route }: Props) {
         );
         const merged =
           lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0];
-        setResults(merged as (Post | Community | User)[]);
+        startTransition(() =>
+          setResults(merged as (Post | Community | User)[]),
+        );
+        // A21: VoiceOver hears the outcome once the search settles.
+        announce(
+          merged.length === 0
+            ? settled.every((r) => r.status === "rejected")
+              ? null
+              : "No results"
+            : `${merged.length} result${merged.length === 1 ? "" : "s"}`,
+          { delayMs: 300 },
+        );
         track("search_performed", {
           scope: effectiveScope,
           unified, // searched Reddit + Lemmy together
@@ -208,7 +274,7 @@ export function SearchScreen({ navigation, route }: Props) {
       } finally {
         if (id === reqId.current) setLoading(false);
       }
-    }, 350);
+    }, 0);
     return () => clearTimeout(timer);
   }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
 
@@ -232,7 +298,10 @@ export function SearchScreen({ navigation, route }: Props) {
     <Pressable
       onPress={() => navigation.push("Community", { community: c })}
       accessibilityRole="button"
-      accessibilityLabel={`Open ${c.handle}`}
+      accessibilityLabel={`${c.handle}, ${spokenCount(c.subscriberCount)} members${
+        unified ? `, ${c.source === "reddit" ? "Reddit" : "Lemmy"}` : ""
+      }`}
+      accessibilityHint="Opens the community"
       style={({ pressed }) => [
         styles.entityRow,
         { backgroundColor: pressed ? t.colors.cardPressed : "transparent" },
@@ -248,7 +317,12 @@ export function SearchScreen({ navigation, route }: Props) {
             { backgroundColor: t.colors.cardPressed },
           ]}
         >
-          <Ionicons name="people" size={18} color={t.colors.textTertiary} />
+          <Ionicons
+            name="people"
+            size={18}
+            color={t.colors.textTertiary}
+            accessible={false}
+          />
         </View>
       )}
       <View style={{ flex: 1, marginLeft: spacing.md }}>
@@ -289,7 +363,12 @@ export function SearchScreen({ navigation, route }: Props) {
         })
       }
       accessibilityRole="button"
-      accessibilityLabel={`Open ${u.handle}`}
+      accessibilityLabel={`${u.handle}${
+        u.postScore !== undefined
+          ? `, ${spokenCount(u.postScore)} ${u.source === "reddit" ? "post karma" : "posts"}`
+          : ""
+      }${unified ? `, ${u.source === "reddit" ? "Reddit" : "Lemmy"}` : ""}`}
+      accessibilityHint="Opens the profile"
       style={({ pressed }) => [
         styles.entityRow,
         { backgroundColor: pressed ? t.colors.cardPressed : "transparent" },
@@ -305,7 +384,12 @@ export function SearchScreen({ navigation, route }: Props) {
             { backgroundColor: t.colors.cardPressed },
           ]}
         >
-          <Ionicons name="person" size={18} color={t.colors.textTertiary} />
+          <Ionicons
+            name="person"
+            size={18}
+            color={t.colors.textTertiary}
+            accessible={false}
+          />
         </View>
       )}
       <View style={{ flex: 1, marginLeft: spacing.md }}>
@@ -358,6 +442,10 @@ export function SearchScreen({ navigation, route }: Props) {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
+      {/* A21: the rotor's screen heading (the bar holds a field, not a title). */}
+      <Text accessibilityRole="header" style={visuallyHidden}>
+        {inCommunity ? `Search ${inCommunity.handle}` : "Search"}
+      </Text>
       {/* Same chrome as ScreenHeader (bgElevated, hairline, 26pt "Back"
           chevron, minHeight 44) — the title slot holds the search field. */}
       <View
@@ -400,10 +488,20 @@ export function SearchScreen({ navigation, route }: Props) {
               name="search"
               size={t.iconSize.sm}
               color={t.colors.textTertiary}
+              accessible={false}
             />
             <TextInput
-              value={query}
-              onChangeText={setQuery}
+              ref={inputRef}
+              // Uncontrolled (defaultValue, no `value`): see `draft` above.
+              defaultValue={initialQuery}
+              onChangeText={onChangeText}
+              onSubmitEditing={() => {
+                // Return searches now instead of waiting out the debounce.
+                if (settleTimer.current) clearTimeout(settleTimer.current);
+                settleTimer.current = null;
+                setQuery(draft.current);
+              }}
+              testID="search-input"
               autoFocus
               autoCapitalize="none"
               autoCorrect={false}
@@ -417,13 +515,14 @@ export function SearchScreen({ navigation, route }: Props) {
               ]}
               accessibilityLabel="Search"
             />
-            {query.length > 0 ? (
+            {hasText ? (
               <IconButton
                 icon="close-circle"
                 label="Clear search"
                 size="sm"
                 tone="tertiary"
-                onPress={() => setQuery("")}
+                onPress={clearQuery}
+                testID="search-clear"
               />
             ) : null}
           </View>
@@ -456,8 +555,11 @@ export function SearchScreen({ navigation, route }: Props) {
             name={inCommunity.source === "reddit" ? "logo-reddit" : "planet"}
             size={t.iconSize.xs}
             color={
-              inCommunity.source === "reddit" ? t.colors.reddit : t.colors.lemmy
+              inCommunity.source === "reddit"
+                ? t.colors.redditText
+                : t.colors.lemmyText
             }
+            accessible={false}
           />
           <Text
             style={[
@@ -470,7 +572,10 @@ export function SearchScreen({ navigation, route }: Props) {
           </Text>
         </View>
       ) : (
-        <View style={[styles.scopes, { borderBottomColor: t.colors.border }]}>
+        <View
+          accessibilityRole="tablist"
+          style={[styles.scopes, { borderBottomColor: t.colors.border }]}
+        >
           {SCOPES.map((s) => {
             const active = s.id === scope;
             return (
@@ -548,7 +653,8 @@ export function SearchScreen({ navigation, route }: Props) {
             <Pressable
               onPress={() => setWindowPickerOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Time window: ${TIME_WINDOW_LABELS[timeWindow]}. Tap to change.`}
+              accessibilityLabel={`Time window: ${TIME_WINDOW_LABELS[timeWindow]}`}
+              accessibilityHint="Double-tap to change"
               style={[
                 styles.sortPill,
                 {
@@ -626,6 +732,7 @@ export function SearchScreen({ navigation, route }: Props) {
             )
           }
           contentContainerStyle={{
+            ...readable,
             paddingTop: t.spacing.sm,
             paddingBottom: insets.bottom + 24,
           }}

@@ -1,19 +1,19 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
+  Linking,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollView as RNScrollView,
 } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
 import { ScrollView } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,6 +24,9 @@ import { ZoomableImage } from "../components/ZoomableImage";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { MEDIA_BLACK } from "../mediaColors";
 import { spacing, useTheme } from "../theme";
+import { IconButton } from "../components/IconButton";
+import { showToast, ToastHost } from "../components/Toast";
+import { announce } from "../a11y";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 
@@ -37,13 +40,22 @@ const WINDOW = 1;
  * when zoomed, swipe to dismiss, and page horizontally through a gallery. The
  * share button sends the actual image file (see {@link shareImage}) so it can go
  * straight into a chat.
+ *
+ * VoiceOver: each page is an image element labelled with its alt text
+ * (`labels[i]`) or "Image i of n"; a page turn announces the new position;
+ * the two-finger escape (Z) gesture closes. Presented as a transparentModal,
+ * which covers the app's toast layer, so it mounts its own ToastHost for the
+ * Save outcome. Rotation re-anchors the pager on the current page (I9).
  */
 export function ImageViewerScreen({ route, navigation }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const t = useTheme();
   const ink = t.colors.onMedia;
-  const { images, index = 0, placeholders } = route.params;
+  const { images, index = 0, placeholders, labels } = route.params;
+  const n = images.length;
+  const pageLabel = (i: number) =>
+    labels?.[i]?.trim() || (n > 1 ? `Image ${i + 1} of ${n}` : "Image");
   const placeholderAt = (i: number) => {
     const p = placeholders?.[i];
     return p && p !== images[i] ? p : undefined;
@@ -60,6 +72,23 @@ export function ImageViewerScreen({ route, navigation }: Props) {
   );
 
   const close = () => navigation.goBack();
+  const pager = useRef<RNScrollView>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+    },
+    [],
+  );
+  // Rotation / window resize: page width changed, so the old offset now
+  // points between pages. Re-anchor on the current page.
+  const lastWidth = useRef(width);
+  useEffect(() => {
+    if (lastWidth.current === width) return;
+    lastWidth.current = width;
+    pager.current?.scrollTo({ x: current * width, y: 0, animated: false });
+    // only on width changes (the ref/index reads are deliberately the latest values)
+  }, [width]);
 
   // Warm the immediate neighbours so a page-turn lands on a decoded image.
   useEffect(() => {
@@ -70,7 +99,14 @@ export function ImageViewerScreen({ route, navigation }: Props) {
 
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
-    if (i !== current) setCurrent(i);
+    if (i !== current) {
+      setCurrent(i);
+      announce(
+        labels?.[i]?.trim()
+          ? `${pageLabel(i)}, ${i + 1} of ${n}`
+          : pageLabel(i),
+      );
+    }
   };
 
   const onShare = async () => {
@@ -89,14 +125,40 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     const result = await saveImageToLibrary(images[current]);
     if (result === "saved") {
       setSaveState("saved");
-      setTimeout(() => setSaveState("idle"), 1800);
+      showToast({
+        message: "Saved to Photos",
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+      savedTimer.current = setTimeout(() => setSaveState("idle"), 1800);
     } else {
       setSaveState("idle");
+      showToast({
+        message:
+          result === "denied"
+            ? "Allow Photos access in Settings to save images."
+            : "Couldn't save the image.",
+        tone: "warning",
+        icon: result === "denied" ? "images-outline" : "alert-circle",
+        action:
+          result === "denied"
+            ? {
+                label: "Settings",
+                onPress: () => void Linking.openSettings().catch(() => {}),
+              }
+            : undefined,
+      });
     }
   };
 
   return (
-    <View style={styles.fill}>
+    <View
+      style={styles.fill}
+      accessibilityViewIsModal
+      onAccessibilityEscape={close}
+    >
       <Animated.View
         style={[styles.backdrop, backdropStyle]}
         pointerEvents="none"
@@ -104,6 +166,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
 
       {images.length > 1 ? (
         <ScrollView
+          ref={pager as never}
           horizontal
           pagingEnabled
           scrollEnabled={!zoomed}
@@ -120,6 +183,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
                 backdrop={backdrop}
                 onRequestClose={close}
                 onZoomChange={setZoomed}
+                accessibilityLabel={pageLabel(i)}
               />
             ) : (
               <View key={`${uri}-${i}`} style={{ width }} />
@@ -133,6 +197,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           backdrop={backdrop}
           onRequestClose={close}
           onZoomChange={setZoomed}
+          accessibilityLabel={pageLabel(0)}
         />
       )}
 
@@ -140,64 +205,89 @@ export function ImageViewerScreen({ route, navigation }: Props) {
         style={[styles.topBar, { paddingTop: insets.top + 4 }]}
         pointerEvents="box-none"
       >
-        <Pressable
+        <IconButton
+          icon="close"
+          glyphSize={26}
+          tone="onMedia"
+          backdrop
+          label="Close image viewer"
           onPress={close}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Close image viewer"
           testID="image-viewer-close"
-          style={styles.iconBtn}
-        >
-          <Ionicons name="close" size={26} color={ink} />
-        </Pressable>
+        />
 
-        {images.length > 1 ? (
+        {n > 1 ? (
           <View style={styles.counter}>
-            <Text
-              style={[t.type.label, { color: ink }]}
-              maxFontSizeMultiplier={t.maxFontScale.label}
+            <View
+              style={[
+                styles.counterPill,
+                {
+                  backgroundColor: t.colors.mediaScrim,
+                  borderRadius: t.radius.pill,
+                  paddingHorizontal: t.spacing.md,
+                  paddingVertical: t.spacing.xs,
+                },
+              ]}
+              accessible
+              accessibilityLabel={`Image ${current + 1} of ${n}`}
             >
-              {current + 1} / {images.length}
-            </Text>
+              <Text
+                style={[t.type.label, { color: ink }]}
+                maxFontSizeMultiplier={t.maxFontScale.label}
+              >
+                {current + 1} / {n}
+              </Text>
+            </View>
           </View>
         ) : (
           <View style={{ flex: 1 }} />
         )}
 
-        <Pressable
-          onPress={onSave}
-          hitSlop={12}
-          disabled={saveState === "saving"}
-          accessibilityRole="button"
-          accessibilityLabel="Save image to Photos"
-          style={styles.iconBtn}
-        >
-          {saveState === "saving" ? (
+        {saveState === "saving" ? (
+          <View
+            style={styles.iconBtn}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="Saving image"
+            accessibilityState={{ busy: true, disabled: true }}
+          >
             <ActivityIndicator color={ink} />
-          ) : (
-            <Ionicons
-              name={saveState === "saved" ? "checkmark" : "download-outline"}
-              size={t.iconSize.lg}
-              color={ink}
-            />
-          )}
-        </Pressable>
+          </View>
+        ) : (
+          <IconButton
+            icon={saveState === "saved" ? "checkmark" : "download-outline"}
+            tone="onMedia"
+            backdrop
+            label={
+              saveState === "saved" ? "Saved to Photos" : "Save image to Photos"
+            }
+            onPress={onSave}
+            testID="image-viewer-save"
+          />
+        )}
 
-        <Pressable
-          onPress={onShare}
-          hitSlop={12}
-          disabled={sharing}
-          accessibilityRole="button"
-          accessibilityLabel="Share image"
-          style={styles.iconBtn}
-        >
-          {sharing ? (
+        {sharing ? (
+          <View
+            style={styles.iconBtn}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="Sharing image"
+            accessibilityState={{ busy: true, disabled: true }}
+          >
             <ActivityIndicator color={ink} />
-          ) : (
-            <Ionicons name="share-outline" size={t.iconSize.lg} color={ink} />
-          )}
-        </Pressable>
+          </View>
+        ) : (
+          <IconButton
+            icon="share-outline"
+            tone="onMedia"
+            backdrop
+            label="Share image"
+            onPress={onShare}
+            testID="image-viewer-share"
+          />
+        )}
       </View>
+      {/* The transparentModal covers the app's toast layer. */}
+      <ToastHost />
     </View>
   );
 }
@@ -224,4 +314,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   counter: { flex: 1, alignItems: "center" },
+  counterPill: { alignItems: "center", justifyContent: "center" },
 });

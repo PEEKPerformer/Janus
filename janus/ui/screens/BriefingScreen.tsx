@@ -14,7 +14,14 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { radius, spacing, useTheme } from "../theme";
-import { relativeTime, compactNumber } from "../format";
+import {
+  relativeTime,
+  compactNumber,
+  spokenCount,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import { spokenExcerpt } from "../spokenExcerpt";
 import { EmptyView, LoadingView } from "../components/StateViews";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
@@ -37,6 +44,7 @@ import {
   briefingNewsCount,
   type SeriesBriefing,
 } from "../briefing";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Briefing">;
 
@@ -51,6 +59,7 @@ const REFRESH_MIN_MS = 3 * 60_000;
  * highlighting takes over; come back and the card says "caught up".
  */
 export function BriefingScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
 
@@ -113,6 +122,14 @@ export function BriefingScreen({ navigation }: Props) {
         : b.newComments > 0
           ? `+${compactNumber(b.newComments)} since your visit`
           : "You're caught up";
+    // Spoken twin of `status` (no "·", "+", or "1.2k").
+    const spokenStatus = !b.edition
+      ? "Couldn't find today's edition"
+      : b.newEdition
+        ? `New edition, ${spokenQuantity(b.edition.commentCount, "comment")}`
+        : b.newComments > 0
+          ? `${spokenCount(b.newComments)} new since your visit`
+          : "You're caught up";
     return (
       <Pressable
         key={b.series.id}
@@ -121,7 +138,9 @@ export function BriefingScreen({ navigation }: Props) {
         }
         disabled={!b.edition}
         accessibilityRole="button"
-        accessibilityLabel={`${b.series.label} in ${b.series.communityHandle}. ${status}.`}
+        accessibilityLabel={`${b.series.label} in ${b.series.communityHandle}${
+          b.edition ? `, ${spokenRelativeTime(b.edition.createdAt)}` : ""
+        }. ${spokenStatus}.`}
         style={({ pressed }) => [
           styles.card,
           {
@@ -260,7 +279,15 @@ export function BriefingScreen({ navigation }: Props) {
                   })
                 }
                 accessibilityRole="button"
-                accessibilityLabel={`Top new comment thread by ${c.author.handle}`}
+                // A36: the comment itself, not a content-free description.
+                accessibilityLabel={`${c.author.handle}, ${spokenQuantity(
+                  c.score,
+                  "point",
+                )}, ${spokenRelativeTime(c.createdAt)}. ${spokenExcerpt(
+                  c.body.text,
+                  280,
+                )}`}
+                accessibilityHint="Opens the thread at this comment"
                 style={[styles.topNewRow, { borderTopColor: t.colors.border }]}
               >
                 <View style={styles.topNewMeta}>
@@ -336,7 +363,7 @@ export function BriefingScreen({ navigation }: Props) {
             tintColor={t.colors.accentText}
           />
         }
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ ...readable, paddingBottom: 40 }}
       >
         {suggestions.length > 0 ? (
           <View>

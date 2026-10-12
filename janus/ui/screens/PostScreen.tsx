@@ -47,6 +47,8 @@ import {
 } from "../../app/userTags";
 import { ancestorIds } from "../threadSearch";
 import { useTheme } from "../theme";
+import { announce } from "../a11y";
+import { spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
 import { sortIcon } from "../sortIcons";
 import { UserTagEditor } from "../components/UserTagEditor";
@@ -93,6 +95,7 @@ import {
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
 import { onPostEdited } from "../postEdits";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -103,6 +106,7 @@ const NO_COMPANIONS: Post[] = [];
 const FLASH_MS = 2000;
 
 export function PostScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -156,7 +160,26 @@ export function PostScreen({ route, navigation }: Props) {
     collapseAutoModerator: settings.collapseAutoModerator,
     focused,
   });
-  const nav = useThreadNavigation(thread.visible);
+  // A5: where VoiceOver focus should land next — a nonce so the same comment
+  // can be re-targeted. Cleared shortly after, so a row scrolled away and
+  // back doesn't grab focus again.
+  const [a11yFocus, setA11yFocus] = useState<{ id: string; n: number } | null>(
+    null,
+  );
+  const focusComment = useCallback((id: string) => {
+    setA11yFocus((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
+  }, []);
+  useEffect(() => {
+    if (!a11yFocus) return;
+    const id = setTimeout(() => setA11yFocus(null), 1500);
+    return () => clearTimeout(id);
+  }, [a11yFocus]);
+  const nav = useThreadNavigation(thread.visible, {
+    onJump: (index) => {
+      const row = thread.visible[index];
+      if (row && !row.loadMore) focusComment(row.comment.id);
+    },
+  });
   const mod = useModeration({ post, adapter });
   const archived = post.interactionStatus === "archived";
   const locked = mod.postLocked || archived;
@@ -273,9 +296,12 @@ export function PostScreen({ route, navigation }: Props) {
   const [flashId, setFlashId] = useState<string | null>(null);
   useEffect(() => {
     if (!flashId) return;
+    // Every reveal (deep link, "go to parent", a posted reply) also lands
+    // VoiceOver on the comment (A5).
+    focusComment(flashId);
     const id = setTimeout(() => setFlashId(null), FLASH_MS);
     return () => clearTimeout(id);
-  }, [flashId]);
+  }, [flashId, focusComment]);
   const pendingFocus = useRef<{ id: string; viewPosition: number } | null>(
     null,
   );
@@ -361,6 +387,7 @@ export function PostScreen({ route, navigation }: Props) {
     refreshThread,
   ]);
 
+  const justPosted = useRef(false);
   const composer = useComposer({
     post,
     adapter,
@@ -370,10 +397,26 @@ export function PostScreen({ route, navigation }: Props) {
       thread.addComments([created]);
       // W32: land on the new comment and flash it.
       pendingFocus.current = { id: created.id, viewPosition: 0.3 };
+      justPosted.current = true;
     },
     onEditedComment: commentActions.setEditedBody,
     onEditedPost: postActions.setPostBody,
   });
+
+  // A3: when the composer closes (cancel or a saved edit), VoiceOver returns
+  // to the comment it was about. A posted reply instead lands on the new
+  // comment (pendingFocus → flash → focus).
+  const composerTarget = composer.composer?.targetId ?? null;
+  const lastComposerTarget = useRef<string | null>(null);
+  useEffect(() => {
+    const was = lastComposerTarget.current;
+    lastComposerTarget.current = composerTarget;
+    if (composerTarget !== null || was === null) return;
+    const posted = justPosted.current;
+    justPosted.current = false;
+    if (was === post.id || posted) return;
+    focusComment(was);
+  }, [composerTarget, post.id, focusComment]);
 
   // --- Comment-level navigation ---------------------------------------------------
   const toggleCollapse = useCallback(
@@ -446,6 +489,7 @@ export function PostScreen({ route, navigation }: Props) {
     thread,
     postActions,
     revealComment,
+    focusComment,
   });
   latest.current = {
     toggleCollapse,
@@ -460,6 +504,7 @@ export function PostScreen({ route, navigation }: Props) {
     thread,
     postActions,
     revealComment,
+    focusComment,
   };
   const rowActions = useMemo<CommentRowActions>(
     () => ({
@@ -481,6 +526,7 @@ export function PostScreen({ route, navigation }: Props) {
       authorPress: (c) => latest.current.openProfile(c),
       authorLongPress: (c) => setTagTarget(c.author.handle),
       recover: (c) => latest.current.commentActions.recover(c),
+      save: (c) => latest.current.commentActions.toggleSave(c),
       checkWriting: (c) => latest.current.ai.checkComment(c),
       revealAi: (c) => latest.current.ai.reveal(c),
       aiDetail: (c) => latest.current.ai.showDetail(c),
@@ -488,7 +534,21 @@ export function PostScreen({ route, navigation }: Props) {
       remove: (c) => latest.current.commentActions.deleteComment(c),
       moderate: (c) => latest.current.mod.openCommentMod(c),
       report: (c) => latest.current.commentActions.report(c),
-      loadMore: (c, ref) => void latest.current.thread.loadMore(c, ref),
+      loadMore: (c, ref) =>
+        void latest.current.thread.loadMore(c, ref).then((more) => {
+          // A29: say what arrived and land on the first new reply.
+          if (!more) {
+            announce("Couldn't load replies");
+            return;
+          }
+          announce(
+            more.length
+              ? `Loaded ${spokenQuantity(more.length, "reply", "replies")}`
+              : "No more replies",
+          );
+          const first = more.find((m) => m.parentId === c.id) ?? more[0];
+          if (first) latest.current.focusComment(first.id);
+        }),
     }),
     [],
   );
@@ -534,6 +594,7 @@ export function PostScreen({ route, navigation }: Props) {
       canModerate: mod.canModerate,
       canReport: commentActions.canReport,
       canRecover: commentActions.canRecover,
+      canSave: !guest,
       aiLensOn: ai.aiLensOn,
       me,
       account: guest ? null : adapter.account,
@@ -615,6 +676,7 @@ export function PostScreen({ route, navigation }: Props) {
           aiRevealed={revealed.has(id)}
           aiStatus={note && !note.chip ? note.text : undefined}
           aiChipNote={note?.chip ? note.text : undefined}
+          a11yFocus={a11yFocus?.id === id ? a11yFocus.n : 0}
         />
       );
     },
@@ -638,7 +700,24 @@ export function PostScreen({ route, navigation }: Props) {
       tagsVersion,
       aiPolicy,
       revealed,
+      a11yFocus,
     ],
+  );
+
+  // A5: find next/previous moves VoiceOver to the match (not while typing).
+  const focusNextMatch = useRef(false);
+  const { currentMatchId: matchId, gotoMatch } = search;
+  useEffect(() => {
+    if (!focusNextMatch.current || !matchId) return;
+    focusNextMatch.current = false;
+    focusComment(matchId);
+  }, [matchId, focusComment]);
+  const stepMatch = useCallback(
+    (dir: 1 | -1) => {
+      focusNextMatch.current = true;
+      gotoMatch(dir);
+    },
+    [gotoMatch],
   );
 
   // --- Header / toolbar -----------------------------------------------------------
@@ -877,8 +956,8 @@ export function PostScreen({ route, navigation }: Props) {
           watched={search.watched}
           showBellHint={search.showBellHint}
           onChangeQuery={search.setQuery}
-          onPrev={() => search.gotoMatch(-1)}
-          onNext={() => search.gotoMatch(1)}
+          onPrev={() => stepMatch(-1)}
+          onNext={() => stepMatch(1)}
           onToggleWatch={search.toggleWatch}
           onClose={search.close}
         />
@@ -918,7 +997,10 @@ export function PostScreen({ route, navigation }: Props) {
               tintColor={t.colors.accentText}
             />
           }
-          contentContainerStyle={{ paddingBottom: insets.bottom + 88 }}
+          contentContainerStyle={{
+            ...readable,
+            paddingBottom: insets.bottom + 88,
+          }}
         />
         {nav.headerOffscreen && visit.newIndices.length > 0 ? (
           <View style={styles.floatingNew} pointerEvents="box-none">

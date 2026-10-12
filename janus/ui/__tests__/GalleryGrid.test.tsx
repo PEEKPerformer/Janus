@@ -165,6 +165,34 @@ describe("GalleryGrid", () => {
     expect(onLongPressPost).toHaveBeenCalledWith(imagePost);
   });
 
+  it("VoiceOver actions open comments / the menu; the source is spoken (A25)", () => {
+    const onPressPost = jest.fn();
+    const onLongPressPost = jest.fn();
+    renderGrid({
+      posts: [imagePost],
+      onPressPost,
+      onLongPressPost,
+      showSource: true,
+    });
+    const cell = screen.getByTestId("gallery-cell");
+    expect(cell.props.accessibilityLabel).toMatch(
+      /^image post: A local image post\. .*, on \S+$/,
+    );
+    expect(cell.props.accessibilityLabel).not.toMatch(/\dk\b/);
+    expect(cell.props.accessibilityHint).toBe("Opens full screen.");
+    expect(
+      cell.props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toEqual(["Open comments", "More actions"]);
+    fireEvent(cell, "accessibilityAction", {
+      nativeEvent: { actionName: "Open comments" },
+    });
+    expect(onPressPost).toHaveBeenCalledWith(imagePost);
+    fireEvent(cell, "accessibilityAction", {
+      nativeEvent: { actionName: "more" },
+    });
+    expect(onLongPressPost).toHaveBeenCalledWith(imagePost);
+  });
+
   it("empty feed: explains and offers 'Show as list'", () => {
     const onSwitchToList = jest.fn();
     renderGrid({ posts: [linkPost], onSwitchToList });

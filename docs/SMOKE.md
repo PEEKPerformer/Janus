@@ -162,6 +162,46 @@ shot. Diffs are **advisory by default**: a shot above its threshold (default
 shot, to turn that into a failure. The hard pass/fail comes from the a11y
 assertions.
 
+## VoiceOver audit
+
+Every `shot` in the **light** pass also lints the on-screen accessibility tree
+(`a11y_audit` in `smoke.py`). The raw `axe describe-ui` tree for each shot is
+saved to `out/a11y/<appearance>/<flow>/<shot>.json`. The report gets an A11y
+column (fail / warn / allowed) and a per-flow issues table, and
+`report.json` carries `steps[].a11y`.
+
+Only on-screen elements VoiceOver actually visits are checked; text inside a
+Button is folded into it, and UIKit's scroll indicators are skipped.
+
+| Rule | Severity | Catches |
+|---|---|---|
+| `unlabeled` | fail | a Button / Link / Slider / Switch / TextField / Cell with no label |
+| `icon-name-label` | fail | a label that is an Ionicons glyph name or `kebab-case` id |
+| `action-name` | fail | a custom action VoiceOver would read as code (`openCommunity`, `more`); RN 0.83 Fabric names actions by `name`, so use `a11yActionProps` (janus/ui/a11y.ts) |
+| `tap-wording` | warn | "Tap to…", "click", "long-press" in a label or hint ("Double-tap to …" hints are fine) |
+| `abbrev-time` | warn | "5m", "2h", "1.2k" in a label (spoken "5 meters"); use `spokenRelativeTime` / `spokenCount` |
+| `target-size` | warn < 44pt, fail < 24pt | frames exclude `hitSlop`, so only the 24pt tier fails |
+| `dup-adjacent` | warn | two neighbouring elements with the same label |
+| `heading` | fail, opt-in | no Heading on screen |
+| `actions` | fail, opt-in | an element lacks required custom actions |
+
+Opt in per shot in `flows.json`: `"a11y": {"heading": true}` or
+`"a11y": {"actions": [{"select": {"id": "^post-card$"}, "require": ["^More actions$"]}]}`;
+`"a11y": false` skips a shot. `defaults.a11y` turns the whole audit off.
+Unallowlisted failures fail the flow at its end without aborting its steps;
+`--strict-a11y` makes warnings fail too, `--no-a11y` skips the audit.
+
+Exceptions live in `scripts/smoke/a11y-allow.json` as
+`{rule, flow?, label?, id?, detail?, why}` (regexes; `flow` is a glob). Every
+entry needs a `why`. To lint whatever is on screen right now:
+
+```sh
+python3 scripts/smoke/smoke.py audit '{"heading": true}'
+```
+
+RN `<Modal>` content can be missing from the AXe dump, so sheets are only
+partly covered.
+
 ## Known limitations
 
 - **Guest only.** There are no accounts. Anonymous Reddit returns 403 by

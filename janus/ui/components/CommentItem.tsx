@@ -1,11 +1,5 @@
-import React from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type AccessibilityActionEvent,
-} from "react-native";
+import React, { useRef } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { VisibleComment } from "../../core/comment-tree";
 import type { JanusId } from "../../core/ids";
@@ -13,6 +7,7 @@ import type { Comment, ArchiveProvenance } from "../../core/model";
 import { Vote } from "../../core/vote";
 import {
   radius,
+  readableText,
   useTheme,
   withAlpha,
   contrastRatio,
@@ -21,8 +16,22 @@ import {
   darken,
   type Theme,
 } from "../theme";
-import { compactNumber, relativeTime } from "../format";
-import { Markdown, markdownToPlainText } from "./Markdown";
+import {
+  compactNumber,
+  relativeTime,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import {
+  linkSpokenName,
+  Markdown,
+  markdownLinks,
+  markdownSpoilers,
+  markdownToPlainText,
+} from "./Markdown";
+import { a11yActionProps, announce, useFocusWhen } from "../a11y";
+import { isHttpUrl, openLink } from "../links";
+import { openImageViewer } from "../imageViewer";
 import { VoteControl } from "./VoteControl";
 import { IconButton } from "./IconButton";
 import { JText } from "./JText";
@@ -117,11 +126,10 @@ export function commentA11yLabel(opts: {
   if (c.isStickied) parts.push("pinned");
   if (opts.isNew) parts.push("new");
   if (opts.depth > 0) parts.push(`reply level ${opts.depth + 1}`);
-  if (!c.scoreHidden)
-    parts.push(
-      `${compactNumber(opts.score)} ${Math.abs(opts.score) === 1 ? "point" : "points"}`,
-    );
-  parts.push(relativeTime(c.createdAt));
+  if (!c.scoreHidden) parts.push(spokenQuantity(opts.score, "point"));
+  // Spoken forms: VoiceOver reads "5m" as "5 meters" (A9).
+  const when = spokenRelativeTime(c.createdAt);
+  if (when) parts.push(when);
   if (opts.edited) parts.push("edited");
   if (opts.saved) parts.push("saved");
   if (opts.aiChip) parts.push(`AI Lens: likely ${opts.aiChip}`);
@@ -129,7 +137,7 @@ export function commentA11yLabel(opts: {
     const n = opts.descendantCount;
     parts.push(
       n > 0
-        ? `collapsed, ${n} ${n === 1 ? "reply" : "replies"} hidden`
+        ? `collapsed, ${spokenQuantity(n, "reply", "replies")} hidden`
         : "collapsed",
     );
     return parts.join(", ");
@@ -222,6 +230,8 @@ export const CommentItem = React.memo(function CommentItem({
   aiChipNote,
   colorizeAuthor = false,
   colorfulRails = false,
+  onToggleSave,
+  a11yFocus,
 }: {
   item: VisibleComment;
   onToggle: (id: JanusId) => void;
@@ -299,8 +309,16 @@ export const CommentItem = React.memo(function CommentItem({
   colorizeAuthor?: boolean;
   /** Six distinct rail hues instead of the neutral ramp. */
   colorfulRails?: boolean;
+  /** VoiceOver "Save" / "Unsave" custom action (A31). */
+  onToggleSave?: (comment: Comment) => void;
+  /**
+   * Move VoiceOver focus to this row (A5): a truthy value that changes —
+   * a nonce — focuses it after the scroll settles (jump, find-next, posted).
+   */
+  a11yFocus?: number | boolean;
 }) {
   const t = useTheme();
+  const rowRef = useRef<View>(null);
   const { comment, depth, collapsed, descendantCount, hasChildren } = item;
   const indent = Math.min(depth, MAX_INDENT);
   const edited =
@@ -341,7 +359,10 @@ export const CommentItem = React.memo(function CommentItem({
   const aiChip = aiVerdict
     ? chipLabelFor(aiVerdict.index, showHumanChip)
     : null;
-  const aiColor = aiVerdict ? chipColorFor(aiVerdict.index) : undefined;
+  // Policy hues are tuned for dark chips; make them legible as text here (A13).
+  const aiColor = aiVerdict
+    ? readableText(chipColorFor(aiVerdict.index), t.colors)
+    : undefined;
   // The "human" chip (index 0) carries no policy treatment — it's always
   // "none" — so it must not be gated on treatment the way AI chips are.
   const isHumanChip = aiVerdict?.index === 0;
@@ -367,9 +388,9 @@ export const CommentItem = React.memo(function CommentItem({
 
   const scoreColor =
     vote === Vote.Up
-      ? t.colors.upvote
+      ? t.colors.upvoteText
       : vote === Vote.Down
-        ? t.colors.downvote
+        ? t.colors.downvoteText
         : t.colors.textTertiary;
   // In action-bar mode the VoteControl already shows the score.
   const showMetaScore = !(showActionBar && canVote);
@@ -413,9 +434,29 @@ export const CommentItem = React.memo(function CommentItem({
     a11yActions.push({ name: "revealAi", label: "Show hidden comment" });
   if (onRecover && missing)
     a11yActions.push({ name: "recover", label: "Recover from archive" });
+  if (onToggleSave && !deleted)
+    a11yActions.push({ name: "save", label: saved ? "Unsave" : "Save" });
+  if (showAiChip && onPressAiChip)
+    a11yActions.push({ name: "aiDetail", label: "AI Lens details" });
+  // Links, images and spoilers inside the body are unreachable while the row
+  // is one element (A7): expose them as actions instead.
+  const readable = !collapsed && !aiVeil && !missing && !deleted && body;
+  const links = readable ? markdownLinks(body).slice(0, 5) : [];
+  links.forEach((l, i) =>
+    a11yActions.push({
+      name: `link:${i}`,
+      label:
+        l.kind === "image"
+          ? `Open image: ${l.text.trim() || "image"}`
+          : `Open link: ${linkSpokenName(l)}`,
+    }),
+  );
+  const spoilers = readable ? markdownSpoilers(body) : [];
+  if (spoilers.length)
+    a11yActions.push({ name: "revealSpoilers", label: "Read spoilers" });
   if (onOpenMenu) a11yActions.push({ name: "more", label: "More actions" });
-  const onA11yAction = (e: AccessibilityActionEvent) => {
-    switch (e.nativeEvent.actionName) {
+  const onA11yAction = (name: string) => {
+    switch (name) {
       case "upvote":
         onVote?.(comment, vote === Vote.Up ? Vote.None : Vote.Up);
         break;
@@ -440,29 +481,65 @@ export const CommentItem = React.memo(function CommentItem({
       case "more":
         onOpenMenu?.(comment);
         break;
+      case "save":
+        onToggleSave?.(comment);
+        break;
+      case "aiDetail":
+        onPressAiChip?.(comment);
+        break;
+      case "revealSpoilers":
+        announce(
+          spoilers
+            .map((sp, i) =>
+              spoilers.length > 1
+                ? `Spoiler ${i + 1}: ${sp}`
+                : `Spoiler: ${sp}`,
+            )
+            .join(". "),
+          { queue: false },
+        );
+        break;
       case "activate":
         onToggle(comment.id);
         break;
+      default: {
+        const m = /^link:(\d+)$/.exec(name);
+        const l = m ? links[Number(m[1])] : undefined;
+        if (!l) break;
+        if (l.kind === "image" && isHttpUrl(l.url))
+          openImageViewer(
+            [l.url],
+            0,
+            undefined,
+            l.text.trim() ? [l.text.trim()] : undefined,
+          );
+        else void openLink(l.url);
+      }
     }
   };
+  useFocusWhen(rowRef, !!a11yFocus, 350);
 
   const tinted = searchHit || currentMatch;
 
   return (
     <Pressable
+      ref={rowRef}
       onPress={() => onToggle(comment.id)}
       onLongPress={onOpenMenu ? () => onOpenMenu(comment) : undefined}
       delayLongPress={350}
       accessibilityRole="button"
-      accessibilityState={{ expanded: !collapsed }}
+      // Only a comment that can fold (has replies) or is folded is
+      // "expanded"/"collapsed" (A31); a leaf would otherwise say "expanded".
+      accessibilityState={
+        hasChildren || collapsed ? { expanded: !collapsed } : undefined
+      }
       accessibilityLabel={a11yLabel}
       accessibilityHint={
         collapsed
           ? "Double-tap to expand."
           : "Double-tap to collapse. Swipe up or down for actions."
       }
-      accessibilityActions={a11yActions}
-      onAccessibilityAction={onA11yAction}
+      {...a11yActionProps(a11yActions, onA11yAction)}
       style={[
         styles.row,
         {
@@ -525,7 +602,12 @@ export const CommentItem = React.memo(function CommentItem({
               comment.author.handle
             )}
           </Text>
-          {tag ? <Badge label={tag.label} color={tag.color} /> : null}
+          {tag ? (
+            <Badge
+              label={tag.label}
+              color={readableText(tag.color, t.colors)}
+            />
+          ) : null}
         </Pressable>
         {comment.author.flair?.text ? (
           <JText

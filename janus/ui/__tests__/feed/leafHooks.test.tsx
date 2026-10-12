@@ -1,6 +1,7 @@
 /**
  * renderHook tests for the FeedScreen leaf hooks (screens/feed/use*.ts).
  */
+import { Platform } from "react-native";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
 import { useCommunityFollow } from "../../screens/feed/useCommunityFollow";
@@ -9,7 +10,10 @@ import { useFlairFilter } from "../../screens/feed/useFlairFilter";
 import { useMuteActions } from "../../screens/feed/useMuteActions";
 import { useMultiredditPicker } from "../../screens/feed/useMultiredditPicker";
 import { useOutboxDrain } from "../../screens/feed/useOutboxDrain";
-import { useSplitDetail } from "../../screens/feed/useSplitDetail";
+import {
+  __resetSplitDetailMemory,
+  useSplitDetail,
+} from "../../screens/feed/useSplitDetail";
 import { makeMockAdapter } from "../testUtils";
 import {
   DEFAULT_SETTINGS,
@@ -337,7 +341,96 @@ describe("useSplitDetail", () => {
     media: [],
   } as unknown as Post;
 
-  // jest-expo's window is 750pt wide (≥ 720): split view hinges on the setting.
+  // jest-expo's window is 750pt wide: on a pad that's the medium class, so
+  // split view hinges on the setting.
+  let isPad: jest.SpyInstance;
+  beforeEach(() => {
+    __resetSplitDetailMemory();
+    isPad = jest
+      .spyOn(Platform as unknown as { isPad: boolean }, "isPad", "get")
+      .mockReturnValue(true);
+  });
+  afterEach(() => isPad.mockRestore());
+
+  it("a phone never splits, even in a wide (landscape) window", () => {
+    isPad.mockReturnValue(false);
+    const navigation = { navigate: jest.fn() };
+    const { result } = renderHook(() =>
+      useSplitDetail({ navigation: navigation as any, splitViewSetting: true }),
+    );
+    expect(result.current.splitView).toBe(false);
+    act(() => result.current.openPost(post));
+    expect(navigation.navigate).toHaveBeenCalledWith("Post", { post });
+  });
+
+  it("I8: shrinking to compact pushes the open post once and clears the pane", () => {
+    const navigation = { navigate: jest.fn(), isFocused: () => true };
+    const { result, rerender } = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: true,
+        routeKey: "feed-1",
+      }),
+    );
+    act(() => result.current.openPost(post, [companion]));
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    isPad.mockReturnValue(false); // the window class drops to compact
+    rerender({});
+    expect(result.current.splitView).toBe(false);
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate).toHaveBeenCalledWith("Post", {
+      post,
+      companions: [companion],
+    });
+    expect(result.current.detailPost).toBeNull();
+    rerender({});
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("I8: an unfocused feed keeps its post for when the window widens again", () => {
+    const navigation = { navigate: jest.fn(), isFocused: () => false };
+    const { result, rerender } = renderHook(() =>
+      useSplitDetail({ navigation: navigation as any, splitViewSetting: true }),
+    );
+    act(() => result.current.openPost(post));
+    isPad.mockReturnValue(false);
+    rerender({});
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    isPad.mockReturnValue(true);
+    rerender({});
+    expect(result.current.detailPost).toBe(post);
+  });
+
+  it("I8: a remount (Dynamic Type change) restores the open post by route key", () => {
+    const navigation = { navigate: jest.fn() };
+    const first = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: true,
+        routeKey: "feed-1",
+      }),
+    );
+    act(() => first.result.current.openPost(post));
+    first.unmount();
+    const again = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: true,
+        routeKey: "feed-1",
+      }),
+    );
+    expect(again.result.current.detailPost).toBe(post);
+    // Another route doesn't inherit it.
+    const other = renderHook(() =>
+      useSplitDetail({
+        navigation: navigation as any,
+        splitViewSetting: true,
+        routeKey: "community-2",
+      }),
+    );
+    expect(other.result.current.detailPost).toBeNull();
+  });
+
   it("split view opens the post in the detail pane", () => {
     const navigation = { navigate: jest.fn() };
     const { result } = renderHook(() =>

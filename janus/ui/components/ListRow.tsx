@@ -10,6 +10,7 @@
  *     iconTint?: string
  *     leading?: ReactNode           // custom leading node (avatar, community icon) — replaces icon
  *     value?: string                // trailing secondary text ("Hot", "3 accounts")
+ *     valueLabel?: string           // spoken form of `value` (e.g. "12.6 thousand monthly users" for "12.6k")
  *     accessory?: "chevron" | "check" | "toggle" | ReactNode
  *        "chevron" → disclosure arrow; "check" → checkmark shown while `selected`;
  *        "toggle"  → Switch; the WHOLE ROW becomes role="switch" with checked
@@ -17,6 +18,7 @@
  *     toggleValue?: boolean          // with accessory="toggle"
  *     onToggle?: (next: boolean) => void
  *     selected?: boolean             // accessibilityState.selected (+ check accessory)
+ *     expanded?: boolean             // accessibilityState.expanded (a row that opens a picker/menu)
  *     destructive?: boolean          // danger-coloured title/icon
  *     disabled?: boolean
  *     onPress?, onLongPress?
@@ -62,10 +64,14 @@ export interface ListRowProps {
   iconTint?: string;
   leading?: React.ReactNode;
   value?: string;
+  /** Spoken form of `value` (VoiceOver reads "12.6k" as "12.6 k"). */
+  valueLabel?: string;
   accessory?: "chevron" | "check" | "toggle" | React.ReactNode;
   toggleValue?: boolean;
   onToggle?: (next: boolean) => void;
   selected?: boolean;
+  /** accessibilityState.expanded — for a row that opens a menu/picker. */
+  expanded?: boolean;
   destructive?: boolean;
   disabled?: boolean;
   onPress?: () => void;
@@ -92,10 +98,12 @@ export function ListRow({
   iconTint,
   leading,
   value,
+  valueLabel,
   accessory,
   toggleValue,
   onToggle,
   selected,
+  expanded,
   destructive,
   disabled,
   onPress,
@@ -192,11 +200,14 @@ export function ListRow({
     trailing = accessory;
   }
 
-  const a11yState = isToggle
-    ? { checked: !!toggleValue, disabled: !!disabled }
-    : isCheckable
-      ? { checked: !!selected, disabled: !!disabled }
-      : { selected: !!selected, disabled: !!disabled };
+  const a11yState = {
+    ...(isToggle
+      ? { checked: !!toggleValue, disabled: !!disabled }
+      : isCheckable
+        ? { checked: !!selected, disabled: !!disabled }
+        : { selected: !!selected, disabled: !!disabled }),
+    ...(expanded !== undefined ? { expanded } : null),
+  };
 
   const content = (
     <>
@@ -302,7 +313,7 @@ export function ListRow({
         accessible
         accessibilityLabel={accessibilityLabel ?? title}
         accessibilityHint={hint ?? subtitle}
-        accessibilityValue={value ? { text: value } : undefined}
+        accessibilityValue={value ? { text: valueLabel ?? value } : undefined}
         accessibilityState={a11yState}
         style={[base, { backgroundColor: bgFor(false) }, style]}
       >
@@ -323,7 +334,7 @@ export function ListRow({
       accessibilityRole={isToggle ? "switch" : role}
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={hint ?? subtitle}
-      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityValue={value ? { text: valueLabel ?? value } : undefined}
       accessibilityState={a11yState}
       style={({ pressed }) => [
         base,

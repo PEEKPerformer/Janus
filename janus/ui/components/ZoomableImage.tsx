@@ -39,6 +39,9 @@ const DISMISS_VY = 800;
  * disabled outright so the host's vertical/horizontal pagers own every drag,
  * and only pinch / double-tap zoom remain. Pass `width`/`height` when the page
  * isn't the window (the Reel measures its own viewport).
+ *
+ * VoiceOver: the image is an `accessible` image element labelled
+ * `accessibilityLabel` (alt text / "Image i of n"; default "Image").
  */
 export function ZoomableImage({
   uri,
@@ -219,12 +222,12 @@ export function ZoomableImage({
             contentFit="contain"
             cachePolicy="memory-disk"
             transition={150}
-            accessibilityLabel={
-              accessibilityLabel ??
-              (dismissible
-                ? "Image. Double-tap to zoom, swipe to close."
-                : "Image. Double-tap to zoom.")
-            }
+            // expo-image is skipped by VoiceOver unless `accessible`. The
+            // zoom/dismiss gestures aren't VoiceOver gestures, so no hint:
+            // the host offers close via the escape gesture and a button.
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={accessibilityLabel ?? "Image"}
           />
         </Animated.View>
       </Animated.View>

@@ -84,7 +84,8 @@ describe("SegmentedRow", () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByText("Theme")).toBeTruthy();
+    // The visible label isn't its own VoiceOver stop: each segment says it.
+    expect(screen.getByText("Theme").props.accessible).toBe(false);
     fireEvent.press(screen.getByLabelText("Theme: Dark"));
     expect(onChange).toHaveBeenCalledWith("dark");
   });
@@ -109,11 +110,17 @@ describe("PickerRow", () => {
     );
     const row = screen.getByLabelText("Default sort");
     expect(row.props.accessibilityValue).toEqual({ text: "Hot" });
+    expect(row.props.accessibilityState.expanded).toBe(false);
     fireEvent.press(row);
+    expect(
+      screen.getByLabelText("Default sort", { includeHiddenElements: true })
+        .props.accessibilityState.expanded,
+    ).toBe(true);
     // The sheet lists every option; the current one is selected.
-    expect(screen.getByLabelText("Hot").props.accessibilityState.selected).toBe(
-      true,
-    );
+    // Options are a radio set ("radio button, checked").
+    const hot = screen.getByLabelText("Hot");
+    expect(hot.props.accessibilityRole).toBe("radio");
+    expect(hot.props.accessibilityState.checked).toBe(true);
     expect(screen.getByText("Best of the window")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Top"));
     expect(onChange).toHaveBeenCalledWith("top");

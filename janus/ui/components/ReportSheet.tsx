@@ -35,6 +35,7 @@ import { showToast } from "./Toast";
 import { setReportHost, type ReportRequest } from "../reportFlow";
 import { writeErrorMessage } from "../writeErrors";
 import type { CommunityRule } from "../../core/model";
+import { useAnnounce } from "../a11y";
 
 const GENERIC = ["Spam", "Harassment", "Breaks community rules"] as const;
 const OTHER = "__other__";
@@ -86,6 +87,8 @@ export function ReportSheet({
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // iOS ignores role="alert" (A2).
+  useAnnounce(error ? `Couldn't send the report. ${error}` : null);
 
   // Reset per request; load the community's rules when the source has them.
   useEffect(() => {

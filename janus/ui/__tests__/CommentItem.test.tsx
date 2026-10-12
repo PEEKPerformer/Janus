@@ -320,8 +320,9 @@ describe("CommentItem (T1/T6/T7/T11/T14/T15)", () => {
     const names = (row.props.accessibilityActions as { name: string }[]).map(
       (a) => a.name,
     );
+    // Native names are the spoken labels (RN Fabric speaks `name`).
     expect(names).toEqual(
-      expect.arrayContaining(["upvote", "downvote", "reply", "more"]),
+      expect.arrayContaining(["Upvote", "Downvote", "Reply", "More actions"]),
     );
     fireEvent(row, "accessibilityAction", {
       nativeEvent: { actionName: "upvote" },
@@ -413,12 +414,14 @@ describe("CommentItem (T1/T6/T7/T11/T14/T15)", () => {
       },
     };
     const { rerender } = render(<CommentItem item={a} onToggle={() => {}} />);
-    fireEvent.press(screen.getByLabelText("Spoiler. Tap to reveal."));
-    expect(screen.getByLabelText("first secret")).toBeTruthy();
+    // Unrevealed: the secret text isn't rendered at all (A8).
+    expect(screen.queryByText("first secret")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Spoiler, double-tap to reveal"));
+    expect(screen.getByText("first secret")).toBeTruthy();
     // Same component instance, new comment — what FlashList recycling does.
     rerender(<CommentItem item={b} onToggle={() => {}} />);
-    expect(screen.getByLabelText("Spoiler. Tap to reveal.")).toBeTruthy();
-    expect(screen.queryByLabelText("second secret")).toBeNull();
+    expect(screen.getByLabelText("Spoiler, double-tap to reveal")).toBeTruthy();
+    expect(screen.queryByText("second secret")).toBeNull();
   });
 
   it("splits a remote Lemmy handle so the instance is secondary", () => {
@@ -435,5 +438,132 @@ describe("CommentItem (T1/T6/T7/T11/T14/T15)", () => {
     };
     render(<CommentItem item={remote} onToggle={() => {}} />);
     expect(screen.getByText("@lemmy.ml")).toBeTruthy();
+  });
+});
+
+describe("CommentItem VoiceOver (A5/A7/A9/A31)", () => {
+  const withBody = (text: string): VisibleComment => ({
+    ...visible[2],
+    comment: { ...visible[2].comment, body: { text } },
+  });
+  const actionsOf = (re: RegExp) =>
+    (
+      screen.getByLabelText(re).props.accessibilityActions as {
+        name: string;
+      }[]
+    ).map((a) => a.name);
+
+  it("speaks points and time in words, not '5m'", () => {
+    render(<CommentItem item={rootRow} onToggle={() => {}} />);
+    const label = screen.getByLabelText(/^alice, original poster/).props
+      .accessibilityLabel as string;
+    expect(label).toMatch(/\d+(\.\d)?( thousand)? points?|1 point/);
+    expect(label).toMatch(/ago|just now/);
+    expect(label).not.toMatch(/\b\d+[mhdwy]\b/);
+  });
+
+  it("reports expanded only for a comment that can fold", () => {
+    const { rerender } = render(
+      <CommentItem item={rootRow} onToggle={() => {}} />,
+    );
+    expect(
+      screen.getByLabelText(/^alice, original poster/).props.accessibilityState,
+    ).toEqual({
+      expanded: true,
+    });
+    rerender(<CommentItem item={withBody("a leaf")} onToggle={() => {}} />);
+    expect(
+      screen.getByLabelText(/a leaf$/).props.accessibilityState?.expanded,
+    ).toBeUndefined();
+  });
+
+  it("offers Save and AI Lens details actions", () => {
+    const onToggleSave = jest.fn();
+    const onPressAiChip = jest.fn();
+    render(
+      <CommentItem
+        item={rootRow}
+        onToggle={() => {}}
+        onToggleSave={onToggleSave}
+        aiVerdict={{ index: 3, confidence: 0.9 }}
+        onPressAiChip={onPressAiChip}
+      />,
+    );
+    const row = screen.getByLabelText(/^alice, original poster/);
+    expect(actionsOf(/^alice, original poster/)).toEqual(
+      expect.arrayContaining(["Save", "AI Lens details"]),
+    );
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "save" },
+    });
+    expect(onToggleSave).toHaveBeenCalledWith(rootRow.comment);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "aiDetail" },
+    });
+    expect(onPressAiChip).toHaveBeenCalledWith(rootRow.comment);
+  });
+
+  it("exposes body links, images and spoilers as actions", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const links = require("../links") as typeof import("../links");
+    const open = jest.spyOn(links, "openLink").mockResolvedValue(true);
+    render(
+      <CommentItem
+        item={withBody(
+          "see [the docs](https://example.com/docs) and https://www.rust-lang.org " +
+            "![a cat](https://i.example.com/cat.png) >!Bruce dies!<",
+        )}
+        onToggle={() => {}}
+      />,
+    );
+    const names = actionsOf(/see the docs/);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "Open link: the docs",
+        "Open link: rust-lang.org",
+        "Open image: a cat",
+        "Read spoilers",
+      ]),
+    );
+    const row = screen.getByLabelText(/see the docs/);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "Open link: the docs" },
+    });
+    expect(open).toHaveBeenCalledWith("https://example.com/docs");
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "revealSpoilers" },
+    });
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toContain("Spoiler: Bruce dies");
+    open.mockRestore();
+  });
+
+  it("caps link actions at five", () => {
+    const body = Array.from(
+      { length: 8 },
+      (_, i) => `[l${i}](https://e.com/${i})`,
+    ).join(" ");
+    render(<CommentItem item={withBody(body)} onToggle={() => {}} />);
+    expect(
+      actionsOf(/l0/).filter((n) => n.startsWith("Open link")),
+    ).toHaveLength(5);
+  });
+
+  it("moves VoiceOver focus to the row when a11yFocus is set", () => {
+    jest.useFakeTimers();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { AccessibilityInfo } = require("react-native");
+    (AccessibilityInfo.sendAccessibilityEvent as jest.Mock).mockClear();
+    const { rerender } = render(
+      <CommentItem item={rootRow} onToggle={() => {}} />,
+    );
+    rerender(<CommentItem item={rootRow} onToggle={() => {}} a11yFocus={1} />);
+    jest.advanceTimersByTime(400);
+    expect(AccessibilityInfo.sendAccessibilityEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      "focus",
+    );
+    jest.useRealTimers();
   });
 });

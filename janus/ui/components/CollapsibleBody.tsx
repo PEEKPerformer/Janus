@@ -68,6 +68,7 @@ export function CollapsibleBody({
           onPress={() => setCollapsed((c) => !c)}
           accessibilityRole="button"
           accessibilityLabel={collapsed ? "Read more" : "Show less"}
+          accessibilityState={{ expanded: !collapsed }}
           style={[styles.toggle, { borderTopColor: t.colors.border }]}
         >
           <Ionicons

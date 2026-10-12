@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -12,9 +11,14 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
+// I11: keyboard-controller's KAV tracks the real keyboard frame (floating
+// iPad keyboard, Stage Manager windows); RN's adds bogus padding there.
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import type { SourceAdapter, AccountRef } from "../../core/adapter";
 import { readableOn, singleLineInputType, useTheme } from "../theme";
+import { focusOn, useAnnounce } from "../a11y";
+import { Icon } from "./Icon";
 import { JText } from "./JText";
 import { LemmyInstanceModal } from "./LemmyInstanceModal";
 import { ScreenHeader } from "./ScreenHeader";
@@ -46,6 +50,12 @@ export function LemmyLoginModal({
   const [showTotp, setShowTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const titleRef = useRef<View | Text>(null);
+
+  // VoiceOver: land on the title when the overlay opens (A3), and speak a
+  // login failure — iOS ignores role="alert" (A2).
+  useEffect(() => focusOn(titleRef), []);
+  useAnnounce(error ? `Couldn't log in. ${error}` : null);
 
   const canSubmit =
     identifier.trim().length > 0 && password.length > 0 && !busy;
@@ -103,12 +113,14 @@ export function LemmyLoginModal({
     >
       <ScreenHeader
         title="Log in to Lemmy"
+        titleRef={titleRef}
         back={false}
         actions={[{ icon: "close", label: "Cancel login", onPress: onClose }]}
       />
       <SafeAreaView style={styles.fill} edges={["bottom", "left", "right"]}>
         <KeyboardAvoidingView
-          style={styles.fill}
+          // I10: a readable column on iPad, full width on a phone.
+          style={[styles.fill, styles.column]}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <ScrollView
@@ -118,10 +130,11 @@ export function LemmyLoginModal({
             <Pressable
               onPress={() => onChangeInstance && setInstancePickerOpen(true)}
               disabled={!onChangeInstance}
-              accessibilityRole={onChangeInstance ? "button" : undefined}
-              accessibilityLabel={
+              accessibilityRole={onChangeInstance ? "button" : "text"}
+              accessibilityLabel={`Instance: ${adapter.instance}`}
+              accessibilityHint={
                 onChangeInstance
-                  ? `Instance ${adapter.instance}. Tap to change.`
+                  ? "Choose a different Lemmy instance to log in to"
                   : undefined
               }
               style={[
@@ -136,7 +149,7 @@ export function LemmyLoginModal({
               <Ionicons
                 name="server-outline"
                 size={t.iconSize.sm}
-                color={t.colors.lemmy}
+                color={t.colors.lemmyText}
               />
               <Text
                 style={[
@@ -237,7 +250,7 @@ export function LemmyLoginModal({
 
             {error ? (
               <View style={styles.errorRow} accessibilityRole="alert">
-                <Ionicons
+                <Icon
                   name="alert-circle-outline"
                   size={t.iconSize.sm}
                   color={t.colors.danger}
@@ -257,8 +270,9 @@ export function LemmyLoginModal({
               onPress={submit}
               disabled={!canSubmit}
               accessibilityRole="button"
-              accessibilityLabel="Log in"
-              accessibilityState={{ disabled: !canSubmit }}
+              accessibilityLabel={busy ? "Logging in" : "Log in"}
+              accessibilityState={{ disabled: !canSubmit, busy }}
+              testID="lemmy-login-submit"
               style={[
                 styles.submit,
                 {
@@ -314,6 +328,7 @@ export function LemmyLoginModal({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   body: { padding: 20 },
   instanceRow: {
     flexDirection: "row",

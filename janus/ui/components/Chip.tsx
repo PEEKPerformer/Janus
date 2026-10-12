@@ -107,8 +107,8 @@ export function Chip({
       accessibilityHint={hint}
       accessibilityState={
         checkable
-          ? { checked: selected, disabled: !!disabled }
-          : { selected, disabled: !!disabled }
+          ? { checked: selected, disabled: !!disabled, busy: !!loading }
+          : { selected, disabled: !!disabled, busy: !!loading }
       }
       style={[
         styles.chip,

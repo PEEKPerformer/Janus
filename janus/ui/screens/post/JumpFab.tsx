@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { SHADOW_COLOR } from "../../mediaColors";
 import { radius, useTheme } from "../../theme";
 import { PRESS_SCALE } from "../../motion";
+import { a11yActionProps } from "../../a11y";
 
 /**
  * Jump between top-level comments relative to what's on screen (T8): tap for
@@ -26,10 +27,12 @@ export function JumpFab({
       accessibilityRole="button"
       accessibilityLabel="Jump to next comment"
       accessibilityHint="Long-press for the previous comment"
-      accessibilityActions={[{ name: "previous", label: "Previous comment" }]}
-      onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === "previous") onPrev();
-      }}
+      {...a11yActionProps(
+        [{ name: "previous", label: "Previous comment" }],
+        (name) => {
+          if (name === "previous") onPrev();
+        },
+      )}
       testID="jump-fab"
       style={({ pressed }) => [
         styles.fab,

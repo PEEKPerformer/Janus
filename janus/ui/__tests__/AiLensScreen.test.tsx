@@ -35,10 +35,20 @@ describe("AiLensScreen", () => {
 
   it("shows the policy ladder once installed and persists chip taps", () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
-    const { getByText, getByLabelText } = renderScreen();
-    getByText("WHAT A VERDICT DOES");
+    const { getByText, getByLabelText, getByRole } = renderScreen();
+    // A SectionHeader now (A22): Title Case text, uppercased visually.
+    getByRole("header", { name: "What a Verdict Does" });
     getByText("Fully AI-generated");
+    // Each level's options are a radio set (A34): the current one is checked.
+    expect(
+      getByRole("radio", { name: "Fully AI-generated: Label" }).props
+        .accessibilityState,
+    ).toMatchObject({ checked: true });
     fireEvent.press(getByLabelText("Fully AI-generated: Fold"));
+    expect(
+      getByRole("radio", { name: "Fully AI-generated: Fold" }).props
+        .accessibilityState,
+    ).toMatchObject({ checked: true });
     expect(getAiLensPolicy().full).toBe("collapse");
     fireEvent.press(getByLabelText("Moderately AI-assisted: Dim"));
     expect(getAiLensPolicy()).toMatchObject({
@@ -50,8 +60,8 @@ describe("AiLensScreen", () => {
 
   it("offers automatic-check modes once installed and persists the choice", () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
-    const { getByText, getByLabelText } = renderScreen();
-    getByText("AUTOMATIC CHECKS");
+    const { getByText, getByLabelText, getByRole } = renderScreen();
+    getByRole("header", { name: "Automatic Checks" });
     fireEvent.press(getByLabelText("Automatic checks: Open thread"));
     expect(getAiLensPolicy().auto).toBe("threads");
     fireEvent.press(getByLabelText("Automatic checks: Off"));

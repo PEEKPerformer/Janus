@@ -520,6 +520,12 @@ describe("PostScreen", () => {
       ),
     );
     expect(await screen.findByText("hidden reply")).toBeTruthy();
+    // A29: the result is spoken.
+    await waitFor(() =>
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toContain("Loaded 1 reply"),
+    );
   });
 
   it("prompts anonymous users to sign in before commenting", async () => {

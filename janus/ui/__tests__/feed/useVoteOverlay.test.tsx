@@ -8,10 +8,13 @@ import type { Post } from "../../../core/model";
 jest.mock("../../../app/outbox", () => ({ enqueueVote: jest.fn() }));
 jest.mock("../../../app/offline", () => ({ isOffline: jest.fn(() => false) }));
 jest.mock("../../../app/analytics", () => ({ track: jest.fn() }));
+jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
 
 /* eslint-disable import/first */
 import { enqueueVote } from "../../../app/outbox";
 import { isOffline } from "../../../app/offline";
+import { showToast } from "../../components/Toast";
+import { __setScreenReader } from "../../a11y";
 /* eslint-enable import/first */
 
 const post = {
@@ -114,5 +117,50 @@ describe("useVoteOverlay", () => {
       score: 99,
       saved: true,
     });
+  });
+
+  it("a failed vote or save is never silent: danger toast (A12)", async () => {
+    const vote = jest.fn(() => Promise.reject(new NotAuthenticatedError()));
+    const save = jest.fn(() => Promise.reject(new Error("boom")));
+    const { result } = setup({ vote, save });
+    await act(async () => result.current.swipeVotePost(post, Vote.Up));
+    expect(showToast).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: "Couldn't vote — try again",
+        tone: "danger",
+      }),
+    );
+    await act(async () => result.current.swipeSavePost(post));
+    expect(showToast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Couldn't save — try again" }),
+    );
+    // A connectivity failure is queued, not an error.
+    (showToast as jest.Mock).mockClear();
+    const v2 = jest.fn(() => Promise.reject(new NetworkError("offline")));
+    const r2 = setup({ vote: v2 });
+    await act(async () => r2.result.current.swipeVotePost(post, Vote.Up));
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("with VoiceOver on, announces the outcome of a vote/save", async () => {
+    __setScreenReader(true);
+    const vote = jest.fn(() => new Promise(() => {}));
+    const save = jest.fn(() => new Promise(() => {}));
+    const { result } = setup({ vote, save });
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    act(() => result.current.swipeSavePost(post));
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toEqual(["Upvoted", "Saved", "Upvote removed"]);
+  });
+
+  it("with VoiceOver off, says nothing", () => {
+    const vote = jest.fn(() => new Promise(() => {}));
+    const { result } = setup({ vote });
+    act(() => result.current.swipeVotePost(post, Vote.Down));
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toEqual([]);
   });
 });

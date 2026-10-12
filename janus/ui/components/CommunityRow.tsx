@@ -39,7 +39,8 @@ import { SourcePill } from "./SourcePill";
 import type { IoniconName } from "./IconButton";
 import { useTheme, withAlpha } from "../theme";
 import { isHttpUrl } from "../links";
-import { compactNumber } from "../format";
+import { compactNumber, spokenCount } from "../format";
+import { a11yActionProps } from "../a11y";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import type { SourceKind } from "../../core/ids";
 
@@ -99,8 +100,13 @@ export function DrawerRow({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={hint}
       accessibilityState={{ selected }}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={onAccessibilityAction}
+      // Spoken by label (RN Fabric names native actions by `name`); the
+      // caller's handler still receives the internal action name.
+      {...a11yActionProps(accessibilityActions ?? [], (name) =>
+        onAccessibilityAction?.({
+          nativeEvent: { actionName: name },
+        } as AccessibilityActionEvent),
+      )}
       style={({ pressed }) => [
         styles.row,
         {
@@ -243,7 +249,12 @@ export function CommunityRow({
       {...row}
       title={title}
       accessibilityLabel={
-        row.accessibilityLabel ?? `${community.handle} on ${origin}`
+        row.accessibilityLabel ??
+        `${community.handle} on ${origin}${
+          showMembers && community.subscriberCount != null
+            ? `, ${spokenCount(community.subscriberCount)} members`
+            : ""
+        }`
       }
       leading={<CommunityAvatar community={community} size={avatarSize} />}
       subtitle={

@@ -15,7 +15,14 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
 import { radius, spacing, useTheme } from "../theme";
-import { relativeTime, compactNumber } from "../format";
+import {
+  relativeTime,
+  compactNumber,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import { a11yActionProps } from "../a11y";
+import { spokenSource } from "../spokenExcerpt";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
@@ -29,6 +36,7 @@ import { getVisit } from "../../app/threadVisits";
 import { isOffline } from "../../app/offline";
 import { getPackedPost } from "../../app/offlinePack";
 import { parseId, type JanusId, type SourceKind } from "../../core/ids";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ReadLater">;
 
@@ -39,6 +47,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "ReadLater">;
  * the thread has grown since you last opened it.
  */
 export function ReadLaterScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapterForEntity } = useAdapters();
   const [version, setVersion] = useState(0);
@@ -142,7 +151,19 @@ export function ReadLaterScreen({ navigation }: Props) {
             <Pressable
               onPress={() => open(item)}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${item.title}`}
+              // A36: content, not "Open …". The row hides its nested Remove
+              // button from VoiceOver, so removal is a custom action.
+              accessibilityLabel={`${item.title}. ${item.community}, ${spokenSource(
+                item.source,
+              )}, added ${spokenRelativeTime(item.addedAt)}, ${spokenQuantity(
+                item.commentCount,
+                "comment",
+              )}${grown > 0 ? `, ${grown} new` : ""}`}
+              accessibilityState={{ busy: openingId === item.id }}
+              {...a11yActionProps(
+                [{ name: "remove", label: "Remove from Read Later" }],
+                () => remove(item.id),
+              )}
               style={({ pressed }) => [
                 styles.row,
                 {
@@ -245,7 +266,7 @@ export function ReadLaterScreen({ navigation }: Props) {
             />
           )
         }
-        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
+        contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
       />
     </View>
   );

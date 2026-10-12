@@ -27,7 +27,9 @@ import { IdentityPill, identityLabel } from "../components/IdentityPill";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
 import { showToast } from "../components/Toast";
-import { relativeTime } from "../format";
+import { relativeTime, spokenRelativeTime } from "../format";
+import { a11yActionProps, announce } from "../a11y";
+import { spokenExcerpt } from "../spokenExcerpt";
 import { writeErrorInfo } from "../writeErrors";
 import {
   addFailedMessage,
@@ -38,6 +40,7 @@ import {
   writeCommentDraft,
 } from "../../app/drafts";
 import type { DirectMessage } from "../../core/model";
+import { usePaneWidth, useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MessageThread">;
 
@@ -107,6 +110,13 @@ export function echoedLocalIds(
  * the newest messages with it.
  */
 export function MessageThreadScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
+  // I7: bubbles take 78% of the readable column, never more than 520pt.
+  const paneW = usePaneWidth();
+  const bubbleMax = Math.min(
+    0.78 * Math.max(0, paneW - 2 * readable.paddingHorizontal - 24),
+    520,
+  );
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardOffset();
@@ -231,6 +241,29 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     }
   }, [thread.items, adapter]);
 
+  // --- Announce incoming messages (A17) -------------------------------------
+  // The first landed page is history, not news; afterwards a new message
+  // from them (a refresh or live poll) is spoken.
+  const heard = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (thread.items.length === 0) return;
+    if (heard.current === null) {
+      heard.current = new Set(thread.items.map((m) => m.id as string));
+      return;
+    }
+    const fresh = thread.items.filter(
+      (m) => !m.fromMe && !heard.current!.has(m.id as string),
+    );
+    for (const m of thread.items) heard.current.add(m.id as string);
+    const last = fresh[fresh.length - 1];
+    if (last)
+      announce(
+        `New message from ${handle}: ${spokenExcerpt(
+          last.body.text ?? last.body.markdown,
+        )}`,
+      );
+  }, [thread.items, handle]);
+
   // --- Merge server + local bubbles ----------------------------------------
   const echoed = echoedLocalIds(thread.items, local);
   const rows: Row[] = [
@@ -264,6 +297,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
             l.msg.id === localId ? { ...l, status: "sent" } : l,
           ),
         );
+        announce("Message sent");
       } catch (e) {
         // Persist it: the bubble alone dies with the screen.
         addFailedMessage(draftKey, { id: localId, text, ts: createdAt });
@@ -327,6 +361,12 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     void deliver(msg.id, text, now);
   };
 
+  const copyText = (text: string) => {
+    void Clipboard.setStringAsync(text).then(() =>
+      showToast({ message: "Copied", icon: "checkmark-circle" }),
+    );
+  };
+
   const menuItems = (m: Row): ActionItem[] => {
     const text = m.body.text ?? m.body.markdown ?? "";
     const discard: ActionItem[] =
@@ -344,11 +384,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       {
         label: "Copy",
         icon: "copy-outline",
-        onPress: () => {
-          void Clipboard.setStringAsync(text).then(() =>
-            showToast({ message: "Copied", icon: "checkmark-circle" }),
-          );
-        },
+        onPress: () => copyText(text),
       },
       {
         label: "Select text",
@@ -364,6 +400,23 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     const failed = item.localStatus === "failed";
     const sending = item.localStatus === "sending";
     const text = item.body.text ?? item.body.markdown ?? "";
+    // A17: who sent it and when, then the message; the menu (long-press for
+    // sighted users) is reachable as custom actions.
+    const sender = mine ? "You" : item.from?.handle || handle;
+    const when = sending ? "sending" : spokenRelativeTime(item.createdAt);
+    const a11yLabel = `${sender}, ${when}: ${spokenExcerpt(text, 2000)}${
+      failed ? ". Not delivered" : ""
+    }`;
+    const bubbleActions = [
+      ...(failed ? [{ name: "retry", label: "Retry sending" }] : []),
+      { name: "copy", label: "Copy" },
+      { name: "menu", label: "More options" },
+    ];
+    const onBubbleAction = (name: string) => {
+      if (name === "retry") void deliver(item.id, text, item.createdAt);
+      else if (name === "copy") copyText(text);
+      else if (name === "menu") setMenuFor(item);
+    };
     return (
       <View
         style={[
@@ -379,15 +432,17 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           }
           onLongPress={() => setMenuFor(item)}
           delayLongPress={350}
-          accessibilityRole={failed ? "button" : undefined}
-          accessibilityHint={
-            failed ? "Double-tap to retry" : "Long-press for options"
-          }
+          accessible
+          accessibilityRole={failed ? "button" : "text"}
+          accessibilityLabel={a11yLabel}
+          accessibilityHint={failed ? "Double-tap to retry" : undefined}
           accessibilityState={{ busy: sending }}
+          {...a11yActionProps(bubbleActions, onBubbleAction)}
           testID={`dm-bubble-${item.id}`}
           style={[
             styles.bubble,
             {
+              maxWidth: bubbleMax,
               backgroundColor: mine ? t.colors.accentActive : t.colors.card,
               borderColor: failed ? t.colors.danger : t.colors.border,
               borderTopRightRadius: mine ? 4 : 16,
@@ -418,9 +473,9 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           <Pressable
             onPress={() => void deliver(item.id, text, item.createdAt)}
             accessibilityRole="button"
-            accessibilityLabel={`Not delivered${
+            accessibilityLabel={`Retry sending. Not delivered${
               item.localError ? `: ${item.localError}` : ""
-            }. Tap to retry`}
+            }`}
             hitSlop={8}
             style={styles.failedRow}
           >
@@ -428,6 +483,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
               name="alert-circle"
               size={t.iconSize.xs}
               color={t.colors.danger}
+              accessible={false}
             />
             <JText variant="small" tone="danger" style={{ marginLeft: 4 }}>
               Not delivered · Tap to retry
@@ -497,7 +553,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         contentInset={{ top: topInset }}
         scrollIndicatorInsets={{ top: topInset }}
         ListFooterComponent={<View style={{ height: 12 }} />}
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 8 }}
+        contentContainerStyle={{ ...readable, paddingTop: 8, paddingBottom: 8 }}
       />
     );
 

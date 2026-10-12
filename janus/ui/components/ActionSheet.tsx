@@ -8,7 +8,7 @@
  *   <ActionSheet
  *     visible: boolean
  *     title?: string
- *     items: ActionItem[]     // { label, icon, onPress, destructive?, selected?, subtitle?, disabled?, testID? }
+ *     items: ActionItem[]     // { label, icon, onPress, destructive?, selected?, role?, hint?, subtitle?, disabled?, testID? }
  *     onClose: () => void     // caller flips `visible` false here
  *     onDismissed?: () => void
  *   />
@@ -16,7 +16,14 @@
  * Tapping an item plays a selection haptic (gated by the Haptics setting),
  * requests `onClose`, and runs `item.onPress` only AFTER the slide-out has
  * finished — so an item may safely present an Alert, a second sheet or a
- * screen. `selected: true` shows a checkmark (pickers: sort, time window).
+ * screen. An item with `selected` defined gets a check accessory (shown while
+ * true) on THAT row only — other rows keep no empty check column. Its state
+ * is reported as `selected` (role button, the default — VoiceOver: "Selected,
+ * Hot, button"), or as `checked` with `role: "checkbox"` (a toggle such as
+ * "Hide read posts") / `role: "radio"`. Note radio/checkbox drop the iOS
+ * Button trait (UI automation sees them as non-buttons), so picker rows that
+ * automation taps as buttons keep the default role and get a `hint` naming
+ * the group ("Feed layout").
  * While closing, the last items/title stay rendered even if the caller clears
  * them, so the sheet doesn't collapse mid-animation.
  */
@@ -34,6 +41,13 @@ export interface ActionItem {
   destructive?: boolean;
   /** Shows a checkmark + accessibilityState.selected (picker sheets). */
   selected?: boolean;
+  /**
+   * Accessibility role: "checkbox" for an on/off item, "radio" for one of a
+   * set; both report `checked` from `selected`. Default "button".
+   */
+  role?: "button" | "radio" | "checkbox";
+  /** VoiceOver hint (e.g. the picker group: "Feed layout"). */
+  hint?: string;
   /** Optional second line. */
   subtitle?: string;
   disabled?: boolean;
@@ -61,7 +75,6 @@ export function ActionSheet({
   const shown = useRef({ title, items });
   if (visible) shown.current = { title, items };
   const view = visible ? { title, items } : shown.current;
-  const hasChecks = view.items.some((i) => i.selected !== undefined);
 
   return (
     <Sheet
@@ -86,7 +99,9 @@ export function ActionSheet({
           destructive={item.destructive}
           disabled={item.disabled}
           selected={item.selected}
-          accessory={hasChecks ? "check" : undefined}
+          accessory={item.selected !== undefined ? "check" : undefined}
+          role={item.role}
+          hint={item.hint}
           surface="none"
           style={{ borderRadius: t.radius.md }}
           accessibilityLabel={item.label}

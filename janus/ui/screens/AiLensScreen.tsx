@@ -16,6 +16,11 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { SectionHeader } from "../components/SectionHeader";
+import { Chip } from "../components/Chip";
+import { Icon } from "../components/Icon";
+import { announce, useAnnounce } from "../a11y";
+import { progressBarA11y, useProgressAnnouncements } from "../progressA11y";
 import { openExternal } from "../links";
 import { getHfToken, setHfToken, clearHfToken } from "../../app/pangramToken";
 import {
@@ -68,6 +73,7 @@ import {
   clearApprovalReminder,
   markAwaitingApproval,
 } from "../../app/aiLensReminder";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AiLens">;
 
@@ -107,6 +113,7 @@ const AUTO_DESCRIPTIONS: Record<AiAutoMode, string> = {
  * ever leaves the phone, and it works offline (plane-mode friendly).
  */
 export function AiLensScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const [state, setState] = useState<PangramState>(() => getPangramState());
   const [tokenSaved, setTokenSaved] = useState(false);
@@ -230,6 +237,7 @@ export function AiLensScreen({ navigation }: Props) {
           : undefined,
         onProgress: (note, frac) => setProgress({ note, frac }),
       });
+      announce("AI Lens model installed");
     } catch (e) {
       if (e instanceof HubError && e.gate === "gate-not-accepted")
         markAwaitingApproval();
@@ -295,6 +303,16 @@ export function AiLensScreen({ navigation }: Props) {
   const working =
     busy || state.phase === "downloading" || state.phase === "preparing";
 
+  // VoiceOver (A20, A2): the install is minutes long — speak its start,
+  // each quarter and (in startDownload) its completion; failures alert.
+  // Status lines that appear in place are announced too.
+  useProgressAnnouncements(
+    "Model install",
+    working && progress ? progress.frac : null,
+  );
+  useAnnounce(state.phase === "error" ? state.error : null);
+  useAnnounce(accessNote);
+
   const step = (n: string, title: string, body: React.ReactNode) => (
     <View style={[styles.step, { borderBottomColor: t.colors.border }]}>
       <View
@@ -317,9 +335,9 @@ export function AiLensScreen({ navigation }: Props) {
         testID="ai-lens-header"
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ ...readable, paddingBottom: 48 }}>
         <View style={[styles.intro, { backgroundColor: t.colors.bgElevated }]}>
-          <Ionicons name="scan-outline" size={18} color={t.colors.accentText} />
+          <Icon name="scan-outline" size={18} color={t.colors.accentText} />
           <Text
             style={[
               t.type.small,
@@ -335,7 +353,7 @@ export function AiLensScreen({ navigation }: Props) {
 
         {state.phase === "ready" ? (
           <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Ionicons
+            <Icon
               name="checkmark-circle"
               size={18}
               color={t.colors.accentText}
@@ -378,6 +396,10 @@ export function AiLensScreen({ navigation }: Props) {
                 onPress={() => void runBench()}
                 disabled={benchRunning}
                 accessibilityRole="button"
+                accessibilityState={{
+                  disabled: benchRunning,
+                  busy: benchRunning,
+                }}
                 accessibilityLabel="Run an AI Lens speed test"
                 style={[styles.inlineBtn, { borderColor: t.colors.border }]}
               >
@@ -416,6 +438,10 @@ export function AiLensScreen({ navigation }: Props) {
                     onPress={() => void retryAne()}
                     disabled={aneRetrying}
                     accessibilityRole="button"
+                    accessibilityState={{
+                      disabled: aneRetrying,
+                      busy: aneRetrying,
+                    }}
                     accessibilityLabel="Retry running AI Lens on the Neural Engine"
                     style={[styles.inlineBtn, { borderColor: t.colors.border }]}
                   >
@@ -451,7 +477,7 @@ export function AiLensScreen({ navigation }: Props) {
         ) : null}
         {state.phase === "downloaded" ? (
           <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Ionicons
+            <Icon
               name="cube-outline"
               size={18}
               color={t.colors.textSecondary}
@@ -470,15 +496,11 @@ export function AiLensScreen({ navigation }: Props) {
         ) : null}
         {state.phase === "error" && state.error ? (
           <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Ionicons
-              name="warning-outline"
-              size={18}
-              color={t.colors.reddit}
-            />
+            <Icon name="warning-outline" size={18} color={t.colors.danger} />
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.reddit, marginLeft: 10, flex: 1 },
+                { color: t.colors.danger, marginLeft: 10, flex: 1 },
               ]}
             >
               {state.error}
@@ -488,18 +510,7 @@ export function AiLensScreen({ navigation }: Props) {
 
         {installed ? (
           <>
-            <Text
-              style={[
-                t.type.caption,
-                {
-                  color: t.colors.textTertiary,
-                  marginHorizontal: spacing.lg,
-                  marginTop: 14,
-                },
-              ]}
-            >
-              WHAT A VERDICT DOES
-            </Text>
+            <SectionHeader title="What a Verdict Does" />
             <Text
               style={[
                 t.type.small,
@@ -533,56 +544,23 @@ export function AiLensScreen({ navigation }: Props) {
                   </Text>
                   <View style={styles.chipRow}>
                     {AI_TREATMENTS.map((tr: AiTreatment) => (
-                      <Pressable
+                      <Chip
                         key={tr}
+                        label={TREATMENT_LABELS[tr]}
+                        role="radio"
+                        selected={policy[key] === tr}
                         onPress={() =>
                           setPolicyState(setAiLensPolicy({ [key]: tr }))
                         }
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: policy[key] === tr }}
                         accessibilityLabel={`${title}: ${TREATMENT_LABELS[tr]}`}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor:
-                              policy[key] === tr
-                                ? t.colors.accentActive
-                                : t.colors.bgElevated,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            t.type.label,
-                            {
-                              color:
-                                policy[key] === tr
-                                  ? t.colors.onAccent
-                                  : t.colors.textSecondary,
-                            },
-                          ]}
-                        >
-                          {TREATMENT_LABELS[tr]}
-                        </Text>
-                      </Pressable>
+                      />
                     ))}
                   </View>
                 </View>
               </View>
             ))}
 
-            <Text
-              style={[
-                t.type.caption,
-                {
-                  color: t.colors.textTertiary,
-                  marginHorizontal: spacing.lg,
-                  marginTop: 14,
-                },
-              ]}
-            >
-              AUTOMATIC CHECKS
-            </Text>
+            <SectionHeader title="Automatic Checks" />
             <Text
               style={[
                 t.type.small,
@@ -603,38 +581,16 @@ export function AiLensScreen({ navigation }: Props) {
               <View style={{ flex: 1 }}>
                 <View style={[styles.chipRow, { marginTop: 0 }]}>
                   {AI_AUTO_MODES.map((mode: AiAutoMode) => (
-                    <Pressable
+                    <Chip
                       key={mode}
+                      label={AUTO_LABELS[mode]}
+                      role="radio"
+                      selected={policy.auto === mode}
                       onPress={() =>
                         setPolicyState(setAiLensPolicy({ auto: mode }))
                       }
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: policy.auto === mode }}
                       accessibilityLabel={`Automatic checks: ${AUTO_LABELS[mode]}`}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor:
-                            policy.auto === mode
-                              ? t.colors.accentActive
-                              : t.colors.bgElevated,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          t.type.label,
-                          {
-                            color:
-                              policy.auto === mode
-                                ? t.colors.onAccent
-                                : t.colors.textSecondary,
-                          },
-                        ]}
-                      >
-                        {AUTO_LABELS[mode]}
-                      </Text>
-                    </Pressable>
+                    />
                   ))}
                 </View>
                 <Text
@@ -690,18 +646,7 @@ export function AiLensScreen({ navigation }: Props) {
               </View>
             ))}
 
-            <Text
-              style={[
-                t.type.caption,
-                {
-                  color: t.colors.textTertiary,
-                  marginHorizontal: spacing.lg,
-                  marginTop: 14,
-                },
-              ]}
-            >
-              SCAN DEPTH
-            </Text>
+            <SectionHeader title="Scan Depth" />
             {(
               [
                 ["Scan pill (per tap)", "scanCap", SCAN_CAP_OPTIONS],
@@ -718,38 +663,16 @@ export function AiLensScreen({ navigation }: Props) {
                   </Text>
                   <View style={styles.chipRow}>
                     {options.map((n) => (
-                      <Pressable
+                      <Chip
                         key={n}
+                        label={String(n)}
+                        role="radio"
+                        selected={policy[key] === n}
                         onPress={() =>
                           setPolicyState(setAiLensPolicy({ [key]: n }))
                         }
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: policy[key] === n }}
                         accessibilityLabel={`${title}: ${n} comments`}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor:
-                              policy[key] === n
-                                ? t.colors.accentActive
-                                : t.colors.bgElevated,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            t.type.label,
-                            {
-                              color:
-                                policy[key] === n
-                                  ? t.colors.onAccent
-                                  : t.colors.textSecondary,
-                            },
-                          ]}
-                        >
-                          {n}
-                        </Text>
-                      </Pressable>
+                      />
                     ))}
                   </View>
                 </View>
@@ -802,6 +725,7 @@ export function AiLensScreen({ navigation }: Props) {
                       onPress={() => void checkAccess()}
                       disabled={working}
                       accessibilityRole="button"
+                      accessibilityState={{ disabled: working, busy: working }}
                       accessibilityLabel="Check whether your access request was approved"
                       style={[
                         styles.inlineBtn,
@@ -883,6 +807,10 @@ export function AiLensScreen({ navigation }: Props) {
                     onPress={() => void saveToken()}
                     disabled={working || !tokenInput.trim()}
                     accessibilityRole="button"
+                    accessibilityState={{
+                      disabled: working || !tokenInput.trim(),
+                      busy,
+                    }}
                     accessibilityLabel="Save token"
                     style={[
                       styles.saveBtn,
@@ -929,6 +857,11 @@ export function AiLensScreen({ navigation }: Props) {
             {working && progress ? (
               <View style={{ paddingHorizontal: spacing.lg, marginTop: 14 }}>
                 <View
+                  {...progressBarA11y(
+                    "Model install progress",
+                    progress.frac,
+                    progress.note,
+                  )}
                   style={[
                     styles.progressTrack,
                     { backgroundColor: t.colors.border },
@@ -950,6 +883,9 @@ export function AiLensScreen({ navigation }: Props) {
                     { color: t.colors.textTertiary, marginTop: 6 },
                   ]}
                   numberOfLines={1}
+                  // Read as the bar's value; don't stop on it twice.
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
                 >
                   {progress.note}
                 </Text>
@@ -960,7 +896,13 @@ export function AiLensScreen({ navigation }: Props) {
               onPress={() => void startDownload()}
               disabled={working || !tokenSaved}
               accessibilityRole="button"
-              accessibilityLabel="Download and install the model"
+              accessibilityLabel={
+                working ? "Installing model" : "Download and install the model"
+              }
+              accessibilityState={{
+                disabled: working || !tokenSaved,
+                busy: working,
+              }}
               style={[
                 styles.bigBtn,
                 {
@@ -1006,12 +948,12 @@ export function AiLensScreen({ navigation }: Props) {
             <Ionicons
               name="trash-outline"
               size={t.iconSize.sm}
-              color={t.colors.reddit}
+              color={t.colors.danger}
             />
             <Text
               style={[
                 t.type.headline,
-                { color: t.colors.reddit, marginLeft: t.spacing.sm },
+                { color: t.colors.danger, marginLeft: t.spacing.sm },
               ]}
             >
               Delete model from device
@@ -1019,7 +961,7 @@ export function AiLensScreen({ navigation }: Props) {
           </Pressable>
         )}
 
-        {installed ? (
+        {installed && tokenSaved ? (
           <Pressable
             onPress={() => {
               void (async () => {
@@ -1037,7 +979,7 @@ export function AiLensScreen({ navigation }: Props) {
             }}
           >
             <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-              {tokenSaved ? "Forget HF token (no longer needed)" : ""}
+              Forget HF token (no longer needed)
             </Text>
           </Pressable>
         ) : null}
@@ -1170,10 +1112,5 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     marginTop: spacing.sm,
     gap: 6,
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
   },
 });

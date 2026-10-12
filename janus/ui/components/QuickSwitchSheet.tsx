@@ -69,7 +69,7 @@ export function QuickSwitchSheet({
           <ListRow
             surface="none"
             icon="logo-reddit"
-            iconTint={t.colors.reddit}
+            iconTint={t.colors.redditText}
             title="Sign in to Reddit"
             subtitle="Browsing Reddit as a guest"
             accessory="chevron"
@@ -79,7 +79,7 @@ export function QuickSwitchSheet({
           <ListRow
             surface="none"
             icon="logo-reddit"
-            iconTint={t.colors.reddit}
+            iconTint={t.colors.redditText}
             title={reddit.username}
             accessibilityLabel={`${reddit.username}, Reddit`}
             accessory={
@@ -92,7 +92,7 @@ export function QuickSwitchSheet({
             key={a.account.id}
             surface="none"
             icon="planet"
-            iconTint={t.colors.lemmy}
+            iconTint={t.colors.lemmyText}
             title={a.account.username}
             accessibilityLabel={`${a.account.username} on ${a.instance}`}
             accessory={<SourcePill source="lemmy" instance={a.instance} />}
@@ -117,7 +117,7 @@ export function QuickSwitchSheet({
                   surface="none"
                   role="radio"
                   icon="planet"
-                  iconTint={t.colors.lemmy}
+                  iconTint={t.colors.lemmyText}
                   title={a.instance}
                   subtitle={a.account.isGuest ? "Guest" : a.account.username}
                   accessory="check"

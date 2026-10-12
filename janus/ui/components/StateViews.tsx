@@ -6,6 +6,9 @@
  *   <ErrorView error onRetry? sourceLabel? />          // human copy per JanusError code; "Try again" Button
  *   <EmptyView title detail? icon? action?={{ label, onPress }} />
  *   <ListSkeleton variant?="post"|"row"|"grid" count? />
+ *
+ * VoiceOver: ErrorView announces "title. detail" when it appears (iOS ignores
+ * the alert role); Error/Empty titles are headers; their glyphs are decorative.
  *        post = PostCard-shaped cards (feeds)          — label "Loading posts"
  *        row  = avatar + two lines (inbox, messages, lists) — label "Loading"
  *        grid = 2-column masonry blocks (gallery)      — label "Loading media"
@@ -24,6 +27,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
+import { useAnnounce } from "../a11y";
+import { Icon } from "./Icon";
 import { useReduceMotion } from "../motion";
 import { JanusError } from "../../core/errors";
 import { Button } from "./Button";
@@ -116,14 +121,16 @@ export function ErrorView({
   const human = humanError(error, sourceLabel);
   const title = titleOverride ?? human.title;
   const detail = detailOverride ?? human.detail;
+  useAnnounce(`${title}. ${detail}`);
   return (
     <View style={styles.center} accessibilityRole="alert" testID="error-view">
-      <Ionicons
+      <Icon
         name="cloud-offline-outline"
         size={40}
         color={t.colors.textTertiary}
       />
       <Text
+        accessibilityRole="header"
         style={[
           t.type.title,
           {
@@ -184,8 +191,9 @@ export function EmptyView({
   const t = useTheme();
   return (
     <View style={styles.center}>
-      <Ionicons name={icon} size={40} color={t.colors.textTertiary} />
+      <Icon name={icon} size={40} color={t.colors.textTertiary} />
       <Text
+        accessibilityRole="header"
         style={[
           t.type.title,
           {

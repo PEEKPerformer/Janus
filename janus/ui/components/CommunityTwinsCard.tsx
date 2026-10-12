@@ -122,11 +122,15 @@ export function CommunityTwinsCard({
   };
 
   const otherColor =
-    twins[0].source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+    twins[0].source === "reddit" ? t.colors.redditText : t.colors.lemmyText;
 
   return (
     <View style={styles.section}>
       <Text
+        accessibilityRole="header"
+        accessibilityLabel={
+          community.source === "reddit" ? "Also on Lemmy" : "Also on Reddit"
+        }
         style={[
           t.type.caption,
           styles.header,
@@ -175,7 +179,7 @@ export function CommunityTwinsCard({
               <Ionicons
                 name={s.verified ? "checkmark-circle" : "sparkles-outline"}
                 size={12}
-                color={s.verified ? t.colors.lemmy : t.colors.textTertiary}
+                color={s.verified ? t.colors.lemmyText : t.colors.textTertiary}
               />
               <Text
                 style={[

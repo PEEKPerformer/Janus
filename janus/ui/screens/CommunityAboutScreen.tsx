@@ -11,13 +11,14 @@ import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { createSwrCache } from "../../app/swrCache";
 import { track } from "../../app/analytics";
-import { compactNumber } from "../format";
+import { compactNumber, spokenCount } from "../format";
 import { isHttpUrl } from "../links";
 import { Markdown } from "../components/Markdown";
 import { CommunityTwinsCard } from "../components/CommunityTwinsCard";
 import { ErrorView, LoadingView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 
@@ -40,6 +41,7 @@ function textOf(rt?: RichText): string | undefined {
  * community simply shows description + stats with no empty rule shell.
  */
 export function CommunityAboutScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapterForEntity } = useAdapters();
   const seed = route.params.community;
@@ -104,7 +106,9 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
       ) : error && !full ? (
         <ErrorView error={error} onRetry={reload} />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: t.spacing.xxl }}>
+        <ScrollView
+          contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
+        >
           {isHttpUrl(community.banner) ? (
             <Image
               source={{ uri: community.banner }}
@@ -137,7 +141,12 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                     community.source === "reddit" ? "logo-reddit" : "planet"
                   }
                   size={t.iconSize.lg}
-                  color={sourceColor}
+                  color={
+                    community.source === "reddit"
+                      ? t.colors.redditText
+                      : t.colors.lemmyText
+                  }
+                  accessible={false}
                 />
               </View>
             )}
@@ -156,7 +165,13 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
           </View>
 
           <View style={styles.statsRow}>
-            <View style={styles.stat}>
+            <View
+              style={styles.stat}
+              accessible
+              accessibilityLabel={`${spokenCount(community.subscriberCount)} ${
+                community.source === "reddit" ? "members" : "subscribers"
+              }`}
+            >
               <Text style={[t.type.title, { color: t.colors.text }]}>
                 {compactNumber(community.subscriberCount)}
               </Text>
@@ -173,7 +188,8 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                     ? `Leave ${community.handle}`
                     : `Join ${community.handle}`
                 }
-                accessibilityState={{ selected: subscribed }}
+                // A31: the label already says Join/Leave; "selected" misled.
+                accessibilityState={{ busy: subBusy }}
                 hitSlop={{ top: 4, bottom: 4 }}
                 style={[
                   styles.joinBtn,
@@ -210,7 +226,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
             <Pressable
               onPress={() => navigation.navigate("Wiki", { community })}
               accessibilityRole="button"
-              accessibilityLabel="Open community wiki"
+              accessibilityLabel="Community wiki"
               style={({ pressed }) => [
                 styles.linkRow,
                 {
@@ -281,6 +297,8 @@ function RuleRow({ index, rule }: { index: number; rule: CommunityRule }) {
         onPress={() => detail && setOpen((o) => !o)}
         accessibilityRole={detail ? "button" : "text"}
         accessibilityLabel={`Rule ${index}: ${rule.name}`}
+        // A31: rules with detail disclose it.
+        accessibilityState={detail ? { expanded: open } : undefined}
         style={styles.ruleHead}
       >
         <Text

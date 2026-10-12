@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ModActionSheet } from "../components/ModActionSheet";
 import { UserTagEditor } from "../components/UserTagEditor";
 import { LemmyLoginModal } from "../components/LemmyLoginModal";
@@ -177,10 +178,65 @@ describe("full-screen login overlays trap VoiceOver", () => {
       screen.getByRole("button", { name: "Close instance picker" }),
     );
     expect(onClose).toHaveBeenCalledTimes(2);
-    // The current instance is marked selected.
+    // The current instance is the checked radio of the set.
     expect(
-      screen.getByRole("button", { name: "lemmy.world" }).props
+      screen.getByRole("radio", { name: "lemmy.world" }).props
         .accessibilityState,
-    ).toEqual(expect.objectContaining({ selected: true }));
+    ).toEqual(expect.objectContaining({ checked: true }));
+  });
+
+  it("each overlay moves VoiceOver focus to its title on open (A3)", () => {
+    jest.useFakeTimers();
+    try {
+      for (const el of [
+        <LemmyLoginModal
+          key="l"
+          adapter={adapter}
+          onSuccess={() => {}}
+          onClose={() => {}}
+        />,
+        <LemmyInstanceModal
+          key="i"
+          current="lemmy.world"
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      ]) {
+        (AccessibilityInfo.sendAccessibilityEvent as jest.Mock).mockClear();
+        const r = render(el);
+        act(() => jest.advanceTimersByTime(400));
+        expect(AccessibilityInfo.sendAccessibilityEvent).toHaveBeenCalledWith(
+          expect.anything(),
+          "focus",
+        );
+        r.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("LemmyLoginModal speaks a failed login and reports busy (A2, A31)", async () => {
+    let reject: (e: Error) => void = () => {};
+    const failing = {
+      instance: "lemmy.world",
+      completeLogin: jest.fn(() => new Promise((_res, rej) => (reject = rej))),
+    } as unknown as SourceAdapter;
+    render(
+      <LemmyLoginModal
+        adapter={failing}
+        onSuccess={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.changeText(screen.getByLabelText("Username or email"), "bob");
+    fireEvent.changeText(screen.getByLabelText("Password"), "pw");
+    fireEvent.press(screen.getByRole("button", { name: "Log in" }));
+    const busyBtn = screen.getByRole("button", { name: "Logging in" });
+    expect(busyBtn.props.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => reject(new Error("Incorrect password")));
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toContain("Couldn't log in. Incorrect password");
   });
 });

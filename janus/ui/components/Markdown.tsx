@@ -331,7 +331,10 @@ function renderToken(
         key={idx}
         source={{ uri: tok.url }}
         style={styles.emoji}
-        accessibilityLabel={`:${tok.content}:`}
+        // expo-image is skipped by VoiceOver unless `accessible` (A36).
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`${tok.content.replace(/_/g, " ")} emoji`}
         contentFit="contain"
         cachePolicy="memory-disk"
       />
@@ -362,20 +365,25 @@ function SpoilerText({
   t: Theme;
 }) {
   const [revealed, setRevealed] = useState(false);
+  if (revealed) return <Text style={{ color }}>{content}</Text>;
+  // Unrevealed: the bar is drawn from no-break spaces, NOT the hidden text in
+  // a transparent colour — VoiceOver reads a paragraph's whole string, so the
+  // real text would be spoken (A8). Roughly the text's width, capped.
   return (
     <Text
       onPress={() => setRevealed(true)}
-      accessibilityRole="button"
-      accessibilityLabel={revealed ? content : "Spoiler. Tap to reveal."}
-      style={
-        revealed
-          ? { color }
-          : { color: "transparent", backgroundColor: t.colors.textTertiary }
-      }
+      accessibilityRole="link"
+      accessibilityLabel="Spoiler, double-tap to reveal"
+      style={{ color, backgroundColor: t.colors.textTertiary }}
     >
-      {content}
+      {spoilerBar(content)}
     </Text>
   );
+}
+
+/** The placeholder run drawn for an unrevealed spoiler. */
+export function spoilerBar(content: string): string {
+  return "\u00a0".repeat(Math.max(3, Math.min(content.length, 40)));
 }
 
 /** A GFM pipe table — header row bold, equal-width columns, per-column align. */
@@ -413,6 +421,10 @@ function MarkdownTable({
   const table = (
     <View style={[styles.table, { borderColor: t.colors.border }]}>
       <View
+        // VoiceOver reads a table row by row (A36): the header row announces
+        // the table's shape, each body row pairs its cells with their headers.
+        accessible
+        accessibilityLabel={tableA11yHeader(block)}
         style={[
           styles.tableRow,
           {
@@ -426,6 +438,8 @@ function MarkdownTable({
       {block.rows.map((r, ri) => (
         <View
           key={ri}
+          accessible
+          accessibilityLabel={tableA11yRow(block, ri)}
           style={[
             styles.tableRow,
             {
@@ -444,17 +458,38 @@ function MarkdownTable({
   );
   if (!wide) return table;
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator
-      accessibilityLabel={`Table, ${cols} columns. Scroll sideways for more.`}
-    >
+    <ScrollView horizontal showsHorizontalScrollIndicator>
       {table}
     </ScrollView>
   );
 }
 
 const TABLE_COL_WIDTH = 120;
+
+/** VoiceOver label for a table's header row: its shape, then the headers. */
+export function tableA11yHeader(
+  block: Extract<Block, { type: "table" }>,
+): string {
+  const n = block.rows.length;
+  const cols = block.header.length;
+  return `Table, ${cols} ${cols === 1 ? "column" : "columns"}, ${n} ${
+    n === 1 ? "row" : "rows"
+  }. ${block.header.map(inlineToPlain).join(", ")}`;
+}
+
+/** VoiceOver label for body row `ri`: each cell paired with its header. */
+export function tableA11yRow(
+  block: Extract<Block, { type: "table" }>,
+  ri: number,
+): string {
+  const row = block.rows[ri] ?? [];
+  const cells = block.header.map((h, j) => {
+    const head = inlineToPlain(h).trim();
+    const val = inlineToPlain(row[j] ?? "").trim() || "empty";
+    return head ? `${head}: ${val}` : val;
+  });
+  return `Row ${ri + 1}. ${cells.join(", ")}`;
+}
 
 /** A real, collapsible inline image — replaces the old "🖼 image" text link. */
 function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
@@ -502,7 +537,14 @@ function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
       </Pressable>
       {!collapsed ? (
         <Pressable
-          onPress={() => openImageViewer([uri], 0)}
+          onPress={() =>
+            openImageViewer(
+              [uri],
+              0,
+              undefined,
+              alt?.trim() ? [label] : undefined,
+            )
+          }
           accessibilityRole="imagebutton"
           accessibilityLabel={`Open image: ${label}`}
         >
@@ -770,6 +812,71 @@ export function markdownToPlainText(src: string): string {
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .join(". ");
+}
+
+/** A link or image found in a markdown body (for VoiceOver custom actions). */
+export interface MarkdownLink {
+  kind: "link" | "image";
+  /** The link text / image alt ("" when the image has none). */
+  text: string;
+  url: string;
+}
+
+/** Every inline-bearing string of a block (paragraph, list items, cells…). */
+function blockInlineTexts(b: Block): string[] {
+  switch (b.type) {
+    case "heading":
+    case "quote":
+    case "paragraph":
+      return [b.text];
+    case "list":
+      return b.items;
+    case "table":
+      return [...b.header, ...b.rows.flat()];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The links and images in a markdown body, in reading order, de-duplicated by
+ * URL. A comment row is one VoiceOver element, so these become its "Open
+ * link: …" custom actions (A7). Custom emoji are not links.
+ */
+export function markdownLinks(src: string): MarkdownLink[] {
+  if (!src?.trim()) return [];
+  const out: MarkdownLink[] = [];
+  const seen = new Set<string>();
+  for (const b of parseBlocks(src)) {
+    for (const text of blockInlineTexts(b)) {
+      for (const tok of tokenizeInline(text)) {
+        if (tok.type !== "link" && tok.type !== "image") continue;
+        if (seen.has(tok.url)) continue;
+        seen.add(tok.url);
+        out.push({ kind: tok.type, text: tok.content, url: tok.url });
+      }
+    }
+  }
+  return out;
+}
+
+/** The `>!spoiler!<` texts in a markdown body, in reading order. */
+export function markdownSpoilers(src: string): string[] {
+  if (!src?.trim()) return [];
+  const out: string[] = [];
+  for (const b of parseBlocks(src))
+    for (const text of blockInlineTexts(b))
+      for (const tok of tokenizeInline(text))
+        if (tok.type === "spoiler") out.push(tok.content);
+  return out;
+}
+
+/** Short spoken name for a link: its text, or the URL's host when bare. */
+export function linkSpokenName(l: MarkdownLink): string {
+  const text = l.text.trim();
+  if (text && text !== l.url) return text;
+  const m = /^https?:\/\/(?:www\.)?([^/?#]+)/i.exec(l.url);
+  return m ? m[1] : l.url;
 }
 
 // ---------------------------------------------------------------------------

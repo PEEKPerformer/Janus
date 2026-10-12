@@ -35,6 +35,7 @@ import {
 } from "../markdownEditor";
 import type { CustomEmoji } from "../../core/model";
 import type { JanusFile, SourceAdapter } from "../../core/adapter";
+import { announce, focusOn } from "../a11y";
 
 /** Imperative handle (W7 quote insert, focus after restoring a draft). */
 export interface MarkdownInputHandle {
@@ -248,6 +249,10 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
           valueRef.current = next;
           onChangeValue(next);
           setAltPrompt({ start: v.indexOf(token), end: 0, alt: "", url });
+          // The placeholder just turned into a link — say so (A2).
+          announce(
+            "Image uploaded. Add alt text is available below the field.",
+          );
         }
       } catch (e) {
         const v = valueRef.current;
@@ -364,7 +369,12 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
       loading={mentions.loading}
       onSelect={(item) => {
         const r = mentions.select(item);
-        if (r) apply(r);
+        if (r) {
+          apply(r);
+          // The tapped suggestion disappears: put VoiceOver back in the
+          // field it was typing in (A3).
+          focusOn(inputRef, 150);
+        }
       }}
     />
   ) : altTarget && !previewing ? (

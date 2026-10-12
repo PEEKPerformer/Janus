@@ -27,9 +27,9 @@ describe("ZoomableImage", () => {
         />
       </FakeBackdrop>,
     );
-    expect(
-      tree.getByLabelText(/Double-tap to zoom, swipe to close/),
-    ).toBeTruthy();
+    // A14: a plain image element for VoiceOver (no gesture hint, which is
+    // wrong under VoiceOver); the viewer supplies alt text / "Image i of n".
+    expect(tree.getByRole("image", { name: "Image" })).toBeTruthy();
   });
 
   it("accepts a low-res placeholder uri", () => {
@@ -43,9 +43,9 @@ describe("ZoomableImage", () => {
         onZoomChange={() => {}}
       />,
     );
-    expect(
-      tree.getByLabelText(/Double-tap to zoom, swipe to close/),
-    ).toBeTruthy();
+    // A14: a plain image element for VoiceOver (no gesture hint, which is
+    // wrong under VoiceOver); the viewer supplies alt text / "Image i of n".
+    expect(tree.getByRole("image", { name: "Image" })).toBeTruthy();
   });
   it("zoom-only mode (the Reel): no swipe-to-close, custom label", () => {
     const tree = render(

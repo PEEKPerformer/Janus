@@ -91,6 +91,23 @@ describe("CommentComposer — drafts (W1)", () => {
     screen.unmount();
     expect(peekCommentDraft("reply:c4")).toBe("try me");
   });
+
+  it("speaks the submit error (iOS has no live regions, A2)", () => {
+    const { rerender } = setup({ draftKey: "reply:c6" });
+    rerender(
+      <CommentComposer
+        contextLabel="Replying to u/bob"
+        submitting={false}
+        draftKey="reply:c6"
+        error="Couldn't post your reply — try again"
+        onSubmit={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(
+      (globalThis as { __announcements?: string[] }).__announcements,
+    ).toContain("Couldn't post your reply — try again");
+  });
 });
 
 describe("CommentComposer — cancel guard (W1, W26)", () => {

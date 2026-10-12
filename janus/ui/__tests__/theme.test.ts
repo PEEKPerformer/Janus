@@ -193,3 +193,28 @@ describe("singleLineInputType", () => {
     expect(type.body.lineHeight).toBe(21);
   });
 });
+
+describe("vote/source text tokens (A13)", () => {
+  it("clear 4.5:1 on every content surface in both schemes", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readableText } = require("../theme") as typeof import("../theme");
+    for (const p of [palettes.light, palettes.dark]) {
+      for (const k of [
+        "upvoteText",
+        "downvoteText",
+        "redditText",
+        "lemmyText",
+      ] as const) {
+        for (const s of [p.bg, p.card, p.bgElevated, p.cardPressed]) {
+          expect(contrastRatio(p[k], s)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      // An arbitrary server colour (a pale flair) becomes legible text.
+      const flair = readableText("#ffd635", p);
+      expect(contrastRatio(flair, p.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(readableText("not-a-colour", p)).toBe(p.text);
+    }
+    // Dark mode already passed: unchanged.
+    expect(palettes.dark.upvoteText).toBe(palettes.dark.upvote);
+  });
+});

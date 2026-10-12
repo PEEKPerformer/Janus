@@ -4,23 +4,29 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
-  type AccessibilityActionEvent,
   type AccessibilityActionInfo,
 } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
-import { radius, readableOn, useTheme } from "../theme";
+import { radius, readableOn, readableText, useTheme } from "../theme";
 import { gridSource, targetPixels } from "../mediaSize";
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
 import { useSettings } from "../SettingsContext";
-import { compactNumber, relativeTime } from "../format";
+import {
+  compactNumber,
+  relativeTime,
+  spokenCount,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
 import { lemmyHome } from "../federation";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import { chipColorFor, chipLabelFor } from "../../app/aiLensPolicy";
+import { a11yActionProps } from "../a11y";
+import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
 import { InlineVideo } from "./InlineVideo";
 import { PollView } from "./PollView";
@@ -82,12 +88,21 @@ export interface PostCardProps {
   onSave?: () => void;
   /** "More actions" (the post menu). Falls back to onLongPress. */
   onMore?: () => void;
+  /** VoiceOver name of that action when it isn't the post menu (default "More actions"). */
+  moreLabel?: string;
+  /**
+   * The post open in the split-view detail pane (I4): reported to VoiceOver
+   * as selected. The visual highlight is drawn by FeedRow.
+   */
+  selected?: boolean;
 }
 
 export const PostCard = React.memo(function PostCard({
   post,
   onPress,
   onLongPress,
+  moreLabel = "More actions",
+  selected,
   companions,
   onOpenMerged,
   onOpenImage,
@@ -105,7 +120,8 @@ export const PostCard = React.memo(function PostCard({
 }: PostCardProps) {
   const t = useTheme();
   const { settings } = useSettings();
-  const { width: winW } = useWindowDimensions();
+  // I12: size renditions by the pane the card sits in (split view), not the window.
+  const winW = usePaneWidth();
   // Reactive: a memoized card already on screen re-picks its source when
   // connectivity drops or returns.
   const offline = useOffline();
@@ -167,6 +183,8 @@ export const PostCard = React.memo(function PostCard({
     ) : null;
   const sourceColor =
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  // The pin glyph is a status mark on the card surface: text-safe tone.
+  const pinColor = t.colors.lemmyText;
   // Filled tag: the darker "active" brand tones clear 4.5:1 under white text.
   const sourceFill =
     post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
@@ -252,18 +270,71 @@ export const PostCard = React.memo(function PostCard({
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
   const hasIcon = isHttpUrl(post.community.icon);
 
+  // "+N new" since your last visit to this thread (RIF-style).
+  const visit = getVisit(post.id);
+  const grownComments = visit ? post.commentCount - visit.commentCount : 0;
+
+  // Same origin key as the drawer and the Reel's tag (reelSourceTag). With
+  // the tag shown, the name drops its "@home" — the pill already says it.
+  const originLabel = originKeyOf({
+    source: post.source,
+    instance: post.instance,
+    handle: post.community.handle,
+  });
+  const aiChipLabel = aiVerdict
+    ? chipLabelFor(aiVerdict.index, showHumanChip)
+    : aiPending
+      ? "judging…"
+      : null;
+
   const voteWord =
     post.userVote === Vote.Up
       ? ", upvoted"
       : post.userVote === Vote.Down
         ? ", downvoted"
         : "";
-  const a11y =
-    `${post.community.handle}, ${relativeTime(post.createdAt)}` +
-    `${post.isNSFW ? ", NSFW" : ""}${post.isStickied ? ", pinned" : ""}. ` +
-    `${post.title}. ${post.scoreHidden ? "" : `${compactNumber(post.score)} points${voteWord}, `}` +
-    `${compactNumber(post.commentCount)} comments, by ${post.author.handle}` +
-    `${post.saved ? ", saved" : ""}`;
+  // What kind of media the card shows (VoiceOver can't see the thumbnail).
+  const mediaKind = isVideo
+    ? video?.isGif
+      ? "GIF"
+      : "Video"
+    : isLinkPost
+      ? `Link to ${hostname(externalUrl!)}`
+      : galleryImages.length > 1
+        ? `Gallery, ${galleryImages.length} images`
+        : imageUri
+          ? "Image"
+          : post.poll
+            ? "Poll"
+            : crossPost
+              ? `Crosspost from ${crossPost.community.handle}`
+              : "";
+  // Title first (A10). A pinned post leads with "Pinned." so the status is
+  // heard before the title (and stays a stable, regex-friendly prefix).
+  const a11y = [
+    post.isStickied ? "Pinned" : "",
+    post.title,
+    `${post.community.handle}${showSource ? ` on ${originLabel}` : ""}, ` +
+      spokenRelativeTime(post.createdAt) +
+      (post.isNSFW ? ", NSFW" : "") +
+      (post.isSpoiler ? ", spoiler" : "") +
+      (post.flair?.text ? `, flair: ${post.flair.text}` : ""),
+    mediaKind,
+    aiChipLabel ? `AI Lens: ${aiChipLabel.replace("…", "")}` : "",
+    [
+      post.scoreHidden
+        ? ""
+        : `${spokenQuantity(post.score, "point")}${voteWord}`,
+      spokenQuantity(post.commentCount, "comment"),
+      grownComments > 0 ? `${spokenCount(grownComments)} new` : "",
+      `by ${post.author.handle}`,
+      post.saved ? "saved" : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  ]
+    .filter(Boolean)
+    .join(". ");
 
   // VoiceOver can't reach the swipe gestures or the nested community button,
   // so expose them as actions on the card itself.
@@ -286,9 +357,24 @@ export const PostCard = React.memo(function PostCard({
       name: "openCommunity",
       label: `Open ${post.community.handle}`,
     });
-  if (more) a11yActions.push({ name: "more", label: "More actions" });
-  const onA11yAction = (e: AccessibilityActionEvent) => {
-    switch (e.nativeEvent.actionName) {
+  // Nested controls hidden inside the single card element (A6).
+  const mediaAction = isVideo
+    ? "Play video"
+    : isLinkPost || (link && !galleryImages.length)
+      ? "Open link"
+      : galleryImages.length > 1
+        ? "View images"
+        : galleryImages.length
+          ? "View image"
+          : null;
+  if (mediaAction) a11yActions.push({ name: "media", label: mediaAction });
+  if (companionCount > 0 && onOpenMerged)
+    a11yActions.push({ name: "merged", label: "View all discussions" });
+  if (crossPost)
+    a11yActions.push({ name: "crosspost", label: "Open original post" });
+  if (more) a11yActions.push({ name: "more", label: moreLabel });
+  const onA11yAction = (name: string) => {
+    switch (name) {
       case "upvote":
         onUpvote?.();
         break;
@@ -301,6 +387,19 @@ export const PostCard = React.memo(function PostCard({
       case "openCommunity":
         onOpenCommunity?.(post.community);
         break;
+      case "media":
+        if (!isVideo && !isLinkPost && !galleryImages.length && link)
+          void openExternal(link.url);
+        else openThumb();
+        break;
+      case "merged":
+        onOpenMerged?.();
+        break;
+      case "crosspost":
+        if (!crossPost) break;
+        if (onOpenPost) onOpenPost(crossPost);
+        else onPress();
+        break;
       case "more":
         more?.();
         break;
@@ -310,18 +409,11 @@ export const PostCard = React.memo(function PostCard({
     accessibilityRole: "button" as const,
     accessibilityLabel: a11y,
     accessibilityHint: "Opens the post",
-    accessibilityActions: a11yActions.length ? a11yActions : undefined,
-    onAccessibilityAction: a11yActions.length ? onA11yAction : undefined,
+    accessibilityState: selected ? { selected: true } : undefined,
+    ...a11yActionProps(a11yActions, onA11yAction),
     testID: "post-card",
   };
 
-  // Same origin key as the drawer and the Reel's tag (reelSourceTag). With
-  // the tag shown, the name drops its "@home" — the pill already says it.
-  const originLabel = originKeyOf({
-    source: post.source,
-    instance: post.instance,
-    handle: post.community.handle,
-  });
   const communityLabel = showSource
     ? nameBesideOrigin({
         source: post.source,
@@ -349,13 +441,9 @@ export const PostCard = React.memo(function PostCard({
     </View>
   ) : null;
 
-  const aiChipLabel = aiVerdict
-    ? chipLabelFor(aiVerdict.index, showHumanChip)
-    : aiPending
-      ? "judging…"
-      : null;
+  // The verdict ramp is a fixed hue set; step it to 4.5:1 on this scheme.
   const aiChipColor = aiVerdict
-    ? chipColorFor(aiVerdict.index)
+    ? readableText(chipColorFor(aiVerdict.index), t.colors)
     : t.colors.textTertiary;
   const aiChip = aiChipLabel ? (
     <Text
@@ -417,7 +505,7 @@ export const PostCard = React.memo(function PostCard({
           <Ionicons
             name="pin"
             size={12}
-            color={t.colors.lemmy}
+            color={pinColor}
             style={{ marginLeft: 6 }}
           />
         ) : null}
@@ -428,9 +516,9 @@ export const PostCard = React.memo(function PostCard({
   // Your vote, at a glance: the score takes the vote colour.
   const scoreColor =
     post.userVote === Vote.Up
-      ? t.colors.upvote
+      ? t.colors.upvoteText
       : post.userVote === Vote.Down
-        ? t.colors.downvote
+        ? t.colors.downvoteText
         : t.colors.textSecondary;
   const footer = (
     <View
@@ -465,25 +553,20 @@ export const PostCard = React.memo(function PostCard({
         >
           {compactNumber(post.commentCount)}
         </Text>
-        {(() => {
-          // "+N new" since your last visit to this thread (RIF-style).
-          const visit = getVisit(post.id);
-          const grown = visit ? post.commentCount - visit.commentCount : 0;
-          return grown > 0 ? (
-            <Text
-              style={[
-                t.type.small,
-                {
-                  color: t.colors.accentText,
-                  fontWeight: "700",
-                  marginLeft: 5,
-                },
-              ]}
-            >
-              +{compactNumber(grown)}
-            </Text>
-          ) : null;
-        })()}
+        {grownComments > 0 ? (
+          <Text
+            style={[
+              t.type.small,
+              {
+                color: t.colors.accentText,
+                fontWeight: "700",
+                marginLeft: 5,
+              },
+            ]}
+          >
+            +{compactNumber(grownComments)}
+          </Text>
+        ) : null}
       </View>
       {post.saved ? (
         <Ionicons
@@ -505,6 +588,17 @@ export const PostCard = React.memo(function PostCard({
       </Text>
     </View>
   );
+
+  // Server flair colours are arbitrary: on a server fill, use the legible
+  // ink for that fill; on our surface, step the server ink to 4.5:1.
+  const flairBg = post.flair?.backgroundColor;
+  const flairHex = flairBg && /^#[0-9a-f]{6}$/i.test(flairBg) ? flairBg : null;
+  const flairFill = flairHex ?? t.colors.bgElevated;
+  const flairInk = flairHex
+    ? readableOn(flairHex)
+    : post.flair?.textColor
+      ? readableText(post.flair.textColor, t.colors)
+      : t.colors.textSecondary;
 
   const cardStyle = ({ pressed }: { pressed: boolean }) => [
     styles.card,
@@ -661,19 +755,12 @@ export const PostCard = React.memo(function PostCard({
           style={[
             styles.flair,
             {
-              backgroundColor:
-                post.flair.backgroundColor || t.colors.bgElevated,
+              backgroundColor: flairFill,
               borderColor: t.colors.border,
             },
           ]}
         >
-          <Text
-            style={[
-              t.type.small,
-              { color: post.flair.textColor || t.colors.textSecondary },
-            ]}
-            numberOfLines={1}
-          >
+          <Text style={[t.type.small, { color: flairInk }]} numberOfLines={1}>
             {post.flair.text}
           </Text>
         </View>

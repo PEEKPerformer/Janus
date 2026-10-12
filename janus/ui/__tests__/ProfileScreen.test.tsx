@@ -137,6 +137,39 @@ describe("ProfileScreen", () => {
     );
   });
 
+  it("a saved comment can be filed under a category via a custom action (A19)", async () => {
+    const getUserContent = jest.fn(async (_id: unknown, kind: string) => ({
+      items: kind === "saved" ? [comments[0]] : posts,
+    }));
+    const ownAccount = {
+      id: userId,
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "alice",
+      isGuest: false,
+    };
+    const adapters = makeAdapters({
+      lemmy: { account: ownAccount, getUser: async () => user, getUserContent },
+    });
+    renderWithAdapters(<ProfileScreen {...props} />, { adapters });
+    fireEvent.press(await screen.findByLabelText("Saved"));
+    const row = await screen.findByLabelText(/^Comment in /);
+    // The tab bar is a tab list.
+    expect(
+      screen.root.findAll(
+        (n: { type: unknown; props: { accessibilityRole?: string } }) =>
+          typeof n.type === "string" && n.props.accessibilityRole === "tablist",
+      ).length,
+    ).toBe(1);
+    expect(
+      row.props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toEqual(["File under category"]);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "category" },
+    });
+    expect(await screen.findByText("File under category")).toBeTruthy();
+  });
+
   it("shows comment context and opens the thread at the comment on tap", async () => {
     const withContext = {
       ...comments[0],
@@ -172,11 +205,12 @@ describe("ProfileScreen", () => {
     expect(await screen.findByText("churning@lemmy.world")).toBeTruthy();
     expect(screen.getByText(/Daily Question Thread/)).toBeTruthy();
 
-    fireEvent.press(
-      screen.getByLabelText(
-        "Comment in churning@lemmy.world. Opens the thread.",
-      ),
+    // A19: the label carries the comment (time, points, post, excerpt).
+    const row = screen.getByLabelText(
+      /^Comment in churning@lemmy\.world, .+, -?\d.* points?, on Daily Question Thread/,
     );
+    expect(row.props.accessibilityHint).toBe("Opens the thread");
+    fireEvent.press(row);
     await waitFor(() =>
       expect(getPost).toHaveBeenCalledWith(withContext.postId),
     );

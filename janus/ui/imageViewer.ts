@@ -7,11 +7,14 @@
  *
  * `placeholders[i]`, when given, is an already-cached low-res copy of
  * `images[i]` (a feed thumbnail) the viewer shows until the full image decodes.
+ * `labels[i]`, when given, is its VoiceOver label (markdown alt text, a
+ * caption); the viewer falls back to "Image i of n".
  */
 export type ImageViewerOpener = (
   images: string[],
   index: number,
   placeholders?: string[],
+  labels?: string[],
 ) => void;
 
 let opener: ImageViewerOpener | null = null;
@@ -24,6 +27,7 @@ export function openImageViewer(
   images: string[],
   index = 0,
   placeholders?: string[],
+  labels?: string[],
 ): void {
-  if (images.length) opener?.(images, index, placeholders);
+  if (images.length) opener?.(images, index, placeholders, labels);
 }

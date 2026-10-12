@@ -53,4 +53,44 @@ describe("MessagesScreen", () => {
       await screen.findByText("Open someone's profile and tap Message"),
     ).toBeTruthy();
   });
+
+  it("labels a conversation with who, unread, source, time and excerpt (A18)", async () => {
+    const bob = {
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "user",
+        nativeId: "bob",
+      }),
+      handle: "bob@lemmy.world",
+      name: "bob",
+    };
+    const convo: any = {
+      id: bob.id,
+      source: "lemmy",
+      instance: "lemmy.world",
+      correspondent: bob,
+      unreadCount: 2,
+      lastMessage: {
+        id: "m1",
+        source: "lemmy",
+        instance: "lemmy.world",
+        read: false,
+        createdAt: Date.now() - 5 * 60_000,
+        from: bob,
+        to: bob,
+        body: { text: "**See** you tomorrow" },
+        fromMe: false,
+      },
+    };
+    const adapters = makeAdapters({
+      lemmy: { ...me, getConversations: async () => ({ items: [convo] }) },
+    });
+    renderWithAdapters(<MessagesScreen {...props} />, { adapters });
+    expect(
+      await screen.findByLabelText(
+        "Conversation with bob@lemmy.world, 2 unread, lemmy.world, 5 minutes ago. See you tomorrow",
+      ),
+    ).toBeTruthy();
+  });
 });

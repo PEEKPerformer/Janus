@@ -1,10 +1,11 @@
 import React from "react";
-import { act, waitFor } from "@testing-library/react-native";
+import { act, screen, waitFor } from "@testing-library/react-native";
 import { StackActions } from "@react-navigation/native";
 import { DeepLinkHandler, __resetInitialUrlForTests } from "../DeepLinkHandler";
 import { useAdapters } from "../AdapterContext";
 import { openLink } from "../links";
 import { makeAdapters, renderWithAdapters } from "./testUtils";
+import { ToastProvider } from "../components/Toast";
 
 const mockInitialUrl: { current: string | null } = { current: null };
 jest.mock("expo-linking", () => ({
@@ -55,6 +56,22 @@ describe("DeepLinkHandler", () => {
   beforeEach(() => {
     mockInitialUrl.current = null;
     __resetInitialUrlForTests();
+  });
+
+  it("a recognised link that can't be resolved shows a toast (A36)", async () => {
+    const getCommunity = jest.fn(async () => {
+      throw new Error("404");
+    });
+    const navRef = makeNavRef();
+    mockInitialUrl.current = "https://www.reddit.com/r/doesnotexist";
+    renderWithAdapters(
+      <ToastProvider>
+        <DeepLinkHandler navRef={navRef as any} />
+      </ToastProvider>,
+      { adapters: makeAdapters({ reddit: { getCommunity } as any }) },
+    );
+    expect(await screen.findByText("Couldn't open that link")).toBeTruthy();
+    expect(navRef.dispatch).not.toHaveBeenCalled();
   });
 
   it("a Reddit community link pushes the Community route (X2)", async () => {

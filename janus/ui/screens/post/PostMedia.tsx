@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
@@ -42,7 +43,7 @@ export function PostMedia({
   ) => void;
 }) {
   const t = useTheme();
-  const { width } = useWindowDimensions();
+  const width = usePaneWidth();
   const [revealed, setRevealed] = useState(false);
 
   const image = post.media.find(
@@ -93,12 +94,13 @@ export function PostMedia({
       : isHttpUrl(image.thumbnailUrl) && image.thumbnailUrl !== imageUri
         ? image.thumbnailUrl
         : undefined;
-  const title = post.title;
+  // The title is the heading right above; repeating it here made VoiceOver
+  // read it twice (A32). Posts carry no caption/alt text to prefer instead.
   const label = obscured
     ? `${obscureLabel} image, hidden. Double-tap to reveal.`
     : count > 1
-      ? `Image 1 of ${count}: ${title}`
-      : `View image: ${title}`;
+      ? `Gallery, ${count} images. Double-tap to open`
+      : "View image";
 
   return (
     <Pressable

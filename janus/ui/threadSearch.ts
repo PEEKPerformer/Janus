@@ -18,7 +18,7 @@ export function findThreadMatches(
     const v = visible[i];
     if (v.loadMore) continue;
     const body = v.comment.body.text?.toLowerCase() ?? "";
-    const author = v.comment.author.handle.toLowerCase();
+    const author = v.comment.author.handle?.toLowerCase() ?? "";
     if (body.includes(q) || author.includes(q)) out.push(i);
   }
   return out;

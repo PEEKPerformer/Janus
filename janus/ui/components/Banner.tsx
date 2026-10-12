@@ -13,7 +13,7 @@
  *     primaryAction?: { label: string; onPress: () => void }    // filled Button (sm)
  *     secondaryAction?: { label: string; onPress: () => void }  // ghost Button (sm)
  *     onDismiss?: () => void            // shows a separate 44pt close IconButton
- *     dismissLabel?: string             // default "Dismiss"
+ *     dismissLabel?: string             // default "Dismiss <title>" ("Dismiss" without a title)
  *     compact?: boolean                 // single-line strip: no card margin/radius (pinned strips)
  *     testID?, style?
  *   />
@@ -87,12 +87,15 @@ export function Banner({
   primaryAction,
   secondaryAction,
   onDismiss,
-  dismissLabel = "Dismiss",
+  dismissLabel: dismissLabelProp,
   compact,
   testID,
   style,
 }: BannerProps) {
   const t = useTheme();
+  // Name what is being dismissed when there are several banners on screen.
+  const dismissLabel =
+    dismissLabelProp ?? (title ? `Dismiss ${title}` : "Dismiss");
   const c = t.colors;
   const accent = toneColor(c, tone);
   const tinted = tone === "promo";

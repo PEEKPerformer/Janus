@@ -60,7 +60,13 @@ export type RootStackParamList = {
   /** One watch's current results, newest first, NEW-badged. */
   WatchResults: { id: string };
   /** `placeholders[i]` = a cached low-res copy of `images[i]`, shown until it decodes. */
-  ImageViewer: { images: string[]; index?: number; placeholders?: string[] };
+  ImageViewer: {
+    images: string[];
+    index?: number;
+    placeholders?: string[];
+    /** VoiceOver label per image (alt text); default "Image i of n". */
+    labels?: string[];
+  };
   /**
    * TikTok-style media reel opened at `postId` (and its `mediaIndex`th slide).
    * Live over a feed when `sessionId` matches the registered reel session

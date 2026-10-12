@@ -532,6 +532,10 @@ describe("OnboardingScreen — AI Lens, privacy, accessibility", () => {
     const progress = screen.getByTestId("onboarding-progress");
     expect(progress.props.accessibilityRole).toBe("progressbar");
     expect(progress.props.accessibilityValue.text).toBe("Step 2 of 7");
+    // The title VoiceOver lands on carries it too, as its value (A35).
+    expect(title("Where do you read?").props.accessibilityValue).toEqual({
+      text: "Step 2 of 7",
+    });
   });
 
   it("sources are checkboxes, both checked by default", async () => {

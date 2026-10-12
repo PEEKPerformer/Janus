@@ -4,9 +4,10 @@ import { Image } from "expo-image";
 import type { Post } from "../../../core/model";
 import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
-import { radius, spacing, useTheme } from "../../theme";
-import { relativeTime } from "../../format";
+import { radius, readableText, spacing, useTheme } from "../../theme";
+import { relativeTime, spokenRelativeTime } from "../../format";
 import { isHttpUrl } from "../../links";
+import { a11yActionProps } from "../../a11y";
 import { isMediaPost } from "../../mediaSize";
 import { JText } from "../../components/JText";
 import { Chip } from "../../components/Chip";
@@ -111,7 +112,7 @@ export const PostHeader = React.memo(function PostHeader({
           accessibilityRole="button"
           accessibilityLabel={`Open ${post.community.handle}`}
           testID="post-community-link"
-          hitSlop={6}
+          hitSlop={8}
           style={styles.community}
         >
           {isHttpUrl(post.community.icon) ? (
@@ -136,13 +137,29 @@ export const PostHeader = React.memo(function PostHeader({
           tone="tertiary"
           numberOfLines={1}
           style={{ marginLeft: 6 }}
+          accessibilityLabel={`${spokenRelativeTime(post.createdAt)}${
+            edited ? ", edited" : ""
+          }`}
         >
           · {relativeTime(post.createdAt)}
           {edited ? " · edited" : ""}
         </JText>
       </View>
       {post.isNSFW || post.isSpoiler || pinned || locked || post.flair?.text ? (
-        <View style={styles.tags}>
+        <View
+          style={styles.tags}
+          // One stop for all tags (A32), not one per micro badge.
+          accessible
+          accessibilityLabel={[
+            post.isNSFW ? "NSFW" : null,
+            post.isSpoiler ? "Spoiler" : null,
+            pinned ? "Pinned" : null,
+            locked ? "Locked" : null,
+            post.flair?.text ? `Flair: ${post.flair.text}` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        >
           {post.isNSFW ? (
             <MicroTag label="NSFW" color={t.colors.danger} />
           ) : null}
@@ -167,9 +184,14 @@ export const PostHeader = React.memo(function PostHeader({
         onPress={actions.openAuthor}
         onLongPress={actions.tagAuthor}
         accessibilityRole="button"
-        accessibilityLabel={`View ${post.author.handle}'s profile`}
-        accessibilityHint="Long-press to tag"
-        hitSlop={6}
+        accessibilityLabel={`View ${post.author.handle}'s profile${
+          authorTag ? `, tagged ${authorTag.label}` : ""
+        }`}
+        accessibilityHint="Opens their profile"
+        {...a11yActionProps([{ name: "tag", label: "Tag user" }], () =>
+          actions.tagAuthor(),
+        )}
+        hitSlop={8}
         style={styles.author}
       >
         <JText
@@ -186,7 +208,10 @@ export const PostHeader = React.memo(function PostHeader({
             numberOfLines={1}
             style={[
               styles.tag,
-              { color: authorTag.color, borderColor: authorTag.color },
+              {
+                color: readableText(authorTag.color, t.colors),
+                borderColor: authorTag.color,
+              },
             ]}
           >
             {authorTag.label}
@@ -283,7 +308,13 @@ export const PostHeader = React.memo(function PostHeader({
 
 const styles = StyleSheet.create({
   metaRow: { flexDirection: "row", alignItems: "center" },
-  community: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
+  // minHeight keeps the drawn frame ≥ 28pt; hitSlop takes the touch to 44.
+  community: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 1,
+    minHeight: 28,
+  },
   dot: { width: 9, height: 9, borderRadius: radius.pill },
   avatar: {
     width: 22,
@@ -306,7 +337,12 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   flair: { marginLeft: 6, flexShrink: 1 },
-  author: { flexDirection: "row", alignItems: "center", marginTop: spacing.xs },
+  author: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: spacing.xxs,
+    minHeight: 28,
+  },
   aiRow: { flexDirection: "row", alignItems: "center", marginTop: spacing.sm },
   aiChip: { alignSelf: "flex-start", marginTop: spacing.sm },
 });

@@ -22,9 +22,11 @@ import { SourcePill } from "../components/SourcePill";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { showToast } from "../components/Toast";
-import { relativeTime } from "../format";
+import { relativeTime, spokenRelativeTime } from "../format";
+import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
 import type { Conversation } from "../../core/model";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
 
@@ -34,6 +36,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
  * so a message from your Lemmy.world account is never confused with a Reddit DM.
  */
 export function MessagesScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { manager, accountVersion, requestLogin, activeSource } = useAdapters();
@@ -92,9 +95,20 @@ export function MessagesScreen({ navigation }: Props) {
           })
         }
         accessibilityRole="button"
-        accessibilityLabel={`Conversation with ${item.correspondent.handle}${
-          unread ? `, ${item.unreadCount} unread` : ""
-        }`}
+        // A18: who, unread count, where, when, and the last message.
+        accessibilityLabel={[
+          `Conversation with ${item.correspondent.handle}`,
+          unread ? `${item.unreadCount} unread` : undefined,
+          spokenSource(item.source, item.instance),
+          spokenRelativeTime(last.createdAt),
+        ]
+          .filter(Boolean)
+          .join(", ")
+          .concat(
+            last.body.text
+              ? `. ${last.fromMe ? "You: " : ""}${spokenExcerpt(last.body.text)}`
+              : "",
+          )}
         style={({ pressed }) => [
           styles.row,
           {
@@ -121,7 +135,12 @@ export function MessagesScreen({ navigation }: Props) {
               { backgroundColor: withAlpha(t.colors.textTertiary, 0.15) },
             ]}
           >
-            <Ionicons name="person" size={18} color={t.colors.textTertiary} />
+            <Ionicons
+              name="person"
+              size={18}
+              color={t.colors.textTertiary}
+              accessible={false}
+            />
           </View>
         )}
         <View style={{ flex: 1, marginLeft: spacing.md }}>
@@ -214,7 +233,10 @@ export function MessagesScreen({ navigation }: Props) {
             <View style={{ height: 20 }} />
           )
         }
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{
+          ...readable,
+          paddingBottom: insets.bottom + 24,
+        }}
       />
     );
 

@@ -8,6 +8,7 @@ import { useTheme } from "../../theme";
 import { ScreenHeader, type HeaderAction } from "../../components/ScreenHeader";
 import type { SettingsPageId } from "../../settingsIndex";
 import { useReduceMotion } from "../../motion";
+import { focusOn } from "../../a11y";
 import {
   SettingsHighlightProvider,
   normalizeHighlight,
@@ -92,6 +93,8 @@ export function SettingsPageLayout({
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   const revealed = useRef(false);
+  const cancelFocus = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocus.current?.(), []);
   const [active, setActive] = useState(!!label);
   useEffect(() => {
     if (!label) return;
@@ -105,6 +108,9 @@ export function SettingsPageLayout({
       reveal: (node) => {
         if (revealed.current || !contentRef.current) return;
         revealed.current = true;
+        // VoiceOver: land on the found row once the scroll settles (A35),
+        // after the push transition has moved focus to the new page.
+        cancelFocus.current = focusOn(node, reduceMotion ? 450 : 750);
         try {
           node.measureLayout(contentRef.current, (_x, y) => {
             // Leave a little context above the row.

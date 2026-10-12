@@ -15,7 +15,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { spacing, useTheme } from "../theme";
-import { relativeTime } from "../format";
+import { relativeTime, spokenRelativeTime } from "../format";
+import { a11yActionProps } from "../a11y";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
@@ -30,6 +31,7 @@ import {
   removeSearch,
   type SavedSearch,
 } from "../../app/savedSearches";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Watches">;
 
@@ -54,6 +56,7 @@ const scopeLabel = (s: SavedSearch): string => {
  * spans Reddit and Lemmy together.
  */
 export function WatchesScreen({ navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
   const ctx: WatchAdapters = {
@@ -172,9 +175,23 @@ export function WatchesScreen({ navigation }: Props) {
               }
               onLongPress={() => confirmRemove(item)}
               accessibilityRole="button"
-              accessibilityLabel={`Watch for ${item.query}${
-                typeof n === "number" && n > 0 ? `, ${n} new` : ""
-              }. Long-press to remove.`}
+              // A19: removal is a custom action (long-press stays for touch).
+              accessibilityLabel={[
+                `Watch for ${item.query}`,
+                typeof n === "number" && n > 0 ? `${n} new` : undefined,
+                n === "err" ? "couldn't check" : undefined,
+                scopeLabel(item),
+                item.lastCheckedAt
+                  ? `checked ${spokenRelativeTime(item.lastCheckedAt)}`
+                  : "not checked yet",
+              ]
+                .filter(Boolean)
+                .join(", ")}
+              accessibilityHint="Opens the results"
+              {...a11yActionProps(
+                [{ name: "delete", label: "Remove watch" }],
+                () => confirmRemove(item),
+              )}
               style={({ pressed }) => [
                 styles.row,
                 {
@@ -263,7 +280,7 @@ export function WatchesScreen({ navigation }: Props) {
             <ListSkeleton variant="row" />
           )
         }
-        contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
+        contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
       />
     </View>
   );

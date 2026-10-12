@@ -1,16 +1,19 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
+  Text,
   TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
+// I11: keyboard-controller's KAV tracks the real keyboard frame (floating
+// iPad keyboard, Stage Manager windows); RN's adds bogus padding there.
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import {
   useAdapters,
@@ -24,7 +27,9 @@ import { singleLineInputType, useTheme } from "../theme";
 import { matchesQuery } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import { focusOn } from "../a11y";
 import { CommunityRow, DrawerRow } from "./CommunityRow";
+import { Icon } from "./Icon";
 import { SectionHeader } from "./SectionHeader";
 import { SegmentedControl } from "./SegmentedControl";
 import { IconButton } from "./IconButton";
@@ -105,6 +110,10 @@ export function CommunityPicker({
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   );
+
+  const titleRef = useRef<Text>(null);
+  // VoiceOver: land on the title when the picker opens (A3).
+  useEffect(() => focusOn(titleRef), []);
 
   const subs = useSubscriptions();
   const remote = useCommunitySearch(query, { scope: tab, limit: 25 });
@@ -221,7 +230,8 @@ export function CommunityPicker({
     const com = item.c;
     const following = isFollowing(com.id);
     const canFollow = !adapterForEntity(com).account.isGuest;
-    const sourceTint = com.source === "reddit" ? c.reddit : c.lemmy;
+    // A glyph on bg: the contrast-safe text tokens (A13).
+    const sourceTint = com.source === "reddit" ? c.redditText : c.lemmyText;
     return (
       <CommunityRow
         community={com}
@@ -316,7 +326,7 @@ export function CommunityPicker({
             },
           ]}
         >
-          <JText variant="title" accessibilityRole="header">
+          <JText ref={titleRef} variant="title" accessibilityRole="header">
             {title ?? (feedMode ? "Communities" : "Choose a community")}
           </JText>
           <IconButton
@@ -327,7 +337,8 @@ export function CommunityPicker({
         </View>
 
         <KeyboardAvoidingView
-          style={styles.fill}
+          // I10: a readable column on iPad, full width on a phone.
+          style={[styles.fill, styles.column]}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <View
@@ -357,11 +368,7 @@ export function CommunityPicker({
                 },
               ]}
             >
-              <Ionicons
-                name="search"
-                size={t.iconSize.sm}
-                color={c.textTertiary}
-              />
+              <Icon name="search" size={t.iconSize.sm} color={c.textTertiary} />
               <TextInput
                 value={query}
                 onChangeText={setQuery}
@@ -430,6 +437,7 @@ export function CommunityPicker({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   bar: {
     flexDirection: "row",
     alignItems: "center",

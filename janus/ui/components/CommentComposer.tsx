@@ -32,6 +32,7 @@ import { writeErrorMessage } from "../writeErrors";
 import type { CustomEmoji } from "../../core/model";
 import type { AccountRef, JanusFile, SourceAdapter } from "../../core/adapter";
 import { useOptionalAdapters } from "../AdapterContext";
+import { useAnnounce } from "../a11y";
 
 const DRAFT_DEBOUNCE_MS = 400;
 /** Default limit when the host doesn't pass one (Reddit + Lemmy comments/DMs). */
@@ -292,6 +293,9 @@ export function CommentComposer({
       playHaptic("warning");
     }
   }, [error]);
+  // iOS ignores live regions / role="alert": speak the errors (A2).
+  useAnnounce(error);
+  useAnnounce(uploadError ? `Upload failed. ${uploadError}` : null);
 
   // --- Cancel (W1, W26) ------------------------------------------------------
   const dirty = trimmed.length > 0 && text !== initialText;
@@ -587,10 +591,7 @@ export function CommentComposer({
         <View style={expanded ? styles.flex : undefined}>{editor.input}</View>
 
         {error ? (
-          <View
-            style={[styles.row, styles.error]}
-            accessibilityLiveRegion="assertive"
-          >
+          <View style={[styles.row, styles.error]}>
             <JText
               variant="small"
               tone="danger"
@@ -619,10 +620,7 @@ export function CommentComposer({
         ) : null}
 
         {uploadError ? (
-          <View
-            style={[styles.row, styles.error]}
-            accessibilityLiveRegion="polite"
-          >
+          <View style={[styles.row, styles.error]}>
             <JText
               variant="small"
               tone="danger"

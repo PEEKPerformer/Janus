@@ -18,7 +18,9 @@ import type { Post, MediaItem } from "../../core/model";
 import { radius, useTheme } from "../theme";
 import { useSettings } from "../SettingsContext";
 import { isHttpUrl } from "../links";
-import { compactNumber } from "../format";
+import { spokenQuantity } from "../format";
+import { a11yActionProps } from "../a11y";
+import { originKeyOf } from "../drawerData";
 import { playHaptic } from "../haptics";
 import { useOffline } from "../hooks";
 import { isPackedPost } from "../../app/offlinePack";
@@ -313,6 +315,8 @@ export function GalleryGrid({
               showSource={showSource}
               onPress={open}
               onLongPress={longPress}
+              onOpenPost={onPressPost}
+              onMore={onLongPressPost}
             />
           );
         }}
@@ -349,6 +353,8 @@ const GalleryCellView = React.memo(function GalleryCellView({
   showSource,
   onPress,
   onLongPress,
+  onOpenPost,
+  onMore,
 }: {
   cell: GalleryCell;
   width: number;
@@ -359,6 +365,10 @@ const GalleryCellView = React.memo(function GalleryCellView({
   showSource: boolean;
   onPress: (post: Post) => void;
   onLongPress?: (post: Post) => void;
+  /** VoiceOver "Open comments": the post itself (the tap opens media). */
+  onOpenPost?: (post: Post) => void;
+  /** VoiceOver "More actions": the post menu (no haptic). */
+  onMore?: (post: Post) => void;
 }) {
   const t = useTheme();
   const { post, media, count } = cell;
@@ -374,7 +384,21 @@ const GalleryCellView = React.memo(function GalleryCellView({
     `${obscured ? `${post.isNSFW ? "NSFW" : "Spoiler"} ` : ""}${kind} post: ${post.title}. ` +
     `${post.community.handle}` +
     `${count > 1 ? `, ${count} ${media.kind === "video" ? "items" : "images"}` : ""}` +
-    `${post.scoreHidden ? "" : `, ${compactNumber(post.score)} points`}`;
+    `${post.scoreHidden ? "" : `, ${spokenQuantity(post.score, "point")}`}` +
+    // The corner dot is colour-only; say the source.
+    `${
+      showSource
+        ? `, on ${originKeyOf({
+            source: post.source,
+            instance: post.instance,
+            handle: post.community.handle,
+          })}`
+        : ""
+    }`;
+  const actions = [
+    ...(onOpenPost ? [{ name: "openPost", label: "Open comments" }] : []),
+    ...(onMore ? [{ name: "more", label: "More actions" }] : []),
+  ];
 
   return (
     <PressableScale
@@ -384,11 +408,11 @@ const GalleryCellView = React.memo(function GalleryCellView({
       accessibilityRole="button"
       accessibilityLabel={label}
       testID="gallery-cell"
-      accessibilityHint={
-        onLongPress
-          ? "Opens full screen. Long-press for actions."
-          : "Opens full screen."
-      }
+      accessibilityHint="Opens full screen."
+      {...a11yActionProps(actions, (name) => {
+        if (name === "openPost") onOpenPost?.(post);
+        else if (name === "more") onMore?.(post);
+      })}
       style={styles.cell}
     >
       {src ? (

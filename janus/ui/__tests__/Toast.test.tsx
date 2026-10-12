@@ -2,6 +2,7 @@ import React from "react";
 import { Text } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { ToastProvider, showToast, hideToast } from "../components/Toast";
+import { __setScreenReader } from "../a11y";
 import { playHaptic } from "../haptics";
 
 jest.mock("../haptics", () => ({
@@ -68,5 +69,57 @@ describe("Toast", () => {
     const { unmount } = render(<ToastProvider>{null}</ToastProvider>);
     unmount();
     expect(() => showToast({ message: "Late" })).not.toThrow();
+  });
+
+  describe("VoiceOver (A11)", () => {
+    const spoken = () =>
+      (globalThis as { __announcements?: string[] }).__announcements ?? [];
+
+    it("announces queued, with the action named", () => {
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() =>
+        showToast({
+          message: "Muted r/foo",
+          action: { label: "Undo", onPress: () => {} },
+        }),
+      );
+      expect(spoken()).toContain("Muted r/foo. Undo available.");
+    });
+
+    it("keeps an actionable toast up ≥10 s while VoiceOver runs", () => {
+      __setScreenReader(true);
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() =>
+        showToast({
+          message: "Muted r/foo",
+          action: { label: "Undo", onPress: () => {} },
+        }),
+      );
+      act(() => jest.advanceTimersByTime(6000));
+      expect(screen.getByText("Muted r/foo")).toBeTruthy();
+      act(() => jest.advanceTimersByTime(4100));
+      expect(screen.queryByText("Muted r/foo")).toBeNull();
+    });
+
+    it("plain toasts keep their normal duration with VoiceOver on", () => {
+      __setScreenReader(true);
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() => showToast({ message: "Link copied" }));
+      act(() => jest.advanceTimersByTime(3100));
+      expect(screen.queryByText("Link copied")).toBeNull();
+    });
+
+    it("the magic tap runs the action", () => {
+      const undo = jest.fn();
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() =>
+        showToast({
+          message: "Muted r/foo",
+          action: { label: "Undo", onPress: undo },
+        }),
+      );
+      act(() => screen.getByTestId("toast").props.onMagicTap());
+      expect(undo).toHaveBeenCalledTimes(1);
+    });
   });
 });

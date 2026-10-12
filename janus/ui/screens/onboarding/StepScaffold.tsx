@@ -1,18 +1,22 @@
-import React, { useEffect, useRef } from "react";
-import {
-  AccessibilityInfo,
-  findNodeHandle,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import React, { createContext, useContext, useEffect, useRef } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../../theme";
 import { JText } from "../../components/JText";
+import { focusOn } from "../../a11y";
 
 /** Content column cap (iPad): onboarding reads as a narrow, centred column. */
 export const ONBOARDING_MAX_WIDTH = 560;
+
+/**
+ * Where the current step sits in the flow (OnboardingScreen provides it), so
+ * the title VoiceOver lands on can say "Step 2 of 7" (A35).
+ */
+export const StepProgressContext = createContext<{
+  index: number;
+  total: number;
+} | null>(null);
 
 /**
  * One onboarding step's layout: a scrolling body that opens with the step's
@@ -39,15 +43,10 @@ export function StepScaffold({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const titleRef = useRef<View>(null);
+  const stepProgress = useContext(StepProgressContext);
 
-  useEffect(() => {
-    // After the transition settles, so VoiceOver doesn't land mid-animation.
-    const id = setTimeout(() => {
-      const node = titleRef.current ? findNodeHandle(titleRef.current) : null;
-      if (node) AccessibilityInfo.setAccessibilityFocus(node);
-    }, 400);
-    return () => clearTimeout(id);
-  }, []);
+  // After the transition settles, so VoiceOver doesn't land mid-animation.
+  useEffect(() => focusOn(titleRef, 400), []);
 
   const column = {
     width: "100%" as const,
@@ -74,6 +73,14 @@ export function StepScaffold({
             accessible
             accessibilityRole="header"
             accessibilityLabel={title}
+            // Read after the title: "Sources, Step 2 of 7, heading".
+            accessibilityValue={
+              stepProgress
+                ? {
+                    text: `Step ${stepProgress.index + 1} of ${stepProgress.total}`,
+                  }
+                : undefined
+            }
           >
             <JText variant="largeTitle">{title}</JText>
           </View>

@@ -8,10 +8,11 @@ import { spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useCachedAsync } from "../hooks";
 import { createSwrCache } from "../../app/swrCache";
-import { relativeTime } from "../format";
+import { relativeTime, spokenRelativeTime } from "../format";
 import { Markdown } from "../components/Markdown";
 import { ErrorView, EmptyView, LoadingView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Wiki">;
 
@@ -27,6 +28,7 @@ const WIKI_TTL_MS = 24 * 60 * 60 * 1000;
  * user into a web view. Defaults to the wiki index.
  */
 export function WikiScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapterForEntity } = useAdapters();
   const { community, page } = route.params;
@@ -49,6 +51,9 @@ export function WikiScreen({ route, navigation }: Props) {
   const revised = data?.revisedAt
     ? `Updated ${relativeTime(data.revisedAt)}${data.revisedBy ? ` by ${data.revisedBy}` : ""}`
     : undefined;
+  const revisedSpoken = data?.revisedAt
+    ? `Updated ${spokenRelativeTime(data.revisedAt)}${data.revisedBy ? ` by ${data.revisedBy}` : ""}`
+    : undefined;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
@@ -68,10 +73,16 @@ export function WikiScreen({ route, navigation }: Props) {
           detail="This community doesn't have a wiki here yet."
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.body,
+            { paddingHorizontal: spacing.lg + readable.paddingHorizontal },
+          ]}
+        >
           <Markdown source={content} />
           {revised ? (
             <Text
+              accessibilityLabel={revisedSpoken}
               style={[
                 t.type.small,
                 { color: t.colors.textTertiary, marginTop: t.spacing.xl },

@@ -10,7 +10,7 @@ import type { JanusId, SourceKind } from "../../core/ids";
 import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import { compactNumber } from "../format";
+import { compactNumber, spokenQuantity } from "../format";
 import { SourcePill } from "../components/SourcePill";
 import { CommentItem } from "../components/CommentItem";
 import { ListSkeleton } from "../components/StateViews";
@@ -23,6 +23,7 @@ import {
   flattenVisible,
   type VisibleComment,
 } from "../../core/comment-tree";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MergedDiscussion">;
 
@@ -93,6 +94,7 @@ export function sectionRows(
  * section loads — and fails, with its own Retry — independently.
  */
 export function MergedDiscussionScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { settings } = useSettings();
   const { adapterForEntity } = useAdapters();
@@ -198,8 +200,11 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
         return (
           <Pressable
             onPress={() => openPost(item.post)}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${item.post.community.handle} discussion, ${compactNumber(item.post.commentCount)} comments`}
+            // Each community's section is a heading for the rotor (A22) that
+            // still opens the full thread on double-tap.
+            accessibilityRole="header"
+            accessibilityHint="Double-tap to open this discussion"
+            accessibilityLabel={`${item.post.community.handle} discussion, ${spokenQuantity(item.post.commentCount, "comment")}`}
             style={({ pressed }) => [
               styles.sectionHead,
               {
@@ -271,7 +276,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
           <Pressable
             onPress={() => openPost(item.post)}
             accessibilityRole="button"
-            accessibilityLabel={`Open full discussion, ${item.remaining} more comments`}
+            accessibilityLabel={`Open full discussion, ${spokenQuantity(item.remaining, "more comment", "more comments")}`}
             style={styles.more}
           >
             <JText variant="label" tone="accent">
@@ -313,7 +318,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
         getItemType={(r) => r.type}
         extraData={`${settings.colorizeUsernames}-${settings.colorfulThreadLines}`}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ ...readable, paddingBottom: 40 }}
       />
     </View>
   );

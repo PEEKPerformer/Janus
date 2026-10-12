@@ -5,7 +5,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { useSettings } from "../SettingsContext";
-import { compactNumber, relativeTime } from "../format";
+import {
+  compactNumber,
+  relativeTime,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
 import type { Post } from "../../core/model";
 
 /**
@@ -43,7 +48,10 @@ export function CrosspostCard({
       accessibilityRole="button"
       accessibilityLabel={`Crossposted from ${post.community.handle}${
         post.isNSFW ? ", NSFW" : post.isSpoiler ? ", spoiler" : ""
-      }: ${post.title}`}
+      }: ${post.title}. ${spokenQuantity(post.score, "point")}, ${spokenQuantity(
+        post.commentCount,
+        "comment",
+      )}, ${spokenRelativeTime(post.createdAt)}`}
       style={({ pressed }) => [
         styles.card,
         {

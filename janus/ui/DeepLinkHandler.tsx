@@ -9,6 +9,7 @@ import type { RootStackParamList } from "./types";
 import { useAdapters } from "./AdapterContext";
 import { parseShareUrl } from "../app/deepLinks";
 import { setInAppUrlRouter } from "./links";
+import { showToast } from "./components/Toast";
 import { buildId } from "../core/ids";
 import type { Community } from "../core/model";
 
@@ -57,8 +58,9 @@ function whenNavReady(
 /**
  * Routes incoming Reddit/Lemmy share URLs (cold-start or while running) to the
  * right screen across both networks. Communities resolve reliably on both
- * sources; Lemmy posts/users use the adapter's federation resolve. Anything we
- * can't resolve is silently ignored rather than crashing the nav stack.
+ * sources; Lemmy posts/users use the adapter's federation resolve. A share
+ * link we recognise but can't resolve shows a toast (A36) instead of failing
+ * silently; the in-app router's callers fall back to the browser themselves.
  */
 export function DeepLinkHandler({
   navRef,
@@ -136,14 +138,28 @@ export function DeepLinkHandler({
       return false;
     };
 
+    // Incoming (OS-delivered) links have no fallback, so say when one of
+    // ours couldn't be opened. Unrecognised URLs (OAuth callbacks…) stay quiet.
+    const handleIncoming = async (url: string) => {
+      const ok = await handle(url);
+      if (!ok && parseShareUrl(url))
+        showToast({
+          message: "Couldn't open that link",
+          icon: "alert-circle-outline",
+          tone: "warning",
+        });
+    };
     if (!initialUrlClaimed) {
       // Claimed synchronously so a remount racing the promise can't double up.
       initialUrlClaimed = true;
       void Linking.getInitialURL().then((u) => {
-        if (u) void handle(u);
+        if (u) void handleIncoming(u);
       });
     }
-    const sub = Linking.addEventListener("url", (e) => void handle(e.url));
+    const sub = Linking.addEventListener(
+      "url",
+      (e) => void handleIncoming(e.url),
+    );
     setInAppUrlRouter(handle);
     return () => {
       sub.remove();

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
+import { useReduceMotion } from "../motion";
 
 /**
  * The plane-mode packing animation: a gateway (Janus!) pulling your reading
@@ -9,6 +10,10 @@ import { useTheme } from "../theme";
  * of content glyphs — a post, an image, a comment — spirals in around a
  * waiting airplane. Core `Animated` only (no extra deps), all loops on the
  * native driver.
+ *
+ * Decorative: hidden from VoiceOver (the screen says "Packing for your
+ * flight" in text). Under Reduce Motion nothing loops — the gate and its
+ * orbiting glyphs hold still.
  */
 
 const RING_COUNT = 4;
@@ -27,8 +32,10 @@ export function Wormhole({ size = 220 }: { size?: number }) {
     Array.from({ length: RING_COUNT }, () => new Animated.Value(0)),
   ).current;
   const orbit = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    if (reduceMotion) return;
     const running: Animated.CompositeAnimation[] = [];
     // Stagger the ring starts so there's always one mid-collapse.
     const timers = rings.map((v, i) =>
@@ -62,7 +69,7 @@ export function Wormhole({ size = 220 }: { size?: number }) {
       timers.forEach(clearTimeout);
       running.forEach((a) => a.stop());
     };
-  }, [rings, orbit]);
+  }, [rings, orbit, reduceMotion]);
 
   const rotate = orbit.interpolate({
     inputRange: [0, 1],
@@ -82,7 +89,9 @@ export function Wormhole({ size = 220 }: { size?: number }) {
         alignItems: "center",
         justifyContent: "center",
       }}
-      accessibilityLabel="Packing for your flight"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID="wormhole"
     >
       {rings.map((v, i) => (
         <Animated.View

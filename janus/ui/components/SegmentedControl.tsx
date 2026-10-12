@@ -88,6 +88,7 @@ export function SegmentedControl<T extends string>({
               if (haptic) playHaptic(haptic);
               onChange(o.id);
             }}
+            // 36pt segment + 4pt slop each way = a 44pt target.
             hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="button"
             accessibilityLabel={label ? `${label}: ${name}` : name}
@@ -133,7 +134,7 @@ const styles = StyleSheet.create({
   track: { flexDirection: "row", borderWidth: StyleSheet.hairlineWidth },
   segment: {
     flex: 1,
-    minHeight: 32,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

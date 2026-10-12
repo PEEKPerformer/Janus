@@ -45,6 +45,15 @@ export interface Palette {
   onAccent: string;
   /** Accent for text/glyphs on bg, card and bgElevated. Derived (4.5:1). */
   accentText: string;
+  /**
+   * Vote/source colours for TEXT and glyphs (scores, vote arrows, source
+   * names) on bg/card/bgElevated/cardPressed. Derived (4.5:1): light mode's
+   * raw upvote #ff4500 is only 3.4:1 on white. Fills keep the raw tokens.
+   */
+  upvoteText: string;
+  downvoteText: string;
+  redditText: string;
+  lemmyText: string;
   /** Text/icons drawn over images or video (always light). */
   onMedia: string;
   /** Translucent dark backdrop behind `onMedia` content (badges, buttons). */
@@ -81,6 +90,10 @@ const rawDark: Palette = {
   // Placeholders: recomputed by derive() below — never hand-tuned.
   onAccent: "#ffffff",
   accentText: "#8b7cff",
+  upvoteText: "#ff6a3d",
+  downvoteText: "#6a8bff",
+  redditText: "#ff4500",
+  lemmyText: "#00bc8c",
   onMedia: "#ffffff",
   mediaScrim: "rgba(0,0,0,0.45)",
   scrim: "rgba(0,0,0,0.6)",
@@ -112,6 +125,10 @@ const rawLight: Palette = {
   // Placeholders: recomputed by derive() below — never hand-tuned.
   onAccent: "#ffffff",
   accentText: "#6c5ce7",
+  upvoteText: "#ff4500",
+  downvoteText: "#3d6aff",
+  redditText: "#ff4500",
+  lemmyText: "#00a37a",
   onMedia: "#ffffff",
   mediaScrim: "rgba(0,0,0,0.45)",
   scrim: "rgba(0,0,0,0.4)",
@@ -179,7 +196,7 @@ export type TypeVariant = keyof TypeScale;
  * Per-variant cap passed as `maxFontSizeMultiplier` (iOS Dynamic Type is applied
  * on top of the in-app font scale, so chrome must cap or it clips). Content
  * text (`undefined`) is uncapped. Chrome titles 1.3, chips/labels 1.5,
- * badges/micro 1.2. {@link JText} applies these automatically.
+ * section-header captions 2.0, badges/micro 1.2. {@link JText} applies these automatically.
  */
 export const maxFontScale: Record<TypeVariant, number | undefined> = {
   largeTitle: 1.3,
@@ -189,7 +206,9 @@ export const maxFontScale: Record<TypeVariant, number | undefined> = {
   label: 1.5,
   meta: undefined,
   small: undefined,
-  caption: 1.5,
+  // Section headers wrap freely (they sit in scrolling lists), so they may
+  // grow as far as the user's text size: 2.0 rather than the chip cap.
+  caption: 2.0,
   micro: 1.2,
 };
 /** Cap for text inside fixed chrome (header titles, tab labels). */
@@ -339,12 +358,28 @@ export function ensureContrast(color: string, surfaces: string[]): string {
 
 /** Recompute the accent-derived tokens for the palette's current colours. */
 function derive(p: Palette): Palette {
+  const surfaces = [p.bg, p.card, p.bgElevated];
+  const textSurfaces = [...surfaces, p.cardPressed];
   return {
     ...p,
     onAccent: readableOn(p.accentActive),
-    accentText: ensureContrast(p.accent, [p.bg, p.card, p.bgElevated]),
+    accentText: ensureContrast(p.accent, surfaces),
+    upvoteText: ensureContrast(p.upvote, textSurfaces),
+    downvoteText: ensureContrast(p.downvote, textSurfaces),
+    redditText: ensureContrast(p.reddit, textSurfaces),
+    lemmyText: ensureContrast(p.lemmy, textSurfaces),
     scrim: p.overlay,
   };
+}
+
+/**
+ * A server-supplied or arbitrary colour (flair, tags, AI chips) made legible
+ * as text on the theme's content surfaces. Use for any colour you don't own.
+ */
+export function readableText(color: string, p: Palette): string {
+  const hex = clampHex(color);
+  if (!hex) return p.text;
+  return ensureContrast(hex, [p.bg, p.card, p.bgElevated]);
 }
 
 const dark = derive(rawDark);

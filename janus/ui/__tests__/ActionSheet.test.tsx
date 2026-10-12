@@ -58,6 +58,37 @@ describe("ActionSheet", () => {
     expect(act).not.toHaveBeenCalled();
   });
 
+  it("role checkbox/radio report checked; the check sits only on checkable rows (A24)", () => {
+    const items: ActionItem[] = [
+      {
+        label: "Cards",
+        icon: "reorder-two-outline",
+        onPress: () => {},
+        selected: true,
+        hint: "Feed layout",
+      },
+      {
+        label: "Hide read posts",
+        icon: "checkmark-done-outline",
+        onPress: () => {},
+        selected: false,
+        role: "checkbox",
+      },
+      { label: "Settings", icon: "settings-outline", onPress: () => {} },
+    ];
+    render(<ActionSheet visible items={items} onClose={() => {}} />);
+    const cards = screen.getByLabelText("Cards");
+    expect(cards.props.accessibilityRole).toBe("button");
+    expect(cards.props.accessibilityState).toMatchObject({ selected: true });
+    expect(cards.props.accessibilityHint).toBe("Feed layout");
+    const hide = screen.getByLabelText("Hide read posts");
+    expect(hide.props.accessibilityRole).toBe("checkbox");
+    expect(hide.props.accessibilityState).toMatchObject({ checked: false });
+    // A plain action row gets no (empty) check column.
+    const settings = screen.getByLabelText("Settings");
+    expect(settings.props.accessibilityState?.checked).toBeUndefined();
+  });
+
   it("selected items show checked state; destructive items render", () => {
     const items: ActionItem[] = [
       {

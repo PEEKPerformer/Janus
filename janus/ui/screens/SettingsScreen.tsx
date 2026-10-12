@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -7,6 +7,9 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { radius, singleLineInputType, useTheme } from "../theme";
+import { useAnnounce } from "../a11y";
+import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import { SettingsGroup } from "../components/ListGroup";
 import { ListRow } from "../components/ListRow";
 import { JText } from "../components/JText";
@@ -67,6 +70,16 @@ export function SettingsScreen({ navigation }: Props) {
   const packRefresh = useMemo(() => getPackPrefs().autoRefresh, [focusTick]);
 
   const results = useMemo(() => searchSettings(query), [query]);
+  // VoiceOver: speak the result count once typing pauses (A29).
+  const trimmed = query.trim();
+  useAnnounce(
+    trimmed
+      ? results.length === 0
+        ? "No results"
+        : `${results.length} ${results.length === 1 ? "result" : "results"}`
+      : null,
+    { delayMs: 600 },
+  );
   const go = (page: SettingsPageId) => openSettingsPage(nav, page);
   const openEntry = (e: SettingsIndexEntry) => {
     if (e.route) navigation.navigate(e.route);
@@ -122,7 +135,7 @@ export function SettingsScreen({ navigation }: Props) {
           },
         ]}
       >
-        <Ionicons
+        <Icon
           name="search"
           size={t.iconSize.sm}
           color={t.colors.textTertiary}
@@ -146,18 +159,15 @@ export function SettingsScreen({ navigation }: Props) {
           ]}
         />
         {query ? (
-          <Pressable
+          // A 44pt frame (A34); the field grows to fit it.
+          <IconButton
+            icon="close-circle"
+            label="Clear search"
+            size="sm"
+            tone="tertiary"
             onPress={() => setQuery("")}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-            hitSlop={10}
-          >
-            <Ionicons
-              name="close-circle"
-              size={t.iconSize.sm}
-              color={t.colors.textTertiary}
-            />
-          </Pressable>
+            testID="settings-search-clear"
+          />
         ) : null}
       </View>
     </View>

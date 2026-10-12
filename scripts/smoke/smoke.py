@@ -13,6 +13,8 @@ Usage (from the repo root):
   python3 scripts/smoke/smoke.py ls [regex]            # explore: list on-screen a11y elements
   python3 scripts/smoke/smoke.py tap <regex>           # explore: tap an element by label/id
   python3 scripts/smoke/smoke.py shot <path.png>       # explore: screenshot
+  python3 scripts/smoke/smoke.py audit ['{"heading":true}']  # explore: VoiceOver lint of the current screen
+  python3 scripts/smoke/smoke.py --no-a11y | --strict-a11y   # skip / harden the per-shot a11y audit
 
 See docs/SMOKE.md for the step DSL and known limitations.
 """
@@ -64,6 +66,7 @@ class Sim:
         self.width = 402.0
         self.height = 874.0
         self._snap: list[dict] | None = None
+        self.raw: list[dict] = []  # last describe-ui tree, as returned
 
     # --- lifecycle
     def device_name(self) -> str:
@@ -129,9 +132,10 @@ class Sim:
                 continue
             els: list[dict] = []
 
-            def walk(n: dict, depth: int) -> None:
+            def walk(n: dict, depth: int, nested: bool) -> None:
                 f = n.get("frame") or {}
-                if n.get("type") == "Application" and f:
+                typ = n.get("type") or ""
+                if typ == "Application" and f:
                     self.width, self.height = f.get("width", self.width), f.get("height", self.height)
                 if f:
                     cx, cy = f["x"] + f["width"] / 2, f["y"] + f["height"] / 2
@@ -139,19 +143,30 @@ class Sim:
                         "label": n.get("AXLabel") or n.get("title") or "",
                         "id": n.get("AXUniqueId") or "",
                         "value": n.get("AXValue") or "",
-                        "type": n.get("type") or "",
+                        "type": typ,
+                        "role": n.get("role") or "",
+                        "help": n.get("help") or "",
+                        "enabled": n.get("enabled", True) is not False,
+                        "actions": [a if isinstance(a, str) else (a.get("name") or a.get("label") or "")
+                                    for a in (n.get("custom_actions") or [])],
+                        "traits": list(n.get("traits") or []),
                         "frame": f,
                         "cx": cx, "cy": cy,
                         "onscreen": f["width"] > 0 and f["height"] > 0
                         and 0 <= cx <= self.width and 0 <= cy <= self.height,
                         "depth": depth,
+                        # Inside another VoiceOver element (e.g. the Text in a Button): AXe lists
+                        # it, VoiceOver never visits it on its own.
+                        "nested": nested,
                     })
+                inner = nested or typ in A11Y_ELEMENT_TYPES
                 for c in n.get("children") or []:
-                    walk(c, depth + 1)
+                    walk(c, depth + 1, inner)
 
             for r in roots:
-                walk(r, 0)
+                walk(r, 0, False)
             self._snap = els
+            self.raw = roots
             return els
         raise StepError(f"axe describe-ui returned no JSON: {last}")
 
@@ -246,6 +261,133 @@ def image_diff(a: Path, b: Path, diff_out: Path, masks_pt: list[list[float]], fu
     return 100.0 * float(m.group(1)) / (w * h)
 
 
+# ----------------------------------------------------------------------------- accessibility audit
+
+# AXe types that are one VoiceOver stop; anything below them is folded into their label.
+A11Y_ELEMENT_TYPES = {"Button", "Link", "StaticText", "Heading", "Image", "TextField", "SearchField",
+                      "SecureTextField", "TextView", "Switch", "Slider", "Cell", "CheckBox", "RadioButton",
+                      "Tab", "GenericElement", "ProgressIndicator", "Incrementor", "PopUpButton"}
+# Interactive types that must have a spoken name.
+A11Y_NAMED_TYPES = {"Button", "Link", "Slider", "Switch", "TextField", "SearchField", "SecureTextField",
+                    "Cell", "CheckBox", "RadioButton", "Tab", "Incrementor", "PopUpButton"}
+A11Y_TARGET_TYPES = A11Y_NAMED_TYPES - {"Cell"}
+# UIKit's own scroll indicators show up as Sliders; not ours.
+A11Y_SYSTEM_LABEL = re.compile(r"^(Vertical|Horizontal) scroll bar")
+A11Y_RULES = ("unlabeled", "icon-name-label", "action-name", "tap-wording", "abbrev-time", "target-size",
+              "dup-adjacent", "heading", "actions")
+_IONICON_NAMES: set[str] | None = None
+
+
+def ionicon_names() -> set[str]:
+    global _IONICON_NAMES
+    if _IONICON_NAMES is None:
+        p = REPO / "node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json"
+        try:
+            _IONICON_NAMES = set(json.loads(p.read_text()))
+        except (OSError, json.JSONDecodeError):
+            _IONICON_NAMES = set()
+    return _IONICON_NAMES
+
+
+def a11y_audit(els: list[dict], opts: dict | None = None) -> list[dict]:
+    """VoiceOver lint over one `Sim.snapshot()`. Returns issues {rule, severity, type, label, id, detail}.
+
+    Rules (severity): unlabeled (fail) · icon-name-label (fail) · action-name (fail: a custom action
+    VoiceOver would read as a code identifier, e.g. "openCommunity") · tap-wording (warn) ·
+    abbrev-time (warn: "5m", "1.2k" read as "5 meters", "1.2 k") · target-size (warn < 44pt,
+    fail < 24pt; frames exclude hitSlop) · dup-adjacent (warn) · heading (fail, opt-in:
+    opts.heading) · actions (fail, opt-in: opts.actions = [{select, require: [regex…]}]).
+    Only on-screen, non-nested elements are checked."""
+    opts = opts or {}
+    out: list[dict] = []
+    icons = ionicon_names()
+    ident = re.compile(r"^[a-z]+(-[a-z0-9]+)+$")
+    camel = re.compile(r"^[a-z][a-z0-9]*([A-Z][A-Za-z0-9]*)*(:\d+)?$")
+    # "Double-tap to …" is how a non-button element (a pressable heading, a
+    # spoiler) tells VoiceOver users it activates; "Tap to…" / "Long-press" is not.
+    tap = re.compile(r"(?i)(?<!double-)(?<!double )\b(tap|click|long[- ]press)\b")
+    abbrev = re.compile(r"(?<![\w.:/])(\d+[mhdwy]|\d+(\.\d)?k)(?![\w-])")
+    vis = [e for e in els if e["onscreen"] and not e.get("nested") and e["type"] in A11Y_ELEMENT_TYPES
+           and not A11Y_SYSTEM_LABEL.match(e["label"])]
+
+    def issue(rule: str, sev: str, e: dict | None, detail: str) -> None:
+        out.append({"rule": rule, "severity": sev, "type": e["type"] if e else "", "label": (e or {}).get("label", "")[:120],
+                    "id": (e or {}).get("id", ""), "detail": detail})
+
+    for e in vis:
+        label = e["label"].strip()
+        if e["type"] in A11Y_NAMED_TYPES and not label:
+            issue("unlabeled", "fail", e, f"{e['type']} with no label (id={e['id'] or '-'})")
+            continue
+        if label and (label in icons or ident.match(label)):
+            issue("icon-name-label", "fail", e, f"label {label!r} is an icon/identifier name")
+        for a in e.get("actions") or []:
+            if a and camel.match(a):
+                issue("action-name", "fail", e, f"custom action spoken as {a!r}")
+        for text in (label, e.get("help") or ""):
+            m = tap.search(text)
+            if m:
+                issue("tap-wording", "warn", e, f"{m.group(0)!r} in {'label' if text is label else 'hint'}")
+                break
+        m = abbrev.search(label)
+        if m:
+            issue("abbrev-time", "warn", e, f"{m.group(0)!r} is spoken literally")
+        if e["type"] in A11Y_TARGET_TYPES and e.get("enabled", True):
+            f = e["frame"]
+            w, h = f["width"], f["height"]
+            if 0 < min(w, h) < 24:
+                issue("target-size", "fail", e, f"{w:.0f}x{h:.0f}pt (< 24)")
+            elif 0 < min(w, h) < 44:
+                issue("target-size", "warn", e, f"{w:.0f}x{h:.0f}pt (< 44; hitSlop not visible to AXe)")
+    for a, b in zip(vis, vis[1:]):
+        if a["label"] and a["label"] == b["label"] and a["type"] == b["type"]:
+            issue("dup-adjacent", "warn", b, f"same label as the previous element: {a['label'][:60]!r}")
+    if opts.get("heading") and not any(e["type"] == "Heading" for e in vis):
+        issue("heading", "fail", None, "no Heading on screen (VoiceOver rotor can't find the title)")
+    for req in opts.get("actions") or []:
+        sel = req.get("select") or {}
+        hits = [e for e in vis if all(re.search(sel[k], str(e[k])) for k in ("label", "id", "type") if k in sel)]
+        if not hits:
+            issue("actions", "fail", None, f"no element matches {sel}")
+            continue
+        for e in hits:
+            for need in req.get("require") or []:
+                if not any(re.search(need, a) for a in e.get("actions") or []):
+                    issue("actions", "fail", e, f"missing custom action /{need}/ (has {e.get('actions')})")
+    return out
+
+
+def a11y_allowed(issue: dict, flow: str, allow: list[dict]) -> str | None:
+    """The `why` of the first allowlist entry matching this issue, else None."""
+    import fnmatch
+    for a in allow:
+        if a.get("rule") not in (None, "*", issue["rule"]):
+            continue
+        if not fnmatch.fnmatch(flow, a.get("flow", "*")):
+            continue
+        if "label" in a and not re.search(a["label"], issue["label"]):
+            continue
+        if "id" in a and not re.search(a["id"], issue["id"]):
+            continue
+        if "detail" in a and not re.search(a["detail"], issue["detail"]):
+            continue
+        return a["why"]
+    return None
+
+
+def load_a11y_allow(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    entries = json.loads(path.read_text())
+    entries = entries.get("allow", []) if isinstance(entries, dict) else entries
+    for i, a in enumerate(entries):
+        if not str(a.get("why", "")).strip():
+            raise SystemExit(f"{path}: allowlist entry {i} has no 'why' — every exception needs a reason")
+        if a.get("rule") not in (None, "*", *A11Y_RULES):
+            raise SystemExit(f"{path}: allowlist entry {i} names unknown rule {a.get('rule')!r}")
+    return entries
+
+
 # ----------------------------------------------------------------------------- runner
 
 
@@ -265,6 +407,9 @@ class Runner:
         # True right after a fresh install, until the first launch. Flows marked "fresh" (e.g.
         # onboarding) need it; they reinstall first when an earlier flow already launched the app.
         self.pristine = False
+        # VoiceOver audit at every shot (light appearance only); see a11y_audit().
+        self.a11y_on = not args.no_a11y and self.defaults.get("a11y", True) is not False
+        self.a11y_allow = load_a11y_allow(Path(args.a11y_allow))
 
     # --- selectors
     @staticmethod
@@ -421,6 +566,7 @@ class Runner:
         rec["screenshot"] = str(path)
         if not path.exists() or path.stat().st_size < 10_000:
             raise StepError("screenshot missing or empty")
+        self.audit_a11y(step, flow, rec)
         base = self.baseline_dir / name
         rec["baseline"] = str(base)
         if self.a.update_baseline:
@@ -448,6 +594,35 @@ class Runner:
             if hard:
                 raise StepError(msg)
             rec["warning"] = msg
+
+    def audit_a11y(self, step: dict, flow: str, rec: dict) -> None:
+        """Lint the on-screen accessibility tree at this shot (light pass only). Unallowlisted
+        failures mark the step's `a11y.status` "fail" (the flow then fails at its end, without
+        aborting the remaining steps); warnings only fail under --strict-a11y."""
+        opts = step.get("a11y", self.defaults.get("a11y", True))
+        if not self.a11y_on or opts is False or self.appearance != "light":
+            return
+        opts = opts if isinstance(opts, dict) else {}
+        try:
+            els = self.sim.snapshot()
+        except StepError as e:
+            rec["a11y"] = {"status": "error", "error": str(e)}
+            return
+        raw = self.out / "a11y" / self.appearance / flow / f"{step['shot']}.json"
+        raw.parent.mkdir(parents=True, exist_ok=True)
+        raw.write_text(json.dumps(self.sim.raw, indent=1))
+        issues = a11y_audit(els, opts)
+        for i in issues:
+            why = a11y_allowed(i, flow, self.a11y_allow)
+            if why:
+                i["allowed"] = why
+        live = [i for i in issues if not i.get("allowed")]
+        fails = [i for i in live if i["severity"] == "fail" or self.a.strict_a11y]
+        warns = [i for i in live if i not in fails]
+        rec["a11y"] = {"status": "fail" if fails else "pass", "fail": len(fails), "warn": len(warns),
+                       "allowed": len(issues) - len(live), "tree": str(raw), "issues": issues}
+        if fails:
+            rec["note"] = (rec.get("note", "") + f" a11y: {len(fails)} fail").strip()
 
     def run_flow(self, flow: dict) -> dict:
         name = flow["name"]
@@ -512,8 +687,17 @@ class Runner:
             extra = rec.get("error") or rec.get("warning") or rec.get("note") or ""
             if "diffPct" in rec:
                 extra = f"diff {rec['diffPct']}% {extra}"
+            if rec.get("a11y", {}).get("status") in ("pass", "fail"):
+                ax = rec["a11y"]
+                extra = f"{extra} [a11y {ax['fail']} fail / {ax['warn']} warn]".strip()
             print(f"    {mark} {rec['ms']:6d}ms  {desc}  {extra}".rstrip(), flush=True)
             fr["steps"].append(rec)
+        a11y_fails = sum((s.get("a11y") or {}).get("fail", 0) for s in fr["steps"])
+        if a11y_fails:
+            fr["a11yFail"] = a11y_fails
+            if fr["status"] == "pass":
+                fr["status"] = "fail"
+                print(f"    FAIL  a11y: {a11y_fails} accessibility failure(s) (see report)", flush=True)
         fr["ms"] = int((time.monotonic() - t0) * 1000)
         return fr
 
@@ -555,10 +739,33 @@ def write_report(out: Path, meta: dict, results: list[dict]) -> tuple[Path, Path
              f"- Device: {meta['device']} `{meta['udid']}`",
              f"- Host load average: {meta['loadAvgStart']:.0f} at start, {meta['loadAvgEnd']:.0f} at end",
              f"- App: `{meta['app']}` (JS bundle built {meta.get('appBuilt', '?')})", f"- Baselines: `{meta['baselines']}`", "",
-             "| Flow | Appearance | Result | Time | Diff warnings |", "|---|---|---|---|---|"]
+             "| Flow | Appearance | Result | Time | Diff warnings | A11y (fail / warn / allowed) |",
+             "|---|---|---|---|---|---|"]
+
+    def a11y_sum(steps: list[dict]) -> tuple[int, int, int, bool]:
+        axs = [s["a11y"] for s in steps if (s.get("a11y") or {}).get("status") in ("pass", "fail")]
+        return (sum(a["fail"] for a in axs), sum(a["warn"] for a in axs), sum(a["allowed"] for a in axs),
+                bool(axs))
+
     for r in results:
         warns = sum(1 for s in r["steps"] if s.get("warning"))
-        lines.append(f"| {r['flow']} | {r['appearance']} | {r['status'].upper()} | {r['ms'] / 1000:.1f}s | {warns} |")
+        f, w, al, any_ax = a11y_sum(r["steps"])
+        ax = f"{f} / {w} / {al}" if any_ax else "-"
+        lines.append(f"| {r['flow']} | {r['appearance']} | {r['status'].upper()} | {r['ms'] / 1000:.1f}s | {warns} | {ax} |")
+    # Per-flow accessibility issues (light pass), one table per flow that has any.
+    for r in results:
+        rows = []
+        for s in r["steps"]:
+            ax = s.get("a11y") or {}
+            shot = Path(s.get("screenshot", "")).stem
+            for i in ax.get("issues", []):
+                sev = "allowed" if i.get("allowed") else i["severity"]
+                what = (i["label"] or i["id"] or "-").replace("|", "\\|")[:70]
+                detail = (i["detail"] + (f" — allowed: {i['allowed']}" if i.get("allowed") else "")).replace("|", "\\|")
+                rows.append(f"| {shot} | {i['rule']} | {sev} | {i['type']} | {what} | {detail} |")
+        if rows:
+            lines += ["", f"## A11y: {r['flow']} ({r['appearance']})", "",
+                      "| Shot | Rule | Severity | Type | Element | Detail |", "|---|---|---|---|---|---|", *rows]
     for r in results:
         lines += ["", f"## {r['flow']} ({r['appearance']}) — {r['status'].upper()}", "",
                   "| # | Step | Result | ms | Diff % | Notes |", "|---|---|---|---|---|---|"]
@@ -606,7 +813,7 @@ def copy_app(app: Path, dest_root: Path, wait: float) -> Path:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", nargs="?", default="run", choices=["run", "ls", "tap", "shot"])
+    ap.add_argument("cmd", nargs="?", default="run", choices=["run", "ls", "tap", "shot", "audit"])
     ap.add_argument("arg", nargs="?")
     ap.add_argument("--udid", default=os.environ.get("JANUS_SMOKE_UDID", DEFAULT_UDID))
     ap.add_argument("--app", default=str(DEFAULT_APP))
@@ -616,6 +823,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--appearance", default="light,dark", help="light,dark | light | dark")
     ap.add_argument("--update-baseline", action="store_true", help="overwrite baselines with this run's shots")
     ap.add_argument("--strict-diff", action="store_true", help="fail (not warn) when an image diff exceeds threshold")
+    ap.add_argument("--strict-a11y", action="store_true", help="a11y warnings fail too (not just 'fail' rules)")
+    ap.add_argument("--no-a11y", action="store_true", help="skip the VoiceOver audit at each shot")
+    ap.add_argument("--a11y-allow", default=str(HERE / "a11y-allow.json"), help="a11y allowlist (JSON)")
     ap.add_argument("--erase", action="store_true", help="erase the whole simulator instead of uninstall/reinstall")
     ap.add_argument("--no-install", action="store_true", help="use the already-installed app (keeps state)")
     ap.add_argument("--timeout-scale", type=float, default=1.0,
@@ -631,6 +841,15 @@ def main(argv: list[str]) -> int:
                 print(f"{e['type']:14} ({e['cx']:4.0f},{e['cy']:4.0f}) {e['frame']['width']:.0f}x"
                       f"{e['frame']['height']:.0f} id={e['id']!r} {e['label'][:90]!r}")
         return 0
+    if a.cmd == "audit":
+        # Explore: VoiceOver lint of whatever is on screen now (arg: JSON opts, e.g. '{"heading": true}').
+        allow = load_a11y_allow(Path(a.a11y_allow))
+        issues = a11y_audit(sim.snapshot(), json.loads(a.arg) if a.arg else {})
+        for i in issues:
+            why = a11y_allowed(i, "*", allow)
+            sev = "allowed" if why else i["severity"]
+            print(f"{sev:7} {i['rule']:15} {i['type']:12} {i['label'][:60]!r}  {i['detail']}")
+        return 1 if any(i["severity"] == "fail" and not a11y_allowed(i, "*", allow) for i in issues) else 0
     if a.cmd == "tap":
         hits = sim.find({"any": a.arg or "."})
         if not hits:

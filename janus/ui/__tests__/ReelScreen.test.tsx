@@ -141,9 +141,7 @@ describe("ReelScreen", () => {
     ).map((n: Node) => n.props.testID);
     expect(order).toEqual(["reel-media-layer", "reel-rail"]);
     // The zoomable image is beneath, but taps on the rail still land.
-    expect(
-      screen.getByLabelText(/image 1 of 1. Double-tap to zoom/),
-    ).toBeTruthy();
+    expect(screen.getByLabelText(/image 1 of 1$/)).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Upvote"));
     expect(onVote).toHaveBeenCalledWith(
       imagePost.id,
@@ -168,9 +166,7 @@ describe("ReelScreen", () => {
     fireEvent.press(cover);
     expect(screen.queryByLabelText("Spoiler. Tap to reveal.")).toBeNull();
     expect(
-      screen.getByLabelText(
-        /Ending revealed, image 1 of 1. Double-tap to zoom/,
-      ),
+      screen.getByLabelText(/Ending revealed, image 1 of 1$/),
     ).toBeTruthy();
   });
 
@@ -293,5 +289,63 @@ describe("ReelScreen", () => {
         expect(screen.getByLabelText("Settings")).toBeTruthy();
       spy.mockRestore();
     });
+  });
+});
+
+describe("ReelScreen VoiceOver / Reduce Motion", () => {
+  const { AccessibilityInfo } = jest.requireActual("react-native");
+  const videoPost: Post = {
+    ...imagePost,
+    id: `${imagePost.id}-video` as Post["id"],
+    title: "A clip",
+    media: [
+      {
+        kind: "video" as const,
+        url: "https://v.redd.it/clip.mp4",
+        thumbnailUrl: "https://preview.redd.it/clip.jpg",
+        isNSFW: false,
+      },
+    ],
+  };
+
+  it("the caption speaks title, community, author and spoken time (A32)", () => {
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    const caption = screen.getByTestId("reel-caption");
+    expect(caption.props.accessibilityLabel).toMatch(
+      new RegExp(
+        `^A local image post\\. .+ on .+, by ${imagePost.author.handle}, .+ ago$`,
+      ),
+    );
+    expect(caption.props.accessibilityLabel).not.toMatch(/\b\d+[mhdwy]\b/);
+  });
+
+  it("the escape gesture closes the reel (A14)", () => {
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    const root = screen.UNSAFE_root.findAll(
+      (n: { props: Record<string, unknown> }) =>
+        typeof n.props.onAccessibilityEscape === "function",
+    )[0];
+    root.props.onAccessibilityEscape();
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it("under Reduce Motion a video waits behind a play button (A16)", async () => {
+    const spy = jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(true);
+    try {
+      renderReel({ posts: [videoPost], postId: videoPost.id });
+      const play = await screen.findByLabelText("Play video");
+      fireEvent.press(play);
+      expect(screen.queryByLabelText("Play video")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("without Reduce Motion the active video autoplays (no play button)", async () => {
+    renderReel({ posts: [videoPost], postId: videoPost.id });
+    await act(async () => {});
+    expect(screen.queryByLabelText("Play video")).toBeNull();
   });
 });

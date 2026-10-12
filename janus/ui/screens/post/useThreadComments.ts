@@ -163,8 +163,9 @@ export function useThreadComments({
   const [failedMore, setFailedMore] = useState<Set<JanusId>>(new Set());
   const busyRef = useRef(new Set<JanusId>());
   const loadMore = useCallback(
-    async (parent: Comment, ref: LoadMoreRef) => {
-      if (busyRef.current.has(parent.id)) return;
+    /** Resolves with the loaded comments, or null when busy / failed. */
+    async (parent: Comment, ref: LoadMoreRef): Promise<Comment[] | null> => {
+      if (busyRef.current.has(parent.id)) return null;
       busyRef.current.add(parent.id);
       setLoadingMore((prev) => toggled(prev, parent.id, true));
       setFailedMore((prev) => toggled(prev, parent.id, false));
@@ -172,8 +173,10 @@ export function useThreadComments({
         const more = await adapter.loadMoreComments(post.id, ref);
         setExtraComments((prev) => [...prev, ...more]);
         setLoadedMore((prev) => toggled(prev, parent.id, true));
+        return more;
       } catch {
         setFailedMore((prev) => toggled(prev, parent.id, true));
+        return null;
       } finally {
         busyRef.current.delete(parent.id);
         setLoadingMore((prev) => toggled(prev, parent.id, false));

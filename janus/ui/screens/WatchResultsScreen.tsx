@@ -9,7 +9,13 @@ import { usePushCommunity } from "../communityNav";
 import { radius, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
-import { relativeTime, compactNumber } from "../format";
+import {
+  relativeTime,
+  compactNumber,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../format";
+import { spokenExcerpt } from "../spokenExcerpt";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { runWatch, runCommentWatch, type WatchAdapters } from "../runWatch";
@@ -19,6 +25,7 @@ import {
   type SavedSearch,
 } from "../../app/savedSearches";
 import type { Post, Comment } from "../../core/model";
+import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "WatchResults">;
 
@@ -29,6 +36,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "WatchResults">;
  * feed). Viewing marks the watch checked so the count resets next time.
  */
 export function WatchResultsScreen({ route, navigation }: Props) {
+  const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
   const pushCommunity = usePushCommunity(navigation, adapterForEntity);
@@ -144,7 +152,23 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               <Pressable
                 onPress={() => openThread(item.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`Comment by ${item.author.handle}. Tap to open the thread at this comment.`}
+                // A36: the comment itself, not "Tap to…".
+                accessibilityLabel={[
+                  fresh ? "New" : undefined,
+                  `Comment by ${item.author.handle}`,
+                  item.scoreHidden
+                    ? undefined
+                    : spokenQuantity(item.score, "point"),
+                  spokenRelativeTime(item.createdAt),
+                ]
+                  .filter(Boolean)
+                  .join(", ")
+                  .concat(
+                    item.body.text
+                      ? `. ${spokenExcerpt(item.body.text, 280)}`
+                      : "",
+                  )}
+                accessibilityHint="Opens the thread at this comment"
                 style={({ pressed }) => [
                   styles.commentRow,
                   {
@@ -199,7 +223,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               icon="chatbubbles-outline"
             />
           }
-          contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
+          contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
         />
       ) : (
         <FlashList
@@ -238,7 +262,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               icon="search-outline"
             />
           }
-          contentContainerStyle={{ paddingBottom: t.spacing.xxl }}
+          contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
         />
       )}
     </View>

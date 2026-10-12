@@ -21,6 +21,13 @@ describe("Chip", () => {
     expect(playHaptic).toHaveBeenCalledWith("selection");
   });
 
+  it("reports busy while loading (A31)", () => {
+    render(<Chip label="Join" loading onPress={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Join" }).props.accessibilityState,
+    ).toMatchObject({ busy: true });
+  });
+
   it("radio role reports checked instead of selected", () => {
     render(<Chip label="Week" role="radio" selected onPress={() => {}} />);
     const chip = screen.getByRole("radio", { name: "Week" });
