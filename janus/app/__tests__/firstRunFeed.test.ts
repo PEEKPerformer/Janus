@@ -4,7 +4,9 @@ import {
   connectivityEmptyCopy,
   feedPoolFor,
   pickPromo,
+  reconcileStarterPicks,
   starterHomeFor,
+  starterLemmyExtraFor,
   STARTER_GROUP_ID,
   type PromoInputs,
 } from "../firstRunFeed";
@@ -224,5 +226,90 @@ describe("connectivityEmptyCopy", () => {
     expect(
       connectivityEmptyCopy({ isConnectivityError: true, offline: true }),
     ).toBeNull();
+  });
+});
+
+describe("reconcileStarterPicks (review: stale starter picks)", () => {
+  const a = { source: "lemmy" as const, instance: "lemmy.ml", name: "memes" };
+  const b = { source: "lemmy" as const, instance: "hexbear.net", name: "news" };
+  const starter = (members: (typeof a)[]) => ({
+    id: STARTER_GROUP_ID,
+    name: "Your communities",
+    members,
+  });
+  it("mirrors an edited or emptied starter into the picks", () => {
+    expect(
+      reconcileStarterPicks({ picks: [a, b], groups: [starter([b])] }),
+    ).toEqual([b]);
+    expect(
+      reconcileStarterPicks({ picks: [a], groups: [starter([])] }),
+    ).toEqual([]);
+  });
+  it("clears the picks once groups load without a starter", () => {
+    expect(reconcileStarterPicks({ picks: [a], groups: [] })).toEqual([]);
+  });
+  it("null when already in step", () => {
+    expect(
+      reconcileStarterPicks({
+        picks: [{ ...a, name: "MEMES" }],
+        groups: [starter([a])],
+      }),
+    ).toBeNull();
+    expect(reconcileStarterPicks({ picks: [], groups: [] })).toBeNull();
+  });
+});
+
+describe("starterLemmyExtraFor (review: Lemmy guest picks hidden with Reddit signed in)", () => {
+  const lemmy = {
+    source: "lemmy" as const,
+    instance: "lemmy.ml",
+    name: "memes",
+  };
+  const reddit = { source: "reddit" as const, name: "pics" };
+  const base = {
+    mode: "subscribed",
+    scope: "all" as const,
+    redditSignedIn: true,
+    lemmySignedIn: false,
+    picks: [lemmy, reddit],
+    groups: [],
+    groupsLoaded: false,
+  };
+  it("merges the starter's Lemmy picks into Reddit's Subscribed feed", () => {
+    expect(starterLemmyExtraFor(base)).toMatchObject({
+      id: STARTER_GROUP_ID,
+      members: [lemmy],
+    });
+  });
+  it("doesn't apply with a Lemmy account, signed out of Reddit, or outside All/Subscribed", () => {
+    expect(starterLemmyExtraFor({ ...base, lemmySignedIn: true })).toBeNull();
+    expect(starterLemmyExtraFor({ ...base, redditSignedIn: false })).toBeNull();
+    expect(starterLemmyExtraFor({ ...base, scope: "reddit" })).toBeNull();
+    expect(starterLemmyExtraFor({ ...base, mode: "all" })).toBeNull();
+    expect(
+      starterLemmyExtraFor({ ...base, groupsLoaded: true }), // deleted
+    ).toBeNull();
+  });
+});
+
+describe("connectivityEmptyCopy — specific targets", () => {
+  it("names a community's own host, without the instance switch", () => {
+    const c = connectivityEmptyCopy({
+      isConnectivityError: true,
+      offline: false,
+      communityHost: "lemmy.world",
+    });
+    expect(c?.title).toBe("Can't reach lemmy.world right now");
+    expect(c?.switchLabel).toBeUndefined();
+  });
+  it("a multi-instance Lemmy pool doesn't blame only the home", () => {
+    const c = connectivityEmptyCopy({
+      isConnectivityError: true,
+      offline: false,
+      homeInstance: "hexbear.net",
+      lemmyPoolSize: 2,
+    });
+    expect(c?.title).toBe("Can't reach your Lemmy instances right now");
+    expect(c?.switchLabel).toBe("Try another instance");
   });
 });

@@ -59,4 +59,7 @@ export const REDDIT_CAPABILITIES: SourceCapabilities = {
     reportReason: 100,
   },
   markdownInput: "html",
+  supportsSpoilers: true,
+  postEdit: { title: false, url: false },
+  supportsImageAltText: false,
 };

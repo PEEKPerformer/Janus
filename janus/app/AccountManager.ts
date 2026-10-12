@@ -529,6 +529,11 @@ export async function validateLemmyInstance(
   }
 }
 
+/** HTTP statuses that mean "busy / shielded right now", not "not Lemmy". */
+export function isTransientHttpStatus(status: number): boolean {
+  return status >= 500 || status === 429 || status === 403 || status === 408;
+}
+
 export type InstanceProbe =
   | {
       ok: true;
@@ -578,13 +583,24 @@ export async function probeLemmyInstance(
       headers: { "User-Agent": LEMMY_USER_AGENT, Accept: "application/json" },
       signal: ctrl?.signal,
     });
-    if (!res.ok)
+    if (!res.ok) {
+      // A server error, rate limit or a CDN/bot wall (Cloudflare's 403) says
+      // the host is busy or shielding itself — not that it isn't Lemmy. Treat
+      // those as unreachable so a curated home can still be chosen.
+      if (isTransientHttpStatus(res.status))
+        return {
+          ok: false,
+          instance: host,
+          reason: "network",
+          error: `${host} is busy right now (HTTP ${res.status}). Try again in a moment.`,
+        };
       return {
         ok: false,
         instance: host,
         reason: "notLemmy",
         error: `${host} answered with HTTP ${res.status} — it may not be a Lemmy server.`,
       };
+    }
     const body = (await res.json()) as {
       software?: { name?: unknown };
       usage?: { users?: { activeMonth?: unknown; total?: unknown } };

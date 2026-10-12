@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
 import { useKeyboardHeight, useKeyboardOffset } from "../useKeyboardHeight";
 import { playHaptic } from "../haptics";
-import { useMarkdownEditor } from "./MarkdownInput";
+import { stripUploadPlaceholders, useMarkdownEditor } from "./MarkdownInput";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
@@ -28,8 +28,10 @@ import {
   writeCommentDraft,
   clearCommentDraft,
 } from "../../app/drafts";
+import { writeErrorMessage } from "../writeErrors";
 import type { CustomEmoji } from "../../core/model";
-import type { AccountRef, JanusFile } from "../../core/adapter";
+import type { AccountRef, JanusFile, SourceAdapter } from "../../core/adapter";
+import { useOptionalAdapters } from "../AdapterContext";
 
 const DRAFT_DEBOUNCE_MS = 400;
 /** Default limit when the host doesn't pass one (Reddit + Lemmy comments/DMs). */
@@ -109,6 +111,12 @@ export interface CommentComposerProps {
   onUploadImage?: (file: JanusFile) => Promise<string>;
   /** Placeholder for the body (default "Share your thoughts…"). */
   placeholder?: string;
+  /**
+   * The adapter @user / !community autocomplete searches (W30). Defaults to
+   * the adapter that owns `identity` (via AdapterContext); pass `null` to
+   * turn autocomplete off.
+   */
+  mentionAdapter?: SourceAdapter | null;
   testID?: string;
 }
 
@@ -148,9 +156,19 @@ export function CommentComposer({
   limit = DEFAULT_LIMIT,
   onUploadImage,
   placeholder = "Share your thoughts…",
+  mentionAdapter: mentionAdapterProp,
   testID,
 }: CommentComposerProps) {
   const t = useTheme();
+  const adapterCtx = useOptionalAdapters();
+  const adapterFor = adapterCtx?.adapterForEntity;
+  const derivedAdapter = useMemo(
+    () =>
+      identity && adapterFor ? safeAdapterFor(adapterFor, identity) : null,
+    [adapterFor, identity?.source, identity?.instance],
+  );
+  const mentionAdapter =
+    mentionAdapterProp !== undefined ? mentionAdapterProp : derivedAdapter;
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const keyboard = useKeyboardOffset();
@@ -164,10 +182,13 @@ export function CommentComposer({
   const [expanded, setExpanded] = useState(false);
   const [parentOpen, setParentOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // --- Drafts (W1) ---------------------------------------------------------
   const touched = useRef(false);
   const submitted = useRef(false);
+  /** The host's submit promise while it's in flight (see the unmount flush). */
+  const inflight = useRef<Promise<unknown> | null>(null);
   const discarded = useRef(false);
   const errorRef = useRef(error);
   errorRef.current = error;
@@ -194,25 +215,45 @@ export function CommentComposer({
     if (!draftKey || !touched.current) return;
     const id = setTimeout(() => {
       if (discarded.current) return;
-      if (text.trim() && text !== initialText)
-        writeCommentDraft(draftKey, text);
+      // An in-flight upload's placeholder never belongs in a saved draft.
+      const keep = stripUploadPlaceholders(text);
+      if (keep.trim() && keep !== initialText)
+        writeCommentDraft(draftKey, keep);
       else writeCommentDraft(draftKey, "");
     }, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [text, draftKey, initialText]);
 
   // On unmount: a successful hand-off (submitted, no error showing) clears the
-  // draft; otherwise flush the latest text so nothing typed is lost.
+  // draft; otherwise flush the latest text so nothing typed is lost. Closed
+  // (Cancel → Save draft) while the request is still in flight, the draft is
+  // kept until the request settles — cleared only if it succeeded.
   useEffect(
     () => () => {
       if (!draftKey) return;
-      if (discarded.current || (submitted.current && !errorRef.current)) {
+      if (discarded.current) {
         void clearCommentDraft(draftKey);
         return;
       }
-      const latest = textRef.current;
-      if (touched.current && latest.trim() && latest !== initialText)
-        writeCommentDraft(draftKey, latest);
+      const latest = stripUploadPlaceholders(textRef.current);
+      const keep = () => {
+        if (latest.trim() && latest !== initialText)
+          writeCommentDraft(draftKey, latest);
+      };
+      const pending = inflight.current;
+      if (submitted.current && pending) {
+        keep();
+        pending.then(
+          () => void clearCommentDraft(draftKey),
+          () => keep(),
+        );
+        return;
+      }
+      if (submitted.current && !errorRef.current) {
+        void clearCommentDraft(draftKey);
+        return;
+      }
+      if (touched.current) keep();
     },
     [],
   );
@@ -221,7 +262,7 @@ export function CommentComposer({
   const trimmed = text.trim();
   const changed = mode !== "edit" || trimmed !== initialText.trim();
   const tooLong = overLimit(text, limit);
-  const canSend = trimmed.length > 0 && changed && !tooLong && !submitting;
+  const canSendText = trimmed.length > 0 && changed && !tooLong && !submitting;
 
   const submit = () => {
     if (!canSend) return;
@@ -229,9 +270,17 @@ export function CommentComposer({
     const extra = subject ? { subject: subjectText.trim() } : undefined;
     const result = extra ? onSubmit(trimmed, extra) : onSubmit(trimmed);
     if (result && typeof (result as Promise<unknown>).then === "function") {
-      (result as Promise<unknown>).catch(() => {
-        submitted.current = false;
-      });
+      const p = result as Promise<unknown>;
+      inflight.current = p;
+      p.then(
+        () => {
+          if (inflight.current === p) inflight.current = null;
+        },
+        () => {
+          submitted.current = false;
+          if (inflight.current === p) inflight.current = null;
+        },
+      );
     }
   };
 
@@ -272,7 +321,7 @@ export function CommentComposer({
             label: "Save draft",
             icon: "bookmark-outline" as const,
             onPress: () => {
-              writeCommentDraft(draftKey, text);
+              writeCommentDraft(draftKey, stripUploadPlaceholders(text));
               onCancel();
             },
           },
@@ -312,6 +361,12 @@ export function CommentComposer({
       touched.current = true;
       setText(v);
     },
+    onUploadError: (e) =>
+      setUploadError(
+        e instanceof Error && /^Photo library/.test(e.message)
+          ? e.message
+          : writeErrorMessage(e, { source, action: "upload" }),
+      ),
     placeholder,
     accessibilityLabel: "Comment text",
     source,
@@ -323,10 +378,13 @@ export function CommentComposer({
     maxHeight: inputMax,
     limit,
     onUploadImage,
+    mentionAdapter,
     previewing,
     onPreviewingChange: setPreviewing,
   });
   const editorRef = { current: editor.handle };
+  // Never send (or save) `![Uploading image 1…]()` — wait for the upload.
+  const canSend = canSendText && !editor.uploading;
 
   return (
     <View
@@ -541,6 +599,29 @@ export function CommentComposer({
           </View>
         ) : null}
 
+        {uploadError ? (
+          <View
+            style={[styles.row, styles.error]}
+            accessibilityLiveRegion="polite"
+          >
+            <JText
+              variant="small"
+              tone="danger"
+              style={styles.flex}
+              accessibilityRole="alert"
+            >
+              {uploadError}
+            </JText>
+            <Button
+              title="Dismiss"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel="Dismiss upload error"
+              onPress={() => setUploadError(null)}
+            />
+          </View>
+        ) : null}
+
         {/* Pinned under the input, riding the keyboard with the sheet. */}
         {editor.toolbar}
       </Animated.View>
@@ -588,3 +669,18 @@ const styles = StyleSheet.create({
   },
   error: { paddingVertical: 4 },
 });
+
+/** The adapter for an identity's instance, or null when none is registered. */
+function safeAdapterFor(
+  adapterFor: (e: {
+    source: AccountRef["source"];
+    instance: string;
+  }) => SourceAdapter,
+  identity: AccountRef,
+): SourceAdapter | null {
+  try {
+    return adapterFor({ source: identity.source, instance: identity.instance });
+  } catch {
+    return null;
+  }
+}

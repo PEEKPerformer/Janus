@@ -20,6 +20,7 @@
  *     maxHeight?: number               // fraction of window height (default 0.8)
  *     scrollable?: boolean             // wrap children in a ScrollView when taller than maxHeight (default true)
  *     keyboardAware?: boolean          // lift above the keyboard (sheets with a TextInput)
+ *     scrollRef?: Ref<ScrollView>      // the body ScrollView (e.g. scroll a focused input into view)
  *     dismissLabel?: string            // a11y label of the scrim (default "Dismiss")
  *     accessibilityLabel?: string      // label for the sheet container
  *     testID?
@@ -69,6 +70,8 @@ export interface SheetProps {
   maxHeight?: number;
   scrollable?: boolean;
   keyboardAware?: boolean;
+  /** The body ScrollView (when `scrollable`), e.g. to reveal a focused input. */
+  scrollRef?: React.Ref<ScrollView>;
   dismissLabel?: string;
   accessibilityLabel?: string;
   testID?: string;
@@ -89,6 +92,7 @@ export function Sheet({
   maxHeight = 0.8,
   scrollable = true,
   keyboardAware,
+  scrollRef,
   dismissLabel = "Dismiss",
   accessibilityLabel,
   testID,
@@ -174,6 +178,7 @@ export function Sheet({
 
   const body = scrollable ? (
     <ScrollView
+      ref={scrollRef}
       style={styles.scroll}
       scrollEnabled={needsScroll}
       bounces={needsScroll}

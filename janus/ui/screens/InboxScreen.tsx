@@ -366,6 +366,9 @@ export function InboxScreen({ navigation }: Props) {
       });
       setReplyError(info.message);
       setReplyErrorSignIn(info.signIn);
+      // Reject so the composer keeps the draft — even if it was already
+      // closed (Cancel → Save draft) while this was in flight.
+      throw e;
     } finally {
       setReplying(false);
     }

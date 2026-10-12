@@ -17,6 +17,7 @@ import type {
   SecretBundle,
   FeedQuery,
   SubmitPostInput,
+  EditPostInput,
   JanusFile,
   SearchKind,
   UserContentKind,
@@ -642,6 +643,9 @@ export class LemmyAdapter implements SourceAdapter {
     };
     if (input.markdown) body.body = input.markdown;
     if (input.url) body.url = input.url;
+    // 0.19.4+ reads alt_text; older servers ignore unknown fields.
+    if (input.url && input.altText?.trim())
+      body.alt_text = input.altText.trim();
     const res = await this.authedPost("/post", body);
     if (!res?.post_view) throw new NotFoundError("Post was not created.");
     return mapLemmyPost(res.post_view, this.instance);
@@ -689,6 +693,30 @@ export class LemmyAdapter implements SourceAdapter {
       method: "PUT",
       headers: { ...this.authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ post_id: Number(nativeId), body: markdown }),
+    });
+    if (!res?.post_view) throw new NotFoundError("Post not found.");
+    return mapLemmyPost(res.post_view, this.instance);
+  }
+
+  /**
+   * PUT /post with only the changed fields (W33). Lemmy lets the author edit
+   * the title (`name`), URL, body and NSFW flag; `url: ""` clears the link
+   * (0.19.4+ `diesel_url_update`). There is no spoiler flag, so it's ignored.
+   */
+  async editPost(input: EditPostInput): Promise<Post> {
+    this.requireJwt();
+    this.assertLocal(input.id);
+    const { kind, nativeId } = parseId(input.id);
+    if (kind !== "post") throw new NotFoundError("Not a post.");
+    const body: Record<string, unknown> = { post_id: Number(nativeId) };
+    if (input.title !== undefined) body.name = input.title;
+    if (input.markdown !== undefined) body.body = input.markdown;
+    if (input.url !== undefined) body.url = input.url;
+    if (input.nsfw !== undefined) body.nsfw = input.nsfw;
+    const res = await this.fetchJson(`${this.base}/post`, {
+      method: "PUT",
+      headers: { ...this.authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     });
     if (!res?.post_view) throw new NotFoundError("Post not found.");
     return mapLemmyPost(res.post_view, this.instance);
@@ -1220,9 +1248,9 @@ export class LemmyAdapter implements SourceAdapter {
       this.url("/search", {
         q,
         type_: typeMap[kind] ?? "Posts",
-        // Communities default to TopAll (biggest first) rather than Active.
+        // Communities/users default to TopAll (biggest first) rather than Active.
         sort:
-          kind === "communities" && !opts.sort
+          (kind === "communities" || kind === "users") && !opts.sort
             ? "TopAll"
             : lemmySort(opts.sort, opts.timeWindow),
         listing_type: "All",
@@ -1237,8 +1265,11 @@ export class LemmyAdapter implements SourceAdapter {
     const posts: any[] = res?.posts ?? [];
     const comments: any[] = res?.comments ?? [];
     const communities: any[] = res?.communities ?? [];
+    const users: any[] = res?.users ?? [];
     let items: any[];
-    if (kind === "comments")
+    if (kind === "users")
+      items = users.map((pv) => mapLemmyPerson(pv, this.instance));
+    else if (kind === "comments")
       items = comments.map((cv) =>
         mapLemmyComment(
           cv,

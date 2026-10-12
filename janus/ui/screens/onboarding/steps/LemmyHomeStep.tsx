@@ -26,7 +26,7 @@ import {
   searchDirectory,
   spokenCount,
 } from "../../../../sources/lemmy/instanceDirectory";
-import { initialHomeSelection } from "../onboardingLogic";
+import { initialHomeSelection, previousHomePolicy } from "../onboardingLogic";
 import { StepScaffold } from "../StepScaffold";
 import { useInstanceStats } from "../useInstanceStats";
 import type { StepProps } from "../types";
@@ -120,10 +120,20 @@ export function LemmyHomeStep({ state, next }: StepProps) {
     setSelected(host);
     setError(undefined);
     void manager
-      .setHomeInstance(host, { previous: state.reentry ? "auto" : "drop" })
-      .then(() => bumpAccountVersion())
+      .setHomeInstance(host, { previous: previousHomePolicy(state.reentry) })
+      .then(() => {
+        // The previous home's adapter may be gone; never leave the focus on it.
+        changeLemmyInstance(host);
+        bumpAccountVersion();
+      })
       .catch(() => {});
-  }, [lemmyAccounts, manager, bumpAccountVersion, state.reentry]);
+  }, [
+    lemmyAccounts,
+    manager,
+    bumpAccountVersion,
+    changeLemmyInstance,
+    state.reentry,
+  ]);
 
   const select = (host: string) => {
     playHaptic("selection");
@@ -137,11 +147,14 @@ export function LemmyHomeStep({ state, next }: StepProps) {
     setError(undefined);
     const curated = !!directoryEntry(host);
     let unreachable = offline;
+    let busy = false;
     if (!offline) {
       if (curated) {
         const probe = await probeLemmyInstance(host);
         if (!probe.ok) {
-          if (probe.reason === "network") unreachable = true;
+          // "network" covers a timeout AND a busy/shielded server (5xx, 429,
+          // a CDN's 403): a curated home is known-good, so continue.
+          if (probe.reason === "network") unreachable = busy = true;
           else {
             setError(probe.error);
             return false;
@@ -164,7 +177,7 @@ export function LemmyHomeStep({ state, next }: StepProps) {
     }
     try {
       await manager.setHomeInstance(host, {
-        previous: state.reentry ? "auto" : "drop",
+        previous: previousHomePolicy(state.reentry),
       });
     } catch {
       setError("Couldn't save your home instance. Please try again.");
@@ -173,7 +186,11 @@ export function LemmyHomeStep({ state, next }: StepProps) {
     changeLemmyInstance(host);
     bumpAccountVersion();
     if (unreachable)
-      setWarning(`We'll connect to ${host} when you're back online.`);
+      setWarning(
+        busy
+          ? `${host} isn't answering right now. We'll keep trying.`
+          : `We'll connect to ${host} when you're back online.`,
+      );
     return true;
   };
 

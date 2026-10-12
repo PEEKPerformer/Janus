@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, type KeyboardEvent } from "react-native";
+import {
+  Dimensions,
+  Keyboard,
+  Platform,
+  type KeyboardEvent,
+} from "react-native";
 import {
   Easing,
   useSharedValue,
@@ -26,10 +31,23 @@ const SHOW_EVT =
   Platform.OS === "ios" ? "keyboardWillChangeFrame" : "keyboardDidShow";
 const HIDE_EVT = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
-/** Keyboard height from an event (0 when it's leaving / undocked). */
-function heightOf(e: KeyboardEvent | undefined): number {
-  const h = e?.endCoordinates?.height ?? 0;
-  return h > 0 ? h : 0;
+/**
+ * How much of the window's bottom edge the keyboard covers (0 when it's
+ * leaving, off-screen, or undocked / floating on iPad). The raw `height` alone
+ * would lift composers by a floating keyboard's height even though it covers
+ * nothing at the bottom — `screenY` says where it actually sits.
+ */
+export function heightOf(
+  e: KeyboardEvent | undefined,
+  windowHeight: number = Dimensions.get("window").height,
+): number {
+  const end = e?.endCoordinates;
+  const h = end?.height && end.height > 0 ? end.height : 0;
+  if (!end || !h || typeof end.screenY !== "number" || !(windowHeight > 0))
+    return h;
+  // Floating / undocked: its bottom sits above the window's bottom edge.
+  if (end.screenY + h < windowHeight - 1) return 0;
+  return Math.max(0, Math.min(h, windowHeight - end.screenY));
 }
 
 export function useKeyboardHeight(): number {

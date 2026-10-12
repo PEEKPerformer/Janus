@@ -98,7 +98,28 @@ export interface SubmitPostInput {
   /** Result of a prior uploadImage. */
   imageRef?: string;
   nsfw?: boolean;
+  /** Reddit post-level spoiler flag; ignored where !capabilities.supportsSpoilers. */
+  spoiler?: boolean;
   flairId?: string;
+  /**
+   * Alt text for an image post (Lemmy `alt_text`, 0.19.4+). Ignored where
+   * !capabilities.supportsImageAltText.
+   */
+  altText?: string;
+}
+
+/**
+ * A post edit. Only the fields present are changed; `title`/`url` are honoured
+ * only where `capabilities.postEdit` says so (Reddit titles are immutable).
+ * `url: ""` clears a Lemmy post's link.
+ */
+export interface EditPostInput {
+  id: JanusId;
+  title?: string;
+  markdown?: string;
+  url?: string;
+  nsfw?: boolean;
+  spoiler?: boolean;
 }
 
 /** React Native file descriptor — NOT a DOM File (which doesn't exist in Hermes). */
@@ -295,6 +316,12 @@ export interface SourceAdapter {
     markdown: string;
   }): Promise<Comment>;
   editContent(id: JanusId, markdown: string): Promise<Post | Comment>;
+  /**
+   * Edit a post's fields (W33): title/url where `capabilities.postEdit`
+   * allows, body, NSFW and (Reddit) spoiler. Resolves the updated post.
+   * Optional — callers fall back to {@link editContent} for the body.
+   */
+  editPost?(input: EditPostInput): Promise<Post>;
   deleteContent(id: JanusId): Promise<void>;
   uploadImage(file: JanusFile): Promise<{ url: string; deleteToken?: string }>;
   /**

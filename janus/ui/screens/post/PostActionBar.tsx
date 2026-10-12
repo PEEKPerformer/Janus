@@ -69,6 +69,7 @@ export function PostActionBar({
       )}
       <Pressable
         onPress={onReply}
+        testID="post-reply"
         accessibilityRole="button"
         accessibilityLabel={
           replyLocked

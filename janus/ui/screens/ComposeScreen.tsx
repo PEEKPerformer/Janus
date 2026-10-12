@@ -38,6 +38,7 @@ import { ListRow } from "../components/ListRow";
 import { Banner } from "../components/Banner";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { Sheet } from "../components/Sheet";
+import { AltTextSheet } from "../components/AltTextSheet";
 import { showToast } from "../components/Toast";
 import { popularEmojiFor } from "../emojiPopular";
 import { isHttpUrl } from "../links";
@@ -45,20 +46,26 @@ import { useKeyboardOffset } from "../useKeyboardHeight";
 import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
 import {
   getPostDraft,
+  listPostDrafts,
+  postDraftSlot,
   savePostDraft,
   clearPostDraft,
   type PostDraft,
 } from "../../app/drafts";
+import { pickLibraryImage } from "../imagePicker";
+import { emitPostEdited } from "../postEdits";
 import { bumpUsage } from "../../app/usageStats";
 import { track } from "../../app/analytics";
 import type {
   Community,
   CommunityRule,
   CustomEmoji,
+  Post,
   PostFlairChoice,
 } from "../../core/model";
 import {
   SubmissionPendingError,
+  type EditPostInput,
   type SourceAdapter,
   type SubmitKind,
 } from "../../core/adapter";
@@ -80,10 +87,81 @@ interface AttachedImage {
   error?: string;
   /** Kept so "Retry" can re-upload the same pick. */
   file?: { uri: string; name: string; mimeType: string };
+  /**
+   * The instance that HOSTS the upload — a delete must go there, not to
+   * whichever account is writing now (it may have switched since).
+   */
+  hostInstance?: string;
 }
 
 function draftCommunityId(d: PostDraft): string | undefined {
   return d.community?.id ?? d.communityId;
+}
+
+/** The URL a post links/points to (what a Lemmy edit would change). */
+export function postLinkUrl(p: Post): string {
+  if (p.externalLink) return p.externalLink;
+  const m = p.media[0];
+  return m?.hlsUrl ?? m?.url ?? "";
+}
+
+/** The markdown a post's body edit starts from. */
+function postMarkdown(p: Post): string {
+  return p.body.markdown ?? p.body.text ?? "";
+}
+
+/**
+ * Whether a post has editable body text: Lemmy posts always do; on Reddit only
+ * self posts (link/image/gallery posts have no self text to edit).
+ */
+export function postBodyEditable(p: Post): boolean {
+  if (p.source !== "reddit") return true;
+  return !!postMarkdown(p).trim() || (!p.externalLink && p.media.length === 0);
+}
+
+/**
+ * The fields an edit actually changes (W33), or null when nothing did. Title
+ * and URL only where the source allows editing them.
+ */
+export function postEditChanges(
+  original: Post,
+  next: {
+    title: string;
+    body: string;
+    url: string;
+    nsfw: boolean;
+    spoiler: boolean;
+  },
+  caps: {
+    title: boolean;
+    url: boolean;
+    body: boolean;
+    spoiler: boolean;
+  },
+): EditPostInput | null {
+  const input: EditPostInput = { id: original.id };
+  let changed = false;
+  if (caps.title && next.title.trim() !== original.title.trim()) {
+    input.title = next.title.trim();
+    changed = true;
+  }
+  if (caps.body && next.body !== postMarkdown(original)) {
+    input.markdown = next.body;
+    changed = true;
+  }
+  if (caps.url && next.url.trim() !== postLinkUrl(original)) {
+    input.url = next.url.trim();
+    changed = true;
+  }
+  if (next.nsfw !== original.isNSFW) {
+    input.nsfw = next.nsfw;
+    changed = true;
+  }
+  if (caps.spoiler && next.spoiler !== original.isSpoiler) {
+    input.spoiler = next.spoiler;
+    changed = true;
+  }
+  return changed ? input : null;
 }
 
 /**
@@ -114,16 +192,25 @@ export function ComposeScreen({ route, navigation }: Props) {
     requestLogin,
   } = useAdapters();
   const inNavigator = useContext(NavigationContext) != null;
-  const preset = route.params?.presetCommunity ?? null;
+  /** W33: edit mode — the post being edited (no drafts, no community switch). */
+  const editPost = route.params?.editPost ?? null;
+  const editing = editPost !== null;
+  const preset = editing ? null : (route.params?.presetCommunity ?? null);
 
   const [community, setCommunity] = useState<Community | null>(preset);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [kind, setKind] = useState<SubmitKind>("self");
-  const [title, setTitle] = useState("");
-  const [bodyText, setBodyText] = useState("");
-  const [url, setUrl] = useState("");
-  const [nsfw, setNsfw] = useState(false);
+  const [title, setTitle] = useState(editPost?.title ?? "");
+  const [bodyText, setBodyText] = useState(
+    editPost ? postMarkdown(editPost) : "",
+  );
+  const [url, setUrl] = useState(editPost ? postLinkUrl(editPost) : "");
+  const [nsfw, setNsfw] = useState(editPost?.isNSFW ?? false);
+  const [spoiler, setSpoiler] = useState(editPost?.isSpoiler ?? false);
   const [image, setImage] = useState<AttachedImage | null>(null);
+  /** Alt text for the attached image post (W14; Lemmy `alt_text`). */
+  const [imageAlt, setImageAlt] = useState("");
+  const [altOpen, setAltOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<WriteErrorInfo>();
   const [emojis, setEmojis] = useState<CustomEmoji[]>([]);
@@ -162,10 +249,19 @@ export function ComposeScreen({ route, navigation }: Props) {
   const [resolving, setResolving] = useState(false);
   const [resolveError, setResolveError] = useState<string>();
 
+  // Only the LATEST choice may land: a slow remote resolution for community A
+  // (or account X) must not overwrite the writer for B (or Y) picked since —
+  // or the post would go to A while the UI shows B.
+  const writerRequest = useRef(0);
+  /** The account last chosen (by default or by the user) for `writerFor`. */
+  const chosenRef = useRef<SourceAdapter | null>(null);
   const chooseWriter = useCallback(
     async (adapter: SourceAdapter, c: Community) => {
+      const req = ++writerRequest.current;
+      chosenRef.current = adapter;
       setResolveError(undefined);
       if (adapter.instance.toLowerCase() === c.instance.toLowerCase()) {
+        setResolving(false);
         setWriter({ adapter, community: c });
         return;
       }
@@ -175,20 +271,40 @@ export function ComposeScreen({ route, navigation }: Props) {
         const r = await adapter.resolveRemoteUrl(c.dedupKey);
         if (r.kind !== "community") throw new Error("not a community");
         const resolved = await adapter.getCommunity(r.id);
+        if (req !== writerRequest.current) return;
         setWriter({ adapter, community: resolved });
       } catch {
+        if (req !== writerRequest.current) return;
         setResolveError(
           `Couldn't find ${c.handle} from ${adapter.instance} — try another account`,
         );
       } finally {
-        setResolving(false);
+        if (req === writerRequest.current) setResolving(false);
       }
     },
     [],
   );
 
+  const writerFor = useRef<string | null>(null);
   useEffect(() => {
+    const chosen = chosenRef.current;
+    // An account-list refresh (accountVersion) re-derives `eligible`; keep
+    // the account the user chose if it can still post here.
+    if (community && writerFor.current === community.id && chosen) {
+      const same = eligible.find(
+        (a) => a === chosen || a.account.id === chosen.account.id,
+      );
+      if (same === chosen) return;
+      if (same) {
+        void chooseWriter(same, community); // same account, new adapter
+        return;
+      }
+    }
+    writerFor.current = community?.id ?? null;
+    chosenRef.current = null;
+    writerRequest.current++; // drop any in-flight resolution
     setWriter(null);
+    setResolving(false);
     setResolveError(undefined);
     if (!community || eligible.length === 0) return;
     void chooseWriter(eligible[0], community);
@@ -196,7 +312,18 @@ export function ComposeScreen({ route, navigation }: Props) {
 
   // The adapter every read/write goes through: the writer once chosen, else
   // the owner (reads like flairs work for guests too).
-  const active: SourceAdapter | null = writer?.adapter ?? owner;
+  // W33: an edit always goes through the account that OWNS the post.
+  const editAdapter = useMemo(() => {
+    if (!editPost) return null;
+    try {
+      return adapterForEntity(editPost);
+    } catch {
+      return adapters[editPost.source] ?? null;
+    }
+  }, [editPost, adapterForEntity, adapters, accountVersion]);
+  const active: SourceAdapter | null = editing
+    ? editAdapter
+    : (writer?.adapter ?? owner);
   const target: Community | null = writer?.community ?? community;
   const limits = active?.capabilities.limits;
   const noAccount = !!community && eligible.length === 0;
@@ -207,7 +334,14 @@ export function ComposeScreen({ route, navigation }: Props) {
     : "";
 
   // --- Drafts (W10) -----------------------------------------------------------
+  // The draft slot this composer's content lives in (W10 / review #7: one
+  // draft per community). Restoring/opening a draft adopts its slot; changing
+  // community MOVES the content (the old slot is cleared on the next save).
+  const slotRef = useRef<string | null>(null);
+  // Typed before the async restore finished: never overwrite that text.
+  const touchedRef = useRef(false);
   const applyDraft = (d: PostDraft) => {
+    slotRef.current = postDraftSlot(d.community?.id ?? d.communityId);
     if (d.community) setCommunity(d.community);
     setTitle(d.title ?? "");
     setBodyText(d.body ?? "");
@@ -218,9 +352,12 @@ export function ComposeScreen({ route, navigation }: Props) {
         url: d.url,
         status: "done",
         deleteToken: d.imageDeleteToken,
+        hostInstance: d.imageInstance,
       });
     else if (d.url) setUrl(d.url);
+    setImageAlt(d.kind === "image" ? (d.imageAlt ?? "") : "");
     setNsfw(!!d.nsfw);
+    setSpoiler(!!d.spoiler);
     pendingFlair.current = d.flairId;
     setDraftRestored(true);
   };
@@ -230,50 +367,89 @@ export function ComposeScreen({ route, navigation }: Props) {
   useEffect(() => {
     if (didRestore.current) return;
     didRestore.current = true;
-    void getPostDraft()
-      .then((d) => {
-        if (!d) return;
-        const id = draftCommunityId(d);
-        // Only restore into the community it was written for: a draft for r/A
-        // must not appear in a composer opened from c/B.
-        if (!preset || !id || id === preset.id) applyDraft(d);
-        else setOtherDraft(d);
-      })
-      .finally(() => setRestoreDone(true));
+    // W33: an edit never reads or writes post drafts — it must not clobber
+    // (or be clobbered by) the create-post draft.
+    if (editing) return;
+    void (async () => {
+      // Only restore into the community it was written for: a draft for r/A
+      // must not appear in a composer opened from c/B — that one is offered.
+      const own = preset ? await getPostDraft(preset.id) : await getPostDraft();
+      if (own && !touchedRef.current) {
+        applyDraft(own);
+        return;
+      }
+      // Typed already (own draft parked), or the newest draft elsewhere.
+      const other =
+        own ??
+        (preset
+          ? (await listPostDrafts()).find(
+              (d) => postDraftSlot(draftCommunityId(d)) !== preset.id,
+            )
+          : undefined);
+      if (other) setOtherDraft(other);
+    })().finally(() => setRestoreDone(true));
   }, []);
 
+  const draftSnapshot = (): PostDraft => ({
+    community: community ?? undefined,
+    communityId: community?.id,
+    title,
+    body: bodyText,
+    kind,
+    url: kind === "image" ? image?.url : url,
+    imageDeleteToken: kind === "image" ? image?.deleteToken : undefined,
+    imageInstance: kind === "image" ? image?.hostInstance : undefined,
+    imageAlt: kind === "image" && imageAlt ? imageAlt : undefined,
+    nsfw,
+    spoiler: spoiler || undefined,
+    flairId,
+    ts: Date.now(),
+  });
+  /** This composer's slot now (its community's). */
+  const currentSlot = postDraftSlot(community?.id);
+  const parkedSlot = otherDraft
+    ? postDraftSlot(draftCommunityId(otherDraft))
+    : null;
+  /** Clear this composer's draft (its current slot and any it moved from). */
+  const clearOwnDraft = async () => {
+    const prev = slotRef.current;
+    if (prev !== null && prev !== currentSlot && prev !== parkedSlot)
+      await clearPostDraft(prev);
+    if (currentSlot !== parkedSlot) await clearPostDraft(currentSlot);
+  };
+  /** Save into the current community's slot, moving it from the old one. */
+  const saveDraftNow = async () => {
+    const prev = slotRef.current;
+    slotRef.current = currentSlot;
+    if (prev !== null && prev !== currentSlot && prev !== parkedSlot)
+      await clearPostDraft(prev);
+    await savePostDraft(draftSnapshot());
+  };
+
   // Auto-save — only once the restore finished, so an empty first render can
-  // never clear a draft that hasn't been read yet.
+  // never clear a draft that hasn't been read yet. Each community has its own
+  // slot, so this never touches another community's draft; a parked draft in
+  // THIS community's slot is left alone until the banner is dealt with.
   useEffect(() => {
-    if (!restoreDone || postedRef.current) return;
-    // An unrelated draft is parked until the user opens or discards it.
-    if (otherDraft && !title.trim() && !bodyText.trim()) return;
+    if (editing || !restoreDone || postedRef.current) return;
+    if (parkedSlot === currentSlot) return;
     const id = setTimeout(() => {
       if (postedRef.current) return;
-      void savePostDraft({
-        community: community ?? undefined,
-        communityId: community?.id,
-        title,
-        body: bodyText,
-        kind,
-        url: kind === "image" ? image?.url : url,
-        imageDeleteToken: kind === "image" ? image?.deleteToken : undefined,
-        nsfw,
-        flairId,
-        ts: Date.now(),
-      });
+      void saveDraftNow();
     }, 600);
     return () => clearTimeout(id);
   }, [
     restoreDone,
-    otherDraft,
+    parkedSlot,
     community,
     title,
     bodyText,
     kind,
     url,
     image,
+    imageAlt,
     nsfw,
+    spoiler,
     flairId,
   ]);
 
@@ -326,14 +502,15 @@ export function ComposeScreen({ route, navigation }: Props) {
   const uploadToken = useRef(0);
   const upload = async (file: NonNullable<AttachedImage["file"]>) => {
     if (!active) return;
+    const host = active;
     const token = ++uploadToken.current;
     setImage({ localUri: file.uri, status: "uploading", file });
     try {
-      const res = await active.uploadImage(file);
+      const res = await host.uploadImage(file);
       if (token !== uploadToken.current) {
         // Cancelled mid-flight: discard the server copy.
         if (res.deleteToken)
-          void active
+          void host
             .deleteImage?.({ url: res.url, deleteToken: res.deleteToken })
             .catch(() => {});
         return;
@@ -344,12 +521,13 @@ export function ComposeScreen({ route, navigation }: Props) {
         url: res.url,
         deleteToken: res.deleteToken,
         file,
+        hostInstance: host.instance,
       });
     } catch (e) {
       if (token !== uploadToken.current) return;
       const info = writeErrorInfo(e, {
-        source: active.source,
-        instance: active.instance,
+        source: host.source,
+        instance: host.instance,
         action: "upload",
       });
       setImage({
@@ -368,67 +546,146 @@ export function ComposeScreen({ route, navigation }: Props) {
     }
     if (!canUpload) return;
     try {
-      const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
+      const pick = await pickLibraryImage();
+      if (pick.kind === "denied") {
         setError(
           localError("Photo library access is needed to attach an image."),
         );
         return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        quality: 0.8,
-      });
-      const asset = result.canceled ? undefined : result.assets?.[0];
-      if (!asset) return;
+      if (pick.kind !== "picked") return;
       setError(undefined);
-      await upload({
-        uri: asset.uri,
-        name: asset.fileName ?? "image.jpg",
-        mimeType: asset.mimeType ?? "image/jpeg",
-      });
+      await upload(pick.file);
     } catch {
       setError(localError("Couldn't open your photo library."));
     }
+  };
+
+  /**
+   * The adapter for the instance that HOSTS an uploaded image — not whichever
+   * account writes now (switched since, or a restored draft). Unknown host
+   * (pre-fix drafts) falls back to the active adapter.
+   */
+  const imageHost = (img: AttachedImage): SourceAdapter | null => {
+    if (!img.hostInstance || !community) return active;
+    if (active?.instance.toLowerCase() === img.hostInstance.toLowerCase())
+      return active;
+    try {
+      return adapterForEntity({
+        source: community.source,
+        instance: img.hostInstance,
+      });
+    } catch {
+      return null; // no adapter for that instance any more
+    }
+  };
+  const deleteUploaded = (img: AttachedImage | null) => {
+    if (!img?.url || !img.deleteToken) return;
+    const host = imageHost(img);
+    if (host?.deleteImage)
+      void host
+        .deleteImage({ url: img.url, deleteToken: img.deleteToken })
+        .catch(() => {});
   };
 
   const removeImage = () => {
     uploadToken.current++; // cancels an in-flight upload
     const img = image;
     setImage(null);
-    if (img?.url && img.deleteToken && active?.deleteImage)
-      void active
-        .deleteImage({ url: img.url, deleteToken: img.deleteToken })
-        .catch(() => {});
+    setImageAlt("");
+    deleteUploaded(img);
   };
 
   // --- Submit (W2/W4/W9/W13/W15) ------------------------------------------------
-  const isReddit = community?.source === "reddit";
+  const isReddit = (editPost?.source ?? community?.source) === "reddit";
+  const caps = active?.capabilities;
+  const canSpoiler = !!caps?.supportsSpoilers && (editing || !!community);
+  const canAlt = !editing && kind === "image" && !!caps?.supportsImageAltText;
+  // W33: what this source lets an author change.
+  const editCaps = {
+    title: !!caps?.postEdit?.title,
+    url: !!caps?.postEdit?.url,
+    body: editPost ? postBodyEditable(editPost) : false,
+    spoiler: canSpoiler,
+  };
   // Reddit link/image posts can't carry body text; Lemmy keeps it for every kind.
-  const bodyAllowed = !isReddit || kind === "self";
-  const linkValid = kind !== "link" || isHttpUrl(url.trim());
+  const bodyAllowed = editing ? editCaps.body : !isReddit || kind === "self";
+  const linkValid = editing
+    ? !editCaps.url || !url.trim() || isHttpUrl(url.trim())
+    : kind !== "link" || isHttpUrl(url.trim());
   const imageReady = kind !== "image" || image?.status === "done";
   const tooLong =
     overLimit(title, limits?.title) ||
     (bodyAllowed && overLimit(bodyText, limits?.postBody));
-  const canSubmit =
-    !!writer &&
-    !resolving &&
-    title.trim().length > 0 &&
-    linkValid &&
-    imageReady &&
-    !tooLong &&
-    !submitting;
+  const edits = editPost
+    ? postEditChanges(
+        editPost,
+        { title, body: bodyText, url, nsfw, spoiler },
+        editCaps,
+      )
+    : null;
+  const canSubmit = editing
+    ? !!active &&
+      !!edits &&
+      title.trim().length > 0 &&
+      linkValid &&
+      !tooLong &&
+      !submitting
+    : !!writer &&
+      !resolving &&
+      title.trim().length > 0 &&
+      linkValid &&
+      imageReady &&
+      !tooLong &&
+      !submitting;
+
+  /** W33: save an edit through the owning adapter, then go back. */
+  const saveEdit = async () => {
+    if (!editPost || !active || !edits || !canSubmit) return;
+    setSubmitting(true);
+    setError(undefined);
+    try {
+      let updated: Post;
+      if (active.editPost) updated = await active.editPost(edits);
+      else {
+        // Body-only fallback for adapters without editPost.
+        const r = await active.editContent(editPost.id, bodyText);
+        updated =
+          "title" in r
+            ? r
+            : { ...editPost, body: { markdown: bodyText, text: bodyText } };
+      }
+      postedRef.current = true;
+      emitPostEdited(updated);
+      track("post_edited", { source: editPost.source });
+      showToast({
+        message: "Post updated",
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+      navigation.goBack();
+    } catch (e) {
+      setError(
+        writeErrorInfo(e, {
+          source: active.source,
+          instance: active.instance,
+          action: "edit",
+        }),
+      );
+      setSubmitting(false);
+    }
+  };
 
   const submit = async () => {
+    if (editing) return saveEdit();
     if (!writer || !canSubmit) return;
     const { adapter, community: dest } = writer;
     setSubmitting(true);
     setError(undefined);
     const finish = () => {
       postedRef.current = true;
-      void clearPostDraft();
+      void clearOwnDraft();
       void bumpUsage("postsCreated", Date.now());
       track("post_created", { source: dest.source, kind, nsfw });
     };
@@ -445,14 +702,13 @@ export function ComposeScreen({ route, navigation }: Props) {
               ? image?.url
               : undefined,
         nsfw,
+        spoiler: canSpoiler && spoiler ? true : undefined,
+        altText: canAlt && imageAlt.trim() ? imageAlt.trim() : undefined,
         flairId,
       });
       finish();
       // An image uploaded but not used (switched to Text/Link) is orphaned.
-      if (kind !== "image" && image?.url && image.deleteToken)
-        void adapter
-          .deleteImage?.({ url: image.url, deleteToken: image.deleteToken })
-          .catch(() => {});
+      if (kind !== "image") deleteUploaded(image);
       navigation.replace("Post", { post });
     } catch (e) {
       if (e instanceof SubmissionPendingError) {
@@ -478,6 +734,7 @@ export function ComposeScreen({ route, navigation }: Props) {
   submitRef.current = submit;
   useLayoutEffect(() => {
     navigation.setOptions?.({
+      ...(editing ? { title: "Edit post" } : null),
       headerLeft: () => (
         <Button
           title="Cancel"
@@ -489,49 +746,50 @@ export function ComposeScreen({ route, navigation }: Props) {
       ),
       headerRight: () => (
         <Button
-          title="Post"
+          title={editing ? "Save" : "Post"}
           size="sm"
-          accessibilityLabel="Post"
+          accessibilityLabel={editing ? "Save" : "Post"}
           loading={submitting}
           disabled={!canSubmit}
           onPress={() => void submitRef.current()}
         />
       ),
     });
-  }, [navigation, submitting, canSubmit]);
+  }, [navigation, submitting, canSubmit, editing]);
 
-  const dirty = !!title.trim() || !!bodyText.trim() || !!url.trim() || !!image;
-  const leaveItems: ActionItem[] = [
-    {
-      label: "Save draft",
-      icon: "document-text-outline",
-      onPress: () => {
-        void savePostDraft({
-          community: community ?? undefined,
-          communityId: community?.id,
-          title,
-          body: bodyText,
-          kind,
-          url: kind === "image" ? image?.url : url,
-          imageDeleteToken: kind === "image" ? image?.deleteToken : undefined,
-          nsfw,
-          flairId,
-          ts: Date.now(),
-        }).then(() => leave());
-      },
-    },
-    {
-      label: "Discard",
-      icon: "trash-outline",
-      destructive: true,
-      onPress: () => {
-        postedRef.current = true; // stop the autosave
-        removeImage();
-        void clearPostDraft().then(() => leave());
-      },
-    },
-    { label: "Keep editing", icon: "create-outline", onPress: () => {} },
-  ];
+  const dirty = editing
+    ? !!edits
+    : !!title.trim() || !!bodyText.trim() || !!url.trim() || !!image;
+  const leaveItems: ActionItem[] = editing
+    ? [
+        {
+          label: "Discard changes",
+          icon: "trash-outline",
+          destructive: true,
+          onPress: () => leave(),
+        },
+        { label: "Keep editing", icon: "create-outline", onPress: () => {} },
+      ]
+    : [
+        {
+          label: "Save draft",
+          icon: "document-text-outline",
+          onPress: () => {
+            void saveDraftNow().then(() => leave());
+          },
+        },
+        {
+          label: "Discard",
+          icon: "trash-outline",
+          destructive: true,
+          onPress: () => {
+            postedRef.current = true; // stop the autosave
+            removeImage();
+            void clearOwnDraft().then(() => leave());
+          },
+        },
+        { label: "Keep editing", icon: "create-outline", onPress: () => {} },
+      ];
   const leave = () => {
     const action = leaveAction;
     setLeaveAction(null);
@@ -552,7 +810,10 @@ export function ComposeScreen({ route, navigation }: Props) {
   };
   const editor = useMarkdownEditor({
     value: bodyText,
-    onChangeValue: setBodyText,
+    onChangeValue: (v) => {
+      touchedRef.current = true;
+      setBodyText(v);
+    },
     placeholder: isReddit
       ? "Body (optional, Markdown supported)"
       : "Body (optional)",
@@ -565,16 +826,23 @@ export function ComposeScreen({ route, navigation }: Props) {
     maxHeight: 360,
     editable: !submitting,
     limit: limits?.postBody,
+    mentionAdapter: active,
     inputStyle: [styles.bodyInput, input],
     onFocus: () => setBodyFocused(true),
     onBlur: () => setBodyFocused(false),
   });
+  // The toolbar OVERLAYS the bottom (absolute, riding the keyboard) instead of
+  // pushing the ScrollView up: the ScrollView's automaticallyAdjustKeyboardInsets
+  // already insets it by the keyboard, so shrinking it too double-counted the
+  // keyboard (a keyboard-tall blank gap under the body). The content gets the
+  // toolbar's own height as padding so nothing hides under it.
   const kb = useKeyboardOffset();
   const bottomInset = insets.bottom;
   const barStyle = useAnimatedStyle(() => ({
-    marginBottom: Math.max(kb.value, bottomInset),
+    bottom: Math.max(kb.value, bottomInset),
   }));
   const showToolbar = bodyAllowed && (bodyFocused || editor.previewing);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
 
   const kindOptions = [
     { id: "self" as const, label: "Text", accessibilityLabel: "Text post" },
@@ -633,7 +901,10 @@ export function ComposeScreen({ route, navigation }: Props) {
       ) : null}
       <ScrollView
         style={styles.fill}
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[
+          styles.body,
+          showToolbar && { paddingBottom: 32 + toolbarHeight },
+        ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
@@ -653,7 +924,9 @@ export function ComposeScreen({ route, navigation }: Props) {
               label: "Discard",
               onPress: () => {
                 setOtherDraft(null);
-                void clearPostDraft();
+                void clearPostDraft(
+                  postDraftSlot(draftCommunityId(otherDraft)),
+                );
               },
             }}
             style={styles.gap}
@@ -674,9 +947,10 @@ export function ComposeScreen({ route, navigation }: Props) {
                 removeImage();
                 setKind("self");
                 setNsfw(false);
+                setSpoiler(false);
                 setFlairId(undefined);
                 setDraftRestored(false);
-                void clearPostDraft();
+                void clearOwnDraft();
               },
             }}
             style={styles.gap}
@@ -684,63 +958,87 @@ export function ComposeScreen({ route, navigation }: Props) {
           />
         ) : null}
 
-        <ListGroup inset={false} first>
-          <ListRow
-            icon={
-              community
-                ? community.source === "reddit"
-                  ? "logo-reddit"
-                  : "planet"
-                : "people-outline"
-            }
-            iconTint={
-              community
-                ? community.source === "reddit"
-                  ? t.colors.reddit
-                  : t.colors.lemmy
-                : t.colors.textTertiary
-            }
-            title={community ? community.handle : "Choose a community"}
-            accessory="chevron"
-            onPress={() => setPickerOpen(true)}
-            accessibilityLabel={
-              community
-                ? `Posting to ${community.handle}. Change community.`
-                : "Choose a community to post to"
-            }
-          />
-          {community && writer ? (
+        {editPost ? (
+          <ListGroup inset={false} first>
             <ListRow
-              title="Posting as"
-              accessory={<IdentityPill account={writer.adapter.account} />}
-              onPress={
-                eligible.length > 1 ? () => setAccountSheet(true) : undefined
+              icon={editPost.source === "reddit" ? "logo-reddit" : "planet"}
+              iconTint={
+                editPost.source === "reddit" ? t.colors.reddit : t.colors.lemmy
               }
-              accessibilityLabel={`Posting as ${identityLabel(
-                writer.adapter.account,
-              )}`}
-              hint={
-                eligible.length > 1 ? "Choose which account to use" : undefined
-              }
-              testID="posting-as"
+              title={editPost.community.handle}
+              accessibilityLabel={`Editing a post in ${editPost.community.handle}`}
+              testID="edit-community"
             />
-          ) : community && resolving ? (
+            {active ? (
+              <ListRow
+                title="Posted as"
+                accessory={<IdentityPill account={active.account} />}
+                accessibilityLabel={`Posted as ${identityLabel(active.account)}`}
+              />
+            ) : null}
+          </ListGroup>
+        ) : (
+          <ListGroup inset={false} first>
             <ListRow
-              title="Posting as"
-              accessory={
-                <ActivityIndicator color={t.colors.accentText} size="small" />
+              icon={
+                community
+                  ? community.source === "reddit"
+                    ? "logo-reddit"
+                    : "planet"
+                  : "people-outline"
               }
-            />
-          ) : null}
-          {canShowRules ? (
-            <ListRow
-              icon="document-text-outline"
-              title="Community rules"
+              iconTint={
+                community
+                  ? community.source === "reddit"
+                    ? t.colors.reddit
+                    : t.colors.lemmy
+                  : t.colors.textTertiary
+              }
+              title={community ? community.handle : "Choose a community"}
               accessory="chevron"
-              onPress={() => void openRules()}
+              onPress={() => setPickerOpen(true)}
+              accessibilityLabel={
+                community
+                  ? `Posting to ${community.handle}. Change community.`
+                  : "Choose a community to post to"
+              }
             />
-          ) : null}
-        </ListGroup>
+            {community && writer ? (
+              <ListRow
+                title="Posting as"
+                accessory={<IdentityPill account={writer.adapter.account} />}
+                onPress={
+                  eligible.length > 1 ? () => setAccountSheet(true) : undefined
+                }
+                accessibilityLabel={`Posting as ${identityLabel(
+                  writer.adapter.account,
+                )}`}
+                hint={
+                  eligible.length > 1
+                    ? "Choose which account to use"
+                    : undefined
+                }
+                testID="posting-as"
+              />
+            ) : community && resolving ? (
+              <ListRow
+                title="Posting as"
+                accessory={
+                  <ActivityIndicator color={t.colors.accentText} size="small" />
+                }
+              />
+            ) : null}
+            {canShowRules ? (
+              <ListRow
+                icon="document-text-outline"
+                title="Community rules"
+                accessory="chevron"
+                onPress={() => void openRules()}
+                testID="community-rules"
+              />
+            ) : null}
+          </ListGroup>
+        )}
 
         {noAccount ? (
           <View style={styles.errorRow} accessibilityRole="alert">
@@ -799,13 +1097,15 @@ export function ComposeScreen({ route, navigation }: Props) {
           </ScrollView>
         ) : null}
 
-        <SegmentedControl
-          options={kindOptions}
-          value={kind}
-          onChange={(k) => setKind(k)}
-          style={styles.gapTop}
-          testID="post-kind"
-        />
+        {editing ? null : (
+          <SegmentedControl
+            options={kindOptions}
+            value={kind}
+            onChange={(k) => setKind(k)}
+            style={styles.gapTop}
+            testID="post-kind"
+          />
+        )}
         {community && !canUpload ? (
           <JText variant="small" tone="tertiary" style={styles.note}>
             Image posts aren't supported on {where}.
@@ -815,7 +1115,10 @@ export function ComposeScreen({ route, navigation }: Props) {
         <TextInput
           ref={titleRef}
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(v) => {
+            touchedRef.current = true;
+            setTitle(v);
+          }}
           placeholder="Title"
           placeholderTextColor={t.colors.textTertiary}
           style={[t.type.headline, styles.input, input]}
@@ -827,8 +1130,22 @@ export function ComposeScreen({ route, navigation }: Props) {
             if (bodyAllowed) editor.handle.focus();
           }}
           maxLength={limits?.title}
-          editable={!submitting}
+          editable={!submitting && (!editing || editCaps.title)}
+          accessibilityState={{
+            disabled: editing && !editCaps.title,
+          }}
         />
+        {editing && !editCaps.title ? (
+          <JText
+            variant="small"
+            tone="tertiary"
+            style={styles.note}
+            testID="title-locked-note"
+          >
+            {isReddit ? "Reddit doesn't allow" : "This source doesn't allow"}{" "}
+            editing a post's title.
+          </JText>
+        ) : null}
         <CharCounter
           length={title.length}
           limit={limits?.title}
@@ -836,12 +1153,15 @@ export function ComposeScreen({ route, navigation }: Props) {
           testID="title-counter"
         />
 
-        {kind === "link" ? (
+        {(editing ? editCaps.url : kind === "link") ? (
           <>
             <TextInput
               value={url}
-              onChangeText={setUrl}
-              placeholder="https://…"
+              onChangeText={(v) => {
+                touchedRef.current = true;
+                setUrl(v);
+              }}
+              placeholder={editing ? "Link (optional) https://…" : "https://…"}
               placeholderTextColor={t.colors.textTertiary}
               autoCapitalize="none"
               autoCorrect={false}
@@ -858,7 +1178,7 @@ export function ComposeScreen({ route, navigation }: Props) {
           </>
         ) : null}
 
-        {kind === "image" ? (
+        {!editing && kind === "image" ? (
           image ? (
             <View style={styles.gapTop}>
               <Image
@@ -934,6 +1254,25 @@ export function ComposeScreen({ route, navigation }: Props) {
                   color={t.colors.onMedia}
                 />
               </Pressable>
+              {canAlt && image.status === "done" ? (
+                <View style={styles.altRow}>
+                  <JText
+                    variant="small"
+                    tone={imageAlt ? "secondary" : "tertiary"}
+                    numberOfLines={2}
+                    style={styles.flex1}
+                  >
+                    {imageAlt ? `Alt: ${imageAlt}` : "No alt text"}
+                  </JText>
+                  <Button
+                    title={imageAlt ? "Edit alt text" : "Add alt text"}
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => setAltOpen(true)}
+                    testID="image-alt-button"
+                  />
+                </View>
+              ) : null}
             </View>
           ) : (
             <Pressable
@@ -967,6 +1306,10 @@ export function ComposeScreen({ route, navigation }: Props) {
 
         {bodyAllowed ? (
           <View style={styles.gapTop}>{editor.input}</View>
+        ) : editing ? (
+          <JText variant="small" tone="tertiary" style={styles.note}>
+            Only text posts have a body to edit.
+          </JText>
         ) : (
           <JText variant="small" tone="tertiary" style={styles.note}>
             Reddit link and image posts can't have body text
@@ -981,13 +1324,22 @@ export function ComposeScreen({ route, navigation }: Props) {
             toggleValue={nsfw}
             onToggle={setNsfw}
           />
+          {canSpoiler ? (
+            <ListRow
+              title="Mark as spoiler"
+              accessory="toggle"
+              toggleValue={spoiler}
+              onToggle={setSpoiler}
+              testID="spoiler-toggle"
+            />
+          ) : null}
         </ListGroup>
 
         {errorBlock}
 
         <Button
-          title="Post"
-          accessibilityLabel="Submit post"
+          title={editing ? "Save changes" : "Post"}
+          accessibilityLabel={editing ? "Save changes" : "Submit post"}
           loading={submitting}
           disabled={!canSubmit}
           fullWidth
@@ -999,11 +1351,13 @@ export function ComposeScreen({ route, navigation }: Props) {
 
       {showToolbar ? (
         <Animated.View
+          onLayout={(e) => setToolbarHeight(e.nativeEvent.layout.height)}
           style={[
             styles.toolbarBar,
             { backgroundColor: t.colors.bgElevated },
             barStyle,
           ]}
+          testID="compose-toolbar"
         >
           {editor.toolbar}
         </Animated.View>
@@ -1039,9 +1393,16 @@ export function ComposeScreen({ route, navigation }: Props) {
       />
       <ActionSheet
         visible={leaveAction !== null}
-        title="Unsent post"
+        title={editing ? "Unsaved changes" : "Unsent post"}
         items={leaveItems}
         onClose={() => setLeaveAction(null)}
+      />
+      <AltTextSheet
+        visible={altOpen}
+        imageUri={image?.localUri}
+        initial={imageAlt}
+        onSave={setImageAlt}
+        onClose={() => setAltOpen(false)}
       />
       <Sheet
         visible={rulesOpen}
@@ -1131,5 +1492,6 @@ const styles = StyleSheet.create({
   errorRow: { flexDirection: "row", alignItems: "center", marginTop: 14 },
   submit: { marginTop: 20 },
   rule: { marginBottom: 12 },
-  toolbarBar: { borderTopWidth: 0 },
+  altRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
+  toolbarBar: { borderTopWidth: 0, position: "absolute", left: 0, right: 0 },
 });

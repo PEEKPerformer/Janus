@@ -15,6 +15,7 @@ import type {
   SecretBundle,
   FeedQuery,
   SubmitPostInput,
+  EditPostInput,
   JanusFile,
   SearchKind,
   UserContentKind,
@@ -715,6 +716,10 @@ export class RedditAdapter implements SourceAdapter {
         : input.kind === "image"
           ? "image"
           : "link";
+    // Image submits resolve by polling "my newest submissions" — note what's
+    // already there, so an earlier same-title post can't be mistaken for it.
+    const before =
+      kind === "image" ? await this.recentSubmissionNames() : undefined;
     const res = await this.transport.request<any>(`${BASE}/api/submit`, {
       method: "POST",
       requireAuth: true,
@@ -727,6 +732,7 @@ export class RedditAdapter implements SourceAdapter {
         text: kind === "self" ? (input.markdown ?? "") : undefined,
         url: kind === "self" ? undefined : (input.url ?? input.imageRef),
         nsfw: input.nsfw ? "true" : "false",
+        spoiler: input.spoiler ? "true" : undefined,
         flair_id: input.flairId || undefined,
         resubmit: "true",
       },
@@ -740,7 +746,8 @@ export class RedditAdapter implements SourceAdapter {
     }
     const fullname: string | undefined = res?.json?.data?.name;
     if (fullname) return this.getPost(rid("post", fullname));
-    if (kind === "image") return this.awaitImageSubmission(sr, input.title);
+    if (kind === "image")
+      return this.awaitImageSubmission(sr, input.title, before ?? null);
     throw new NotFoundError("Reddit didn't return the new post.");
   }
 
@@ -757,7 +764,31 @@ export class RedditAdapter implements SourceAdapter {
    * and Reddit's web client. Conservative by design: every failure mode ends
    * in "pending", never in an error that invites a resubmit.
    */
-  private async awaitImageSubmission(sr: string, title: string): Promise<Post> {
+  /** Fullnames of my 5 newest submissions (null when unknown). */
+  private async recentSubmissionNames(): Promise<Set<string> | null> {
+    const me = this.account.username;
+    if (!me || this.account.isGuest) return null;
+    try {
+      const listing = await this.transport.request<any>(
+        withParams(`/user/${me}/submitted`, { limit: 5, sort: "new" }),
+        { requireAuth: true, auth: this.auth },
+      );
+      return new Set(
+        (listing?.data?.children ?? [])
+          .map((c: any) => c?.data?.name)
+          .filter((n: unknown): n is string => typeof n === "string"),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  private async awaitImageSubmission(
+    sr: string,
+    title: string,
+    /** My submissions from before the submit (null: couldn't fetch). */
+    before: Set<string> | null,
+  ): Promise<Post> {
     const me = this.account.username;
     const since = Date.now() / 1000 - 120;
     for (let attempt = 0; attempt < IMAGE_POLL_ATTEMPTS; attempt++) {
@@ -774,7 +805,11 @@ export class RedditAdapter implements SourceAdapter {
             String(c.data?.subreddit ?? "").toLowerCase() ===
               sr.toLowerCase() &&
             c.data?.title === title &&
-            (c.data?.created_utc ?? 0) >= since,
+            // With a baseline, "new" means "not there before" — immune to
+            // device clock skew; without one, fall back to a time window.
+            (before
+              ? !before.has(c.data?.name)
+              : (c.data?.created_utc ?? 0) >= since),
         );
         if (hit) return mapPost(hit);
       } catch {
@@ -843,6 +878,37 @@ export class RedditAdapter implements SourceAdapter {
     if (!comments.length)
       throw new NotFoundError("Could not map the edited comment.");
     return comments[0];
+  }
+
+  /**
+   * W33: Reddit titles are immutable, so `title`/`url` are ignored. The self
+   * text goes through /api/editusertext; NSFW and spoiler have their own
+   * toggles (/api/marknsfw|unmarknsfw, /api/spoiler|unspoiler). Resolves the
+   * post as Reddit now has it.
+   */
+  async editPost(input: EditPostInput): Promise<Post> {
+    const fullname = parseId(input.id).nativeId;
+    let edited: Post | undefined;
+    if (input.markdown !== undefined) {
+      const r = await this.editContent(input.id, input.markdown);
+      if ("title" in r) edited = r;
+    }
+    const toggle = async (path: string) => {
+      await this.transport.request(`${BASE}${path}`, {
+        method: "POST",
+        requireAuth: true,
+        auth: this.auth,
+        body: { id: fullname },
+        parse: "json",
+      });
+    };
+    if (input.nsfw !== undefined)
+      await toggle(input.nsfw ? "/api/marknsfw" : "/api/unmarknsfw");
+    if (input.spoiler !== undefined)
+      await toggle(input.spoiler ? "/api/spoiler" : "/api/unspoiler");
+    if (edited && input.nsfw === undefined && input.spoiler === undefined)
+      return edited;
+    return this.getPost(input.id);
   }
 
   async deleteContent(id: JanusId): Promise<void> {

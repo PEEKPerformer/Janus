@@ -1,19 +1,77 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { ComposeScreen } from "../screens/ComposeScreen";
 import {
   renderWithAdapters,
   makeAdapters,
+  makeMockAdapter,
   mockNavigation,
   mockRoute,
 } from "./testUtils";
+import { AdapterProvider, useAdapters } from "../AdapterContext";
+import { AccountManager } from "../../app/AccountManager";
 import { mapLemmyPost, mapLemmyCommunity } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { buildId } from "../../core/ids";
 import { NetworkError } from "../../core/errors";
-import { SubmissionPendingError, type AccountRef } from "../../core/adapter";
+import {
+  SubmissionPendingError,
+  type AccountRef,
+  type SourceAdapter,
+} from "../../core/adapter";
 import type { Community } from "../../core/model";
 import { getPostDraft, savePostDraft } from "../../app/drafts";
+
+function lemmyCommunityOn(instance: string, id: number, name: string) {
+  return mapLemmyCommunity(
+    {
+      community: {
+        id,
+        name,
+        title: name,
+        local: true,
+        actor_id: `https://${instance}/c/${name}`,
+      },
+      counts: { subscribers: 5 },
+    },
+    instance,
+  );
+}
+
+function signedInOn(instance: string): AccountRef {
+  return {
+    id: buildId({ source: "lemmy", instance, kind: "user", nativeId: "me" }),
+    source: "lemmy",
+    instance,
+    username: "me",
+    isGuest: false,
+  };
+}
+
+let bump: () => void = () => {};
+function BumpProbe() {
+  bump = useAdapters().bumpAccountVersion;
+  return null;
+}
+
+function renderWithManager(ui: React.ReactElement, manager: AccountManager) {
+  return render(
+    <AdapterProvider
+      manager={manager}
+      initialSource="lemmy"
+      initialScope="lemmy"
+    >
+      <BumpProbe />
+      {ui}
+    </AdapterProvider>,
+  );
+}
 
 function lemmyCommunity(id: number, name: string): Community {
   return mapLemmyCommunity(
@@ -267,6 +325,151 @@ describe("ComposeScreen", () => {
 
       fireEvent.press(screen.getByLabelText("Open"));
       expect(await screen.findByDisplayValue("Games draft")).toBeTruthy();
+    });
+  });
+
+  describe("wave-2 review regressions", () => {
+    it("typing for B doesn't destroy the parked draft for A (#7)", async () => {
+      await savePostDraft({
+        community: otherCommunity,
+        communityId: otherCommunity.id,
+        title: "Games draft",
+        body: "",
+        ts: 1,
+      });
+      const adapters = makeAdapters({ lemmy: { account: me("lemmy") } });
+      renderWithAdapters(<ComposeScreen {...props(community)} />, {
+        adapters,
+      });
+      await screen.findByTestId("other-draft-banner");
+      fireEvent.changeText(screen.getByLabelText("Post title"), "Tech post");
+      await waitFor(
+        async () =>
+          expect((await getPostDraft(community.id))?.title).toBe("Tech post"),
+        { timeout: 2000 },
+      );
+      expect((await getPostDraft(otherCommunity.id))?.title).toBe(
+        "Games draft",
+      );
+      // The banner still opens the real thing.
+      expect(screen.getByTestId("other-draft-banner")).toBeTruthy();
+    });
+
+    it("a slow remote resolution can't overwrite a newer writer (#8)", async () => {
+      // A lives on lemmy.ml (guest there) → resolved through lemmy.world.
+      const commA = lemmyCommunityOn("lemmy.ml", 1, "slowcomm");
+      const commB = lemmyCommunityOn("lemmy.world", 2, "fastcomm");
+      let resolveA!: () => void;
+      const submitPost = jest.fn(async () => createdPost);
+      const world = makeMockAdapter("lemmy", {
+        account: signedInOn("lemmy.world"),
+        resolveRemoteUrl: jest.fn(
+          () =>
+            new Promise((r) => {
+              resolveA = () =>
+                r({ kind: "community", id: "lemmy:lemmy.world:community:91" });
+            }),
+        ),
+        getCommunity: jest.fn(async () =>
+          lemmyCommunityOn("lemmy.world", 91, "slowcomm-local"),
+        ),
+        submitPost,
+      } as unknown as Partial<SourceAdapter>);
+      const ml = makeMockAdapter("lemmy", {
+        instance: "lemmy.ml",
+      } as unknown as Partial<SourceAdapter>);
+      const manager = AccountManager.fromAdapters({
+        reddit: makeMockAdapter("reddit"),
+        lemmy: [world, ml],
+      });
+      await savePostDraft({
+        community: commB,
+        communityId: commB.id,
+        title: "for B",
+        body: "",
+        ts: 1,
+      });
+      renderWithManager(<ComposeScreen {...props(commA)} />, manager);
+      // A is resolving; switch to B via the parked-draft banner.
+      fireEvent.press(await screen.findByLabelText("Open"));
+      expect(await screen.findByTestId("posting-as")).toBeTruthy();
+      await act(async () => resolveA());
+      fireEvent.press(screen.getByLabelText("Submit post"));
+      await waitFor(() => expect(submitPost).toHaveBeenCalled());
+      expect(submitPost).toHaveBeenCalledWith(
+        expect.objectContaining({ communityId: commB.id }),
+      );
+    });
+
+    it("an account refresh keeps the account you chose (plausible)", async () => {
+      const world = makeMockAdapter("lemmy", {
+        account: signedInOn("lemmy.world"),
+      } as unknown as Partial<SourceAdapter>);
+      const ml = makeMockAdapter("lemmy", {
+        instance: "lemmy.ml",
+        account: signedInOn("lemmy.ml"),
+        resolveRemoteUrl: jest.fn(async () => ({
+          kind: "community",
+          id: "lemmy:lemmy.ml:community:55",
+        })),
+        getCommunity: jest.fn(async () =>
+          lemmyCommunityOn("lemmy.ml", 55, "technology"),
+        ),
+      } as unknown as Partial<SourceAdapter>);
+      const manager = AccountManager.fromAdapters({
+        reddit: makeMockAdapter("reddit"),
+        lemmy: [world, ml],
+      });
+      renderWithManager(<ComposeScreen {...props(community)} />, manager);
+      fireEvent.press(await screen.findByTestId("posting-as"));
+      fireEvent.press(
+        await screen.findByText("me · lemmy.ml", {
+          includeHiddenElements: true,
+        }),
+      );
+      expect(
+        await screen.findByLabelText("Posting as me · lemmy.ml"),
+      ).toBeTruthy();
+      act(() => bump());
+      await act(async () => {});
+      expect(screen.getByLabelText("Posting as me · lemmy.ml")).toBeTruthy();
+    });
+
+    it("a restored image is deleted on the instance that hosts it (plausible)", async () => {
+      const worldDelete = jest.fn(async () => {});
+      const mlDelete = jest.fn(async () => {});
+      const world = makeMockAdapter("lemmy", {
+        account: signedInOn("lemmy.world"),
+        deleteImage: worldDelete,
+      } as unknown as Partial<SourceAdapter>);
+      const ml = makeMockAdapter("lemmy", {
+        instance: "lemmy.ml",
+        deleteImage: mlDelete,
+      } as unknown as Partial<SourceAdapter>);
+      const manager = AccountManager.fromAdapters({
+        reddit: makeMockAdapter("reddit"),
+        lemmy: [world, ml],
+      });
+      await savePostDraft({
+        community,
+        communityId: community.id,
+        title: "pic",
+        body: "",
+        kind: "image",
+        url: "https://lemmy.ml/pictrs/image/x.png",
+        imageDeleteToken: "tok",
+        imageInstance: "lemmy.ml",
+        ts: 1,
+      });
+      renderWithManager(<ComposeScreen {...props(community)} />, manager);
+      fireEvent.press(await screen.findByLabelText("Remove image"));
+      await waitFor(() =>
+        expect(mlDelete).toHaveBeenCalledWith({
+          url: "https://lemmy.ml/pictrs/image/x.png",
+          deleteToken: "tok",
+        }),
+      );
+      expect(worldDelete).not.toHaveBeenCalled();
     });
   });
 });

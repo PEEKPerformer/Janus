@@ -236,6 +236,8 @@ export function ProfileScreen({ route, navigation }: Props) {
         action: "message",
       });
       setDmError({ message: info.message, signIn: info.signIn });
+      // Reject so the composer keeps the draft (see CommentComposer onSubmit).
+      throw e;
     } finally {
       setSendingDm(false);
     }

@@ -1,6 +1,9 @@
 import React from "react";
 import { screen, fireEvent, waitFor } from "@testing-library/react-native";
-import { MessageThreadScreen } from "../screens/MessageThreadScreen";
+import {
+  MessageThreadScreen,
+  echoedLocalIds,
+} from "../screens/MessageThreadScreen";
 import {
   renderWithAdapters,
   makeAdapters,
@@ -12,6 +15,7 @@ import {
   draftKeys,
   writeCommentDraft,
   peekCommentDraft,
+  getFailedMessages,
 } from "../../app/drafts";
 
 const corr = buildId({
@@ -191,5 +195,100 @@ describe("MessageThreadScreen", () => {
     const input = await screen.findByLabelText("Message text");
     expect(input.props.placeholder).toBe("Message as me · lemmy.world");
     expect(screen.getByLabelText("as me on lemmy.world")).toBeTruthy();
+  });
+
+  it("a failed send survives leaving the thread (review #5)", async () => {
+    const key = draftKeys.dm("lemmy", "lemmy.world", corr);
+    const sendMessage = jest.fn(async (): Promise<void> => {
+      throw new Error("rate limited");
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage,
+      },
+    });
+    const first = renderWithAdapters(<MessageThreadScreen {...props} />, {
+      adapters,
+    });
+    fireEvent.changeText(
+      await screen.findByLabelText("Message text"),
+      "don't lose me",
+    );
+    fireEvent.press(screen.getByLabelText("Send message"));
+    expect(
+      await screen.findByText("Not delivered · Tap to retry"),
+    ).toBeTruthy();
+    expect(getFailedMessages(key).map((m) => m.text)).toEqual([
+      "don't lose me",
+    ]);
+    first.unmount(); // back out of the thread
+
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    expect(await screen.findByText("don't lose me")).toBeTruthy();
+    expect(screen.getByText("Not delivered · Tap to retry")).toBeTruthy();
+    // A successful retry forgets it.
+    sendMessage.mockImplementation(async () => {});
+    fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
+    await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
+  });
+});
+
+describe("Lemmy DM paging (plausible)", () => {
+  it("pages past newest pages that hold none of this conversation", async () => {
+    const getMessageThread = jest.fn(async (_who: unknown, page: any) =>
+      page.cursor === 3
+        ? { items: [dm("pm:40", "finally, bob", false)] }
+        : { items: [], nextCursor: (page.cursor ?? 1) + 1 },
+    );
+    const adapters = makeAdapters({
+      lemmy: {
+        account: {
+          id: corr,
+          source: "lemmy",
+          instance: "lemmy.world",
+          username: "me",
+          isGuest: false,
+        },
+        getMessageThread,
+      } as any,
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    expect(await screen.findByText("finally, bob")).toBeTruthy();
+    expect(getMessageThread).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("DM echo dedupe (review #12)", () => {
+  const local = (id: string, text: string, seen: string[]): any => ({
+    msg: { ...dm(id, text, true), id },
+    status: "sent",
+    seen: new Set(seen),
+  });
+
+  it("an earlier identical message doesn't hide the new bubble", () => {
+    const earlier = dm("pm:1", "ok", true);
+    // "ok" sent again while the earlier "ok" was already loaded.
+    expect(
+      echoedLocalIds([earlier], [local("local:1", "ok", [earlier.id])]).size,
+    ).toBe(0);
+    // Its own server copy arrives: now it's echoed.
+    const echo = dm("pm:2", "ok", true);
+    expect([
+      ...echoedLocalIds(
+        [earlier, echo],
+        [local("local:1", "ok", [earlier.id])],
+      ),
+    ]).toEqual(["local:1"]);
+  });
+
+  it("one server copy echoes one local bubble", () => {
+    const echo = dm("pm:2", "ok", true);
+    const out = echoedLocalIds(
+      [echo],
+      [local("local:1", "ok", []), local("local:2", "ok", [])],
+    );
+    expect([...out]).toEqual(["local:1"]);
   });
 });

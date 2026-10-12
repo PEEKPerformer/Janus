@@ -344,7 +344,8 @@ describe("PostScreen", () => {
         published: "2024-01-01T00:00:00Z",
         ap_id: "https://lemmy.world/comment/500",
       },
-      creator: { name: "me" },
+      // Same person id as the signed-in account (ownership is by id).
+      creator: { id: "me", name: "me", local: true },
       counts: { score: 0 },
     },
     post.id,
@@ -406,6 +407,42 @@ describe("PostScreen", () => {
     await screen.findByText("OP top comment"); // authored by someone else
     fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
     expect(await screen.findByLabelText("Share comment")).toBeTruthy();
+    expect(screen.queryByLabelText("Edit comment")).toBeNull();
+    expect(screen.queryByLabelText("Delete comment")).toBeNull();
+  });
+
+  it("a remote user with your username isn't you: no edit/delete, can report", async () => {
+    const namesake = mapLemmyComment(
+      {
+        comment: {
+          id: 501,
+          content: "not mine",
+          path: "0.501",
+          published: "2024-01-01T00:00:00Z",
+          ap_id: "https://lemmy.ml/comment/9",
+        },
+        creator: {
+          id: 77,
+          name: "me",
+          local: false,
+          actor_id: "https://lemmy.ml/u/me",
+        },
+        counts: { score: 0 },
+      },
+      post.id,
+      "lemmy.world",
+    );
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getComments: async () => ({ items: [namesake] }),
+        reportContent: jest.fn(async () => {}),
+      },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    await screen.findByText("not mine");
+    fireEvent.press(screen.getByLabelText("Comment actions"));
+    expect(await screen.findByLabelText("Report comment")).toBeTruthy();
     expect(screen.queryByLabelText("Edit comment")).toBeNull();
     expect(screen.queryByLabelText("Delete comment")).toBeNull();
   });

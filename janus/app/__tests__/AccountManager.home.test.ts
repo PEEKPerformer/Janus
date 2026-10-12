@@ -316,4 +316,27 @@ describe("instance stats", () => {
     });
     expect(never).not.toHaveBeenCalled();
   });
+
+  it("probeLemmyInstance: a busy or shielded server is unreachable, not 'not Lemmy'", async () => {
+    for (const status of [502, 503, 429, 403]) {
+      const busy = jest.fn(async () => ({
+        ok: false,
+        status,
+        json: async () => ({}),
+      }));
+      expect(await probeLemmyInstance("hexbear.net", busy)).toMatchObject({
+        ok: false,
+        reason: "network",
+      });
+    }
+    const missing = jest.fn(async () => ({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    }));
+    expect(await probeLemmyInstance("example.com", missing)).toMatchObject({
+      ok: false,
+      reason: "notLemmy",
+    });
+  });
 });

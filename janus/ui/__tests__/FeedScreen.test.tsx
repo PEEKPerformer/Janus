@@ -1417,7 +1417,7 @@ describe("FeedScreen — after onboarding", () => {
     expect(await screen.findByText("A local image post")).toBeTruthy();
   });
 
-  it("a community feed that can't be reached gets the generic copy, no instance switch", async () => {
+  it("a community feed that can't be reached names its own host, no instance switch", async () => {
     onboarded();
     renderWithAdapters(
       <FeedScreen
@@ -1436,7 +1436,7 @@ describe("FeedScreen — after onboarding", () => {
       },
     );
     expect(
-      await screen.findByText("Can't reach your feeds right now"),
+      await screen.findByText("Can't reach lemmy.world right now"),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Try another instance")).toBeNull();
   });

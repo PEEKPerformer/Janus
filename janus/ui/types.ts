@@ -25,7 +25,8 @@ export type RootStackParamList = {
     companions?: Post[];
   };
   Profile: { userId: JanusId; source: SourceKind; handle: string };
-  Compose: { presetCommunity?: Community } | undefined;
+  /** `editPost` opens the screen in edit mode for that post (W33). */
+  Compose: { presetCommunity?: Community; editPost?: Post } | undefined;
   /**
    * Optional `community` scopes a post search to that community (in-community
    * search); `query` pre-fills the field (the drawer's "Search posts for …").

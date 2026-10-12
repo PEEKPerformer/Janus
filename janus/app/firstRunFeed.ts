@@ -1,5 +1,5 @@
 import type { SourceAdapter } from "../core/adapter";
-import type { FeedGroup } from "./feedGroups";
+import type { CommunityAddress, FeedGroup } from "./feedGroups";
 import type { FirstRunState } from "./firstRun";
 
 /**
@@ -172,6 +172,15 @@ export function starterHomeFor(args: {
   groupsLoaded: boolean;
 }): FeedGroup | null {
   if (args.mode !== "subscribed" || args.signedInAnywhere) return null;
+  return resolveStarter(args);
+}
+
+/** The starter group: the saved one once loaded, else seeded from the picks. */
+function resolveStarter(args: {
+  picks: FirstRunState["choices"]["picks"];
+  groups: readonly FeedGroup[];
+  groupsLoaded: boolean;
+}): FeedGroup | null {
   const saved = args.groups.find((g) => g.id === STARTER_GROUP_ID);
   if (saved) return saved.members.length > 0 ? saved : null;
   if (args.groupsLoaded || args.picks.length === 0) return null;
@@ -180,6 +189,53 @@ export function starterHomeFor(args: {
     name: STARTER_GROUP_NAME,
     members: [...args.picks],
   };
+}
+
+/**
+ * Reddit signed in, Lemmy a guest: the root All feed's Subscribed mode reads
+ * the Reddit subscriptions — and, so they aren't stranded in the drawer, the
+ * starter group's Lemmy picks merged in. Null when it doesn't apply (any
+ * Lemmy account means real Lemmy follows; a single-source scope has its own
+ * rules; nothing selected only).
+ */
+export function starterLemmyExtraFor(args: {
+  mode: string;
+  scope: FeedScopeId;
+  redditSignedIn: boolean;
+  lemmySignedIn: boolean;
+  picks: FirstRunState["choices"]["picks"];
+  groups: readonly FeedGroup[];
+  groupsLoaded: boolean;
+}): FeedGroup | null {
+  if (args.mode !== "subscribed" || args.scope !== "all") return null;
+  if (!args.redditSignedIn || args.lemmySignedIn) return null;
+  const starter = resolveStarter(args);
+  const lemmy = starter?.members.filter((m) => m.source === "lemmy") ?? [];
+  return starter && lemmy.length > 0 ? { ...starter, members: lemmy } : null;
+}
+
+const addrKey = (a: CommunityAddress) =>
+  `${a.source}:${(a.instance ?? "").toLowerCase()}:${a.name.toLowerCase()}`;
+
+/**
+ * Keep the MMKV picks (the starter home's pre-load seed) in step with the
+ * stored starter group, so a cold launch never fetches stale picks:
+ *  - starter stored → picks mirror its members (an edit, or emptied → []);
+ *  - starter gone (deleted, or onboarding's save never landed) → [].
+ * Only call with a list that was actually read — never a Keychain error's
+ * empty fallback, which would wipe the picks for a transient failure.
+ * Returns null when the picks are already in step.
+ */
+export function reconcileStarterPicks(args: {
+  picks: readonly CommunityAddress[];
+  groups: readonly FeedGroup[];
+}): CommunityAddress[] | null {
+  const saved = args.groups.find((g) => g.id === STARTER_GROUP_ID);
+  const want = saved?.members ?? [];
+  const same =
+    want.length === args.picks.length &&
+    want.every((m, i) => addrKey(m) === addrKey(args.picks[i]));
+  return same ? null : want.map((m) => ({ ...m }));
 }
 
 export interface ConnectivityEmptyCopy {
@@ -203,8 +259,29 @@ export function connectivityEmptyCopy(args: {
   offline: boolean;
   /** The Lemmy home, when the failing pool is Lemmy-only (guest All). */
   homeInstance?: string;
+  /** How many Lemmy instances that pool spans (default 1: just the home). */
+  lemmyPoolSize?: number;
+  /** A Community screen: the community's own host ("Reddit" for Reddit). */
+  communityHost?: string;
 }): ConnectivityEmptyCopy | null {
   if (!args.isConnectivityError || args.offline) return null;
+  if (args.communityHost)
+    return {
+      icon: "cloud-offline-outline",
+      title: `Can't reach ${args.communityHost} right now`,
+      detail:
+        "It may be busy or down, or your connection dropped. Try again in a moment.",
+      retryLabel: "Retry",
+    };
+  if (args.homeInstance && (args.lemmyPoolSize ?? 1) > 1)
+    return {
+      icon: "cloud-offline-outline",
+      title: "Can't reach your Lemmy instances right now",
+      detail:
+        "They may be busy or down, or your connection dropped. Try again in a moment, or read from another instance.",
+      retryLabel: "Retry",
+      switchLabel: "Try another instance",
+    };
   if (args.homeInstance)
     return {
       icon: "cloud-offline-outline",

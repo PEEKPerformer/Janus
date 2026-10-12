@@ -29,6 +29,14 @@ export function useThreadNavigation(visible: VisibleComment[]) {
   const indexById = useMemo(() => indexByIdOf(visible), [visible]);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // The last NEW-chip target, valid for this `visible` until the user drags.
+  // Jumps land at viewPosition 0.2, so rows above the target stay on screen
+  // and viewability reports one of THEM as current — without this anchor
+  // the next tap would pick the same target again (stuck chip).
+  const jumpAnchorRef = useRef<{ index: number; rows: VisibleComment[] }>({
+    index: -1,
+    rows: visible,
+  });
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<VisibleComment>[] }) => {
@@ -49,6 +57,7 @@ export function useThreadNavigation(visible: VisibleComment[]) {
   const scrollTo = useCallback(
     (index: number, viewPosition = 0, animated = true) => {
       if (index < 0 || index >= visibleRef.current.length) return;
+      jumpAnchorRef.current = { index: -1, rows: visibleRef.current };
       listRef.current?.scrollToIndex({ index, animated, viewPosition });
       // Viewability catches up asynchronously; assume we landed so a quick
       // second tap continues from here.
@@ -75,18 +84,29 @@ export function useThreadNavigation(visible: VisibleComment[]) {
   /** The next of `indices` after the viewport (cycling) — the NEW chip. */
   const jumpToNextOf = useCallback(
     (indices: number[]) => {
-      const target = nextAfterWrapping(indices, currentIndex());
+      const anchor = jumpAnchorRef.current;
+      const from =
+        anchor.rows === visibleRef.current
+          ? Math.max(currentIndex(), anchor.index)
+          : currentIndex();
+      const target = nextAfterWrapping(indices, from);
       if (target == null) return;
       playHaptic("selection");
       scrollTo(target, 0.2);
+      jumpAnchorRef.current = { index: target, rows: visibleRef.current };
     },
     [currentIndex, scrollTo],
   );
 
-  /** After collapsing row `index`: bring its header back if it's above you. */
+  /**
+   * After collapsing row `index`: bring its header back if it's above you.
+   * `<=`: a row you've scrolled into is still ≥1% visible, so it IS the first
+   * viewable row — its header is above the viewport even though index ===
+   * current.
+   */
   const correctAfterCollapse = useCallback(
     (index: number) => {
-      if (index >= 0 && index < currentIndex()) scrollTo(index, 0);
+      if (index >= 0 && index <= currentIndex()) scrollTo(index, 0);
     },
     [currentIndex, scrollTo],
   );
@@ -95,6 +115,10 @@ export function useThreadNavigation(visible: VisibleComment[]) {
     scrollYRef.current = y;
     const off = headerHeightRef.current > 0 && y > headerHeightRef.current - 8;
     setHeaderOffscreen((prev) => (prev === off ? prev : off));
+  }, []);
+  /** A manual drag: the reader's position is the viewport again. */
+  const onScrollBeginDrag = useCallback(() => {
+    jumpAnchorRef.current = { index: -1, rows: visibleRef.current };
   }, []);
   const onHeaderLayout = useCallback((h: number) => {
     headerHeightRef.current = h;
@@ -112,6 +136,7 @@ export function useThreadNavigation(visible: VisibleComment[]) {
     jumpToNextOf,
     correctAfterCollapse,
     onScrollY,
+    onScrollBeginDrag,
     onHeaderLayout,
     headerOffscreen,
     scrollYRef,

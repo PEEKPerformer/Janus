@@ -147,7 +147,8 @@ export function PicksStep({
         });
         await reloadGroups();
       } catch {
-        /* the MMKV picks still seed the starter feed */
+        // No starter home then (the next groups load drops the MMKV seed so
+        // it can't flip in and out); the picks are still pinned below.
       }
       const now = Date.now();
       await Promise.allSettled(

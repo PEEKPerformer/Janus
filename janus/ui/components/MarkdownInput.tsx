@@ -15,17 +15,26 @@ import { JText } from "./JText";
 import { Markdown } from "./Markdown";
 import { MarkdownToolbar } from "./MarkdownToolbar";
 import { CharCounter } from "./CharCounter";
+import { MentionSuggestions } from "./MentionSuggestions";
+import { AltTextSheet } from "./AltTextSheet";
+import { Button } from "./Button";
+import { IconButton } from "./IconButton";
+import { useMentionAutocomplete } from "../useMentionAutocomplete";
 import { isHttpUrl } from "../links";
+import { pickLibraryImage } from "../imagePicker";
 import {
   applyFormat,
+  imageAt,
   insertQuote as quoteInto,
   linkifyPaste,
+  setImageAlt,
   type EditResult,
+  type ImageRef,
   type FormatAction,
   type Selection,
 } from "../markdownEditor";
 import type { CustomEmoji } from "../../core/model";
-import type { JanusFile } from "../../core/adapter";
+import type { JanusFile, SourceAdapter } from "../../core/adapter";
 
 /** Imperative handle (W7 quote insert, focus after restoring a draft). */
 export interface MarkdownInputHandle {
@@ -63,6 +72,12 @@ export interface MarkdownEditorOptions {
   /** Called when an image pick/upload fails (host shows the error). */
   onUploadError?: (e: unknown) => void;
   /**
+   * The adapter that OWNS what's being written (W2) — enables @user /
+   * !community (Lemmy) and u/ / r/ (Reddit) autocomplete (W30): a suggestion
+   * strip above the toolbar, searched on this adapter. Omit to disable.
+   */
+  mentionAdapter?: SourceAdapter | null;
+  /**
    * Controlled preview (W27). Pass both to drive Write/Preview from a host
    * control (the comment composer's SegmentedControl); the toolbar then hides
    * its own preview toggle. Omit both for the toolbar toggle.
@@ -90,6 +105,14 @@ async function clipboardUrl(): Promise<string | undefined> {
 }
 
 let uploadSeq = 0;
+
+/**
+ * The text minus any in-flight upload placeholders (`![Uploading image 3…]()`
+ * plus its trailing space) — what's safe to persist as a draft.
+ */
+export function stripUploadPlaceholders(text: string): string {
+  return text.replace(/!\[Uploading image \d+…\]\(\) ?/g, "");
+}
 
 /**
  * The editor as parts, for hosts that need to place the toolbar themselves
@@ -132,6 +155,13 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
     undefined,
   );
   const selRef = useRef<Selection>({ start: value.length, end: value.length });
+  // The caret as state too: the mention strip and the alt-text chip follow it.
+  const [sel, setSel] = useState<Selection>(selRef.current);
+  const [focused, setFocused] = useState(false);
+  /** The image just uploaded inline — offer "Add alt text" for it (W14). */
+  const [altPrompt, setAltPrompt] = useState<ImageRef | null>(null);
+  /** The image whose alt text the sheet is editing. */
+  const [altFor, setAltFor] = useState<ImageRef | null>(null);
   const inputRef = useRef<TextInput>(null);
   // Latest value, for async edits (image upload) that land after more typing.
   const valueRef = useRef(value);
@@ -145,6 +175,7 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
     valueRef.current = result.text;
     onChangeValue(result.text);
     selRef.current = result.selection;
+    setSel(result.selection);
     setPendingSel(result.selection);
     focusSoon();
   };
@@ -195,34 +226,25 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
   const pickImage = async () => {
     if (!onUploadImage || previewing) return;
     try {
-      const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
+      const pick = await pickLibraryImage();
+      if (pick.kind === "denied") {
         onUploadError?.(
           new Error("Photo library access is needed to attach an image."),
         );
         return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        quality: 0.8,
-      });
-      const asset = result.canceled ? undefined : result.assets?.[0];
-      if (!asset) return;
+      if (pick.kind !== "picked") return;
       const token = `![Uploading image ${++uploadSeq}…]()`;
       insertText(`${token} `);
       setUploading((n) => n + 1);
       try {
-        const url = await onUploadImage({
-          uri: asset.uri,
-          name: asset.fileName ?? "image.jpg",
-          mimeType: asset.mimeType ?? "image/jpeg",
-        });
+        const url = await onUploadImage(pick.file);
         const v = valueRef.current;
         if (v.includes(token)) {
           const next = v.replace(token, `![](${url})`);
           valueRef.current = next;
           onChangeValue(next);
+          setAltPrompt({ start: v.indexOf(token), end: 0, alt: "", url });
         }
       } catch (e) {
         const v = valueRef.current;
@@ -278,6 +300,7 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
       onChangeText={onChangeText}
       onSelectionChange={(e) => {
         selRef.current = e.nativeEvent.selection;
+        setSel(e.nativeEvent.selection);
         if (pendingSel) setPendingSel(undefined);
       }}
       selection={pendingSel}
@@ -285,8 +308,14 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
       autoFocus={autoFocus}
       placeholder={placeholder}
       placeholderTextColor={t.colors.textTertiary}
-      onFocus={onFocus}
-      onBlur={onBlur}
+      onFocus={() => {
+        setFocused(true);
+        onFocus?.();
+      }}
+      onBlur={() => {
+        setFocused(false);
+        onBlur?.();
+      }}
       style={[
         t.type.body,
         styles.input,
@@ -299,7 +328,79 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
     />
   );
 
-  const toolbar = (
+  // --- W30 mention autocomplete ----------------------------------------------
+  const mentions = useMentionAutocomplete({
+    adapter: opts.mentionAdapter,
+    text: value,
+    selection: sel,
+    enabled: !!opts.mentionAdapter && focused && !previewing && editable,
+  });
+
+  // --- W14 alt text for inline images -----------------------------------------
+  // The just-uploaded image (until it's described, dismissed, or deleted), else
+  // the image the caret is in.
+  const promptImage =
+    altPrompt && value.includes(`](${altPrompt.url})`) ? altPrompt : null;
+  const caretImage = focused && !previewing ? imageAt(value, sel) : null;
+  const altTarget = promptImage ?? caretImage;
+  const openAlt = (img: ImageRef) => {
+    const live =
+      imageAt(valueRef.current, { start: img.start, end: img.start }) ?? img;
+    setAltPrompt(null);
+    setAltFor(live.url === img.url ? live : img);
+  };
+  const saveAlt = (alt: string) => {
+    if (!altFor) return;
+    const r = setImageAlt(valueRef.current, altFor, alt);
+    if (r) apply(r);
+  };
+
+  const assist = mentions.visible ? (
+    <MentionSuggestions
+      items={mentions.items}
+      loading={mentions.loading}
+      onSelect={(item) => {
+        const r = mentions.select(item);
+        if (r) apply(r);
+      }}
+    />
+  ) : altTarget && !previewing ? (
+    <View
+      style={[styles.altRow, { borderTopColor: t.colors.border }]}
+      testID="alt-text-chip"
+    >
+      <JText
+        variant="meta"
+        tone="secondary"
+        numberOfLines={1}
+        style={styles.flex}
+      >
+        {altTarget === promptImage
+          ? "Image added"
+          : altTarget.alt
+            ? `Alt: ${altTarget.alt}`
+            : "Image has no alt text"}
+      </JText>
+      <Button
+        title={altTarget.alt ? "Edit alt text" : "Add alt text"}
+        variant="ghost"
+        size="sm"
+        onPress={() => openAlt(altTarget)}
+        testID="alt-text-open"
+      />
+      {altTarget === promptImage ? (
+        <IconButton
+          icon="close"
+          label="Dismiss alt text prompt"
+          size="sm"
+          tone="tertiary"
+          onPress={() => setAltPrompt(null)}
+        />
+      ) : null}
+    </View>
+  ) : null;
+
+  const toolbarBar = (
     <MarkdownToolbar
       onFormat={format}
       onEmoji={hasEmoji ? () => setEmojiOpen(true) : undefined}
@@ -320,8 +421,14 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
       }
     />
   );
+  const toolbar = (
+    <>
+      {assist}
+      {toolbarBar}
+    </>
+  );
 
-  const overlays =
+  const emojiSheet =
     hasEmoji && customEmojis ? (
       <EmojiPickerSheet
         visible={emojiOpen}
@@ -335,6 +442,21 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
         }}
       />
     ) : null;
+  const overlays = (
+    <>
+      {emojiSheet}
+      <AltTextSheet
+        visible={altFor !== null}
+        imageUri={altFor?.url}
+        initial={altFor?.alt ?? ""}
+        onSave={saveAlt}
+        onClose={() => {
+          setAltFor(null);
+          focusSoon();
+        }}
+      />
+    </>
+  );
 
   return {
     input,
@@ -376,4 +498,13 @@ const styles = StyleSheet.create({
   input: { textAlignVertical: "top", paddingTop: 4, paddingBottom: 12 },
   preview: { paddingVertical: 6 },
   counter: { marginRight: 6 },
+  flex: { flex: 1 },
+  altRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: 12,
+    paddingRight: 4,
+    minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
 });

@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import { useFeed, type FeedState } from "../../hooks";
 import { packedFeedPage } from "../../../app/offlinePack";
 import { createAggregateFeed } from "../../unifiedFeed";
 import { buildAggregateSpecs, type FeedMode } from "../../feedSources";
-import { createGroupFeed } from "../../groupFeed";
+import { createGroupFeed, membersKey } from "../../groupFeed";
 import type { FeedScope } from "../../AdapterContext";
 import type { FeedGroup } from "../../../app/feedGroups";
 import type { JanusSettings } from "../../../app/settingsStore";
@@ -18,6 +19,8 @@ export interface FeedDataInput {
   communityAdapter: SourceAdapter | null;
   multi: Multireddit | null;
   group: FeedGroup | null;
+  /** A guest's starter Lemmy picks merged into a signed-in Subscribed feed. */
+  starterExtra?: FeedGroup | null;
   activePool: SourceAdapter[];
   effectiveMode: FeedMode;
   mixed: boolean;
@@ -38,7 +41,11 @@ export interface FeedDataInput {
  * The deps array is the contract: `reddit` and `manager` are deliberately
  * absent (useFeed's fetchRef keeps the fetcher closure fresh), and a
  * Community screen still refetches when `feedScope`/`poolKey`/`effectiveMode`
- * change (preserved quirk). Don't edit it.
+ * change (preserved quirk). A group is keyed by its MEMBERS, not just its
+ * id — an edited starter group keeps id "starter" but must refetch.
+ *
+ * The group fetcher is memoized: it resolves its Lemmy members once and must
+ * survive re-renders, or every load-more would re-resolve every member.
  */
 export function useFeedData({
   offline,
@@ -46,6 +53,7 @@ export function useFeedData({
   communityAdapter,
   multi,
   group,
+  starterExtra = null,
   activePool,
   effectiveMode,
   mixed,
@@ -64,6 +72,45 @@ export function useFeedData({
     if (feedMix === "lemmy") return source === "lemmy" ? 3 : 1;
     return 1;
   };
+  const groupKey = group ? `${group.id}|${membersKey(group.members)}` : "";
+  const extraKey = starterExtra ? membersKey(starterExtra.members) : "";
+  // One fetcher per (members, sort, window, accounts): resolution is cached
+  // inside it. Only the inputs in the key matter; the rest are read fresh.
+  const groupFetch = useMemo(
+    () =>
+      group
+        ? createGroupFeed(manager, group.members, { sort, timeWindow })
+        : null,
+    [groupKey, sort, timeWindow, accountVersion, manager],
+  );
+  const extraFetch = useMemo(() => {
+    if (!starterExtra) return null;
+    const base = buildAggregateSpecs(activePool, effectiveMode, {
+      sort,
+      timeWindow,
+    });
+    return createGroupFeed(
+      manager,
+      starterExtra.members,
+      { sort, timeWindow },
+      {
+        base,
+        weightFor:
+          feedMix !== "balanced"
+            ? (spec) => mixWeight(spec.adapter.source)
+            : undefined,
+      },
+    );
+  }, [
+    extraKey,
+    poolKey,
+    effectiveMode,
+    sort,
+    timeWindow,
+    accountVersion,
+    feedMix,
+    manager,
+  ]);
   return useFeed<Post>(
     offline
       ? (page) => Promise.resolve(packedFeedPage(page, community?.id))
@@ -76,19 +123,21 @@ export function useFeedData({
         : multi
           ? (page) =>
               reddit.getFeed({ multiId: multi.id, sort, timeWindow }, page)
-          : group
-            ? createGroupFeed(manager, group.members, { sort, timeWindow })
-            : (() => {
-                const specs = buildAggregateSpecs(activePool, effectiveMode, {
-                  sort,
-                  timeWindow,
-                });
-                const weights =
-                  mixed && feedMix !== "balanced"
-                    ? specs.map((s) => mixWeight(s.adapter.source))
-                    : undefined;
-                return createAggregateFeed(specs, weights);
-              })(),
+          : groupFetch
+            ? groupFetch
+            : extraFetch
+              ? extraFetch
+              : (() => {
+                  const specs = buildAggregateSpecs(activePool, effectiveMode, {
+                    sort,
+                    timeWindow,
+                  });
+                  const weights =
+                    mixed && feedMix !== "balanced"
+                      ? specs.map((s) => mixWeight(s.adapter.source))
+                      : undefined;
+                  return createAggregateFeed(specs, weights);
+                })(),
     [
       feedScope,
       effectiveMode,
@@ -97,7 +146,8 @@ export function useFeedData({
       accountVersion,
       community?.id,
       multi?.id,
-      group?.id,
+      groupKey,
+      extraKey,
       poolKey,
       feedMix,
       offline,

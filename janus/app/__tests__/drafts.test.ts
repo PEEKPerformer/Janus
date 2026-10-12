@@ -10,6 +10,9 @@ import {
   ensureDraftsMigrated,
   getCommentDraft,
   getPostDraft,
+  listPostDrafts,
+  clearPostDraft,
+  postDraftSlot,
   peekCommentDraft,
   savePostDraft,
   writeCommentDraft,
@@ -48,6 +51,21 @@ describe("drafts migration (W10)", () => {
     expect((await getPostDraft())?.title).toBe("Old title");
   });
 
+  it("a Keychain read failure retries later instead of marking it migrated", async () => {
+    await SecureStore.setItemAsync(
+      "janus.drafts.v1",
+      JSON.stringify({ comments: { "reply:k": "locked away" } }),
+    );
+    const spy = jest
+      .spyOn(SecureStore, "getItemAsync")
+      .mockRejectedValueOnce(new Error("interaction not allowed"));
+    await ensureDraftsMigrated();
+    expect(peekCommentDraft("reply:k")).toBeUndefined();
+    // Device unlocked: the next access migrates it.
+    expect(await getCommentDraft("reply:k")).toBe("locked away");
+    spy.mockRestore();
+  });
+
   it("survives an unreadable legacy blob", async () => {
     await SecureStore.setItemAsync("janus.drafts.v1", "{not json");
     await expect(ensureDraftsMigrated()).resolves.toBeUndefined();
@@ -74,6 +92,23 @@ describe("post drafts (W10)", () => {
       flairId: "f1",
       community: { id: "reddit:www.reddit.com:community:pics" },
     });
+  });
+});
+
+describe("post drafts per community (review #7)", () => {
+  const A = { id: "lemmy:lemmy.ml:community:1" } as never;
+  const B = { id: "lemmy:lemmy.ml:community:2" } as never;
+
+  it("a draft for B never overwrites the parked draft for A", async () => {
+    await savePostDraft({ community: A, title: "for A", body: "", ts: 1 });
+    await savePostDraft({ community: B, title: "for B", body: "", ts: 2 });
+    expect((await getPostDraft("lemmy:lemmy.ml:community:1"))?.title).toBe(
+      "for A",
+    );
+    expect((await getPostDraft())?.title).toBe("for B"); // newest
+    // Posting B clears only B.
+    await clearPostDraft(postDraftSlot("lemmy:lemmy.ml:community:2"));
+    expect((await listPostDrafts()).map((d) => d.title)).toEqual(["for A"]);
   });
 });
 

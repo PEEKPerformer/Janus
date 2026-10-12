@@ -204,3 +204,96 @@ describe("CommentComposer — errors, edit, identity, parent, subject", () => {
     ).toBe(true);
   });
 });
+
+jest.mock("../imagePicker", () => ({
+  pickLibraryImage: jest.fn(async () => ({
+    kind: "picked",
+    file: { uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg" },
+  })),
+}));
+
+describe("CommentComposer — image uploads (review #4)", () => {
+  it("can't post while an image is still uploading", async () => {
+    let finish!: (url: string) => void;
+    const onUploadImage = jest.fn(
+      () => new Promise<string>((r) => (finish = r)),
+    );
+    const { onSubmit } = setup({ onUploadImage, draftKey: "reply:u1" });
+    fireEvent.changeText(input(), "look:");
+    fireEvent.press(screen.getByLabelText("Insert image"));
+    await waitFor(() => expect(onUploadImage).toHaveBeenCalled());
+    expect(input().props.value).toMatch(/Uploading image/);
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    // The placeholder never reaches the autosaved draft.
+    await waitFor(() =>
+      expect(peekCommentDraft("reply:u1")?.trim()).toBe("look:"),
+    );
+    await act(async () => finish("https://img/x.png"));
+    expect(input().props.value).toMatch(/!\[\]\(https:\/\/img\/x\.png\)/);
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.stringContaining("![](https://img/x.png)"),
+    );
+  });
+
+  it("a failed upload says why instead of silently dropping the image", async () => {
+    const onUploadImage = jest.fn(async () => {
+      throw new Error("boom");
+    });
+    setup({ onUploadImage, source: "lemmy" });
+    fireEvent.press(screen.getByLabelText("Insert image"));
+    await waitFor(() => expect(onUploadImage).toHaveBeenCalled());
+    expect(await screen.findByLabelText("Dismiss upload error")).toBeTruthy();
+    expect(input().props.value).not.toMatch(/Uploading image/);
+  });
+});
+
+describe("CommentComposer — Save draft mid-submit (review #6)", () => {
+  it("keeps the saved draft when the in-flight submit then fails", async () => {
+    let fail!: (e: Error) => void;
+    const onSubmit = jest.fn(
+      () => new Promise<void>((_res, rej) => (fail = rej)),
+    );
+    const onCancel = jest.fn();
+    const { unmount } = render(
+      <CommentComposer
+        contextLabel="Replying to u/bob"
+        submitting={false}
+        draftKey="reply:s1"
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />,
+    );
+    fireEvent.changeText(input(), "important reply");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    fireEvent.press(screen.getByLabelText("Cancel comment"));
+    fireEvent.press(screen.getByText("Save draft", hidden));
+    expect(onCancel).toHaveBeenCalled();
+    unmount(); // the host closes the composer
+    expect(peekCommentDraft("reply:s1")).toBe("important reply");
+    await act(async () => fail(new Error("network")));
+    expect(peekCommentDraft("reply:s1")).toBe("important reply");
+  });
+
+  it("clears it once the in-flight submit succeeds", async () => {
+    let ok!: () => void;
+    const onSubmit = jest.fn(() => new Promise<void>((res) => (ok = res)));
+    const { unmount } = render(
+      <CommentComposer
+        contextLabel="Replying to u/bob"
+        submitting={false}
+        draftKey="reply:s2"
+        onSubmit={onSubmit}
+        onCancel={() => {}}
+      />,
+    );
+    fireEvent.changeText(input(), "posted anyway");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    fireEvent.press(screen.getByLabelText("Cancel comment"));
+    fireEvent.press(screen.getByText("Save draft", hidden));
+    unmount();
+    await act(async () => ok());
+    await waitFor(() => expect(peekCommentDraft("reply:s2")).toBeUndefined());
+  });
+});

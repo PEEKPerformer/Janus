@@ -352,6 +352,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
           ? manager.defaultLemmy
           : undefined
       }
+      lemmyPoolSize={activePool.length}
       onTryAnotherInstance={() => setInstancePickerOpen(true)}
       listHeader={listHeader}
       // An element of a stable type, never an inline component (a fresh

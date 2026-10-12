@@ -113,8 +113,11 @@ export function useThreadComments({
   const { liveComments, liveNewIds, reset: resetLive } = liveThread;
 
   const baseComments = liveComments ?? fetched;
+  // Local extras (your posted replies, load-more pages) drop out once the
+  // server copy arrives (refresh, live tick, sort change) — otherwise the
+  // tree gets the same node twice and FlashList duplicate keys.
   const allComments = useMemo(
-    () => [...(baseComments ?? []), ...extraComments],
+    () => mergeComments(baseComments ?? [], extraComments),
     [baseComments, extraComments],
   );
   const roots = useMemo(() => buildCommentTree(allComments), [allComments]);
@@ -234,6 +237,26 @@ export function useThreadComments({
     /** The sort is refetching over an already-painted thread. */
     sortLoading: comments.loading && roots.length > 0,
   };
+}
+
+/**
+ * Fetched comments followed by the local extras not already among them (each
+ * id once; the server copy wins).
+ */
+export function mergeComments(
+  base: readonly Comment[],
+  extras: readonly Comment[],
+): Comment[] {
+  if (extras.length === 0) return base as Comment[];
+  const seen = new Set<string>();
+  for (const c of base) seen.add(c.id);
+  const out = [...base];
+  for (const c of extras) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.push(c);
+  }
+  return out;
 }
 
 /** The whole tree flattened with nothing collapsed — for full-tree search. */

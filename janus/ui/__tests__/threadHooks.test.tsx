@@ -1,0 +1,159 @@
+/**
+ * Wave-2 review regressions in the thread hooks:
+ *  - #3  a posted reply shows once after the server copy arrives
+ *  - #9  find-in-thread doesn't re-jump when the tree rebuilds (live tick…)
+ *  - #14 resume-scroll fires for a cached thread whose rows render before
+ *        the visit store has loaded
+ */
+import { act, renderHook } from "@testing-library/react-native";
+import { useThreadSearch } from "../screens/post/useThreadSearch";
+import { flattenAll, mergeComments } from "../screens/post/useThreadComments";
+import { useThreadVisit } from "../screens/post/useThreadVisit";
+import { buildCommentTree } from "../../core/comment-tree";
+import { indexByIdOf } from "../screens/post/threadNav";
+import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
+import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import {
+  __resetThreadVisits,
+  initThreadVisits,
+  recordVisit,
+  updateVisitScroll,
+} from "../../app/threadVisits";
+import type { Comment } from "../../core/model";
+import type { JanusId } from "../../core/ids";
+
+const post = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
+const mk = (id: number, content: string, path = `0.${id}`): Comment =>
+  mapLemmyComment(
+    {
+      comment: {
+        id,
+        content,
+        path,
+        published: "2024-05-01T12:00:00",
+        ap_id: `https://lemmy.world/comment/${id}`,
+      },
+      creator: { name: "carol" },
+      counts: { score: 1 },
+    },
+    post.id,
+    "lemmy.world",
+  );
+
+describe("mergeComments (review #3)", () => {
+  it("drops a local extra once the server returns the same id", () => {
+    const a = mk(1, "first");
+    const mine = mk(2, "my reply");
+    const merged = mergeComments([a, { ...mine }], [mine]);
+    expect(merged.map((c) => c.id)).toEqual([a.id, mine.id]);
+    const roots = buildCommentTree(merged);
+    expect(flattenAll(roots, new Set()).length).toBe(2);
+  });
+
+  it("keeps extras the server hasn't returned, once each", () => {
+    const a = mk(1, "first");
+    const mine = mk(2, "my reply");
+    expect(mergeComments([a], [mine, mine]).map((c) => c.id)).toEqual([
+      a.id,
+      mine.id,
+    ]);
+  });
+});
+
+describe("find in thread (review #9)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("a rebuilt tree with the same hits doesn't move the scroll", async () => {
+    const comments = [
+      mk(1, "needle one"),
+      mk(2, "hay"),
+      mk(3, "needle two"),
+      mk(4, "hay"),
+    ];
+    const scrollTo = jest.fn();
+    const build = (cs: Comment[]) => {
+      const roots = buildCommentTree(cs);
+      const rows = flattenAll(roots, new Set());
+      return {
+        roots,
+        indexById: indexByIdOf(rows),
+        byId: new Map(cs.map((c) => [c.id as string, c])),
+      };
+    };
+    let data = build(comments);
+    const loadedMore = new Set<JanusId>();
+    const collapsed = new Set<JanusId>();
+    const expand = jest.fn();
+    const hook = renderHook(() =>
+      useThreadSearch({
+        post,
+        roots: data.roots,
+        loadedMore,
+        byId: data.byId,
+        indexById: data.indexById,
+        collapsed,
+        expand,
+        scrollTo,
+        currentIndex: () => 0,
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve(); // initSavedSearches
+    });
+    act(() => hook.result.current.setQuery("needle"));
+    act(() => jest.advanceTimersByTime(300));
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0.2);
+    // The reader steps to the 2nd hit.
+    act(() => hook.result.current.gotoMatch(1));
+    expect(scrollTo).toHaveBeenLastCalledWith(2, 0.2);
+    expect(hook.result.current.status).toBe("2 of 2");
+    const calls = scrollTo.mock.calls.length;
+    // A live tick: same comments plus a new non-matching one → new arrays.
+    data = build([...comments, mk(5, "more hay")]);
+    hook.rerender({});
+    expect(scrollTo.mock.calls.length).toBe(calls);
+    expect(hook.result.current.status).toBe("2 of 2");
+    // A new hit arriving keeps the cursor on the same comment.
+    data = build([mk(9, "needle zero"), ...comments]);
+    hook.rerender({});
+    expect(scrollTo.mock.calls.length).toBe(calls);
+    expect(hook.result.current.currentMatchId).toBe(comments[2].id);
+    expect(hook.result.current.status).toBe("3 of 3");
+  });
+});
+
+describe("resume scroll (review #14)", () => {
+  beforeEach(() => __resetThreadVisits());
+  afterEach(() => __resetThreadVisits());
+
+  it("restores for a cached thread whose rows render before visits load", async () => {
+    await initThreadVisits();
+    recordVisit(post, Date.now() - 60_000);
+    updateVisitScroll(post.id, 1500);
+    const scrollToOffset = jest.fn();
+    const rows = flattenAll(buildCommentTree([mk(1, "a")]), new Set());
+    jest.useFakeTimers();
+    try {
+      renderHook(() =>
+        useThreadVisit({
+          post,
+          excludeNsfw: false,
+          me: null,
+          liveNewIds: new Set(),
+          visible: rows, // cached: on screen from the first render
+          scrollToOffset,
+          scrollYRef: { current: 0 },
+        }),
+      );
+      // initThreadVisits() resolves after the first render's effects.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => jest.advanceTimersByTime(200));
+      expect(scrollToOffset).toHaveBeenCalledWith(1500);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

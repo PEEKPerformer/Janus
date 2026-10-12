@@ -1,7 +1,11 @@
 import { useMemo } from "react";
 
 import { UNIFIED_FEED_SORTS } from "../../unifiedFeed";
-import { feedPoolFor, starterHomeFor } from "../../../app/firstRunFeed";
+import {
+  feedPoolFor,
+  starterHomeFor,
+  starterLemmyExtraFor,
+} from "../../../app/firstRunFeed";
 import type { FirstRunState } from "../../../app/firstRun";
 import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
@@ -34,6 +38,11 @@ export interface FeedSource {
   starterHome: FeedGroup | null;
   /** The group the feed actually reads: the selected one, else the starter. */
   feedGroup: FeedGroup | null;
+  /**
+   * Reddit signed in, Lemmy a guest: the starter's Lemmy picks, merged into
+   * the root All feed's Subscribed mode next to the Reddit subscriptions.
+   */
+  starterExtra: FeedGroup | null;
 }
 
 /**
@@ -95,16 +104,38 @@ export function useFeedSource(
   const signedInAnywhere = manager.signedInAdapters();
   const ownAccount = (signedIn[0] ?? signedInAnywhere[0])?.account;
   // A guest's onboarding picks as their home (only with nothing selected).
+  // The Lemmy scope only asks about Lemmy accounts: a signed-in Reddit
+  // doesn't give a Lemmy guest a Subscribed feed.
+  const nothingSelected = !community && !multi && !group;
+  const starterAny = nothingSelected
+    ? starterHomeFor({
+        mode,
+        signedInAnywhere:
+          feedScope === "lemmy"
+            ? signedIn.length > 0
+            : signedInAnywhere.length > 0,
+        picks: starterPicks,
+        groups,
+        groupsLoaded,
+      })
+    : null;
+  // The Lemmy scope reads only the starter's Lemmy members.
   const starterHome =
-    community || multi || group
-      ? null
-      : starterHomeFor({
+    starterAny && feedScope === "lemmy"
+      ? lemmyMembersOnly(starterAny)
+      : starterAny;
+  const starterExtra =
+    nothingSelected && !starterHome
+      ? starterLemmyExtraFor({
           mode,
-          signedInAnywhere: signedInAnywhere.length > 0,
+          scope: feedScope,
+          redditSignedIn: !redditIsGuest,
+          lemmySignedIn: lemmyAdapters.some((a) => !a.account.isGuest),
           picks: starterPicks,
           groups,
           groupsLoaded,
-        });
+        })
+      : null;
   const feedGroup = group ?? starterHome;
   // Subscribed needs an account (or a starter home); Local needs Lemmy. Fall
   // back to "All" so the feed is never inexplicably blank.
@@ -115,10 +146,10 @@ export function useFeedSource(
         ? "all"
         : mode;
   const activePool = effectiveMode === "subscribed" ? signedIn : pool;
-  const multiOrigin = activePool.length > 1;
+  const multiOrigin = activePool.length > 1 || !!starterExtra;
   const mixed =
     activePool.some((a) => a.source === "reddit") &&
-    activePool.some((a) => a.source === "lemmy");
+    (!!starterExtra || activePool.some((a) => a.source === "lemmy"));
 
   const feedSorts: readonly SortOption[] = community
     ? communityAdapter!.capabilities.sorts.feed
@@ -136,7 +167,7 @@ export function useFeedSource(
     ? communityAdapter
     : multi
       ? adapters.reddit
-      : !feedGroup && activePool.length === 1
+      : !feedGroup && !starterExtra && activePool.length === 1
         ? activePool[0]
         : null;
 
@@ -154,5 +185,12 @@ export function useFeedSource(
     singleAdapter,
     starterHome,
     feedGroup,
+    starterExtra: effectiveMode === "subscribed" ? starterExtra : null,
   };
+}
+
+function lemmyMembersOnly(g: FeedGroup): FeedGroup | null {
+  if (g.members.every((m) => m.source === "lemmy")) return g;
+  const members = g.members.filter((m) => m.source === "lemmy");
+  return members.length > 0 ? { ...g, members } : null;
 }

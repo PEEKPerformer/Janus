@@ -6,7 +6,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { ReportSheetHost } from "../components/ReportSheet";
+import { ScrollView } from "react-native";
+import { ReportSheetHost, reportPrivacyNote } from "../components/ReportSheet";
 import { ToastProvider } from "../components/Toast";
 import { openReport, openReportFor, promptReport } from "../reportFlow";
 import { makeMockAdapter } from "./testUtils";
@@ -145,5 +146,46 @@ describe("ReportSheet (W17)", () => {
       }),
     );
     expect(getCommunityRules).toHaveBeenCalledWith(community.id);
+  });
+
+  it("only promises anonymity where it's true (review #11)", async () => {
+    mountHost();
+    const submit = jest.fn(async () => {});
+    act(() =>
+      openReport({
+        kind: "comment",
+        submit,
+        source: "lemmy",
+        communityHandle: "c/tech",
+      }),
+    );
+    expect(
+      await screen.findByText("Moderators see the reason and your username."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Moderators see the reason, not who sent it."),
+    ).toBeNull();
+    expect(reportPrivacyNote("reddit")).toBe(
+      "Moderators see the reason, not who sent it.",
+    );
+  });
+
+  it("'Other…' scrolls its field into view under a long rule list", async () => {
+    const spy = jest
+      .spyOn(ScrollView.prototype as any, "scrollToEnd")
+      .mockImplementation(() => {});
+    mountHost();
+    act(() =>
+      openReport({
+        kind: "post",
+        submit: jest.fn(async () => {}),
+        source: "reddit",
+        getRules: async () =>
+          Array.from({ length: 15 }, (_, i) => ({ name: `Rule ${i}` })) as any,
+      }),
+    );
+    fireEvent.press(await screen.findByText("Other…"));
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    spy.mockRestore();
   });
 });

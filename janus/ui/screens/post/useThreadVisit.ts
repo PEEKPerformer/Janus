@@ -33,7 +33,9 @@ export function useThreadVisit({
   scrollYRef: { current: number };
 }) {
   const [prevVisit, setPrevVisit] = useState<number | null>(null);
-  const resumeOffsetRef = useRef<number | null>(null);
+  // State, not a ref: cached comments render BEFORE initThreadVisits()
+  // resolves, so the restore effect must re-run when the offset arrives.
+  const [resumeOffset, setResumeOffset] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
     void initThreadVisits().then(() => {
@@ -46,7 +48,7 @@ export function useThreadVisit({
       setPrevVisit(prev ? prev.lastVisit : null);
       // Resume where you left off (meaningful scroll depth only).
       if (prev?.scrollOffset && prev.scrollOffset > 400) {
-        resumeOffsetRef.current = prev.scrollOffset;
+        setResumeOffset(prev.scrollOffset);
       }
     });
     return () => {
@@ -60,16 +62,26 @@ export function useThreadVisit({
 
   // Once comments have rendered, jump back to the remembered scroll position.
   const restoredRef = useRef(false);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef(scrollToOffset);
   scrollRef.current = scrollToOffset;
   useEffect(() => {
-    if (restoredRef.current || resumeOffsetRef.current == null) return;
+    if (restoredRef.current || resumeOffset == null) return;
     if (visible.length === 0) return;
     restoredRef.current = true;
-    const offset = resumeOffsetRef.current;
-    const id = setTimeout(() => scrollRef.current(offset), 120);
-    return () => clearTimeout(id);
-  }, [visible.length]);
+    // Cleared only on unmount — a row-count change inside the 120 ms (fresh
+    // data replacing the cached copy) must not cancel the one restore.
+    restoreTimer.current = setTimeout(
+      () => scrollRef.current(resumeOffset),
+      120,
+    );
+  }, [visible.length, resumeOffset]);
+  useEffect(
+    () => () => {
+      if (restoreTimer.current) clearTimeout(restoreTimer.current);
+    },
+    [],
+  );
 
   // A comment is NEW if it postdates your last visit OR arrived via live mode.
   const commentIsNew = useCallback(

@@ -23,7 +23,9 @@ import React, {
 import type { SourceAdapter } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
 import { AccountManager } from "../app/AccountManager";
-import { loadGroups, type FeedGroup } from "../app/feedGroups";
+import { loadGroupsStrict, type FeedGroup } from "../app/feedGroups";
+import { getFirstRun, updateFirstRun } from "../app/firstRun";
+import { reconcileStarterPicks } from "../app/firstRunFeed";
 import { normalizeInstance } from "../sources/lemmy/LemmyInstance";
 
 export interface AdapterMap {
@@ -103,7 +105,25 @@ export function AdapterProvider({
   const [groupsLoaded, setGroupsLoaded] = useState(false);
 
   const reloadGroups = useCallback(async () => {
-    setGroups(await loadGroups());
+    let list: FeedGroup[];
+    let readOk = true;
+    try {
+      list = await loadGroupsStrict();
+    } catch {
+      list = []; // a Keychain error shows no groups this time
+      readOk = false;
+    }
+    // Keep onboarding's MMKV picks (the starter home's pre-load seed) in step
+    // with the stored starter group — edited, emptied or deleted — so the
+    // next cold launch's first fetch isn't of stale picks.
+    if (readOk) {
+      const picks = reconcileStarterPicks({
+        picks: getFirstRun().choices.picks,
+        groups: list,
+      });
+      if (picks) updateFirstRun({ choices: { picks } });
+    }
+    setGroups(list);
     setGroupsLoaded(true);
   }, []);
   useEffect(() => {
@@ -123,8 +143,18 @@ export function AdapterProvider({
   const changeLemmyInstance = useCallback(
     (raw: string) => {
       const instance = normalizeInstance(raw);
-      if (!instance || instance === focusedLemmy) return;
-      manager.ensureLemmyInstance(instance);
+      if (!instance) return;
+      // A CHOSEN adapter (home, browse list, account) is already persisted:
+      // just focus it. Anything else (new, or only transient) is added to
+      // the browse list. Onboarding relies on this: focusing a just-set home
+      // mustn't list it, or the next home change would keep it around.
+      const chosen = manager
+        .lemmyAdapters()
+        .some((a) => a.instance.toLowerCase() === instance);
+      // The focused name can outlive its adapter (a home change dropped it):
+      // only a no-op when it's still there.
+      if (instance === focusedLemmy && chosen) return;
+      if (!chosen) manager.ensureLemmyInstance(instance);
       setFocusedLemmy(instance);
       setAccountVersion((v) => v + 1);
     },
@@ -182,4 +212,9 @@ export function useAdapters(): AdapterContextValue {
   if (!ctx)
     throw new Error("useAdapters must be used within an AdapterProvider");
   return ctx;
+}
+
+/** Like {@link useAdapters}, but null outside a provider (leaf components). */
+export function useOptionalAdapters(): AdapterContextValue | null {
+  return useContext(AdapterContext);
 }

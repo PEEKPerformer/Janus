@@ -68,6 +68,7 @@ import { quoteBlock } from "../markdownEditor";
 
 import { useThreadComments } from "./post/useThreadComments";
 import { useThreadNavigation } from "./post/useThreadNavigation";
+import { isOwnAuthor } from "./post/ownership";
 import { useThreadVisit } from "./post/useThreadVisit";
 import { useThreadSearch } from "./post/useThreadSearch";
 import { useThreadAiLens } from "./post/useThreadAiLens";
@@ -91,6 +92,7 @@ import {
   type CommentRowConfig,
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
+import { onPostEdited } from "../postEdits";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -200,6 +202,29 @@ export function PostScreen({ route, navigation }: Props) {
     requestLogin,
     onDeleted: () => navigation.goBack(),
   });
+  // W33: a post edited in Compose patches this screen's copy (no refetch).
+  const [editedPost, setEditedPost] = useState<Post | null>(null);
+  const { setPostBody } = postActions;
+  useEffect(
+    () =>
+      onPostEdited((p) => {
+        if (p.id !== post.id) return;
+        setEditedPost((prev) => ({
+          ...(prev ?? post),
+          title: p.title,
+          body: p.body,
+          media: p.media,
+          externalLink: p.externalLink,
+          thumbnail: p.thumbnail,
+          isNSFW: p.isNSFW,
+          isSpoiler: p.isSpoiler,
+          editedAt: p.editedAt ?? Date.now(),
+        }));
+        setPostBody(p.body.text ?? p.body.markdown);
+      }),
+    [post, setPostBody],
+  );
+  const shownPost = editedPost ?? post;
   const enableArchiveRecovery = useCallback(
     () => set({ archiveRecovery: true }),
     [set],
@@ -282,18 +307,59 @@ export function PostScreen({ route, navigation }: Props) {
 
   // Inbox deep-link: scroll to (and tint) the comment the notification was
   // about. If it isn't in the loaded thread, say so instead of ignoring it.
+  // A thread opened before paints its CACHED copy first — which predates the
+  // reply you were notified about — so a miss only counts once a network load
+  // has settled (forcing one if the fresh cache would skip the network).
   const focusDone = useRef(false);
-  const commentsLoaded = !!thread.comments.data && !thread.comments.loading;
+  const focusRefetched = useRef(false);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (focusTimer.current) clearTimeout(focusTimer.current);
+    },
+    [],
+  );
+  const {
+    data: commentsData,
+    loading: commentsLoading,
+    revalidating: commentsRevalidating,
+    stale: commentsStale,
+    networkLoads: commentsNetworkLoads,
+  } = thread.comments;
+  const { refresh: refreshThread } = thread;
   useEffect(() => {
-    if (!focusCommentId || focusDone.current || !commentsLoaded) return;
-    focusDone.current = true;
-    if (!thread.byId.has(focusCommentId)) {
-      toastInfo("That comment isn't in the loaded thread");
+    if (!focusCommentId || focusDone.current) return;
+    if (!commentsData || commentsLoading) return;
+    if (thread.byId.has(focusCommentId)) {
+      focusDone.current = true;
+      focusTimer.current = setTimeout(
+        () => revealRef.current(focusCommentId),
+        400,
+      );
       return;
     }
-    const timer = setTimeout(() => revealRef.current(focusCommentId), 400);
-    return () => clearTimeout(timer);
-  }, [focusCommentId, commentsLoaded, thread.byId]);
+    if (commentsNetworkLoads === 0) {
+      // Only the cached copy so far. A stale one is already refetching; a
+      // fresh one would skip the network — force one load.
+      if (!commentsStale && !commentsRevalidating && !focusRefetched.current) {
+        focusRefetched.current = true;
+        refreshThread();
+      }
+      return;
+    }
+    if (commentsRevalidating) return;
+    focusDone.current = true;
+    toastInfo("That comment isn't in the loaded thread");
+  }, [
+    focusCommentId,
+    commentsData,
+    commentsLoading,
+    commentsRevalidating,
+    commentsStale,
+    commentsNetworkLoads,
+    thread.byId,
+    refreshThread,
+  ]);
 
   const composer = useComposer({
     post,
@@ -470,6 +536,7 @@ export function PostScreen({ route, navigation }: Props) {
       canRecover: commentActions.canRecover,
       aiLensOn: ai.aiLensOn,
       me,
+      account: guest ? null : adapter.account,
     }),
     [
       allowDownvote,
@@ -487,6 +554,7 @@ export function PostScreen({ route, navigation }: Props) {
       commentActions.canRecover,
       ai.aiLensOn,
       me,
+      adapter.account,
     ],
   );
 
@@ -596,7 +664,7 @@ export function PostScreen({ route, navigation }: Props) {
   const listHeader = (
     <View onLayout={(e) => nav.onHeaderLayout(e.nativeEvent.layout.height)}>
       <PostHeader
-        post={post}
+        post={shownPost}
         postBody={postActions.postBody}
         authorTag={authorTag}
         blurNsfw={settings.blurNsfw}
@@ -672,7 +740,7 @@ export function PostScreen({ route, navigation }: Props) {
             ),
           canReply: rowConfig.canReply && !deletedIds.has(menuComment.id),
           canSave: !guest,
-          isOwn: !!me && menuComment.author.username === me,
+          isOwn: isOwnAuthor(menuComment.author, adapter.account),
           canModerate: mod.canModerate,
           canReport: commentActions.canReport,
           canCheckWriting:
@@ -709,7 +777,7 @@ export function PostScreen({ route, navigation }: Props) {
       )
     : [];
 
-  const isOwnPost = !!me && post.author.username === me;
+  const isOwnPost = isOwnAuthor(post.author, adapter.account);
   const postItems = postMenuItems(
     {
       queued: postActions.queued,
@@ -733,9 +801,8 @@ export function PostScreen({ route, navigation }: Props) {
       otherDiscussions: headerActions.openDiscussions,
       report: postActions.report,
       moderate: mod.openPostMod,
-      // W33: ComposeScreen has no { editPost } mode yet, so the post body
-      // still edits in the comment composer.
-      edit: () => composer.startEditPost(postActions.postBody ?? ""),
+      // W33: edit in the full compose screen (title/URL/NSFW/spoiler too).
+      edit: () => navigation.navigate("Compose", { editPost: shownPost }),
       remove: postActions.deletePost,
     },
   );
@@ -839,6 +906,7 @@ export function PostScreen({ route, navigation }: Props) {
           viewabilityConfig={nav.viewabilityConfig}
           onScroll={(e) => nav.onScrollY(e.nativeEvent.contentOffset.y)}
           scrollEventThrottle={64}
+          onScrollBeginDrag={nav.onScrollBeginDrag}
           onScrollEndDrag={visit.persistScroll}
           onMomentumScrollEnd={visit.persistScroll}
           ListHeaderComponent={listHeader}

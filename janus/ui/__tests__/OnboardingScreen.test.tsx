@@ -16,6 +16,7 @@ import {
   __resetFirstRunForTests,
   getFirstRun,
   initFirstRun,
+  resetFirstRun,
   updateFirstRun,
   type FirstRunChoices,
   type OnboardingStepId,
@@ -134,14 +135,14 @@ function Grab() {
 async function renderAt(
   step?: OnboardingStepId,
   choices?: Partial<FirstRunChoices>,
-  opts: { lemmySignedIn?: boolean } = {},
+  opts: { lemmySignedIn?: boolean; settings?: Partial<JanusSettings> } = {},
 ) {
   const manager = makeManager(opts);
   await manager.init();
   if (step) updateFirstRun({ step, choices });
   render(
     <AdapterProvider manager={manager}>
-      <SettingsProvider initial={{ ...DEFAULT_SETTINGS }}>
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...opts.settings }}>
         <ToastProvider>
           <Grab />
           <OnboardingScreen
@@ -563,5 +564,127 @@ describe("OnboardingScreen — home fallback", () => {
       "hexbear.net",
     ]);
     expect(navigation.reset).toHaveBeenCalled();
+  });
+});
+
+describe("OnboardingScreen — wave-2 review regressions", () => {
+  /** A finished run that chose "Set it up", then Settings → "Show welcome again". */
+  function reenterAfter(choices: Partial<FirstRunChoices>) {
+    updateFirstRun({ step: "sources", choices });
+    updateFirstRun({ status: "done", step: undefined });
+    resetFirstRun();
+  }
+
+  it("re-entry Skip keeps 'Start with' and never opens AI Lens from the old run", async () => {
+    reenterAfter({ sources: "both", aiLens: "setup" });
+    await renderAt(undefined, undefined, {
+      settings: { defaultScope: "lemmy" },
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-skip"));
+    });
+    await flush();
+    expect(settings.defaultScope).toBe("lemmy");
+    expect(navigation.reset).toHaveBeenCalledWith({
+      index: 0,
+      routes: [{ name: "Feed" }],
+    });
+  });
+
+  it("re-entry that answers 'Set it up' in this run still opens AI Lens", async () => {
+    reenterAfter({ sources: "lemmy", aiLens: "no" });
+    await renderAt("aiLens");
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-ailens-setup"));
+    });
+    await flush();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-header-skip"));
+    });
+    await flush();
+    expect(navigation.reset).toHaveBeenCalledWith({
+      index: 1,
+      routes: [{ name: "Feed" }, { name: "AiLens" }],
+    });
+  });
+
+  it("re-entry never drops a legacy user's lemmy.ml when they pick another home", async () => {
+    mockKeychain.set("janus.lemmyHome.v1", "lemmy.ml");
+    reenterAfter({ sources: "both" });
+    const manager = await renderAt("lemmyHome");
+    expect(manager.defaultLemmy).toBe("lemmy.ml");
+    fireEvent.press(screen.getByTestId("onboarding-home-hexbear.net"));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-continue"));
+    });
+    await flush();
+    expect(manager.defaultLemmy).toBe("hexbear.net");
+    expect(
+      manager
+        .lemmyAdapters()
+        .map((a) => a.instance)
+        .sort(),
+    ).toEqual(["hexbear.net", "lemmy.ml"]);
+    expect(
+      JSON.parse(mockKeychain.get("janus.lemmyInstances.v1") ?? "[]"),
+    ).toContain("lemmy.ml");
+  });
+
+  it("a first run that goes back and forth between homes keeps only the last", async () => {
+    const manager = await renderAt("lemmyHome");
+    fireEvent.press(screen.getByTestId("onboarding-home-lemmy.world"));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-continue"));
+    });
+    await flush();
+    fireEvent.press(screen.getByTestId("onboarding-back"));
+    fireEvent.press(screen.getByTestId("onboarding-home-lemmy.zip"));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-continue"));
+    });
+    await flush();
+    expect(manager.lemmyAdapters().map((a) => a.instance)).toEqual([
+      "lemmy.zip",
+    ]);
+  });
+
+  it("a curated home answering 503 (busy) doesn't block Continue", async () => {
+    const manager = await renderAt("lemmyHome");
+    fetchMock.mockClear();
+    fetchMock.mockImplementationOnce(async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    }));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-continue"));
+    });
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://hexbear.net/nodeinfo/2.1",
+      expect.anything(),
+    );
+    expect(screen.queryByTestId("onboarding-home-error")).toBeNull();
+    expect(manager.defaultLemmy).toBe("hexbear.net");
+    expect(title("Start with a few communities")).toBeTruthy();
+  });
+
+  it("reinstall Skip moves the focus off the dropped home, and it can be picked again", async () => {
+    mockKeychain.set("janus.accounts.v1", "[]");
+    const manager = await renderAt();
+    expect(ctx.lemmyInstance).toBe("lemmy.ml");
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-skip"));
+    });
+    await flush();
+    expect(manager.lemmyAdapters().map((a) => a.instance)).toEqual([
+      "hexbear.net",
+    ]);
+    expect(ctx.lemmyInstance).toBe("hexbear.net");
+    act(() => ctx.changeLemmyInstance("lemmy.ml"));
+    expect(ctx.lemmyInstance).toBe("lemmy.ml");
+    expect(manager.lemmyAdapters().map((a) => a.instance)).toContain(
+      "lemmy.ml",
+    );
   });
 });

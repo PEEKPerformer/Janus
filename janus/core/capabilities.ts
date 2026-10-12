@@ -88,4 +88,20 @@ export interface SourceCapabilities {
   markdownInput: MarkdownInputMode;
   /** Character limits for composers/counters. Optional for older mocks. */
   limits?: WriteLimits;
+  /**
+   * A post-level spoiler flag (Reddit `spoiler`). Lemmy has none — spoilers
+   * are inline `::: spoiler` blocks. Optional for older mocks (= false).
+   */
+  supportsSpoilers?: boolean;
+  /**
+   * What an author may change when editing a post (beyond the body). Lemmy
+   * edits the title and URL; Reddit only the self text (titles are fixed).
+   * Optional for older mocks (= neither).
+   */
+  postEdit?: { title: boolean; url: boolean };
+  /**
+   * Image posts accept alt text (Lemmy 0.19.4+ `alt_text`; older servers
+   * ignore the field). Optional for older mocks (= false).
+   */
+  supportsImageAltText?: boolean;
 }

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Animated, {
   useAnimatedStyle,
@@ -28,6 +28,7 @@ import { DURATION, SPRING, useReduceMotion } from "../../motion";
 import {
   completeFirstRun,
   getFirstRun,
+  markOnboardingSuspended,
   onboardingSteps,
   subscribeFirstRun,
   updateFirstRun,
@@ -40,8 +41,8 @@ import { RECOMMENDED_LEMMY_INSTANCE } from "../../../sources/lemmy/instanceDirec
 import { deviceCanRunAiLens } from "./caps";
 import {
   completionProps,
-  finalizeSources,
-  scopeForSources,
+  finishPlan,
+  previousHomePolicy,
   stepAfter,
   stepBefore,
 } from "./onboardingLogic";
@@ -80,8 +81,14 @@ export function OnboardingScreen({ navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
-  const { adapters, manager, setFeedScope, accounts, bumpAccountVersion } =
-    useAdapters();
+  const {
+    adapters,
+    manager,
+    setFeedScope,
+    accounts,
+    bumpAccountVersion,
+    changeLemmyInstance,
+  } = useAdapters();
   const { set } = useSettings();
 
   const [state, setState] = useState(getFirstRun);
@@ -90,13 +97,26 @@ export function OnboardingScreen({ navigation }: Props) {
     return subscribeFirstRun(() => setState(getFirstRun()));
   }, []);
 
+  // Leaving for Safari (account sign-up) can get the app evicted; that next
+  // cold launch isn't a crash, so it mustn't count toward the forced skip.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "background") markOnboardingSuspended(true);
+      else if (s === "active") markOnboardingSuspended(false);
+    });
+    return () => sub.remove();
+  }, []);
+
   const [aiLensCapable] = useState(deviceCanRunAiLens);
   const redditSignedIn = !adapters.reddit.account.isGuest;
   const caps = useMemo<OnboardingCaps>(
     () => ({ aiLensCapable, redditSignedIn }),
     [aiLensCapable, redditSignedIn],
   );
-  const steps = onboardingSteps(state.choices, caps);
+  const steps = useMemo(
+    () => onboardingSteps(state.choices, caps),
+    [state.choices, caps],
+  );
   const stepId: OnboardingStepId =
     state.step && steps.includes(state.step) ? state.step : "welcome";
   const index = steps.indexOf(stepId);
@@ -141,16 +161,22 @@ export function OnboardingScreen({ navigation }: Props) {
       finishing.current = true;
       const cur = getFirstRun();
       const redditIn = !manager.reddit().account.isGuest;
-      const sources = finalizeSources(cur.choices.sources, redditIn);
-      const aiLens = cur.choices.aiLens ?? "later";
-      const scope = scopeForSources(sources);
+      const aiLensAt = steps.indexOf("aiLens");
+      const { sources, aiLens, scope, openAiLens } = finishPlan({
+        status,
+        reentry: cur.reentry,
+        sources: cur.choices.sources,
+        redditSignedIn: redditIn,
+        aiLens: cur.choices.aiLens,
+        aiLensAnswered: aiLensAt >= 0 && index > aiLensAt,
+      });
       set({
-        defaultScope: scope,
+        ...(scope ? { defaultScope: scope } : {}),
         ...(opts?.analytics !== undefined
           ? { shareUsageData: opts.analytics }
           : {}),
       });
-      setFeedScope(scope);
+      if (scope) setFeedScope(scope);
       updateFirstRun({
         choices: { sources, aiLens, analytics: opts?.analytics },
       });
@@ -179,11 +205,10 @@ export function OnboardingScreen({ navigation }: Props) {
       playHaptic("success");
       const leave = () => {
         navigation.reset({
-          index: aiLens === "setup" ? 1 : 0,
-          routes:
-            aiLens === "setup"
-              ? [{ name: "Feed" }, { name: "AiLens" }]
-              : [{ name: "Feed" }],
+          index: openAiLens ? 1 : 0,
+          routes: openAiLens
+            ? [{ name: "Feed" }, { name: "AiLens" }]
+            : [{ name: "Feed" }],
         });
         const failed = followFailures.current;
         if (failed > 0)
@@ -210,14 +235,28 @@ export function OnboardingScreen({ navigation }: Props) {
         return;
       }
       void manager
-        .setHomeInstance(RECOMMENDED_LEMMY_INSTANCE, { previous: "drop" })
+        .setHomeInstance(RECOMMENDED_LEMMY_INSTANCE, {
+          previous: previousHomePolicy(cur.reentry),
+        })
         .catch(() => {})
         .finally(() => {
+          // The old home's adapter may be gone: refocus the new one so the
+          // focused instance never names a removed adapter.
+          changeLemmyInstance(RECOMMENDED_LEMMY_INSTANCE);
           bumpAccountVersion();
           leave();
         });
     },
-    [manager, navigation, set, setFeedScope, bumpAccountVersion],
+    [
+      manager,
+      navigation,
+      set,
+      setFeedScope,
+      bumpAccountVersion,
+      changeLemmyInstance,
+      steps,
+      index,
+    ],
   );
 
   const next = useCallback(

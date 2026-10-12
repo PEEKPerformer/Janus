@@ -15,8 +15,15 @@
  * Mount `<ReportSheetHost />` once (JanusApp); open it with `openReport` /
  * `openReportFor` / `promptReport` from ../reportFlow.
  */
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, TextInput, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { useTheme } from "../theme";
 import { Sheet } from "./Sheet";
 import { JText } from "./JText";
@@ -37,6 +44,16 @@ type Choice =
   | { kind: "rule"; name: string }
   | { kind: "generic"; label: string };
 
+/**
+ * Who sees what. Reddit reports are anonymous to moderators; Lemmy's report
+ * views include the reporter, so promising anonymity there would be false.
+ */
+export function reportPrivacyNote(source: string | undefined): string {
+  if (source === "reddit") return "Moderators see the reason, not who sent it.";
+  if (source === "lemmy") return "Moderators see the reason and your username.";
+  return "Moderators see the reason you give.";
+}
+
 export function ReportSheet({
   request,
   visible,
@@ -52,6 +69,20 @@ export function ReportSheet({
   const [rules, setRules] = useState<CommunityRule[] | null>(null);
   const [rulesLoading, setRulesLoading] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
+  // "Other…" sits under every rule: once the keyboard has shrunk the capped
+  // sheet, scroll its (auto-focused) field into view.
+  const scrollRef = useRef<ScrollView>(null);
+  const otherChosen = choice === OTHER;
+  useEffect(() => {
+    if (!otherChosen) return;
+    const reveal = () => scrollRef.current?.scrollToEnd({ animated: true });
+    const sub = Keyboard.addListener("keyboardDidShow", reveal);
+    const id = setTimeout(reveal, 50);
+    return () => {
+      sub.remove();
+      clearTimeout(id);
+    };
+  }, [otherChosen]);
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -150,6 +181,7 @@ export function ReportSheet({
       onClose={onClose}
       onDismissed={onDismissed}
       keyboardAware
+      scrollRef={scrollRef}
       maxHeight={0.85}
       dismissLabel="Cancel report"
       accessibilityLabel={title}
@@ -164,7 +196,7 @@ export function ReportSheet({
             {title}
           </JText>
           <JText variant="small" tone="tertiary">
-            Moderators see the reason, not who sent it.
+            {reportPrivacyNote(request.source)}
           </JText>
         </View>
       }

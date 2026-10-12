@@ -24,8 +24,11 @@ import { showToast } from "../components/Toast";
 import { relativeTime } from "../format";
 import { writeErrorInfo } from "../writeErrors";
 import {
+  addFailedMessage,
   draftKeys,
   getCommentDraft,
+  getFailedMessages,
+  removeFailedMessage,
   writeCommentDraft,
 } from "../../app/drafts";
 import type { DirectMessage } from "../../core/model";
@@ -37,12 +40,48 @@ interface LocalMessage {
   msg: DirectMessage;
   status: SendStatus;
   error?: string;
+  /**
+   * Server message ids already loaded when this was (re)sent — none of them
+   * can be its echo (an earlier identical "ok" must not hide the new one).
+   */
+  seen?: ReadonlySet<string>;
 }
 type Row = DirectMessage & { localStatus?: SendStatus; localError?: string };
 
 const DRAFT_DEBOUNCE_MS = 400;
+/** Empty pages (other people's DMs) to skip before showing an empty thread. */
+const MAX_EMPTY_PAGES = 8;
 /** A sent local bubble is replaced by the server's copy within this window. */
 const ECHO_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Which sent local bubbles the server copy now covers — one-to-one: each
+ * server message echoes at most one local bubble, and never one whose send
+ * saw it already loaded.
+ */
+export function echoedLocalIds(
+  server: readonly DirectMessage[],
+  local: readonly LocalMessage[],
+): Set<string> {
+  const used = new Set<string>();
+  const out = new Set<string>();
+  for (const l of local) {
+    if (l.status !== "sent") continue;
+    const hit = server.find(
+      (m) =>
+        m.fromMe &&
+        !used.has(m.id) &&
+        !l.seen?.has(m.id) &&
+        (m.body.text ?? m.body.markdown) === l.msg.body.text &&
+        Math.abs(m.createdAt - l.msg.createdAt) < ECHO_WINDOW_MS,
+    );
+    if (hit) {
+      used.add(hit.id);
+      out.add(l.msg.id);
+    }
+  }
+  return out;
+}
 
 /**
  * One DM conversation, rendered as a chat: their messages left, yours right.
@@ -66,7 +105,16 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     [correspondentId, instance],
   );
 
-  const [local, setLocal] = useState<LocalMessage[]>([]);
+  // Undelivered messages from an earlier visit come back as failed bubbles.
+  const [local, setLocal] = useState<LocalMessage[]>(() =>
+    getFailedMessages(draftKeys.dm(source, instance, correspondentId)).map(
+      (f) => ({
+        msg: localMessage(f.id, f.text, f.ts),
+        status: "failed" as const,
+        error: "Not delivered",
+      }),
+    ),
+  );
   const [draft, setDraft] = useState("");
   const [menuFor, setMenuFor] = useState<Row | null>(null);
   const [selectText, setSelectText] = useState<string | null>(null);
@@ -93,6 +141,34 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     return () => clearTimeout(id);
   }, [draft, draftKey]);
 
+  // Lemmy pages over ALL private messages, so the newest page can hold none
+  // of this conversation — and an empty list never fires onStartReached. Keep
+  // paging (bounded) until something of this thread shows up or history ends.
+  const emptyPages = useRef(0);
+  const {
+    items: threadItems,
+    loading: threadLoading,
+    loadingMore: threadLoadingMore,
+    atEnd: threadAtEnd,
+    error: threadError,
+    loadMoreError: threadMoreError,
+    loadMore: loadMoreThread,
+  } = thread;
+  const autoPaging =
+    threadItems.length === 0 &&
+    !threadLoading &&
+    !threadAtEnd &&
+    !threadError &&
+    !threadMoreError &&
+    emptyPages.current < MAX_EMPTY_PAGES;
+  useEffect(() => {
+    if (!autoPaging || threadLoadingMore) return;
+    emptyPages.current++;
+    loadMoreThread();
+    // threadItems: a new (still empty) array per landed page re-arms this
+    // even when loadingMore's true→false flip batched into one render.
+  }, [autoPaging, threadLoadingMore, threadItems, loadMoreThread]);
+
   // --- Mark received messages read on open (best-effort) -------------------
   const marked = useRef(new Set<string>());
   useEffect(() => {
@@ -108,18 +184,11 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   }, [thread.items, adapter]);
 
   // --- Merge server + local bubbles ----------------------------------------
-  const echoed = (l: LocalMessage) =>
-    l.status === "sent" &&
-    thread.items.some(
-      (m) =>
-        m.fromMe &&
-        (m.body.text ?? m.body.markdown) === l.msg.body.text &&
-        Math.abs(m.createdAt - l.msg.createdAt) < ECHO_WINDOW_MS,
-    );
+  const echoed = echoedLocalIds(thread.items, local);
   const rows: Row[] = [
     ...thread.items,
     ...local
-      .filter((l) => !echoed(l))
+      .filter((l) => !echoed.has(l.msg.id))
       .map((l) => ({
         ...l.msg,
         localStatus: l.status,
@@ -127,23 +196,29 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       })),
   ].sort((a, b) => a.createdAt - b.createdAt);
 
+  const itemsRef = useRef(thread.items);
+  itemsRef.current = thread.items;
   const deliver = useCallback(
-    async (localId: string, text: string) => {
+    async (localId: string, text: string, createdAt: number) => {
+      const seen = new Set(itemsRef.current.map((m) => m.id as string));
       setLocal((prev) =>
         prev.map((l) =>
           l.msg.id === localId
-            ? { ...l, status: "sending", error: undefined }
+            ? { ...l, status: "sending", error: undefined, seen }
             : l,
         ),
       );
       try {
         await adapter.sendMessage({ to: correspondentId, markdown: text });
+        removeFailedMessage(draftKey, localId);
         setLocal((prev) =>
           prev.map((l) =>
             l.msg.id === localId ? { ...l, status: "sent" } : l,
           ),
         );
       } catch (e) {
+        // Persist it: the bubble alone dies with the screen.
+        addFailedMessage(draftKey, { id: localId, text, ts: createdAt });
         const info = writeErrorInfo(e, { source, instance, action: "message" });
         setLocal((prev) =>
           prev.map((l) =>
@@ -155,20 +230,24 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         showToast({ message: info.message, tone: "danger", haptic: "warning" });
       }
     },
-    [adapter, correspondentId, source, instance],
+    [adapter, correspondentId, source, instance, draftKey],
+  );
+  const discardFailed = useCallback(
+    (localId: string) => {
+      removeFailedMessage(draftKey, localId);
+      setLocal((prev) => prev.filter((l) => l.msg.id !== localId));
+    },
+    [draftKey],
   );
 
-  const send = () => {
-    const text = draft.trim();
-    if (!text) return;
-    const n = counter.current++;
-    const msg: DirectMessage = {
-      id: `local:${n}` as DirectMessage["id"],
-      dedupKey: `local:${n}` as DirectMessage["dedupKey"],
+  function localMessage(id: string, text: string, ts: number): DirectMessage {
+    return {
+      id: id as DirectMessage["id"],
+      dedupKey: id as DirectMessage["dedupKey"],
       source,
       instance,
       read: true,
-      createdAt: Date.now(),
+      createdAt: ts,
       from: {
         id: adapter.account.id,
         username: adapter.account.username,
@@ -182,17 +261,37 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       body: { text, markdown: text },
       fromMe: true,
     };
+  }
+
+  const send = () => {
+    const text = draft.trim();
+    if (!text) return;
+    const n = counter.current++;
+    const now = Date.now();
+    // Unique across visits: restored undelivered bubbles keep their ids.
+    const msg = localMessage(`local:${now}-${n}`, text, now);
     setLocal((prev) => [...prev, { msg, status: "sending" }]);
     setDraft("");
     writeCommentDraft(draftKey, "");
     requestAnimationFrame(() =>
       listRef.current?.scrollToEnd({ animated: true }),
     );
-    void deliver(msg.id, text);
+    void deliver(msg.id, text, now);
   };
 
   const menuItems = (m: Row): ActionItem[] => {
     const text = m.body.text ?? m.body.markdown ?? "";
+    const discard: ActionItem[] =
+      m.localStatus === "failed"
+        ? [
+            {
+              label: "Delete unsent message",
+              icon: "trash-outline",
+              destructive: true,
+              onPress: () => discardFailed(m.id),
+            },
+          ]
+        : [];
     return [
       {
         label: "Copy",
@@ -208,6 +307,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         icon: "text-outline",
         onPress: () => setSelectText(text),
       },
+      ...discard,
     ];
   };
 
@@ -224,7 +324,11 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         ]}
       >
         <Pressable
-          onPress={failed ? () => void deliver(item.id, text) : undefined}
+          onPress={
+            failed
+              ? () => void deliver(item.id, text, item.createdAt)
+              : undefined
+          }
           onLongPress={() => setMenuFor(item)}
           delayLongPress={350}
           accessibilityRole={failed ? "button" : undefined}
@@ -264,7 +368,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         </Pressable>
         {failed ? (
           <Pressable
-            onPress={() => void deliver(item.id, text)}
+            onPress={() => void deliver(item.id, text, item.createdAt)}
             accessibilityRole="button"
             accessibilityLabel={`Not delivered${
               item.localError ? `: ${item.localError}` : ""
@@ -305,7 +409,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   );
 
   let body: React.ReactNode;
-  if (thread.loading && rows.length === 0)
+  if ((thread.loading || autoPaging) && rows.length === 0)
     body = <ListSkeleton variant="row" />;
   else if (thread.error && rows.length === 0)
     body = <ErrorView error={thread.error} onRetry={thread.refresh} />;

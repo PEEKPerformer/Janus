@@ -138,6 +138,15 @@ export async function loadGroups(): Promise<FeedGroup[]> {
 }
 
 /**
+ * Like {@link loadGroups}, but a Keychain error THROWS — for callers that act
+ * on a group's absence (the starter-picks reconcile) and must not mistake an
+ * unreadable store for an empty one.
+ */
+export async function loadGroupsStrict(): Promise<FeedGroup[]> {
+  return parseGroups(await SecureStore.getItemAsync(KEY));
+}
+
+/**
  * Write-path read: a Keychain error THROWS. Treating it as "no groups" (as
  * {@link loadGroups} does) would make the following write replace every
  * other group with just the one being saved.

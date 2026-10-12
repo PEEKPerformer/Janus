@@ -1,6 +1,7 @@
 import React from "react";
 import type { VisibleComment } from "../../../core/comment-tree";
 import type { JanusId } from "../../../core/ids";
+import type { AccountRef } from "../../../core/adapter";
 import type {
   ArchiveProvenance,
   Comment,
@@ -10,6 +11,7 @@ import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
 import type { AiTreatment } from "../../../app/aiLensPolicy";
 import { CommentItem } from "../../components/CommentItem";
+import { isOwnAuthor } from "./ownership";
 import { LoadMoreRow } from "../../components/LoadMoreRow";
 import {
   SwipeableVoteRow,
@@ -59,6 +61,8 @@ export interface CommentRowConfig {
   canRecover: boolean;
   aiLensOn: boolean;
   me: string | null;
+  /** The signed-in account (null for a guest) — ownership is by user id. */
+  account: AccountRef | null;
 }
 
 /** A load-more row (memoized; primitives only). */
@@ -132,7 +136,7 @@ export const CommentRow = React.memo(function CommentRow({
   aiChipNote?: string;
 }) {
   const c = item.comment;
-  const isOwn = !!config.me && c.author.username === config.me;
+  const isOwn = isOwnAuthor(c.author, config.account);
   const vote = voteState?.vote ?? c.userVote;
   return (
     <SwipeableVoteRow

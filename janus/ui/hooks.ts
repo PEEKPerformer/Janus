@@ -112,6 +112,11 @@ export interface CachedAsyncState<T> extends AsyncState<T> {
   revalidating: boolean;
   /** Showing cached data that's past its TTL (until the refetch lands). */
   stale: boolean;
+  /**
+   * Network loads settled (success or failure) since mount. 0 means what's
+   * shown is only the disk cache — it may predate something you expect.
+   */
+  networkLoads: number;
 }
 
 /**
@@ -153,6 +158,7 @@ export function useCachedAsync<T>(
   const [loading, setLoading] = useState(!!cacheKey && !initial);
   const [stale, setStale] = useState(initial ? !initial.fresh : false);
   const [revalidating, setRevalidating] = useState(false);
+  const [networkLoads, setNetworkLoads] = useState(0);
   const [error, setError] = useState<Error>();
   const [nonce, setNonce] = useState(0);
   // A manual reload forces the next fetch past the cache-first short-circuit.
@@ -212,6 +218,7 @@ export function useCachedAsync<T>(
         if (!cancelled) {
           setLoading(false);
           setRevalidating(false);
+          setNetworkLoads((n) => n + 1);
         }
       });
     return () => {
@@ -219,7 +226,7 @@ export function useCachedAsync<T>(
     };
   }, [...deps, nonce, cacheKey]);
 
-  return { data, loading, error, reload, revalidating, stale };
+  return { data, loading, error, reload, revalidating, stale, networkLoads };
 }
 
 export interface FeedState<T> {

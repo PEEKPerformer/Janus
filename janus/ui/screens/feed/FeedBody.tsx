@@ -58,6 +58,8 @@ export interface FeedBodyProps {
   offline: boolean;
   /** The Lemmy home, when the feed is Lemmy-only (guest All / Lemmy scope). */
   homeInstance?: string;
+  /** How many Lemmy instances that Lemmy-only pool spans. */
+  lemmyPoolSize?: number;
   /** "Try another instance" (opens the instance picker). */
   onTryAnotherInstance: () => void;
   /** Header/footer ELEMENTS shared by the grid and the list (never components). */
@@ -96,6 +98,7 @@ export function FeedBody({
   onRedditSignIn,
   offline,
   homeInstance,
+  lemmyPoolSize,
   onTryAnotherInstance,
   listHeader,
   footer,
@@ -146,6 +149,12 @@ export function FeedBody({
       isConnectivityError: isFeedConnectivityError(feed.error),
       offline,
       homeInstance,
+      lemmyPoolSize,
+      communityHost: community
+        ? community.source === "reddit"
+          ? "Reddit"
+          : (communityAdapter?.instance ?? community.instance)
+        : undefined,
     });
     if (unreachable)
       return (

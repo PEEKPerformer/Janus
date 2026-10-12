@@ -110,6 +110,7 @@ export const PostHeader = React.memo(function PostHeader({
           onPress={actions.openCommunity}
           accessibilityRole="button"
           accessibilityLabel={`Open ${post.community.handle}`}
+          testID="post-community-link"
           hitSlop={6}
           style={styles.community}
         >

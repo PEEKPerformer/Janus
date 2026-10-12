@@ -15,6 +15,12 @@ import { createSwrCache } from "../../../app/swrCache";
 const cache = createSwrCache("janus.instanceStats.v1");
 const TTL_MS = 24 * 60 * 60 * 1000;
 const inFlight = new Map<string, Promise<number | undefined>>();
+/**
+ * Hosts already probed this session (success or failure). Without it a host
+ * whose probe failed (no cache entry) was re-probed every time the row list
+ * changed — i.e. on every search keystroke.
+ */
+const probedThisSession = new Set<string>();
 
 type Probe = (host: string) => Promise<InstanceProbe>;
 
@@ -26,7 +32,9 @@ export function fetchInstanceMau(
   const hit = cache.read<number>(host, now, TTL_MS);
   if (hit?.fresh) return Promise.resolve(hit.value);
   let p = inFlight.get(host);
+  if (!p && probedThisSession.has(host)) return Promise.resolve(hit?.value);
   if (!p) {
+    probedThisSession.add(host);
     p = probe(host)
       .then((r) => {
         const mau = r.ok ? r.stats.mau : undefined;
@@ -38,6 +46,12 @@ export function fetchInstanceMau(
     inFlight.set(host, p);
   }
   return p;
+}
+
+/** Test seam: forget which hosts were probed this session. */
+export function __resetInstanceStatsSessionForTests(): void {
+  probedThisSession.clear();
+  inFlight.clear();
 }
 
 /** Cached-only read (no network) — for seeding a row synchronously. */

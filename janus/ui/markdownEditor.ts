@@ -281,3 +281,75 @@ export function linkifyPaste(
     selection: { start: caret, end: caret },
   };
 }
+
+// --- Image alt text (W14) ----------------------------------------------------
+
+/** A markdown image `![alt](url "title")` and where it sits in the text. */
+export interface ImageRef {
+  start: number;
+  end: number;
+  alt: string;
+  url: string;
+}
+
+const IMAGE_RE = /!\[([^\]\n]*)\]\((\S+?)(?:\s+"([^"\n]*)")?\)/g;
+
+/**
+ * Every real markdown image in `text`, in order. Custom emoji (`![sc](url
+ * "emoji sc")`) and in-flight upload placeholders (empty url) are skipped —
+ * they aren't pictures you'd describe.
+ */
+export function imagesIn(text: string): ImageRef[] {
+  const out: ImageRef[] = [];
+  for (const m of text.matchAll(IMAGE_RE)) {
+    if (m[3] && /^emoji\b/i.test(m[3])) continue;
+    const start = m.index ?? 0;
+    out.push({ start, end: start + m[0].length, alt: m[1], url: m[2] });
+  }
+  return out;
+}
+
+/** The image the caret is in or touching (collapsed selections only). */
+export function imageAt(text: string, sel: Selection): ImageRef | null {
+  if (sel.start !== sel.end) return null;
+  return (
+    imagesIn(text).find((i) => sel.start >= i.start && sel.start <= i.end) ??
+    null
+  );
+}
+
+/**
+ * Alt text that can't break the `![…]` syntax in any renderer: one line, and
+ * square brackets become parentheses (escaped brackets aren't understood
+ * everywhere, ours included).
+ */
+export function sanitizeAlt(alt: string): string {
+  return alt
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")");
+}
+
+/**
+ * Set the alt text of the image at `ref` (located by position, falling back
+ * to its URL if the text moved). Returns null when the image is gone. The
+ * caret lands just after the image.
+ */
+export function setImageAlt(
+  text: string,
+  ref: Pick<ImageRef, "start" | "url">,
+  alt: string,
+): EditResult | null {
+  const all = imagesIn(text);
+  const img =
+    all.find((i) => i.start === ref.start && i.url === ref.url) ??
+    all.find((i) => i.url === ref.url);
+  if (!img) return null;
+  const src = text.slice(img.start, img.end);
+  const close = src.indexOf("](");
+  const replaced = `![${sanitizeAlt(alt)}${src.slice(close)}`;
+  const next = text.slice(0, img.start) + replaced + text.slice(img.end);
+  const caret = img.start + replaced.length;
+  return { text: next, selection: { start: caret, end: caret } };
+}

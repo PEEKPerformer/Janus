@@ -56,4 +56,7 @@ export const LEMMY_CAPABILITIES: SourceCapabilities = {
     reportReason: 1000,
   },
   markdownInput: "markdown",
+  supportsSpoilers: false,
+  postEdit: { title: true, url: true },
+  supportsImageAltText: true,
 };

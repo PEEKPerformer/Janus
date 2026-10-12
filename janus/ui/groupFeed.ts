@@ -64,12 +64,27 @@ async function resolveMember(
   }
 }
 
+/**
+ * The paged feed for a group. Members resolve once per returned fetcher, so
+ * the caller must keep the fetcher across pages (useFeedData memoizes it on
+ * the group's members/sort/window/accounts) — a fresh fetcher per render
+ * re-resolves every Lemmy member on every load-more.
+ *
+ * `extra.base` merges ready-made specs in front of the members (a signed-in
+ * Subscribed feed plus a guest's starter picks); `extra.weightFor` gives the
+ * per-spec interleave weight (createAggregateFeed's `weights`).
+ */
 export function createGroupFeed(
   manager: AccountManager,
   members: CommunityAddress[],
   opts: GroupOpts,
+  extra: {
+    base?: FeedSourceSpec[];
+    weightFor?: (spec: FeedSourceSpec) => number;
+  } = {},
 ): (page: PageRequest) => Promise<Page<Post>> {
   let specsPromise: Promise<FeedSourceSpec[]> | null = null;
+  const base = extra.base ?? [];
   const resolveAll = async (): Promise<FeedSourceSpec[]> => {
     const settled = await Promise.allSettled(
       members.map((m) => resolveMember(manager, m, opts)),
@@ -80,8 +95,23 @@ export function createGroupFeed(
   };
   return async function fetchPage(page: PageRequest): Promise<Page<Post>> {
     if (!specsPromise) specsPromise = resolveAll();
-    const specs = await specsPromise;
+    const resolved = await specsPromise;
+    const specs = [...base, ...resolved];
     if (specs.length === 0) return { items: [] };
-    return createAggregateFeed(specs)(page);
+    const weightFor = extra.weightFor;
+    return createAggregateFeed(
+      specs,
+      weightFor ? specs.map((s) => weightFor(s)) : undefined,
+    )(page);
   };
+}
+
+/** A stable signature of a group's members (feed rebuild key). */
+export function membersKey(members: readonly CommunityAddress[]): string {
+  return members
+    .map(
+      (m) =>
+        `${m.source}:${(m.instance ?? "").toLowerCase()}:${m.name.toLowerCase()}`,
+    )
+    .join(",");
 }

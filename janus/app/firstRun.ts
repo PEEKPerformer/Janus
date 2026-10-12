@@ -62,6 +62,12 @@ export interface FirstRunState {
   forcedSkip?: boolean;
   /** Re-entered from Settings → "Show welcome again" (not a fresh install). */
   reentry?: boolean;
+  /**
+   * The app went to the background mid-flow (e.g. the user left for Safari
+   * to create a Lemmy account). If iOS then evicts it, the next cold launch
+   * is not a crash and must not count toward the forced skip.
+   */
+  suspended?: boolean;
   choices: FirstRunChoices;
 }
 
@@ -160,6 +166,7 @@ function coerce(raw: unknown): FirstRunState | null {
     startedAt: typeof o.startedAt === "number" ? o.startedAt : undefined,
     forcedSkip: o.forcedSkip === true ? true : undefined,
     reentry: o.reentry === true ? true : undefined,
+    suspended: o.suspended === true ? true : undefined,
     choices,
   };
 }
@@ -270,6 +277,9 @@ export function initFirstRun(
   if (opts.demo && existing.status !== "done")
     return write({ ...existing, status: "done", step: undefined });
   if (existing.status === "inProgress") {
+    // Evicted while backgrounded (not a crash in the foreground): resume
+    // without counting it.
+    if (existing.suspended) return write({ ...existing, suspended: undefined });
     const interruptedLaunches = existing.interruptedLaunches + 1;
     if (interruptedLaunches >= MAX_INTERRUPTED_LAUNCHES)
       return write({
@@ -339,14 +349,29 @@ export function completeFirstRun(
     step: undefined,
     completedAt: now,
     forcedSkip: undefined,
+    suspended: undefined,
     launchesSinceDone: 0,
     interruptedLaunches: 0,
   });
 }
 
 /**
+ * The onboarding screen's AppState hook: `true` when the app goes to the
+ * background mid-flow, `false` when it's active again. Only meaningful while
+ * "inProgress"; a no-op when nothing changes.
+ */
+export function markOnboardingSuspended(suspended: boolean): void {
+  const cur = getFirstRun();
+  if (cur.status !== "inProgress") return;
+  if (!!cur.suspended === suspended) return;
+  write({ ...cur, suspended: suspended ? true : undefined });
+}
+
+/**
  * Settings → "Show welcome again": back to a pending flow, flagged as a
  * re-entry. Choices are kept as the starting point (accounts aren't touched).
+ * The previous AI Lens answer is kept too (the feed's hero gating reads it);
+ * OnboardingScreen only acts on it when this run reached the AI Lens step.
  */
 export function resetFirstRun(): FirstRunState {
   const cur = getFirstRun();

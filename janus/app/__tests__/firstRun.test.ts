@@ -6,6 +6,7 @@ import {
   gatherFirstRunEvidence,
   getFirstRun,
   initFirstRun,
+  markOnboardingSuspended,
   MAX_INTERRUPTED_LAUNCHES,
   needsFirstRunEvidence,
   onboardingSteps,
@@ -240,5 +241,36 @@ describe("onboardingSteps", () => {
     expect(onboardingSteps({ sources: "both" }, incapable)).not.toContain(
       "aiLens",
     );
+  });
+});
+
+describe("eviction vs crash (review: any cold launch counted as a crash)", () => {
+  it("a launch after the app was backgrounded mid-flow isn't an interruption", () => {
+    initFirstRun(none);
+    updateFirstRun({ step: "lemmyHome" });
+    // The user leaves for Safari to create an account; iOS evicts the app.
+    for (let i = 0; i < MAX_INTERRUPTED_LAUNCHES + 1; i++) {
+      markOnboardingSuspended(true);
+      __simulateColdLaunchForTests();
+      const s = initFirstRun(null);
+      expect(s.status).toBe("inProgress");
+      expect(s.interruptedLaunches).toBe(0);
+      expect(s.suspended).toBeUndefined();
+    }
+  });
+
+  it("returning to the foreground re-arms crash counting", () => {
+    initFirstRun(none);
+    updateFirstRun({ step: "picks" });
+    markOnboardingSuspended(true);
+    markOnboardingSuspended(false);
+    __simulateColdLaunchForTests();
+    expect(initFirstRun(null).interruptedLaunches).toBe(1);
+  });
+
+  it("only applies while the flow is in progress", () => {
+    initFirstRun(none);
+    markOnboardingSuspended(true);
+    expect(getFirstRun().suspended).toBeUndefined();
   });
 });

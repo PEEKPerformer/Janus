@@ -110,11 +110,28 @@ export function useThreadSearch({
   indexByIdRef.current = indexById;
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
+  // The hit the cursor pointed at as of the last commit (synced by an effect
+  // declared AFTER the landing effect, so that effect sees the previous one).
+  const currentMatchRef = useRef<string | null>(null);
+  // The query we last landed for. A new `matches` array for the SAME query
+  // (live tick, load-more, a posted reply rebuild `roots`) must not yank the
+  // scroll back — it only re-finds the current hit's position.
+  const landedForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!active || matches.length === 0) {
+      if (!active) landedForRef.current = null;
       setCursor(0);
       return;
     }
+    if (landedForRef.current === debounced) {
+      const keep = currentMatchRef.current
+        ? matches.indexOf(currentMatchRef.current)
+        : -1;
+      const next = keep >= 0 ? keep : Math.min(cursor, matches.length - 1);
+      if (next !== cursor) setCursor(next);
+      return;
+    }
+    landedForRef.current = debounced;
     // A hit inside a collapsed subtree has no row yet: rank it at its
     // nearest on-screen ancestor, which keeps the thread order.
     const order = matches.map((id) => {
@@ -131,6 +148,9 @@ export function useThreadSearch({
     goTo(matches[pos]);
     // Only when the settled query (or its result set) changes.
   }, [matches]);
+  useEffect(() => {
+    currentMatchRef.current = currentMatchId;
+  });
 
   const gotoMatch = useCallback(
     (dir: 1 | -1) => {

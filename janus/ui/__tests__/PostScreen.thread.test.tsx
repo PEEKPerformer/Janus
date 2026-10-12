@@ -34,6 +34,7 @@ import { buildId } from "../../core/ids";
 import { NotAuthenticatedError } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
 import type { Post } from "../../core/model";
+import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
 
 type FlashApi = {
   scrollToIndex: jest.Mock;
@@ -335,6 +336,50 @@ describe("focus + posting feedback (T25 / W32)", () => {
     expect(
       await screen.findByText("That comment isn't in the loaded thread"),
     ).toBeTruthy();
+  });
+
+  it("a stale cached thread refetches for an inbox reply it doesn't have yet", async () => {
+    const reply = mapLemmyComment(
+      {
+        comment: {
+          id: 777,
+          content: "the reply you were notified about",
+          path: "0.777",
+          published: "2024-06-01T00:00:00Z",
+          ap_id: "https://lemmy.world/comment/777",
+        },
+        creator: { id: 5, name: "dana" },
+        counts: { score: 1 },
+      },
+      worldPost.id,
+      "lemmy.world",
+    );
+    // Opened before: a FRESH cached copy (cache-first would skip the network).
+    COMMENTS_CACHE.write(
+      commentsCacheKey("lemmy", worldPost.id, "Top"),
+      { items: comments },
+      Date.now(),
+    );
+    const getComments = jest.fn(async () => ({
+      items: [...comments, reply],
+    }));
+    renderPost(worldPost, {
+      adapters: makeAdapters({ lemmy: { getComments } }),
+      params: { focusCommentId: reply.id },
+    });
+    expect(
+      await screen.findByText("the reply you were notified about"),
+    ).toBeTruthy();
+    await waitFor(
+      () =>
+        expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+          expect.objectContaining({ index: 3 }),
+        ),
+      { timeout: 2000 },
+    );
+    expect(
+      screen.queryByText("That comment isn't in the loaded thread"),
+    ).toBeNull();
   });
 
   it("scrolls to a freshly posted reply", async () => {

@@ -110,6 +110,55 @@ describe("RedditAdapter image submit (W4 — unverified against live Reddit)", (
     expect(polls).toBe(2);
   });
 
+  it("never mistakes an earlier same-title post for the new one (plausible)", async () => {
+    const old = {
+      kind: "t3",
+      data: {
+        name: "t3_old",
+        id: "old",
+        title: "My pic",
+        subreddit: "pics",
+        author: "alice",
+        // A minute ago — inside the old 120 s window.
+        created_utc: Date.now() / 1000 - 60,
+        url: "https://i.redd.it/old.jpg",
+        permalink: "/r/pics/comments/old/my_pic/",
+      },
+    };
+    const fresh = {
+      ...old,
+      data: {
+        ...old.data,
+        name: "t3_new",
+        id: "new",
+        // Device clock ahead of Reddit's: looks "older" than the window.
+        created_utc: Date.now() / 1000 - 600,
+        permalink: "/r/pics/comments/new/my_pic/",
+      },
+    };
+    let submitted = false;
+    let polls = 0;
+    const { adapter } = adapterWith((url) => {
+      if (url.includes("/api/submit")) {
+        submitted = true;
+        return submitNoName;
+      }
+      if (url.includes("/user/alice/submitted")) {
+        if (!submitted) return { data: { children: [old] } };
+        polls++;
+        return { data: { children: polls < 2 ? [old] : [fresh, old] } };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const post = await adapter.submitPost({
+      communityId: rid("community", "pics"),
+      title: "My pic",
+      kind: "image",
+      url: "https://reddit-uploaded-media.s3/x",
+    });
+    expect(post.id).toBe(rid("post", "t3_new"));
+  });
+
   it("throws SubmissionPendingError (not a retryable failure) when it never appears", async () => {
     const { adapter } = adapterWith((url) => {
       if (url.includes("/api/submit")) return submitNoName;

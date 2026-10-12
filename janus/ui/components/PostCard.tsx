@@ -312,6 +312,7 @@ export const PostCard = React.memo(function PostCard({
     accessibilityHint: "Opens the post",
     accessibilityActions: a11yActions.length ? a11yActions : undefined,
     onAccessibilityAction: a11yActions.length ? onA11yAction : undefined,
+    testID: "post-card",
   };
 
   // Same origin key as the drawer and the Reel's tag (reelSourceTag). With
@@ -546,6 +547,7 @@ export const PostCard = React.memo(function PostCard({
                 { color: t.colors.text, fontWeight: "600", marginTop: 4 },
               ]}
               numberOfLines={Math.min(2, settings.titleMaxLines)}
+              testID="post-card-title"
             >
               {post.title}
             </Text>
@@ -640,6 +642,7 @@ export const PostCard = React.memo(function PostCard({
           { color: t.colors.text, marginTop: t.spacing.sm },
         ]}
         numberOfLines={settings.titleMaxLines}
+        testID="post-card-title"
       >
         {post.title}
       </Text>

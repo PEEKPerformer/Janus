@@ -60,6 +60,52 @@ export function scopeForSources(sources: SourcesChoice): DefaultScope {
 }
 
 /**
+ * What finishing the flow applies.
+ *  - `scope`: the root feed's default scope from the sources — except on a
+ *    re-entry that was skipped, which must leave the user's existing
+ *    Settings → "Start with" alone (null = don't touch it);
+ *  - `openAiLens`: push AI Lens over the Feed only for a "Set it up" answered
+ *    in THIS run. A re-entry keeps the previous answer in the store, so a
+ *    re-entry that never reached the AI Lens step must not act on it.
+ */
+export function finishPlan(args: {
+  status: "done" | "skipped";
+  reentry?: boolean;
+  sources: SourcesChoice;
+  redditSignedIn: boolean;
+  aiLens?: FirstRunChoices["aiLens"];
+  /** This run got past the AI Lens step (so `aiLens` is this run's answer). */
+  aiLensAnswered: boolean;
+}): {
+  sources: SourcesChoice;
+  aiLens: NonNullable<FirstRunChoices["aiLens"]>;
+  scope: DefaultScope | null;
+  openAiLens: boolean;
+} {
+  const sources = finalizeSources(args.sources, args.redditSignedIn);
+  const aiLens = args.aiLens ?? "later";
+  const keepScope = !!args.reentry && args.status === "skipped";
+  return {
+    sources,
+    aiLens,
+    scope: keepScope ? null : scopeForSources(sources),
+    openAiLens: aiLens === "setup" && (!args.reentry || args.aiLensAnswered),
+  };
+}
+
+/**
+ * How a Lemmy home change during onboarding treats the previous home. A
+ * re-entry ("Show welcome again") keeps it as a browse instance, exactly
+ * like Settings → "Make home" — an existing user's lemmy.ml (or any other
+ * instance they read) must never silently leave their feed. A first run
+ * drops only an unlisted guest default ("auto"): anything in the stored
+ * browse list (a reinstall that kept its Keychain) was the user's choice.
+ */
+export function previousHomePolicy(reentry?: boolean): "keep" | "auto" {
+  return reentry ? "keep" : "auto";
+}
+
+/**
  * The home the Lemmy step preselects: a home already chosen in this flow,
  * else a signed-in Lemmy account's server (your account's server is your
  * home), else — on re-entry — the current home, else the recommended one.
