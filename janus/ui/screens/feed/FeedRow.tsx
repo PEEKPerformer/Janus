@@ -1,8 +1,10 @@
 import React, { useCallback } from "react";
+import { StyleSheet, View } from "react-native";
 
 import { PostCard } from "../../components/PostCard";
 import { DRAWER_EDGE_WIDTH } from "../../components/CommunityDrawer";
 import { SwipeableVoteRow } from "../../components/SwipeableVoteRow";
+import { useTheme, withAlpha } from "../../theme";
 import type { SwipeConfig } from "../../../app/settingsStore";
 import type { AiVerdict } from "../../../app/aiLens";
 import type { FeedEntry } from "../../../app/crosspostCollapse";
@@ -36,6 +38,8 @@ export interface FeedRowProps {
   showHumanChip: boolean;
   aiPending: boolean;
   actions: FeedRowActions;
+  /** The post open in the split view's detail pane (I4). */
+  selected?: boolean;
 }
 
 /**
@@ -56,7 +60,9 @@ export const FeedRow = React.memo(function FeedRow({
   showHumanChip,
   aiPending,
   actions,
+  selected = false,
 }: FeedRowProps) {
+  const t = useTheme();
   const post = entry.post;
   const companions = entry.companions;
   const onPress = useCallback(
@@ -77,7 +83,7 @@ export const FeedRow = React.memo(function FeedRow({
     () => actions.openMerged(post, companions),
     [actions, post, companions],
   );
-  return (
+  const row = (
     <SwipeableVoteRow
       enabled={!guest}
       allowDownvote={allowDownvote}
@@ -112,5 +118,24 @@ export const FeedRow = React.memo(function FeedRow({
         aiPending={aiPending}
       />
     </SwipeableVoteRow>
+  );
+  if (!selected) return row;
+  // I4: the row whose post is in the detail pane — a tint and an accent bar
+  // over the row (touches pass through).
+  return (
+    <View testID="feed-row-selected">
+      {row}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            backgroundColor: withAlpha(t.colors.accent, 0.08),
+            borderLeftWidth: 3,
+            borderLeftColor: t.colors.accentActive,
+          },
+        ]}
+      />
+    </View>
   );
 });

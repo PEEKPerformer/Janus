@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, type Text } from "react-native";
 
 import { useTheme } from "../../theme";
 import { Button } from "../../components/Button";
@@ -29,8 +29,18 @@ export interface FeedHeaderProps {
   onMore: () => void;
   /** Hamburger (root only). */
   onOpenDrawer: () => void;
-  /** Title tap on the root: the drawer with its community jumper focused. */
+  /**
+   * Title tap on the root: the community jumper — the drawer with its search
+   * focused, or (iPad sidebar showing) the sidebar's search field.
+   */
   onOpenDrawerSearch: () => void;
+  /**
+   * iPad expanded layout (I17): the leading button toggles the persistent
+   * sidebar instead of opening the drawer.
+   */
+  sidebar?: { shown: boolean; onToggle: () => void };
+  /** The title's accessible element (VoiceOver focus returns here, A3). */
+  titleRef?: React.Ref<View | Text>;
 }
 
 /**
@@ -53,6 +63,8 @@ export function FeedHeader({
   onMore,
   onOpenDrawer,
   onOpenDrawerSearch,
+  sidebar,
+  titleRef,
 }: FeedHeaderProps) {
   const t = useTheme();
   const sortButton = (
@@ -114,9 +126,15 @@ export function FeedHeader({
         caps.hasDrawer ? (
           <IconButton
             icon="menu"
-            label="Open menu"
+            label={
+              sidebar
+                ? sidebar.shown
+                  ? "Hide sidebar"
+                  : "Show sidebar"
+                : "Open menu"
+            }
             glyphSize={26}
-            onPress={onOpenDrawer}
+            onPress={sidebar ? sidebar.onToggle : onOpenDrawer}
             testID="feed-menu"
           />
         ) : undefined
@@ -135,6 +153,7 @@ export function FeedHeader({
       }`}
       // A pushed community's title opens its About page; the root feed's is
       // the community jumper. Distinct ids tell the two screens apart.
+      titleRef={titleRef}
       titleTestID={
         caps.titleAction === "about" && community
           ? "community-header"

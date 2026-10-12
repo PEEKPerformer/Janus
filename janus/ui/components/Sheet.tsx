@@ -29,6 +29,10 @@
  * Drag-to-dismiss: always from the grip/header; from the body too unless the
  * content is actually scrolling (so scroll and drag don't fight).
  * A11y: accessibilityViewIsModal + onAccessibilityEscape (two-finger Z) → onClose.
+ *
+ * iPad (any non-compact window, I6): a floating card instead of a full-width
+ * bottom sheet — at most WIDE_SHEET_MAX_WIDTH (540) wide, centered, lifted
+ * off the bottom edge, all four corners rounded; same slide-up motion.
  */
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -56,6 +60,12 @@ import { JText } from "./JText";
 import { useTheme } from "../theme";
 import { DURATION, SPRING } from "../motion";
 import { useKeyboardOffset } from "../useKeyboardHeight";
+import { useLayoutClass } from "../layout";
+
+/** The widest a sheet gets on iPad (a centered card, not a full-width sheet). */
+export const WIDE_SHEET_MAX_WIDTH = 540;
+/** A wide sheet's minimum gap above the window's bottom edge. */
+const WIDE_SHEET_BOTTOM_GAP = 24;
 
 // Past this drag (or with enough downward flick velocity) on release, dismiss.
 const DISMISS_DY = 110;
@@ -109,7 +119,14 @@ export function Sheet({
 }: SheetProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { height: winH, width: winW } = useWindowDimensions();
+  // iPad: a centered floating card (I6).
+  const wide = useLayoutClass() !== "compact";
+  const wideW = Math.min(winW - 48, WIDE_SHEET_MAX_WIDTH);
+  const wideBottom = Math.max(insets.bottom, WIDE_SHEET_BOTTOM_GAP);
+  // The slide-out must clear the gap below a lifted card too.
+  const liftRef = useRef(0);
+  liftRef.current = wide ? wideBottom : 0;
   // Stay mounted through the close animation so the slide-out can play.
   const [mounted, setMounted] = useState(visible);
   const translateY = useSharedValue(0);
@@ -236,18 +253,35 @@ export function Sheet({
             onAccessibilityEscape={onClose}
             accessibilityLabel={accessibilityLabel}
             onLayout={(e) => {
-              sheetH.value = e.nativeEvent.layout.height || sheetH.value;
+              const h = e.nativeEvent.layout.height;
+              sheetH.value = h ? h + liftRef.current : sheetH.value;
             }}
             style={[
               styles.sheet,
               sheetStyle,
+              wide
+                ? {
+                    left: (winW - wideW) / 2,
+                    width: wideW,
+                    bottom: wideBottom,
+                    maxHeight: (winH - insets.top - wideBottom) * maxHeight,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderRadius: t.radius.sheet,
+                    paddingBottom: t.spacing.sm,
+                  }
+                : {
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    maxHeight: winH * maxHeight,
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopLeftRadius: t.radius.sheet,
+                    borderTopRightRadius: t.radius.sheet,
+                    paddingBottom: insets.bottom + t.spacing.sm,
+                  },
               {
-                maxHeight: winH * maxHeight,
                 backgroundColor: t.colors.bgElevated,
                 borderColor: t.colors.border,
-                borderTopLeftRadius: t.radius.sheet,
-                borderTopRightRadius: t.radius.sheet,
-                paddingBottom: insets.bottom + t.spacing.sm,
                 paddingHorizontal: t.spacing.sm,
               },
             ]}
@@ -285,7 +319,7 @@ export function Sheet({
               <View style={styles.bodyWrap}>{body}</View>
             </GestureDetector>
             {keyboardAware ? (
-              <KeyboardSpacer bottomInset={insets.bottom} />
+              <KeyboardSpacer bottomInset={wide ? wideBottom : insets.bottom} />
             ) : null}
           </Animated.View>
         </View>
@@ -297,13 +331,7 @@ export function Sheet({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdropFill: { ...StyleSheet.absoluteFillObject },
-  sheet: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  sheet: { position: "absolute" },
   handle: { alignItems: "center" },
   grip: { width: 38, height: 5, borderRadius: 3 },
   bodyWrap: { flexShrink: 1 },

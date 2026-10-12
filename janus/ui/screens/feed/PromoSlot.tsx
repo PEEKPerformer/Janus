@@ -12,6 +12,7 @@ import {
   type PromoId,
 } from "../../../app/firstRunFeed";
 import type { FeedNavigation } from "./types";
+import { useScreenReader } from "../../a11y";
 
 /** The single promo card in the list header (X3); `kind` comes from pickPromo. */
 export function PromoSlot({
@@ -29,6 +30,8 @@ export function PromoSlot({
   onDismissHero: () => void;
   onSignInReddit: () => void;
 }) {
+  // VoiceOver users reach the post menu as the card's "More actions".
+  const screenReader = useScreenReader();
   switch (kind) {
     case "approval":
       return (
@@ -129,7 +132,11 @@ export function PromoSlot({
         <Banner
           tone="info"
           icon="bulb-outline"
-          message="Long-press any post for Read Later, follow series, mute and more."
+          message={
+            screenReader
+              ? "On any post, swipe up or down to More actions for Read Later, follow series, mute and more."
+              : "Long-press any post for Read Later, follow series, mute and more."
+          }
           onDismiss={() => markHintSeen("feed.longPress")}
           dismissLabel="Dismiss tip"
           testID="promo-tip"

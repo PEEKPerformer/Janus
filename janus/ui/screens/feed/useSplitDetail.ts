@@ -1,41 +1,97 @@
-import { useState } from "react";
-import { useWindowDimensions } from "react-native";
+import { useEffect, useRef, useState } from "react";
 
 import { recordCommunityVisit } from "../../../app/communityAffinity";
 import { markSeen } from "../../../app/seenPosts";
 import { bumpUsage } from "../../../app/usageStats";
 import { track } from "../../../app/analytics";
 import type { Post } from "../../../core/model";
+import { useLayoutClass } from "../../layout";
 import type { FeedNavigation } from "./types";
 
 const NO_COMPANIONS: Post[] = [];
 
+type Detail = { post: Post; companions: Post[] };
+
 /**
- * Opening a post: iPad/wide split view puts it in the detail pane, otherwise
- * it pushes the Post screen. Records usage either way.
+ * The open detail post per feed route, outliving the component: JanusApp
+ * remounts the whole NavigationContainer on a Dynamic Type change (restoring
+ * the same route keys), which would otherwise drop the post you were reading
+ * (I8). Only routes with a post open have an entry.
+ */
+const detailMemory = new Map<string, Detail>();
+
+/** Test hook: forget every remembered detail post. */
+export function __resetSplitDetailMemory(): void {
+  detailMemory.clear();
+}
+
+/**
+ * Opening a post: iPad split view (medium/expanded window, setting on) puts
+ * it in the detail pane, otherwise it pushes the Post screen. Records usage
+ * either way. A phone never splits, even in landscape (I1).
+ *
+ * The open post survives (I8):
+ * - the window shrinking below the split breakpoint (Slide Over, Split View,
+ *   Stage Manager): it's pushed as a full Post screen, once, if this feed is
+ *   the focused screen (an unfocused feed keeps it for when it widens again);
+ * - a navigator remount (Dynamic Type change): restored by `routeKey`.
  *
  * `openPost` is deliberately a fresh closure every render (not memoized).
  */
 export function useSplitDetail({
   navigation,
   splitViewSetting,
+  routeKey,
+  paneHidden = false,
 }: {
-  navigation: Pick<FeedNavigation, "navigate">;
+  navigation: Pick<FeedNavigation, "navigate"> &
+    Partial<Pick<FeedNavigation, "isFocused">>;
   splitViewSetting: boolean;
+  /** This feed's route key: the detail post is remembered under it. */
+  routeKey?: string;
+  /**
+   * The pane is set aside for now (gallery mode gives the grid the whole
+   * width, I13): posts push, and the open one waits for the pane to return.
+   */
+  paneHidden?: boolean;
 }): {
+  /** The detail pane is showing (split layout, setting on, not set aside). */
   splitView: boolean;
   detailPost: Post | null;
   /** The detail post's repost-collapse companions (other communities). */
   detailCompanions: Post[];
   openPost: (post: Post, companions?: Post[]) => void;
 } {
-  const { width } = useWindowDimensions();
-  // iPad/wide: feed list on the left, the selected post in a detail pane.
-  const splitView = width >= 720 && splitViewSetting;
-  const [detail, setDetailPost] = useState<{
-    post: Post;
-    companions: Post[];
-  } | null>(null);
+  // iPad (medium/expanded): feed list on the left, the post in a detail pane.
+  const splitView = useLayoutClass() !== "compact" && splitViewSetting;
+  const paneShown = splitView && !paneHidden;
+  const [detail, setDetailState] = useState<Detail | null>(() =>
+    routeKey ? (detailMemory.get(routeKey) ?? null) : null,
+  );
+  const setDetailPost = (next: Detail | null) => {
+    if (routeKey) {
+      if (next) detailMemory.set(routeKey, next);
+      else detailMemory.delete(routeKey);
+    }
+    setDetailState(next);
+  };
+
+  // Split → single column with a post open: carry it into a pushed Post
+  // screen instead of silently dropping it (I8).
+  const wasSplit = useRef(splitView);
+  useEffect(() => {
+    const was = wasSplit.current;
+    wasSplit.current = splitView;
+    if (!was || splitView || !detail) return;
+    if (navigation.isFocused && !navigation.isFocused()) return;
+    const { post, companions } = detail;
+    setDetailPost(null);
+    navigation.navigate(
+      "Post",
+      companions.length ? { post, companions } : { post },
+    );
+    // Reacts to the layout flip only; `detail` is read at that moment.
+  }, [splitView]);
 
   const openPost = (post: Post, companions: Post[] = []) => {
     // Pay attention to usage: every post you open counts toward its community.
@@ -64,7 +120,7 @@ export function useSplitDetail({
     // In split view the post opens in the detail pane, not a pushed screen.
     // Companions (the same content in other communities) ride along so the
     // Post screen can offer them; omitted when there are none.
-    if (splitView) setDetailPost({ post, companions });
+    if (paneShown) setDetailPost({ post, companions });
     else
       navigation.navigate(
         "Post",
@@ -72,7 +128,7 @@ export function useSplitDetail({
       );
   };
   return {
-    splitView,
+    splitView: paneShown,
     detailPost: detail?.post ?? null,
     detailCompanions: detail?.companions ?? NO_COMPANIONS,
     openPost,

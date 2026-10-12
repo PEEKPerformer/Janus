@@ -32,15 +32,19 @@ export function FeedEdgePan({
 }
 
 /**
- * The root feed's <CommunityDrawer>, rendered last so it overlays everything.
+ * The root feed's <CommunityDrawer>: the overlay, rendered last so it covers
+ * everything, or (iPad expanded, I17) the persistent sidebar column.
  * Every callback passed in must be stable (the drawer is React.memo'd, D4).
- * The Read Later count is read only while the drawer is open.
+ * The Read Later count is read only while the drawer is showing.
  */
 export function FeedDrawerHost({
   drawer,
   selection: sel,
   groups,
   effectiveMode,
+  variant = "overlay",
+  width,
+  focusSearchNonce,
 }: {
   drawer: {
     open: boolean;
@@ -64,15 +68,25 @@ export function FeedDrawerHost({
   >;
   groups: FeedGroup[];
   effectiveMode: FeedMode;
+  variant?: "overlay" | "sidebar";
+  /** The sidebar's width. */
+  width?: number;
+  /** Sidebar: bump to focus its jump field (the feed title tap). */
+  focusSearchNonce?: number;
 }) {
   const { community, multi, group } = sel;
+  const sidebar = variant === "sidebar";
   return (
     <CommunityDrawer
-      open={drawer.open}
+      variant={variant}
+      width={width}
+      focusSearchNonce={focusSearchNonce}
+      open={sidebar ? false : drawer.open}
       onOpenChange={drawer.onOpenChange}
-      motion={drawer.motion}
+      // The sidebar doesn't slide: it keeps its own (idle) motion.
+      motion={sidebar ? undefined : drawer.motion}
       edgeSwipeEnabled={false}
-      focusSearch={drawer.focusSearch}
+      focusSearch={sidebar ? false : drawer.focusSearch}
       groups={groups}
       currentMode={effectiveMode}
       currentGroupId={group?.id}
@@ -85,7 +99,7 @@ export function FeedDrawerHost({
       onSelectFavorite={sel.selectFavorite}
       onOpenSettings={drawer.nav.settings}
       onOpenReadLater={drawer.nav.readLater}
-      readLaterCount={drawer.open ? readLaterCount() : 0}
+      readLaterCount={sidebar || drawer.open ? readLaterCount() : 0}
       onOpenWatches={drawer.nav.watches}
       onOpenBriefing={drawer.nav.briefing}
       onOpenPlaneMode={drawer.nav.planeMode}

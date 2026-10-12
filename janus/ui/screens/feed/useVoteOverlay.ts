@@ -9,6 +9,15 @@ import { isConnectivityError } from "../../../core/errors";
 import type { Vote } from "../../../core/vote";
 import type { Post } from "../../../core/model";
 import type { AdapterForEntity, VoteOverlay } from "./types";
+import { showToast } from "../../components/Toast";
+import { announce, isScreenReaderOn } from "../../a11y";
+
+/** What VoiceOver hears after a vote lands optimistically. */
+function voteWord(next: number, prev: number): string {
+  if (next > 0) return "Upvoted";
+  if (next < 0) return "Downvoted";
+  return prev > 0 ? "Upvote removed" : "Downvote removed";
+}
 
 /**
  * Optimistic swipe-vote/save state, keyed by post id (per instance). A vote
@@ -19,6 +28,11 @@ import type { AdapterForEntity, VoteOverlay } from "./types";
  * Every function is a fresh closure each render (as before): stable callers
  * (rows, the Reel) reach them through a `latest` ref, and the gallery memo
  * keys on `voteOverlay`, never on `effectivePost`.
+ *
+ * VoiceOver: with the screen reader on, votes/saves come from the card's
+ * custom actions (swipes are VoiceOver gestures), so the outcome is
+ * announced ("Upvoted", "Saved"). A real failure rolls back AND shows a
+ * danger toast ("Couldn't vote — try again"), so it's never silent.
  */
 export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
   voteOverlay: Record<string, VoteOverlay>;
@@ -55,6 +69,8 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
       ...o,
       [post.id]: { ...voted, saved: cur.saved },
     }));
+    if (isScreenReaderOn() && voted.userVote !== cur.userVote)
+      announce(voteWord(voted.userVote, cur.userVote));
     if (voted.userVote !== 0 && voted.userVote !== cur.userVote)
       track("vote", {
         source: post.source,
@@ -89,6 +105,12 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
           delete next[post.id];
           return next;
         });
+        showToast({
+          message: "Couldn't vote — try again",
+          icon: "alert-circle",
+          tone: "danger",
+          haptic: "warning",
+        });
       });
   };
 
@@ -104,14 +126,23 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
         saved: nextSaved,
       },
     }));
+    if (isScreenReaderOn()) announce(nextSaved ? "Saved" : "Unsaved");
     adapterForEntity(post)
       .save(post.id, nextSaved)
-      .catch(() =>
+      .catch(() => {
         setVoteOverlay((o) => ({
           ...o,
           [post.id]: { ...o[post.id], saved: wasSaved },
-        })),
-      );
+        }));
+        showToast({
+          message: nextSaved
+            ? "Couldn't save — try again"
+            : "Couldn't unsave — try again",
+          icon: "alert-circle",
+          tone: "danger",
+          haptic: "warning",
+        });
+      });
   };
   return {
     voteOverlay,

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useSettings } from "../../SettingsContext";
@@ -25,6 +25,7 @@ import {
   canChangeAppIcon,
   currentAppIcon,
 } from "../../../app/appIcon";
+import { isPadDevice } from "../../layout";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { APPEARANCES, FEED_VIEWS, LAYOUTS, TEXT_SIZE_STEPS } from "./options";
 
@@ -341,7 +342,7 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
           options={FEED_VIEWS}
           onChange={(v) => set({ defaultFeedView: v })}
         />
-        {Platform.OS === "ios" && Platform.isPad ? (
+        {isPadDevice() ? (
           <ToggleRow
             label="Split view"
             hint="Show the feed and the open post side by side."

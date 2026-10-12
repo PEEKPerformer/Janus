@@ -11,6 +11,7 @@
  * every entry points at a real page/route.
  */
 import type { IoniconName } from "./components/IconButton";
+import { isPadDevice } from "./layout";
 
 export type SettingsPageId =
   | "accounts"
@@ -63,6 +64,8 @@ export interface SettingsIndexEntry {
   route?: SettingsExternalRoute;
   /** Synonyms and related words (lowercase). */
   keywords?: string[];
+  /** The row only exists on iPad (its page hides it elsewhere). */
+  padOnly?: boolean;
 }
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -286,6 +289,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Split view",
     page: "appearance",
     keywords: ["ipad", "two pane", "sidebar"],
+    padOnly: true,
   },
   {
     id: "appearance.appIcon",
@@ -468,17 +472,20 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  * Rank index entries for a query. Every whitespace-separated term must match
  * the label, a keyword, or the page title; results are ordered label-prefix,
  * label word-prefix, label substring, then keyword/page matches, ties by index
- * order. An empty query returns nothing.
+ * order. An empty query returns nothing. iPad-only rows are left out on a
+ * phone (they'd land on a row the page doesn't show — I1).
  */
 export function searchSettings(
   query: string,
   index: readonly SettingsIndexEntry[] = SETTINGS_INDEX,
+  isPad: boolean = isPadDevice(),
 ): SettingsIndexEntry[] {
   const q = norm(query);
   if (!q) return [];
   const terms = q.split(" ");
   const scored: { e: SettingsIndexEntry; score: number; i: number }[] = [];
   index.forEach((e, i) => {
+    if (e.padOnly && !isPad) return;
     const label = norm(e.label);
     const words = label.split(/[\s&,/-]+/);
     const keywords = (e.keywords ?? []).map(norm);

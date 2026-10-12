@@ -39,18 +39,34 @@ const HIDE_EVT = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
  * leaving, off-screen, or undocked / floating on iPad). The raw `height` alone
  * would lift composers by a floating keyboard's height even though it covers
  * nothing at the bottom — `screenY` says where it actually sits.
+ *
+ * The event's frame is in SCREEN coordinates, which differ from the window's
+ * in an iPad Stage Manager window (shorter than the screen, at some origin):
+ * - Floating vs docked is decided against the SCREEN: a docked keyboard
+ *   always reaches the screen's bottom edge, whatever the window's size.
+ * - The covered part is mapped into the window with `windowTop` (the window's
+ *   top edge in screen points). JS can't read that origin, so it defaults to
+ *   0 — exact for full-screen, Split View and Slide Over windows (all full
+ *   height); a short Stage Manager window gets a best-effort figure, clamped
+ *   to the keyboard's own height.
  */
 export function heightOf(
   e: KeyboardEvent | undefined,
   windowHeight: number = Dimensions.get("window").height,
+  screenHeight: number = Dimensions.get("screen").height,
+  windowTop: number = 0,
 ): number {
   const end = e?.endCoordinates;
   const h = end?.height && end.height > 0 ? end.height : 0;
   if (!end || !h || typeof end.screenY !== "number" || !(windowHeight > 0))
     return h;
-  // Floating / undocked: its bottom sits above the window's bottom edge.
-  if (end.screenY + h < windowHeight - 1) return 0;
-  return Math.max(0, Math.min(h, windowHeight - end.screenY));
+  const kbBottom = end.screenY + h;
+  // Floating / undocked: its bottom sits above the screen's bottom edge (or
+  // the window's, when the screen size is unknown).
+  const bottomEdge = screenHeight > 0 ? screenHeight : windowHeight;
+  if (kbBottom < bottomEdge - 1) return 0;
+  const windowBottom = windowTop + windowHeight;
+  return Math.max(0, Math.min(h, windowBottom - end.screenY));
 }
 
 /** True for a keyboard that has a size but covers nothing at the bottom edge. */

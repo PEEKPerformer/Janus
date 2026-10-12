@@ -2,6 +2,7 @@ import React from "react";
 import { FlashList } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
+import { useReadableInsets } from "../../layout";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
   EmptyView,
@@ -41,8 +42,10 @@ export interface FeedListRows {
   isAiPending: (p: Post) => boolean;
   /** The stable, created-once row handlers. */
   actions: FeedRowActions;
-  /** Rows re-render when this changes (votes, AI verdicts). */
+  /** Rows re-render when this changes (votes, AI verdicts, selection). */
   extraData: unknown;
+  /** The post open in the split view's detail pane (I4). */
+  selectedId?: string;
 }
 
 export interface FeedBodyProps {
@@ -256,6 +259,9 @@ export function FeedList({
   emptyComponent: React.ReactElement;
 }) {
   const t = useTheme();
+  // A single column on a wide window keeps a readable width (I7); a split
+  // feed column is narrower than that already.
+  const readable = useReadableInsets();
   return (
     <FlashList
       data={rows.entries}
@@ -278,6 +284,7 @@ export function FeedList({
             showHumanChip={rows.showHumanChip}
             aiPending={rows.isAiPending(post)}
             actions={rows.actions}
+            selected={rows.selectedId === post.id}
           />
         );
       }}
@@ -296,6 +303,7 @@ export function FeedList({
       contentContainerStyle={{
         paddingTop: t.spacing.xs,
         paddingBottom: bottomInset,
+        paddingHorizontal: readable.paddingHorizontal,
       }}
       ListFooterComponent={footer}
     />

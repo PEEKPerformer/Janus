@@ -10,6 +10,7 @@ import { ActionSheet } from "../components/ActionSheet";
 import { LemmyInstanceModal } from "../components/LemmyInstanceModal";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
 import { useSettings } from "../SettingsContext";
+import { PaneWidth, useLayout } from "../layout";
 
 import type { FeedProps } from "./feed/types";
 import { FEED_ROUTE_CAPS, feedRouteOf } from "./feed/feedRoute";
@@ -20,6 +21,7 @@ import { useFirstRun } from "./feed/useFirstRun";
 import { useFeedSource } from "./feed/useFeedSource";
 import { useFeedDrawer } from "./feed/useFeedDrawer";
 import { useSplitDetail } from "./feed/useSplitDetail";
+import { useFeedSidebar } from "./feed/useFeedSidebar";
 import { useFeedSort } from "./feed/useFeedSort";
 import { useFeedViewMode } from "./feed/useFeedViewMode";
 import { useFeedData } from "./feed/useFeedData";
@@ -46,7 +48,7 @@ import { FlairChips, SeriesChips } from "./feed/FeedChips";
 import { FeedFooter } from "./feed/FeedFooter";
 import { FeedBody } from "./feed/FeedBody";
 import { SplitDetailPane } from "./feed/SplitDetailPane";
-import { ComposeFab } from "./feed/ComposeFab";
+import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 
 /**
@@ -61,15 +63,18 @@ import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
  * Lens, outbox, approval check, post-menu tip, Reel channel/session, gallery
  * offer. Two FeedScreens are often mounted at once (root + a pushed
  * Community); each hook documents what it keeps per instance vs shares.
+ *
+ * Layout by window class (`../layout`):
+ * - compact (phones, narrow iPad windows): one column, overlay drawer.
+ * - medium: [feed column | post pane]; the overlay drawer.
+ * - expanded: [sidebar | feed column | post pane] (the sidebar can be hidden).
+ * The header, offline strip and compose FAB live in the feed column (I2/I3).
  */
 export function FeedScreen({ navigation, route }: FeedProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { settings, set } = useSettings();
-  const { splitView, detailPost, detailCompanions, openPost } = useSplitDetail({
-    navigation,
-    splitViewSetting: settings.splitView,
-  });
+  const layout = useLayout();
   const ctx = useAdapters();
   const { manager, adapters, feedScope, adapterForEntity, requestLogin } = ctx;
   // Onboarding's state: the guest starter home and the promo gating.
@@ -110,6 +115,23 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     postLayout: settings.postLayout,
     defaultFeedView: settings.defaultFeedView,
     set,
+  });
+  // Opening a post: the iPad detail pane, or a pushed Post screen. The grid
+  // takes the whole width, so gallery mode pushes (I13).
+  const { splitView, detailPost, detailCompanions, openPost } = useSplitDetail({
+    navigation,
+    splitViewSetting: settings.splitView,
+    routeKey: route.key,
+    paneHidden: view.viewMode === "gallery",
+  });
+  // iPad expanded: the drawer as a persistent sidebar (I17).
+  const sidebar = useFeedSidebar({
+    caps,
+    layoutClass: layout.cls,
+    hidden: settings.sidebarHidden,
+    set,
+    drawerOpen: drawer.open,
+    closeDrawer: drawer.onOpenChange,
   });
   const [moreOpen, setMoreOpen] = useState(false);
   // "Try another instance" from the can't-reach state.
@@ -318,9 +340,16 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // Rows re-render when these change (votes, AI verdicts); the memo'd rows
   // skip everything else.
   const { aiFeedVerdicts, aiFeedTick } = ai;
+  // I4: the row whose post fills the detail pane is marked.
+  const selectedId = splitView ? detailPost?.id : undefined;
   const rowExtra = useMemo(
-    () => ({ voteOverlay: votes.voteOverlay, aiFeedVerdicts, aiFeedTick }),
-    [votes.voteOverlay, aiFeedVerdicts, aiFeedTick],
+    () => ({
+      voteOverlay: votes.voteOverlay,
+      aiFeedVerdicts,
+      aiFeedTick,
+      selectedId,
+    }),
+    [votes.voteOverlay, aiFeedVerdicts, aiFeedTick, selectedId],
   );
 
   // Compose is available when signed in to at least one source. A community-
@@ -389,6 +418,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         isAiPending: ai.isPending,
         actions: rowActions,
         extraData: rowExtra,
+        selectedId,
       }}
       muted={{
         ids: communityMuteIds,
@@ -399,67 +429,115 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   );
 
   // ── Layout ───────────────────────────────────────────────────────────────
-  // Header, offline strip, the body (beside the detail pane in split view),
-  // the compose FAB, the sheets, and — root only — the drawer, last.
+  // [sidebar?] [feed column: header, offline strip, body, compose FAB]
+  // [post pane?], then the sheets and — root only, unless the sidebar shows —
+  // the overlay drawer, last.
+  const openCompose = () =>
+    navigation.navigate(
+      "Compose",
+      composePreset ? { presetCommunity: composePreset } : undefined,
+    );
+  // The column's width, for what renders inside it (readable insets, images).
+  const columnW = splitView
+    ? layout.feedW
+    : sidebar.shown
+      ? layout.width - layout.sidebarW
+      : undefined;
+  // A1: the overlay drawer is modal, but `accessibilityViewIsModal` only hides
+  // its own siblings — hide the feed underneath from VoiceOver explicitly.
+  const coveredByDrawer = caps.hasDrawer && !sidebar.shown && drawer.open;
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      <FeedHeader
-        caps={caps}
-        navigation={navigation}
-        community={community}
-        title={labels.targetLabel}
-        subtitle={labels.headerSubtitle}
-        sortLabel={sort.label}
-        sortA11yLabel={sort.a11yLabel}
-        onOpenSort={sort.sortSheet.open}
-        showFollow={follow.canFollow && !follow.following}
-        onFollow={() => void follow.toggleFollow()}
-        showInbox={!community && manager.signedInAdapters().length > 0}
-        onMore={() => setMoreOpen(true)}
-        onOpenDrawer={drawer.openDrawer}
-        onOpenDrawerSearch={drawer.openDrawerSearch}
-      />
-      {offline ? (
-        <Banner
-          compact
-          tone="info"
-          icon="airplane"
-          message="Offline — reading from your pack"
-          onPress={() => navigation.navigate("PlaneMode")}
-          testID="feed-offline"
-        />
-      ) : null}
-      {splitView ? (
-        <View style={styles.splitRow}>
-          <FeedEdgePan enabled={caps.hasDrawer} gesture={drawer.motion.edgePan}>
-            <View
-              style={[styles.splitFeed, { borderRightColor: t.colors.border }]}
+      <View
+        style={styles.row}
+        accessibilityElementsHidden={coveredByDrawer}
+        importantForAccessibility={
+          coveredByDrawer ? "no-hide-descendants" : "auto"
+        }
+        testID="feed-layout"
+      >
+        {sidebar.shown ? (
+          <FeedDrawerHost
+            variant="sidebar"
+            width={layout.sidebarW}
+            focusSearchNonce={sidebar.searchNonce}
+            drawer={drawer}
+            selection={sel}
+            groups={ctx.groups}
+            effectiveMode={effectiveMode}
+          />
+        ) : null}
+        <PaneWidth width={columnW}>
+          <View
+            style={
+              splitView
+                ? [
+                    styles.splitFeed,
+                    { width: layout.feedW, borderRightColor: t.colors.border },
+                  ]
+                : styles.fill
+            }
+            testID="feed-column"
+          >
+            <FeedHeader
+              caps={caps}
+              navigation={navigation}
+              community={community}
+              title={labels.targetLabel}
+              subtitle={labels.headerSubtitle}
+              sortLabel={sort.label}
+              sortA11yLabel={sort.a11yLabel}
+              onOpenSort={sort.sortSheet.open}
+              showFollow={follow.canFollow && !follow.following}
+              onFollow={() => void follow.toggleFollow()}
+              showInbox={!community && manager.signedInAdapters().length > 0}
+              onMore={() => setMoreOpen(true)}
+              onOpenDrawer={drawer.openDrawer}
+              onOpenDrawerSearch={
+                sidebar.shown ? sidebar.focusSearch : drawer.openDrawerSearch
+              }
+              sidebar={
+                sidebar.available
+                  ? { shown: sidebar.shown, onToggle: sidebar.toggle }
+                  : undefined
+              }
+              titleRef={drawer.returnFocusRef}
+            />
+            {offline ? (
+              <Banner
+                compact
+                tone="info"
+                icon="airplane"
+                message="Offline — reading from your pack"
+                onPress={() => navigation.navigate("PlaneMode")}
+                testID="feed-offline"
+              />
+            ) : null}
+            {/* A27: VoiceOver reaches Compose before the endless list. */}
+            {canCompose ? <ComposeA11yButton onPress={openCompose} /> : null}
+            <FeedEdgePan
+              enabled={caps.hasDrawer && !sidebar.shown}
+              gesture={drawer.motion.edgePan}
             >
-              {body}
-            </View>
-          </FeedEdgePan>
+              <View style={styles.fill}>{body}</View>
+            </FeedEdgePan>
+            {canCompose ? (
+              <ComposeFab
+                bottom={insets.bottom + 20}
+                onPress={openCompose}
+                hiddenFromAccessibility
+              />
+            ) : null}
+          </View>
+        </PaneWidth>
+        {splitView ? (
           <SplitDetailPane
             navigation={navigation}
             detailPost={detailPost}
             companions={detailCompanions}
           />
-        </View>
-      ) : (
-        <FeedEdgePan enabled={caps.hasDrawer} gesture={drawer.motion.edgePan}>
-          <View style={styles.fill}>{body}</View>
-        </FeedEdgePan>
-      )}
-      {canCompose ? (
-        <ComposeFab
-          bottom={insets.bottom + 20}
-          onPress={() =>
-            navigation.navigate(
-              "Compose",
-              composePreset ? { presetCommunity: composePreset } : undefined,
-            )
-          }
-        />
-      ) : null}
+        ) : null}
+      </View>
       <ActionSheet
         visible={!!menu.menuPost}
         title={menu.menuPost?.title}
@@ -501,7 +579,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
           onClose={() => setInstancePickerOpen(false)}
         />
       ) : null}
-      {!caps.hasDrawer ? null : (
+      {!caps.hasDrawer || sidebar.shown ? null : (
         <FeedDrawerHost
           drawer={drawer}
           selection={sel}
@@ -515,9 +593,6 @@ export function FeedScreen({ navigation, route }: FeedProps) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  splitRow: { flex: 1, flexDirection: "row" },
-  splitFeed: {
-    width: 400,
-    borderRightWidth: StyleSheet.hairlineWidth,
-  },
+  row: { flex: 1, flexDirection: "row" },
+  splitFeed: { borderRightWidth: StyleSheet.hairlineWidth },
 });

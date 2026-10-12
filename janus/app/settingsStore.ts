@@ -145,6 +145,11 @@ export interface JanusSettings {
   shareUsageData: boolean;
   /** Two-pane feed + detail layout on wide screens (iPad). */
   splitView: boolean;
+  /**
+   * iPad, full-width windows: the persistent community sidebar is hidden
+   * (the feed header's sidebar button toggles it; the drawer still slides in).
+   */
+  sidebarHidden: boolean;
   /** Collapse the same content reposted across communities/networks into one card. */
   collapseCrossNetwork: boolean;
   /**
@@ -209,6 +214,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   colorizeUsernames: true,
   shareUsageData: false,
   splitView: true,
+  sidebarHidden: false,
   collapseCrossNetwork: true,
   archiveRecovery: false,
   linkHandling: "in-app",
@@ -399,6 +405,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
     shareUsageData:
       typeof o.shareUsageData === "boolean" ? o.shareUsageData : false,
     splitView: typeof o.splitView === "boolean" ? o.splitView : true,
+    sidebarHidden:
+      typeof o.sidebarHidden === "boolean" ? o.sidebarHidden : false,
     collapseCrossNetwork:
       typeof o.collapseCrossNetwork === "boolean"
         ? o.collapseCrossNetwork

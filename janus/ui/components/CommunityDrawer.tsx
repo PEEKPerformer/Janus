@@ -80,6 +80,7 @@ import { JText } from "./JText";
 import { SourcePill } from "./SourcePill";
 import { ListSkeleton } from "./StateViews";
 import { showToast } from "./Toast";
+import { focusOn } from "../a11y";
 import type { Community, Multireddit } from "../../core/model";
 import type { JanusId, SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
@@ -157,6 +158,16 @@ export interface CommunityDrawerProps {
    * `edgeSwipeEnabled={false}` alongside it.
    */
   motion?: DrawerMotion;
+  /**
+   * "overlay" (default): the sliding modal panel. "sidebar": a persistent
+   * column on iPad's expanded layout (I17) — always live, not modal, no
+   * scrim/motion; `open`/`onOpenChange` are ignored and closing is a no-op.
+   */
+  variant?: "overlay" | "sidebar";
+  /** The sidebar's width (variant "sidebar"). */
+  width?: number;
+  /** Sidebar: each new non-zero value focuses the "Jump to community…" field. */
+  focusSearchNonce?: number;
 }
 
 export interface DrawerMotion {
@@ -339,10 +350,18 @@ function CommunityDrawerImpl({
   focusSearch = false,
   edgeSwipeEnabled = true,
   motion,
+  variant = "overlay",
+  width: sidebarWidth = 300,
+  focusSearchNonce = 0,
 }: CommunityDrawerProps) {
   const t = useTheme();
   const c = t.colors;
   const insets = useSafeAreaInsets();
+  // Sidebar (I17): always showing, so its data stays live; never modal.
+  const sidebar = variant === "sidebar";
+  const live = sidebar || open;
+  const sidebarRef = useRef(sidebar);
+  sidebarRef.current = sidebar;
   const ownMotion = useDrawerMotion(open, onOpenChange);
   const { tx, fade, width: W, gestureDriven, edgePan } = motion ?? ownMotion;
   const reduceMotion = useReduceMotion();
@@ -358,7 +377,7 @@ function CommunityDrawerImpl({
     reloadGroups,
   } = useAdapters();
 
-  const [everOpened, setEverOpened] = useState(open);
+  const [everOpened, setEverOpened] = useState(live);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [menu, setMenu] = useState<{
     title?: string;
@@ -370,12 +389,16 @@ function CommunityDrawerImpl({
     () => prefs.getString(FREQUENT_COLLAPSED) === "1",
   );
   const inputRef = useRef<TextInput>(null);
+  const accountRef = useRef<View>(null);
   const listRef = useRef<FlashListRef<Item>>(null);
 
   // Latest callbacks for the gesture → JS hops (stable function identities).
   const openChangeRef = useRef(onOpenChange);
   openChangeRef.current = onOpenChange;
-  const close = useCallback(() => openChangeRef.current(false), []);
+  // A persistent sidebar has nothing to close: picking a row just selects it.
+  const close = useCallback(() => {
+    if (!sidebarRef.current) openChangeRef.current(false);
+  }, []);
   const choose = (fn: () => void) => {
     fn();
     close();
@@ -383,6 +406,11 @@ function CommunityDrawerImpl({
 
   // ── Motion ────────────────────────────────────────────────────────────────
   useEffect(() => {
+    // The sidebar doesn't slide, and keeps its query across selections.
+    if (sidebarRef.current) {
+      setEverOpened(true);
+      return;
+    }
     if (open) {
       setEverOpened(true);
     } else {
@@ -465,8 +493,21 @@ function CommunityDrawerImpl({
     return () => clearTimeout(timer);
   }, [open, focusSearch, reduceMotion]);
 
+  // A3: VoiceOver starts on the account row when the panel opens (the title
+  // tap's search entry focuses the field itself instead).
+  useEffect(() => {
+    if (sidebarRef.current || !open || focusSearch) return;
+    return focusOn(accountRef, reduceMotion ? 50 : 350);
+  }, [open]);
+
+  // Sidebar: the feed title focuses the jump field (no panel to open).
+  useEffect(() => {
+    if (!sidebarRef.current || !focusSearchNonce) return;
+    inputRef.current?.focus();
+  }, [focusSearchNonce]);
+
   // ── Data ──────────────────────────────────────────────────────────────────
-  const subsState = useSubscriptions({ enabled: everOpened, active: open });
+  const subsState = useSubscriptions({ enabled: everOpened, active: live });
   const { subscriptions, failed, reload: reloadSubs, patch } = subsState;
   const subsById = useMemo(
     () => new Map<string, Community>(subscriptions.map((s) => [s.id, s])),
@@ -474,13 +515,19 @@ function CommunityDrawerImpl({
   );
 
   // Favorites: manual pins, then usage-ranked auto picks. Re-read on each open
-  // and after any pin/hide.
+  // and after any pin/hide (the always-open sidebar: on each selection).
   const [favVersion, setFavVersion] = useState(0);
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   const { data: favs } = useAsync(async () => {
     if (!everOpened) return { pinned: [], frequent: [] };
     return loadPinnedAndFrequent(Date.now(), FREQUENT_LIMIT);
-  }, [everOpened, open, accountVersion, favVersion]);
+  }, [
+    everOpened,
+    open,
+    accountVersion,
+    favVersion,
+    sidebar ? currentCommunityId : undefined,
+  ]);
   const pinned = favs?.pinned ?? [];
   const frequent = favs?.frequent ?? [];
   const pinnedIds = useMemo(() => new Set(pinned.map((f) => f.id)), [pinned]);
@@ -503,20 +550,20 @@ function CommunityDrawerImpl({
   const multireddits = multis ?? [];
   useEffect(() => {
     if (
-      open &&
+      live &&
       multisFetchedAt.current &&
       Date.now() - multisFetchedAt.current > STALE_MS
     ) {
       setMultiVersion((v) => v + 1);
     }
-  }, [open]);
+  }, [live]);
   const canManageMultis =
     !!onSelectMulti && !reddit.account.isGuest && !!reddit.createMultireddit;
 
   // Remote "Everywhere" search (Reddit + every Lemmy instance).
   const q = query.trim();
   const remote = useCommunitySearch(q, {
-    enabled: open,
+    enabled: live,
     limit: 10,
   });
 
@@ -832,7 +879,15 @@ function CommunityDrawerImpl({
         if (sub) confirmUnsubscribe(sub);
       } else if (name === "longpress") openRowMenu(row, full, isFrequent);
     },
-    hint: "Long press for more actions",
+    // No "long press" hint: the actions rotor already offers every action (A26).
+  });
+
+  // A26: a long-press-only menu, reachable from the VoiceOver actions rotor.
+  const moreActionsA11y = (openMenu: () => void) => ({
+    accessibilityActions: [{ name: "longpress", label: "More actions" }],
+    onAccessibilityAction: (e: AccessibilityActionEvent) => {
+      if (e.nativeEvent.actionName === "longpress") openMenu();
+    },
   });
 
   const newMultireddit = () => {
@@ -1426,9 +1481,9 @@ function CommunityDrawerImpl({
             iconTint={c.accentText}
             selected={g.id === currentGroupId}
             accessibilityLabel={`${g.name} group`}
-            hint="Long press to rename, edit or delete"
             onPress={() => choose(() => onSelectGroup(g))}
             onLongPress={() => openGroupMenu(g)}
+            {...moreActionsA11y(() => openGroupMenu(g))}
             subtitle={
               <View style={[styles.originLine, { marginTop: t.spacing.xxs }]}>
                 <SourcePill source="mixed" instance="" size="xs" />
@@ -1453,9 +1508,11 @@ function CommunityDrawerImpl({
             iconTint={c.reddit}
             selected={m.id === currentCommunityId}
             accessibilityLabel={`Multireddit: ${m.name}, ${m.communities.length} communities`}
-            hint={canManageMultis ? "Long press to edit or delete" : undefined}
             onPress={() => onSelectMulti && choose(() => onSelectMulti(m))}
             onLongPress={canManageMultis ? () => openMultiMenu(m) : undefined}
+            {...(canManageMultis
+              ? moreActionsA11y(() => openMultiMenu(m))
+              : {})}
             subtitle={
               <View style={[styles.originLine, { marginTop: t.spacing.xxs }]}>
                 <SourcePill
@@ -1652,7 +1709,7 @@ function CommunityDrawerImpl({
       : accounts.length === 1
         ? accounts[0].username
         : `${accounts.length} accounts`;
-  const showContent = everOpened || open;
+  const showContent = everOpened || live;
 
   const tiles: {
     key: string;
@@ -1704,6 +1761,245 @@ function CommunityDrawerImpl({
       label: "Settings",
       onPress: onOpenSettings,
     });
+
+  // The panel body, shared by the overlay panel and the sidebar column.
+  const content = showContent ? (
+    <>
+      {/* Header: account switcher + a separate Settings gear (S3/X6). */}
+      <View
+        style={[
+          styles.header,
+          {
+            paddingLeft: t.spacing.lg,
+            paddingRight: t.spacing.xs,
+            paddingVertical: t.spacing.xs,
+          },
+        ]}
+      >
+        <Pressable
+          ref={accountRef}
+          onPress={() => setSwitchOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`${accountLine}. Switch account`}
+          style={({ pressed }) => [
+            styles.account,
+            {
+              minHeight: t.hit + 8,
+              borderRadius: t.radius.md,
+              backgroundColor: pressed ? c.cardPressed : "transparent",
+            },
+          ]}
+        >
+          <Ionicons name="person-circle" size={34} color={c.accentText} />
+          <View style={[styles.accountText, { marginLeft: t.spacing.sm }]}>
+            <JText variant="headline" numberOfLines={1}>
+              {accountLine}
+            </JText>
+            {accounts.length > 0 ? (
+              <View style={[styles.pills, { gap: t.spacing.xs }]}>
+                {accounts.slice(0, 3).map((a) => (
+                  <SourcePill
+                    key={a.id}
+                    source={a.source}
+                    instance={a.instance}
+                    size="xs"
+                  />
+                ))}
+                {accounts.length > 3 ? (
+                  <JText variant="micro" tone="tertiary">
+                    +{accounts.length - 3}
+                  </JText>
+                ) : null}
+              </View>
+            ) : (
+              <JText variant="small" tone="tertiary" numberOfLines={1}>
+                Switch or add an account
+              </JText>
+            )}
+          </View>
+          <Ionicons
+            name="chevron-expand"
+            size={t.iconSize.sm}
+            color={c.textTertiary}
+            style={{ marginLeft: t.spacing.xs }}
+          />
+        </Pressable>
+        {/* No header gear: Settings is the footer tile (one entry,
+                      not two side by side); this row is accounts only. */}
+        {/* A4: an explicit way out besides the escape gesture
+                      (the scrim isn't a VoiceOver element). */}
+        {sidebar ? null : (
+          <IconButton
+            icon="close"
+            label="Close menu"
+            size="md"
+            tone="secondary"
+            onPress={close}
+            testID="drawer-close"
+          />
+        )}
+      </View>
+
+      {/* Jump to community — fixed above the list, so it never scrolls away. */}
+      <View
+        style={[
+          styles.searchBox,
+          {
+            marginHorizontal: t.spacing.md,
+            marginBottom: t.spacing.xs,
+            paddingHorizontal: t.spacing.sm + 2,
+            minHeight: 40,
+            backgroundColor: c.bg,
+            borderColor: c.border,
+            borderRadius: t.radius.md,
+          },
+        ]}
+      >
+        {/* A28: decorative — not an empty VoiceOver stop. */}
+        <Ionicons
+          name="search"
+          size={t.iconSize.sm}
+          color={c.textTertiary}
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+        <TextInput
+          ref={inputRef}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Jump to community…"
+          placeholderTextColor={c.textTertiary}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          clearButtonMode="never"
+          onSubmitEditing={onSubmitSearch}
+          testID="drawer-jump-input"
+          accessibilityLabel="Jump to community"
+          accessibilityHint="Filters your communities and searches Reddit and Lemmy"
+          style={[
+            // No lineHeight: it made iOS drop a fast burst of
+            // keystrokes after the first (see singleLineInputType).
+            singleLineInputType(t.type.body),
+            styles.searchInput,
+            { color: c.text, marginLeft: t.spacing.sm },
+          ]}
+        />
+        {query ? (
+          <IconButton
+            icon="close-circle"
+            label="Clear search"
+            size="sm"
+            tone="tertiary"
+            onPress={() => setQuery("")}
+            testID="drawer-jump-clear"
+            style={styles.clear}
+          />
+        ) : null}
+      </View>
+
+      {/* The scrubber gets its own gutter beside the list instead
+                    of floating over the rows' trailing pin stars. */}
+      <View style={styles.listWrap}>
+        <View style={styles.listFill}>
+          <FlashList
+            ref={listRef}
+            data={items}
+            renderItem={renderItem}
+            keyExtractor={(it) => it.key}
+            getItemType={(it) => it.type}
+            extraData={{
+              currentCommunityId,
+              currentGroupId,
+              currentMode,
+              hasActiveSelection,
+              feedScope,
+              pinnedIds,
+              origin: effectiveOrigin,
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+            contentContainerStyle={{ paddingBottom: t.spacing.lg }}
+            showsVerticalScrollIndicator={letters.length === 0}
+          />
+        </View>
+        {!q && letters.length > 1 ? (
+          <AlphabetScrubber letters={letters} onLetter={jumpToLetter} />
+        ) : null}
+      </View>
+
+      {/* Footer tiles (D28): fixed, ≥48pt, always reachable. */}
+      {tiles.length > 0 ? (
+        <View
+          style={[
+            styles.footer,
+            {
+              borderTopColor: c.border,
+              paddingBottom: insets.bottom,
+              paddingHorizontal: t.spacing.xs,
+            },
+          ]}
+        >
+          {tiles.map((tile) => (
+            <FooterTile
+              key={tile.key}
+              testID={`drawer-tile-${tile.key}`}
+              icon={tile.icon}
+              label={tile.label}
+              badge={tile.badge}
+              onPress={() => choose(tile.onPress)}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={{ height: insets.bottom }} />
+      )}
+    </>
+  ) : null;
+
+  // Sheets are RN Modals: they present above whichever wrapper hosts them.
+  const sheets = (
+    <>
+      <QuickSwitchSheet
+        visible={switchOpen}
+        onClose={() => setSwitchOpen(false)}
+        onAddAccount={(s) => choose(() => requestLogin(s))}
+        onOpenSettings={
+          onOpenSettings ? () => choose(onOpenSettings) : undefined
+        }
+      />
+      <ActionSheet
+        visible={!!menu}
+        title={menu?.title}
+        items={menu?.items ?? []}
+        onClose={() => setMenu(null)}
+      />
+    </>
+  );
+
+  // I17: iPad's persistent sidebar — a plain column beside the feed. Not
+  // modal (the feed stays reachable), no scrim, no slide.
+  if (sidebar) {
+    return (
+      <View
+        testID="community-drawer"
+        style={[
+          styles.sidebar,
+          {
+            width: sidebarWidth,
+            paddingTop: insets.top,
+            backgroundColor: c.bgElevated,
+            borderRightColor: c.border,
+          },
+        ]}
+      >
+        {content}
+        {sheets}
+      </View>
+    );
+  }
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -1761,218 +2057,13 @@ function CommunityDrawerImpl({
               panelStyle,
             ]}
           >
-            {showContent ? (
-              <>
-                {/* Header: account switcher + a separate Settings gear (S3/X6). */}
-                <View
-                  style={[
-                    styles.header,
-                    {
-                      paddingLeft: t.spacing.lg,
-                      paddingRight: t.spacing.xs,
-                      paddingVertical: t.spacing.xs,
-                    },
-                  ]}
-                >
-                  <Pressable
-                    onPress={() => setSwitchOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${accountLine}. Switch account`}
-                    style={({ pressed }) => [
-                      styles.account,
-                      {
-                        minHeight: t.hit + 8,
-                        borderRadius: t.radius.md,
-                        backgroundColor: pressed
-                          ? c.cardPressed
-                          : "transparent",
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="person-circle"
-                      size={34}
-                      color={c.accentText}
-                    />
-                    <View
-                      style={[styles.accountText, { marginLeft: t.spacing.sm }]}
-                    >
-                      <JText variant="headline" numberOfLines={1}>
-                        {accountLine}
-                      </JText>
-                      {accounts.length > 0 ? (
-                        <View style={[styles.pills, { gap: t.spacing.xs }]}>
-                          {accounts.slice(0, 3).map((a) => (
-                            <SourcePill
-                              key={a.id}
-                              source={a.source}
-                              instance={a.instance}
-                              size="xs"
-                            />
-                          ))}
-                          {accounts.length > 3 ? (
-                            <JText variant="micro" tone="tertiary">
-                              +{accounts.length - 3}
-                            </JText>
-                          ) : null}
-                        </View>
-                      ) : (
-                        <JText
-                          variant="small"
-                          tone="tertiary"
-                          numberOfLines={1}
-                        >
-                          Switch or add an account
-                        </JText>
-                      )}
-                    </View>
-                    <Ionicons
-                      name="chevron-expand"
-                      size={t.iconSize.sm}
-                      color={c.textTertiary}
-                      style={{ marginLeft: t.spacing.xs }}
-                    />
-                  </Pressable>
-                  {/* No header gear: Settings is the footer tile (one entry,
-                      not two side by side); this row is accounts only. */}
-                </View>
-
-                {/* Jump to community — fixed above the list, so it never scrolls away. */}
-                <View
-                  style={[
-                    styles.searchBox,
-                    {
-                      marginHorizontal: t.spacing.md,
-                      marginBottom: t.spacing.xs,
-                      paddingHorizontal: t.spacing.sm + 2,
-                      minHeight: 40,
-                      backgroundColor: c.bg,
-                      borderColor: c.border,
-                      borderRadius: t.radius.md,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="search"
-                    size={t.iconSize.sm}
-                    color={c.textTertiary}
-                  />
-                  <TextInput
-                    ref={inputRef}
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder="Jump to community…"
-                    placeholderTextColor={c.textTertiary}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    returnKeyType="go"
-                    clearButtonMode="never"
-                    onSubmitEditing={onSubmitSearch}
-                    testID="drawer-jump-input"
-                    accessibilityLabel="Jump to community"
-                    accessibilityHint="Filters your communities and searches Reddit and Lemmy"
-                    style={[
-                      // No lineHeight: it made iOS drop a fast burst of
-                      // keystrokes after the first (see singleLineInputType).
-                      singleLineInputType(t.type.body),
-                      styles.searchInput,
-                      { color: c.text, marginLeft: t.spacing.sm },
-                    ]}
-                  />
-                  {query ? (
-                    <IconButton
-                      icon="close-circle"
-                      label="Clear search"
-                      size="sm"
-                      tone="tertiary"
-                      onPress={() => setQuery("")}
-                      testID="drawer-jump-clear"
-                      style={styles.clear}
-                    />
-                  ) : null}
-                </View>
-
-                {/* The scrubber gets its own gutter beside the list instead
-                    of floating over the rows' trailing pin stars. */}
-                <View style={styles.listWrap}>
-                  <View style={styles.listFill}>
-                    <FlashList
-                      ref={listRef}
-                      data={items}
-                      renderItem={renderItem}
-                      keyExtractor={(it) => it.key}
-                      getItemType={(it) => it.type}
-                      extraData={{
-                        currentCommunityId,
-                        currentGroupId,
-                        currentMode,
-                        hasActiveSelection,
-                        feedScope,
-                        pinnedIds,
-                        origin: effectiveOrigin,
-                      }}
-                      keyboardShouldPersistTaps="handled"
-                      keyboardDismissMode="on-drag"
-                      automaticallyAdjustKeyboardInsets
-                      contentContainerStyle={{ paddingBottom: t.spacing.lg }}
-                      showsVerticalScrollIndicator={letters.length === 0}
-                    />
-                  </View>
-                  {!q && letters.length > 1 ? (
-                    <AlphabetScrubber
-                      letters={letters}
-                      onLetter={jumpToLetter}
-                    />
-                  ) : null}
-                </View>
-
-                {/* Footer tiles (D28): fixed, ≥48pt, always reachable. */}
-                {tiles.length > 0 ? (
-                  <View
-                    style={[
-                      styles.footer,
-                      {
-                        borderTopColor: c.border,
-                        paddingBottom: insets.bottom,
-                        paddingHorizontal: t.spacing.xs,
-                      },
-                    ]}
-                  >
-                    {tiles.map((tile) => (
-                      <FooterTile
-                        key={tile.key}
-                        testID={`drawer-tile-${tile.key}`}
-                        icon={tile.icon}
-                        label={tile.label}
-                        badge={tile.badge}
-                        onPress={() => choose(tile.onPress)}
-                      />
-                    ))}
-                  </View>
-                ) : (
-                  <View style={{ height: insets.bottom }} />
-                )}
-              </>
-            ) : null}
+            {content}
           </Animated.View>
         </GestureDetector>
       </View>
 
       {/* Sheets live outside the modal panel's sibling set. */}
-      <QuickSwitchSheet
-        visible={switchOpen}
-        onClose={() => setSwitchOpen(false)}
-        onAddAccount={(s) => choose(() => requestLogin(s))}
-        onOpenSettings={
-          onOpenSettings ? () => choose(onOpenSettings) : undefined
-        }
-      />
-      <ActionSheet
-        visible={!!menu}
-        title={menu?.title}
-        items={menu?.items ?? []}
-        onClose={() => setMenu(null)}
-      />
+      {sheets}
     </View>
   );
 }
@@ -2148,6 +2239,7 @@ export const CommunityDrawer = React.memo(CommunityDrawerImpl);
 
 const styles = StyleSheet.create({
   edge: { position: "absolute", left: 0, top: 0, bottom: 0 },
+  sidebar: { borderRightWidth: StyleSheet.hairlineWidth },
   panel: {
     position: "absolute",
     top: 0,
