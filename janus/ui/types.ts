@@ -1,5 +1,6 @@
 import type { Post, Community } from "../core/model";
 import type { JanusId, SourceKind } from "../core/ids";
+import type { SettingsPageId } from "./settingsIndex";
 
 export type RootStackParamList = {
   Feed: { openCommunity?: Community } | undefined;
@@ -18,6 +19,8 @@ export type RootStackParamList = {
     handle: string;
   };
   Settings: undefined;
+  /** A Settings sub-page; `groupId` selects the group for page "group". */
+  SettingsPage: { page: SettingsPageId; groupId?: string };
   Stats: undefined;
   /** Browsing history — every thread you've opened, searchable. */
   History: undefined;
@@ -33,9 +36,19 @@ export type RootStackParamList = {
   AiLens: undefined;
   /** One watch's current results, newest first, NEW-badged. */
   WatchResults: { id: string };
-  ImageViewer: { images: string[]; index?: number };
-  /** TikTok-style media reel over a feed snapshot, opened at `postId`. */
-  Reel: { posts: Post[]; postId: string };
+  /** `placeholders[i]` = a cached low-res copy of `images[i]`, shown until it decodes. */
+  ImageViewer: { images: string[]; index?: number; placeholders?: string[] };
+  /**
+   * TikTok-style media reel opened at `postId` (and its `mediaIndex`th slide).
+   * Live over a feed when `sessionId` matches the registered reel session
+   * (ui/reelSession.ts); otherwise over the `posts` snapshot.
+   */
+  Reel: {
+    posts?: Post[];
+    postId: string;
+    mediaIndex?: number;
+    sessionId?: string;
+  };
   /** Same content across communities/networks — every side's discussion in one view. */
   MergedDiscussion: { posts: Post[] };
   /** Community sidebar/about (works for subreddits + Lemmy communities). */

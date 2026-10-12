@@ -26,6 +26,10 @@ module.exports = {
       bundleIdentifier: "com.janus.client",
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
+        // Settings → Media & Links → Browser: lets Linking.canOpenURL see
+        // whether Chrome/Firefox are installed (iOS answers false for any
+        // scheme not declared here). Needs a native rebuild.
+        LSApplicationQueriesSchemes: ["googlechrome", "googlechromes", "firefox"],
       },
     },
     android: {

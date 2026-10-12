@@ -3,9 +3,13 @@ import {
   DEFAULT_SWIPE,
   coerceSettings,
   loadSettings,
+  migrateSettings,
+  readSettingsSync,
   saveSettings,
+  saveSettingsSync,
   updateSettings,
 } from "../settingsStore";
+import * as SecureStore from "expo-secure-store";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -70,6 +74,38 @@ describe("coerceSettings", () => {
     expect(s.swipe.leftShort).toBe(DEFAULT_SWIPE.leftShort); // 7 rejected
   });
 
+  it("defaults the feed view to list and rejects unknown views", () => {
+    expect(coerceSettings({}).defaultFeedView).toBe("list");
+    expect(coerceSettings({ defaultFeedView: "gallery" }).defaultFeedView).toBe(
+      "gallery",
+    );
+    expect(coerceSettings({ defaultFeedView: "grid" }).defaultFeedView).toBe(
+      "list",
+    );
+  });
+
+  it("keeps mute labels only for ids that are still muted", () => {
+    const s = coerceSettings({
+      filters: {
+        mutedCommunities: ["lemmy:lemmy.world:community:42"],
+        mutedUsers: [],
+        mutedLabels: {
+          "lemmy:lemmy.world:community:42": "asklemmy@lemmy.ml",
+          "lemmy:lemmy.world:community:7": "stale@lemmy.ml",
+          "reddit:www.reddit.com:user:x": 5,
+        },
+        wholeWords: true,
+      },
+    });
+    expect(s.filters.mutedLabels).toEqual({
+      "lemmy:lemmy.world:community:42": "asklemmy@lemmy.ml",
+    });
+    expect(s.filters.wholeWords).toBe(true);
+    expect(coerceSettings({ filters: { mutedLabels: [] } }).filters).toEqual(
+      DEFAULT_SETTINGS.filters,
+    );
+  });
+
   it("sanitises filter arrays to strings", () => {
     const s = coerceSettings({
       filters: { keywords: ["spam", 5, null, "ads"], mutedCommunities: "x" },
@@ -100,5 +136,50 @@ describe("persistence", () => {
   it("survives a corrupt stored blob", async () => {
     mockStore.set("janus.settings.v1", "{not json");
     expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe("MMKV migration (S6)", () => {
+  const LEGACY = "janus.settings.v1";
+
+  it("reports a pending migration until the legacy blob has been read", async () => {
+    expect(readSettingsSync()).toBeNull();
+    await migrateSettings();
+    expect(readSettingsSync()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("copies the Keychain blob over exactly once", async () => {
+    mockStore.set(
+      LEGACY,
+      JSON.stringify({ appearance: "dark", hideNsfw: true }),
+    );
+    const migrated = await migrateSettings();
+    expect(migrated.appearance).toBe("dark");
+    expect(readSettingsSync()?.hideNsfw).toBe(true);
+    // Later changes live in MMKV; the stale legacy blob never wins again.
+    saveSettingsSync({ ...migrated, appearance: "light" });
+    expect((await loadSettings()).appearance).toBe("light");
+  });
+
+  it("never marks a failed Keychain read as migrated", async () => {
+    mockStore.set(LEGACY, JSON.stringify({ appearance: "dark" }));
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("keychain locked"),
+    );
+    const s = await migrateSettings();
+    expect(s.appearance).toBe("system"); // this session runs on defaults…
+    expect(readSettingsSync()).toBeNull(); // …but the next launch retries
+    expect((await loadSettings()).appearance).toBe("dark");
+  });
+
+  it("writes in call order with no read-merge race", async () => {
+    saveSettingsSync({ ...DEFAULT_SETTINGS, hideNsfw: true });
+    const a = updateSettings({ fontScale: 1.2 });
+    const b = updateSettings({ oledBlack: true });
+    await Promise.all([a, b]);
+    await migrateSettings();
+    const s = readSettingsSync();
+    expect(s?.fontScale).toBe(1.2);
+    expect(s?.oledBlack).toBe(true);
   });
 });

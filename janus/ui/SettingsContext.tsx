@@ -4,12 +4,15 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   DEFAULT_SETTINGS,
-  loadSettings,
-  updateSettings,
+  coerceSettings,
+  migrateSettings,
+  readSettingsSync,
+  saveSettingsSync,
   type JanusSettings,
 } from "../app/settingsStore";
 import { setLinkPreferences } from "./links";
@@ -17,18 +20,29 @@ import { setHapticsEnabled } from "./haptics";
 import { setAnalyticsEnabled } from "../app/analytics";
 
 /**
- * App-wide preferences, loaded once at boot and persisted on every change. This
- * is the single source of truth both source adapters' screens read from — feed
- * defaults, swipe mapping, NSFW handling, link behaviour — so unification lives
- * here, not duplicated per source.
+ * App-wide preferences, read synchronously at boot (MMKV) and persisted on
+ * every change. This is the single source of truth both source adapters'
+ * screens read from — feed defaults, swipe mapping, NSFW handling, link
+ * behaviour — so unification lives here, not duplicated per source.
  *
- * `set` applies an optimistic in-memory patch immediately (so the UI is
- * instant) and writes through to the Keychain in the background.
+ * `set` computes the next value from the LATEST settings (a ref, not the
+ * render's closure), applies it in memory and writes it straight through —
+ * MMKV writes are synchronous, so two quick changes can never land out of
+ * order or overwrite each other. Pass a function to derive the patch from the
+ * current value (`set((s) => ({ filters: { ...s.filters, … } }))`) when the
+ * caller's own `settings` might be stale.
  */
+export type SettingsPatch =
+  | Partial<JanusSettings>
+  | ((current: JanusSettings) => Partial<JanusSettings>);
+
 interface SettingsContextValue {
   settings: JanusSettings;
-  set: (patch: Partial<JanusSettings>) => void;
-  /** True until the persisted blob has loaded; render with defaults meanwhile. */
+  set: (patch: SettingsPatch) => void;
+  /**
+   * False only on the first launch after the MMKV move, while the legacy
+   * Keychain blob is read; render with defaults meanwhile.
+   */
   ready: boolean;
 }
 
@@ -39,27 +53,38 @@ export function SettingsProvider({
   initial,
 }: {
   children: React.ReactNode;
-  /** Test seam: skip the async load and start from a known value. */
+  /** Test seam: skip the persisted load and start from a known value. */
   initial?: JanusSettings;
 }) {
+  // Read once, synchronously: null means the one-time migration is pending.
+  const [boot] = useState(() => (initial ? null : readSettingsSync()));
   const [settings, setSettings] = useState<JanusSettings>(
-    initial ?? DEFAULT_SETTINGS,
+    initial ?? boot ?? DEFAULT_SETTINGS,
   );
-  const [ready, setReady] = useState(!!initial);
+  const [ready, setReady] = useState(!!initial || !!boot);
+  const latest = useRef(settings);
+  // Patches applied before the migration resolved, replayed over its result.
+  const early = useRef<Partial<JanusSettings>>({});
+  const readyRef = useRef(ready);
 
   useEffect(() => {
-    if (initial) return;
+    if (readyRef.current) return;
     let alive = true;
-    void loadSettings().then((s) => {
-      if (alive) {
-        setSettings(s);
-        setReady(true);
-      }
+    void migrateSettings().then((loaded) => {
+      if (!alive) return;
+      const pending = early.current;
+      early.current = {};
+      const next = coerceSettings({ ...loaded, ...pending });
+      latest.current = next;
+      readyRef.current = true;
+      if (Object.keys(pending).length) saveSettingsSync(next);
+      setSettings(next);
+      setReady(true);
     });
     return () => {
       alive = false;
     };
-  }, [initial]);
+  }, []);
 
   // Push link behaviour down to the plain links module so openExternal() needn't
   // be threaded with settings at every call site.
@@ -82,9 +107,13 @@ export function SettingsProvider({
     if (ready) setAnalyticsEnabled(settings.shareUsageData);
   }, [ready, settings.shareUsageData]);
 
-  const set = useCallback((patch: Partial<JanusSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
-    void updateSettings(patch);
+  const set = useCallback((patch: SettingsPatch) => {
+    const delta = typeof patch === "function" ? patch(latest.current) : patch;
+    const next = { ...latest.current, ...delta };
+    latest.current = next;
+    setSettings(next);
+    if (readyRef.current) saveSettingsSync(next);
+    else early.current = { ...early.current, ...delta };
   }, []);
 
   const value = useMemo(

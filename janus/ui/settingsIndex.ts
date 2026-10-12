@@ -1,0 +1,473 @@
+/**
+ * Settings information architecture + search index.
+ *
+ * Settings is a root page plus one native-stack sub-page per area (route
+ * `SettingsPage: { page }`). {@link SETTINGS_PAGES} names every sub-page;
+ * {@link SETTINGS_INDEX} lists every individual setting with the page it
+ * lives on and extra search words, so the root page's search field can jump
+ * straight to "blur", "swipe", "oled", … ({@link searchSettings}).
+ *
+ * Keep entries in sync when adding a row to a page — the index test checks
+ * every entry points at a real page/route.
+ */
+import type { IoniconName } from "./components/IconButton";
+
+export type SettingsPageId =
+  | "accounts"
+  | "feed"
+  | "comments"
+  | "groups"
+  | "group"
+  | "gestures"
+  | "appearance"
+  | "filters"
+  | "sensitive"
+  | "media"
+  | "privacy"
+  | "about";
+
+export interface SettingsPageMeta {
+  title: string;
+  icon: IoniconName;
+}
+
+export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPageMeta> = {
+  accounts: { title: "Accounts & Instances", icon: "people-outline" },
+  feed: { title: "Feed", icon: "newspaper-outline" },
+  comments: { title: "Comments", icon: "chatbubbles-outline" },
+  groups: { title: "Feed Groups", icon: "albums-outline" },
+  group: { title: "Group", icon: "albums-outline" },
+  gestures: { title: "Gestures", icon: "hand-left-outline" },
+  appearance: { title: "Appearance", icon: "color-palette-outline" },
+  filters: { title: "Muted & Filtered", icon: "eye-off-outline" },
+  sensitive: { title: "Sensitive Content", icon: "warning-outline" },
+  media: { title: "Media & Links", icon: "play-circle-outline" },
+  privacy: { title: "Privacy & Data", icon: "shield-checkmark-outline" },
+  about: { title: "About", icon: "information-circle-outline" },
+};
+
+/** Screens outside Settings that a search hit can open directly. */
+export type SettingsExternalRoute =
+  | "AiLens"
+  | "PlaneMode"
+  | "History"
+  | "Stats";
+
+export interface SettingsIndexEntry {
+  /** Stable id (also the result row's testID suffix). */
+  id: string;
+  /** The row's label as shown on its page. */
+  label: string;
+  /** Where it lives: a sub-page, the root page itself, or another screen. */
+  page: SettingsPageId | "root";
+  route?: SettingsExternalRoute;
+  /** Synonyms and related words (lowercase). */
+  keywords?: string[];
+}
+
+export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
+  // Accounts & Instances
+  {
+    id: "accounts.reddit",
+    label: "Reddit account",
+    page: "accounts",
+    keywords: ["sign in", "log in", "login", "log out", "logout", "user"],
+  },
+  {
+    id: "accounts.lemmy",
+    label: "Lemmy accounts",
+    page: "accounts",
+    keywords: [
+      "sign in",
+      "log in",
+      "login",
+      "log out",
+      "logout",
+      "user",
+      "fediverse",
+    ],
+  },
+  {
+    id: "accounts.addInstance",
+    label: "Add Lemmy instance",
+    page: "accounts",
+    keywords: ["server", "instance", "browse", "hexbear", "lemmy.world"],
+  },
+  {
+    id: "accounts.removeInstance",
+    label: "Remove instance",
+    page: "accounts",
+    keywords: ["server", "delete", "forget"],
+  },
+  // Feed
+  {
+    id: "feed.startOn",
+    label: "Start on",
+    page: "feed",
+    keywords: ["default feed", "subscribed", "all", "local", "home", "launch"],
+  },
+  {
+    id: "feed.sort",
+    label: "Default sort",
+    page: "feed",
+    keywords: ["post sort", "hot", "new", "top", "controversial", "order"],
+  },
+  {
+    id: "feed.topRange",
+    label: "Default Top range",
+    page: "feed",
+    keywords: [
+      "time window",
+      "top posts from",
+      "hour",
+      "day",
+      "week",
+      "month",
+      "year",
+      "controversial",
+    ],
+  },
+  {
+    id: "feed.blend",
+    label: "Feed blend",
+    page: "feed",
+    keywords: ["mix", "balance", "reddit", "lemmy", "ratio"],
+  },
+  {
+    id: "feed.rememberSort",
+    label: "Remember sort per community",
+    page: "feed",
+    keywords: ["sort memory"],
+  },
+  {
+    id: "feed.hideSeen",
+    label: "Hide seen posts",
+    page: "feed",
+    keywords: ["read", "opened", "viewed"],
+  },
+  {
+    id: "feed.clearSeen",
+    label: "Clear seen posts",
+    page: "feed",
+    keywords: ["reset", "read", "opened"],
+  },
+  {
+    id: "feed.crossposts",
+    label: "Collapse cross-posts",
+    page: "feed",
+    keywords: ["duplicates", "reposts", "crosspost", "merge"],
+  },
+  // Comments
+  {
+    id: "comments.sort",
+    label: "Default comment sort",
+    page: "comments",
+    keywords: ["best", "top", "new", "old", "controversial", "hot", "order"],
+  },
+  {
+    id: "comments.automod",
+    label: "Collapse AutoModerator",
+    page: "comments",
+    keywords: ["bot", "automod", "sticky"],
+  },
+  {
+    id: "comments.colors",
+    label: "Color-code commenters",
+    page: "comments",
+    keywords: ["usernames", "colour", "color"],
+  },
+  // Groups
+  {
+    id: "groups.list",
+    label: "Feed groups",
+    page: "groups",
+    keywords: ["multireddit", "multi", "custom feed", "collection"],
+  },
+  {
+    id: "groups.new",
+    label: "New group",
+    page: "groups",
+    keywords: ["create", "multireddit", "custom feed"],
+  },
+  // Gestures
+  {
+    id: "gestures.swipe",
+    label: "Swipe actions",
+    page: "gestures",
+    keywords: [
+      "swipe",
+      "gesture",
+      "upvote",
+      "downvote",
+      "save",
+      "left",
+      "right",
+      "short",
+      "long",
+    ],
+  },
+  {
+    id: "gestures.reset",
+    label: "Reset swipe actions",
+    page: "gestures",
+    keywords: ["defaults", "swipe"],
+  },
+  {
+    id: "root.haptics",
+    label: "Haptic feedback",
+    page: "root",
+    keywords: ["vibration", "vibrate", "taptic", "haptics"],
+  },
+  // Appearance
+  {
+    id: "appearance.theme",
+    label: "Theme",
+    page: "appearance",
+    keywords: ["dark mode", "light mode", "system", "appearance"],
+  },
+  {
+    id: "appearance.accent",
+    label: "Accent color",
+    page: "appearance",
+    keywords: ["colour", "tint", "color", "hex", "custom"],
+  },
+  {
+    id: "appearance.oled",
+    label: "True black",
+    page: "appearance",
+    keywords: ["oled", "amoled", "pure black", "dark"],
+  },
+  {
+    id: "appearance.textSize",
+    label: "Text size",
+    page: "appearance",
+    keywords: ["font", "font size", "larger text", "zoom", "scale"],
+  },
+  {
+    id: "appearance.titleLines",
+    label: "Title lines",
+    page: "appearance",
+    keywords: ["truncate", "title length"],
+  },
+  {
+    id: "appearance.layout",
+    label: "Post layout",
+    page: "appearance",
+    keywords: ["compact", "cards", "density", "comfortable"],
+  },
+  {
+    id: "appearance.feedView",
+    label: "Default feed view",
+    page: "appearance",
+    keywords: ["gallery", "list", "grid", "media"],
+  },
+  {
+    id: "appearance.splitView",
+    label: "Split view",
+    page: "appearance",
+    keywords: ["ipad", "two pane", "sidebar"],
+  },
+  {
+    id: "appearance.appIcon",
+    label: "App icon",
+    page: "appearance",
+    keywords: ["icon"],
+  },
+  // Muted & Filtered
+  {
+    id: "filters.keywords",
+    label: "Filtered keywords",
+    page: "filters",
+    keywords: ["filter", "keyword", "words", "block", "hide"],
+  },
+  {
+    id: "filters.wholeWords",
+    label: "Match whole words only",
+    page: "filters",
+    keywords: ["filter", "keyword"],
+  },
+  {
+    id: "filters.communities",
+    label: "Muted communities",
+    page: "filters",
+    keywords: ["mute", "block", "hide", "subreddit", "unmute"],
+  },
+  {
+    id: "filters.users",
+    label: "Muted users",
+    page: "filters",
+    keywords: ["mute", "block", "hide", "unmute", "people"],
+  },
+  // Sensitive
+  {
+    id: "sensitive.hideNsfw",
+    label: "Hide NSFW posts",
+    page: "sensitive",
+    keywords: ["nsfw", "adult", "18+", "porn"],
+  },
+  {
+    id: "sensitive.blurNsfw",
+    label: "Blur NSFW",
+    page: "sensitive",
+    keywords: ["nsfw", "adult", "blur"],
+  },
+  {
+    id: "sensitive.revealGallery",
+    label: "Reveal NSFW in gallery",
+    page: "sensitive",
+    keywords: ["nsfw", "reel", "gallery", "unblur"],
+  },
+  {
+    id: "sensitive.spoilers",
+    label: "Blur spoilers",
+    page: "sensitive",
+    keywords: ["spoiler", "blur"],
+  },
+  {
+    id: "sensitive.history",
+    label: "Keep NSFW out of History",
+    page: "sensitive",
+    keywords: ["nsfw", "history"],
+  },
+  // Media & Links
+  {
+    id: "media.autoplay",
+    label: "Autoplay videos",
+    page: "media",
+    keywords: ["video", "autoplay", "gif", "muted"],
+  },
+  {
+    id: "media.openLinks",
+    label: "Open links in",
+    page: "media",
+    keywords: ["browser", "safari", "in-app", "links"],
+  },
+  {
+    id: "media.reader",
+    label: "Reader mode",
+    page: "media",
+    keywords: ["reader", "article", "safari"],
+  },
+  {
+    id: "media.browser",
+    label: "Browser app",
+    page: "media",
+    keywords: ["chrome", "firefox", "safari", "default browser"],
+  },
+  // Other screens linked from Settings
+  {
+    id: "route.aiLens",
+    label: "AI Lens",
+    page: "root",
+    route: "AiLens",
+    keywords: ["ai", "detection", "pangram", "chatgpt", "llm", "generated"],
+  },
+  {
+    id: "route.plane",
+    label: "Plane Mode",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["offline", "pack", "download", "flight", "auto-refresh"],
+  },
+  {
+    id: "route.history",
+    label: "Browsing history",
+    page: "privacy",
+    route: "History",
+    keywords: ["history", "visited", "recent"],
+  },
+  {
+    id: "route.stats",
+    label: "Usage stats",
+    page: "privacy",
+    route: "Stats",
+    keywords: ["stats", "activity", "statistics", "time"],
+  },
+  // Privacy & Data
+  {
+    id: "privacy.analytics",
+    label: "Share usage analytics",
+    page: "privacy",
+    keywords: ["analytics", "telemetry", "tracking", "posthog", "privacy"],
+  },
+  {
+    id: "privacy.archive",
+    label: "Archive lookups",
+    page: "privacy",
+    keywords: [
+      "archive",
+      "recovery",
+      "arctic shift",
+      "pullpush",
+      "removed",
+      "deleted",
+    ],
+  },
+  {
+    id: "privacy.imageCache",
+    label: "Clear image cache",
+    page: "privacy",
+    keywords: ["cache", "storage", "space", "images"],
+  },
+  {
+    id: "privacy.resetTips",
+    label: "Reset tips",
+    page: "privacy",
+    keywords: ["hints", "onboarding", "tips"],
+  },
+  // About
+  {
+    id: "about.version",
+    label: "Version",
+    page: "about",
+    keywords: ["build", "about", "update"],
+  },
+  {
+    id: "about.github",
+    label: "Source code on GitHub",
+    page: "about",
+    keywords: ["github", "source", "open source", "bug", "issue"],
+  },
+];
+
+/** Where a result lives, as shown under it ("Appearance", "AI Lens"). */
+export function entryLocation(e: SettingsIndexEntry): string {
+  if (e.page === "root") return "Settings";
+  return SETTINGS_PAGES[e.page].title;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Rank index entries for a query. Every whitespace-separated term must match
+ * the label, a keyword, or the page title; results are ordered label-prefix,
+ * label word-prefix, label substring, then keyword/page matches, ties by index
+ * order. An empty query returns nothing.
+ */
+export function searchSettings(
+  query: string,
+  index: readonly SettingsIndexEntry[] = SETTINGS_INDEX,
+): SettingsIndexEntry[] {
+  const q = norm(query);
+  if (!q) return [];
+  const terms = q.split(" ");
+  const scored: { e: SettingsIndexEntry; score: number; i: number }[] = [];
+  index.forEach((e, i) => {
+    const label = norm(e.label);
+    const words = label.split(/[\s&,/-]+/);
+    const keywords = (e.keywords ?? []).map(norm);
+    const page = norm(entryLocation(e));
+    let score = 0;
+    for (const term of terms) {
+      if (label.startsWith(term)) score += 4;
+      else if (words.some((w) => w.startsWith(term))) score += 3;
+      else if (label.includes(term)) score += 2;
+      else if (keywords.some((k) => k.includes(term))) score += 1.5;
+      else if (page.includes(term)) score += 1;
+      else return; // a term matched nothing: drop the entry
+    }
+    if (label === q) score += 10;
+    scored.push({ e, score, i });
+  });
+  return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((s) => s.e);
+}

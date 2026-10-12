@@ -1,0 +1,117 @@
+import React from "react";
+import { Alert } from "react-native";
+
+import { useSettings } from "../../SettingsContext";
+import { SettingsGroup } from "../../components/ListGroup";
+import {
+  ActionRow,
+  PickerRow,
+  SegmentedRow,
+  ToggleRow,
+} from "../../components/SettingRows";
+import { showToast } from "../../components/Toast";
+import { clearSeenPosts } from "../../../app/seenPosts";
+import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
+import { FEED_MIXES, FEED_MODES, POST_SORTS, TIME_WINDOWS } from "./options";
+
+/** "Clear seen posts" — shared by the Feed and Privacy pages. */
+export function confirmClearSeen(onDone?: () => void): void {
+  Alert.alert(
+    "Clear seen posts?",
+    "Posts you've already opened will show up in your feeds again.",
+    [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Clear",
+        style: "destructive",
+        onPress: async () => {
+          await clearSeenPosts();
+          onDone?.();
+          showToast({
+            message: "Seen posts cleared",
+            icon: "checkmark-circle",
+            tone: "success",
+            haptic: "success",
+          });
+        },
+      },
+    ],
+  );
+}
+
+/**
+ * Feed — what a feed opens with and what it shows. "Start on" and the Top
+ * range only seed a feed when the app launches (S5), so their footer says so;
+ * the default sort applies whenever you open a feed without a remembered sort.
+ */
+export function FeedPage({ navigation }: SettingsPageProps) {
+  const { settings, set } = useSettings();
+  return (
+    <SettingsPageLayout title="Feed" navigation={navigation}>
+      <SettingsGroup
+        first
+        header="Opening"
+        footer="Start on and Default Top range take effect the next time Janus launches."
+      >
+        <PickerRow
+          label="Start on"
+          value={settings.defaultFeed}
+          options={FEED_MODES}
+          onChange={(v) => set({ defaultFeed: v })}
+        />
+        <PickerRow
+          label="Default sort"
+          value={settings.defaultPostSort}
+          options={POST_SORTS}
+          onChange={(v) => set({ defaultPostSort: v })}
+        />
+        <PickerRow
+          label="Default Top range"
+          hint="Also used for Controversial"
+          value={settings.topTimeWindow}
+          options={TIME_WINDOWS}
+          onChange={(v) => set({ topTimeWindow: v })}
+        />
+        <ToggleRow
+          label="Remember sort per community"
+          hint="Reopen each community with the sort you last used."
+          value={settings.rememberCommunitySort}
+          onChange={(v) => set({ rememberCommunitySort: v })}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        header="Mixing"
+        footer="When a feed mixes both networks (All, Subscribed, groups). More ≈ 3 posts to 1."
+      >
+        <SegmentedRow
+          label="Feed blend"
+          value={settings.feedMix}
+          options={FEED_MIXES}
+          onChange={(v) => set({ feedMix: v })}
+        />
+        <ToggleRow
+          label="Collapse cross-posts"
+          hint="Fold the same link or image posted across communities and networks into one card."
+          value={settings.collapseCrossNetwork}
+          onChange={(v) => set({ collapseCrossNetwork: v })}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup header="Seen posts">
+        <ToggleRow
+          label="Hide seen posts"
+          hint="Remove posts you've already opened on the next refresh."
+          value={settings.hideSeenPosts}
+          onChange={(v) => set({ hideSeenPosts: v })}
+        />
+        <ActionRow
+          title="Clear seen posts"
+          icon="refresh-outline"
+          onPress={() => confirmClearSeen()}
+          testID="clear-seen"
+        />
+      </SettingsGroup>
+    </SettingsPageLayout>
+  );
+}

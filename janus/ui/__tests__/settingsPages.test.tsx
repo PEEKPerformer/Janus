@@ -1,0 +1,430 @@
+import React from "react";
+import { Alert } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+
+import { AdapterProvider } from "../AdapterContext";
+import { ToastProvider } from "../components/Toast";
+import { SettingsProvider, useSettings } from "../SettingsContext";
+import { AccountManager } from "../../app/AccountManager";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
+import { makeAdapters, mockNavigation } from "./testUtils";
+import { AccountsPage } from "../screens/settings/AccountsPage";
+import { FiltersPage } from "../screens/settings/FiltersPage";
+import { PrivacyPage } from "../screens/settings/PrivacyPage";
+import { SensitivePage } from "../screens/settings/SensitivePage";
+import { GesturesPage } from "../screens/settings/GesturesPage";
+import { AppearancePage } from "../screens/settings/AppearancePage";
+import { FeedPage } from "../screens/settings/FeedPage";
+import {
+  GroupDetailPage,
+  communityToAddress,
+  withMember,
+} from "../screens/settings/GroupDetailPage";
+import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
+import type { Community } from "../../core/model";
+
+const nav = mockNavigation as any;
+
+/** Latest settings seen by the provider, for assertions. */
+let current: JanusSettings = DEFAULT_SETTINGS;
+function Spy() {
+  current = useSettings().settings;
+  return null;
+}
+
+async function renderPage(
+  ui: React.ReactElement,
+  opts: { settings?: Partial<JanusSettings>; manager?: AccountManager } = {},
+) {
+  const manager = opts.manager ?? AccountManager.fromAdapters(makeAdapters());
+  const r = render(
+    <AdapterProvider manager={manager}>
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...opts.settings }}>
+        <ToastProvider>
+          <Spy />
+          {ui}
+        </ToastProvider>
+      </SettingsProvider>
+    </AdapterProvider>,
+  );
+  // Let AdapterProvider's async group load settle inside act.
+  await act(async () => {});
+  return r;
+}
+
+let alertSpy: jest.SpyInstance;
+let promptSpy: jest.SpyInstance;
+beforeEach(() => {
+  mockNavigation.navigate.mockClear();
+  mockNavigation.goBack.mockClear();
+  alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  promptSpy = jest.spyOn(Alert, "prompt").mockImplementation(() => {});
+});
+afterEach(() => {
+  alertSpy.mockRestore();
+  promptSpy.mockRestore();
+});
+
+/** Run the callback the last Alert.prompt was given. */
+async function answerPrompt(text: string) {
+  const cb = promptSpy.mock.calls.at(-1)![2] as (v: string) => unknown;
+  await act(async () => {
+    await cb(text);
+  });
+}
+
+/** Press the button labelled `text` in the last Alert.alert. */
+async function pressAlertButton(text: string) {
+  const buttons = alertSpy.mock.calls.at(-1)![2] as {
+    text: string;
+    onPress?: () => unknown;
+  }[];
+  await act(async () => {
+    await buttons.find((b) => b.text === text)!.onPress?.();
+  });
+}
+
+describe("SettingsPageScreen", () => {
+  it("renders the page named by the route", async () => {
+    await renderPage(
+      <SettingsPageScreen
+        navigation={nav}
+        route={{ key: "k", name: "SettingsPage", params: { page: "comments" } }}
+      />,
+    );
+    expect(screen.getByText("Comments")).toBeTruthy();
+    expect(screen.getByLabelText("Default comment sort")).toBeTruthy();
+  });
+});
+
+describe("Accounts & Instances", () => {
+  it("lists Reddit and every Lemmy instance in one place", async () => {
+    await renderPage(<AccountsPage navigation={nav} />);
+    expect(screen.getByLabelText("Add a Reddit account")).toBeTruthy();
+    expect(screen.getByText("lemmy.world")).toBeTruthy();
+    expect(
+      screen.getByLabelText("lemmy.world, guest").props.accessibilityValue,
+    ).toEqual({ text: "Guest" });
+  });
+
+  it("signing in keeps you in Settings (S8)", async () => {
+    await renderPage(<AccountsPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Add a Reddit account"));
+    fireEvent.press(screen.getByLabelText("Add a Lemmy account"));
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it("offers instance actions; the default instance can't be removed", async () => {
+    await renderPage(<AccountsPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("lemmy.world, guest"));
+    expect(screen.getByLabelText("Sign in")).toBeTruthy();
+    const remove = screen.getByLabelText("Remove instance");
+    expect(remove.props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("rejects an address that isn't a host without a request", async () => {
+    const fetchSpy = jest.fn();
+    global.fetch = fetchSpy as any;
+    await renderPage(<AccountsPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Add a Lemmy instance to browse"));
+    await answerPrompt("hello world");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Couldn't add instance",
+      expect.stringMatching(/isn't a server address/),
+    );
+  });
+
+  it("validates a new instance against /api/v3/site with the Lemmy UA", async () => {
+    const fetchSpy = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ site_view: { site: { name: "Beehaw" } } }),
+    }));
+    global.fetch = fetchSpy as any;
+    const manager = AccountManager.fromAdapters(makeAdapters());
+    const add = jest
+      .spyOn(manager, "addBrowseInstance")
+      .mockResolvedValue(undefined as any);
+    await renderPage(<AccountsPage navigation={nav} />, { manager });
+    fireEvent.press(screen.getByLabelText("Add a Lemmy instance to browse"));
+    await answerPrompt("https://Beehaw.org/");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://beehaw.org/api/v3/site",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "User-Agent": expect.not.stringContaining("CFNetwork"),
+        }),
+      }),
+    );
+    expect(add).toHaveBeenCalledWith("beehaw.org");
+  });
+
+  it("shows an error instead of saving an unreachable instance", async () => {
+    global.fetch = jest.fn(async () => {
+      throw new Error("offline");
+    }) as any;
+    const manager = AccountManager.fromAdapters(makeAdapters());
+    const add = jest.spyOn(manager, "addBrowseInstance");
+    await renderPage(<AccountsPage navigation={nav} />, { manager });
+    fireEvent.press(screen.getByLabelText("Add a Lemmy instance to browse"));
+    await answerPrompt("lemmy.example.org");
+    expect(add).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Couldn't add instance",
+      expect.stringMatching(/Couldn't reach lemmy.example.org/),
+    );
+  });
+});
+
+describe("Muted & Filtered", () => {
+  const filters = {
+    keywords: ["spoilers"],
+    mutedCommunities: [
+      "lemmy:lemmy.world:community:4521",
+      "reddit:www.reddit.com:community:privacy",
+    ],
+    mutedUsers: ["lemmy:lemmy.world:user:99"],
+    mutedLabels: { "lemmy:lemmy.world:community:4521": "asklemmy@lemmy.ml" },
+    wholeWords: false,
+  } as unknown as JanusSettings["filters"];
+
+  it("names mutes by handle, never by numeric id (S2)", async () => {
+    await renderPage(<FiltersPage navigation={nav} />, {
+      settings: { filters },
+    });
+    expect(screen.getByText("asklemmy@lemmy.ml")).toBeTruthy();
+    expect(screen.getByText("r/privacy")).toBeTruthy();
+    expect(screen.getByText("User on lemmy.world")).toBeTruthy();
+    expect(screen.queryByText(/4521/)).toBeNull();
+  });
+
+  it("unmutes, dropping the label too", async () => {
+    await renderPage(<FiltersPage navigation={nav} />, {
+      settings: { filters },
+    });
+    fireEvent.press(screen.getByLabelText("Unmute asklemmy@lemmy.ml"));
+    expect(current.filters.mutedCommunities).toEqual([
+      "reddit:www.reddit.com:community:privacy",
+    ]);
+    expect(current.filters.mutedLabels).toEqual({});
+  });
+
+  it("adds keywords inline, ignoring case-duplicates", async () => {
+    await renderPage(<FiltersPage navigation={nav} />, {
+      settings: { filters },
+    });
+    const input = screen.getByLabelText("Add a keyword filter");
+    fireEvent.changeText(input, "  Art ");
+    fireEvent(input, "submitEditing");
+    expect(current.filters.keywords).toEqual(["spoilers", "Art"]);
+    fireEvent.changeText(input, "SPOILERS");
+    fireEvent(input, "submitEditing");
+    expect(current.filters.keywords).toEqual(["spoilers", "Art"]);
+    fireEvent.press(screen.getByLabelText("Remove keyword spoilers"));
+    expect(current.filters.keywords).toEqual(["Art"]);
+  });
+
+  it("toggles whole-word matching", async () => {
+    await renderPage(<FiltersPage navigation={nav} />, {
+      settings: { filters },
+    });
+    fireEvent.press(
+      screen.getByRole("switch", { name: "Match whole words only" }),
+    );
+    expect(current.filters.wholeWords).toBe(true);
+  });
+});
+
+describe("Privacy & Data", () => {
+  it("asks before allowing archive lookups, with accurate copy (S7)", async () => {
+    await renderPage(<PrivacyPage navigation={nav} />);
+    const row = screen.getByLabelText("Archive lookups");
+    expect(row.props.accessibilityValue).toEqual({ text: "Ask first" });
+    fireEvent.press(row);
+    fireEvent.press(screen.getByLabelText("Allowed"));
+    const [title, body] = alertSpy.mock.calls.at(-1)!;
+    expect(title).toMatch(/archive lookups/i);
+    expect(body).toMatch(/Nothing is sent until you tap/);
+    expect(current.archiveRecovery).toBe(false);
+    await pressAlertButton("Allow");
+    expect(current.archiveRecovery).toBe(true);
+  });
+
+  it("opens history and stats", async () => {
+    await renderPage(<PrivacyPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Browsing history"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("History");
+    fireEvent.press(screen.getByLabelText("Usage stats"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("Stats");
+  });
+});
+
+describe("Sensitive Content", () => {
+  it("disables blur/reveal while NSFW is hidden (S21)", async () => {
+    await renderPage(<SensitivePage navigation={nav} />, {
+      settings: { hideNsfw: true },
+    });
+    const blur = screen.getByRole("switch", { name: "Blur NSFW" });
+    expect(blur.props.accessibilityState.disabled).toBe(true);
+    expect(
+      screen.getByRole("switch", { name: "Reveal NSFW in gallery" }).props
+        .accessibilityState.disabled,
+    ).toBe(true);
+    expect(screen.getByText(/blurring doesn't apply/)).toBeTruthy();
+  });
+});
+
+describe("Gestures", () => {
+  it("remaps a slot from a picker and resets to defaults", async () => {
+    await renderPage(<GesturesPage navigation={nav} />);
+    expect(
+      screen.getByLabelText("Reset to defaults").props.accessibilityState
+        .disabled,
+    ).toBe(true);
+    fireEvent.press(screen.getByLabelText("Long left swipe"));
+    fireEvent.press(screen.getByLabelText("Downvote"));
+    expect(current.swipe.leftLong).toBe("downvote");
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    expect(current.swipe.leftLong).toBe("none");
+    expect(screen.getByText(/posts in feeds and to comments/)).toBeTruthy();
+  });
+});
+
+describe("Appearance", () => {
+  it("picks a named accent and rejects an invalid custom hex (S14)", async () => {
+    await renderPage(<AppearancePage navigation={nav} />);
+    expect(screen.getByLabelText(/^Preview:/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Gold"));
+    expect(current.themeAccent).toBe("#e1a100");
+    expect(screen.getByLabelText("Gold").props.accessibilityState.checked).toBe(
+      true,
+    );
+    fireEvent.press(screen.getByLabelText("Custom accent color"));
+    await answerPrompt("not-a-colour");
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Not a colour",
+      expect.any(String),
+    );
+    expect(current.themeAccent).toBe("#e1a100");
+  });
+
+  it("steps text size through the seven stops and sets the feed view", async () => {
+    await renderPage(<AppearancePage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Increase Text size"));
+    expect(current.fontScale).toBe(1.1);
+    fireEvent.press(screen.getByLabelText("Default feed view: Gallery"));
+    expect(current.defaultFeedView).toBe("gallery");
+    // Split view is iPad-only (S21).
+    expect(screen.queryByText("Split view")).toBeNull();
+  });
+});
+
+describe("Feed", () => {
+  it("labels launch-only defaults as such (S5)", async () => {
+    await renderPage(<FeedPage navigation={nav} />);
+    expect(screen.getByLabelText("Start on")).toBeTruthy();
+    expect(
+      screen.getByText(/take effect the next time Janus launches/),
+    ).toBeTruthy();
+  });
+});
+
+describe("Group detail (S19)", () => {
+  const group = {
+    id: "g1",
+    name: "Privacy",
+    members: [{ source: "reddit", name: "privacy" }],
+  };
+
+  beforeEach(async () => {
+    await SecureStore.setItemAsync(
+      "janus.feedGroups.v1",
+      JSON.stringify([group]),
+    );
+  });
+
+  it("refuses to add a member twice", async () => {
+    await renderPage(<GroupDetailPage navigation={nav} groupId="g1" />);
+    await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Add by address…"));
+    await answerPrompt("r/Privacy");
+    const stored = JSON.parse(
+      (await SecureStore.getItemAsync("janus.feedGroups.v1"))!,
+    );
+    expect(stored[0].members).toHaveLength(1);
+  });
+
+  it("adds a typed address and removes a member", async () => {
+    await renderPage(<GroupDetailPage navigation={nav} groupId="g1" />);
+    await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Add by address…"));
+    await answerPrompt("privacy@lemmy.ml");
+    await waitFor(() =>
+      expect(screen.getByText("privacy@lemmy.ml")).toBeTruthy(),
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Remove r/privacy from Privacy"));
+    });
+    await waitFor(() => expect(screen.queryByText("r/privacy")).toBeNull());
+  });
+
+  it("undoes a removal from the toast", async () => {
+    await renderPage(<GroupDetailPage navigation={nav} groupId="g1" />);
+    await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Remove r/privacy from Privacy"));
+    });
+    await waitFor(() => expect(screen.queryByText("r/privacy")).toBeNull());
+    await act(async () => {
+      fireEvent.press(screen.getByText("Undo"));
+    });
+    await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
+  });
+
+  it("explains a missing group instead of crashing", async () => {
+    await renderPage(<GroupDetailPage navigation={nav} groupId="nope" />);
+    expect(screen.getByText("This group no longer exists")).toBeTruthy();
+  });
+});
+
+describe("group member helpers", () => {
+  it("maps picked communities to their home address", async () => {
+    const lemmyRemote = {
+      source: "lemmy",
+      instance: "lemmy.world",
+      name: "asklemmy",
+      handle: "asklemmy@lemmy.ml",
+    } as Community;
+    expect(communityToAddress(lemmyRemote)).toEqual({
+      source: "lemmy",
+      name: "asklemmy",
+      instance: "lemmy.ml",
+    });
+    const lemmyLocal = { ...lemmyRemote, handle: "asklemmy" } as Community;
+    expect(communityToAddress(lemmyLocal).instance).toBe("lemmy.world");
+    const reddit = {
+      source: "reddit",
+      instance: "www.reddit.com",
+      name: "privacy",
+      handle: "r/privacy",
+    } as Community;
+    expect(communityToAddress(reddit)).toEqual({
+      source: "reddit",
+      name: "privacy",
+    });
+  });
+
+  it("dedupes members case-insensitively", async () => {
+    const m = [{ source: "reddit" as const, name: "privacy" }];
+    expect(withMember(m, { source: "reddit", name: "Privacy" })).toBeNull();
+    expect(withMember(m, { source: "reddit", name: "linux" })).toHaveLength(2);
+  });
+});

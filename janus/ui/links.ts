@@ -44,6 +44,24 @@ function browserSchemeUrl(
   return null;
 }
 
+/**
+ * Whether a specific browser app is installed (Settings shows "Not installed"
+ * on its picker option). "default" (Safari) always is. Relies on the schemes
+ * declared in LSApplicationQueriesSchemes; any failure reads as installed so
+ * the option is never wrongly greyed out.
+ */
+export async function isBrowserInstalled(
+  browser: LinkPreferences["externalBrowser"],
+): Promise<boolean> {
+  const probe = browserSchemeUrl(browser, "https://example.com");
+  if (!probe) return true;
+  try {
+    return await Linking.canOpenURL(probe);
+  } catch {
+    return true;
+  }
+}
+
 /** Synced from settings; defaults are safe before the first sync. */
 export function setLinkPreferences(prefs: Partial<LinkPreferences>): void {
   linkPrefs = { ...linkPrefs, ...prefs };
@@ -87,16 +105,24 @@ export async function openExternal(
       });
       return true;
     }
-    // Browser mode with a specific browser: try its scheme, fall back to system.
+    // Browser mode with a specific browser: open its scheme directly and fall
+    // back to the system browser if it isn't installed. Not gated on
+    // canOpenURL — that answers false for any scheme missing from
+    // LSApplicationQueriesSchemes (app.config.ts), and openURL rejecting is
+    // the reliable "not installed" signal anyway.
     if (
       prefs.linkHandling === "browser" &&
       prefs.externalBrowser !== "default" &&
       HTTP_SCHEME.test(target)
     ) {
       const alt = browserSchemeUrl(prefs.externalBrowser, target);
-      if (alt && (await Linking.canOpenURL(alt))) {
-        await Linking.openURL(alt);
-        return true;
+      if (alt) {
+        try {
+          await Linking.openURL(alt);
+          return true;
+        } catch {
+          /* browser not installed — fall through to the system browser */
+        }
       }
     }
     const ok = await Linking.canOpenURL(target);

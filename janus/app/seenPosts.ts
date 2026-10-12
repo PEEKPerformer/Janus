@@ -63,6 +63,29 @@ export async function flushSeen(): Promise<void> {
   }
 }
 
+/** How many posts are currently remembered as seen (after init). */
+export function seenCount(): number {
+  return order.length;
+}
+
+/**
+ * Forget every seen post (Settings → "Clear seen posts"): previously opened
+ * posts show up in feeds again on the next refresh.
+ */
+export async function clearSeenPosts(): Promise<void> {
+  cache = new Set();
+  order = [];
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  try {
+    await SecureStore.deleteItemAsync(KEY);
+  } catch {
+    /* non-fatal: the empty in-memory set still applies this session */
+  }
+}
+
 /** Test-only: drop in-memory state so each test starts clean. */
 export function __resetSeenPosts(): void {
   cache = null;

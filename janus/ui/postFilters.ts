@@ -1,5 +1,6 @@
 import type { Post } from "../core/model";
 import type { PostFilters } from "../app/settingsStore";
+import { parseId, type JanusId, type SourceKind } from "../core/ids";
 
 /**
  * Client-side, source-agnostic feed filtering. Muting a community or user and
@@ -22,20 +23,169 @@ function postText(post: Post): string {
   return `${post.title}\n${post.body.text ?? post.body.markdown ?? ""}`.toLowerCase();
 }
 
+/** Letters/digits (incl. accented + CJK) count as word characters. */
+const WORD_CHAR = /[a-z0-9_\u00c0-\uffff]/i;
+
+/**
+ * Whole-word containment: `needle` occurs in `haystack` with a non-word
+ * character (or the text edge) on both sides. Multi-word needles work —
+ * only their outer edges are checked. Avoids \b, which treats every
+ * non-ASCII letter as a boundary.
+ */
+export function containsWord(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  let from = 0;
+  for (;;) {
+    const i = haystack.indexOf(needle, from);
+    if (i < 0) return false;
+    const before = i > 0 ? haystack[i - 1] : "";
+    const after = haystack[i + needle.length] ?? "";
+    const edgeL = !before || !WORD_CHAR.test(before);
+    const edgeR = !after || !WORD_CHAR.test(after);
+    if (edgeL && edgeR) return true;
+    from = i + 1;
+  }
+}
+
+type MuteKind = "community" | "user";
+
+/**
+ * Federation-stable address for a community/user ("lemmy:community:
+ * asklemmy@lemmy.ml"), from its instance-local id + the handle the source
+ * gave us. Lemmy ids are numeric per fetching instance, so the same community
+ * read through lemmy.world and lemmy.ml has two ids — but one address. Local
+ * Lemmy handles are bare ("asklemmy"); the id's instance qualifies them.
+ */
+export function federatedAddress(
+  id: string,
+  handle: string | undefined,
+  kind: MuteKind,
+): string | null {
+  if (!handle) return null;
+  let source: SourceKind;
+  let instance: string;
+  try {
+    ({ source, instance } = parseId(id as JanusId));
+  } catch {
+    return null;
+  }
+  let h = handle
+    .trim()
+    .toLowerCase()
+    .replace(/^[!@]/, "")
+    .replace(/^\/?(r|u|c)\//, "");
+  if (!h) return null;
+  if (source === "lemmy" && !h.includes("@")) h = `${h}@${instance}`;
+  return `${source}:${kind}:${h}`;
+}
+
+interface MuteIndex {
+  communities: Set<string>;
+  users: Set<string>;
+  communityAddrs: Set<string>;
+  userAddrs: Set<string>;
+}
+
+// One index per filters object (settings are immutable snapshots), so a feed
+// of hundreds of posts doesn't rebuild the sets per post.
+const muteIndexCache = new WeakMap<PostFilters, MuteIndex>();
+
+function muteIndex(filters: PostFilters): MuteIndex {
+  const hit = muteIndexCache.get(filters);
+  if (hit) return hit;
+  const labels = filters.mutedLabels ?? {};
+  const addrs = (ids: readonly string[], kind: MuteKind) =>
+    new Set(
+      ids
+        .map((id) => federatedAddress(id, labels[id], kind))
+        .filter((a): a is string => !!a),
+    );
+  const idx: MuteIndex = {
+    communities: new Set(filters.mutedCommunities),
+    users: new Set(filters.mutedUsers),
+    communityAddrs: addrs(filters.mutedCommunities, "community"),
+    userAddrs: addrs(filters.mutedUsers, "user"),
+  };
+  muteIndexCache.set(filters, idx);
+  return idx;
+}
+
 /** True if the post should be HIDDEN under the given filters. */
 export function isFiltered(post: Post, opts: FilterOptions): boolean {
   const { filters, hideNsfw } = opts;
   if (hideNsfw && post.isNSFW) return true;
-  if (filters.mutedCommunities.includes(post.community.id)) return true;
-  if (filters.mutedUsers.includes(post.author.id)) return true;
+  const mutes = muteIndex(filters);
+  if (mutes.communities.has(post.community.id)) return true;
+  if (mutes.users.has(post.author.id)) return true;
+  if (mutes.communityAddrs.size) {
+    const a = federatedAddress(
+      post.community.id,
+      post.community.handle,
+      "community",
+    );
+    if (a && mutes.communityAddrs.has(a)) return true;
+  }
+  if (mutes.userAddrs.size) {
+    const a = federatedAddress(post.author.id, post.author.handle, "user");
+    if (a && mutes.userAddrs.has(a)) return true;
+  }
   if (filters.keywords.length) {
     const haystack = postText(post);
     const needles = filters.keywords
       .map((k) => k.trim().toLowerCase())
       .filter(Boolean);
-    if (needles.some((n) => haystack.includes(n))) return true;
+    const hit = filters.wholeWords
+      ? needles.some((n) => containsWord(haystack, n))
+      : needles.some((n) => haystack.includes(n));
+    if (hit) return true;
   }
   return false;
+}
+
+export interface MuteDescription {
+  /** "r/privacy", "asklemmy@lemmy.ml", "u/spez", or a fallback. */
+  title: string;
+  source: SourceKind | null;
+  /** Origin host, for the fallback subtitle. */
+  instance?: string;
+}
+
+/**
+ * How Settings names a mute. Prefers the handle captured at mute time
+ * (`mutedLabels`); without one, Reddit ids still carry the name, while Lemmy
+ * ids are numeric — so those read "Community on lemmy.world".
+ */
+export function describeMute(
+  id: string,
+  label: string | undefined,
+  kind: MuteKind,
+): MuteDescription {
+  let parts: ReturnType<typeof parseId> | null = null;
+  try {
+    parts = parseId(id as JanusId);
+  } catch {
+    parts = null;
+  }
+  if (!parts) return { title: label || id, source: null };
+  const { source, instance, nativeId } = parts;
+  const prefix = kind === "community" ? "r/" : "u/";
+  if (source === "reddit") {
+    const bare = (label || nativeId).replace(/^\/?(r|u)\//i, "");
+    return { title: `${prefix}${bare}`, source, instance };
+  }
+  if (label) {
+    const bare = label.replace(/^[!@]/, "").replace(/^\/?(c|u)\//i, "");
+    return {
+      title: bare.includes("@") ? bare : `${bare}@${instance}`,
+      source,
+      instance,
+    };
+  }
+  return {
+    title: `${kind === "community" ? "Community" : "User"} on ${instance}`,
+    source,
+    instance,
+  };
 }
 
 /** Drop every filtered post from a list, preserving order. */

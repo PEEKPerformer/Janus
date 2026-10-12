@@ -111,6 +111,18 @@ export async function addBrowseInstance(instance: string): Promise<string[]> {
   return unique;
 }
 
+/** Forget a browse instance (the caller handles any account on it first). */
+export async function removeBrowseInstance(
+  instance: string,
+): Promise<string[]> {
+  const target = instance.toLowerCase();
+  const next = (await loadBrowseInstances()).filter(
+    (i) => i.toLowerCase() !== target,
+  );
+  await saveBrowseInstances(next);
+  return next;
+}
+
 /**
  * One-time import of the pre-multi-account Lemmy session + instance into the new
  * store. Runs only when the new accounts key is still absent, so it's

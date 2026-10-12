@@ -1,0 +1,41 @@
+import React from "react";
+
+import { useSettings } from "../../SettingsContext";
+import { SettingsGroup } from "../../components/ListGroup";
+import { PickerRow, ToggleRow } from "../../components/SettingRows";
+import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
+import { COMMENT_SORTS } from "./options";
+
+/** Comments — how threads open and read. */
+export function CommentsPage({ navigation }: SettingsPageProps) {
+  const { settings, set } = useSettings();
+  return (
+    <SettingsPageLayout title="Comments" navigation={navigation}>
+      <SettingsGroup
+        first
+        footer="Reddit has no Hot comment sort and Lemmy has no Best, so each uses the other where it's missing."
+      >
+        <PickerRow
+          label="Default comment sort"
+          value={settings.defaultCommentSort}
+          options={COMMENT_SORTS}
+          onChange={(v) => set({ defaultCommentSort: v })}
+        />
+      </SettingsGroup>
+      <SettingsGroup footer="OP's name keeps the accent colour.">
+        <ToggleRow
+          label="Collapse AutoModerator"
+          hint="Start AutoModerator and bot comments collapsed."
+          value={settings.collapseAutoModerator}
+          onChange={(v) => set({ collapseAutoModerator: v })}
+        />
+        <ToggleRow
+          label="Color-code commenters"
+          hint="Give each commenter a stable colour so the same person is easy to follow."
+          value={settings.colorizeUsernames}
+          onChange={(v) => set({ colorizeUsernames: v })}
+        />
+      </SettingsGroup>
+    </SettingsPageLayout>
+  );
+}

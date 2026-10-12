@@ -1,0 +1,82 @@
+import React, { useEffect, useState } from "react";
+
+import { useSettings } from "../../SettingsContext";
+import { SettingsGroup } from "../../components/ListGroup";
+import {
+  PickerRow,
+  SegmentedRow,
+  ToggleRow,
+} from "../../components/SettingRows";
+import { isBrowserInstalled } from "../../links";
+import type { ExternalBrowser } from "../../../app/settingsStore";
+import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
+import { BROWSERS, LINK_HANDLING } from "./options";
+
+/** Media & Links — video playback and where web links open. */
+export function MediaPage({ navigation }: SettingsPageProps) {
+  const { settings, set } = useSettings();
+  const inApp = settings.linkHandling === "in-app";
+  // Mark browsers that aren't installed (their links would open in Safari).
+  const [missing, setMissing] = useState<ExternalBrowser[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(
+      (["chrome", "firefox"] as const).map(async (b) =>
+        (await isBrowserInstalled(b)) ? null : b,
+      ),
+    ).then((r) => {
+      if (alive) setMissing(r.filter((b): b is "chrome" | "firefox" => !!b));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const browsers = BROWSERS.map((b) =>
+    missing.includes(b.id)
+      ? { ...b, subtitle: "Not installed — links open in Safari" }
+      : b,
+  );
+
+  return (
+    <SettingsPageLayout title="Media & Links" navigation={navigation}>
+      <SettingsGroup first header="Media">
+        <ToggleRow
+          label="Autoplay videos"
+          hint="Play feed videos automatically, muted."
+          value={settings.autoplayVideo}
+          onChange={(v) => set({ autoplayVideo: v })}
+        />
+      </SettingsGroup>
+      <SettingsGroup
+        header="Links"
+        footer={
+          inApp
+            ? "Janus opens web links in a Safari sheet without leaving the app."
+            : "Web links leave Janus and open in the browser app you pick."
+        }
+      >
+        <SegmentedRow
+          label="Open links in"
+          value={settings.linkHandling}
+          options={LINK_HANDLING}
+          onChange={(v) => set({ linkHandling: v })}
+        />
+        {inApp ? (
+          <ToggleRow
+            label="Reader mode"
+            hint="Open articles in a clutter-free reader when possible."
+            value={settings.readerMode}
+            onChange={(v) => set({ readerMode: v })}
+          />
+        ) : (
+          <PickerRow
+            label="Browser app"
+            value={settings.externalBrowser}
+            options={browsers}
+            onChange={(v) => set({ externalBrowser: v })}
+          />
+        )}
+      </SettingsGroup>
+    </SettingsPageLayout>
+  );
+}

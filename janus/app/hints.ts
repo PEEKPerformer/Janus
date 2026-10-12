@@ -53,6 +53,18 @@ export function markHintSeen(id: string): void {
   save({ ...state, seen: [...state.seen, id] });
 }
 
+/**
+ * Settings → "Reset tips": every one-time hint and waved-off series
+ * suggestion becomes eligible to show again.
+ */
+export function resetHints(): void {
+  try {
+    store.remove(KEY);
+  } catch {
+    save({ seen: [], dismissedSeries: [] });
+  }
+}
+
 const seriesId = (communityId: string, seriesKey: string) =>
   `${communityId} ${seriesKey}`;
 

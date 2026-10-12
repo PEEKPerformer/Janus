@@ -16,6 +16,7 @@ import { AdapterProvider, useAdapters } from "./AdapterContext";
 import { BackgroundPackService } from "./backgroundPack";
 import { FeedScreen } from "./screens/FeedScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { SettingsPageScreen } from "./screens/settings/SettingsPageScreen";
 import { PostScreen } from "./screens/PostScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ComposeScreen } from "./screens/ComposeScreen";
@@ -234,12 +235,12 @@ function NavShell() {
         <Stack.Screen
           name="Post"
           component={PostScreen}
-          options={{ title: "Post" }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="Profile"
           component={ProfileScreen}
-          options={({ route }) => ({ title: route.params.handle })}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="Compose"
@@ -269,6 +270,11 @@ function NavShell() {
         <Stack.Screen
           name="Settings"
           component={SettingsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SettingsPage"
+          component={SettingsPageScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen

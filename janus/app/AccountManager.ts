@@ -1,5 +1,6 @@
 import type { SourceAdapter, AccountRef, SecretBundle } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
+import { LEMMY_USER_AGENT } from "../sources/lemmy/lemmy-adapter";
 import {
   loadAccounts,
   loadBrowseInstances,
@@ -7,6 +8,7 @@ import {
   upsertAccount,
   removeAccount,
   addBrowseInstance,
+  removeBrowseInstance as removeStoredBrowseInstance,
   accountId,
   type StoredAccount,
 } from "./accountStore";
@@ -219,6 +221,24 @@ export class AccountManager {
     return adapter;
   }
 
+  /**
+   * Stop browsing a Lemmy instance: drop its adapter from the registry and
+   * forget it. Refuses the default instance (init() would re-add it anyway)
+   * and any instance with a signed-in account — log out first, so a stored
+   * secret never outlives the instance the UI shows it under.
+   */
+  async removeBrowseInstance(instance: string): Promise<void> {
+    const inst = instance.toLowerCase();
+    if (inst === this.defaultLemmyInstance)
+      throw new Error(`${inst} is the default instance and can't be removed.`);
+    const key = adapterKey("lemmy", inst);
+    const adapter = this.registry.get(key);
+    if (adapter && !adapter.account.isGuest)
+      throw new Error(`Log out of ${inst} before removing it.`);
+    this.registry.delete(key);
+    await removeStoredBrowseInstance(inst);
+  }
+
   /** Synchronously ensure a Lemmy adapter exists (persisting the choice in the background). */
   ensureLemmyInstance(instance: string): SourceAdapter {
     const adapter = this.ensureLemmy(instance);
@@ -275,3 +295,74 @@ export class AccountManager {
 }
 
 export { accountId };
+
+/** A bare host like "lemmy.world" or "lemmy.example.org:8536". */
+const HOST_RE =
+  /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{2,5})?$/;
+
+export type InstanceCheck =
+  | { ok: true; instance: string; name?: string }
+  | { ok: false; instance: string; error: string };
+
+type CheckFetch = (
+  url: string,
+  init: { headers: Record<string, string>; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+/**
+ * Confirm `instance` (already normalized to a bare host) is a reachable Lemmy
+ * server before it's saved: shape-check the host, then GET /api/v3/site and
+ * require a `site_view`. Sends {@link LEMMY_USER_AGENT} — lemmy.ml drops iOS's
+ * default CFNetwork UA. Never throws; the error string is user-facing.
+ */
+export async function validateLemmyInstance(
+  instance: string,
+  fetchImpl: CheckFetch = fetch as unknown as CheckFetch,
+  timeoutMs = 10000,
+): Promise<InstanceCheck> {
+  const host = instance.trim().toLowerCase();
+  if (!HOST_RE.test(host))
+    return {
+      ok: false,
+      instance: host,
+      error: `"${instance}" isn't a server address. Use a host like lemmy.world.`,
+    };
+  const ctrl =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(`https://${host}/api/v3/site`, {
+      headers: { "User-Agent": LEMMY_USER_AGENT, Accept: "application/json" },
+      signal: ctrl?.signal,
+    });
+    if (!res.ok)
+      return {
+        ok: false,
+        instance: host,
+        error: `${host} answered with HTTP ${res.status} — it may not be a Lemmy server.`,
+      };
+    const body = (await res.json()) as {
+      site_view?: { site?: { name?: unknown } };
+    } | null;
+    if (!body?.site_view)
+      return {
+        ok: false,
+        instance: host,
+        error: `${host} doesn't look like a Lemmy server.`,
+      };
+    const name = body.site_view.site?.name;
+    return {
+      ok: true,
+      instance: host,
+      name: typeof name === "string" ? name : undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      instance: host,
+      error: `Couldn't reach ${host}. Check the address and your connection.`,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

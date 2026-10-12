@@ -1,40 +1,105 @@
 import React from "react";
-import { Alert } from "react-native";
-import { fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { renderWithAdapters, mockNavigation } from "./testUtils";
 
-describe("SettingsScreen", () => {
-  it("renders the management sections and the guest Lemmy instance", () => {
-    renderWithAdapters(
-      <SettingsScreen navigation={mockNavigation as any} route={{} as any} />,
-    );
+async function renderRoot() {
+  const r = renderWithAdapters(
+    <SettingsProvider initial={DEFAULT_SETTINGS}>
+      <SettingsScreen navigation={mockNavigation as any} route={{} as any} />
+    </SettingsProvider>,
+  );
+  // Let AdapterProvider's async group load settle inside act.
+  await act(async () => {});
+  return r;
+}
 
+beforeEach(() => {
+  mockNavigation.navigate.mockClear();
+  mockNavigation.goBack.mockClear();
+});
+
+describe("SettingsScreen (root)", () => {
+  it("renders the inset-grouped index with current values", async () => {
+    await renderRoot();
     expect(screen.getByText("Settings")).toBeTruthy();
-    expect(screen.getByText("ACCOUNTS")).toBeTruthy();
-    expect(screen.getByText("LEMMY INSTANCES")).toBeTruthy();
-    expect(screen.getByText("GROUPS")).toBeTruthy();
-
-    // No accounts in the mock (guests) → the hint + add buttons show.
-    expect(screen.getByText(/Not signed in anywhere yet/i)).toBeTruthy();
-    expect(screen.getByLabelText("Add a Reddit account")).toBeTruthy();
-    expect(screen.getByLabelText("Add a Lemmy account")).toBeTruthy();
-
-    // The mock Lemmy adapter's instance is listed as a browseable instance.
-    expect(screen.getByText("lemmy.world")).toBeTruthy();
+    for (const h of ["Browsing", "Look & Feel", "Content", "General"])
+      expect(screen.getByText(h)).toBeTruthy();
+    // Guest everywhere in the mock → the accounts card says so.
+    expect(screen.getByText("Not signed in")).toBeTruthy();
+    expect(screen.getByText("0 accounts · 1 Lemmy instance")).toBeTruthy();
+    // Values answer the common questions without drilling in.
+    expect(screen.getByLabelText("Feed").props.accessibilityValue).toEqual({
+      text: "Subscribed",
+    });
+    expect(
+      screen.getByLabelText("Appearance").props.accessibilityValue,
+    ).toEqual({ text: "System" });
   });
 
-  it("confirms before enabling archive recovery, and discloses the data flow", () => {
-    const spy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-    renderWithAdapters(
-      <SettingsScreen navigation={mockNavigation as any} route={{} as any} />,
+  it("pushes sub-pages and the screens it links to", async () => {
+    await renderRoot();
+    fireEvent.press(screen.getByLabelText(/Accounts & Instances/));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "accounts",
+    });
+    fireEvent.press(screen.getByLabelText("Gestures"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "gestures",
+    });
+    fireEvent.press(
+      screen.getByLabelText("AI Lens — on-device AI writing detection"),
     );
-    fireEvent(screen.getByLabelText("Archive recovery"), "valueChange", true);
-    // Turning it on does not silently flip; it asks first and names the cost.
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [title, body] = spy.mock.calls[0];
-    expect(title).toMatch(/archive recovery/i);
-    expect(body).toMatch(/sent to third-party/i);
-    spy.mockRestore();
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("AiLens");
+    fireEvent.press(screen.getByLabelText("Plane Mode"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("PlaneMode");
+  });
+
+  it("shows AI Lens and Plane Mode auto modes as row values", async () => {
+    await renderRoot();
+    expect(
+      screen.getByLabelText("AI Lens — on-device AI writing detection").props
+        .accessibilityValue.text,
+    ).toMatch(/^Auto: /);
+    expect(
+      screen.getByLabelText("Plane Mode").props.accessibilityValue.text,
+    ).toBe("Auto: On open");
+  });
+
+  it("toggles haptics inline", async () => {
+    await renderRoot();
+    const row = screen.getByRole("switch", { name: "Haptic feedback" });
+    expect(row.props.accessibilityState.checked).toBe(true);
+    fireEvent.press(row);
+    expect(
+      screen.getByRole("switch", { name: "Haptic feedback" }).props
+        .accessibilityState.checked,
+    ).toBe(false);
+  });
+
+  it("searches every setting and opens the page that holds it", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "oled");
+    expect(screen.queryByText("Browsing")).toBeNull();
+    fireEvent.press(screen.getByLabelText("True black"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "appearance",
+    });
+  });
+
+  it("says so when nothing matches, and clears", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "zzqx");
+    expect(screen.getByText(/No settings match/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    expect(screen.getByText("Browsing")).toBeTruthy();
+  });
+
+  it("goes back with the header's Back button", async () => {
+    await renderRoot();
+    fireEvent.press(screen.getByLabelText("Back"));
+    expect(mockNavigation.goBack).toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { createMMKV } from "react-native-mmkv";
 import type { JanusId } from "../core/ids";
 
 /**
@@ -8,9 +9,12 @@ import type { JanusId } from "../core/ids";
  * that are intrinsically per-origin (which account, which instance) live in
  * {@link ./accountStore}; everything here is source-agnostic behaviour/appearance.
  *
- * Persisted as one JSON blob under a versioned key, matching the other stores.
- * Unknown/missing fields fall back to {@link DEFAULT_SETTINGS}, so adding a field
- * later is forward-compatible with an old stored blob.
+ * Persisted as one JSON blob in MMKV (synchronous, so every write lands in
+ * call order and a launch can read settings before the first frame). Older
+ * builds kept the blob in the Keychain (SecureStore); {@link migrateSettings}
+ * copies it over exactly once. Unknown/missing fields fall back to
+ * {@link DEFAULT_SETTINGS}, so adding a field later is forward-compatible with
+ * an old stored blob.
  */
 
 export type PostLayout = "compact" | "comfortable";
@@ -24,6 +28,8 @@ export type LinkHandling = "in-app" | "browser";
  * whose centre of gravity is one network. Single-source feeds ignore this.
  */
 export type FeedMix = "balanced" | "reddit" | "lemmy";
+/** What a feed opens as when it has no per-community override. */
+export type FeedView = "list" | "gallery";
 
 /** Actions a swipe slot can map to. Limited to what the feed can actually do. */
 export type SwipeActionId = "none" | "upvote" | "downvote" | "save";
@@ -41,12 +47,24 @@ export interface SwipeConfig {
 }
 
 export interface PostFilters {
-  /** Case-insensitive substrings; a post matching any is hidden. */
+  /** Case-insensitive keywords; a post matching any is hidden. */
   keywords: string[];
   /** JanusIds of communities whose posts are hidden everywhere. */
   mutedCommunities: JanusId[];
   /** JanusIds of authors whose posts are hidden everywhere. */
   mutedUsers: JanusId[];
+  /**
+   * Human handle per muted id, captured when muting ("r/privacy",
+   * "asklemmy@lemmy.ml", "alice@lemmy.world"). Lemmy ids are numeric and
+   * instance-local, so this is the only way Settings can name a mute — and the
+   * federation-stable address {@link ../ui/postFilters} matches on so a mute
+   * holds when the same community arrives through another instance.
+   * Optional in the type (literal filters in tests/callers), always set by
+   * {@link coerceSettings}.
+   */
+  mutedLabels?: Record<string, string>;
+  /** Match keywords as whole words ("art" no longer hides "party"). */
+  wholeWords?: boolean;
 }
 
 /** Which browser external links open in when linkHandling is "browser". */
@@ -73,6 +91,8 @@ export interface JanusSettings {
   titleMaxLines: number;
   /** Autoplay feed videos (muted) instead of tap-to-play. */
   autoplayVideo: boolean;
+  /** Global default for list vs gallery (a community's own choice wins). */
+  defaultFeedView: FeedView;
   // Feed behaviour
   defaultFeed: FeedMode;
   feedMix: FeedMix;
@@ -140,6 +160,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   blurSpoilers: true,
   titleMaxLines: 3,
   autoplayVideo: false,
+  defaultFeedView: "list",
   defaultFeed: "subscribed",
   feedMix: "balanced",
   defaultPostSort: "hot",
@@ -160,10 +181,21 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   readerMode: false,
   haptics: true,
   swipe: { ...DEFAULT_SWIPE },
-  filters: { keywords: [], mutedCommunities: [], mutedUsers: [] },
+  filters: {
+    keywords: [],
+    mutedCommunities: [],
+    mutedUsers: [],
+    mutedLabels: {},
+    wholeWords: false,
+  },
 };
 
-const KEY = "janus.settings.v1";
+/** Legacy Keychain key (pre-MMKV); read once by {@link migrateSettings}. */
+const LEGACY_KEY = "janus.settings.v1";
+const store = createMMKV({ id: "janus.settings.v2" });
+const KEY = "settings";
+/** Set once the legacy blob has been read successfully (or found absent). */
+const MIGRATED_KEY = "migratedFromKeychain";
 
 const FONT_MIN = 0.85;
 const FONT_MAX = 1.4;
@@ -184,6 +216,14 @@ function asStringArray(v: unknown): string[] {
   return Array.isArray(v)
     ? v.filter((x): x is string => typeof x === "string")
     : [];
+}
+
+function asStringRecord(v: unknown): Record<string, string> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v as Record<string, unknown>))
+    if (typeof val === "string" && val) out[k] = val;
+  return out;
 }
 
 function coerceSwipe(v: unknown): SwipeConfig {
@@ -243,6 +283,11 @@ export function coerceSettings(raw: unknown): JanusSettings {
         : 3,
     autoplayVideo:
       typeof o.autoplayVideo === "boolean" ? o.autoplayVideo : false,
+    defaultFeedView: oneOf(
+      o.defaultFeedView,
+      ["list", "gallery"] as const,
+      "list",
+    ),
     defaultFeed: oneOf(
       o.defaultFeed,
       ["subscribed", "all", "local"] as const,
@@ -301,38 +346,125 @@ export function coerceSettings(raw: unknown): JanusSettings {
     readerMode: typeof o.readerMode === "boolean" ? o.readerMode : false,
     haptics: typeof o.haptics === "boolean" ? o.haptics : true,
     swipe: coerceSwipe(o.swipe),
-    filters: {
-      keywords: asStringArray((o.filters as Record<string, unknown>)?.keywords),
-      mutedCommunities: asStringArray(
-        (o.filters as Record<string, unknown>)?.mutedCommunities,
-      ) as JanusId[],
-      mutedUsers: asStringArray(
-        (o.filters as Record<string, unknown>)?.mutedUsers,
-      ) as JanusId[],
-    },
+    filters: coerceFilters(o.filters),
   };
 }
 
-export async function loadSettings(): Promise<JanusSettings> {
+function coerceFilters(raw: unknown): PostFilters {
+  const f = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const mutedCommunities = asStringArray(f.mutedCommunities) as JanusId[];
+  const mutedUsers = asStringArray(f.mutedUsers) as JanusId[];
+  // Labels only for ids still muted — unmuting elsewhere can't leave orphans.
+  const live = new Set<string>([...mutedCommunities, ...mutedUsers]);
+  const labels = asStringRecord(f.mutedLabels);
+  const mutedLabels: Record<string, string> = {};
+  for (const [id, label] of Object.entries(labels))
+    if (live.has(id)) mutedLabels[id] = label;
+  return {
+    keywords: asStringArray(f.keywords),
+    mutedCommunities,
+    mutedUsers,
+    mutedLabels,
+    wholeWords: typeof f.wholeWords === "boolean" ? f.wholeWords : false,
+  };
+}
+
+/**
+ * Synchronous read of the MMKV blob. Returns null when the one-time Keychain
+ * migration hasn't completed yet (the caller must await {@link loadSettings}),
+ * so a fresh MMKV store is never mistaken for "the user has no settings".
+ */
+export function readSettingsSync(): JanusSettings | null {
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
+    if (store.getString(MIGRATED_KEY) !== "1") return null;
+    const raw = store.getString(KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     return coerceSettings(JSON.parse(raw));
+  } catch {
+    // A corrupt blob is unrecoverable either way; boot with defaults.
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/**
+ * One-time copy of the legacy Keychain blob into MMKV. The migrated marker is
+ * written ONLY after the Keychain read succeeded (value or genuinely absent):
+ * a transient Keychain failure leaves it unset so the next launch retries,
+ * instead of the defaults this session started from silently becoming the
+ * user's settings forever. The legacy key is left in place as a backup.
+ */
+export async function migrateSettings(): Promise<JanusSettings> {
+  let legacy: string | null;
+  try {
+    legacy = await SecureStore.getItemAsync(LEGACY_KEY);
+  } catch {
+    return readMmkvBlob();
+  }
+  let next: JanusSettings;
+  try {
+    next = legacy ? coerceSettings(JSON.parse(legacy)) : readMmkvBlob();
+  } catch {
+    next = readMmkvBlob();
+  }
+  try {
+    store.set(KEY, JSON.stringify(next));
+    store.set(MIGRATED_KEY, "1");
+  } catch {
+    /* best-effort; retried next launch */
+  }
+  return next;
+}
+
+/** Whatever MMKV holds right now, ignoring the migration marker. */
+function readMmkvBlob(): JanusSettings {
+  try {
+    const raw = store.getString(KEY);
+    return raw ? coerceSettings(JSON.parse(raw)) : { ...DEFAULT_SETTINGS };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
-export async function saveSettings(settings: JanusSettings): Promise<void> {
-  await SecureStore.setItemAsync(KEY, JSON.stringify(settings));
+export async function loadSettings(): Promise<JanusSettings> {
+  return readSettingsSync() ?? migrateSettings();
 }
 
-/** Read, apply a shallow patch, persist, and return the merged settings. */
-export async function updateSettings(
+/**
+ * Persist the whole blob. Synchronous under the hood (MMKV), so consecutive
+ * saves land in call order — no read-merge-write race between two quick
+ * toggles. Kept async in signature for existing callers.
+ */
+export function saveSettingsSync(settings: JanusSettings): void {
+  try {
+    store.set(KEY, JSON.stringify(settings));
+  } catch {
+    /* best-effort: the in-memory copy stays authoritative this session */
+  }
+}
+
+export async function saveSettings(settings: JanusSettings): Promise<void> {
+  saveSettingsSync(settings);
+}
+
+let updateChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * Read, apply a shallow patch, persist, and return the merged settings.
+ * Calls are chained, so concurrent updates (which may each have to await the
+ * one-time migration) apply one after another instead of racing.
+ */
+export function updateSettings(
   patch: Partial<JanusSettings>,
 ): Promise<JanusSettings> {
-  const current = await loadSettings();
-  const next = coerceSettings({ ...current, ...patch });
-  await saveSettings(next);
-  return next;
+  const run = updateChain.then(async () => {
+    const current = await loadSettings();
+    const next = coerceSettings({ ...current, ...patch });
+    saveSettingsSync(next);
+    return next;
+  });
+  updateChain = run.catch(() => undefined);
+  return run;
 }

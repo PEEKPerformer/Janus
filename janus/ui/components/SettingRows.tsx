@@ -1,23 +1,102 @@
-import React from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+/**
+ * Settings rows — thin, presentational wrappers over {@link ListRow} /
+ * {@link SegmentedControl} / {@link ActionSheet} so every Settings page speaks
+ * one vocabulary (value + onChange in, nothing persisted here). All accept the
+ * `position` that {@link SettingsGroup} injects, so they draw inside an
+ * inset-grouped card with correct corners and inset separators.
+ *
+ *   ToggleRow     label/hint + Switch; the whole row toggles (role="switch").
+ *   SegmentedRow  label/hint above a full-width segmented control (≤3 short options).
+ *   PickerRow     label · current value · chevron-expand; opens an ActionSheet
+ *                 with the selected option checkmarked (sorts, windows, slots).
+ *   ChoiceRow     legacy API: SegmentedRow for ≤3 options, PickerRow otherwise.
+ *   StepperRow    −/value/+ (or discrete `steps`), role="adjustable" with
+ *                 increment/decrement actions for VoiceOver.
+ *   NavRow        pushes a page: icon · title · value · chevron.
+ *   ActionRow     performs something (no chevron); `destructive`, `loading`.
+ *   SettingRowShell  the card cell itself, for custom content (swatches, preview).
+ */
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  View,
+  type AccessibilityActionEvent,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
+import { JText } from "./JText";
+import { ListRow, type RowPosition } from "./ListRow";
+import { SegmentedControl } from "./SegmentedControl";
+import { ActionSheet, type ActionItem } from "./ActionSheet";
+import type { IoniconName } from "./IconButton";
+import { playHaptic } from "../haptics";
+
+interface PositionProps {
+  /** Injected by SettingsGroup; omit for a free-standing row. */
+  position?: RowPosition;
+}
 
 /**
- * Small, reusable setting controls used across the Settings sections. Kept
- * presentational (value + onChange) so they're trivially testable and reused by
- * every preference row regardless of which source(s) the preference governs.
+ * One card cell: card background, rounded outer corners for first/last/only,
+ * and an inset hairline below every row but the last — the same geometry
+ * ListRow draws, for rows whose content isn't a ListRow.
  */
-
-function Hint({ text }: { text?: string }) {
+export function SettingRowShell({
+  position,
+  children,
+  style,
+  testID,
+  separatorInset,
+}: PositionProps & {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  /** Left inset of the separator (default 16). */
+  separatorInset?: number;
+}) {
   const t = useTheme();
-  if (!text) return null;
+  const r = t.radius.md;
+  const corners: ViewStyle | null =
+    position === "first"
+      ? { borderTopLeftRadius: r, borderTopRightRadius: r }
+      : position === "last"
+        ? { borderBottomLeftRadius: r, borderBottomRightRadius: r }
+        : position === "only"
+          ? { borderRadius: r }
+          : null;
+  const separator = position === "first" || position === "middle";
   return (
-    <Text
-      style={[t.type.small, { color: t.colors.textTertiary, marginTop: 2 }]}
+    <View
+      testID={testID}
+      style={[
+        {
+          backgroundColor: t.colors.card,
+          paddingHorizontal: t.spacing.lg,
+          paddingVertical: t.spacing.md,
+          minHeight: t.hit,
+        },
+        corners,
+        style,
+      ]}
     >
-      {text}
-    </Text>
+      {children}
+      {separator ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.separator,
+            {
+              left: separatorInset ?? t.spacing.lg,
+              backgroundColor: t.colors.border,
+            },
+          ]}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -26,100 +105,185 @@ export function ToggleRow({
   hint,
   value,
   onChange,
-}: {
+  disabled,
+  icon,
+  iconTint,
+  testID,
+  position,
+}: PositionProps & {
   label: string;
   hint?: string;
   value: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
+  icon?: IoniconName;
+  iconTint?: string;
+  testID?: string;
 }) {
-  const t = useTheme();
   return (
-    <View
-      style={[
-        styles.row,
-        { borderBottomColor: t.colors.border, backgroundColor: t.colors.card },
-      ]}
-    >
-      <View style={styles.rowText}>
-        <Text style={[t.type.body, { color: t.colors.text }]}>{label}</Text>
-        <Hint text={hint} />
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        accessibilityLabel={label}
-        trackColor={{ true: t.colors.accentActive, false: t.colors.border }}
-        thumbColor="#fff"
-      />
-    </View>
+    <ListRow
+      title={label}
+      subtitle={hint}
+      icon={icon}
+      iconTint={iconTint}
+      accessory="toggle"
+      toggleValue={value}
+      onToggle={onChange}
+      disabled={disabled}
+      position={position}
+      titleLines={2}
+      testID={testID}
+    />
   );
 }
 
 export interface ChoiceOption<T extends string> {
   id: T;
   label: string;
+  /** Second line in the picker sheet ("Hot on Lemmy"). */
+  subtitle?: string;
+  icon?: IoniconName;
+  disabled?: boolean;
 }
 
-export function ChoiceRow<T extends string>({
+export function SegmentedRow<T extends string>({
   label,
   hint,
   value,
   options,
   onChange,
-}: {
+  disabled,
+  testID,
+  position,
+}: PositionProps & {
   label: string;
   hint?: string;
   value: T;
   options: readonly ChoiceOption<T>[];
   onChange: (v: T) => void;
+  disabled?: boolean;
+  testID?: string;
 }) {
   const t = useTheme();
   return (
-    <View
-      style={[
-        styles.colRow,
-        { borderBottomColor: t.colors.border, backgroundColor: t.colors.card },
-      ]}
-    >
-      <Text style={[t.type.body, { color: t.colors.text }]}>{label}</Text>
-      <Hint text={hint} />
-      <View style={styles.chips}>
-        {options.map((o) => {
-          const active = o.id === value;
-          return (
-            <Pressable
-              key={o.id}
-              onPress={() => onChange(o.id)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`${label}: ${o.label}`}
-              style={[
-                styles.chip,
-                { borderRadius: t.radius.pill, borderColor: t.colors.border },
-                active
-                  ? {
-                      backgroundColor: t.colors.accentActive,
-                      borderColor: t.colors.accentActive,
-                    }
-                  : { backgroundColor: t.colors.bgElevated },
-              ]}
-            >
-              <Text
-                style={[
-                  t.type.small,
-                  {
-                    color: active ? "#fff" : t.colors.textSecondary,
-                    fontWeight: active ? "700" : "500",
-                  },
-                ]}
-              >
-                {o.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
+    <SettingRowShell position={position} testID={testID}>
+      <JText
+        variant="body"
+        style={{ color: disabled ? t.colors.textTertiary : t.colors.text }}
+      >
+        {label}
+      </JText>
+      {hint ? (
+        <JText
+          variant="small"
+          tone="tertiary"
+          style={{ marginTop: t.spacing.xxs }}
+        >
+          {hint}
+        </JText>
+      ) : null}
+      <SegmentedControl
+        label={label}
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={disabled}
+        style={{ marginTop: t.spacing.sm }}
+      />
+    </SettingRowShell>
+  );
+}
+
+export function PickerRow<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+  sheetTitle,
+  icon,
+  iconTint,
+  disabled,
+  testID,
+  position,
+}: PositionProps & {
+  label: string;
+  hint?: string;
+  value: T;
+  options: readonly ChoiceOption<T>[];
+  onChange: (v: T) => void;
+  /** Sheet heading (defaults to the label). */
+  sheetTitle?: string;
+  icon?: IoniconName;
+  iconTint?: string;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.id === value);
+  const items: ActionItem[] = options.map((o) => ({
+    label: o.label,
+    // ListRow skips a falsy icon; ActionItem's type insists on one.
+    icon: (o.icon ?? "") as IoniconName,
+    subtitle: o.subtitle,
+    disabled: o.disabled,
+    selected: o.id === value,
+    onPress: () => {
+      if (o.id !== value) onChange(o.id);
+    },
+  }));
+  return (
+    <>
+      <ListRow
+        title={label}
+        subtitle={hint}
+        icon={icon}
+        iconTint={iconTint}
+        value={current?.label ?? String(value)}
+        accessory={
+          <Ionicons
+            name="chevron-expand"
+            size={t.iconSize.sm}
+            color={t.colors.textTertiary}
+          />
+        }
+        disabled={disabled}
+        onPress={() => setOpen(true)}
+        hint={hint ? `${hint} Opens a menu.` : "Opens a menu."}
+        position={position}
+        titleLines={2}
+        testID={testID}
+      />
+      <ActionSheet
+        visible={open}
+        title={sheetTitle ?? label}
+        items={items}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+/**
+ * Back-compat picker: a segmented control for up to three options, a picker
+ * sheet beyond that (chip walls are gone).
+ */
+export function ChoiceRow<T extends string>(
+  props: PositionProps & {
+    label: string;
+    hint?: string;
+    value: T;
+    options: readonly ChoiceOption<T>[];
+    onChange: (v: T) => void;
+    disabled?: boolean;
+    testID?: string;
+  },
+) {
+  return props.options.length <= 3 ? (
+    <SegmentedRow {...props} />
+  ) : (
+    <PickerRow {...props} />
   );
 }
 
@@ -131,8 +295,11 @@ export function StepperRow({
   min,
   max,
   step,
+  steps,
   onChange,
-}: {
+  testID,
+  position,
+}: PositionProps & {
   label: string;
   hint?: string;
   value: number;
@@ -140,80 +307,196 @@ export function StepperRow({
   min: number;
   max: number;
   step: number;
+  /** Discrete stops (ascending); when set, −/+ move to the adjacent stop. */
+  steps?: readonly number[];
   onChange: (v: number) => void;
+  testID?: string;
 }) {
   const t = useTheme();
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
   const round = (n: number) => Math.round(n * 100) / 100;
-  const btn = (delta: number, icon: "remove" | "add", a11y: string) => {
-    const disabled = (delta < 0 && value <= min) || (delta > 0 && value >= max);
-    return (
-      <Pressable
-        onPress={() => onChange(round(clamp(value + delta)))}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={a11y}
-        hitSlop={8}
-        style={[
-          styles.stepBtn,
-          {
-            borderColor: t.colors.border,
-            opacity: disabled ? 0.35 : 1,
-          },
-        ]}
-      >
-        <Ionicons name={icon} size={18} color={t.colors.text} />
-      </Pressable>
-    );
+  const nextValue = (dir: 1 | -1): number | null => {
+    if (steps?.length) {
+      const eps = 1e-6;
+      const cand =
+        dir > 0
+          ? steps.find((s) => s > value + eps)
+          : [...steps].reverse().find((s) => s < value - eps);
+      return cand ?? null;
+    }
+    const n = round(clamp(value + dir * step));
+    return n === value ? null : n;
   };
-  return (
-    <View
-      style={[
-        styles.row,
-        { borderBottomColor: t.colors.border, backgroundColor: t.colors.card },
+  const up = nextValue(1);
+  const down = nextValue(-1);
+  const go = (n: number | null) => {
+    if (n == null) return;
+    playHaptic("selection");
+    onChange(n);
+  };
+  const onAction = (e: AccessibilityActionEvent) => {
+    if (e.nativeEvent.actionName === "increment") go(up);
+    if (e.nativeEvent.actionName === "decrement") go(down);
+  };
+  const btn = (n: number | null, icon: "remove" | "add", a11y: string) => (
+    <Pressable
+      onPress={() => go(n)}
+      disabled={n == null}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityState={{ disabled: n == null }}
+      hitSlop={6}
+      style={({ pressed }) => [
+        styles.stepBtn,
+        {
+          borderColor: t.colors.border,
+          backgroundColor: pressed ? t.colors.cardPressed : t.colors.bgElevated,
+          opacity: n == null ? 0.35 : 1,
+        },
       ]}
     >
-      <View style={styles.rowText}>
-        <Text style={[t.type.body, { color: t.colors.text }]}>{label}</Text>
-        <Hint text={hint} />
+      <Ionicons name={icon} size={t.iconSize.md} color={t.colors.text} />
+    </Pressable>
+  );
+  return (
+    <SettingRowShell position={position} testID={testID}>
+      <View
+        style={styles.row}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        accessibilityValue={{ text: display }}
+        accessibilityActions={[
+          { name: "increment", label: `Increase ${label}` },
+          { name: "decrement", label: `Decrease ${label}` },
+        ]}
+        onAccessibilityAction={onAction}
+      >
+        <View style={styles.rowText}>
+          <JText variant="body">{label}</JText>
+          {hint ? (
+            <JText
+              variant="small"
+              tone="tertiary"
+              style={{ marginTop: t.spacing.xxs }}
+            >
+              {hint}
+            </JText>
+          ) : null}
+        </View>
+        <View style={[styles.stepper, { gap: t.spacing.sm }]}>
+          {btn(down, "remove", `Decrease ${label}`)}
+          <JText variant="headline" style={styles.stepValue}>
+            {display}
+          </JText>
+          {btn(up, "add", `Increase ${label}`)}
+        </View>
       </View>
-      <View style={styles.stepper}>
-        {btn(-step, "remove", `Decrease ${label}`)}
-        <Text
-          style={[
-            t.type.meta,
-            { color: t.colors.text, minWidth: 44, textAlign: "center" },
-          ]}
-        >
-          {display}
-        </Text>
-        {btn(step, "add", `Increase ${label}`)}
-      </View>
-    </View>
+    </SettingRowShell>
+  );
+}
+
+export function NavRow({
+  title,
+  subtitle,
+  value,
+  icon,
+  iconTint,
+  leading,
+  onPress,
+  accessibilityLabel,
+  testID,
+  position,
+}: PositionProps & {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  icon?: IoniconName;
+  iconTint?: string;
+  leading?: React.ReactNode;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  testID?: string;
+}) {
+  return (
+    <ListRow
+      title={title}
+      subtitle={subtitle}
+      value={value}
+      icon={icon}
+      iconTint={iconTint}
+      leading={leading}
+      accessory="chevron"
+      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+      position={position}
+      testID={testID}
+    />
+  );
+}
+
+export function ActionRow({
+  title,
+  subtitle,
+  value,
+  icon,
+  iconTint,
+  onPress,
+  destructive,
+  disabled,
+  loading,
+  accessibilityLabel,
+  hint,
+  testID,
+  position,
+}: PositionProps & {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  icon?: IoniconName;
+  iconTint?: string;
+  onPress: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+  /** Spinner in the trailing slot; the row ignores taps meanwhile. */
+  loading?: boolean;
+  accessibilityLabel?: string;
+  hint?: string;
+  testID?: string;
+}) {
+  const t = useTheme();
+  return (
+    <ListRow
+      title={title}
+      subtitle={subtitle}
+      value={value}
+      icon={icon}
+      iconTint={iconTint ?? (destructive ? undefined : t.colors.accentText)}
+      destructive={destructive}
+      disabled={disabled || loading}
+      accessory={
+        loading ? (
+          <ActivityIndicator
+            size="small"
+            color={t.colors.textSecondary}
+            accessibilityLabel="Working"
+          />
+        ) : undefined
+      }
+      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+      hint={hint}
+      position={position}
+      testID={testID}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  row: { flexDirection: "row", alignItems: "center" },
   rowText: { flex: 1, marginRight: 12 },
-  colRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 10 },
+  stepper: { flexDirection: "row", alignItems: "center" },
   stepBtn: {
     width: 32,
     height: 32,
@@ -221,5 +504,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
+  },
+  stepValue: { minWidth: 48, textAlign: "center" },
+  separator: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
   },
 });
