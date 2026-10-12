@@ -24,7 +24,7 @@
  * (the community's HOME, not the account it was fetched through), plus the
  * Lemmy title when it differs from the name and, optionally, member count.
  */
-import React from "react";
+import React, { useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -40,7 +40,7 @@ import type { IoniconName } from "./IconButton";
 import { useTheme, withAlpha } from "../theme";
 import { isHttpUrl } from "../links";
 import { compactNumber } from "../format";
-import { originKeyOf } from "../drawerData";
+import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import type { SourceKind } from "../../core/ids";
 
 export interface DrawerRowProps {
@@ -172,12 +172,19 @@ export function CommunityAvatar({
   const t = useTheme();
   const tint = community.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   const shape = { width: size, height: size, borderRadius: size / 2 };
-  if (isHttpUrl(community.icon)) {
+  // The icon URL that failed to load (rows recycle, so key it by URL rather
+  // than a boolean that would stick to the next community's icon).
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  if (isHttpUrl(community.icon) && failed !== community.icon) {
+    const icon = community.icon;
     return (
       <Image
-        source={{ uri: community.icon }}
-        style={[shape, { backgroundColor: t.colors.bg }]}
+        source={{ uri: icon }}
+        // Tinted, not the list's own bg: a transparent or still-loading icon
+        // reads as an avatar instead of a blank circle.
+        style={[shape, { backgroundColor: withAlpha(tint, 0.14) }]}
         contentFit="cover"
+        onError={() => setFailed(icon)}
         // Rows recycle (FlashList): clear the previous community's icon
         // instead of showing it until (or, on failure, after) this one loads.
         recyclingKey={community.id ?? community.icon}
@@ -218,7 +225,9 @@ export function CommunityRow({
 } & Omit<DrawerRowProps, "title" | "subtitle" | "leading" | "icon">) {
   const t = useTheme();
   const origin = originKeyOf(community);
-  const title = primary === "handle" ? community.handle : community.name;
+  // The origin pill below says where it lives, so the handle drops "@home".
+  const title =
+    primary === "handle" ? nameBesideOrigin(community) : community.name;
   const extra: string[] = [];
   if (
     community.title &&
@@ -239,7 +248,11 @@ export function CommunityRow({
       leading={<CommunityAvatar community={community} size={avatarSize} />}
       subtitle={
         <View style={[styles.originLine, { marginTop: t.spacing.xxs }]}>
-          <SourcePill source={community.source} instance={origin} size="xs" />
+          {/* The pill keeps its width (up to its own cap); the description
+              truncates first. */}
+          <View style={styles.pillSlot}>
+            <SourcePill source={community.source} instance={origin} size="xs" />
+          </View>
           {extra.length > 0 ? (
             <JText
               variant="small"
@@ -272,4 +285,5 @@ const styles = StyleSheet.create({
   fallback: { alignItems: "center", justifyContent: "center" },
   originLine: { flexDirection: "row", alignItems: "center" },
   extra: { flexShrink: 1 },
+  pillSlot: { flexShrink: 0 },
 });

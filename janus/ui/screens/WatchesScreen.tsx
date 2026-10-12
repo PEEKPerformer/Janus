@@ -153,7 +153,7 @@ export function WatchesScreen({ navigation }: Props) {
               accessibilityRole="progressbar"
               accessibilityLabel="Checking watches"
             >
-              <ActivityIndicator size="small" color={t.colors.accent} />
+              <ActivityIndicator size="small" color={t.colors.accentText} />
             </View>
           ) : undefined
         }

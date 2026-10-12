@@ -55,7 +55,7 @@ export function PollView({ poll }: { poll: PollData }) {
                 <Ionicons
                   name="checkmark-circle"
                   size={15}
-                  color={t.colors.accent}
+                  color={t.colors.accentText}
                   style={{ marginRight: 6 }}
                 />
               ) : null}

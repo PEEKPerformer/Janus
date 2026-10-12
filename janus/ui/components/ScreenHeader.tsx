@@ -8,6 +8,7 @@
  *   <ScreenHeader
  *     title: string
  *     subtitle?: string                 // small tertiary line under the title
+ *     subtitleLines?: number            // wrap limit for the subtitle (default 1)
  *     back?: "auto" | (() => void) | false
  *         "auto" (default) → shows when the navigator can go back; calls navigation.goBack()
  *         fn               → always shows; calls fn (use for custom close / testability)
@@ -59,6 +60,8 @@ export interface HeaderAction {
 export interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
+  /** Lines the subtitle may wrap to before truncating (default 1). */
+  subtitleLines?: number;
   back?: "auto" | (() => void) | false;
   backLabel?: string;
   backIcon?: IoniconName;
@@ -80,6 +83,7 @@ export const BACK_GLYPH = 26;
 export function ScreenHeader({
   title,
   subtitle,
+  subtitleLines = 1,
   back = "auto",
   backLabel = "Back",
   backIcon = "chevron-back",
@@ -139,7 +143,7 @@ export function ScreenHeader({
           variant="small"
           tone="tertiary"
           maxScale={CHROME_MAX_FONT_SCALE}
-          numberOfLines={1}
+          numberOfLines={subtitleLines}
         >
           {subtitle}
         </JText>

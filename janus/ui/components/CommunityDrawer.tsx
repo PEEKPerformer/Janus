@@ -638,7 +638,7 @@ function CommunityDrawerImpl({
   };
 
   const promptNewGroup = (seed?: CommunityRowData) => {
-    Alert.prompt?.("New group", "Name (e.g. Privacy)", async (name) => {
+    Alert.prompt?.("New custom feed", "Name (e.g. Privacy)", async (name) => {
       const trimmed = (name ?? "").trim();
       if (!trimmed) return;
       await saveGroup({
@@ -696,16 +696,16 @@ function CommunityDrawerImpl({
           const has = g.members.some((m) => sameAddress(m, addr));
           return {
             label: g.name,
-            icon: "grid-outline" as const,
+            icon: "albums-outline" as const,
             subtitle: has
-              ? "Already in this group"
+              ? "Already in this feed"
               : `${g.members.length} communities`,
             disabled: has,
             onPress: () => void addToGroup(g, row),
           };
         }),
         {
-          label: "New group…",
+          label: "New custom feed…",
           icon: "add",
           onPress: () => promptNewGroup(row),
         },
@@ -761,8 +761,8 @@ function CommunityDrawerImpl({
         onPress: () => togglePin(row),
       },
       {
-        label: "Add to group…",
-        icon: "grid-outline",
+        label: "Add to custom feed…",
+        icon: "albums-outline",
         onPress: () => openAddToGroup(row),
       },
     ];
@@ -847,9 +847,9 @@ function CommunityDrawerImpl({
       title: "New custom feed",
       items: [
         {
-          label: "Cross-source group",
+          label: "Cross-source feed",
           subtitle: "Mix Reddit and Lemmy communities",
-          icon: "grid-outline",
+          icon: "albums-outline",
           onPress: () => promptNewGroup(),
         },
         ...(canManageMultis
@@ -897,7 +897,8 @@ function CommunityDrawerImpl({
                   ? [
                       {
                         label: "No communities yet",
-                        subtitle: "Long-press any community → Add to group",
+                        subtitle:
+                          "Long-press any community → Add to custom feed",
                         icon: "information-circle-outline",
                         disabled: true,
                         onPress: () => {},
@@ -921,11 +922,11 @@ function CommunityDrawerImpl({
             }),
         },
         {
-          label: "Delete group",
+          label: "Delete custom feed",
           icon: "trash-outline",
           destructive: true,
           onPress: () =>
-            Alert.alert("Delete group", `Delete "${g.name}"?`, [
+            Alert.alert("Delete custom feed", `Delete "${g.name}"?`, [
               { text: "Cancel", style: "cancel" },
               {
                 text: "Delete",
@@ -1413,7 +1414,7 @@ function CommunityDrawerImpl({
         return (
           <DrawerRow
             title={g.name}
-            icon="grid-outline"
+            icon="albums-outline"
             iconTint={c.accentText}
             selected={g.id === currentGroupId}
             accessibilityLabel={`${g.name} group`}
@@ -1469,7 +1470,7 @@ function CommunityDrawerImpl({
       case "newFeed":
         return (
           <DrawerRow
-            title="New feed"
+            title="New custom feed"
             icon="add-circle-outline"
             iconTint={c.accentText}
             titleTone="accent"
@@ -1824,15 +1825,8 @@ function CommunityDrawerImpl({
                       style={{ marginLeft: t.spacing.xs }}
                     />
                   </Pressable>
-                  {onOpenSettings ? (
-                    <IconButton
-                      icon="settings-outline"
-                      label="Settings"
-                      tone="secondary"
-                      onPress={() => choose(onOpenSettings)}
-                      testID="drawer-settings"
-                    />
-                  ) : null}
+                  {/* No header gear: Settings is the footer tile (one entry,
+                      not two side by side); this row is accounts only. */}
                 </View>
 
                 {/* Jump to community — fixed above the list, so it never scrolls away. */}

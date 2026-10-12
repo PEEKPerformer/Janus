@@ -112,7 +112,13 @@ export function SegmentedControl<T extends string>({
             <JText
               variant="label"
               numberOfLines={1}
-              style={{ color: active ? c.onAccent : c.textSecondary }}
+              // Large text: shrink to fit the segment rather than "All sour…".
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              style={{
+                color: active ? c.onAccent : c.textSecondary,
+                flexShrink: 1,
+              }}
             >
               {o.label}
             </JText>

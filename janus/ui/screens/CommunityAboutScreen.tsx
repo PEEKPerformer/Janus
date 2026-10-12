@@ -141,7 +141,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                 />
               </View>
             )}
-            <View style={{ flex: 1, marginLeft: 12 }}>
+            <View style={styles.headText}>
               <Text
                 style={[t.type.title, { color: t.colors.text }]}
                 numberOfLines={2}
@@ -316,12 +316,15 @@ function RuleRow({ index, rule }: { index: number; rule: CommunityRule }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   banner: { width: "100%", height: 110 },
+  // The avatar overlaps the banner by 24pt; the name column starts below the
+  // banner edge (paddingTop) so it never sits on top of the banner image.
   headRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     paddingHorizontal: 16,
     marginTop: -24,
   },
+  headText: { flex: 1, marginLeft: 12, paddingTop: 30 },
   icon: {
     width: 64,
     height: 64,

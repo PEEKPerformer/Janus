@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { CommunityAvatar, CommunityRow } from "../components/CommunityRow";
 
 const linux = {
@@ -39,5 +39,33 @@ describe("CommunityRow avatar", () => {
     expect(screen.getByTestId("community-avatar-img").props.recyclingKey).toBe(
       linux.icon,
     );
+  });
+
+  it("falls back to the source glyph when the icon fails to load", () => {
+    const view = render(<CommunityAvatar community={linux} />);
+    act(() => screen.getByTestId("community-avatar-img").props.onError());
+    expect(screen.queryByTestId("community-avatar-img")).toBeNull();
+    // A different community's icon (recycled row) gets its own chance.
+    view.rerender(
+      <CommunityAvatar
+        community={{ ...linux, icon: "https://lemmy.ml/pictrs/image/rust.png" }}
+      />,
+    );
+    expect(screen.getByTestId("community-avatar-img")).toBeTruthy();
+  });
+});
+
+describe("CommunityRow title", () => {
+  it("drops the @home from a remote handle — the origin pill shows it", () => {
+    render(
+      <CommunityRow
+        community={{ ...linux, handle: "memes@lemmy.world", name: "memes" }}
+        primary="handle"
+        onPress={() => {}}
+      />,
+    );
+    expect(screen.getByText("memes")).toBeTruthy();
+    expect(screen.queryByText("memes@lemmy.world")).toBeNull();
+    expect(screen.getByText("lemmy.world")).toBeTruthy();
   });
 });

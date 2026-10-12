@@ -35,8 +35,8 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPageMeta> = {
   accounts: { title: "Accounts & Instances", icon: "people-outline" },
   feed: { title: "Feed", icon: "newspaper-outline" },
   comments: { title: "Comments", icon: "chatbubbles-outline" },
-  groups: { title: "Feed Groups", icon: "albums-outline" },
-  group: { title: "Group", icon: "albums-outline" },
+  groups: { title: "Custom feeds", icon: "albums-outline" },
+  group: { title: "Custom feed", icon: "albums-outline" },
   gestures: { title: "Gestures", icon: "hand-left-outline" },
   appearance: { title: "Appearance", icon: "color-palette-outline" },
   filters: { title: "Muted & Filtered", icon: "eye-off-outline" },
@@ -141,15 +141,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   },
   {
     id: "feed.hideSeen",
-    label: "Hide seen posts",
+    label: "Hide read posts",
     page: "feed",
-    keywords: ["read", "opened", "viewed"],
+    keywords: ["seen", "opened", "viewed"],
   },
   {
     id: "feed.clearSeen",
-    label: "Clear seen posts",
+    label: "Clear read posts",
     page: "feed",
-    keywords: ["reset", "read", "opened"],
+    keywords: ["reset", "seen", "opened"],
   },
   {
     id: "feed.crossposts",
@@ -179,15 +179,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   // Groups
   {
     id: "groups.list",
-    label: "Feed groups",
+    label: "Custom feeds",
     page: "groups",
-    keywords: ["multireddit", "multi", "custom feed", "collection"],
+    keywords: ["multireddit", "multi", "group", "feed groups", "collection"],
   },
   {
     id: "groups.new",
-    label: "New group",
+    label: "New custom feed",
     page: "groups",
-    keywords: ["create", "multireddit", "custom feed"],
+    keywords: ["create", "multireddit", "group"],
   },
   // Gestures
   {

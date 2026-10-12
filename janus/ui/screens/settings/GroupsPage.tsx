@@ -23,7 +23,7 @@ export function GroupsPage({ navigation }: SettingsPageProps) {
 
   const newGroup = () =>
     Alert.prompt?.(
-      "New group",
+      "New custom feed",
       "Name it, e.g. Privacy or Linux.",
       async (raw) => {
         const name = (raw ?? "").trim();
@@ -34,16 +34,16 @@ export function GroupsPage({ navigation }: SettingsPageProps) {
           await reloadGroups();
           openSettingsPage(navigation, "group", id);
         } catch {
-          Alert.alert("Couldn't create the group", "Please try again.");
+          Alert.alert("Couldn't create the feed", "Please try again.");
         }
       },
     );
 
   return (
-    <SettingsPageLayout title="Feed Groups" navigation={navigation}>
+    <SettingsPageLayout title="Custom feeds" navigation={navigation}>
       <SettingsGroup
         first
-        footer="A group mixes communities from Reddit and any Lemmy instance into one feed — like a multireddit that spans the Fediverse. Open groups from the drawer."
+        footer="A custom feed mixes communities from Reddit and any Lemmy instance into one feed — like a multireddit that spans the Fediverse. Open them from the drawer, where your Reddit multireddits are listed too."
       >
         {groups.map((g) => (
           <NavRow
@@ -56,9 +56,9 @@ export function GroupsPage({ navigation }: SettingsPageProps) {
           />
         ))}
         <ActionRow
-          title="New group…"
+          title="New custom feed…"
           icon="add-circle-outline"
-          accessibilityLabel="Create a new feed group"
+          accessibilityLabel="Create a new custom feed"
           onPress={newGroup}
           testID="new-group"
         />

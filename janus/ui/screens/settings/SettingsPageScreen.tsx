@@ -3,7 +3,11 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../types";
 import type { SettingsPageId } from "../../settingsIndex";
-import type { SettingsNav, SettingsPageProps } from "./SettingsLayout";
+import {
+  HighlightLabelContext,
+  type SettingsNav,
+  type SettingsPageProps,
+} from "./SettingsLayout";
 import { AccountsPage } from "./AccountsPage";
 import { FeedPage } from "./FeedPage";
 import { CommentsPage } from "./CommentsPage";
@@ -39,9 +43,13 @@ const PAGES: Record<
 /** The one `SettingsPage` route: renders the sub-page named by `page`. */
 export function SettingsPageScreen({ navigation, route }: Props) {
   const nav = navigation as unknown as SettingsNav;
-  const { page, groupId } = route.params;
+  const { page, groupId, highlight } = route.params;
   if (page === "group")
     return <GroupDetailPage navigation={nav} groupId={groupId} />;
   const Page = PAGES[page] ?? PAGES.feed;
-  return <Page navigation={nav} />;
+  return (
+    <HighlightLabelContext.Provider value={highlight}>
+      <Page navigation={nav} />
+    </HighlightLabelContext.Provider>
+  );
 }

@@ -2,6 +2,7 @@ import React from "react";
 import { Alert } from "react-native";
 
 import { useSettings } from "../../SettingsContext";
+import { useAdapters } from "../../AdapterContext";
 import { SettingsGroup } from "../../components/ListGroup";
 import {
   ActionRow,
@@ -14,10 +15,10 @@ import { clearSeenPosts } from "../../../app/seenPosts";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { FEED_MIXES, FEED_MODES, POST_SORTS, TIME_WINDOWS } from "./options";
 
-/** "Clear seen posts" — shared by the Feed and Privacy pages. */
+/** "Clear read posts" — shared by the Feed and Privacy pages. */
 export function confirmClearSeen(onDone?: () => void): void {
   Alert.alert(
-    "Clear seen posts?",
+    "Clear read posts?",
     "Posts you've already opened will show up in your feeds again.",
     [
       { text: "Cancel", style: "cancel" },
@@ -28,7 +29,7 @@ export function confirmClearSeen(onDone?: () => void): void {
           await clearSeenPosts();
           onDone?.();
           showToast({
-            message: "Seen posts cleared",
+            message: "Read posts cleared",
             icon: "checkmark-circle",
             tone: "success",
             haptic: "success",
@@ -46,6 +47,9 @@ export function confirmClearSeen(onDone?: () => void): void {
  */
 export function FeedPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
+  // Guests have no subscriptions: say what "Subscribed" does for them.
+  const { accounts } = useAdapters();
+  const guest = accounts.length === 0;
   return (
     <SettingsPageLayout title="Feed" navigation={navigation}>
       <SettingsGroup
@@ -55,6 +59,11 @@ export function FeedPage({ navigation }: SettingsPageProps) {
       >
         <PickerRow
           label="Start on"
+          hint={
+            guest && settings.defaultFeed === "subscribed"
+              ? "You're browsing as a guest, so this opens All until you sign in."
+              : undefined
+          }
           value={settings.defaultFeed}
           options={FEED_MODES}
           onChange={(v) => set({ defaultFeed: v })}
@@ -98,15 +107,15 @@ export function FeedPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
 
-      <SettingsGroup header="Seen posts">
+      <SettingsGroup header="Read posts">
         <ToggleRow
-          label="Hide seen posts"
+          label="Hide read posts"
           hint="Remove posts you've already opened on the next refresh."
           value={settings.hideSeenPosts}
           onChange={(v) => set({ hideSeenPosts: v })}
         />
         <ActionRow
-          title="Clear seen posts"
+          title="Clear read posts"
           icon="refresh-outline"
           onPress={() => confirmClearSeen()}
           testID="clear-seen"

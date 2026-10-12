@@ -13,3 +13,9 @@ export function lemmyHome(handle: string, instance: string): string {
   const at = handle.lastIndexOf("@");
   return at >= 0 ? handle.slice(at + 1) : instance;
 }
+
+/** The handle without its "@home" suffix ("linux@lemmy.ml" → "linux"). */
+export function lemmyLocalName(handle: string): string {
+  const at = handle.lastIndexOf("@");
+  return at > 0 ? handle.slice(0, at) : handle;
+}

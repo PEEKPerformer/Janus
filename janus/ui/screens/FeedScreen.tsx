@@ -119,6 +119,7 @@ import {
 } from "../components/CommunityDrawer";
 import { SwipeableVoteRow } from "../components/SwipeableVoteRow";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
+import { sortIcon } from "../sortIcons";
 import { Chip } from "../components/Chip";
 import { Button } from "../components/Button";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -183,23 +184,6 @@ const SHORT_WINDOW_LABELS: Record<TimeWindow, string> = {
   year: "Year",
   all: "All time",
 };
-
-/** A glyph per sort for the sort sheet (case-insensitive id match). */
-const SORT_ICONS: Record<string, ActionItem["icon"]> = {
-  best: "ribbon-outline",
-  hot: "flame-outline",
-  active: "pulse-outline",
-  scaled: "analytics-outline",
-  new: "sparkles-outline",
-  rising: "trending-up-outline",
-  top: "trophy-outline",
-  controversial: "flash-outline",
-  mostcomments: "chatbubbles-outline",
-  newcomments: "chatbubble-ellipses-outline",
-  old: "hourglass-outline",
-};
-const sortIcon = (id: string): ActionItem["icon"] =>
-  SORT_ICONS[id.toLowerCase()] ?? "swap-vertical-outline";
 
 /** The root feed ("Feed") and a pushed community ("Community") share this screen. */
 type Props = NativeStackScreenProps<RootStackParamList, "Feed" | "Community">;
@@ -457,17 +441,26 @@ export function FeedScreen({ navigation, route }: Props) {
     ? topWindow
     : undefined;
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
+  // A windowed sort (Top/Controversial) picked in the sort sheet but not yet
+  // applied: the feed reloads once, when its window is chosen — not first as
+  // "Top · Today" and again after. Dismissing the window sheet keeps the old sort.
+  const [pendingSort, setPendingSort] = useState<string | null>(null);
   const sortItems: ActionItem[] = feedSorts.map((s) => ({
     label: s.label,
     icon: sortIcon(s.id),
     selected: s.id === sort,
     subtitle: s.needsTimeWindow ? "Choose a time window next" : undefined,
     onPress: () => {
-      chooseSort(s.id);
-      // Runs after the sheet has closed, so the window sheet can open (X5).
-      if (s.needsTimeWindow) setWindowPickerOpen(true);
+      if (s.needsTimeWindow) {
+        // Runs after the sheet has closed, so the window sheet can open (X5).
+        setPendingSort(s.id);
+        setWindowPickerOpen(true);
+      } else chooseSort(s.id);
     },
   }));
+  const windowSortId = pendingSort ?? sort;
+  const windowSortLabel =
+    feedSorts.find((s) => s.id === windowSortId)?.label ?? "Top";
 
   // Pool identity in the deps so the feed rebuilds when accounts/instances change.
   const poolKey = activePool.map((a) => `${a.source}:${a.instance}`).join(",");
@@ -1675,7 +1668,13 @@ export function FeedScreen({ navigation, route }: Props) {
 
   const listHeader =
     failureStrip || promo || seriesRow || flairRow ? (
-      <View>
+      // The grid's tiles would butt against a strip; the list's cards carry
+      // their own top margin.
+      <View
+        style={
+          viewMode === "gallery" ? { marginBottom: t.spacing.sm } : undefined
+        }
+      >
         {failureStrip}
         {promo}
         {seriesRow}
@@ -1743,6 +1742,9 @@ export function FeedScreen({ navigation, route }: Props) {
       testID="feed-header"
       title={targetLabel}
       subtitle={headerSubtitle}
+      // "programming.dev · 34k members" beside the sort pill and actions:
+      // wrap rather than truncate the member count.
+      subtitleLines={community ? 2 : 1}
       back={isCommunityRoute ? () => navigation.goBack() : false}
       leading={
         isCommunityRoute ? undefined : (
@@ -1784,7 +1786,7 @@ export function FeedScreen({ navigation, route }: Props) {
     if (feed.loadingMore)
       return (
         <ActivityIndicator
-          color={t.colors.accent}
+          color={t.colors.accentText}
           style={{ marginVertical: 24 }}
         />
       );
@@ -1803,10 +1805,10 @@ export function FeedScreen({ navigation, route }: Props) {
           <Ionicons
             name={rateLimited ? "hourglass-outline" : "refresh"}
             size={15}
-            color={t.colors.accent}
+            color={t.colors.accentText}
           />
           <Text
-            style={[t.type.meta, { color: t.colors.accent, marginLeft: 6 }]}
+            style={[t.type.meta, { color: t.colors.accentText, marginLeft: 6 }]}
           >
             {rateLimited
               ? retryAfter
@@ -1910,7 +1912,11 @@ export function FeedScreen({ navigation, route }: Props) {
   } else if (gatedError && feed.items.length === 0) {
     body = (
       <View style={styles.gated}>
-        <Ionicons name="warning-outline" size={40} color={t.colors.accent} />
+        <Ionicons
+          name="warning-outline"
+          size={40}
+          color={t.colors.accentText}
+        />
         <Text
           style={[
             t.type.title,
@@ -2147,16 +2153,23 @@ export function FeedScreen({ navigation, route }: Props) {
       />
       <ActionSheet
         visible={windowPickerOpen}
-        title={`${sortMeta?.label ?? "Top"} of…`}
+        title={`${windowSortLabel} of…`}
         items={TIME_WINDOWS.map(
           (w): ActionItem => ({
             label: TIME_WINDOW_LABELS[w],
             icon: "time-outline",
-            selected: w === topWindow,
-            onPress: () => setTopWindow(w),
+            // Only check the live window when re-picking the live sort's.
+            selected: pendingSort == null && w === topWindow,
+            onPress: () => {
+              // Sort + window land in one render → one reload.
+              if (pendingSort) chooseSort(pendingSort);
+              setTopWindow(w);
+              setPendingSort(null);
+            },
           }),
         )}
         onClose={() => setWindowPickerOpen(false)}
+        onDismissed={() => setPendingSort(null)}
       />
       <ActionSheet
         visible={moreOpen}

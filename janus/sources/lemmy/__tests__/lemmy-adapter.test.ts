@@ -112,6 +112,42 @@ describe("LemmyAdapter", () => {
     });
   });
 
+  describe("community search", () => {
+    const cv = (id: number, actor: string, subscribers = 0) => ({
+      community: { id, name: `c${id}`, actor_id: actor, local: false },
+      counts: { subscribers },
+    });
+    const results = {
+      communities: [
+        cv(1, "https://lemmy.ml/c/linux", 68000),
+        cv(2, "https://tux-edu.tv/video-channels/lxr"),
+        cv(3, "https://poliverso.org/profile/eventilinux"),
+        cv(4, "https://fedia.io/m/linux", 12),
+      ],
+    };
+
+    it("searchCommunities ranks TopAll and drops non-community actors", async () => {
+      const { adapter, calls } = writeAdapter({ "/search": results }, "");
+      const page = await adapter.searchCommunities("linux", { limit: 10 });
+      expect(calls[0].url).toContain("type_=Communities");
+      expect(calls[0].url).toContain("sort=TopAll");
+      expect(page.items.map((c) => c.ext && (c.ext as any).apId)).toEqual([
+        "https://lemmy.ml/c/linux",
+        "https://fedia.io/m/linux",
+      ]);
+    });
+
+    it("search(communities) defaults to TopAll and filters the same way", async () => {
+      const { adapter, calls } = writeAdapter({ "/search": results }, "");
+      const page = await adapter.search("linux", "communities", { limit: 10 });
+      expect(calls[0].url).toContain("sort=TopAll");
+      expect(page.items).toHaveLength(2);
+      // An explicit sort still wins.
+      await adapter.search("linux", "communities", { sort: "new" });
+      expect(calls[1].url).toContain("sort=New");
+    });
+  });
+
   describe("login", () => {
     const siteRes = {
       my_user: {

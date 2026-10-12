@@ -29,7 +29,8 @@ export type RootStackParamList = {
   };
   Settings: undefined;
   /** A Settings sub-page; `groupId` selects the group for page "group". */
-  SettingsPage: { page: SettingsPageId; groupId?: string };
+  /** `highlight`: a Settings search hit's row label — scrolled to + tinted. */
+  SettingsPage: { page: SettingsPageId; groupId?: string; highlight?: string };
   Stats: undefined;
   /** Browsing history — every thread you've opened, searchable. */
   History: undefined;

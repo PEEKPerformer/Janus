@@ -19,6 +19,7 @@ import { useOffline } from "../hooks";
 import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
 import { lemmyHome } from "../federation";
+import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import { chipColorFor, chipLabelFor } from "../../app/aiLensPolicy";
 import { Markdown } from "./Markdown";
 import { InlineVideo } from "./InlineVideo";
@@ -313,10 +314,19 @@ export const PostCard = React.memo(function PostCard({
     onAccessibilityAction: a11yActions.length ? onA11yAction : undefined,
   };
 
-  const originLabel =
-    post.source === "reddit"
-      ? "reddit"
-      : lemmyHome(post.community.handle, post.instance);
+  // Same origin key as the drawer and the Reel's tag (reelSourceTag). With
+  // the tag shown, the name drops its "@home" — the pill already says it.
+  const originLabel = originKeyOf({
+    source: post.source,
+    instance: post.instance,
+    handle: post.community.handle,
+  });
+  const communityLabel = showSource
+    ? nameBesideOrigin({
+        source: post.source,
+        handle: post.community.handle,
+      })
+    : post.community.handle;
   const sourceTag = showSource ? (
     <View
       style={[
@@ -393,7 +403,7 @@ export const PostCard = React.memo(function PostCard({
           ]}
           numberOfLines={1}
         >
-          {post.community.handle}
+          {communityLabel}
         </Text>
       </Pressable>
       {sourceTag}
@@ -673,7 +683,7 @@ export const PostCard = React.memo(function PostCard({
         <Pressable
           onPress={openThumb}
           accessibilityRole={isLinkPost ? "link" : "imagebutton"}
-          accessibilityLabel={`${thumbA11y}. ${post.isNSFW ? "NSFW. " : ""}`}
+          accessibilityLabel={post.isNSFW ? `${thumbA11y}, NSFW` : thumbA11y}
           style={{ marginTop: t.spacing.md }}
         >
           <Image

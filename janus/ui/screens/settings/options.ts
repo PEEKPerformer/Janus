@@ -18,18 +18,20 @@ import type {
 import type { AiAutoMode } from "../../../app/aiLensPolicy";
 import type { PackAutoRefresh } from "../../../app/packPrefs";
 import type { ChoiceOption } from "../../components/SettingRows";
+import { sortIcon } from "../../sortIcons";
 
 export const POST_SORTS: readonly ChoiceOption<string>[] = [
   { id: "hot", label: "Hot" },
   { id: "new", label: "New" },
   { id: "top", label: "Top" },
   { id: "controversial", label: "Controversial" },
-];
+].map((o) => ({ ...o, icon: sortIcon(o.id) }));
 
 /**
  * Comment sorts. Reddit has no "Hot" and Lemmy no "Best" — each falls back to
  * the source's first option (Reddit Best, Lemmy Hot) — so the two are paired
- * and the sheet says what the other network does.
+ * and the sheet says what the other network does. Glyphs match the feed's
+ * sort sheet ({@link sortIcon}).
  */
 export const COMMENT_SORTS: readonly ChoiceOption<string>[] = [
   { id: "confidence", label: "Best", subtitle: "Hot on Lemmy" },
@@ -38,7 +40,7 @@ export const COMMENT_SORTS: readonly ChoiceOption<string>[] = [
   { id: "new", label: "New" },
   { id: "old", label: "Old" },
   { id: "controversial", label: "Controversial" },
-];
+].map((o) => ({ ...o, icon: sortIcon(o.id) }));
 
 export const TIME_WINDOWS: readonly ChoiceOption<TimeWindow>[] = [
   { id: "hour", label: "Past hour" },

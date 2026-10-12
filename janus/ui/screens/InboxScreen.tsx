@@ -273,7 +273,7 @@ export function InboxScreen({ navigation }: Props) {
         </View>
         {opening === item.id ? (
           <ActivityIndicator
-            color={t.colors.accent}
+            color={t.colors.accentText}
             size="small"
             style={{ marginLeft: 8 }}
           />
@@ -324,7 +324,7 @@ export function InboxScreen({ navigation }: Props) {
         ListFooterComponent={
           inbox.loadingMore ? (
             <ActivityIndicator
-              color={t.colors.accent}
+              color={t.colors.accentText}
               style={{ marginVertical: 20 }}
             />
           ) : (

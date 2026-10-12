@@ -184,7 +184,7 @@ export function CommunityTwinsCard({
             </View>
           </View>
           {opening === s.handle ? (
-            <ActivityIndicator color={t.colors.accent} />
+            <ActivityIndicator color={t.colors.accentText} />
           ) : (
             <Ionicons
               name="chevron-forward"

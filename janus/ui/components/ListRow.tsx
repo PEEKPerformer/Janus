@@ -41,6 +41,7 @@ import {
   Pressable,
   StyleSheet,
   Switch,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -48,8 +49,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { JText } from "./JText";
 import type { IoniconName } from "./IconButton";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
 import { playHaptic, type Haptic } from "../haptics";
+import { useSettingsHighlight } from "./settingsHighlight";
 
 export type RowPosition = "first" | "middle" | "last" | "only";
 
@@ -80,6 +82,8 @@ export interface ListRowProps {
 }
 
 const LEADING_W = 28;
+/** Unscaled body font size, to read the in-app text scale off the theme. */
+const BODY_SIZE = 15;
 
 export function ListRow({
   title,
@@ -108,6 +112,14 @@ export function ListRow({
 }: ListRowProps) {
   const t = useTheme();
   const c = t.colors;
+  // Settings search lands here: scroll into view + a brief tint.
+  const hl = useSettingsHighlight(title);
+  // At large text (in-app size × iOS Dynamic Type ≥ 130%) a trailing value
+  // squeezes the title to "Sensitive Co…"; stack it under the title instead,
+  // like iOS Settings does at accessibility sizes.
+  const { fontScale } = useWindowDimensions();
+  const stackValue =
+    !!value && (t.type.body.fontSize / BODY_SIZE) * (fontScale || 1) >= 1.3;
   const isToggle = accessory === "toggle";
   const isCheckable = role === "radio";
   const titleColor = disabled
@@ -225,8 +237,18 @@ export function ListRow({
             {subtitle}
           </JText>
         ) : null}
+        {stackValue ? (
+          <JText
+            variant="body"
+            tone="secondary"
+            numberOfLines={2}
+            style={{ marginTop: t.spacing.xxs }}
+          >
+            {value}
+          </JText>
+        ) : null}
       </View>
-      {value ? (
+      {value && !stackValue ? (
         <JText
           variant="body"
           tone="secondary"
@@ -237,7 +259,9 @@ export function ListRow({
         </JText>
       ) : null}
       {trailing ? (
-        <View style={{ marginLeft: t.spacing.sm }}>{trailing}</View>
+        <View style={{ marginLeft: isToggle ? t.spacing.md : t.spacing.sm }}>
+          {trailing}
+        </View>
       ) : null}
       {separator ? (
         <View
@@ -263,13 +287,17 @@ export function ListRow({
   const bgFor = (pressed: boolean) =>
     pressed && interactive && !disabled
       ? c.cardPressed
-      : surface === "card"
-        ? c.card
-        : "transparent";
+      : hl.highlighted
+        ? withAlpha(c.accent, 0.18)
+        : surface === "card"
+          ? c.card
+          : "transparent";
 
   if (!interactive) {
     return (
       <View
+        ref={hl.ref}
+        onLayout={hl.onLayout}
         testID={testID}
         accessible
         accessibilityLabel={accessibilityLabel ?? title}
@@ -285,6 +313,8 @@ export function ListRow({
 
   return (
     <Pressable
+      ref={hl.ref}
+      onLayout={hl.onLayout}
       testID={testID}
       onPress={handlePress}
       onLongPress={onLongPress}

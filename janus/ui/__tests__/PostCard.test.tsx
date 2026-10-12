@@ -42,6 +42,14 @@ describe("PostCard", () => {
     ).toBeTruthy();
   });
 
+  it("with the origin tag shown, drops the @home from the name (no duplicate)", () => {
+    render(<PostCard post={linkPost} onPress={() => {}} showSource />);
+    const opts = { includeHiddenElements: true } as const;
+    expect(screen.getByText("news", opts)).toBeTruthy();
+    expect(screen.getByText("beehaw.org", opts)).toBeTruthy();
+    expect(screen.queryByText("news@beehaw.org", opts)).toBeNull();
+  });
+
   it("compact mode still renders all the key fields (title, handle, score, comments, author)", () => {
     render(<PostCard post={imagePost} onPress={() => {}} compact />);
     const opts = { includeHiddenElements: true } as const;

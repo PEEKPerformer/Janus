@@ -274,7 +274,7 @@ function renderToken(
         style={{
           fontFamily: "SpaceMono",
           fontSize: 13,
-          color: t.colors.accent,
+          color: t.colors.accentText,
         }}
       >
         {tok.content}
@@ -288,7 +288,7 @@ function renderToken(
         accessibilityLabel={
           tok.type === "image" ? `Image: ${tok.content || "open"}` : undefined
         }
-        style={{ color: t.colors.accent, textDecorationLine: "underline" }}
+        style={{ color: t.colors.accentText, textDecorationLine: "underline" }}
         onPress={() => {
           void openLink(tok.url);
         }}

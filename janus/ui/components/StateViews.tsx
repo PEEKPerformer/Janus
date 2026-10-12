@@ -36,7 +36,7 @@ export function LoadingView({ label }: { label?: string }) {
       accessibilityRole="progressbar"
       accessibilityLabel={label ?? "Loading"}
     >
-      <ActivityIndicator color={t.colors.accent} />
+      <ActivityIndicator color={t.colors.accentText} />
       {label ? (
         <Text
           style={[

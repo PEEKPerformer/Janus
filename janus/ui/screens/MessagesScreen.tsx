@@ -179,7 +179,7 @@ export function MessagesScreen({ navigation }: Props) {
         ListFooterComponent={
           convos.loadingMore ? (
             <ActivityIndicator
-              color={t.colors.accent}
+              color={t.colors.accentText}
               style={{ marginVertical: 20 }}
             />
           ) : (

@@ -204,7 +204,7 @@ export function ReadLaterScreen({ navigation }: Props) {
                 {openingId === item.id ? (
                   <ActivityIndicator
                     size="small"
-                    color={t.colors.accent}
+                    color={t.colors.accentText}
                     style={{ marginLeft: 8 }}
                   />
                 ) : (

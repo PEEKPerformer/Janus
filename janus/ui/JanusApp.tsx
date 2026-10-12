@@ -1,5 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, useColorScheme, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -56,6 +61,14 @@ function reportCurrentScreen() {
   const name = navRef.isReady() ? navRef.getCurrentRoute()?.name : undefined;
   if (name) trackScreen(name);
 }
+
+type NavState = NonNullable<
+  Parameters<
+    NonNullable<
+      React.ComponentProps<typeof NavigationContainer>["onStateChange"]
+    >
+  >[0]
+>;
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navRef = createNavigationContainerRef<RootStackParamList>();
@@ -164,7 +177,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
         }}
       >
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.accentText} />
       </View>
     );
   }
@@ -220,12 +233,27 @@ function NavShell() {
     }),
     [colors],
   );
+  // Live iOS Dynamic Type changes (Settings → Text Size while Janus is open):
+  // Fabric re-measures text natively, but React's next commit clones its own
+  // stale, already-measured shadow nodes for every subtree whose props didn't
+  // change, so text keeps its old frame at the new font size and clips to
+  // fragments until relaunch. Remounting the navigator (keyed by the OS
+  // fontScale, which `useWindowDimensions` reports on a size-category change)
+  // rebuilds every node at the new scale; the last navigation state is
+  // restored so the user stays on the same screen.
+  const { fontScale } = useWindowDimensions();
+  const navState = useRef<NavState | undefined>(undefined);
   return (
     <NavigationContainer
+      key={`font-${fontScale}`}
       ref={navRef}
       theme={navTheme}
+      initialState={navState.current}
       onReady={reportCurrentScreen}
-      onStateChange={reportCurrentScreen}
+      onStateChange={(state) => {
+        navState.current = state;
+        reportCurrentScreen();
+      }}
     >
       <Stack.Navigator screenOptions={screenOptions}>
         <Stack.Screen
@@ -394,7 +422,7 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
             justifyContent: "center",
           }}
         >
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={colors.accentText} />
         </View>
       </SafeAreaProvider>
     );

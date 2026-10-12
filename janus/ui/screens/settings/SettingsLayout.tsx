@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -7,6 +7,12 @@ import type { RootStackParamList } from "../../types";
 import { useTheme } from "../../theme";
 import { ScreenHeader, type HeaderAction } from "../../components/ScreenHeader";
 import type { SettingsPageId } from "../../settingsIndex";
+import { useReduceMotion } from "../../motion";
+import {
+  SettingsHighlightProvider,
+  normalizeHighlight,
+  type SettingsHighlightValue,
+} from "../../components/settingsHighlight";
 
 /** Navigation handle every Settings page receives from its route component. */
 export type SettingsNav = NativeStackNavigationProp<RootStackParamList>;
@@ -15,14 +21,34 @@ export interface SettingsPageProps {
   navigation: SettingsNav;
 }
 
-/** Push a Settings sub-page. */
+/**
+ * Push a Settings sub-page. Always `push`, never `navigate`: from one
+ * SettingsPage to another (Custom feeds → a feed's detail), `navigate` would
+ * swap the focused page's params instead of stacking, so Back skipped the list.
+ */
 export function openSettingsPage(
   navigation: SettingsNav,
   page: SettingsPageId,
   groupId?: string,
+  highlight?: string,
 ): void {
-  navigation.navigate("SettingsPage", groupId ? { page, groupId } : { page });
+  navigation.push("SettingsPage", {
+    page,
+    ...(groupId ? { groupId } : null),
+    ...(highlight ? { highlight } : null),
+  });
 }
+
+/** How long a settings-search hit stays tinted after the page opens. */
+const HIGHLIGHT_MS = 1800;
+
+/**
+ * The `highlight` label a Settings search passed in, for the page's rows.
+ * SettingsPageScreen provides it; SettingsPageLayout consumes it.
+ */
+export const HighlightLabelContext = React.createContext<string | undefined>(
+  undefined,
+);
 
 /**
  * The frame every Settings page shares: the app's {@link ScreenHeader} (26pt
@@ -50,41 +76,79 @@ export function SettingsPageLayout({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
+  const label = React.useContext(HighlightLabelContext);
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const revealed = useRef(false);
+  const [active, setActive] = useState(!!label);
+  useEffect(() => {
+    if (!label) return;
+    const id = setTimeout(() => setActive(false), HIGHLIGHT_MS);
+    return () => clearTimeout(id);
+  }, [label]);
+  const highlight = useMemo<SettingsHighlightValue>(
+    () => ({
+      target: label ? normalizeHighlight(label) : undefined,
+      active,
+      reveal: (node) => {
+        if (revealed.current || !contentRef.current) return;
+        revealed.current = true;
+        try {
+          node.measureLayout(contentRef.current, (_x, y) => {
+            // Leave a little context above the row.
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, y - 96),
+              animated: !reduceMotion,
+            });
+          });
+        } catch {
+          /* measurement unavailable (tests) — the tint still shows */
+        }
+      },
+    }),
+    [label, active, reduceMotion],
+  );
   return (
-    <View
-      testID={testID}
-      style={[styles.fill, { backgroundColor: t.colors.bg }]}
-    >
-      <ScreenHeader
-        title={title}
-        subtitle={subtitle}
-        back={() => navigation.goBack()}
-        actions={actions}
-        testID={testID ? `${testID}-header` : undefined}
-      />
-      {top ? (
-        <View
-          style={[
-            styles.column,
-            { paddingLeft: insets.left, paddingRight: insets.right },
-          ]}
-        >
-          {top}
-        </View>
-      ) : null}
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{
-          paddingTop: t.spacing.sm,
-          paddingBottom: insets.bottom + t.spacing.xl,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        }}
+    <SettingsHighlightProvider value={highlight}>
+      <View
+        testID={testID}
+        style={[styles.fill, { backgroundColor: t.colors.bg }]}
       >
-        <View style={styles.column}>{children}</View>
-      </ScrollView>
-    </View>
+        <ScreenHeader
+          title={title}
+          subtitle={subtitle}
+          back={() => navigation.goBack()}
+          actions={actions}
+          testID={testID ? `${testID}-header` : undefined}
+        />
+        {top ? (
+          <View
+            style={[
+              styles.column,
+              { paddingLeft: insets.left, paddingRight: insets.right },
+            ]}
+          >
+            {top}
+          </View>
+        ) : null}
+        <ScrollView
+          ref={scrollRef}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{
+            paddingTop: t.spacing.sm,
+            paddingBottom: insets.bottom + t.spacing.xl,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          }}
+        >
+          <View ref={contentRef} collapsable={false} style={styles.column}>
+            {children}
+          </View>
+        </ScrollView>
+      </View>
+    </SettingsHighlightProvider>
   );
 }
 

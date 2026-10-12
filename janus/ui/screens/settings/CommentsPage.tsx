@@ -22,7 +22,7 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
           onChange={(v) => set({ defaultCommentSort: v })}
         />
       </SettingsGroup>
-      <SettingsGroup footer="OP's name keeps the accent colour.">
+      <SettingsGroup footer="OP's name keeps the accent color.">
         <ToggleRow
           label="Collapse AutoModerator"
           hint="Start AutoModerator and bot comments collapsed."
@@ -31,7 +31,7 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
         />
         <ToggleRow
           label="Color-code commenters"
-          hint="Give each commenter a stable colour so the same person is easy to follow."
+          hint="Give each commenter a stable color so the same person is easy to follow."
           value={settings.colorizeUsernames}
           onChange={(v) => set({ colorizeUsernames: v })}
         />

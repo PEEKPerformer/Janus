@@ -6,13 +6,11 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   StyleSheet,
-  Switch,
-  Text,
   View,
+  type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
@@ -25,13 +23,23 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { useAsync, useOffline, usePackState } from "../hooks";
-import { radius, useTheme } from "../theme";
+import { useTheme } from "../theme";
 import { relativeTime, compactNumber } from "../format";
 import { EmptyView } from "../components/StateViews";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingsGroup } from "../components/ListGroup";
+import { ListRow, type RowPosition } from "../components/ListRow";
+import { JText } from "../components/JText";
+import { Banner } from "../components/Banner";
+import {
+  ActionRow,
+  SegmentedRow,
+  ToggleRow,
+  type ChoiceOption,
+} from "../components/SettingRows";
 import { Wormhole } from "../components/Wormhole";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
@@ -74,6 +82,19 @@ type Props = NativeStackScreenProps<RootStackParamList, "PlaneMode">;
 
 /** Rough wall-clock per packed thread (comments call + media), for the estimate. */
 const EST_MS_PER_ITEM = 1500;
+
+const FEED_LIMITS: readonly ChoiceOption<string>[] = [25, 50, 100].map((n) => ({
+  id: String(n),
+  label: String(n),
+}));
+const COMMUNITY_LIMITS: readonly ChoiceOption<string>[] = [10, 25, 50].map(
+  (n) => ({ id: String(n), label: String(n) }),
+);
+const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = [
+  { id: "off", label: "Off" },
+  { id: "onOpen", label: "On open" },
+  { id: "background", label: "Background" },
+];
 
 /**
  * Plane Mode — pack your reading before a flight, then read (and interact)
@@ -231,74 +252,25 @@ export function PlaneModeScreen({ navigation }: Props) {
       );
   };
 
-  const sourceColor = (source: string) =>
-    source === "reddit" ? t.colors.reddit : t.colors.lemmy;
-
   const items = manifest?.items ?? [];
   const pct =
     progress && progress.phase === "pack" && progress.total > 0
       ? progress.done / progress.total
       : 0;
 
-  const scopeRow = (
+  const toggle = (
     label: string,
-    detail: string,
+    hint: string,
     key: "readLater" | "series" | "feedSnapshot" | "includeImages" | "aiScan",
   ) => (
-    <View style={[styles.scopeRow, { borderBottomColor: t.colors.border }]}>
-      <View style={{ flex: 1, marginRight: 12 }}>
-        <Text style={[t.type.body, { color: t.colors.text }]}>{label}</Text>
-        <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-          {detail}
-        </Text>
-      </View>
-      <Switch
-        value={prefs[key]}
-        onValueChange={(v) => patch({ [key]: v })}
-        trackColor={{ true: t.colors.accent }}
-        disabled={packing}
-        accessibilityLabel={label}
-      />
-    </View>
-  );
-
-  /** Extent chips (snapshot size / posts per community). */
-  const chipRow = (
-    options: number[],
-    value: number,
-    onPick: (n: number) => void,
-  ) => (
-    <View style={styles.chipRow}>
-      {options.map((n) => (
-        <Pressable
-          key={n}
-          onPress={() => onPick(n)}
-          accessibilityRole="button"
-          accessibilityLabel={`${n} posts`}
-          accessibilityState={{ selected: value === n }}
-          hitSlop={{ top: 9, bottom: 9 }}
-          style={[
-            styles.chip,
-            {
-              backgroundColor:
-                value === n ? t.colors.accentActive : t.colors.bgElevated,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              t.type.small,
-              {
-                color: value === n ? t.colors.onAccent : t.colors.textSecondary,
-                fontWeight: "700",
-              },
-            ]}
-          >
-            {n}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
+    <ToggleRow
+      label={label}
+      hint={hint}
+      value={prefs[key]}
+      onChange={(v) => patch({ [key]: v })}
+      disabled={packing}
+      testID={`pack-${key}`}
+    />
   );
 
   const outboxLabel = (entry: OutboxEntry): string => {
@@ -309,32 +281,27 @@ export function PlaneModeScreen({ navigation }: Props) {
     return `Reply on “${entry.action.postTitle}”`;
   };
 
+  const bgMode = prefs.autoRefresh === "background";
+  // Manual packs take over the whole screen, so the only way the pack button
+  // is visible while packing is a background refresh in flight.
+  const packDisabled = offline || estimate === 0 || packing;
+
   const header = (
     <View>
       {packing && packSource === "manual" ? (
         <View style={styles.packingWrap}>
           <Wormhole />
-          <Text
-            style={[
-              t.type.title,
-              { color: t.colors.text, marginTop: 18, textAlign: "center" },
-            ]}
-          >
+          <JText variant="title" style={{ marginTop: 18, textAlign: "center" }}>
             Packing for your flight
-          </Text>
-          <Text
-            style={[
-              t.type.small,
-              {
-                color: t.colors.textSecondary,
-                marginTop: 6,
-                textAlign: "center",
-              },
-            ]}
+          </JText>
+          <JText
+            variant="small"
+            tone="secondary"
+            style={{ marginTop: 6, textAlign: "center" }}
           >
             Leave Janus open — about {estimateMin} min. Threads, comments and
             images are coming aboard.
-          </Text>
+          </JText>
           <View
             style={[styles.progressTrack, { backgroundColor: t.colors.border }]}
           >
@@ -348,16 +315,13 @@ export function PlaneModeScreen({ navigation }: Props) {
               ]}
             />
           </View>
-          <Text
-            style={[t.type.small, { color: t.colors.textTertiary }]}
-            numberOfLines={1}
-          >
+          <JText variant="small" tone="tertiary" numberOfLines={1}>
             {progress
               ? progress.phase === "gather"
                 ? `Gathering… ${progress.title}`
                 : `${progress.done} / ${progress.total} · ${progress.title}`
               : "Starting…"}
-          </Text>
+          </JText>
           <Button
             title="Stop"
             variant="secondary"
@@ -369,119 +333,82 @@ export function PlaneModeScreen({ navigation }: Props) {
           />
         </View>
       ) : (
-        <View>
+        <View style={{ paddingTop: t.spacing.sm }}>
           {packing && packSource === "background" ? (
-            <View
-              style={[
-                styles.offlineBanner,
-                { backgroundColor: t.colors.bgElevated },
-              ]}
-            >
-              <ActivityIndicator size="small" color={t.colors.accent} />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginLeft: 8, flex: 1 },
-                ]}
-                numberOfLines={1}
-              >
-                {progress && progress.phase !== "gather"
+            <Banner
+              tone="info"
+              icon="sync-outline"
+              message={
+                progress && progress.phase !== "gather"
                   ? `Auto-refreshing… ${progress.done}/${progress.total}`
-                  : "Auto-refreshing your pack…"}
-              </Text>
-            </View>
+                  : "Auto-refreshing your pack…"
+              }
+              style={styles.banner}
+              testID="pack-refreshing"
+            />
           ) : null}
           {offline ? (
-            <View
-              style={[
-                styles.offlineBanner,
-                { backgroundColor: t.colors.bgElevated },
-              ]}
-            >
-              <Ionicons name="airplane" size={15} color={t.colors.accentText} />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginLeft: 8, flex: 1 },
-                ]}
-              >
-                You're offline — your pack is below.
-                {outbox.length > 0
+            <Banner
+              tone="warning"
+              icon="airplane"
+              message={`You're offline — your pack is below.${
+                outbox.length > 0
                   ? ` ${outbox.length} queued ${
                       outbox.length === 1 ? "action" : "actions"
                     } will send when you're back.`
-                  : ""}
-              </Text>
-            </View>
+                  : ""
+              }`}
+              style={styles.banner}
+              testID="pack-offline"
+            />
           ) : null}
 
-          {scopeRow(
-            `Read Later (${readLaterCount})`,
-            "Your queue — the flight reading list",
-            "readLater",
-          )}
-          {scopeRow(
-            `Followed series (${seriesCount})`,
-            "Newest edition of each megathread",
-            "series",
-          )}
-          {scopeRow(
-            "Feed snapshot",
-            "Top posts from each network's home feed",
-            "feedSnapshot",
-          )}
-          {prefs.feedSnapshot ? (
-            <View
-              style={[styles.extentRow, { borderBottomColor: t.colors.border }]}
-            >
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                Posts per network
-              </Text>
-              {chipRow([25, 50, 100], prefs.feedLimit, (n) =>
-                patch({ feedLimit: n }),
-              )}
-            </View>
-          ) : null}
+          <SettingsGroup
+            first
+            header="What to pack"
+            footer="Threads pack with their comments, ready to read with zero signal."
+          >
+            {toggle(
+              `Read Later (${readLaterCount})`,
+              "Your queue — the flight reading list",
+              "readLater",
+            )}
+            {toggle(
+              `Followed series (${seriesCount})`,
+              "Newest edition of each megathread",
+              "series",
+            )}
+            {toggle(
+              "Feed snapshot",
+              "Top posts from each network's home feed",
+              "feedSnapshot",
+            )}
+            {prefs.feedSnapshot ? (
+              <SegmentedRow
+                label="Posts per network"
+                value={String(prefs.feedLimit)}
+                options={FEED_LIMITS}
+                onChange={(v) => patch({ feedLimit: Number(v) })}
+                disabled={packing}
+                testID="pack-feed-limit"
+              />
+            ) : null}
+          </SettingsGroup>
 
           {/* Specific communities — pack a sub you know you'll want. */}
-          <View
-            style={[styles.scopeRow, { borderBottomColor: t.colors.border }]}
+          <SettingsGroup
+            header={`Communities (${prefs.communities.length})`}
+            footer={
+              prefs.communities.length > 0
+                ? "Pack specific communities, beyond the home feed. Tap one to remove it."
+                : "Pack specific communities, beyond the home feed."
+            }
           >
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text style={[t.type.body, { color: t.colors.text }]}>
-                Communities ({prefs.communities.length})
-              </Text>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                Pack specific communities, beyond the home feed
-              </Text>
-            </View>
-            <IconButton
-              icon="add-circle-outline"
-              label="Add a community to the pack"
-              tone={offline ? "tertiary" : "accent"}
-              disabled={packing || offline}
-              onPress={() => setPickerOpen(true)}
-            />
-          </View>
-          {prefs.communities.length > 0 ? (
-            <View
-              style={[
-                styles.communityWrap,
-                { borderBottomColor: t.colors.border },
-              ]}
-            >
-              {prefs.communities.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => setPrefsState(togglePackCommunity(c))}
-                  disabled={packing}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${c.handle} from the pack`}
-                  style={[
-                    styles.communityChip,
-                    { backgroundColor: t.colors.bgElevated },
-                  ]}
-                >
+            {prefs.communities.map((c) => (
+              <ListRow
+                key={c.id}
+                title={c.handle}
+                leading={
                   <View
                     style={[
                       styles.dot,
@@ -493,256 +420,161 @@ export function PlaneModeScreen({ navigation }: Props) {
                       },
                     ]}
                   />
-                  <Text
-                    style={[t.type.small, { color: t.colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {c.handle}
-                  </Text>
-                  <Ionicons
-                    name="close"
-                    size={13}
-                    color={t.colors.textTertiary}
-                    style={{ marginLeft: 5 }}
-                  />
-                </Pressable>
-              ))}
-              <View style={{ flexBasis: "100%" }} />
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                Posts per community
-              </Text>
-              {chipRow([10, 25, 50], prefs.communityLimit, (n) =>
-                patch({ communityLimit: n }),
-              )}
-            </View>
-          ) : null}
-
-          {scopeRow(
-            "Include images",
-            "Off = text-only pack (faster, smaller)",
-            "includeImages",
-          )}
-          {aiReady
-            ? scopeRow(
-                "AI Lens scan",
-                "Judge posts + top comments while packing — land with chips on",
-                "aiScan",
-              )
-            : null}
-
-          <View
-            style={[styles.autoRow, { borderBottomColor: t.colors.border }]}
-          >
-            <Text style={[t.type.body, { color: t.colors.text }]}>
-              Auto-refresh
-            </Text>
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textTertiary, marginTop: 1, marginBottom: 8 },
-              ]}
-            >
-              {manifest?.packedAt
-                ? `Keep it fresh when stale (>6h). Packed ${relativeTime(manifest.packedAt)}.`
-                : "Re-pack automatically once the pack is over 6h old"}
-            </Text>
-            <View style={styles.segmented}>
-              {(
-                [
-                  ["off", "Off"],
-                  ["onOpen", "On open"],
-                  ["background", "Background"],
-                ] as const
-              ).map(([val, label]) => {
-                const active = prefs.autoRefresh === val;
-                return (
-                  <Pressable
-                    key={val}
-                    onPress={() => patch({ autoRefresh: val })}
-                    disabled={packing}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={`Auto-refresh: ${label}`}
-                    style={[
-                      styles.segment,
-                      {
-                        backgroundColor: active
-                          ? t.colors.accentActive
-                          : t.colors.bgElevated,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        t.type.small,
-                        {
-                          color: active
-                            ? t.colors.onAccent
-                            : t.colors.textSecondary,
-                          fontWeight: "700",
-                        },
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {prefs.autoRefresh === "background" ? (
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textTertiary, marginTop: 8 },
-                ]}
-              >
-                Stays current in the background while you browse — no need to
-                sit on this screen.
-              </Text>
-            ) : null}
-          </View>
-
-          {(() => {
-            const bgMode = prefs.autoRefresh === "background";
-            // Manual packs take over the whole screen, so the only way this
-            // button is visible while packing is a background refresh in flight.
-            const disabled = offline || estimate === 0 || packing;
-            const tint = disabled ? t.colors.textTertiary : t.colors.onAccent;
-            return (
-              <Pressable
-                onPress={() => void startPack()}
-                disabled={disabled}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  packing
-                    ? "Refreshing the pack"
-                    : bgMode
-                      ? "Refresh pack now"
-                      : "Pack for flight"
                 }
-                style={({ pressed }) => [
-                  styles.packBtn,
-                  {
-                    backgroundColor: disabled
-                      ? t.colors.bgElevated
-                      : t.colors.accentActive,
-                    opacity: pressed && !disabled ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {packing ? (
-                  <ActivityIndicator
-                    size="small"
+                accessory={
+                  <Ionicons
+                    name="close-circle"
+                    size={t.iconSize.md}
                     color={t.colors.textTertiary}
                   />
-                ) : (
-                  <Ionicons
-                    name={bgMode ? "refresh" : "airplane"}
-                    size={16}
-                    color={tint}
-                  />
-                )}
-                <Text
-                  style={[
-                    t.type.body,
-                    { color: tint, fontWeight: "700", marginLeft: 8 },
-                  ]}
-                >
-                  {packing
-                    ? "Auto-refreshing your pack…"
-                    : bgMode
-                      ? `Refresh now · ~${estimate} items`
-                      : `Pack for flight · ~${estimate} items · ~${estimateMin} min`}
-                </Text>
-              </Pressable>
-            );
-          })()}
+                }
+                disabled={packing}
+                onPress={() => setPrefsState(togglePackCommunity(c))}
+                accessibilityLabel={`Remove ${c.handle} from the pack`}
+              />
+            ))}
+            {prefs.communities.length > 0 ? (
+              <SegmentedRow
+                label="Posts per community"
+                value={String(prefs.communityLimit)}
+                options={COMMUNITY_LIMITS}
+                onChange={(v) => patch({ communityLimit: Number(v) })}
+                disabled={packing}
+                testID="pack-community-limit"
+              />
+            ) : null}
+            <ActionRow
+              title="Add a community…"
+              icon="add-circle-outline"
+              disabled={packing || offline}
+              accessibilityLabel="Add a community to the pack"
+              onPress={() => setPickerOpen(true)}
+              testID="pack-add-community"
+            />
+          </SettingsGroup>
+
+          <SettingsGroup header="Options">
+            {toggle(
+              "Include images",
+              "Off = text-only pack (faster, smaller)",
+              "includeImages",
+            )}
+            {aiReady
+              ? toggle(
+                  "AI Lens scan",
+                  "Judge posts + top comments while packing — land with chips on",
+                  "aiScan",
+                )
+              : null}
+          </SettingsGroup>
+
+          <SettingsGroup
+            header="Staying current"
+            footer={
+              bgMode
+                ? "Stays current in the background while you browse — no need to sit on this screen."
+                : undefined
+            }
+          >
+            <SegmentedRow
+              label="Auto-refresh"
+              hint={
+                manifest?.packedAt
+                  ? `Keep it fresh when stale (>6h). Packed ${relativeTime(manifest.packedAt)}.`
+                  : "Re-pack automatically once the pack is over 6h old"
+              }
+              value={prefs.autoRefresh}
+              options={AUTO_REFRESH}
+              onChange={(v) => patch({ autoRefresh: v })}
+              disabled={packing}
+              testID="pack-auto-refresh"
+            />
+          </SettingsGroup>
+
+          <Button
+            title={
+              packing
+                ? "Auto-refreshing your pack…"
+                : bgMode
+                  ? `Refresh now · ~${estimate} items`
+                  : `Pack for flight · ~${estimate} items · ~${estimateMin} min`
+            }
+            icon={bgMode ? "refresh" : "airplane"}
+            loading={packing}
+            disabled={packDisabled}
+            fullWidth
+            haptic="medium"
+            accessibilityLabel={
+              packing
+                ? "Refreshing the pack"
+                : bgMode
+                  ? "Refresh pack now"
+                  : "Pack for flight"
+            }
+            onPress={() => void startPack()}
+            style={styles.packBtn}
+            testID="pack-start"
+          />
 
           {summary ? (
-            <Text
-              style={[
-                t.type.small,
-                {
-                  color: t.colors.textSecondary,
-                  textAlign: "center",
-                  marginBottom: 10,
-                },
-              ]}
+            <JText
+              variant="small"
+              tone="secondary"
+              style={{ textAlign: "center", marginBottom: t.spacing.sm }}
             >
               {summary.cancelled ? "Stopped early — " : ""}
               {summary.packed} packed
               {summary.partial > 0 ? `, ${summary.partial} partial` : ""}
               {summary.failed > 0 ? `, ${summary.failed} unreachable` : ""}.
-            </Text>
+            </JText>
           ) : null}
 
           {outbox.length > 0 ? (
-            <View style={{ marginBottom: t.spacing.sm }}>
-              <SectionHeader
-                title="Outbox — sends when you're online"
-                first
-                action={
-                  offline
-                    ? undefined
-                    : { label: "Send now", onPress: () => void sendOutboxNow() }
-                }
-              />
+            <SettingsGroup
+              header="Outbox — sends when you're online"
+              headerAction={
+                offline
+                  ? undefined
+                  : { label: "Send now", onPress: () => void sendOutboxNow() }
+              }
+            >
               {outbox.map((entry) => (
-                <View
+                <ListRow
                   key={entry.id}
-                  style={[
-                    styles.outboxRow,
-                    { borderBottomColor: t.colors.border },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      entry.action.kind === "vote"
-                        ? "arrow-up-circle-outline"
-                        : "chatbubble-ellipses-outline"
-                    }
-                    size={16}
-                    color={
-                      entry.status === "failed"
-                        ? t.colors.reddit
-                        : t.colors.textSecondary
-                    }
-                  />
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text
-                      style={[t.type.body, { color: t.colors.text }]}
-                      numberOfLines={1}
-                    >
-                      {outboxLabel(entry)}
-                    </Text>
-                    {entry.status === "failed" ? (
-                      <Text
-                        style={[t.type.small, { color: t.colors.reddit }]}
-                        numberOfLines={1}
-                      >
-                        Failed — will retry. {entry.error ?? ""}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <IconButton
-                    icon="close-circle"
-                    size="sm"
-                    tone="tertiary"
-                    label="Discard queued action"
-                    onPress={() => {
-                      removeOutboxEntry(entry.id);
-                      setVersion((v) => v + 1);
-                    }}
-                  />
-                </View>
+                  title={outboxLabel(entry)}
+                  subtitle={
+                    entry.status === "failed"
+                      ? `Failed — will retry. ${entry.error ?? ""}`.trim()
+                      : undefined
+                  }
+                  icon={
+                    entry.action.kind === "vote"
+                      ? "arrow-up-circle-outline"
+                      : "chatbubble-ellipses-outline"
+                  }
+                  iconTint={
+                    entry.status === "failed" ? t.colors.danger : undefined
+                  }
+                  accessory={
+                    <IconButton
+                      icon="close-circle"
+                      size="sm"
+                      tone="tertiary"
+                      label="Discard queued action"
+                      onPress={() => {
+                        removeOutboxEntry(entry.id);
+                        setVersion((v) => v + 1);
+                      }}
+                    />
+                  }
+                />
               ))}
-            </View>
+            </SettingsGroup>
           ) : null}
 
-          {manifest ? (
+          {manifest && items.length > 0 ? (
             <SectionHeader
               title={`Packed ${relativeTime(manifest.packedAt)}`}
-              first
             />
           ) : null}
         </View>
@@ -773,65 +605,20 @@ export function PlaneModeScreen({ navigation }: Props) {
         data={packing ? [] : items}
         keyExtractor={(i) => i.id}
         ListHeaderComponent={header}
-        renderItem={({ item }) => (
-          <Pressable
+        renderItem={({ item, index }) => (
+          <PackedRow
+            item={item}
+            position={
+              items.length === 1
+                ? "only"
+                : index === 0
+                  ? "first"
+                  : index === items.length - 1
+                    ? "last"
+                    : "middle"
+            }
             onPress={() => openPacked(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${item.title}`}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                backgroundColor: pressed ? t.colors.cardPressed : t.colors.bg,
-                borderBottomColor: t.colors.border,
-                paddingHorizontal: t.spacing.lg,
-              },
-            ]}
-          >
-            <View style={styles.rowMeta}>
-              <View
-                style={[
-                  styles.dot,
-                  { backgroundColor: sourceColor(item.source) },
-                ]}
-              />
-              <Text
-                style={[t.type.small, { color: t.colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {item.community}
-              </Text>
-              <View style={{ flex: 1 }} />
-              <Ionicons
-                name="chatbubble-outline"
-                size={12}
-                color={t.colors.textTertiary}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textTertiary, marginLeft: 4 },
-                ]}
-              >
-                {compactNumber(item.commentCount)}
-              </Text>
-              {item.status !== "packed" ? (
-                <Text
-                  style={[
-                    t.type.small,
-                    { color: t.colors.textTertiary, marginLeft: 6 },
-                  ]}
-                >
-                  {item.status === "partial" ? "partial" : "failed"}
-                </Text>
-              ) : null}
-            </View>
-            <Text
-              style={[t.type.body, { color: t.colors.text, marginTop: 2 }]}
-              numberOfLines={2}
-            >
-              {item.title}
-            </Text>
-          </Pressable>
+          />
         )}
         ListEmptyComponent={
           packing ? null : (
@@ -868,6 +655,91 @@ export function PlaneModeScreen({ navigation }: Props) {
   );
 }
 
+/** One packed thread, drawn as a row of an inset-grouped card. */
+function PackedRow({
+  item,
+  position,
+  onPress,
+}: {
+  item: PackedItem;
+  position: RowPosition;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const r = t.radius.md;
+  const corners: ViewStyle | null =
+    position === "first"
+      ? { borderTopLeftRadius: r, borderTopRightRadius: r }
+      : position === "last"
+        ? { borderBottomLeftRadius: r, borderBottomRightRadius: r }
+        : position === "only"
+          ? { borderRadius: r }
+          : null;
+  const separator = position === "first" || position === "middle";
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${item.title}`}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          backgroundColor: pressed ? t.colors.cardPressed : t.colors.card,
+          marginHorizontal: t.spacing.lg,
+          paddingHorizontal: t.spacing.lg,
+        },
+        corners,
+      ]}
+    >
+      <View style={styles.rowMeta}>
+        <View
+          style={[
+            styles.dot,
+            {
+              backgroundColor:
+                item.source === "reddit" ? t.colors.reddit : t.colors.lemmy,
+            },
+          ]}
+        />
+        <JText
+          variant="small"
+          tone="secondary"
+          numberOfLines={1}
+          style={{ flexShrink: 1 }}
+        >
+          {item.community}
+        </JText>
+        <View style={{ flex: 1 }} />
+        <Ionicons
+          name="chatbubble-outline"
+          size={12}
+          color={t.colors.textTertiary}
+        />
+        <JText variant="small" tone="tertiary" style={{ marginLeft: 4 }}>
+          {compactNumber(item.commentCount)}
+        </JText>
+        {item.status !== "packed" ? (
+          <JText variant="small" tone="tertiary" style={{ marginLeft: 6 }}>
+            {item.status === "partial" ? "partial" : "failed"}
+          </JText>
+        ) : null}
+      </View>
+      <JText variant="body" numberOfLines={2} style={{ marginTop: 2 }}>
+        {item.title}
+      </JText>
+      {separator ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.separator,
+            { left: t.spacing.lg, backgroundColor: t.colors.border },
+          ]}
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   packingWrap: {
@@ -885,88 +757,15 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   progressFill: { height: 4, borderRadius: 2 },
-  offlineBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: 16,
-    marginTop: 4,
-    marginBottom: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-  },
-  scopeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  autoRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  segmented: { flexDirection: "row", gap: 6 },
-  segment: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 8,
-    borderRadius: 9,
-  },
-  packBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginHorizontal: 16,
-    marginTop: 14,
-    marginBottom: 12,
-    paddingVertical: 12,
-    minHeight: 44,
-    borderRadius: radius.md,
-  },
-  outboxRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  row: {
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  banner: { marginHorizontal: 16, marginBottom: 8 },
+  packBtn: { marginHorizontal: 16, marginTop: 24, marginBottom: 12 },
+  row: { paddingVertical: 10, minHeight: 44 },
   rowMeta: { flexDirection: "row", alignItems: "center" },
-  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
-  chipRow: { flexDirection: "row", marginTop: 6 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 14,
-    marginRight: 8,
-  },
-  extentRow: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  communityWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 6,
-  },
-  communityChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 13,
-    maxWidth: 220,
+  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  separator: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
   },
 });

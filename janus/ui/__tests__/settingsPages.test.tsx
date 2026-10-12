@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import {
   act,
@@ -20,8 +20,12 @@ import { FiltersPage } from "../screens/settings/FiltersPage";
 import { PrivacyPage } from "../screens/settings/PrivacyPage";
 import { SensitivePage } from "../screens/settings/SensitivePage";
 import { GesturesPage } from "../screens/settings/GesturesPage";
-import { AppearancePage } from "../screens/settings/AppearancePage";
+import {
+  AppearancePage,
+  PREVIEW_POST,
+} from "../screens/settings/AppearancePage";
 import { FeedPage } from "../screens/settings/FeedPage";
+import { GroupsPage } from "../screens/settings/GroupsPage";
 import {
   GroupDetailPage,
   communityToAddress,
@@ -101,6 +105,72 @@ describe("SettingsPageScreen", () => {
     );
     expect(screen.getByText("Comments")).toBeTruthy();
     expect(screen.getByLabelText("Default comment sort")).toBeTruthy();
+  });
+});
+
+describe("Settings search highlight", () => {
+  it("tints the row the search hit names, then lets it fade", async () => {
+    jest.useFakeTimers();
+    try {
+      await renderPage(
+        <SettingsPageScreen
+          navigation={nav}
+          route={{
+            key: "k",
+            name: "SettingsPage",
+            params: { page: "feed", highlight: "Hide read posts" },
+          }}
+        />,
+      );
+      const bg = () =>
+        StyleSheet.flatten(
+          screen.getByRole("switch", { name: "Hide read posts" }).props.style,
+        ).backgroundColor;
+      const other = () =>
+        StyleSheet.flatten(
+          screen.getByRole("switch", { name: "Collapse cross-posts" }).props
+            .style,
+        ).backgroundColor;
+      expect(bg()).toMatch(/^rgba\(/);
+      expect(other()).not.toMatch(/^rgba\(/);
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(bg()).toBe(other());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("Custom feeds list", () => {
+  beforeEach(async () => {
+    mockNavigation.push.mockClear();
+    await SecureStore.setItemAsync(
+      "janus.feedGroups.v1",
+      JSON.stringify([{ id: "g1", name: "Privacy", members: [] }]),
+    );
+  });
+
+  it("pushes a feed's detail page on top of the list (Back returns here)", async () => {
+    await renderPage(<GroupsPage navigation={nav} />);
+    await waitFor(() => expect(screen.getByTestId("group-g1")).toBeTruthy());
+    fireEvent.press(screen.getByTestId("group-g1"));
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "group",
+      groupId: "g1",
+    });
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it("pushes the new feed's page after creating it", async () => {
+    await renderPage(<GroupsPage navigation={nav} />);
+    fireEvent.press(screen.getByTestId("new-group"));
+    await answerPrompt("Linux");
+    expect(mockNavigation.push).toHaveBeenLastCalledWith(
+      "SettingsPage",
+      expect.objectContaining({ page: "group" }),
+    );
   });
 });
 
@@ -301,7 +371,9 @@ describe("Gestures", () => {
 describe("Appearance", () => {
   it("picks a named accent and rejects an invalid custom hex (S14)", async () => {
     await renderPage(<AppearancePage navigation={nav} />);
-    expect(screen.getByLabelText(/^Preview:/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Preview: compact layout/)).toBeTruthy();
+    // The preview is the real feed card, fed sample data.
+    expect(screen.getByText(PREVIEW_POST.title)).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Gold"));
     expect(current.themeAccent).toBe("#e1a100");
     expect(screen.getByLabelText("Gold").props.accessibilityState.checked).toBe(
@@ -310,7 +382,7 @@ describe("Appearance", () => {
     fireEvent.press(screen.getByLabelText("Custom accent color"));
     await answerPrompt("not-a-colour");
     expect(alertSpy).toHaveBeenLastCalledWith(
-      "Not a colour",
+      "Not a color",
       expect.any(String),
     );
     expect(current.themeAccent).toBe("#e1a100");
@@ -328,6 +400,13 @@ describe("Appearance", () => {
 });
 
 describe("Feed", () => {
+  it("explains Start on: Subscribed to a guest", async () => {
+    await renderPage(<FeedPage navigation={nav} />);
+    expect(
+      screen.getByText(/browsing as a guest, so this opens All/),
+    ).toBeTruthy();
+  });
+
   it("labels launch-only defaults as such (S5)", async () => {
     await renderPage(<FeedPage navigation={nav} />);
     expect(screen.getByLabelText("Start on")).toBeTruthy();
@@ -391,7 +470,7 @@ describe("Group detail (S19)", () => {
 
   it("explains a missing group instead of crashing", async () => {
     await renderPage(<GroupDetailPage navigation={nav} groupId="nope" />);
-    expect(screen.getByText("This group no longer exists")).toBeTruthy();
+    expect(screen.getByText("This custom feed no longer exists")).toBeTruthy();
   });
 });
 

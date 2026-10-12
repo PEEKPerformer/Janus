@@ -362,18 +362,22 @@ export function ComposeScreen({ route, navigation }: Props) {
           ]}
         >
           {uploading ? (
-            <ActivityIndicator color={t.colors.accent} />
+            <ActivityIndicator color={t.colors.accentText} />
           ) : (
             <>
               <Ionicons
                 name="image-outline"
                 size={16}
-                color={t.colors.accent}
+                color={t.colors.accentText}
               />
               <Text
                 style={[
                   t.type.meta,
-                  { color: t.colors.accent, marginLeft: 8, fontWeight: "600" },
+                  {
+                    color: t.colors.accentText,
+                    marginLeft: 8,
+                    fontWeight: "600",
+                  },
                 ]}
               >
                 Attach image

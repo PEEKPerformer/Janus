@@ -340,7 +340,7 @@ export function BriefingScreen({ navigation }: Props) {
           <RefreshControl
             refreshing={loading && items !== null}
             onRefresh={() => void refresh(true)}
-            tintColor={t.colors.accent}
+            tintColor={t.colors.accentText}
           />
         }
         contentContainerStyle={{ paddingBottom: 40 }}

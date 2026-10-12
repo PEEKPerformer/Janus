@@ -110,7 +110,7 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup header="On this device">
         <ActionRow
-          title="Clear seen posts"
+          title="Clear read posts"
           icon="refresh-outline"
           onPress={() => confirmClearSeen()}
         />

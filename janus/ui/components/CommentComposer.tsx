@@ -105,13 +105,15 @@ export function CommentComposer({
             accessibilityState={{ disabled: !canSend }}
           >
             {submitting ? (
-              <ActivityIndicator color={t.colors.accent} />
+              <ActivityIndicator color={t.colors.accentText} />
             ) : (
               <Text
                 style={[
                   t.type.meta,
                   {
-                    color: canSend ? t.colors.accent : t.colors.textTertiary,
+                    color: canSend
+                      ? t.colors.accentText
+                      : t.colors.textTertiary,
                     fontWeight: "700",
                   },
                 ]}

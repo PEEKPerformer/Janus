@@ -31,9 +31,10 @@ import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { applyVote } from "../swipeVote";
 import { playHaptic } from "../haptics";
 import { isMediaPost } from "../mediaSize";
-import { originKeyOf } from "../drawerData";
+import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import {
   getReelSession,
+  mergeReelList,
   reportReelActive,
   useReelSessionPosts,
   type ReelVoteState,
@@ -58,6 +59,8 @@ const TEXT_SHADOW = "rgba(0,0,0,0.75)";
 /** Pull past the top this far (pt) to close. */
 const PULL_TO_CLOSE = 80;
 const EMPTY: Post[] = [];
+/** The rail's backing while the media is zoomed (denser than mediaScrim). */
+const RAIL_SCRIM_ZOOMED = "rgba(0,0,0,0.7)";
 
 /**
  * A single playable slide. A reel post can mix several images and videos (a
@@ -178,7 +181,14 @@ export function ReelScreen({ route, navigation }: Props) {
     [sessionId],
   );
   const posts = useReelSessionPosts(session, route.params.posts ?? EMPTY);
-  const reelPosts = useMemo(() => posts.filter(hasReelMedia), [posts]);
+  // While open, the list only ever grows: a feed refresh (or a momentarily
+  // empty list) behind the Reel must not blank or swap the page on screen.
+  const stableRef = useRef<readonly Post[]>(EMPTY);
+  const reelPosts = useMemo(() => {
+    const next = mergeReelList(stableRef.current, posts.filter(hasReelMedia));
+    stableRef.current = next;
+    return next as Post[];
+  }, [posts]);
   // Show the reveal toggle only when blur is on and there's actually NSFW here.
   const hasNsfw = useMemo(
     () => reelPosts.some((p) => p.isNSFW || p.media.some((m) => m.isNSFW)),
@@ -573,7 +583,15 @@ function ReelPage({
       <View
         style={[
           styles.rail,
-          { bottom: bottomInset + 120, backgroundColor: t.colors.mediaScrim },
+          {
+            bottom: bottomInset + 120,
+            // Zoomed media fills the screen with whatever is under the rail
+            // (often white text): a denser backing keeps the glyphs legible.
+            backgroundColor: zoomed ? RAIL_SCRIM_ZOOMED : t.colors.mediaScrim,
+            // The ring outlines the pill over black too, so it never reads
+            // as cut off where the image ends.
+            borderColor: withAlpha(t.colors.onMedia, 0.18),
+          },
         ]}
         pointerEvents="box-none"
         testID="reel-rail"
@@ -674,7 +692,10 @@ function ReelPage({
             numberOfLines={1}
             maxFontSizeMultiplier={1.5}
           >
-            {post.community.handle}
+            {nameBesideOrigin({
+              source: post.source,
+              handle: post.community.handle,
+            })}
           </Text>
           <View style={[styles.badge, { backgroundColor: sourceFill }]}>
             <JText
@@ -993,6 +1014,7 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingVertical: 10,
     borderRadius: 30,
+    borderWidth: StyleSheet.hairlineWidth,
     // Above the media, like the rest of the chrome (see `chrome`).
     zIndex: 3,
     elevation: 3,

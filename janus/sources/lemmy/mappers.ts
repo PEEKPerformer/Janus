@@ -269,6 +269,20 @@ export function mapLemmyComment(
   };
 }
 
+/**
+ * True for a Lemmy-style community (actor path `/c/name`, also used by
+ * PieFed) or an Mbin/Kbin magazine (`/m/name`). Lemmy's search also returns
+ * other fediverse "groups" it has seen — PeerTube channels
+ * (`/video-channels/…`), Friendica forums (`/profile/…`) — which can't be
+ * browsed or posted to like a community, so callers drop them.
+ */
+export function isThreadiverseCommunity(cv: any): boolean {
+  const actor: unknown = (cv?.community ?? cv)?.actor_id;
+  if (typeof actor !== "string" || !actor) return true; // nothing to judge by
+  // Regex rather than `new URL().pathname` (not implemented on RN's URL).
+  return /^https?:\/\/[^/]+\/[cm]\/[^/?#]+\/?(?:[?#].*)?$/i.test(actor);
+}
+
 export function mapLemmyCommunity(cv: any, instance: string): Community {
   const c = cv.community ?? cv;
   return {

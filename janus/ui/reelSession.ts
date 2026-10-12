@@ -176,3 +176,40 @@ export function __resetReelSession(): void {
   lastActiveSession = undefined;
   activeListeners.clear();
 }
+
+/**
+ * The list an OPEN Reel pages over, given what it showed last (`prev`) and
+ * the feed's latest list (`next`). The Reel never blanks or swaps content
+ * under the user:
+ *  - an empty `next` (a feed mid-refresh) keeps `prev`;
+ *  - a `next` that extends `prev` (same ids, same order, then more — a
+ *    loadMore) is taken as is, picking up fresh objects for existing posts;
+ *  - anything else (the feed refreshed behind the Reel) keeps `prev` in
+ *    place — refreshed objects swapped in by id — and only APPENDS the posts
+ *    `prev` doesn't have, so paging on still reaches new content.
+ * `prev` is always a prefix of the result, so the post on screen (tracked by
+ * id) never moves. Returns `prev` itself when nothing changed.
+ */
+export function mergeReelList<T extends { id: string }>(
+  prev: readonly T[],
+  next: readonly T[],
+): readonly T[] {
+  if (prev.length === 0) return next;
+  if (next.length === 0 || next === prev) return prev;
+  const extends_ =
+    next.length >= prev.length && prev.every((p, i) => next[i].id === p.id);
+  if (extends_) return next;
+  const byId = new Map(next.map((p) => [p.id, p] as const));
+  const seen = new Set(prev.map((p) => p.id));
+  const extra = next.filter((p) => !seen.has(p.id));
+  let changed = extra.length > 0;
+  const kept = prev.map((p) => {
+    const fresh = byId.get(p.id);
+    if (fresh && fresh !== p) {
+      changed = true;
+      return fresh;
+    }
+    return p;
+  });
+  return changed ? [...kept, ...extra] : prev;
+}

@@ -4,6 +4,7 @@ import { SettingsScreen } from "../screens/SettingsScreen";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { renderWithAdapters, mockNavigation } from "./testUtils";
+import * as aiLensService from "../../app/aiLensService";
 
 async function renderRoot() {
   const r = renderWithAdapters(
@@ -41,12 +42,14 @@ describe("SettingsScreen (root)", () => {
 
   it("pushes sub-pages and the screens it links to", async () => {
     await renderRoot();
+    // push, not navigate: from one SettingsPage to another, navigate would
+    // swap params in place and Back would skip the list.
     fireEvent.press(screen.getByLabelText(/Accounts & Instances/));
-    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
       page: "accounts",
     });
     fireEvent.press(screen.getByLabelText("Gestures"));
-    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
       page: "gestures",
     });
     fireEvent.press(
@@ -59,10 +62,11 @@ describe("SettingsScreen (root)", () => {
 
   it("shows AI Lens and Plane Mode auto modes as row values", async () => {
     await renderRoot();
+    // No model installed: the auto mode would do nothing.
     expect(
       screen.getByLabelText("AI Lens — on-device AI writing detection").props
         .accessibilityValue.text,
-    ).toMatch(/^Auto: /);
+    ).toBe("Not set up");
     expect(
       screen.getByLabelText("Plane Mode").props.accessibilityValue.text,
     ).toBe("Auto: On open");
@@ -84,8 +88,10 @@ describe("SettingsScreen (root)", () => {
     fireEvent.changeText(screen.getByLabelText("Search settings"), "oled");
     expect(screen.queryByText("Browsing")).toBeNull();
     fireEvent.press(screen.getByLabelText("True black"));
-    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+    // The page scrolls to + tints the matching row.
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
       page: "appearance",
+      highlight: "True black",
     });
   });
 
@@ -101,5 +107,20 @@ describe("SettingsScreen (root)", () => {
     await renderRoot();
     fireEvent.press(screen.getByLabelText("Back"));
     expect(mockNavigation.goBack).toHaveBeenCalled();
+  });
+
+  it("shows the AI Lens auto mode once the model is installed", async () => {
+    const spy = jest
+      .spyOn(aiLensService, "aiLensStatus")
+      .mockReturnValue("ready");
+    try {
+      await renderRoot();
+      expect(
+        screen.getByLabelText("AI Lens — on-device AI writing detection").props
+          .accessibilityValue.text,
+      ).toMatch(/^Auto: /);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

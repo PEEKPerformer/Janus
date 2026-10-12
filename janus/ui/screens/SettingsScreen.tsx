@@ -19,6 +19,7 @@ import {
   type SettingsPageId,
 } from "../settingsIndex";
 import { getAiLensPolicy } from "../../app/aiLensPolicy";
+import { aiLensStatus } from "../../app/aiLensService";
 import { getPackPrefs } from "../../app/packPrefs";
 import {
   SettingsPageLayout,
@@ -58,13 +59,19 @@ export function SettingsScreen({ navigation }: Props) {
     [navigation],
   );
   const aiAuto = useMemo(() => getAiLensPolicy().auto, [focusTick]);
+  // Without a model the auto mode does nothing — say so instead.
+  const aiReady = useMemo(
+    () => aiLensStatus() !== "not-installed",
+    [focusTick],
+  );
   const packRefresh = useMemo(() => getPackPrefs().autoRefresh, [focusTick]);
 
   const results = useMemo(() => searchSettings(query), [query]);
   const go = (page: SettingsPageId) => openSettingsPage(nav, page);
   const openEntry = (e: SettingsIndexEntry) => {
     if (e.route) navigation.navigate(e.route);
-    else if (e.page !== "root") go(e.page);
+    else if (e.page !== "root")
+      openSettingsPage(nav, e.page, undefined, e.label);
   };
 
   const f = settings.filters;
@@ -234,7 +241,7 @@ export function SettingsScreen({ navigation }: Props) {
               onPress={() => go("comments")}
             />
             <NavRow
-              title="Feed Groups"
+              title="Custom feeds"
               icon={SETTINGS_PAGES.groups.icon}
               value={groups.length ? String(groups.length) : undefined}
               onPress={() => go("groups")}
@@ -277,7 +284,7 @@ export function SettingsScreen({ navigation }: Props) {
             <NavRow
               title="AI Lens"
               icon="scan-outline"
-              value={`Auto: ${AI_AUTO_LABELS[aiAuto]}`}
+              value={aiReady ? `Auto: ${AI_AUTO_LABELS[aiAuto]}` : "Not set up"}
               accessibilityLabel="AI Lens — on-device AI writing detection"
               onPress={() => navigation.navigate("AiLens")}
             />

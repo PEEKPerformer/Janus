@@ -14,6 +14,10 @@ import {
   ToggleRow,
 } from "../../components/SettingRows";
 import { playHaptic } from "../../haptics";
+import { PostCard } from "../../components/PostCard";
+import type { Post } from "../../../core/model";
+import { Vote } from "../../../core/vote";
+import { buildId, dedupKey } from "../../../core/ids";
 import type { PostLayout } from "../../../app/settingsStore";
 import {
   APP_ICON_CHOICES,
@@ -40,7 +44,8 @@ export const ACCENT_PRESETS: readonly { hex: string; name: string }[] = [
   { hex: "#3d6aff", name: "Blue" },
 ];
 
-const SWATCH = 34;
+/** Visual diameter; each swatch's press frame fills its slot, 44pt tall. */
+const SWATCH = 30;
 
 function Swatch({
   fill,
@@ -63,35 +68,42 @@ function Swatch({
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={5}
       accessibilityRole="radio"
       accessibilityLabel={name}
       accessibilityState={{ checked: selected }}
       testID={testID}
+      // The slot (an equal share of the row × 44pt) is the target; the
+      // circle is drawn inside it, so nine swatches fit one row.
       style={({ pressed }) => [
-        styles.swatch,
-        {
-          backgroundColor: fill,
-          borderColor: selected ? t.colors.text : t.colors.border,
-          borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
-          borderStyle: dashed ? "dashed" : "solid",
-          opacity: pressed ? 0.7 : 1,
-        },
+        styles.swatchSlot,
+        { minHeight: t.hit, opacity: pressed ? 0.7 : 1 },
       ]}
     >
-      {selected ? (
-        <Ionicons
-          name="checkmark"
-          size={t.iconSize.sm}
-          color={fill === "transparent" ? t.colors.text : readableOn(fill)}
-        />
-      ) : icon ? (
-        <Ionicons
-          name={icon}
-          size={t.iconSize.sm}
-          color={t.colors.textSecondary}
-        />
-      ) : null}
+      <View
+        style={[
+          styles.swatch,
+          {
+            backgroundColor: fill,
+            borderColor: selected ? t.colors.text : t.colors.border,
+            borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+            borderStyle: dashed ? "dashed" : "solid",
+          },
+        ]}
+      >
+        {selected ? (
+          <Ionicons
+            name="checkmark"
+            size={t.iconSize.sm}
+            color={fill === "transparent" ? t.colors.text : readableOn(fill)}
+          />
+        ) : icon ? (
+          <Ionicons
+            name={icon}
+            size={t.iconSize.sm}
+            color={t.colors.textSecondary}
+          />
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -115,29 +127,26 @@ function AccentPicker({
   const promptCustom = () =>
     Alert.prompt?.(
       "Custom accent",
-      "A 6-digit hex colour, e.g. #ff6600.",
+      "A 6-digit hex color, e.g. #ff6600.",
       (raw) => {
         const hex = clampHex(raw ?? "");
         if (hex) choose(hex);
         else if ((raw ?? "").trim())
           Alert.alert(
-            "Not a colour",
-            `"${raw}" isn't a 6-digit hex colour. Try something like #ff6600.`,
+            "Not a color",
+            `"${raw}" isn't a 6-digit hex color. Try something like #ff6600.`,
           );
       },
       "plain-text",
       custom ?? "",
     );
   return (
-    <SettingRowShell position={position}>
+    <SettingRowShell position={position} highlightKey="Accent color">
       <JText variant="body">Accent color</JText>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel="Accent color"
-        style={[
-          styles.swatches,
-          { marginTop: t.spacing.md, gap: t.spacing.md },
-        ]}
+        style={[styles.swatches, { marginTop: t.spacing.xs }]}
       >
         {ACCENT_PRESETS.map((p) => (
           <Swatch
@@ -163,13 +172,56 @@ function AccentPicker({
   );
 }
 
-const PREVIEW_TITLE =
-  "A post title shows like this — long enough to wrap onto a second and third line, so you can see where it stops";
+const PREVIEW_INSTANCE = "lemmy.world";
+const previewId = (kind: "post" | "community" | "user", n: string) =>
+  buildId({ source: "lemmy", instance: PREVIEW_INSTANCE, kind, nativeId: n });
 
 /**
- * A static sample post drawn from the live theme: layout, title lines, text
- * size, accent (score + a filled chip with its ink) and True black all show
- * here the moment they change (S27).
+ * The sample the preview renders through the REAL {@link PostCard}, so the
+ * preview is exactly what the feed draws (header + origin tag, title lines,
+ * body, meta) in Cards or Compact. A text post: no network image needed.
+ */
+export const PREVIEW_POST: Post = {
+  id: previewId("post", "preview"),
+  dedupKey: dedupKey("janus:preview-post"),
+  source: "lemmy",
+  instance: PREVIEW_INSTANCE,
+  title:
+    "A post title shows like this — long enough to wrap onto a second and third line, so you can see where it stops",
+  author: {
+    id: previewId("user", "janus"),
+    username: "janus",
+    handle: "janus",
+  },
+  community: {
+    id: previewId("community", "preview"),
+    name: "janus",
+    handle: "janus",
+  },
+  createdAt: Date.now() - 3 * 3_600_000,
+  score: 1234,
+  scoreHidden: false,
+  userVote: Vote.Up,
+  commentCount: 248,
+  saved: false,
+  isNSFW: false,
+  isSpoiler: false,
+  isStickied: false,
+  canModerate: false,
+  isRemoved: false,
+  interactionStatus: null,
+  body: {
+    text: "Post text previews under the title in the Cards layout. Text size, accent and True black all apply here as you change them.",
+  },
+  media: [],
+  permalinkRoute: { source: "lemmy", kind: "post", params: { id: "preview" } },
+  ext: { source: "lemmy", apId: "janus:preview-post", local: true },
+};
+
+/**
+ * A live preview: the real feed card (Cards or Compact per the setting) with
+ * sample data, under the live theme — layout, title lines, text size, accent
+ * and True black all show the moment they change (S27). Not interactive.
  */
 function PreviewCard({
   layout,
@@ -179,97 +231,33 @@ function PreviewCard({
   titleLines: number;
 }) {
   const t = useTheme();
-  const c = t.colors;
   const compact = layout === "compact";
-  const meta = (
-    <View
-      style={[styles.metaRow, { marginTop: t.spacing.sm, gap: t.spacing.md }]}
-    >
-      <View style={styles.metaItem}>
-        <Ionicons name="arrow-up" size={t.iconSize.xs} color={c.accentText} />
-        <JText variant="meta" tone="accent" style={{ marginLeft: 2 }}>
-          1.2k
-        </JText>
-      </View>
-      <View style={styles.metaItem}>
-        <Ionicons
-          name="chatbubble-outline"
-          size={t.iconSize.xs}
-          color={c.textTertiary}
-        />
-        <JText variant="meta" tone="tertiary" style={{ marginLeft: 3 }}>
-          248
-        </JText>
-      </View>
-      <View
-        style={[
-          styles.pill,
-          { backgroundColor: c.accentActive, borderRadius: t.radius.pill },
-        ]}
-      >
-        <JText variant="micro" tone="onAccent">
-          Joined
-        </JText>
-      </View>
-    </View>
-  );
-  const media = (size: "thumb" | "full") => (
-    <View
-      style={[
-        size === "thumb" ? styles.thumb : styles.media,
-        {
-          backgroundColor: c.bgElevated,
-          borderRadius: t.radius.sm,
-          borderColor: c.border,
-        },
-      ]}
-    >
-      <Ionicons
-        name="image-outline"
-        size={t.iconSize.lg}
-        color={c.textTertiary}
-      />
-    </View>
-  );
+  // PostCard caps compact titles at 2 lines; say what's actually shown.
+  const lines = compact ? Math.min(2, titleLines) : titleLines;
   return (
     <View
       accessible
-      accessibilityLabel={`Preview: ${compact ? "compact" : "card"} layout, ${titleLines} title ${titleLines === 1 ? "line" : "lines"}`}
+      accessibilityLabel={`Preview: ${compact ? "compact" : "card"} layout, ${lines} title ${lines === 1 ? "line" : "lines"}`}
+      pointerEvents="none"
       style={{
-        backgroundColor: c.bg,
+        backgroundColor: t.colors.bg,
         borderRadius: t.radius.md,
-        padding: t.spacing.md,
+        overflow: "hidden",
+        paddingVertical: compact ? 0 : t.spacing.xs,
       }}
+      testID="appearance-preview"
     >
-      <JText variant="small" tone="tertiary">
-        r/janus · 3h
-      </JText>
-      {compact ? (
-        <View style={[styles.compactRow, { marginTop: t.spacing.xs }]}>
-          <View style={styles.flex}>
-            <JText variant="headline" numberOfLines={titleLines}>
-              {PREVIEW_TITLE}
-            </JText>
-            {meta}
-          </View>
-          <View style={{ marginLeft: t.spacing.md }}>{media("thumb")}</View>
-        </View>
-      ) : (
-        <>
-          <JText
-            variant="headline"
-            numberOfLines={titleLines}
-            style={{ marginTop: t.spacing.xs }}
-          >
-            {PREVIEW_TITLE}
-          </JText>
-          <View style={{ marginTop: t.spacing.sm }}>{media("full")}</View>
-          {meta}
-        </>
-      )}
+      <PostCard
+        post={PREVIEW_POST}
+        onPress={noop}
+        compact={compact}
+        showSource
+      />
     </View>
   );
 }
+
+const noop = () => {};
 
 /** Appearance — theme, accent, text, layout, with a live preview on top. */
 export function AppearancePage({ navigation }: SettingsPageProps) {
@@ -339,7 +327,7 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Layout"
-        footer="The feed's layout button changes these too. A community you switch to Gallery remembers it."
+        footer="The feed's ⋯ menu changes these too. A community you switch to Gallery remembers it."
       >
         <SegmentedRow
           label="Post layout"
@@ -385,31 +373,18 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  swatches: { flexDirection: "row", flexWrap: "wrap" },
+  swatches: { flexDirection: "row", marginHorizontal: -4 },
+  swatchSlot: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   swatch: {
     width: SWATCH,
     height: SWATCH,
     borderRadius: SWATCH / 2,
     alignItems: "center",
     justifyContent: "center",
-  },
-  metaRow: { flexDirection: "row", alignItems: "center" },
-  metaItem: { flexDirection: "row", alignItems: "center" },
-  pill: { paddingHorizontal: 8, paddingVertical: 3 },
-  compactRow: { flexDirection: "row", alignItems: "flex-start" },
-  thumb: {
-    width: 64,
-    height: 64,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  media: {
-    width: "100%",
-    aspectRatio: 16 / 9,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

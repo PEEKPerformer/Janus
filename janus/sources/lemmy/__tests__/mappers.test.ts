@@ -2,6 +2,7 @@ import {
   mapLemmyPost,
   mapLemmyComment,
   mapLemmyCommunity,
+  isThreadiverseCommunity,
   parsePath,
   handle,
   hostOf,
@@ -151,6 +152,20 @@ describe("mapLemmyComment", () => {
   it("instance-qualifies a remote commenter's handle", () => {
     expect(c12.author.handle).toBe("dave@beehaw.org");
     expect(c12.dedupKey).toBe("https://beehaw.org/comment/12");
+  });
+});
+
+describe("isThreadiverseCommunity", () => {
+  it("keeps /c/ communities and /m/ magazines, drops other fediverse groups", () => {
+    const ok = (a?: string) =>
+      isThreadiverseCommunity({ community: { actor_id: a } });
+    expect(ok("https://lemmy.ml/c/linux")).toBe(true);
+    expect(ok("https://piefed.social/c/linux/")).toBe(true);
+    expect(ok("https://fedia.io/m/linux")).toBe(true);
+    expect(ok("https://tux-edu.tv/video-channels/lxr")).toBe(false);
+    expect(ok("https://poliverso.org/profile/eventilinux")).toBe(false);
+    expect(ok("https://lemmy.ml/c/linux/extra")).toBe(false);
+    expect(ok(undefined)).toBe(true); // nothing to judge by
   });
 });
 

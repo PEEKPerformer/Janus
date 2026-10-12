@@ -172,7 +172,7 @@ export function SwipeableVoteRow({
     a === "downvote"
       ? t.colors.downvote
       : a === "save"
-        ? t.colors.accent
+        ? t.colors.accentText
         : a === "upvote"
           ? t.colors.upvote
           : t.colors.textTertiary;

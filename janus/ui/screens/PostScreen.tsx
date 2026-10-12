@@ -105,6 +105,7 @@ import { SwipeableVoteRow } from "../components/SwipeableVoteRow";
 import { LoadMoreRow } from "../components/LoadMoreRow";
 import { CommentComposer } from "../components/CommentComposer";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
+import { IconButton } from "../components/IconButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
   buildCommentTree,
@@ -1330,7 +1331,10 @@ export function PostScreen({ route, navigation }: Props) {
           style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}
         >
           <Text
-            style={[t.type.small, { color: t.colors.accent, flexShrink: 1 }]}
+            style={[
+              t.type.small,
+              { color: t.colors.accentText, flexShrink: 1 },
+            ]}
             numberOfLines={1}
           >
             by {post.author.handle}
@@ -1446,11 +1450,15 @@ export function PostScreen({ route, navigation }: Props) {
               },
             ]}
           >
-            <Ionicons name="open-outline" size={16} color={t.colors.accent} />
+            <Ionicons
+              name="open-outline"
+              size={16}
+              color={t.colors.accentText}
+            />
             <Text
               style={[
                 t.type.meta,
-                { color: t.colors.accent, marginLeft: 8, flex: 1 },
+                { color: t.colors.accentText, marginLeft: 8, flex: 1 },
               ]}
               numberOfLines={1}
             >
@@ -1470,7 +1478,7 @@ export function PostScreen({ route, navigation }: Props) {
                   <Ionicons
                     name="scan-outline"
                     size={12}
-                    color={t.colors.accent}
+                    color={t.colors.accentText}
                   />
                   <Text
                     style={[
@@ -1556,125 +1564,80 @@ export function PostScreen({ route, navigation }: Props) {
               {compactNumber(post.commentCount)}
             </Text>
           </Pressable>
-          <View style={{ flex: 1 }} />
-          {postBody?.trim() ? (
-            <Pressable
-              onPress={() => setSelectText(postBody)}
-              accessibilityRole="button"
-              accessibilityLabel="Select text"
-              hitSlop={8}
-              style={[styles.stat, { marginRight: t.spacing.lg }]}
-            >
-              <Ionicons
-                name="text-outline"
-                size={16}
-                color={t.colors.textSecondary}
+          {/* 44pt IconButtons (16pt glyphs). The cluster sits at the right
+              and wraps under the votes if an owner's extra actions overflow. */}
+          <View style={styles.postActions}>
+            {postBody?.trim() ? (
+              <IconButton
+                icon="text-outline"
+                size="sm"
+                tone="secondary"
+                label="Select text"
+                onPress={() => setSelectText(postBody)}
               />
-            </Pressable>
-          ) : null}
-          <Pressable
-            onPress={onToggleReadLater}
-            accessibilityRole="button"
-            accessibilityLabel={
-              queued ? "Remove from Read Later" : "Read later"
-            }
-            accessibilityState={{ selected: queued }}
-            hitSlop={8}
-            style={[styles.stat, { marginRight: t.spacing.lg }]}
-          >
-            <Ionicons
-              name={queued ? "time" : "time-outline"}
-              size={16}
-              color={queued ? t.colors.accent : t.colors.textSecondary}
+            ) : null}
+            <IconButton
+              icon="time-outline"
+              selectedIcon="time"
+              selected={queued}
+              size="sm"
+              tone="secondary"
+              label={queued ? "Remove from Read Later" : "Read later"}
+              onPress={onToggleReadLater}
             />
-          </Pressable>
-          <Pressable
-            onPress={sharePost}
-            accessibilityRole="button"
-            accessibilityLabel="Share post"
-            hitSlop={8}
-            style={[styles.stat, { marginRight: t.spacing.lg }]}
-          >
-            <Ionicons
-              name="share-outline"
-              size={16}
-              color={t.colors.textSecondary}
+            <IconButton
+              icon="share-outline"
+              size="sm"
+              tone="secondary"
+              label="Share post"
+              onPress={sharePost}
             />
-          </Pressable>
-          {canReport && !isOwnPost ? (
-            <Pressable
-              onPress={reportPost}
-              accessibilityRole="button"
-              accessibilityLabel="Report post"
-              hitSlop={8}
-              style={[styles.stat, { marginRight: t.spacing.lg }]}
-            >
-              <Ionicons
-                name="flag-outline"
-                size={16}
-                color={t.colors.textSecondary}
+            {canReport && !isOwnPost ? (
+              <IconButton
+                icon="flag-outline"
+                size="sm"
+                tone="secondary"
+                label="Report post"
+                onPress={reportPost}
               />
-            </Pressable>
-          ) : null}
-          {canModerate ? (
-            <Pressable
-              onPress={openPostMod}
-              accessibilityRole="button"
-              accessibilityLabel="Moderate post"
-              hitSlop={8}
-              style={[styles.stat, { marginRight: t.spacing.lg }]}
-            >
-              <Ionicons
-                name="shield-outline"
-                size={16}
-                color={t.colors.accent}
+            ) : null}
+            {canModerate ? (
+              <IconButton
+                icon="shield-outline"
+                size="sm"
+                tone="accent"
+                label="Moderate post"
+                onPress={openPostMod}
               />
-            </Pressable>
-          ) : null}
-          {isOwnPost ? (
-            <>
-              <Pressable
-                onPress={startEditPost}
-                accessibilityRole="button"
-                accessibilityLabel="Edit post"
-                hitSlop={8}
-                style={[styles.stat, { marginRight: t.spacing.lg }]}
-              >
-                <Ionicons
-                  name="create-outline"
-                  size={16}
-                  color={t.colors.textSecondary}
+            ) : null}
+            {isOwnPost ? (
+              <>
+                <IconButton
+                  icon="create-outline"
+                  size="sm"
+                  tone="secondary"
+                  label="Edit post"
+                  onPress={startEditPost}
                 />
-              </Pressable>
-              <Pressable
-                onPress={deletePost}
-                accessibilityRole="button"
-                accessibilityLabel="Delete post"
-                hitSlop={8}
-                style={[styles.stat, { marginRight: t.spacing.lg }]}
-              >
-                <Ionicons
-                  name="trash-outline"
-                  size={16}
-                  color={t.colors.danger}
+                <IconButton
+                  icon="trash-outline"
+                  size="sm"
+                  tone="danger"
+                  label="Delete post"
+                  onPress={deletePost}
                 />
-              </Pressable>
-            </>
-          ) : null}
-          <Pressable
-            onPress={onToggleSave}
-            accessibilityRole="button"
-            accessibilityLabel={saved ? "Remove from saved" : "Save post"}
-            accessibilityState={{ selected: saved }}
-            hitSlop={8}
-            style={styles.stat}
-          >
-            <Ionicons
-              name={saved ? "bookmark" : "bookmark-outline"}
-              size={16}
-              color={saved ? t.colors.accent : t.colors.textSecondary}
+              </>
+            ) : null}
+            <IconButton
+              icon="bookmark-outline"
+              selectedIcon="bookmark"
+              selected={saved}
+              size="sm"
+              tone="secondary"
+              label={saved ? "Remove from saved" : "Save post"}
+              onPress={onToggleSave}
             />
-          </Pressable>
+          </View>
         </View>
       </View>
 
@@ -1791,19 +1754,15 @@ export function PostScreen({ route, navigation }: Props) {
             ) : null}
           </Pressable>
         ) : null}
-        <Pressable
+        <IconButton
+          icon="search"
+          size="sm"
+          tone="secondary"
+          selected={searchOpen}
+          label="Search comments"
           onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-          accessibilityRole="button"
-          accessibilityLabel="Search comments"
-          hitSlop={8}
-          style={{ marginRight: 14 }}
-        >
-          <Ionicons
-            name="search"
-            size={15}
-            color={searchOpen ? t.colors.accent : t.colors.textSecondary}
-          />
-        </Pressable>
+          style={{ marginRight: 2 }}
+        />
         {commentSorts.length > 1 ? (
           <Pressable
             onPress={cycleCommentSort}
@@ -1812,11 +1771,19 @@ export function PostScreen({ route, navigation }: Props) {
             hitSlop={8}
             style={styles.sortBtn}
           >
-            <Ionicons name="swap-vertical" size={14} color={t.colors.accent} />
+            <Ionicons
+              name="swap-vertical"
+              size={14}
+              color={t.colors.accentText}
+            />
             <Text
               style={[
                 t.type.meta,
-                { color: t.colors.accent, marginLeft: 5, fontWeight: "600" },
+                {
+                  color: t.colors.accentText,
+                  marginLeft: 5,
+                  fontWeight: "600",
+                },
               ]}
             >
               {commentSorts.find((s) => s.id === commentSort)?.label ?? "Sort"}
@@ -1876,7 +1843,9 @@ export function PostScreen({ route, navigation }: Props) {
             <Ionicons
               name="chevron-up"
               size={18}
-              color={matches.length ? t.colors.accent : t.colors.textTertiary}
+              color={
+                matches.length ? t.colors.accentText : t.colors.textTertiary
+              }
             />
           </Pressable>
           <Pressable
@@ -1890,7 +1859,9 @@ export function PostScreen({ route, navigation }: Props) {
             <Ionicons
               name="chevron-down"
               size={18}
-              color={matches.length ? t.colors.accent : t.colors.textTertiary}
+              color={
+                matches.length ? t.colors.accentText : t.colors.textTertiary
+              }
             />
           </Pressable>
           {query.trim().length >= 2 ? (
@@ -1909,7 +1880,9 @@ export function PostScreen({ route, navigation }: Props) {
               <Ionicons
                 name={queryWatched ? "notifications" : "notifications-outline"}
                 size={18}
-                color={queryWatched ? t.colors.accent : t.colors.textSecondary}
+                color={
+                  queryWatched ? t.colors.accentText : t.colors.textSecondary
+                }
               />
             </Pressable>
           ) : null}
@@ -1951,7 +1924,7 @@ export function PostScreen({ route, navigation }: Props) {
             backgroundColor: t.colors.bgElevated,
           }}
         >
-          <Ionicons name="airplane" size={12} color={t.colors.accent} />
+          <Ionicons name="airplane" size={12} color={t.colors.accentText} />
           <Text
             style={[
               t.type.small,
@@ -1976,7 +1949,11 @@ export function PostScreen({ route, navigation }: Props) {
             backgroundColor: t.colors.bgElevated,
           }}
         >
-          <Ionicons name="calendar-outline" size={14} color={t.colors.accent} />
+          <Ionicons
+            name="calendar-outline"
+            size={14}
+            color={t.colors.accentText}
+          />
           <Text
             style={[
               t.type.small,
@@ -2000,7 +1977,7 @@ export function PostScreen({ route, navigation }: Props) {
             <Text
               style={[
                 t.type.small,
-                { color: t.colors.accent, fontWeight: "700" },
+                { color: t.colors.accentText, fontWeight: "700" },
               ]}
             >
               Follow
@@ -2152,7 +2129,7 @@ export function PostScreen({ route, navigation }: Props) {
               setLiveNewIds(new Set());
               comments.reload();
             }}
-            tintColor={t.colors.accent}
+            tintColor={t.colors.accentText}
           />
         }
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
@@ -2211,7 +2188,7 @@ export function PostScreen({ route, navigation }: Props) {
           ]}
           accessibilityRole="alert"
         >
-          <Ionicons name="lock-closed" size={14} color={t.colors.accent} />
+          <Ionicons name="lock-closed" size={14} color={t.colors.accentText} />
           <Text style={[t.type.meta, { color: t.colors.text, marginLeft: 8 }]}>
             {toast}
           </Text>
@@ -2261,17 +2238,24 @@ const styles = StyleSheet.create({
   },
   footer: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   stat: { flexDirection: "row", alignItems: "center" },
+  postActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginLeft: "auto",
+    marginRight: -12, // optical: the last glyph lines up with the text edge
+  },
   commentsHeader: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  sortBtn: { flexDirection: "row", alignItems: "center", paddingVertical: 2 },
+  sortBtn: { flexDirection: "row", alignItems: "center", minHeight: 44 },
   newPill: {
     paddingHorizontal: 10,
     paddingVertical: 3,

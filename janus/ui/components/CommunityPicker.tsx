@@ -286,7 +286,7 @@ export function CommunityPicker({
                 key={g.id}
                 title={g.name}
                 subtitle={`${g.members.length} communities`}
-                icon="grid-outline"
+                icon="albums-outline"
                 iconTint={c.accentText}
                 selected={g.id === currentGroupId}
                 accessibilityLabel={`Show the ${g.name} group feed`}

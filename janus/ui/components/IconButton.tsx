@@ -149,6 +149,9 @@ export function IconButton({
           backdrop
             ? {
                 backgroundColor: t.colors.mediaScrim,
+                // A faint ring keeps the circle visible over black media too.
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: "rgba(255,255,255,0.22)",
                 width: glyph + 14,
                 height: glyph + 14,
                 borderRadius: (glyph + 14) / 2,

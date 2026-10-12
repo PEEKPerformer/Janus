@@ -83,9 +83,9 @@ export function GroupDetailPage({
 
   if (!group) {
     return (
-      <SettingsPageLayout title="Group" navigation={navigation}>
+      <SettingsPageLayout title="Custom feed" navigation={navigation}>
         <EmptyView
-          title="This group no longer exists"
+          title="This custom feed no longer exists"
           icon="albums-outline"
           action={{ label: "Back", onPress: () => navigation.goBack() }}
         />
@@ -156,7 +156,7 @@ export function GroupDetailPage({
 
   const deleteGroup = () =>
     Alert.alert(
-      "Delete group?",
+      "Delete custom feed?",
       `"${group.name}" will be removed. The communities themselves aren't affected.`,
       [
         { text: "Cancel", style: "cancel" },
@@ -169,7 +169,7 @@ export function GroupDetailPage({
               await reloadGroups();
               navigation.goBack();
             } catch {
-              Alert.alert("Couldn't delete the group", "Please try again.");
+              Alert.alert("Couldn't delete the feed", "Please try again.");
             }
           },
         },
@@ -234,7 +234,7 @@ export function GroupDetailPage({
 
         <SettingsGroup>
           <ActionRow
-            title="Delete group"
+            title="Delete custom feed"
             icon="trash-outline"
             destructive
             accessibilityLabel={`Delete ${group.name}`}

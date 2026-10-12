@@ -540,7 +540,9 @@ export function ProfileScreen({ route, navigation }: Props) {
             <View
               style={[styles.opBadge, { backgroundColor: t.colors.bgElevated }]}
             >
-              <Text style={[styles.opBadgeText, { color: t.colors.accent }]}>
+              <Text
+                style={[styles.opBadgeText, { color: t.colors.accentText }]}
+              >
                 OP
               </Text>
             </View>
@@ -674,7 +676,7 @@ export function ProfileScreen({ route, navigation }: Props) {
           ListFooterComponent={
             archive.loadingMore ? (
               <ActivityIndicator
-                color={t.colors.accent}
+                color={t.colors.accentText}
                 style={{ marginVertical: 20 }}
               />
             ) : (
@@ -787,7 +789,7 @@ export function ProfileScreen({ route, navigation }: Props) {
         ListFooterComponent={
           content.loadingMore ? (
             <ActivityIndicator
-              color={t.colors.accent}
+              color={t.colors.accentText}
               style={{ marginVertical: 20 }}
             />
           ) : (

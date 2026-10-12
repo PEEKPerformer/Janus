@@ -183,24 +183,19 @@ describe("FeedScreen", () => {
       screen.getByTestId("feed-sort").props.accessibilityLabel,
     ).not.toMatch(/,/);
 
-    // Pick "Top" in the sort sheet: it applies at the sticky default (day)
-    // and the time-window sheet follows (X5).
+    // Pick "Top" in the sort sheet: the time-window sheet opens FIRST and
+    // nothing reloads until a window is chosen (no interim "Top · Today").
     fireEvent.press(screen.getByTestId("feed-sort"));
     fireEvent.press(await screen.findByText("Top"));
-    await waitFor(() =>
-      expect(getFeed).toHaveBeenCalledWith(
-        expect.objectContaining({ sort: "top", timeWindow: "day" }),
-        expect.anything(),
-      ),
+    expect(await screen.findByText("This Week")).toBeTruthy();
+    expect(getFeed).not.toHaveBeenCalledWith(
+      expect.objectContaining({ sort: "top" }),
+      expect.anything(),
     );
-    expect(screen.getByLabelText("Sort: Top, Today")).toBeTruthy();
-    expect(screen.getByText("Top · Today")).toBeTruthy();
+    expect(screen.queryByText("Top · Today")).toBeNull();
 
-    // The window sheet is open with Today checked → "This Week" (Lemmy maps
-    // this to TopWeek).
-    expect(
-      screen.getByLabelText("Today").props.accessibilityState,
-    ).toMatchObject({ selected: true });
+    // Choosing a window applies sort + window together, in one reload
+    // (Lemmy maps this to TopWeek).
     fireEvent.press(screen.getByText("This Week"));
     await waitFor(() =>
       expect(getFeed).toHaveBeenCalledWith(
@@ -208,7 +203,39 @@ describe("FeedScreen", () => {
         expect.anything(),
       ),
     );
+    expect(getFeed).not.toHaveBeenCalledWith(
+      expect.objectContaining({ sort: "top", timeWindow: "day" }),
+      expect.anything(),
+    );
+    expect(screen.getByLabelText("Sort: Top, This Week")).toBeTruthy();
     expect(screen.getByText("Top · Week")).toBeTruthy();
+  });
+
+  it("dismissing the window sheet keeps the previous sort", async () => {
+    const getFeed = jest.fn(async () => ({
+      items: posts,
+      nextCursor: undefined,
+    }));
+    renderWithAdapters(<FeedScreen {...feedProps} />, {
+      adapters: makeAdapters({ lemmy: { getFeed } }),
+      initialSource: "lemmy",
+    });
+    await screen.findByText("A local image post");
+    const before = screen.getByTestId("feed-sort").props.accessibilityLabel;
+    fireEvent.press(screen.getByTestId("feed-sort"));
+    fireEvent.press(await screen.findByText("Top"));
+    await screen.findByText("This Week");
+    fireEvent.press(
+      screen.getByTestId("sheet-scrim", { includeHiddenElements: true }),
+    );
+    await waitFor(() => expect(screen.queryByText("This Week")).toBeNull());
+    expect(screen.getByTestId("feed-sort").props.accessibilityLabel).toBe(
+      before,
+    );
+    expect(getFeed).not.toHaveBeenCalledWith(
+      expect.objectContaining({ sort: "top" }),
+      expect.anything(),
+    );
   });
 
   it("keeps the time-window picker visible in gallery mode", async () => {
@@ -222,8 +249,8 @@ describe("FeedScreen", () => {
     await screen.findByText("A local image post");
     fireEvent.press(screen.getByTestId("feed-sort"));
     fireEvent.press(await screen.findByText("Top"));
+    fireEvent.press(await screen.findByText("Today")); // pick the window
     await screen.findByLabelText("Sort: Top, Today");
-    fireEvent.press(screen.getByText("Today")); // close the window sheet
     // The sort button lives in the pinned header, so it survives the layout
     // switch — Top + a window is selectable whether you browse as list or grid.
     fireEvent.press(screen.getByTestId("feed-more"));

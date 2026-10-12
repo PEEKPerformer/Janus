@@ -149,7 +149,7 @@ export const CommentItem = React.memo(function CommentItem({
   const vote = voteState?.vote ?? comment.userVote;
   const score = voteState?.score ?? comment.score;
   const authorColor = comment.isOP
-    ? t.colors.accent
+    ? t.colors.accentText
     : colorizeAuthor && comment.author.username !== "[deleted]"
       ? userColor(comment.author.username, t.scheme)
       : t.colors.textSecondary;
@@ -260,7 +260,7 @@ export const CommentItem = React.memo(function CommentItem({
           <Text
             style={[
               styles.badge,
-              { color: t.colors.accent, borderColor: t.colors.accent },
+              { color: t.colors.accentText, borderColor: t.colors.accentText },
             ]}
           >
             OP
@@ -310,7 +310,7 @@ export const CommentItem = React.memo(function CommentItem({
           <Text
             style={[
               t.type.small,
-              { color: t.colors.accent, fontWeight: "700" },
+              { color: t.colors.accentText, fontWeight: "700" },
             ]}
           >
             +{descendantCount}
@@ -395,7 +395,11 @@ export const CommentItem = React.memo(function CommentItem({
           ) : null}
           {!collapsed && aiStatus ? (
             <View style={styles.verdictRow}>
-              <Ionicons name="scan-outline" size={12} color={t.colors.accent} />
+              <Ionicons
+                name="scan-outline"
+                size={12}
+                color={t.colors.accentText}
+              />
               <Text
                 style={[
                   t.type.small,
@@ -525,12 +529,12 @@ export const CommentItem = React.memo(function CommentItem({
               <Ionicons
                 name="shield-outline"
                 size={14}
-                color={t.colors.accent}
+                color={t.colors.accentText}
               />
               <Text
                 style={[
                   t.type.small,
-                  { color: t.colors.accent, marginLeft: 5 },
+                  { color: t.colors.accentText, marginLeft: 5 },
                 ]}
               >
                 Mod

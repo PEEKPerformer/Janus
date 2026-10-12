@@ -218,6 +218,28 @@ describe("ReelScreen", () => {
     expect(screen.UNSAFE_getByType(FlatList).props.data).toHaveLength(2);
   });
 
+  it("never blanks or swaps content when the feed refreshes behind it", () => {
+    const channel = createPostsChannel([imagePost, galleryPost]);
+    const sessionId = registerReelSession({
+      getPosts: channel.get,
+      subscribe: channel.subscribe,
+    });
+    renderReel({ postId: galleryPost.id, sessionId });
+    // A refresh momentarily empties the feed: no "No media to show".
+    act(() => channel.set([]));
+    expect(screen.queryByText("No media to show")).toBeNull();
+    expect(
+      screen.UNSAFE_getByType(FlatList).props.data.map((p: Post) => p.id),
+    ).toEqual([imagePost.id, galleryPost.id]);
+    // The refreshed list drops the open post and adds a new one: the open
+    // list stays put and only grows.
+    act(() => channel.set([spoilerPost, imagePost]));
+    expect(
+      screen.UNSAFE_getByType(FlatList).props.data.map((p: Post) => p.id),
+    ).toEqual([imagePost.id, galleryPost.id, spoilerPost.id]);
+    expect(screen.getByText("Three photos")).toBeTruthy();
+  });
+
   it("ignores a stale session id and falls back to params", () => {
     registerReelSession({ getPosts: () => [galleryPost] });
     renderReel({

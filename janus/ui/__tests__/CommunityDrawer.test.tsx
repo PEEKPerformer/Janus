@@ -183,13 +183,13 @@ describe("CommunityDrawer", () => {
     expect(scope).toBe("reddit");
   });
 
-  it("header gear and footer tile both open Settings (S3/X6)", () => {
+  it("has one Settings entry — the footer tile (no duplicate header gear)", () => {
     const { props } = renderDrawer({ onOpenReadLater: jest.fn() });
-    fireEvent.press(screen.getByTestId("drawer-settings"));
-    expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("drawer-settings")).toBeNull();
     const settingsButtons = screen.getAllByLabelText("Settings");
-    fireEvent.press(settingsButtons[settingsButtons.length - 1]);
-    expect(props.onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(settingsButtons).toHaveLength(1);
+    fireEvent.press(settingsButtons[0]);
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Read later")).toBeTruthy();
   });
 
@@ -473,7 +473,7 @@ describe("CommunityDrawer", () => {
       "longPress",
     );
     expect(screen.getByText("About community")).toBeTruthy();
-    expect(screen.getByText("Add to group…")).toBeTruthy();
+    expect(screen.getByText("Add to custom feed…")).toBeTruthy();
     fireEvent.press(screen.getByText("Unsubscribe"));
     await waitFor(() =>
       expect(setSubscription).toHaveBeenCalledWith(sub.id, false),

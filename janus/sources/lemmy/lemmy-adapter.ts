@@ -49,6 +49,7 @@ import {
   mapLemmyPost,
   mapLemmyComment,
   mapLemmyCommunity,
+  isThreadiverseCommunity,
   mapLemmyPerson,
   lid,
   handle,
@@ -304,12 +305,22 @@ export class LemmyAdapter implements SourceAdapter {
     page: PageRequest,
   ): Promise<Page<Community>> {
     const res = await this.fetchJson(
-      this.url("/search", { q, type_: "Communities", limit: page.limit ?? 25 }),
+      // Without a sort the server answers in arbitrary order (a 0-member
+      // remote copy before linux@lemmy.ml); TopAll ranks by size.
+      this.url("/search", {
+        q,
+        type_: "Communities",
+        sort: "TopAll",
+        listing_type: "All",
+        limit: page.limit ?? 25,
+      }),
       { headers: this.authHeaders(), signal: page.signal },
     );
     const communities: any[] = res?.communities ?? [];
     return {
-      items: communities.map((cv) => mapLemmyCommunity(cv, this.instance)),
+      items: communities
+        .filter(isThreadiverseCommunity)
+        .map((cv) => mapLemmyCommunity(cv, this.instance)),
     };
   }
 
@@ -1104,7 +1115,11 @@ export class LemmyAdapter implements SourceAdapter {
       this.url("/search", {
         q,
         type_: typeMap[kind] ?? "Posts",
-        sort: lemmySort(opts.sort, opts.timeWindow),
+        // Communities default to TopAll (biggest first) rather than Active.
+        sort:
+          kind === "communities" && !opts.sort
+            ? "TopAll"
+            : lemmySort(opts.sort, opts.timeWindow),
         listing_type: "All",
         community_id: opts.communityId
           ? Number(parseId(opts.communityId).nativeId)
@@ -1127,7 +1142,9 @@ export class LemmyAdapter implements SourceAdapter {
         ),
       );
     else if (kind === "communities")
-      items = communities.map((cv) => mapLemmyCommunity(cv, this.instance));
+      items = communities
+        .filter(isThreadiverseCommunity)
+        .map((cv) => mapLemmyCommunity(cv, this.instance));
     else items = posts.map((pv) => mapLemmyPost(pv, this.instance));
     const cur = typeof opts.cursor === "number" ? opts.cursor : 1;
     return { items, nextCursor: items.length > 0 ? cur + 1 : undefined };

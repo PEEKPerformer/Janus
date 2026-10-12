@@ -3,6 +3,7 @@ import {
   createPostsChannel,
   getLastReelActive,
   getReelSession,
+  mergeReelList,
   registerReelSession,
   reportReelActive,
   subscribeReelActive,
@@ -93,5 +94,38 @@ describe("reelSession", () => {
     off();
     ch.set([]);
     expect(cb).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("mergeReelList (an open Reel never blanks or swaps content)", () => {
+  const ids = (l: readonly { id: string }[]) => l.map((p) => p.id);
+  const a = post("a"),
+    b = post("b"),
+    c = post("c"),
+    d = post("d"),
+    x = post("x");
+
+  it("takes the first non-empty list, then keeps it through an empty one", () => {
+    expect(mergeReelList([], [a, b])).toEqual([a, b]);
+    const prev = [a, b];
+    expect(mergeReelList(prev, [])).toBe(prev);
+  });
+
+  it("accepts appends (loadMore) as is, with fresh objects", () => {
+    const b2 = { id: "b", score: 9 } as unknown as Post;
+    const out = mergeReelList([a, b], [a, b2, c]);
+    expect(ids(out)).toEqual(["a", "b", "c"]);
+    expect(out[1]).toBe(b2);
+  });
+
+  it("a refreshed feed keeps the current list in place and only appends what's new", () => {
+    // Feed refreshed: b dropped, x new at the top, a and c reordered.
+    const out = mergeReelList([a, b, c], [x, c, a, d]);
+    expect(ids(out)).toEqual(["a", "b", "c", "x", "d"]);
+  });
+
+  it("returns prev itself when nothing changed", () => {
+    const prev = [a, b];
+    expect(mergeReelList(prev, [b, a])).toBe(prev);
   });
 });

@@ -52,14 +52,18 @@ export function LoadMoreRow({
       ]}
     >
       {busy ? (
-        <ActivityIndicator size="small" color={t.colors.accent} />
+        <ActivityIndicator size="small" color={t.colors.accentText} />
       ) : (
-        <Ionicons name="add-circle-outline" size={15} color={t.colors.accent} />
+        <Ionicons
+          name="add-circle-outline"
+          size={15}
+          color={t.colors.accentText}
+        />
       )}
       <Text
         style={[
           t.type.small,
-          { color: t.colors.accent, marginLeft: 8, fontWeight: "600" },
+          { color: t.colors.accentText, marginLeft: 8, fontWeight: "600" },
         ]}
       >
         {item.loadMore ? moreLabel(item.loadMore) : "Load more replies"}

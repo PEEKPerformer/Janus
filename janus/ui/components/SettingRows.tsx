@@ -27,7 +27,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
+import { useSettingsHighlight } from "./settingsHighlight";
 import { JText } from "./JText";
 import { ListRow, type RowPosition } from "./ListRow";
 import { SegmentedControl } from "./SegmentedControl";
@@ -51,14 +52,18 @@ export function SettingRowShell({
   style,
   testID,
   separatorInset,
+  highlightKey,
 }: PositionProps & {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   /** Left inset of the separator (default 16). */
   separatorInset?: number;
+  /** The row's label, so a Settings search hit can scroll to + tint it. */
+  highlightKey?: string;
 }) {
   const t = useTheme();
+  const hl = useSettingsHighlight(highlightKey);
   const r = t.radius.md;
   const corners: ViewStyle | null =
     position === "first"
@@ -71,10 +76,14 @@ export function SettingRowShell({
   const separator = position === "first" || position === "middle";
   return (
     <View
+      ref={hl.ref}
+      onLayout={hl.onLayout}
       testID={testID}
       style={[
         {
-          backgroundColor: t.colors.card,
+          backgroundColor: hl.highlighted
+            ? withAlpha(t.colors.accent, 0.18)
+            : t.colors.card,
           paddingHorizontal: t.spacing.lg,
           paddingVertical: t.spacing.md,
           minHeight: t.hit,
@@ -166,7 +175,7 @@ export function SegmentedRow<T extends string>({
 }) {
   const t = useTheme();
   return (
-    <SettingRowShell position={position} testID={testID}>
+    <SettingRowShell position={position} testID={testID} highlightKey={label}>
       <JText
         variant="body"
         style={{ color: disabled ? t.colors.textTertiary : t.colors.text }}
@@ -359,7 +368,7 @@ export function StepperRow({
     </Pressable>
   );
   return (
-    <SettingRowShell position={position} testID={testID}>
+    <SettingRowShell position={position} testID={testID} highlightKey={label}>
       <View
         style={styles.row}
         accessible

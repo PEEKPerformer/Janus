@@ -9,7 +9,7 @@
  */
 import type { Community } from "../core/model";
 import type { SourceKind } from "../core/ids";
-import { lemmyHome } from "./federation";
+import { lemmyHome, lemmyLocalName } from "./federation";
 
 /**
  * The origin a community is filtered/badged by: "reddit" or its HOME Lemmy
@@ -30,6 +30,19 @@ export function originKeyOf(c: {
   handle: string;
 }): string {
   return c.source === "reddit" ? "reddit" : lemmyHome(c.handle, c.instance);
+}
+
+/**
+ * A community's name for display NEXT TO its origin pill ({@link originKeyOf}):
+ * the pill already says where it lives, so a Lemmy handle drops its "@home"
+ * ("memes@lemmy.world" + [lemmy.world] → "memes" + [lemmy.world]). Reddit
+ * keeps its "r/" handle. Without a pill, show the full handle instead.
+ */
+export function nameBesideOrigin(c: {
+  source: SourceKind;
+  handle: string;
+}): string {
+  return c.source === "reddit" ? c.handle : lemmyLocalName(c.handle);
 }
 
 export interface OriginChip {

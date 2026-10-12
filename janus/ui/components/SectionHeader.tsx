@@ -25,6 +25,7 @@ import {
 } from "react-native";
 import { JText } from "./JText";
 import { useTheme } from "../theme";
+import { useSettingsHighlight } from "./settingsHighlight";
 
 export interface SectionHeaderProps {
   title: string;
@@ -44,8 +45,12 @@ export function SectionHeader({
   style,
 }: SectionHeaderProps) {
   const t = useTheme();
+  // A Settings search hit that names a whole section scrolls to it.
+  const hl = useSettingsHighlight(title);
   return (
     <View
+      ref={hl.ref}
+      onLayout={hl.onLayout}
       testID={testID}
       style={[
         styles.row,
@@ -59,7 +64,7 @@ export function SectionHeader({
     >
       <JText
         variant="caption"
-        tone="tertiary"
+        tone={hl.highlighted ? "accent" : "tertiary"}
         accessibilityRole="header"
         style={styles.title}
         numberOfLines={1}
