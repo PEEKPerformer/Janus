@@ -4,6 +4,11 @@ import {
   filterByOrigin,
   sortCommunities,
   dedupeCommunities,
+  groupByLetter,
+  letterOf,
+  capOriginChips,
+  matchesQuery,
+  mergeSubscriptionResults,
 } from "../drawerData";
 import type { Community } from "../../core/model";
 
@@ -128,5 +133,119 @@ describe("dedupeCommunities", () => {
     expect(
       dedupeCommunities([subs[0], subs[0], subs[1]]).map((c) => c.id),
     ).toEqual(["r1", "r2"]);
+  });
+});
+
+describe("groupByLetter", () => {
+  it("buckets by first letter, keeps order, and puts non-letters under a trailing #", () => {
+    const list = sortCommunities([
+      community("a", "reddit", "www.reddit.com", "apple"),
+      community("b", "reddit", "www.reddit.com", "Banana"),
+      community("c", "reddit", "www.reddit.com", "3dprinting"),
+      community("d", "reddit", "www.reddit.com", "avocado"),
+      community("e", "lemmy", "lemmy.ml", "émigré"),
+    ]);
+    const secs = groupByLetter(list);
+    expect(secs.map((s) => s.letter)).toEqual(["A", "B", "E", "#"]);
+    expect(secs[0].items.map((c) => c.name)).toEqual(["apple", "avocado"]);
+    expect(secs[3].items.map((c) => c.name)).toEqual(["3dprinting"]);
+  });
+
+  it("letterOf folds accents and case", () => {
+    expect(letterOf("zebra")).toBe("Z");
+    expect(letterOf("Ålesund")).toBe("A");
+    expect(letterOf("_meta")).toBe("#");
+    expect(letterOf("")).toBe("#");
+  });
+});
+
+describe("capOriginChips", () => {
+  const chips = [
+    { key: "all", label: "All", count: 20 },
+    { key: "reddit", label: "Reddit", count: 5 },
+    { key: "a.org", label: "a.org", count: 1 },
+    { key: "b.org", label: "b.org", count: 4 },
+    { key: "c.org", label: "c.org", count: 3 },
+    { key: "d.org", label: "d.org", count: 2 },
+    { key: "e.org", label: "e.org", count: 5 },
+  ];
+
+  it("keeps All, Reddit and the busiest N instances; the rest overflow", () => {
+    const { visible, overflow } = capOriginChips(chips, "all", 4);
+    expect(visible.map((c) => c.key)).toEqual([
+      "all",
+      "reddit",
+      "e.org",
+      "b.org",
+      "c.org",
+      "d.org",
+    ]);
+    expect(overflow.map((c) => c.key)).toEqual(["a.org"]);
+  });
+
+  it("always shows the selected origin even if it would overflow", () => {
+    const { visible, overflow } = capOriginChips(chips, "a.org", 4);
+    expect(visible.map((c) => c.key)).toContain("a.org");
+    expect(overflow).toHaveLength(0);
+  });
+});
+
+describe("matchesQuery", () => {
+  it("matches name, handle or title case-insensitively", () => {
+    const c = {
+      name: "technology",
+      handle: "technology@lemmy.world",
+      title: "Tech News",
+    };
+    expect(matchesQuery(c, "TECH")).toBe(true);
+    expect(matchesQuery(c, "lemmy.world")).toBe(true);
+    expect(matchesQuery(c, "news")).toBe(true);
+    expect(matchesQuery(c, "linux")).toBe(false);
+    expect(matchesQuery(c, "  ")).toBe(true);
+  });
+});
+
+describe("mergeSubscriptionResults (D1)", () => {
+  const r1 = community("r1", "reddit", "www.reddit.com", "privacy");
+  const l1 = community("l1", "lemmy", "lemmy.ml", "asklemmy");
+  const l2 = community("l2", "lemmy", "lemmy.ml", "linux");
+  const h1 = community("h1", "lemmy", "hexbear.net", "technology");
+
+  it("keeps a failed account's cached rows instead of dropping them", () => {
+    const out = mergeSubscriptionResults(
+      [
+        { source: "reddit", instance: "www.reddit.com", ok: true, value: [r1] },
+        { source: "lemmy", instance: "lemmy.ml", ok: false },
+        { source: "lemmy", instance: "hexbear.net", ok: true, value: [] },
+      ],
+      [r1, l1, l2, h1],
+    );
+    expect(out.communities.map((c) => c.id).sort()).toEqual(["l1", "l2", "r1"]);
+    expect(out.failed).toEqual([{ source: "lemmy", instance: "lemmy.ml" }]);
+  });
+
+  it("throws when every account failed, so the cache isn't overwritten", () => {
+    expect(() =>
+      mergeSubscriptionResults(
+        [{ source: "reddit", instance: "www.reddit.com", ok: false }],
+        [r1],
+      ),
+    ).toThrow();
+  });
+
+  it("returns empty for no accounts and dedupes fresh + kept rows", () => {
+    expect(mergeSubscriptionResults([], [r1]).communities).toEqual([]);
+    const out = mergeSubscriptionResults(
+      [
+        {
+          source: "reddit",
+          instance: "www.reddit.com",
+          ok: true,
+          value: [r1, r1],
+        },
+      ],
+      undefined,
+    );
+    expect(out.communities).toHaveLength(1);
   });
 });

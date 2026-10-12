@@ -89,3 +89,117 @@ export function dedupeCommunities(communities: Community[]): Community[] {
   }
   return out;
 }
+
+/** Case-insensitive match on a community's name or handle (the drawer filter). */
+export function matchesQuery(
+  c: { name: string; handle: string; title?: string },
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    c.name.toLowerCase().includes(q) ||
+    c.handle.toLowerCase().includes(q) ||
+    (!!c.title && c.title.toLowerCase().includes(q))
+  );
+}
+
+/** The A–Z section a community sorts under: its first letter, or "#". */
+export function letterOf(name: string): string {
+  const ch = name
+    .trim()
+    .charAt(0)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase();
+  return ch >= "A" && ch <= "Z" ? ch : "#";
+}
+
+export interface LetterSection<T> {
+  letter: string;
+  items: T[];
+}
+
+/**
+ * Bucket an (already sorted) list into A–Z sections for the drawer's letter
+ * headers + scrubber. Order within a section is preserved; non-letters
+ * (digits, emoji, symbols) collect under a trailing "#", the iOS Contacts rule.
+ */
+export function groupByLetter<T extends { name: string }>(
+  items: T[],
+): LetterSection<T>[] {
+  const map = new Map<string, T[]>();
+  for (const it of items) {
+    const l = letterOf(it.name);
+    const list = map.get(l);
+    if (list) list.push(it);
+    else map.set(l, [it]);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => {
+      if (a === "#") return 1;
+      if (b === "#") return -1;
+      return a.localeCompare(b);
+    })
+    .map(([letter, list]) => ({ letter, items: list }));
+}
+
+/**
+ * Cap the origin chips so a federated follower doesn't get a dozen: "All",
+ * "Reddit", then the `max` busiest Lemmy origins (ties alphabetical). The rest
+ * go to `overflow` (a "More…" chip). The currently-selected origin is always
+ * kept visible so the active filter can't hide behind "More…".
+ */
+export function capOriginChips(
+  chips: OriginChip[],
+  selected: string,
+  max = 4,
+): { visible: OriginChip[]; overflow: OriginChip[] } {
+  const fixed = chips.filter((c) => c.key === "all" || c.key === "reddit");
+  const lemmy = chips
+    .filter((c) => c.key !== "all" && c.key !== "reddit")
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const top = lemmy.slice(0, max);
+  let overflow = lemmy.slice(max);
+  const sel = overflow.find((c) => c.key === selected);
+  if (sel) {
+    top.push(sel);
+    overflow = overflow.filter((c) => c.key !== selected);
+  }
+  return { visible: [...fixed, ...top], overflow };
+}
+
+/** One account's `getSubscriptions` outcome, as fed to {@link mergeSubscriptionResults}. */
+export interface SubscriptionFetch {
+  source: SourceKind;
+  instance: string;
+  ok: boolean;
+  value?: Community[];
+}
+
+/**
+ * Merge per-account subscription fetches WITHOUT letting a failure wipe the
+ * cache (D1): if every account failed this throws (so the SWR cache keeps its
+ * last good list), and for each account that failed, its rows from `previous`
+ * are carried over. `failed` names the accounts to offer a retry for.
+ */
+export function mergeSubscriptionResults(
+  results: SubscriptionFetch[],
+  previous: Community[] | undefined,
+): {
+  communities: Community[];
+  failed: { source: SourceKind; instance: string }[];
+} {
+  if (results.length === 0) return { communities: [], failed: [] };
+  const failed = results
+    .filter((r) => !r.ok)
+    .map((r) => ({ source: r.source, instance: r.instance }));
+  if (failed.length === results.length) {
+    throw new Error("Couldn't load your communities");
+  }
+  const fresh = results.flatMap((r) => (r.ok ? (r.value ?? []) : []));
+  const kept = (previous ?? []).filter((c) =>
+    failed.some((f) => f.source === c.source && f.instance === c.instance),
+  );
+  return { communities: dedupeCommunities([...fresh, ...kept]), failed };
+}

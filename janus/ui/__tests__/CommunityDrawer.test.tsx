@@ -1,10 +1,21 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { Alert } from "react-native";
+import { screen, fireEvent, waitFor, act } from "@testing-library/react-native";
 import { CommunityDrawer } from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters } from "./testUtils";
+import { useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
 import type { Community } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
+import {
+  SUBSCRIPTIONS_CACHE,
+  subscriptionsCacheKey,
+} from "../../app/contentCaches";
+import {
+  pinCommunity,
+  recordCommunityVisit,
+} from "../../app/communityAffinity";
+import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
 
 const groups: FeedGroup[] = [
   {
@@ -17,120 +28,419 @@ const groups: FeedGroup[] = [
   },
 ];
 
-function renderOpen(
+const lemmyUser = {
+  id: buildId({
+    source: "lemmy",
+    instance: "lemmy.world",
+    kind: "user",
+    nativeId: "alice",
+  }),
+  source: "lemmy" as const,
+  instance: "lemmy.world",
+  username: "alice",
+  isGuest: false,
+};
+const redditUser = {
+  id: buildId({
+    source: "reddit",
+    instance: "www.reddit.com",
+    kind: "user",
+    nativeId: "bob",
+  }),
+  source: "reddit" as const,
+  instance: "www.reddit.com",
+  username: "bob",
+  isGuest: false,
+};
+
+function lemmyCom(name: string, home = "lemmy.world"): Community {
+  const remote = home !== "lemmy.world";
+  return {
+    id: `lemmy:lemmy.world:community:${name}${remote ? `@${home}` : ""}`,
+    dedupKey: `https://${home}/c/${name}`,
+    source: "lemmy",
+    instance: "lemmy.world",
+    name,
+    handle: remote ? `${name}@${home}` : name,
+    subscriberCount: 10,
+  } as unknown as Community;
+}
+function redditCom(name: string): Community {
+  return {
+    id: `reddit:www.reddit.com:community:${name}`,
+    dedupKey: `t5_${name}`,
+    source: "reddit",
+    instance: "www.reddit.com",
+    name,
+    handle: `r/${name}`,
+    subscriberCount: 10,
+  } as unknown as Community;
+}
+
+const baseProps = () => ({
+  open: true,
+  onOpenChange: jest.fn(),
+  groups,
+  currentMode: "subscribed" as const,
+  hasActiveSelection: false,
+  onSelectScope: jest.fn(),
+  onSelectGroup: jest.fn(),
+  onSelectCommunity: jest.fn(),
+  onSelectFavorite: jest.fn(),
+  onOpenSettings: jest.fn(),
+});
+
+function renderDrawer(
   overrides: Partial<React.ComponentProps<typeof CommunityDrawer>> = {},
+  opts: Parameters<typeof renderWithAdapters>[1] = {},
 ) {
-  const props = {
-    open: true,
-    onOpenChange: jest.fn(),
-    groups,
-    currentMode: "subscribed" as const,
-    hasActiveSelection: false,
-    onSelectScope: jest.fn(),
-    onSelectGroup: jest.fn(),
-    onSelectCommunity: jest.fn(),
-    onSelectFavorite: jest.fn(),
-    onOpenSearch: jest.fn(),
-    onOpenSettings: jest.fn(),
-    ...overrides,
-  };
-  renderWithAdapters(<CommunityDrawer {...props} />);
-  return props;
+  const props = { ...baseProps(), ...overrides };
+  const r = renderWithAdapters(<CommunityDrawer {...props} />, opts);
+  return { props, ...r };
+}
+
+function signedInLemmy(subs: Community[] | (() => Promise<Community[]>)) {
+  return makeAdapters({
+    lemmy: {
+      account: lemmyUser,
+      getSubscriptions: typeof subs === "function" ? subs : async () => subs,
+    },
+  });
 }
 
 describe("CommunityDrawer", () => {
-  it("renders unified scopes, the cross-source group, and search when open", () => {
-    renderOpen();
+  it("leads with FEEDS (+ source scope), then custom feeds, with a jump field", async () => {
+    renderDrawer({}, { adapters: signedInLemmy([]) });
     expect(screen.getByLabelText("Subscribed feed")).toBeTruthy();
     expect(screen.getByLabelText("All feed")).toBeTruthy();
     expect(screen.getByLabelText("Local feed")).toBeTruthy();
+    expect(screen.getByLabelText("Sources: Lemmy")).toBeTruthy();
     expect(screen.getByLabelText("Privacy group")).toBeTruthy();
-    expect(screen.getByLabelText("Search all communities")).toBeTruthy();
+    expect(screen.getByLabelText("New custom feed")).toBeTruthy();
+    expect(screen.getByLabelText("Jump to community")).toBeTruthy();
+    // The two old "Search communities" buttons are gone (D6).
+    expect(screen.queryByLabelText("Search all communities")).toBeNull();
+    await screen.findByText(/Communities you follow/);
   });
 
-  it("routes a scope tap to onSelectScope", () => {
-    const { onSelectScope } = renderOpen();
+  it("routes a feed tap to onSelectScope and closes", () => {
+    const { props } = renderDrawer({}, { adapters: signedInLemmy([]) });
     fireEvent.press(screen.getByLabelText("All feed"));
-    expect(onSelectScope).toHaveBeenCalledWith("all");
-  });
-
-  it("routes the search affordance to onOpenSearch", () => {
-    const { onOpenSearch } = renderOpen();
-    fireEvent.press(screen.getByLabelText("Search all communities"));
-    expect(onOpenSearch).toHaveBeenCalled();
+    expect(props.onSelectScope).toHaveBeenCalledWith("all");
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("routes a group tap to onSelectGroup", () => {
-    const { onSelectGroup } = renderOpen();
+    const { props } = renderDrawer();
     fireEvent.press(screen.getByLabelText("Privacy group"));
-    expect(onSelectGroup).toHaveBeenCalledWith(groups[0]);
+    expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
   });
 
-  it("filters the subscribed community list by the search query", async () => {
-    const communities = [
-      {
-        id: "lemmy:lemmy.world:community:priv",
-        dedupKey: "priv",
-        source: "lemmy",
-        instance: "lemmy.world",
-        name: "privacy",
-        handle: "privacy",
-        subscriberCount: 10,
-      },
-      {
-        id: "lemmy:lemmy.world:community:tech",
-        dedupKey: "tech",
-        source: "lemmy",
-        instance: "lemmy.world",
-        name: "technology",
-        handle: "technology",
-        subscriberCount: 20,
-      },
-    ] as unknown as Community[];
-    const adapters = makeAdapters({
-      lemmy: {
-        account: {
-          id: buildId({
-            source: "lemmy",
-            instance: "lemmy.world",
-            kind: "user",
-            nativeId: "alice",
-          }),
-          source: "lemmy",
-          instance: "lemmy.world",
-          username: "alice",
-          isGuest: false,
-        },
-        getSubscriptions: async () => communities,
-      },
-    });
-    const props = {
-      open: true,
-      onOpenChange: jest.fn(),
-      groups,
-      currentMode: "subscribed" as const,
-      hasActiveSelection: false,
-      onSelectScope: jest.fn(),
-      onSelectGroup: jest.fn(),
-      onSelectCommunity: jest.fn(),
-      onSelectFavorite: jest.fn(),
-      onOpenSearch: jest.fn(),
-      onOpenSettings: jest.fn(),
-    };
-    renderWithAdapters(<CommunityDrawer {...props} />, { adapters });
+  it("guests get sign-in prompts instead of Subscribed / an empty list (D15/D18)", () => {
+    renderDrawer();
+    expect(screen.queryByLabelText("Subscribed feed")).toBeNull();
+    expect(screen.getByText("Sign in to see your Home feed")).toBeTruthy();
+    expect(screen.getByLabelText("Sign in to Reddit")).toBeTruthy();
+    expect(screen.getByLabelText("Sign in to Lemmy")).toBeTruthy();
+  });
 
-    // Both communities load.
+  it("hides Local while the source scope is Reddit (D15)", () => {
+    renderDrawer({}, { initialScope: "reddit" });
+    expect(screen.getByLabelText("All feed")).toBeTruthy();
+    expect(screen.queryByLabelText("Local feed")).toBeNull();
+  });
+
+  it("the source segmented control drives the global feed scope (D16)", () => {
+    let scope = "";
+    function Probe() {
+      scope = useAdapters().feedScope;
+      return null;
+    }
+    renderWithAdapters(
+      <>
+        <Probe />
+        <CommunityDrawer {...baseProps()} />
+      </>,
+      { initialScope: "all" },
+    );
+    expect(scope).toBe("all");
+    fireEvent.press(screen.getByLabelText("Sources: Reddit"));
+    expect(scope).toBe("reddit");
+  });
+
+  it("header gear and footer tile both open Settings (S3/X6)", () => {
+    const { props } = renderDrawer({ onOpenReadLater: jest.fn() });
+    fireEvent.press(screen.getByTestId("drawer-settings"));
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
+    const settingsButtons = screen.getAllByLabelText("Settings");
+    fireEvent.press(settingsButtons[settingsButtons.length - 1]);
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Read later")).toBeTruthy();
+  });
+
+  it("filters the subscribed community list by the jump query", async () => {
+    renderDrawer(
+      {},
+      {
+        adapters: signedInLemmy([lemmyCom("privacy"), lemmyCom("technology")]),
+      },
+    );
     await screen.findByLabelText("privacy on lemmy.world");
     expect(screen.getByLabelText("technology on lemmy.world")).toBeTruthy();
-
-    // Filtering to "priv" hides the non-match.
-    fireEvent.changeText(
-      screen.getByLabelText("Filter subscribed communities"),
-      "priv",
-    );
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "priv");
     await waitFor(() =>
       expect(screen.queryByLabelText("technology on lemmy.world")).toBeNull(),
     );
     expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+  });
+
+  it("Return opens the single local match", async () => {
+    const { props } = renderDrawer(
+      {},
+      {
+        adapters: signedInLemmy([lemmyCom("privacy"), lemmyCom("technology")]),
+      },
+    );
+    await screen.findByLabelText("privacy on lemmy.world");
+    const input = screen.getByLabelText("Jump to community");
+    fireEvent.changeText(input, "tech");
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "technology" }),
+    );
+  });
+
+  it("shows an Everywhere section and a Search posts row for 2+ chars (D6)", async () => {
+    const remote = lemmyCom("linux", "lemmy.ml");
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [lemmyCom("privacy")],
+        searchCommunities: async () => ({ items: [remote] }),
+      },
+      reddit: { searchCommunities: async () => ({ items: [] }) },
+    });
+    const onOpenSearchScreen = jest.fn();
+    const { props } = renderDrawer({ onOpenSearchScreen }, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "li");
+    expect(screen.getByText("Everywhere")).toBeTruthy();
+    const row = await screen.findByLabelText("linux@lemmy.ml on lemmy.ml");
+    fireEvent.press(screen.getByText("Search posts for “li”"));
+    expect(onOpenSearchScreen).toHaveBeenCalledWith("li");
+    fireEvent.press(row);
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(remote);
+  });
+
+  it("ignores a hidden origin filter while searching and resets a stale one (D7)", async () => {
+    const subs = [
+      redditCom("pics"),
+      lemmyCom("privacy"),
+      lemmyCom("asklemmy", "lemmy.ml"),
+    ];
+    const adapters = makeAdapters({
+      reddit: { account: redditUser, getSubscriptions: async () => [subs[0]] },
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => subs.slice(1),
+      },
+    });
+    renderDrawer({}, { adapters });
+    await screen.findByLabelText("r/pics on reddit");
+    fireEvent.press(screen.getByLabelText("Filter to lemmy.ml, 1"));
+    expect(screen.queryByLabelText("r/pics on reddit")).toBeNull();
+    // Typing ignores the origin filter (the chips are hidden while searching).
+    fireEvent.changeText(screen.getByLabelText("Jump to community"), "p");
+    expect(screen.getByLabelText("r/pics on reddit")).toBeTruthy();
+    expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+  });
+
+  it("keeps a failed account's cached rows and offers a retry (D1/D18)", async () => {
+    const getReddit = jest
+      .fn<Promise<Community[]>, []>()
+      .mockRejectedValue(new Error("timeout"));
+    const adapters = makeAdapters({
+      reddit: { account: redditUser, getSubscriptions: getReddit },
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [lemmyCom("privacy")],
+      },
+    });
+    SUBSCRIPTIONS_CACHE.write(
+      subscriptionsCacheKey([redditUser.id, lemmyUser.id]),
+      [redditCom("pics"), lemmyCom("oldsub")],
+      Date.now(),
+    );
+    renderDrawer({}, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    // Reddit failed: its cached row survives; lemmy's list is the fresh one.
+    expect(screen.getByLabelText("r/pics on reddit")).toBeTruthy();
+    expect(screen.queryByLabelText("oldsub on lemmy.world")).toBeNull();
+    const retry = screen.getByText("Couldn't load Reddit");
+    getReddit.mockResolvedValue([redditCom("pics")]);
+    fireEvent.press(retry);
+    await waitFor(() => expect(getReddit).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't load Reddit")).toBeNull(),
+    );
+  });
+
+  it("an all-failed refresh never wipes the cached list (D1)", async () => {
+    const adapters = signedInLemmy(async () => {
+      throw new Error("offline-ish");
+    });
+    SUBSCRIPTIONS_CACHE.write(
+      subscriptionsCacheKey([lemmyUser.id]),
+      [lemmyCom("privacy")],
+      Date.now(),
+    );
+    renderDrawer({}, { adapters });
+    expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+    await screen.findByText("Couldn't load lemmy.world");
+    expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+    expect(
+      SUBSCRIPTIONS_CACHE.read<Community[]>(
+        subscriptionsCacheKey([lemmyUser.id]),
+        Date.now(),
+        1e9,
+      )?.value,
+    ).toHaveLength(1);
+  });
+
+  it("pinned rows carry a filled unpin star; Frequent rows have none (D8/D9)", async () => {
+    const sub = lemmyCom("privacy");
+    await pinCommunity(
+      {
+        id: sub.id,
+        source: "lemmy",
+        instance: "lemmy.world",
+        name: "privacy",
+        handle: "privacy",
+      },
+      1,
+    );
+    await recordCommunityVisit(
+      {
+        id: "lemmy:lemmy.world:community:memes",
+        source: "lemmy",
+        instance: "lemmy.world",
+        name: "memes",
+        handle: "memes",
+      },
+      Date.now(),
+    );
+    const { props } = renderDrawer({}, { adapters: signedInLemmy([sub]) });
+    expect(await screen.findByText("Pinned")).toBeTruthy();
+    expect(screen.getByText("Frequent")).toBeTruthy();
+    expect(screen.getAllByLabelText("Unpin privacy").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Pin memes")).toBeNull();
+    expect(screen.queryByLabelText("Unpin memes")).toBeNull();
+
+    // D10: a pinned community you follow opens with the full subscription.
+    // Wait for the subscription to load (pinned row + COMMUNITIES row).
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("privacy on lemmy.world")).toHaveLength(
+        2,
+      ),
+    );
+    fireEvent.press(screen.getAllByLabelText("privacy on lemmy.world")[0]);
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(sub);
+    // A frequent snapshot you don't follow goes through onSelectFavorite.
+    fireEvent.press(screen.getByLabelText("memes on lemmy.world"));
+    expect(props.onSelectFavorite).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "lemmy:lemmy.world:community:memes" }),
+    );
+  });
+
+  it("Frequent collapses from its header", async () => {
+    await recordCommunityVisit(
+      {
+        id: "lemmy:lemmy.world:community:memes",
+        source: "lemmy",
+        instance: "lemmy.world",
+        name: "memes",
+        handle: "memes",
+      },
+      Date.now(),
+    );
+    renderDrawer();
+    await screen.findByLabelText("memes on lemmy.world");
+    fireEvent.press(screen.getByLabelText("Hide"));
+    expect(screen.queryByLabelText("memes on lemmy.world")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Show"));
+    expect(screen.getByLabelText("memes on lemmy.world")).toBeTruthy();
+  });
+
+  it("drops a row when another surface unsubscribes (D11)", async () => {
+    const sub = lemmyCom("privacy");
+    // First load returns both; the refetch the event triggers stays pending,
+    // so what we see is the optimistic patch.
+    const getSubs = jest
+      .fn<Promise<Community[]>, []>()
+      .mockResolvedValueOnce([sub, lemmyCom("technology")])
+      .mockReturnValue(new Promise<never>(() => {}));
+    renderDrawer({}, { adapters: signedInLemmy(getSubs) });
+    await screen.findByLabelText("privacy on lemmy.world");
+    act(() => {
+      emitSubscriptionChanged({ communityId: sub.id, subscribed: false });
+    });
+    expect(screen.queryByLabelText("privacy on lemmy.world")).toBeNull();
+  });
+
+  it("long-press → Unsubscribe confirms, calls the adapter and drops the row (D14)", async () => {
+    const sub = lemmyCom("privacy");
+    const setSubscription = jest.fn(async () => sub);
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [sub, lemmyCom("technology")],
+        setSubscription,
+      },
+    });
+    const alert = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation((_t, _m, buttons) => {
+        buttons?.find((b) => b.style === "destructive")?.onPress?.();
+      });
+    renderDrawer({ onOpenAbout: jest.fn() }, { adapters });
+    fireEvent(
+      await screen.findByLabelText("privacy on lemmy.world"),
+      "longPress",
+    );
+    expect(screen.getByText("About community")).toBeTruthy();
+    expect(screen.getByText("Add to group…")).toBeTruthy();
+    fireEvent.press(screen.getByText("Unsubscribe"));
+    await waitFor(() =>
+      expect(setSubscription).toHaveBeenCalledWith(sub.id, false),
+    );
+    expect(screen.queryByLabelText("privacy on lemmy.world")).toBeNull();
+    alert.mockRestore();
+  });
+
+  it("adds A–Z headers and a scrubber past 30 communities (D26)", async () => {
+    const many = Array.from({ length: 35 }, (_, i) =>
+      lemmyCom(`${String.fromCharCode(97 + (i % 26))}comm${i}`),
+    );
+    renderDrawer({}, { adapters: signedInLemmy(many) });
+    expect(await screen.findByTestId("drawer-scrubber")).toBeTruthy();
+    expect(screen.getByText("Communities (35)")).toBeTruthy();
+    expect(screen.getAllByRole("header").map((h) => h.props.children)).toEqual(
+      expect.arrayContaining(["A", "Z"]),
+    );
+  });
+
+  it("is hidden from VoiceOver when closed and modal when open (D22)", () => {
+    const closed = renderDrawer({ open: false });
+    const panel = screen.getByTestId("community-drawer", {
+      includeHiddenElements: true,
+    });
+    expect(panel.props.accessibilityElementsHidden).toBe(true);
+    expect(panel.props.accessibilityViewIsModal).toBe(false);
+    expect(screen.getByTestId("drawer-edge").props.accessible).toBe(false);
+    closed.unmount();
+    renderDrawer();
+    expect(
+      screen.getByTestId("community-drawer").props.accessibilityViewIsModal,
+    ).toBe(true);
   });
 });

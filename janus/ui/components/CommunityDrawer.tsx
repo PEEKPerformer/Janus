@@ -1,76 +1,232 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
+  ActivityIndicator,
   Alert,
-  Animated,
-  Dimensions,
-  PanResponder,
+  Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type AccessibilityActionEvent,
 } from "react-native";
-import { Image } from "expo-image";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Ionicons } from "@expo/vector-icons";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { createMMKV } from "react-native-mmkv";
 import { useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
-import { useAsync, useCachedAsync } from "../hooks";
-import { createSwrCache } from "../../app/swrCache";
-import { isHttpUrl } from "../links";
-import { compactNumber } from "../format";
+import { useAsync } from "../hooks";
+import { DURATION, SPRING, rubberBand, useReduceMotion } from "../motion";
+import { playHaptic } from "../haptics";
 import {
   buildOriginChips,
+  capOriginChips,
   filterByOrigin,
-  sortCommunities,
-  dedupeCommunities,
+  groupByLetter,
+  matchesQuery,
   originKeyOf,
+  sortCommunities,
 } from "../drawerData";
+import { useSubscriptions } from "../useSubscriptions";
+import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import { resolveCommunityRef } from "../communityNav";
 import {
-  loadFavorites,
+  hideFromFavorites,
+  loadPinnedAndFrequent,
   pinCommunity,
+  unhideFavorite,
   unpinCommunity,
-  removeFavorite,
   type CommunityVisit,
   type FavoriteEntry,
 } from "../../app/communityAffinity";
+import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import {
+  addressLabel,
+  removeGroup,
+  saveGroup,
+  type CommunityAddress,
+  type FeedGroup,
+} from "../../app/feedGroups";
 import { QuickSwitchSheet } from "./QuickSwitchSheet";
+import { ActionSheet, type ActionItem } from "./ActionSheet";
+import { CommunityRow, DrawerRow, type CommunityRowData } from "./CommunityRow";
+import { SectionHeader } from "./SectionHeader";
+import { SegmentedControl } from "./SegmentedControl";
+import { IconButton, type IoniconName } from "./IconButton";
+import { Chip } from "./Chip";
+import { Button } from "./Button";
+import { JText } from "./JText";
+import { SourcePill } from "./SourcePill";
+import { ListSkeleton } from "./StateViews";
+import { showToast } from "./Toast";
 import type { Community, Multireddit } from "../../core/model";
-import type { FeedGroup } from "../../app/feedGroups";
+import type { JanusId, SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
+import type { FeedScope } from "../AdapterContext";
 
-const SCREEN = Dimensions.get("window").width;
-const WIDTH = Math.min(SCREEN * 0.86, 360);
-const EDGE = 24; // left-edge grab strip
+/** Width of the left-edge grab strip (the feed's swipe-to-vote must start right of it). */
+export const DRAWER_EDGE_WIDTH = 20;
+// How far the panel may be over-dragged to the right (rubber-banded).
+const OVERDRAG = 40;
+// Lists re-fetch on open once they're older than this.
+const STALE_MS = 5 * 60 * 1000;
+// A–Z headers + scrubber kick in past this many communities.
+const SCRUBBER_MIN = 30;
+const FREQUENT_LIMIT = 5;
 
-// Subscriptions rarely change, so cache them on disk and revalidate in the
-// background — the drawer paints your communities instantly on a warm launch.
-const SUBS_CACHE = createSwrCache("janus.subscriptions.v1");
-const SUBS_TTL_MS = 6 * 60 * 60 * 1000; // 6h before a stale badge; always revalidates
+const prefs = createMMKV({ id: "janus.drawer.v1" });
+const FREQUENT_COLLAPSED = "frequentCollapsed";
 
-const SCOPES: {
-  mode: FeedMode;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  { mode: "subscribed", label: "Subscribed", icon: "checkmark-done" },
-  { mode: "all", label: "All", icon: "layers" },
-  { mode: "local", label: "Local", icon: "home" },
+const SCOPE_OPTIONS: { id: FeedScope; label: string }[] = [
+  { id: "all", label: "All sources" },
+  { id: "reddit", label: "Reddit" },
+  { id: "lemmy", label: "Lemmy" },
 ];
 
+export interface CommunityDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  groups: FeedGroup[];
+  currentMode: FeedMode;
+  currentGroupId?: string;
+  /** The selected community OR multireddit id. */
+  currentCommunityId?: string;
+  /** A community, group or multi is selected, so no feed row is "current". */
+  hasActiveSelection: boolean;
+  onSelectScope: (mode: FeedMode) => void;
+  onSelectGroup: (group: FeedGroup) => void;
+  onSelectCommunity: (community: Community) => void;
+  /** A Reddit multireddit was tapped (scopes the feed to it). Omit to hide multis. */
+  onSelectMulti?: (multi: Multireddit) => void;
+  /**
+   * A pinned/frequent snapshot that is NOT in your subscriptions was tapped
+   * (subscribed ones route through onSelectCommunity with the full object).
+   */
+  onSelectFavorite: (favorite: CommunityVisit) => void;
+  /**
+   * @deprecated The drawer's own "Jump to community…" field replaced the
+   * picker; accepted so existing callers compile, never called.
+   */
+  onOpenSearch?: () => void;
+  /** Header gear + footer tile. Hidden when omitted. */
+  onOpenSettings?: () => void;
+  /** Open the signed-in user's own profile (absent when browsing as guest). */
+  onOpenProfile?: () => void;
+  /** Open the local Read Later queue (works for guests too). */
+  onOpenReadLater?: () => void;
+  readLaterCount?: number;
+  /** Open the saved-searches ("watches") list. */
+  onOpenWatches?: () => void;
+  /** Open the Briefing (megathread digest). */
+  onOpenBriefing?: () => void;
+  /** Open Plane Mode (pack threads + images for offline reading). */
+  onOpenPlaneMode?: () => void;
+  /** Open global search for posts with this query ("Search posts for …" row). */
+  onOpenSearchScreen?: (query: string) => void;
+  /** Open a community's About page (row long-press menu). */
+  onOpenAbout?: (community: Community) => void;
+  /** When the drawer opens, focus the "Jump to community…" field (title tap). */
+  focusSearch?: boolean;
+  /** Left-edge swipe-to-open (default on). */
+  edgeSwipeEnabled?: boolean;
+}
+
+type Item =
+  | {
+      type: "section";
+      key: string;
+      title: string;
+      first?: boolean;
+      action?: { label: string; onPress: () => void };
+    }
+  | {
+      type: "feed";
+      key: string;
+      mode: FeedMode;
+      label: string;
+      icon: IoniconName;
+      subtitle?: string;
+    }
+  | { type: "signinFeed"; key: string }
+  | { type: "scope"; key: string }
+  | { type: "fav"; key: string; fav: FavoriteEntry; frequent: boolean }
+  | { type: "sub"; key: string; c: Community }
+  | { type: "remote"; key: string; c: Community }
+  | { type: "group"; key: string; g: FeedGroup }
+  | { type: "multi"; key: string; m: Multireddit }
+  | { type: "newFeed"; key: string }
+  | { type: "chips"; key: string }
+  | { type: "letter"; key: string; letter: string }
+  | { type: "skeleton"; key: string }
+  | { type: "failure"; key: string; source: SourceKind; instance: string }
+  | { type: "guest"; key: string }
+  | { type: "note"; key: string; text: string }
+  | { type: "searching"; key: string }
+  | { type: "searchPosts"; key: string; q: string };
+
+function snapshotOf(c: CommunityRowData) {
+  return {
+    id: c.id,
+    source: c.source,
+    instance: c.instance,
+    name: c.name,
+    handle: c.handle,
+    icon: c.icon,
+  };
+}
+
+function addressOf(c: CommunityRowData): CommunityAddress {
+  return c.source === "reddit"
+    ? { source: "reddit", name: c.name }
+    : { source: "lemmy", instance: originKeyOf(c), name: c.name };
+}
+
+function sameAddress(a: CommunityAddress, b: CommunityAddress): boolean {
+  return (
+    a.source === b.source &&
+    a.name.toLowerCase() === b.name.toLowerCase() &&
+    (a.source === "reddit" ||
+      (a.instance ?? "").toLowerCase() === (b.instance ?? "").toLowerCase())
+  );
+}
+
 /**
- * Left-edge swipe + hamburger community drawer. Built on core PanResponder +
- * Animated (no extra native deps). Controlled by the feed screen (`open` /
- * `onOpenChange`) so a header hamburger and the edge swipe share one drawer.
+ * The community drawer — THE community jumper for the feed (product decision
+ * #2). Left-edge swipe or the hamburger opens it; it's controlled by the feed
+ * (`open` / `onOpenChange`).
  *
- * The content embodies reddit/lemmy harmony: feed scopes spanning every account,
- * cross-source groups, and ONE merged list of the communities you follow across
- * Reddit and all Lemmy instances — badged by origin and narrowable with an
- * origin filter, never split into source tabs. Accounts/settings live in the
- * footer so the top bar stays clean.
+ * Layout (top → bottom):
+ *  - Fixed header: account line (→ account switcher) + a separate 44pt
+ *    Settings gear.
+ *  - Fixed "Jump to community…" field: filters everything below instantly; at
+ *    2+ characters adds an "Everywhere" section (Reddit + EVERY Lemmy instance)
+ *    and a "Search posts for …" row.
+ *  - One virtualized FlashList: FEEDS (+ the global source-scope control),
+ *    PINNED, FREQUENT (collapsible), CUSTOM FEEDS (groups + multireddits),
+ *    COMMUNITIES (N) with origin chips, A–Z sections and a scrubber.
+ *  - Fixed footer tiles: Profile, Later, Watches, Briefing, Plane, Settings.
+ *
+ * Motion: Reanimated + gesture-handler on the UI thread. A 20pt edge pan
+ * (horizontal-only, so vertical scrolls fail it) opens with velocity hand-off;
+ * the open panel and scrim drag closed; springs come from SPRING; Reduce Motion
+ * swaps the slide for a fade. Rows long-press into an action menu.
  */
-export function CommunityDrawer({
+function CommunityDrawerImpl({
   open,
   onOpenChange,
   groups,
@@ -83,7 +239,6 @@ export function CommunityDrawer({
   onSelectCommunity,
   onSelectMulti,
   onSelectFavorite,
-  onOpenSearch,
   onOpenSettings,
   onOpenProfile,
   onOpenReadLater,
@@ -91,143 +246,514 @@ export function CommunityDrawer({
   onOpenWatches,
   onOpenBriefing,
   onOpenPlaneMode,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  groups: FeedGroup[];
-  currentMode: FeedMode;
-  currentGroupId?: string;
-  currentCommunityId?: string;
-  /** A community or group is pinned, so no scope chip is "current". */
-  hasActiveSelection: boolean;
-  onSelectScope: (mode: FeedMode) => void;
-  onSelectGroup: (group: FeedGroup) => void;
-  onSelectCommunity: (community: Community) => void;
-  /** A Reddit multireddit was tapped (scopes the feed to it). */
-  onSelectMulti?: (multi: Multireddit) => void;
-  /** Auto-favorite (a usage-ranked community snapshot) was tapped. */
-  onSelectFavorite: (favorite: CommunityVisit) => void;
-  onOpenSearch: () => void;
-  onOpenSettings: () => void;
-  /** Open the signed-in user's own profile (absent when browsing as guest). */
-  onOpenProfile?: () => void;
-  /** Open the local Read Later queue (works for guests too). */
-  onOpenReadLater?: () => void;
-  readLaterCount?: number;
-  /** Open the saved-searches ("watches") list. */
-  onOpenWatches?: () => void;
-  /** Open the Briefing (megathread digest). */
-  onOpenBriefing?: () => void;
-  /** Open Plane Mode (pack threads + images for offline reading). */
-  onOpenPlaneMode?: () => void;
-}) {
+  onOpenSearchScreen,
+  onOpenAbout,
+  focusSearch = false,
+  edgeSwipeEnabled = true,
+}: CommunityDrawerProps) {
   const t = useTheme();
+  const c = t.colors;
   const insets = useSafeAreaInsets();
-  const { manager, accounts, accountVersion, requestLogin } = useAdapters();
-  const [switchOpen, setSwitchOpen] = useState(false);
+  const { width: winW } = useWindowDimensions();
+  const W = Math.round(Math.min(winW * 0.86, 360));
+  const reduceMotion = useReduceMotion();
+  const {
+    manager,
+    accounts,
+    accountVersion,
+    requestLogin,
+    adapterForEntity,
+    lemmyAdapters,
+    feedScope,
+    setFeedScope,
+    reloadGroups,
+  } = useAdapters();
 
-  const tx = useRef(new Animated.Value(open ? 0 : -WIDTH)).current;
   const [everOpened, setEverOpened] = useState(open);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [menu, setMenu] = useState<{
+    title?: string;
+    items: ActionItem[];
+  } | null>(null);
   const [origin, setOrigin] = useState("all");
   const [query, setQuery] = useState("");
-  // Bumped after a manual pin/remove so the favorites list re-reads.
-  const [favVersion, setFavVersion] = useState(0);
+  const [frequentCollapsed, setFrequentCollapsed] = useState(
+    () => prefs.getString(FREQUENT_COLLAPSED) === "1",
+  );
+  const inputRef = useRef<TextInput>(null);
+  const listRef = useRef<FlashListRef<Item>>(null);
+
+  // Latest callbacks for the gesture → JS hops (stable function identities).
+  const openChangeRef = useRef(onOpenChange);
+  openChangeRef.current = onOpenChange;
+  const close = useCallback(() => openChangeRef.current(false), []);
+  const choose = (fn: () => void) => {
+    fn();
+    close();
+  };
+
+  // ── Motion ────────────────────────────────────────────────────────────────
+  const tx = useSharedValue(open ? 0 : -W);
+  const fade = useSharedValue(open ? 1 : 0);
+  const gestureDriven = useRef(false);
 
   useEffect(() => {
-    if (open) setEverOpened(true);
-    else setQuery(""); // reset the filter when the drawer closes
-    Animated.timing(tx, {
-      toValue: open ? 0 : -WIDTH,
-      duration: 220,
-      useNativeDriver: true,
-    }).start();
-  }, [open, tx]);
+    if (open) {
+      setEverOpened(true);
+    } else {
+      Keyboard.dismiss();
+      setQuery("");
+    }
+    if (gestureDriven.current) {
+      gestureDriven.current = false;
+      return;
+    }
+    if (reduceMotion) {
+      if (open) {
+        tx.value = 0;
+        fade.value = withTiming(1, { duration: DURATION.fade });
+      } else {
+        fade.value = withTiming(0, { duration: DURATION.fade }, (done) => {
+          if (done) tx.value = -W;
+        });
+      }
+    } else {
+      fade.value = 1;
+      tx.value = withSpring(open ? 0 : -W, SPRING.gentle);
+    }
+    // W is handled by the resize effect below.
+  }, [open, reduceMotion]);
 
-  // Subscriptions across EVERY signed-in account, cached per account-set so the
-  // list shows immediately on open and reconciles (new subs appear, removed ones
-  // drop) from a quiet background refetch. Key is null until opened / when signed
-  // out, which idles the fetch.
-  const signedInKey = useMemo(
+  // Rotation / split view: keep a closed panel parked exactly off-screen.
+  useEffect(() => {
+    if (!open) tx.value = -W;
+  }, [W]);
+
+  const openFromEdge = useCallback(() => {
+    gestureDriven.current = true;
+    playHaptic("light");
+    openChangeRef.current(true);
+  }, []);
+  const closeFromDrag = useCallback(() => {
+    gestureDriven.current = true;
+    openChangeRef.current(false);
+  }, []);
+
+  const edgePan = useMemo(
     () =>
-      manager
-        .signedInAdapters()
-        .map((a) => a.account.id)
-        .sort()
-        .join("|"),
-    // accountVersion changes when an account is added/removed.
-
-    [accountVersion],
-  );
-  const subsCacheKey = everOpened && signedInKey ? `subs:${signedInKey}` : null;
-  const { data: subs, revalidating: subsRevalidating } = useCachedAsync<
-    Community[]
-  >(
-    SUBS_CACHE,
-    subsCacheKey,
-    SUBS_TTL_MS,
-    async () => {
-      const signedIn = manager.signedInAdapters();
-      if (signedIn.length === 0) return [];
-      const settled = await Promise.allSettled(
-        signedIn.map((a) => a.getSubscriptions()),
-      );
-      const all = settled.flatMap((r) =>
-        r.status === "fulfilled" ? r.value : [],
-      );
-      return dedupeCommunities(all);
-    },
-    [everOpened, accountVersion],
+      Gesture.Pan()
+        .activeOffsetX(10)
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          fade.value = 1;
+          tx.value = Math.min(0, -W + Math.max(0, e.translationX));
+        })
+        .onEnd((e, success) => {
+          if (success && (e.translationX > W * 0.33 || e.velocityX > 500)) {
+            tx.value = withSpring(0, {
+              ...SPRING.gentle,
+              velocity: e.velocityX,
+            });
+            runOnJS(openFromEdge)();
+          } else {
+            tx.value = withSpring(-W, {
+              ...SPRING.gentle,
+              velocity: e.velocityX,
+            });
+          }
+        }),
+    [W, openFromEdge],
   );
 
-  // Favorites: manual pins first, then usage-ranked auto picks. Refreshed each
-  // time the drawer opens and after any manual pin/remove.
-  const { data: favs } = useAsync<FavoriteEntry[]>(async () => {
-    if (!everOpened) return [];
-    return loadFavorites(Date.now(), 6);
+  const makeClosePan = useCallback(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(-10)
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          const x = e.translationX;
+          tx.value = x <= 0 ? Math.max(-W, x) : rubberBand(x, OVERDRAG);
+        })
+        .onEnd((e, success) => {
+          if (success && (e.translationX < -W * 0.3 || e.velocityX < -500)) {
+            tx.value = withSpring(-W, {
+              ...SPRING.gentle,
+              velocity: e.velocityX,
+            });
+            runOnJS(closeFromDrag)();
+          } else {
+            tx.value = withSpring(0, {
+              ...SPRING.snappy,
+              velocity: e.velocityX,
+            });
+          }
+        }),
+    [W, closeFromDrag],
+  );
+  const panelPan = useMemo(() => makeClosePan(), [makeClosePan]);
+  const scrimPan = useMemo(() => makeClosePan(), [makeClosePan]);
+
+  const panelStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }],
+    opacity: fade.value,
+  }));
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, (tx.value + W) / W)) * fade.value,
+  }));
+
+  // Title-tap entry: focus the jump field once the panel is in.
+  useEffect(() => {
+    if (!open || !focusSearch) return;
+    const timer = setTimeout(
+      () => inputRef.current?.focus(),
+      reduceMotion ? 0 : 260,
+    );
+    return () => clearTimeout(timer);
+  }, [open, focusSearch, reduceMotion]);
+
+  // ── Data ──────────────────────────────────────────────────────────────────
+  const subsState = useSubscriptions({ enabled: everOpened, active: open });
+  const { subscriptions, failed, reload: reloadSubs, patch } = subsState;
+  const subsById = useMemo(
+    () => new Map<string, Community>(subscriptions.map((s) => [s.id, s])),
+    [subscriptions],
+  );
+
+  // Favorites: manual pins, then usage-ranked auto picks. Re-read on each open
+  // and after any pin/hide.
+  const [favVersion, setFavVersion] = useState(0);
+  const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
+  const { data: favs } = useAsync(async () => {
+    if (!everOpened) return { pinned: [], frequent: [] };
+    return loadPinnedAndFrequent(Date.now(), FREQUENT_LIMIT);
   }, [everOpened, open, accountVersion, favVersion]);
-  const favorites = favs ?? [];
-  const pinnedIds = useMemo(
-    () => new Set(favorites.filter((f) => f.pinned).map((f) => f.id)),
-    [favorites],
-  );
+  const pinned = favs?.pinned ?? [];
+  const frequent = favs?.frequent ?? [];
+  const pinnedIds = useMemo(() => new Set(pinned.map((f) => f.id)), [pinned]);
 
-  const refreshFavorites = () => setFavVersion((v) => v + 1);
-  const removeFav = (id: string) => {
-    void removeFavorite(id).then(refreshFavorites);
-  };
-  const togglePin = (c: Community) => {
-    const op = pinnedIds.has(c.id)
-      ? unpinCommunity(c.id)
-      : pinCommunity(
-          {
-            id: c.id,
-            source: c.source,
-            instance: c.instance,
-            name: c.name,
-            handle: c.handle,
-            icon: c.icon,
-          },
-          Date.now(),
-        );
-    void op.then(refreshFavorites);
-  };
-
-  // Reddit multireddits (curated subreddit collections), when signed in.
+  // Reddit multireddits (when signed in and the caller handles them).
+  const reddit = manager.reddit();
   const [multiVersion, setMultiVersion] = useState(0);
+  const multisFetchedAt = useRef(0);
   const { data: multis } = useAsync<Multireddit[]>(async () => {
     if (!everOpened || !onSelectMulti) return [];
-    const reddit = manager.reddit();
-    if (reddit.account.isGuest || !reddit.getMultireddits) return [];
+    const r = manager.reddit();
+    if (r.account.isGuest || !r.getMultireddits) return [];
+    multisFetchedAt.current = Date.now();
     try {
-      return await reddit.getMultireddits();
+      return await r.getMultireddits();
     } catch {
       return [];
     }
   }, [everOpened, accountVersion, multiVersion]);
   const multireddits = multis ?? [];
-  const reddit = manager.reddit();
+  useEffect(() => {
+    if (
+      open &&
+      multisFetchedAt.current &&
+      Date.now() - multisFetchedAt.current > STALE_MS
+    ) {
+      setMultiVersion((v) => v + 1);
+    }
+  }, [open]);
   const canManageMultis =
     !!onSelectMulti && !reddit.account.isGuest && !!reddit.createMultireddit;
+
+  // Remote "Everywhere" search (Reddit + every Lemmy instance).
+  const q = query.trim();
+  const remote = useCommunitySearch(q, {
+    enabled: open,
+    limit: 10,
+  });
+
+  // Origin chips (D7: ignored while a query is active; reset when stale).
+  const chips = useMemo(() => buildOriginChips(subscriptions), [subscriptions]);
+  const showChips = chips.length > 2;
+  useEffect(() => {
+    if (origin !== "all" && !chips.some((ch) => ch.key === origin)) {
+      setOrigin("all");
+    }
+  }, [chips, origin]);
+  const effectiveOrigin = showChips ? origin : "all";
+  const cappedChips = useMemo(
+    () => capOriginChips(chips, effectiveOrigin),
+    [chips, effectiveOrigin],
+  );
+
+  const isGuest = accounts.length === 0;
+  // Local is a Lemmy-only listing: hide it with no Lemmy in the pool, or while
+  // the source scope is Reddit (it would silently fall back to All — D15).
+  const hasLemmy = lemmyAdapters.length > 0 && feedScope !== "reddit";
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+  const togglePin = useCallback(
+    (row: CommunityRowData) => {
+      playHaptic("selection");
+      const op = pinnedIds.has(row.id)
+        ? unpinCommunity(row.id)
+        : pinCommunity(snapshotOf(row), Date.now());
+      void op.then(refreshFavorites);
+    },
+    [pinnedIds, refreshFavorites],
+  );
+
+  const hideFrequent = (row: CommunityRowData) => {
+    void hideFromFavorites(row.id).then(() => {
+      refreshFavorites();
+      showToast({
+        message: `Hid ${row.handle} from Frequent`,
+        action: {
+          label: "Undo",
+          onPress: () => void unhideFavorite(row.id).then(refreshFavorites),
+        },
+      });
+    });
+  };
+
+  const selectRow = (row: CommunityRowData, full?: Community) => {
+    // D10: prefer the full subscription object so the header knows you follow it.
+    const sub = full ?? subsById.get(row.id);
+    choose(() => {
+      if (sub) onSelectCommunity(sub);
+      else onSelectFavorite({ ...snapshotOf(row), count: 0, lastTs: 0 });
+    });
+  };
+
+  const openAbout = (row: CommunityRowData, full?: Community) => {
+    if (!onOpenAbout) return;
+    const known = full ?? subsById.get(row.id);
+    if (known) {
+      choose(() => onOpenAbout(known));
+      return;
+    }
+    void resolveCommunityRef(adapterForEntity, {
+      id: row.id as JanusId,
+      name: row.name,
+      handle: row.handle,
+      icon: row.icon,
+    }).then((resolved) => {
+      if (resolved) choose(() => onOpenAbout(resolved));
+      else
+        showToast({ message: `Couldn't load ${row.handle}`, tone: "danger" });
+    });
+  };
+
+  const unsubscribe = (sub: Community) => {
+    patch({ communityId: sub.id, subscribed: false });
+    void adapterForEntity(sub)
+      .setSubscription(sub.id, false)
+      .then(() => {
+        emitSubscriptionChanged({ communityId: sub.id, subscribed: false });
+        showToast({
+          message: `Left ${sub.handle}`,
+          action: {
+            label: "Undo",
+            onPress: () => {
+              patch({ communityId: sub.id, subscribed: true, community: sub });
+              void adapterForEntity(sub)
+                .setSubscription(sub.id, true)
+                .then(() =>
+                  emitSubscriptionChanged({
+                    communityId: sub.id,
+                    subscribed: true,
+                    community: sub,
+                  }),
+                )
+                .catch(() => {
+                  patch({ communityId: sub.id, subscribed: false });
+                  showToast({
+                    message: `Couldn't rejoin ${sub.handle}`,
+                    tone: "danger",
+                  });
+                });
+            },
+          },
+        });
+      })
+      .catch(() => {
+        patch({ communityId: sub.id, subscribed: true, community: sub });
+        showToast({ message: `Couldn't leave ${sub.handle}`, tone: "danger" });
+      });
+  };
+
+  const confirmUnsubscribe = (sub: Community) => {
+    Alert.alert(`Leave ${sub.handle}?`, "You can rejoin any time.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Leave", style: "destructive", onPress: () => unsubscribe(sub) },
+    ]);
+  };
+
+  const promptNewGroup = (seed?: CommunityRowData) => {
+    Alert.prompt?.("New group", "Name (e.g. Privacy)", async (name) => {
+      const trimmed = (name ?? "").trim();
+      if (!trimmed) return;
+      await saveGroup({
+        id: `g${Date.now()}`,
+        name: trimmed,
+        members: seed ? [addressOf(seed)] : [],
+      });
+      await reloadGroups();
+      showToast({
+        message: seed
+          ? `Created ${trimmed} with ${seed.handle}`
+          : `Created ${trimmed} — long-press a community to add it`,
+        icon: "checkmark-circle",
+        tone: "success",
+      });
+    });
+  };
+
+  const addToGroup = async (g: FeedGroup, row: CommunityRowData) => {
+    await saveGroup({ ...g, members: [...g.members, addressOf(row)] });
+    await reloadGroups();
+    showToast({
+      message: `Added ${row.handle} to ${g.name}`,
+      icon: "checkmark-circle",
+      tone: "success",
+    });
+  };
+
+  const openAddToGroup = (row: CommunityRowData) => {
+    const addr = addressOf(row);
+    setMenu({
+      title: `Add ${row.handle} to…`,
+      items: [
+        ...groups.map((g) => {
+          const has = g.members.some((m) => sameAddress(m, addr));
+          return {
+            label: g.name,
+            icon: "grid-outline" as const,
+            subtitle: has
+              ? "Already in this group"
+              : `${g.members.length} communities`,
+            disabled: has,
+            onPress: () => void addToGroup(g, row),
+          };
+        }),
+        {
+          label: "New group…",
+          icon: "add",
+          onPress: () => promptNewGroup(row),
+        },
+      ],
+    });
+  };
+
+  const openAddToMulti = (row: CommunityRowData) => {
+    setMenu({
+      title: `Add ${row.handle} to…`,
+      items: multireddits.map((m) => {
+        const has = m.communities.some((x) => x.id === row.id);
+        return {
+          label: m.name,
+          icon: "albums-outline" as const,
+          subtitle: has ? "Already in this multireddit" : undefined,
+          disabled: has,
+          onPress: () => {
+            if (!reddit.addToMultireddit) return;
+            reddit
+              .addToMultireddit(m.id, row.id as JanusId)
+              .then(() => {
+                setMultiVersion((v) => v + 1);
+                showToast({
+                  message: `Added ${row.handle} to ${m.name}`,
+                  icon: "checkmark-circle",
+                  tone: "success",
+                });
+              })
+              .catch(() =>
+                showToast({
+                  message: `Couldn't add to ${m.name}`,
+                  tone: "danger",
+                }),
+              );
+          },
+        };
+      }),
+    });
+  };
+
+  const openRowMenu = (
+    row: CommunityRowData,
+    full: Community | undefined,
+    isFrequent: boolean,
+  ) => {
+    const isPinned = pinnedIds.has(row.id);
+    const sub = subsById.get(row.id);
+    const items: ActionItem[] = [
+      {
+        label: isPinned ? "Unpin" : "Pin to top",
+        icon: isPinned ? "star" : "star-outline",
+        onPress: () => togglePin(row),
+      },
+      {
+        label: "Add to group…",
+        icon: "grid-outline",
+        onPress: () => openAddToGroup(row),
+      },
+    ];
+    if (
+      row.source === "reddit" &&
+      canManageMultis &&
+      reddit.addToMultireddit &&
+      multireddits.length > 0
+    ) {
+      items.push({
+        label: "Add to multireddit…",
+        icon: "albums-outline",
+        onPress: () => openAddToMulti(row),
+      });
+    }
+    if (onOpenAbout) {
+      items.push({
+        label: "About community",
+        icon: "information-circle-outline",
+        onPress: () => openAbout(row, full),
+      });
+    }
+    if (isFrequent) {
+      items.push({
+        label: "Hide from Frequent",
+        icon: "eye-off-outline",
+        onPress: () => hideFrequent(row),
+      });
+    }
+    if (sub && !adapterForEntity(sub).account.isGuest) {
+      items.push({
+        label: "Unsubscribe",
+        icon: "exit-outline",
+        destructive: true,
+        onPress: () => confirmUnsubscribe(sub),
+      });
+    }
+    setMenu({ title: row.handle, items });
+  };
+
+  const rowA11y = (
+    row: CommunityRowData,
+    full: Community | undefined,
+    isFrequent: boolean,
+  ) => ({
+    accessibilityActions: [
+      {
+        name: "togglePin",
+        label: pinnedIds.has(row.id) ? "Unpin" : "Pin to top",
+      },
+      ...(subsById.has(row.id)
+        ? [{ name: "unsubscribe", label: "Unsubscribe" }]
+        : []),
+      { name: "longpress", label: "More actions" },
+    ],
+    onAccessibilityAction: (e: AccessibilityActionEvent) => {
+      const name = e.nativeEvent.actionName;
+      if (name === "togglePin") togglePin(row);
+      else if (name === "unsubscribe") {
+        const sub = subsById.get(row.id);
+        if (sub) confirmUnsubscribe(sub);
+      } else if (name === "longpress") openRowMenu(row, full, isFrequent);
+    },
+    hint: "Long press for more actions",
+  });
 
   const newMultireddit = () => {
     Alert.prompt?.("New multireddit", "Name", async (name) => {
@@ -241,71 +767,792 @@ export function CommunityDrawer({
       }
     });
   };
-  const deleteMultireddit = (m: Multireddit) => {
-    Alert.alert("Delete multireddit", `Delete "${m.name}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          if (!reddit.deleteMultireddit) return;
-          try {
-            await reddit.deleteMultireddit(m.id);
-            setMultiVersion((v) => v + 1);
-          } catch {
-            /* leave the list as-is on failure */
-          }
+
+  const openNewFeed = () =>
+    setMenu({
+      title: "New custom feed",
+      items: [
+        {
+          label: "Cross-source group",
+          subtitle: "Mix Reddit and Lemmy communities",
+          icon: "grid-outline",
+          onPress: () => promptNewGroup(),
         },
-      },
-    ]);
+        ...(canManageMultis
+          ? [
+              {
+                label: "Reddit multireddit",
+                subtitle: "Saved to your Reddit account",
+                icon: "logo-reddit" as const,
+                onPress: newMultireddit,
+              },
+            ]
+          : []),
+      ],
+    });
+
+  const openGroupMenu = (g: FeedGroup) =>
+    setMenu({
+      title: g.name,
+      items: [
+        {
+          label: "Rename",
+          icon: "pencil-outline",
+          onPress: () =>
+            Alert.prompt?.(
+              "Rename group",
+              undefined,
+              async (name) => {
+                const trimmed = (name ?? "").trim();
+                if (!trimmed) return;
+                await saveGroup({ ...g, name: trimmed });
+                await reloadGroups();
+              },
+              "plain-text",
+              g.name,
+            ),
+        },
+        {
+          label: "Edit members",
+          icon: "list-outline",
+          subtitle: `${g.members.length} communities`,
+          onPress: () =>
+            setMenu({
+              title: `${g.name} — tap to remove`,
+              items:
+                g.members.length === 0
+                  ? [
+                      {
+                        label: "No communities yet",
+                        subtitle: "Long-press any community → Add to group",
+                        icon: "information-circle-outline",
+                        disabled: true,
+                        onPress: () => {},
+                      },
+                    ]
+                  : g.members.map((m, i) => ({
+                      label: addressLabel(m),
+                      icon: "remove-circle-outline" as const,
+                      destructive: true,
+                      onPress: async () => {
+                        await saveGroup({
+                          ...g,
+                          members: g.members.filter((_, j) => j !== i),
+                        });
+                        await reloadGroups();
+                        showToast({ message: `Removed ${addressLabel(m)}` });
+                      },
+                    })),
+            }),
+        },
+        {
+          label: "Delete group",
+          icon: "trash-outline",
+          destructive: true,
+          onPress: () =>
+            Alert.alert("Delete group", `Delete "${g.name}"?`, [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete",
+                style: "destructive",
+                onPress: async () => {
+                  await removeGroup(g.id);
+                  await reloadGroups();
+                },
+              },
+            ]),
+        },
+      ],
+    });
+
+  const openMultiMenu = (m: Multireddit) => {
+    if (!canManageMultis) return;
+    const items: ActionItem[] = [];
+    if (reddit.removeFromMultireddit && m.communities.length > 0) {
+      items.push({
+        label: "Edit members",
+        icon: "list-outline",
+        subtitle: `${m.communities.length} communities`,
+        onPress: () =>
+          setMenu({
+            title: `${m.name} — tap to remove`,
+            items: m.communities.map((ref) => ({
+              label: ref.handle,
+              icon: "remove-circle-outline" as const,
+              destructive: true,
+              onPress: () => {
+                reddit
+                  .removeFromMultireddit?.(m.id, ref.id)
+                  .then(() => setMultiVersion((v) => v + 1))
+                  .catch(() =>
+                    showToast({
+                      message: `Couldn't remove ${ref.handle}`,
+                      tone: "danger",
+                    }),
+                  );
+              },
+            })),
+          }),
+      });
+    }
+    if (reddit.deleteMultireddit) {
+      items.push({
+        label: "Delete multireddit",
+        icon: "trash-outline",
+        destructive: true,
+        onPress: () =>
+          Alert.alert("Delete multireddit", `Delete "${m.name}"?`, [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Delete",
+              style: "destructive",
+              onPress: async () => {
+                try {
+                  await reddit.deleteMultireddit?.(m.id);
+                  setMultiVersion((v) => v + 1);
+                } catch {
+                  showToast({ message: "Couldn't delete", tone: "danger" });
+                }
+              },
+            },
+          ]),
+      });
+    }
+    if (items.length) setMenu({ title: m.name, items });
   };
 
-  const subscriptions = subs ?? [];
-  const chips = useMemo(() => buildOriginChips(subscriptions), [subscriptions]);
-  const visible = useMemo(() => {
-    const byOrigin = filterByOrigin(subscriptions, origin);
-    const q = query.trim().toLowerCase();
-    const matched = q
-      ? byOrigin.filter(
-          (c) =>
-            c.name.toLowerCase().includes(q) ||
-            c.handle.toLowerCase().includes(q),
-        )
-      : byOrigin;
-    return sortCommunities(matched);
-  }, [subscriptions, origin, query]);
+  const openSignIn = () =>
+    setMenu({
+      title: "Sign in",
+      items: [
+        {
+          label: "Reddit",
+          icon: "logo-reddit",
+          onPress: () => choose(() => requestLogin("reddit")),
+        },
+        {
+          label: "Lemmy",
+          icon: "planet",
+          subtitle: "Any instance",
+          onPress: () => choose(() => requestLogin("lemmy")),
+        },
+      ],
+    });
 
-  const edgePan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_e, g) =>
-        g.dx > 8 && Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderMove: (_e, g) => {
-        tx.setValue(Math.min(0, -WIDTH + Math.max(0, g.dx)));
-      },
-      onPanResponderRelease: (_e, g) => {
-        if (g.dx > WIDTH * 0.33) onOpenChange(true);
-        else
-          Animated.timing(tx, {
-            toValue: -WIDTH,
-            duration: 160,
-            useNativeDriver: true,
-          }).start();
-      },
-    }),
-  ).current;
-
-  const close = () => onOpenChange(false);
-  const choose = (fn: () => void) => {
-    fn();
-    close();
+  const toggleFrequent = () => {
+    setFrequentCollapsed((v) => {
+      prefs.set(FREQUENT_COLLAPSED, v ? "0" : "1");
+      return !v;
+    });
   };
 
-  const scrimOpacity = tx.interpolate({
-    inputRange: [-WIDTH, 0],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
+  // ── List model ────────────────────────────────────────────────────────────
+  const { items, letterIndex, letters } = useMemo(() => {
+    const out: Item[] = [];
+    const letterIdx: Record<string, number> = {};
+    const lettersOut: string[] = [];
+
+    if (q) {
+      // Local matches first: favorites + subscriptions, one row per id.
+      const seen = new Set<string>();
+      const local: {
+        row: CommunityRowData;
+        full?: Community;
+        fav?: FavoriteEntry;
+      }[] = [];
+      for (const s of subscriptions) {
+        if (matchesQuery(s, q) && !seen.has(s.id)) {
+          seen.add(s.id);
+          local.push({ row: s, full: s });
+        }
+      }
+      for (const f of [...pinned, ...frequent]) {
+        if (matchesQuery(f, q) && !seen.has(f.id)) {
+          seen.add(f.id);
+          local.push({ row: f, fav: f });
+        }
+      }
+      local.sort((a, b) =>
+        a.row.name.localeCompare(b.row.name, undefined, {
+          sensitivity: "base",
+        }),
+      );
+      const feedMatches = [
+        ...groups.filter((g) =>
+          matchesQuery({ name: g.name, handle: g.name }, q),
+        ),
+      ];
+      const multiMatches = onSelectMulti
+        ? multireddits.filter((m) =>
+            matchesQuery({ name: m.name, handle: m.name }, q),
+          )
+        : [];
+      if (local.length) {
+        out.push({
+          type: "section",
+          key: "s-local",
+          title: "Your communities",
+          first: true,
+        });
+        for (const l of local) {
+          if (l.full)
+            out.push({ type: "sub", key: `q-${l.row.id}`, c: l.full });
+          else if (l.fav)
+            out.push({
+              type: "fav",
+              key: `q-${l.row.id}`,
+              fav: l.fav,
+              frequent: !l.fav.pinned,
+            });
+        }
+      }
+      if (feedMatches.length || multiMatches.length) {
+        out.push({
+          type: "section",
+          key: "s-qfeeds",
+          title: "Custom feeds",
+          first: !local.length,
+        });
+        for (const g of feedMatches)
+          out.push({ type: "group", key: `q-g-${g.id}`, g });
+        for (const m of multiMatches)
+          out.push({ type: "multi", key: `q-m-${m.id}`, m });
+      }
+      if (q.length >= MIN_SEARCH_CHARS) {
+        const localDedup = new Set<string>(
+          subscriptions.map((s) => s.dedupKey),
+        );
+        const others = remote.results.filter(
+          (r) => !seen.has(r.id) && !localDedup.has(r.dedupKey),
+        );
+        out.push({
+          type: "section",
+          key: "s-remote",
+          title: "Everywhere",
+          first: out.length === 0,
+        });
+        if (others.length === 0) {
+          if (remote.loading) out.push({ type: "searching", key: "searching" });
+          else
+            out.push({
+              type: "note",
+              key: "remote-none",
+              text: remote.error ?? `No other communities match “${q}”.`,
+            });
+        } else {
+          for (const r of others)
+            out.push({ type: "remote", key: `r-${r.id}`, c: r });
+          if (remote.loading) out.push({ type: "searching", key: "searching" });
+        }
+      } else if (out.length === 0) {
+        out.push({
+          type: "note",
+          key: "keep-typing",
+          text: "Keep typing to search Reddit and Lemmy.",
+        });
+      }
+      if (onOpenSearchScreen) {
+        out.push({ type: "searchPosts", key: "search-posts", q });
+      }
+      return { items: out, letterIndex: letterIdx, letters: lettersOut };
+    }
+
+    // FEEDS
+    out.push({ type: "section", key: "s-feeds", title: "Feeds", first: true });
+    if (isGuest) out.push({ type: "signinFeed", key: "signin-feed" });
+    else
+      out.push({
+        type: "feed",
+        key: "f-subscribed",
+        mode: "subscribed",
+        label: "Subscribed",
+        icon: "home-outline",
+      });
+    out.push({
+      type: "feed",
+      key: "f-all",
+      mode: "all",
+      label: "All",
+      icon: "layers-outline",
+    });
+    if (hasLemmy)
+      out.push({
+        type: "feed",
+        key: "f-local",
+        mode: "local",
+        label: "Local",
+        icon: "location-outline",
+        subtitle: "Each instance's local feed",
+      });
+    out.push({ type: "scope", key: "scope" });
+
+    // PINNED
+    if (pinned.length) {
+      out.push({ type: "section", key: "s-pinned", title: "Pinned" });
+      for (const f of pinned)
+        out.push({ type: "fav", key: `p-${f.id}`, fav: f, frequent: false });
+    }
+
+    // FREQUENT
+    if (frequent.length) {
+      out.push({
+        type: "section",
+        key: "s-frequent",
+        title: "Frequent",
+        action: {
+          label: frequentCollapsed ? "Show" : "Hide",
+          onPress: toggleFrequent,
+        },
+      });
+      if (!frequentCollapsed)
+        for (const f of frequent)
+          out.push({ type: "fav", key: `fr-${f.id}`, fav: f, frequent: true });
+    }
+
+    // CUSTOM FEEDS
+    out.push({ type: "section", key: "s-custom", title: "Custom feeds" });
+    for (const g of groups) out.push({ type: "group", key: `g-${g.id}`, g });
+    if (onSelectMulti)
+      for (const m of multireddits)
+        out.push({ type: "multi", key: `m-${m.id}`, m });
+    out.push({ type: "newFeed", key: "new-feed" });
+
+    // COMMUNITIES
+    out.push({
+      type: "section",
+      key: "s-communities",
+      title: subscriptions.length
+        ? `Communities (${subscriptions.length})`
+        : "Communities",
+    });
+    if (isGuest) {
+      out.push({ type: "guest", key: "guest" });
+    } else {
+      for (const f of failed)
+        out.push({
+          type: "failure",
+          key: `fail-${f.source}-${f.instance}`,
+          ...f,
+        });
+      if (subsState.loading) {
+        out.push({ type: "skeleton", key: "skeleton" });
+      } else if (subscriptions.length === 0) {
+        if (!failed.length)
+          out.push({
+            type: "note",
+            key: "empty",
+            text: "Communities you follow on Reddit and Lemmy show up here. Search above to find more.",
+          });
+      } else {
+        if (showChips) out.push({ type: "chips", key: "chips" });
+        const visible = sortCommunities(
+          filterByOrigin(subscriptions, effectiveOrigin),
+        );
+        if (visible.length > SCRUBBER_MIN) {
+          for (const sec of groupByLetter(visible)) {
+            letterIdx[sec.letter] = out.length;
+            lettersOut.push(sec.letter);
+            out.push({
+              type: "letter",
+              key: `l-${sec.letter}`,
+              letter: sec.letter,
+            });
+            for (const s of sec.items)
+              out.push({ type: "sub", key: s.id, c: s });
+          }
+        } else {
+          for (const s of visible) out.push({ type: "sub", key: s.id, c: s });
+        }
+      }
+    }
+    return { items: out, letterIndex: letterIdx, letters: lettersOut };
+  }, [
+    q,
+    subscriptions,
+    pinned,
+    frequent,
+    groups,
+    multireddits,
+    onSelectMulti,
+    remote.results,
+    remote.loading,
+    remote.error,
+    onOpenSearchScreen,
+    isGuest,
+    hasLemmy,
+    frequentCollapsed,
+    failed,
+    subsState.loading,
+    showChips,
+    effectiveOrigin,
+  ]);
+
+  const localJumpTargets = useMemo(
+    () => items.filter((i) => i.type === "sub" || i.type === "fav"),
+    [items],
+  );
+  const onSubmitSearch = () => {
+    // Return opens the single local match; otherwise the remote section is
+    // already running, so just get the keyboard out of the way.
+    if (localJumpTargets.length === 1) {
+      const only = localJumpTargets[0];
+      if (only.type === "sub") selectRow(only.c, only.c);
+      else if (only.type === "fav") selectRow(only.fav);
+      return;
+    }
+    const remoteRows = items.filter((i) => i.type === "remote");
+    if (localJumpTargets.length === 0 && remoteRows.length === 1) {
+      const r = remoteRows[0];
+      if (r.type === "remote") selectRow(r.c, r.c);
+      return;
+    }
+    Keyboard.dismiss();
+  };
+
+  const jumpToLetter = useCallback(
+    (letter: string) => {
+      const idx = letterIndex[letter];
+      if (idx == null) return;
+      listRef.current?.scrollToIndex({ index: idx, animated: false });
+    },
+    [letterIndex],
+  );
+
+  // ── Rendering ─────────────────────────────────────────────────────────────
+  const renderItem = ({ item }: { item: Item }) => {
+    switch (item.type) {
+      case "section":
+        return (
+          <SectionHeader
+            title={item.title}
+            first={item.first}
+            action={item.action}
+            style={item.first ? undefined : { marginTop: t.spacing.lg }}
+          />
+        );
+      case "feed": {
+        const active = !hasActiveSelection && currentMode === item.mode;
+        return (
+          <DrawerRow
+            title={item.label}
+            subtitle={item.subtitle}
+            icon={item.icon}
+            selected={active}
+            accessibilityLabel={`${item.label} feed`}
+            onPress={() => choose(() => onSelectScope(item.mode))}
+          />
+        );
+      }
+      case "signinFeed":
+        return (
+          <DrawerRow
+            title="Sign in to see your Home feed"
+            subtitle="Your subscriptions across Reddit and Lemmy"
+            icon="log-in-outline"
+            iconTint={c.accentText}
+            titleTone="accent"
+            onPress={openSignIn}
+          />
+        );
+      case "scope":
+        return (
+          <View
+            style={{
+              paddingHorizontal: t.spacing.lg,
+              paddingTop: t.spacing.sm,
+              paddingBottom: t.spacing.xs,
+            }}
+          >
+            <SegmentedControl
+              label="Sources"
+              value={feedScope}
+              onChange={setFeedScope}
+              options={SCOPE_OPTIONS}
+              testID="drawer-scope"
+            />
+          </View>
+        );
+      case "fav": {
+        const f = item.fav;
+        const full = subsById.get(f.id);
+        const row: CommunityRowData = full ?? f;
+        return (
+          <CommunityRow
+            community={row}
+            selected={f.id === currentCommunityId}
+            onPress={() => selectRow(row, full)}
+            onLongPress={() => openRowMenu(row, full, item.frequent)}
+            {...rowA11y(row, full, item.frequent)}
+            trailing={
+              f.pinned ? (
+                <IconButton
+                  icon="star"
+                  label={`Unpin ${f.handle}`}
+                  size="sm"
+                  tone="accent"
+                  selected
+                  onPress={() => togglePin(row)}
+                />
+              ) : undefined
+            }
+          />
+        );
+      }
+      case "sub":
+      case "remote": {
+        const com = item.c;
+        const isPinned = pinnedIds.has(com.id);
+        return (
+          <CommunityRow
+            community={com}
+            selected={com.id === currentCommunityId}
+            showMembers={item.type === "remote"}
+            onPress={() => selectRow(com, com)}
+            onLongPress={() => openRowMenu(com, com, false)}
+            {...rowA11y(com, com, false)}
+            trailing={
+              item.type === "sub" ? (
+                <IconButton
+                  icon={isPinned ? "star" : "star-outline"}
+                  label={isPinned ? `Unpin ${com.handle}` : `Pin ${com.handle}`}
+                  size="sm"
+                  tone={isPinned ? "accent" : "tertiary"}
+                  selected={isPinned}
+                  onPress={() => togglePin(com)}
+                />
+              ) : undefined
+            }
+          />
+        );
+      }
+      case "group": {
+        const g = item.g;
+        return (
+          <DrawerRow
+            title={g.name}
+            icon="grid-outline"
+            iconTint={c.accentText}
+            selected={g.id === currentGroupId}
+            accessibilityLabel={`${g.name} group`}
+            hint="Long press to rename, edit or delete"
+            onPress={() => choose(() => onSelectGroup(g))}
+            onLongPress={() => openGroupMenu(g)}
+            subtitle={
+              <View style={[styles.originLine, { marginTop: t.spacing.xxs }]}>
+                <SourcePill source="mixed" instance="" size="xs" />
+                <JText
+                  variant="small"
+                  tone="tertiary"
+                  style={{ marginLeft: t.spacing.xs + 2 }}
+                >
+                  {g.members.length} communities
+                </JText>
+              </View>
+            }
+          />
+        );
+      }
+      case "multi": {
+        const m = item.m;
+        return (
+          <DrawerRow
+            title={m.name}
+            icon="albums-outline"
+            iconTint={c.reddit}
+            selected={m.id === currentCommunityId}
+            accessibilityLabel={`Multireddit: ${m.name}, ${m.communities.length} communities`}
+            hint={canManageMultis ? "Long press to edit or delete" : undefined}
+            onPress={() => onSelectMulti && choose(() => onSelectMulti(m))}
+            onLongPress={canManageMultis ? () => openMultiMenu(m) : undefined}
+            subtitle={
+              <View style={[styles.originLine, { marginTop: t.spacing.xxs }]}>
+                <SourcePill
+                  source="reddit"
+                  instance={reddit.instance}
+                  size="xs"
+                />
+                <JText
+                  variant="small"
+                  tone="tertiary"
+                  style={{ marginLeft: t.spacing.xs + 2 }}
+                >
+                  {m.communities.length} communities
+                </JText>
+              </View>
+            }
+          />
+        );
+      }
+      case "newFeed":
+        return (
+          <DrawerRow
+            title="New feed"
+            icon="add-circle-outline"
+            iconTint={c.accentText}
+            titleTone="accent"
+            accessibilityLabel="New custom feed"
+            onPress={openNewFeed}
+          />
+        );
+      case "chips":
+        return (
+          <View
+            style={[
+              styles.chips,
+              {
+                paddingHorizontal: t.spacing.lg,
+                paddingBottom: t.spacing.sm,
+                gap: t.spacing.xs + 2,
+              },
+            ]}
+          >
+            {cappedChips.visible.map((ch) => (
+              <Chip
+                key={ch.key}
+                label={ch.label}
+                count={ch.key === "all" ? undefined : ch.count}
+                selected={ch.key === effectiveOrigin}
+                role="radio"
+                tone={
+                  ch.key === "reddit"
+                    ? "reddit"
+                    : ch.key === "all"
+                      ? "accent"
+                      : "lemmy"
+                }
+                accessibilityLabel={`Filter to ${ch.label}, ${ch.count}`}
+                onPress={() => setOrigin(ch.key)}
+              />
+            ))}
+            {cappedChips.overflow.length > 0 ? (
+              <Chip
+                label="More…"
+                trailingIcon="chevron-down"
+                accessibilityLabel={`More instances, ${cappedChips.overflow.length}`}
+                onPress={() =>
+                  setMenu({
+                    title: "Filter by instance",
+                    items: cappedChips.overflow.map((ch) => ({
+                      label: ch.label,
+                      subtitle: `${ch.count} communities`,
+                      icon: "planet",
+                      selected: ch.key === effectiveOrigin,
+                      onPress: () => setOrigin(ch.key),
+                    })),
+                  })
+                }
+              />
+            ) : null}
+          </View>
+        );
+      case "letter":
+        return (
+          <View
+            style={[
+              styles.letter,
+              {
+                paddingHorizontal: t.spacing.lg,
+                backgroundColor: c.bgElevated,
+              },
+            ]}
+          >
+            <JText variant="caption" tone="tertiary" accessibilityRole="header">
+              {item.letter}
+            </JText>
+          </View>
+        );
+      case "skeleton":
+        return <ListSkeleton variant="row" count={6} />;
+      case "failure":
+        return (
+          <DrawerRow
+            title={`Couldn't load ${item.source === "reddit" ? "Reddit" : item.instance}`}
+            subtitle="Showing your last saved list"
+            icon="cloud-offline-outline"
+            iconTint={c.warning}
+            accessibilityLabel={`Couldn't load ${item.instance}. Retry`}
+            onPress={reloadSubs}
+            trailing={
+              <JText variant="label" tone="accent">
+                Retry
+              </JText>
+            }
+          />
+        );
+      case "guest":
+        return (
+          <View style={{ paddingHorizontal: t.spacing.lg, gap: t.spacing.sm }}>
+            <JText variant="small" tone="secondary">
+              Sign in to Reddit or Lemmy to see the communities you follow.
+            </JText>
+            <View style={[styles.guestButtons, { gap: t.spacing.sm }]}>
+              <Button
+                title="Reddit"
+                icon="logo-reddit"
+                size="sm"
+                variant="secondary"
+                accessibilityLabel="Sign in to Reddit"
+                onPress={() => choose(() => requestLogin("reddit"))}
+              />
+              <Button
+                title="Lemmy"
+                icon="planet"
+                size="sm"
+                variant="secondary"
+                accessibilityLabel="Sign in to Lemmy"
+                onPress={() => choose(() => requestLogin("lemmy"))}
+              />
+            </View>
+          </View>
+        );
+      case "note":
+        return (
+          <JText
+            variant="small"
+            tone="tertiary"
+            style={{
+              paddingHorizontal: t.spacing.lg,
+              paddingVertical: t.spacing.sm,
+            }}
+          >
+            {item.text}
+          </JText>
+        );
+      case "searching":
+        return (
+          <View
+            style={[
+              styles.searching,
+              {
+                paddingHorizontal: t.spacing.lg,
+                paddingVertical: t.spacing.md,
+              },
+            ]}
+            accessible
+            accessibilityLabel="Searching Reddit and Lemmy"
+          >
+            <ActivityIndicator color={c.accentText} />
+            <JText
+              variant="small"
+              tone="tertiary"
+              style={{ marginLeft: t.spacing.sm }}
+            >
+              Searching Reddit and Lemmy…
+            </JText>
+          </View>
+        );
+      case "searchPosts":
+        return (
+          <DrawerRow
+            title={`Search posts for “${item.q}”`}
+            icon="search"
+            iconTint={c.accentText}
+            titleTone="accent"
+            onPress={() => choose(() => onOpenSearchScreen?.(item.q))}
+          />
+        );
+    }
+  };
 
   const accountLine =
     accounts.length === 0
@@ -313,933 +1560,538 @@ export function CommunityDrawer({
       : accounts.length === 1
         ? accounts[0].username
         : `${accounts.length} accounts`;
+  const showContent = everOpened || open;
+
+  const tiles: {
+    key: string;
+    icon: IoniconName;
+    label: string;
+    badge?: number;
+    onPress: () => void;
+  }[] = [];
+  if (onOpenProfile && accounts.length > 0)
+    tiles.push({
+      key: "profile",
+      icon: "person-outline",
+      label: "Profile",
+      onPress: onOpenProfile,
+    });
+  if (onOpenReadLater)
+    tiles.push({
+      key: "later",
+      icon: "time-outline",
+      label: "Later",
+      badge: readLaterCount,
+      onPress: onOpenReadLater,
+    });
+  if (onOpenWatches)
+    tiles.push({
+      key: "watches",
+      icon: "notifications-outline",
+      label: "Watches",
+      onPress: onOpenWatches,
+    });
+  if (onOpenBriefing)
+    tiles.push({
+      key: "briefing",
+      icon: "newspaper-outline",
+      label: "Briefing",
+      onPress: onOpenBriefing,
+    });
+  if (onOpenPlaneMode)
+    tiles.push({
+      key: "plane",
+      icon: "airplane-outline",
+      label: "Plane",
+      onPress: onOpenPlaneMode,
+    });
+  if (onOpenSettings)
+    tiles.push({
+      key: "settings",
+      icon: "settings-outline",
+      label: "Settings",
+      onPress: onOpenSettings,
+    });
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      {/* Grab strip — only the leftmost sliver, so the feed scrolls normally. */}
-      {!open ? (
-        <View
-          {...edgePan.panHandlers}
-          style={[styles.edge, { width: EDGE }]}
-          accessibilityRole="button"
-          accessibilityLabel="Open communities drawer"
-        />
-      ) : null}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        {/* Edge grab strip: horizontal pans only (vertical moves fail it). */}
+        {!open && edgeSwipeEnabled ? (
+          <GestureDetector gesture={edgePan}>
+            <View
+              style={[styles.edge, { width: DRAWER_EDGE_WIDTH }]}
+              accessible={false}
+              testID="drawer-edge"
+            />
+          </GestureDetector>
+        ) : null}
 
-      {/* Scrim */}
-      <Animated.View
-        pointerEvents={open ? "auto" : "none"}
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: t.colors.overlay, opacity: scrimOpacity },
-        ]}
-      >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={close}
-          accessibilityRole="button"
-          accessibilityLabel="Close communities drawer"
-        />
-      </Animated.View>
-
-      {/* Panel */}
-      <Animated.View
-        pointerEvents={open ? "auto" : "none"}
-        style={[
-          styles.panel,
-          {
-            width: WIDTH,
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom,
-            backgroundColor: t.colors.bgElevated,
-            borderRightColor: t.colors.border,
-            transform: [{ translateX: tx }],
-          },
-        ]}
-      >
-        <ScrollView
-          contentContainerStyle={{ paddingBottom: 16 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Account header → quick switch tray */}
-          <Pressable
-            onPress={() => setSwitchOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Switch account or scope"
-            style={({ pressed }) => [
-              styles.acctRow,
-              {
-                borderBottomColor: t.colors.border,
-                backgroundColor: pressed ? t.colors.cardPressed : "transparent",
-              },
+        {/* Scrim — tap or drag to close. Not a VoiceOver element: the panel is
+            modal, so VO closes via the escape gesture or the header. */}
+        <GestureDetector gesture={scrimPan}>
+          <Animated.View
+            pointerEvents={open ? "auto" : "none"}
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: c.scrim },
+              scrimStyle,
             ]}
           >
-            <Ionicons name="person-circle" size={30} color={t.colors.accent} />
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, fontWeight: "700" },
-                ]}
-                numberOfLines={1}
-              >
-                {accountLine}
-              </Text>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                Accounts & settings
-              </Text>
-            </View>
-            <Ionicons
-              name="settings-outline"
-              size={20}
-              color={t.colors.textSecondary}
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={close}
+              accessible={false}
+              testID="drawer-scrim"
             />
-          </Pressable>
+          </Animated.View>
+        </GestureDetector>
 
-          {/* Your profile (incl. Saved) — only when signed in. */}
-          {onOpenProfile && accounts.length > 0 ? (
-            <Pressable
-              onPress={() => choose(onOpenProfile)}
-              accessibilityRole="button"
-              accessibilityLabel="Your profile"
-              style={({ pressed }) => [
-                styles.commRow,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="bookmark-outline"
-                size={18}
-                color={t.colors.textSecondary}
-                style={{ marginLeft: 2 }}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, marginLeft: 12, flex: 1 },
-                ]}
-              >
-                Your profile & saved
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
-          ) : null}
-
-          {/* Read Later — the local queue, available even as a guest. */}
-          {onOpenReadLater ? (
-            <Pressable
-              onPress={() => choose(onOpenReadLater)}
-              accessibilityRole="button"
-              accessibilityLabel={`Read later, ${readLaterCount} queued`}
-              style={({ pressed }) => [
-                styles.commRow,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="time-outline"
-                size={18}
-                color={t.colors.textSecondary}
-                style={{ marginLeft: 2 }}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, marginLeft: 12, flex: 1 },
-                ]}
-              >
-                Read later
-              </Text>
-              {readLaterCount > 0 ? (
-                <Text
+        {/* Panel */}
+        <GestureDetector gesture={panelPan}>
+          <Animated.View
+            pointerEvents={open ? "auto" : "none"}
+            accessibilityViewIsModal={open}
+            accessibilityElementsHidden={!open}
+            importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+            onAccessibilityEscape={close}
+            testID="community-drawer"
+            style={[
+              styles.panel,
+              {
+                left: -OVERDRAG,
+                width: W + OVERDRAG,
+                paddingLeft: OVERDRAG,
+                paddingTop: insets.top,
+                backgroundColor: c.bgElevated,
+                borderRightColor: c.border,
+              },
+              panelStyle,
+            ]}
+          >
+            {showContent ? (
+              <>
+                {/* Header: account switcher + a separate Settings gear (S3/X6). */}
+                <View
                   style={[
-                    t.type.small,
-                    { color: t.colors.accent, fontWeight: "700" },
+                    styles.header,
+                    {
+                      paddingLeft: t.spacing.lg,
+                      paddingRight: t.spacing.xs,
+                      paddingVertical: t.spacing.xs,
+                    },
                   ]}
                 >
-                  {readLaterCount}
-                </Text>
-              ) : null}
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={t.colors.textTertiary}
-                style={{ marginLeft: 6 }}
-              />
-            </Pressable>
-          ) : null}
-
-          {/* Saved searches — the local keyword-watch list. */}
-          {onOpenWatches ? (
-            <Pressable
-              onPress={() => choose(onOpenWatches)}
-              accessibilityRole="button"
-              accessibilityLabel="Saved searches"
-              style={({ pressed }) => [
-                styles.commRow,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="notifications-outline"
-                size={18}
-                color={t.colors.textSecondary}
-                style={{ marginLeft: 2 }}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, marginLeft: 12, flex: 1 },
-                ]}
-              >
-                Saved searches
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
-          ) : null}
-
-          {/* Briefing — the megathread digest. */}
-          {onOpenBriefing ? (
-            <Pressable
-              onPress={() => choose(onOpenBriefing)}
-              accessibilityRole="button"
-              accessibilityLabel="Briefing"
-              style={({ pressed }) => [
-                styles.commRow,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="newspaper-outline"
-                size={18}
-                color={t.colors.textSecondary}
-                style={{ marginLeft: 2 }}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, marginLeft: 12, flex: 1 },
-                ]}
-              >
-                Briefing
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
-          ) : null}
-
-          {/* Plane Mode — pack your reading before a flight. */}
-          {onOpenPlaneMode ? (
-            <Pressable
-              onPress={() => choose(onOpenPlaneMode)}
-              accessibilityRole="button"
-              accessibilityLabel="Plane mode"
-              style={({ pressed }) => [
-                styles.commRow,
-                {
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="airplane-outline"
-                size={18}
-                color={t.colors.textSecondary}
-                style={{ marginLeft: 2 }}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, marginLeft: 12, flex: 1 },
-                ]}
-              >
-                Plane mode
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
-          ) : null}
-
-          {/* Find new communities — pinned near the top so it's always reachable
-              without scrolling past a long subscription list. */}
-          <Pressable
-            onPress={() => choose(onOpenSearch)}
-            accessibilityRole="button"
-            accessibilityLabel="Search for communities to join"
-            style={({ pressed }) => [
-              styles.searchTop,
-              {
-                backgroundColor: pressed ? t.colors.cardPressed : t.colors.bg,
-                borderColor: t.colors.border,
-                borderRadius: t.radius.md,
-              },
-            ]}
-          >
-            <Ionicons name="search" size={16} color={t.colors.accent} />
-            <Text
-              style={[
-                t.type.body,
-                { color: t.colors.text, marginLeft: 10, flex: 1 },
-              ]}
-            >
-              Search communities
-            </Text>
-            <Ionicons name="add" size={18} color={t.colors.accent} />
-          </Pressable>
-
-          {/* Auto-favorites — the communities you actually use, ranked for you */}
-          {favorites.length > 0 ? (
-            <>
-              <Text
-                style={[
-                  t.type.small,
-                  styles.header,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                FAVORITES
-              </Text>
-              {favorites.map((f) => {
-                const color =
-                  f.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
-                const badge = originKeyOf(f);
-                return (
                   <Pressable
-                    key={`fav-${f.id}`}
-                    onPress={() => choose(() => onSelectFavorite(f))}
+                    onPress={() => setSwitchOpen(true)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Favorite: ${f.handle} on ${badge}`}
-                    accessibilityState={{
-                      selected: f.id === currentCommunityId,
-                    }}
+                    accessibilityLabel={`${accountLine}. Switch account`}
                     style={({ pressed }) => [
-                      styles.commRow,
+                      styles.account,
                       {
+                        minHeight: t.hit + 8,
+                        borderRadius: t.radius.md,
                         backgroundColor: pressed
-                          ? t.colors.cardPressed
+                          ? c.cardPressed
                           : "transparent",
                       },
                     ]}
                   >
-                    {isHttpUrl(f.icon) ? (
-                      <Image
-                        source={{ uri: f.icon }}
-                        style={[styles.icon, { borderColor: color }]}
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.icon,
-                          styles.iconFallback,
-                          { backgroundColor: t.colors.bg, borderColor: color },
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            f.source === "reddit" ? "logo-reddit" : "planet"
-                          }
-                          size={13}
-                          color={color}
-                        />
-                      </View>
-                    )}
-                    <View style={{ flex: 1, marginLeft: 10 }}>
-                      <Text
-                        style={[
-                          t.type.meta,
-                          { color: t.colors.text, fontWeight: "600" },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {f.name}
-                      </Text>
-                      <Text
-                        style={[t.type.small, { color: t.colors.textTertiary }]}
-                        numberOfLines={1}
-                      >
-                        {f.pinned ? `${badge} · pinned` : badge}
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() => removeFav(f.id)}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${f.handle} from favorites`}
-                      style={styles.favAction}
-                    >
-                      <Ionicons
-                        name={f.pinned ? "star" : "star-outline"}
-                        size={16}
-                        color={t.colors.accent}
-                      />
-                    </Pressable>
-                  </Pressable>
-                );
-              })}
-            </>
-          ) : null}
-
-          {/* Reddit multireddits */}
-          {onSelectMulti && (multireddits.length > 0 || canManageMultis) ? (
-            <>
-              <Text
-                style={[
-                  t.type.small,
-                  styles.header,
-                  { color: t.colors.textTertiary },
-                ]}
-              >
-                MULTIREDDITS
-              </Text>
-              {multireddits.map((m) => (
-                <Pressable
-                  key={`multi-${m.id}`}
-                  onPress={() => choose(() => onSelectMulti(m))}
-                  onLongPress={
-                    canManageMultis ? () => deleteMultireddit(m) : undefined
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel={`Multireddit: ${m.name}, ${m.communities.length} communities`}
-                  accessibilityHint={
-                    canManageMultis ? "Long press to delete" : undefined
-                  }
-                  accessibilityState={{ selected: m.id === currentCommunityId }}
-                  style={({ pressed }) => [
-                    styles.commRow,
-                    {
-                      backgroundColor: pressed
-                        ? t.colors.cardPressed
-                        : "transparent",
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.icon,
-                      styles.iconFallback,
-                      {
-                        backgroundColor: t.colors.bg,
-                        borderColor: t.colors.reddit,
-                      },
-                    ]}
-                  >
                     <Ionicons
-                      name="albums-outline"
-                      size={13}
-                      color={t.colors.reddit}
+                      name="person-circle"
+                      size={34}
+                      color={c.accentText}
                     />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text
-                      style={[
-                        t.type.meta,
-                        { color: t.colors.text, fontWeight: "600" },
-                      ]}
-                      numberOfLines={1}
+                    <View
+                      style={[styles.accountText, { marginLeft: t.spacing.sm }]}
                     >
-                      {m.name}
-                    </Text>
-                    <Text
-                      style={[t.type.small, { color: t.colors.textTertiary }]}
-                      numberOfLines={1}
-                    >
-                      {m.communities.length} communities
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-              {canManageMultis ? (
-                <Pressable
-                  onPress={newMultireddit}
-                  accessibilityRole="button"
-                  accessibilityLabel="New multireddit"
-                  style={({ pressed }) => [
-                    styles.commRow,
-                    {
-                      backgroundColor: pressed
-                        ? t.colors.cardPressed
-                        : "transparent",
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.icon,
-                      styles.iconFallback,
-                      {
-                        backgroundColor: t.colors.bg,
-                        borderColor: t.colors.border,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="add" size={15} color={t.colors.accent} />
-                  </View>
-                  <Text
-                    style={[
-                      t.type.meta,
-                      {
-                        color: t.colors.accent,
-                        marginLeft: 10,
-                        fontWeight: "600",
-                      },
-                    ]}
-                  >
-                    New multireddit
-                  </Text>
-                </Pressable>
-              ) : null}
-            </>
-          ) : null}
-
-          {/* Scopes — span every account */}
-          {SCOPES.map((s) => {
-            const active = !hasActiveSelection && currentMode === s.mode;
-            return (
-              <Pressable
-                key={s.mode}
-                onPress={() => choose(() => onSelectScope(s.mode))}
-                accessibilityRole="button"
-                accessibilityLabel={`${s.label} feed`}
-                accessibilityState={{ selected: active }}
-                style={({ pressed }) => [
-                  styles.row,
-                  {
-                    backgroundColor: pressed
-                      ? t.colors.cardPressed
-                      : "transparent",
-                  },
-                ]}
-              >
-                <Ionicons name={s.icon} size={18} color={t.colors.accent} />
-                <Text
-                  style={[
-                    t.type.body,
-                    styles.rowLabel,
-                    { color: t.colors.text },
-                  ]}
-                >
-                  {s.label}
-                </Text>
-                {active ? (
-                  <Ionicons
-                    name="checkmark"
-                    size={18}
-                    color={t.colors.accent}
-                  />
-                ) : null}
-              </Pressable>
-            );
-          })}
-
-          {/* Groups */}
-          {groups.length > 0 ? (
-            <Text
-              style={[
-                t.type.small,
-                styles.header,
-                { color: t.colors.textTertiary },
-              ]}
-            >
-              GROUPS
-            </Text>
-          ) : null}
-          {groups.map((g) => {
-            const active = g.id === currentGroupId;
-            return (
-              <Pressable
-                key={g.id}
-                onPress={() => choose(() => onSelectGroup(g))}
-                accessibilityRole="button"
-                accessibilityLabel={`${g.name} group`}
-                accessibilityState={{ selected: active }}
-                style={({ pressed }) => [
-                  styles.row,
-                  {
-                    backgroundColor: pressed
-                      ? t.colors.cardPressed
-                      : "transparent",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="albums-outline"
-                  size={18}
-                  color={t.colors.lemmy}
-                />
-                <Text
-                  style={[
-                    t.type.body,
-                    styles.rowLabel,
-                    { color: t.colors.text },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {g.name}
-                </Text>
-                <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                  {g.members.length}
-                </Text>
-              </Pressable>
-            );
-          })}
-
-          {/* Communities — merged across sources, origin-filterable */}
-          <Text
-            style={[
-              t.type.small,
-              styles.header,
-              { color: t.colors.textTertiary },
-            ]}
-          >
-            YOUR COMMUNITIES
-            {subsRevalidating && subscriptions.length > 0 ? " · updating…" : ""}
-          </Text>
-          {subscriptions.length === 0 ? (
-            <Text
-              style={[
-                t.type.meta,
-                styles.empty,
-                { color: t.colors.textTertiary },
-              ]}
-            >
-              Communities you follow across Reddit and your Lemmy instances show
-              up here. Tap Search to find more.
-            </Text>
-          ) : (
-            <>
-              <View
-                style={[
-                  styles.searchBox,
-                  {
-                    backgroundColor: t.colors.bg,
-                    borderColor: t.colors.border,
-                    borderRadius: t.radius.md,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="search"
-                  size={15}
-                  color={t.colors.textTertiary}
-                />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Filter your communities"
-                  placeholderTextColor={t.colors.textTertiary}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  accessibilityLabel="Filter subscribed communities"
-                  style={[styles.searchInput, { color: t.colors.text }]}
-                />
-                {query ? (
-                  <Pressable
-                    onPress={() => setQuery("")}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear filter"
-                  >
-                    <Ionicons
-                      name="close-circle"
-                      size={16}
-                      color={t.colors.textTertiary}
-                    />
-                  </Pressable>
-                ) : null}
-              </View>
-              {chips.length > 2 && !query ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipRow}
-                >
-                  {chips.map((c) => {
-                    const active = c.key === origin;
-                    return (
-                      <Pressable
-                        key={c.key}
-                        onPress={() => setOrigin(c.key)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Filter to ${c.label}`}
-                        accessibilityState={{ selected: active }}
-                        style={[
-                          styles.chip,
-                          { borderRadius: t.radius.pill },
-                          active
-                            ? { backgroundColor: t.colors.accentActive }
-                            : { backgroundColor: t.colors.bg },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            t.type.small,
-                            {
-                              color: active ? "#fff" : t.colors.textSecondary,
-                              fontWeight: "600",
-                            },
-                          ]}
+                      <JText variant="headline" numberOfLines={1}>
+                        {accountLine}
+                      </JText>
+                      {accounts.length > 0 ? (
+                        <View style={[styles.pills, { gap: t.spacing.xs }]}>
+                          {accounts.slice(0, 3).map((a) => (
+                            <SourcePill
+                              key={a.id}
+                              source={a.source}
+                              instance={a.instance}
+                              size="xs"
+                            />
+                          ))}
+                          {accounts.length > 3 ? (
+                            <JText variant="micro" tone="tertiary">
+                              +{accounts.length - 3}
+                            </JText>
+                          ) : null}
+                        </View>
+                      ) : (
+                        <JText
+                          variant="small"
+                          tone="tertiary"
                           numberOfLines={1}
                         >
-                          {c.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-              {visible.map((c) => {
-                const selected = c.id === currentCommunityId;
-                const color =
-                  c.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
-                const badge = originKeyOf(c);
-                return (
-                  <Pressable
-                    key={c.id}
-                    onPress={() => choose(() => onSelectCommunity(c))}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${c.handle} on ${badge}`}
-                    accessibilityState={{ selected }}
-                    style={({ pressed }) => [
-                      styles.commRow,
+                          Switch or add an account
+                        </JText>
+                      )}
+                    </View>
+                    <Ionicons
+                      name="chevron-expand"
+                      size={t.iconSize.sm}
+                      color={c.textTertiary}
+                      style={{ marginLeft: t.spacing.xs }}
+                    />
+                  </Pressable>
+                  {onOpenSettings ? (
+                    <IconButton
+                      icon="settings-outline"
+                      label="Settings"
+                      tone="secondary"
+                      onPress={() => choose(onOpenSettings)}
+                      testID="drawer-settings"
+                    />
+                  ) : null}
+                </View>
+
+                {/* Jump to community — fixed above the list, so it never scrolls away. */}
+                <View
+                  style={[
+                    styles.searchBox,
+                    {
+                      marginHorizontal: t.spacing.md,
+                      marginBottom: t.spacing.xs,
+                      paddingHorizontal: t.spacing.sm + 2,
+                      minHeight: 40,
+                      backgroundColor: c.bg,
+                      borderColor: c.border,
+                      borderRadius: t.radius.md,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="search"
+                    size={t.iconSize.sm}
+                    color={c.textTertiary}
+                  />
+                  <TextInput
+                    ref={inputRef}
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder="Jump to community…"
+                    placeholderTextColor={c.textTertiary}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="go"
+                    clearButtonMode="never"
+                    onSubmitEditing={onSubmitSearch}
+                    accessibilityLabel="Jump to community"
+                    accessibilityHint="Filters your communities and searches Reddit and Lemmy"
+                    style={[
+                      t.type.body,
+                      styles.searchInput,
+                      { color: c.text, marginLeft: t.spacing.sm },
+                    ]}
+                  />
+                  {query ? (
+                    <IconButton
+                      icon="close-circle"
+                      label="Clear search"
+                      size="sm"
+                      tone="tertiary"
+                      onPress={() => setQuery("")}
+                      style={styles.clear}
+                    />
+                  ) : null}
+                </View>
+
+                <View style={styles.listWrap}>
+                  <FlashList
+                    ref={listRef}
+                    data={items}
+                    renderItem={renderItem}
+                    keyExtractor={(it) => it.key}
+                    getItemType={(it) => it.type}
+                    extraData={{
+                      currentCommunityId,
+                      currentGroupId,
+                      currentMode,
+                      hasActiveSelection,
+                      feedScope,
+                      pinnedIds,
+                      origin: effectiveOrigin,
+                    }}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag"
+                    automaticallyAdjustKeyboardInsets
+                    contentContainerStyle={{ paddingBottom: t.spacing.lg }}
+                    showsVerticalScrollIndicator={letters.length === 0}
+                  />
+                  {!q && letters.length > 1 ? (
+                    <AlphabetScrubber
+                      letters={letters}
+                      onLetter={jumpToLetter}
+                    />
+                  ) : null}
+                </View>
+
+                {/* Footer tiles (D28): fixed, ≥48pt, always reachable. */}
+                {tiles.length > 0 ? (
+                  <View
+                    style={[
+                      styles.footer,
                       {
-                        backgroundColor:
-                          pressed || selected
-                            ? t.colors.cardPressed
-                            : "transparent",
+                        borderTopColor: c.border,
+                        paddingBottom: insets.bottom,
+                        paddingHorizontal: t.spacing.xs,
                       },
                     ]}
                   >
-                    {isHttpUrl(c.icon) ? (
-                      <Image
-                        source={{ uri: c.icon }}
-                        style={[styles.icon, { borderColor: color }]}
-                        contentFit="cover"
+                    {tiles.map((tile) => (
+                      <FooterTile
+                        key={tile.key}
+                        icon={tile.icon}
+                        label={tile.label}
+                        badge={tile.badge}
+                        onPress={() => choose(tile.onPress)}
                       />
-                    ) : (
-                      <View
-                        style={[
-                          styles.icon,
-                          styles.iconFallback,
-                          { backgroundColor: t.colors.bg, borderColor: color },
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            c.source === "reddit" ? "logo-reddit" : "planet"
-                          }
-                          size={13}
-                          color={color}
-                        />
-                      </View>
-                    )}
-                    <View style={{ flex: 1, marginLeft: 10 }}>
-                      <Text
-                        style={[
-                          t.type.meta,
-                          { color: t.colors.text, fontWeight: "600" },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {c.name}
-                      </Text>
-                      <Text
-                        style={[t.type.small, { color: t.colors.textTertiary }]}
-                        numberOfLines={1}
-                      >
-                        {badge}
-                        {c.subscriberCount
-                          ? ` · ${compactNumber(c.subscriberCount)}`
-                          : ""}
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() => togglePin(c)}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        pinnedIds.has(c.id)
-                          ? `Unpin ${c.handle} from favorites`
-                          : `Pin ${c.handle} to favorites`
-                      }
-                      accessibilityState={{ selected: pinnedIds.has(c.id) }}
-                      style={styles.favAction}
-                    >
-                      <Ionicons
-                        name={pinnedIds.has(c.id) ? "star" : "star-outline"}
-                        size={16}
-                        color={
-                          pinnedIds.has(c.id)
-                            ? t.colors.accent
-                            : t.colors.textTertiary
-                        }
-                      />
-                    </Pressable>
-                    <View
-                      style={[styles.originDot, { backgroundColor: color }]}
-                    />
-                  </Pressable>
-                );
-              })}
-              {query && visible.length === 0 ? (
-                <Text
-                  style={[
-                    t.type.meta,
-                    styles.empty,
-                    { color: t.colors.textTertiary },
-                  ]}
-                >
-                  No subscribed communities match “{query.trim()}”. Tap Search
-                  to find more.
-                </Text>
-              ) : null}
-            </>
-          )}
+                    ))}
+                  </View>
+                ) : (
+                  <View style={{ height: insets.bottom }} />
+                )}
+              </>
+            ) : null}
+          </Animated.View>
+        </GestureDetector>
+      </View>
 
-          <Pressable
-            onPress={() => choose(onOpenSearch)}
-            accessibilityRole="button"
-            accessibilityLabel="Search all communities"
-            style={({ pressed }) => [
-              styles.row,
-              styles.searchRow,
-              {
-                borderTopColor: t.colors.border,
-                backgroundColor: pressed ? t.colors.cardPressed : "transparent",
-              },
-            ]}
-          >
-            <Ionicons name="search" size={18} color={t.colors.accent} />
-            <Text
-              style={[t.type.body, styles.rowLabel, { color: t.colors.accent }]}
-            >
-              Search all communities
-            </Text>
-          </Pressable>
-        </ScrollView>
-      </Animated.View>
-
+      {/* Sheets live outside the modal panel's sibling set. */}
       <QuickSwitchSheet
         visible={switchOpen}
         onClose={() => setSwitchOpen(false)}
-        onAddAccount={(s) => {
-          setSwitchOpen(false);
-          close();
-          requestLogin(s);
-        }}
-        onOpenSettings={() => {
-          setSwitchOpen(false);
-          choose(onOpenSettings);
-        }}
+        onAddAccount={(s) => choose(() => requestLogin(s))}
+        onOpenSettings={
+          onOpenSettings ? () => choose(onOpenSettings) : undefined
+        }
+      />
+      <ActionSheet
+        visible={!!menu}
+        title={menu?.title}
+        items={menu?.items ?? []}
+        onClose={() => setMenu(null)}
       />
     </View>
   );
 }
 
+/** Footer icon tile: glyph + caption, optional count badge. */
+function FooterTile({
+  icon,
+  label,
+  badge,
+  onPress,
+}: {
+  icon: IoniconName;
+  label: string;
+  badge?: number;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const c = t.colors;
+  const count =
+    badge && badge > 0 ? (badge > 99 ? "99+" : String(badge)) : null;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label === "Later" ? "Read later" : label}
+      accessibilityValue={count ? { text: `${count} queued` } : undefined}
+      style={({ pressed }) => [
+        styles.tile,
+        {
+          minHeight: 52,
+          borderRadius: t.radius.md,
+          backgroundColor: pressed ? c.cardPressed : "transparent",
+        },
+      ]}
+    >
+      <View>
+        <Ionicons name={icon} size={t.iconSize.md} color={c.textSecondary} />
+        {count ? (
+          <View
+            style={[
+              styles.badge,
+              { backgroundColor: c.accentActive, borderColor: c.bgElevated },
+            ]}
+          >
+            <JText variant="micro" tone="onAccent">
+              {count}
+            </JText>
+          </View>
+        ) : null}
+      </View>
+      <JText
+        variant="micro"
+        tone="secondary"
+        numberOfLines={1}
+        style={{ marginTop: t.spacing.xxs }}
+      >
+        {label}
+      </JText>
+    </Pressable>
+  );
+}
+
+/**
+ * Right-edge A–Z index (D26): touch or drag to jump; a selection haptic per
+ * letter crossed. VoiceOver: an adjustable element (swipe up/down).
+ */
+function AlphabetScrubber({
+  letters,
+  onLetter,
+}: {
+  letters: string[];
+  onLetter: (letter: string) => void;
+}) {
+  const t = useTheme();
+  const [height, setHeight] = useState(0);
+  const [current, setCurrent] = useState<string>();
+  const last = useRef<string | undefined>(undefined);
+
+  const pick = useCallback(
+    (y: number) => {
+      if (!height || letters.length === 0) return;
+      const i = Math.max(
+        0,
+        Math.min(letters.length - 1, Math.floor((y / height) * letters.length)),
+      );
+      const l = letters[i];
+      if (l !== last.current) {
+        last.current = l;
+        setCurrent(l);
+        playHaptic("selection");
+        onLetter(l);
+      }
+    },
+    [height, letters, onLetter],
+  );
+  const step = (dir: 1 | -1) => {
+    const i = current ? letters.indexOf(current) : -1;
+    const next = letters[Math.max(0, Math.min(letters.length - 1, i + dir))];
+    if (next) {
+      last.current = next;
+      setCurrent(next);
+      onLetter(next);
+    }
+  };
+
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(0)
+        .onBegin((e) => {
+          runOnJS(pick)(e.y);
+        })
+        .onUpdate((e) => {
+          runOnJS(pick)(e.y);
+        })
+        .onFinalize(() => {
+          runOnJS(setCurrent)(undefined);
+        }),
+    [pick],
+  );
+
+  return (
+    <GestureDetector gesture={pan}>
+      <View
+        onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+        style={[styles.scrubber, { paddingVertical: t.spacing.xs }]}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="Jump to letter"
+        accessibilityValue={{ text: current ?? letters[0] }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={(e) =>
+          step(e.nativeEvent.actionName === "increment" ? 1 : -1)
+        }
+        testID="drawer-scrubber"
+      >
+        {letters.map((l) => (
+          <JText
+            key={l}
+            variant="micro"
+            style={{
+              color:
+                l === current ? t.colors.accentText : t.colors.textTertiary,
+              textAlign: "center",
+            }}
+          >
+            {l}
+          </JText>
+        ))}
+      </View>
+    </GestureDetector>
+  );
+}
+
+/**
+ * Memoized: FeedScreen re-renders constantly (vote overlays, scroll state);
+ * with stable callbacks from the caller the drawer skips those renders.
+ */
+export const CommunityDrawer = React.memo(CommunityDrawerImpl);
+
 const styles = StyleSheet.create({
   edge: { position: "absolute", left: 0, top: 0, bottom: 0 },
   panel: {
     position: "absolute",
-    left: 0,
     top: 0,
     bottom: 0,
     borderRightWidth: StyleSheet.hairlineWidth,
   },
-  acctRow: {
+  header: { flexDirection: "row", alignItems: "center" },
+  account: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+    marginLeft: -4,
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 6,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  rowLabel: { flex: 1, marginLeft: 12 },
-  searchRow: { marginTop: 16, borderTopWidth: StyleSheet.hairlineWidth },
-  empty: { paddingHorizontal: 16, paddingVertical: 8, lineHeight: 18 },
+  accountText: { flex: 1, minWidth: 0 },
+  pills: { flexDirection: "row", alignItems: "center", marginTop: 3 },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 12,
-    marginTop: 4,
-    marginBottom: 2,
-    paddingHorizontal: 10,
-    height: 38,
     borderWidth: StyleSheet.hairlineWidth,
-    gap: 8,
   },
-  searchInput: { flex: 1, paddingVertical: 0, fontSize: 14 },
-  chipRow: { paddingHorizontal: 12, paddingVertical: 6, gap: 6 },
-  chip: { paddingHorizontal: 12, paddingVertical: 6, maxWidth: 150 },
-  commRow: {
+  searchInput: { flex: 1, paddingVertical: 8 },
+  clear: { marginRight: -8 },
+  listWrap: { flex: 1 },
+  originLine: { flexDirection: "row", alignItems: "center" },
+  chips: { flexDirection: "row", flexWrap: "wrap" },
+  letter: { paddingVertical: 4 },
+  guestButtons: { flexDirection: "row" },
+  searching: { flexDirection: "row", alignItems: "center" },
+  footer: {
     flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 4,
   },
-  icon: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5 },
-  iconFallback: { alignItems: "center", justifyContent: "center" },
-  favAction: {
-    width: 30,
-    height: 30,
+  tile: { flex: 1, alignItems: "center", justifyContent: "center" },
+  badge: {
+    position: "absolute",
+    top: -6,
+    right: -12,
+    minWidth: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    borderWidth: 1.5,
     alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 4,
   },
-  originDot: { width: 7, height: 7, borderRadius: 4, marginLeft: 8 },
-  searchTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 2,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderWidth: StyleSheet.hairlineWidth,
+  scrubber: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 18,
+    justifyContent: "space-around",
   },
 });

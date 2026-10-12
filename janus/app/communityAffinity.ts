@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { createMMKV } from "react-native-mmkv";
 import type { SourceKind } from "../core/ids";
 
 /**
@@ -7,14 +8,21 @@ import type { SourceKind } from "../core/ids";
  * Two layers, both source-agnostic (a favorite is a Reddit subreddit or a Lemmy
  * community on any instance, keyed by JanusId):
  *
- *  1. Auto: every time you open a community feed or a post, we bump an on-device
- *     counter (frequency) and stamp the time (recency). The drawer surfaces the
- *     top communities automatically, ranked by frequency × recency-decay so the
- *     list tracks your current habits and lets stale ones fade.
- *  2. Manual: you can PIN any community (it sticks to the top regardless of
- *     usage) and REMOVE one you don't want (it's hidden from the auto list).
+ *  1. Auto ("Frequent"): every time you open a community feed or a post, we bump
+ *     an on-device counter (frequency) and stamp the time (recency). The drawer
+ *     surfaces the top communities automatically, ranked by frequency ×
+ *     recency-decay so the list tracks your current habits and lets stale ones
+ *     fade.
+ *  2. Manual ("Pinned"): you can PIN any community (it sticks to the top
+ *     regardless of usage) and HIDE one you don't want (it's dropped from the
+ *     auto list).
  *
  * Everything is stored as community snapshots so rows render without re-fetching.
+ *
+ * Storage: MMKV (synchronous, no size cap). These lists used to live in the
+ * iOS Keychain via SecureStore — slow, and the visit list (up to 200 snapshots)
+ * blew through SecureStore's 2 KB guidance on every post open. The first read
+ * migrates any Keychain copy across once and deletes it (see `migrate`).
  */
 
 export interface CommunityVisit {
@@ -38,8 +46,55 @@ export type VisitInput = Omit<CommunityVisit, "count" | "lastTs">;
 const KEY = "janus.communityVisits.v1";
 const PIN_KEY = "janus.pinnedCommunities.v1"; // manual pins (snapshots, newest first)
 const HIDE_KEY = "janus.hiddenFavorites.v1"; // ids removed from the auto list
+const MIGRATED_KEY = "janus.affinity.migrated.v1";
 const CAP = 200; // keep the store bounded
 const HALF_LIFE_MS = 1000 * 60 * 60 * 24 * 7; // a week
+
+const store = createMMKV({ id: "janus.communityAffinity.v1" });
+
+/**
+ * One-time move of the three Keychain-backed lists into MMKV. Idempotent: the
+ * marker is written last, so an interrupted run simply retries. A value already
+ * in MMKV always wins over the Keychain copy.
+ */
+let migrating: Promise<void> | null = null;
+async function migrate(): Promise<void> {
+  if (store.getString(MIGRATED_KEY)) return;
+  if (!migrating) {
+    migrating = (async () => {
+      for (const k of [KEY, PIN_KEY, HIDE_KEY]) {
+        try {
+          const legacy = await SecureStore.getItemAsync(k);
+          if (legacy && !store.getString(k)) store.set(k, legacy);
+          if (legacy) await SecureStore.deleteItemAsync(k);
+        } catch {
+          /* best-effort: a Keychain read failure just starts fresh */
+        }
+      }
+      store.set(MIGRATED_KEY, "1");
+    })().finally(() => {
+      migrating = null;
+    });
+  }
+  await migrating;
+}
+
+function readJson(key: string): unknown {
+  try {
+    const raw = store.getString(key);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    store.set(key, JSON.stringify(value));
+  } catch {
+    /* non-fatal */
+  }
+}
 
 /**
  * Rank visits by frequency decayed toward recency: score = count · 0.5^(age/half-life).
@@ -69,44 +124,28 @@ function isVisit(v: unknown): v is CommunityVisit {
 }
 
 async function readVisits(key: string): Promise<CommunityVisit[]> {
-  try {
-    const raw = await SecureStore.getItemAsync(key);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter(isVisit) : [];
-  } catch {
-    return [];
-  }
+  await migrate();
+  const parsed = readJson(key);
+  return Array.isArray(parsed) ? parsed.filter(isVisit) : [];
 }
 
 async function writeVisits(key: string, list: CommunityVisit[]): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(key, JSON.stringify(list.slice(0, CAP)));
-  } catch {
-    /* non-fatal */
-  }
+  writeJson(key, list.slice(0, CAP));
 }
 
 const loadAll = () => readVisits(KEY);
 const loadPins = () => readVisits(PIN_KEY);
 
 async function readHidden(): Promise<string[]> {
-  try {
-    const raw = await SecureStore.getItemAsync(HIDE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string")
-      : [];
-  } catch {
-    return [];
-  }
+  await migrate();
+  const parsed = readJson(HIDE_KEY);
+  return Array.isArray(parsed)
+    ? parsed.filter((x): x is string => typeof x === "string")
+    : [];
 }
 
 async function writeHidden(ids: string[]): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(HIDE_KEY, JSON.stringify(ids.slice(0, CAP)));
-  } catch {
-    /* non-fatal */
-  }
+  writeJson(HIDE_KEY, ids.slice(0, CAP));
 }
 
 /** Record one visit to a community, merging into the existing counter. */
@@ -162,6 +201,12 @@ export async function hideFromFavorites(id: string): Promise<void> {
   if (!hidden.includes(id)) await writeHidden([id, ...hidden]);
 }
 
+/** Undo {@link hideFromFavorites}: the community may surface in Frequent again. */
+export async function unhideFavorite(id: string): Promise<void> {
+  const hidden = await readHidden();
+  if (hidden.includes(id)) await writeHidden(hidden.filter((h) => h !== id));
+}
+
 /**
  * Remove a community from favorites entirely — drops any manual pin AND hides it
  * from the auto list, so it disappears no matter how it got there. Re-pinning
@@ -202,4 +247,19 @@ export async function loadFavorites(
     limit,
   ).map((v) => ({ ...v, pinned: false }));
   return [...pinned, ...auto];
+}
+
+/**
+ * The drawer's two favorite sections: every manual pin ("Pinned"), and the top
+ * `limit` auto-ranked picks that aren't pinned or hidden ("Frequent").
+ */
+export async function loadPinnedAndFrequent(
+  now: number,
+  limit = 5,
+): Promise<{ pinned: FavoriteEntry[]; frequent: FavoriteEntry[] }> {
+  const all = await loadFavorites(now, limit);
+  return {
+    pinned: all.filter((f) => f.pinned),
+    frequent: all.filter((f) => !f.pinned),
+  };
 }

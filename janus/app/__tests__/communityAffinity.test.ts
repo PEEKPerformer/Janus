@@ -7,6 +7,8 @@ import {
   removeFavorite,
   hideFromFavorites,
   isPinned,
+  unhideFavorite,
+  loadPinnedAndFrequent,
   type CommunityVisit,
   type VisitInput,
 } from "../communityAffinity";
@@ -214,5 +216,42 @@ describe("manual favorites (pin / remove)", () => {
     const favs = await loadFavorites(now + 3);
     expect(favs.map((f) => f.id)).toContain("back");
     expect(favs.find((f) => f.id === "back")?.pinned).toBe(true);
+  });
+});
+
+describe("storage migration (Keychain → MMKV, D31)", () => {
+  it("moves legacy SecureStore lists into MMKV once and deletes the Keychain copy", async () => {
+    const legacyVisit = visit("legacy", 3, 1_000);
+    mockStore.set("janus.communityVisits.v1", JSON.stringify([legacyVisit]));
+    mockStore.set(
+      "janus.pinnedCommunities.v1",
+      JSON.stringify([visit("pinnedOld", 0, 1)]),
+    );
+    mockStore.set("janus.hiddenFavorites.v1", JSON.stringify(["gone"]));
+
+    const favs = await loadFavorites(2_000);
+    expect(favs.map((f) => f.id)).toEqual(["pinnedOld", "legacy"]);
+    expect(mockStore.size).toBe(0); // Keychain copies removed
+
+    // Later writes land in MMKV and never touch the Keychain again.
+    await recordCommunityVisit(input("fresh"), 3_000);
+    expect(mockStore.size).toBe(0);
+    expect((await loadFavorites(3_001)).map((f) => f.id)).toContain("fresh");
+  });
+
+  it("unhideFavorite undoes a hide", async () => {
+    await recordCommunityVisit(input("back2"), 10);
+    await hideFromFavorites("back2");
+    expect((await loadFavorites(11)).map((f) => f.id)).not.toContain("back2");
+    await unhideFavorite("back2");
+    expect((await loadFavorites(12)).map((f) => f.id)).toContain("back2");
+  });
+
+  it("loadPinnedAndFrequent splits pins from auto picks", async () => {
+    await recordCommunityVisit(input("auto"), 10);
+    await pinCommunity(input("mine"), 11);
+    const { pinned, frequent } = await loadPinnedAndFrequent(12);
+    expect(pinned.map((f) => f.id)).toEqual(["mine"]);
+    expect(frequent.map((f) => f.id)).toEqual(["auto"]);
   });
 });
