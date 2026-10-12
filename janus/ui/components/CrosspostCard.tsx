@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
 import { isHttpUrl } from "../links";
+import { useSettings } from "../SettingsContext";
 import { compactNumber, relativeTime } from "../format";
 import type { Post } from "../../core/model";
 
@@ -21,6 +22,11 @@ export function CrosspostCard({
   onPress?: () => void;
 }) {
   const t = useTheme();
+  const { settings } = useSettings();
+  // Same rule as the feed card: NSFW/spoiler thumbnails blur per Settings.
+  const obscured =
+    (post.isNSFW && settings.blurNsfw) ||
+    (post.isSpoiler && settings.blurSpoilers);
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
   );
@@ -35,7 +41,9 @@ export function CrosspostCard({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Crossposted from ${post.community.handle}: ${post.title}`}
+      accessibilityLabel={`Crossposted from ${post.community.handle}${
+        post.isNSFW ? ", NSFW" : post.isSpoiler ? ", spoiler" : ""
+      }: ${post.title}`}
       style={({ pressed }) => [
         styles.card,
         {
@@ -48,7 +56,10 @@ export function CrosspostCard({
       <View style={styles.labelRow}>
         <Ionicons name="repeat" size={12} color={t.colors.textTertiary} />
         <Text
-          style={[t.type.small, { color: t.colors.textTertiary, marginLeft: 5 }]}
+          style={[
+            t.type.small,
+            { color: t.colors.textTertiary, marginLeft: 5 },
+          ]}
           numberOfLines={1}
         >
           Crossposted from {post.community.handle}
@@ -61,10 +72,28 @@ export function CrosspostCard({
               source={{ uri: thumb }}
               style={[styles.thumb, { backgroundColor: t.colors.skeleton }]}
               contentFit="cover"
+              blurRadius={obscured ? 30 : 0}
             />
-            {isVideo ? (
+            {obscured ? (
+              <View
+                style={[
+                  styles.play,
+                  { backgroundColor: t.colors.mediaScrim, borderRadius: 8 },
+                ]}
+                pointerEvents="none"
+              >
+                <Ionicons name="eye-off" size={14} color={t.colors.onMedia} />
+              </View>
+            ) : isVideo ? (
               <View style={styles.play} pointerEvents="none">
-                <Ionicons name="play" size={14} color="#fff" />
+                <View
+                  style={[
+                    styles.playDisc,
+                    { backgroundColor: t.colors.mediaScrim },
+                  ]}
+                >
+                  <Ionicons name="play" size={14} color={t.colors.onMedia} />
+                </View>
               </View>
             ) : null}
           </View>
@@ -103,6 +132,13 @@ const styles = StyleSheet.create({
   body: { flexDirection: "row", alignItems: "flex-start" },
   thumbWrap: { marginRight: 10 },
   thumb: { width: 64, height: 64, borderRadius: 8 },
+  playDisc: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   play: {
     position: "absolute",
     top: 0,

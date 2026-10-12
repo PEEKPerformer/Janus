@@ -4,11 +4,10 @@ import { Ionicons } from "@expo/vector-icons";
 import type { VisibleComment } from "../../core/comment-tree";
 import type { LoadMoreRef } from "../../core/model";
 import { useTheme } from "../theme";
-
-const MAX_INDENT = 6;
+import { INDENT_STEP, MAX_INDENT, railColor } from "./CommentItem";
 
 /** Human label for how many replies are hidden behind a load-more ref. */
-function moreLabel(ref: LoadMoreRef): string {
+export function moreLabel(ref: LoadMoreRef): string {
   const n =
     ref.kind === "reddit"
       ? ref.childIds.length
@@ -19,35 +18,52 @@ function moreLabel(ref: LoadMoreRef): string {
   return "Load more replies";
 }
 
-/** A "continue thread" row for a comment whose subtree the server truncated. */
+/**
+ * A "continue thread" row for a comment whose subtree the server truncated.
+ * Shares the comment rows' indent + rail so it reads as part of that thread;
+ * a failed fetch stays on the row as "Couldn't load — tap to retry".
+ */
 export function LoadMoreRow({
   item,
   busy,
+  failed = false,
+  colorfulRails = false,
   onPress,
 }: {
   item: VisibleComment;
   busy: boolean;
+  /** The last attempt failed — show the retry copy. */
+  failed?: boolean;
+  colorfulRails?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
   const indent = Math.min(item.depth, MAX_INDENT);
+  const label = failed
+    ? "Couldn't load — tap to retry"
+    : item.loadMore
+      ? moreLabel(item.loadMore)
+      : "Load more replies";
   return (
     <Pressable
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button"
-      accessibilityLabel={
-        item.loadMore ? moreLabel(item.loadMore) : "Load more replies"
-      }
-      style={[
+      accessibilityLabel={label}
+      accessibilityState={{ busy, disabled: busy }}
+      style={({ pressed }) => [
         styles.row,
         {
-          marginLeft: indent * 12,
+          minHeight: t.hit,
+          marginLeft: indent * INDENT_STEP,
           borderLeftWidth: item.depth > 0 ? 2 : 0,
-          borderLeftColor: item.depth > 0 ? t.colors.border : "transparent",
+          borderLeftColor:
+            item.depth > 0
+              ? railColor(t, item.depth, colorfulRails)
+              : "transparent",
           paddingLeft: item.depth > 0 ? 10 : t.spacing.lg,
           borderBottomColor: t.colors.border,
-          backgroundColor: t.colors.bg,
+          backgroundColor: pressed ? t.colors.cardPressed : t.colors.bg,
         },
       ]}
     >
@@ -55,18 +71,21 @@ export function LoadMoreRow({
         <ActivityIndicator size="small" color={t.colors.accentText} />
       ) : (
         <Ionicons
-          name="add-circle-outline"
+          name={failed ? "refresh-outline" : "add-circle-outline"}
           size={15}
-          color={t.colors.accentText}
+          color={failed ? t.colors.danger : t.colors.accentText}
         />
       )}
       <Text
         style={[
-          t.type.small,
-          { color: t.colors.accentText, marginLeft: 8, fontWeight: "600" },
+          t.type.label,
+          {
+            color: failed ? t.colors.danger : t.colors.accentText,
+            marginLeft: 8,
+          },
         ]}
       >
-        {item.loadMore ? moreLabel(item.loadMore) : "Load more replies"}
+        {label}
       </Text>
     </Pressable>
   );
@@ -77,7 +96,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingRight: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
 });

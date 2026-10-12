@@ -1,0 +1,189 @@
+import React, { useState } from "react";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
+import { Ionicons } from "@expo/vector-icons";
+import type { Post } from "../../../core/model";
+import { useTheme } from "../../theme";
+import { isHttpUrl } from "../../links";
+import { gridSource, targetPixels } from "../../mediaSize";
+import { InlineVideo } from "../../components/InlineVideo";
+import { JText } from "../../components/JText";
+
+/** The images a post carries, in order (full-size URL, cached-thumb fallback). */
+export function postGalleryImages(post: Post): string[] {
+  return post.media
+    .filter((m) => m.kind === "image" || m.kind === "gallery")
+    .map((m) => (isHttpUrl(m.url) ? m.url : m.thumbnailUrl))
+    .filter((u): u is string => isHttpUrl(u));
+}
+
+/**
+ * The post's image / gallery / video in the thread header (T12).
+ *
+ *  - Blur follows Settings (Blur NSFW / Blur spoilers), like the feed card;
+ *    the first tap on blurred media reveals it, the second opens the viewer.
+ *  - A gallery shows a "1/N" badge (only the first image renders inline).
+ *  - The feed's cached rendition paints first as a placeholder, so the
+ *    image is instant when you came from the feed.
+ */
+export function PostMedia({
+  post,
+  blurNsfw,
+  blurSpoilers,
+  onOpenImage,
+}: {
+  post: Post;
+  blurNsfw: boolean;
+  blurSpoilers: boolean;
+  onOpenImage: (
+    images: string[],
+    index: number,
+    placeholders?: string[],
+  ) => void;
+}) {
+  const t = useTheme();
+  const { width } = useWindowDimensions();
+  const [revealed, setRevealed] = useState(false);
+
+  const image = post.media.find(
+    (m) => m.kind === "image" || m.kind === "gallery",
+  );
+  const imageUri = isHttpUrl(image?.url)
+    ? image!.url
+    : isHttpUrl(image?.thumbnailUrl)
+      ? image!.thumbnailUrl
+      : undefined;
+  const video = post.media.find((m) => m.kind === "video");
+  const videoUri = video
+    ? isHttpUrl(video.hlsUrl)
+      ? video.hlsUrl
+      : isHttpUrl(video.url)
+        ? video.url
+        : undefined
+    : undefined;
+  const settingObscured =
+    (post.isNSFW && blurNsfw) || (post.isSpoiler && blurSpoilers);
+  const obscured = settingObscured && !revealed;
+  const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
+
+  if (videoUri) {
+    return (
+      <View style={{ marginTop: t.spacing.md }}>
+        <InlineVideo
+          uri={videoUri}
+          poster={imageUri ?? video?.thumbnailUrl}
+          aspectRatio={video?.aspectRatio ?? 1.4}
+          obscured={settingObscured}
+          obscureLabel={obscureLabel}
+          gif={!!video?.isGif}
+        />
+      </View>
+    );
+  }
+  if (!imageUri || !image) return null;
+
+  const gallery = postGalleryImages(post);
+  const images = gallery.length ? gallery : [imageUri];
+  const count = images.length;
+  // The rendition the feed card most likely cached (full-width list card).
+  const fromFeed = gridSource(image, targetPixels(width - 32))?.uri;
+  const placeholder =
+    fromFeed && fromFeed !== imageUri
+      ? fromFeed
+      : isHttpUrl(image.thumbnailUrl) && image.thumbnailUrl !== imageUri
+        ? image.thumbnailUrl
+        : undefined;
+  const title = post.title;
+  const label = obscured
+    ? `${obscureLabel} image, hidden. Double-tap to reveal.`
+    : count > 1
+      ? `Image 1 of ${count}: ${title}`
+      : `View image: ${title}`;
+
+  return (
+    <Pressable
+      onPress={() => {
+        if (obscured) setRevealed(true);
+        else
+          onOpenImage(
+            images,
+            0,
+            placeholder ? [placeholder, ...images.slice(1)] : undefined,
+          );
+      }}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={label}
+      style={{ marginTop: t.spacing.md }}
+    >
+      <Image
+        source={{ uri: imageUri }}
+        placeholder={placeholder ? { uri: placeholder } : undefined}
+        placeholderContentFit="contain"
+        style={[
+          styles.image,
+          {
+            borderRadius: t.radius.md,
+            backgroundColor: t.colors.skeleton,
+            aspectRatio: Math.min(Math.max(image.aspectRatio ?? 1.4, 0.6), 1.8),
+          },
+        ]}
+        contentFit="contain"
+        recyclingKey={post.id}
+        blurRadius={obscured ? 55 : 0}
+        transition={150}
+      />
+      {obscured ? (
+        <View
+          style={[
+            styles.obscure,
+            {
+              borderRadius: t.radius.md,
+              backgroundColor: t.colors.mediaScrim,
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <Ionicons name="eye-off" size={20} color={t.colors.onMedia} />
+          <JText variant="label" tone="onMedia" style={{ marginTop: 4 }}>
+            {obscureLabel} · tap to view
+          </JText>
+        </View>
+      ) : null}
+      {count > 1 && !obscured ? (
+        <View
+          style={[
+            styles.countBadge,
+            {
+              backgroundColor: t.colors.mediaScrim,
+              borderRadius: t.radius.pill,
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <Ionicons name="copy-outline" size={12} color={t.colors.onMedia} />
+          <JText variant="micro" tone="onMedia" style={{ marginLeft: 4 }}>
+            1/{count}
+          </JText>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  image: { width: "100%", maxHeight: 420 },
+  obscure: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countBadge: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+});

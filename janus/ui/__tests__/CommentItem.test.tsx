@@ -1,5 +1,7 @@
 import React from "react";
 import { render, fireEvent, screen } from "@testing-library/react-native";
+import { Vote } from "../../core/vote";
+import type { VisibleComment } from "../../core/comment-tree";
 import { CommentItem } from "../components/CommentItem";
 import { userColor } from "../userColors";
 import { mapLemmyComment, lid } from "../../sources/lemmy/mappers";
@@ -25,7 +27,7 @@ describe("CommentItem (single virtualized row)", () => {
   it("calls onToggle with the comment id when tapped", () => {
     const onToggle = jest.fn();
     render(<CommentItem item={rootRow} onToggle={onToggle} />);
-    fireEvent.press(screen.getByLabelText(/Comment by alice/));
+    fireEvent.press(screen.getByLabelText(/^alice, original poster/));
     expect(onToggle).toHaveBeenCalledWith(rootRow.comment.id);
   });
 
@@ -100,7 +102,9 @@ describe("CommentItem + AI Lens treatments", () => {
     );
     expect(screen.getByText("AI-written")).toBeTruthy();
     expect(screen.getByText("OP top comment")).toBeTruthy(); // label never veils
-    fireEvent.press(screen.getByLabelText(/AI Lens: likely AI-written/));
+    fireEvent.press(
+      screen.getByLabelText("AI Lens: likely AI-written. Tap for details."),
+    );
     expect(onPressAiChip).toHaveBeenCalledWith(rootRow.comment);
   });
 
@@ -111,6 +115,7 @@ describe("CommentItem + AI Lens treatments", () => {
         item={rootRow}
         onToggle={() => {}}
         onReply={() => {}}
+        showActionBar
         aiVerdict={aiV}
         aiTreatment="collapse"
         onRevealAi={onRevealAi}
@@ -200,6 +205,7 @@ describe("CommentItem + AI Lens treatments", () => {
         item={rootRow}
         onToggle={() => {}}
         onReply={() => {}}
+        showActionBar
         onCheckWriting={() => {}}
         aiVerdict={{ index: 0, confidence: 0.93 }}
         onPressAiChip={() => {}}
@@ -220,6 +226,7 @@ describe("CommentItem + AI Lens treatments", () => {
         item={rootRow}
         onToggle={() => {}}
         onReply={() => {}}
+        showActionBar
         onCheckWriting={() => {}}
       />,
     );
@@ -236,9 +243,197 @@ describe("CommentItem + AI Lens treatments", () => {
         item={longRow}
         onToggle={() => {}}
         onReply={() => {}}
+        showActionBar
         onCheckWriting={() => {}}
       />,
     );
     expect(screen.getByText("AI?")).toBeTruthy();
+  });
+});
+
+describe("CommentItem (T1/T6/T7/T11/T14/T15)", () => {
+  it("has no inline action row by default; actions live behind ⋯ and long-press", () => {
+    const onOpenMenu = jest.fn();
+    render(
+      <CommentItem
+        item={rootRow}
+        onToggle={() => {}}
+        onReply={() => {}}
+        onVote={() => {}}
+        onOpenMenu={onOpenMenu}
+      />,
+    );
+    expect(screen.queryByLabelText("Reply to alice")).toBeNull();
+    expect(screen.queryByLabelText("Upvote comment")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Comment actions"));
+    expect(onOpenMenu).toHaveBeenCalledWith(rootRow.comment);
+    fireEvent(screen.getByLabelText(/^alice, original poster/), "longPress");
+    expect(onOpenMenu).toHaveBeenCalledTimes(2);
+  });
+
+  it("brings back the classic action bar when asked", () => {
+    render(
+      <CommentItem
+        item={rootRow}
+        onToggle={() => {}}
+        onReply={() => {}}
+        onVote={() => {}}
+        showActionBar
+      />,
+    );
+    expect(screen.getByLabelText("Reply to alice")).toBeTruthy();
+    expect(screen.getByLabelText("Upvote comment")).toBeTruthy();
+  });
+
+  it("reads author, badges, score, time and the body as one VoiceOver element", () => {
+    const reply = visible[1]; // depth 1
+    render(<CommentItem item={reply} onToggle={() => {}} />);
+    const label = screen.getByLabelText(/reply level 2/).props
+      .accessibilityLabel as string;
+    expect(label).toContain(reply.comment.author.handle);
+    expect(label).toMatch(/points?/);
+    expect(label).toContain("A reply");
+  });
+
+  it("announces a collapsed leaf without '0 replies hidden'", () => {
+    const leaf = flattenVisible(roots, new Set([visible[2].comment.id]))[2];
+    render(<CommentItem item={leaf} onToggle={() => {}} />);
+    const label = screen.getByLabelText(/collapsed/).props
+      .accessibilityLabel as string;
+    expect(label).not.toMatch(/0 replies/);
+  });
+
+  it("routes VoiceOver custom actions to the same callbacks", () => {
+    const onVote = jest.fn();
+    const onReply = jest.fn();
+    const onOpenMenu = jest.fn();
+    render(
+      <CommentItem
+        item={rootRow}
+        onToggle={() => {}}
+        onVote={onVote}
+        onReply={onReply}
+        onOpenMenu={onOpenMenu}
+      />,
+    );
+    const row = screen.getByLabelText(/^alice, original poster/);
+    const names = (row.props.accessibilityActions as { name: string }[]).map(
+      (a) => a.name,
+    );
+    expect(names).toEqual(
+      expect.arrayContaining(["upvote", "downvote", "reply", "more"]),
+    );
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "upvote" },
+    });
+    expect(onVote).toHaveBeenCalledWith(rootRow.comment, Vote.Up);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "reply" },
+    });
+    expect(onReply).toHaveBeenCalledWith(rootRow.comment);
+    fireEvent(row, "accessibilityAction", {
+      nativeEvent: { actionName: "more" },
+    });
+    expect(onOpenMenu).toHaveBeenCalledWith(rootRow.comment);
+  });
+
+  it("mutes a removed comment: no vote/reply, author not a link", () => {
+    const removed: VisibleComment = {
+      ...rootRow,
+      comment: { ...rootRow.comment, body: { text: "[removed]" } },
+    };
+    const onAuthorPress = jest.fn();
+    render(
+      <CommentItem
+        item={removed}
+        onToggle={() => {}}
+        onVote={() => {}}
+        onReply={() => {}}
+        showActionBar
+        onAuthorPress={onAuthorPress}
+      />,
+    );
+    expect(screen.getByText("Removed by a moderator")).toBeTruthy();
+    expect(screen.queryByText("[removed]")).toBeNull();
+    expect(screen.queryByLabelText("Upvote comment")).toBeNull();
+    expect(screen.queryByLabelText("Reply to alice")).toBeNull();
+    const deletedAuthor: VisibleComment = {
+      ...rootRow,
+      comment: {
+        ...rootRow.comment,
+        body: { text: "[deleted]" },
+        author: {
+          ...rootRow.comment.author,
+          username: "[deleted]",
+          handle: "[deleted]",
+        },
+      },
+    };
+    screen.unmount();
+    render(
+      <CommentItem
+        item={deletedAuthor}
+        onToggle={() => {}}
+        onAuthorPress={onAuthorPress}
+      />,
+    );
+    expect(screen.getByText("Deleted by the author")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText(/^\[deleted\]\. Tap for profile/));
+    expect(onAuthorPress).not.toHaveBeenCalled();
+  });
+
+  it("shows MOD / ADMIN / YOU badges and a saved glyph", () => {
+    const mod: VisibleComment = {
+      ...visible[2],
+      comment: { ...visible[2].comment, distinguished: "moderator" },
+    };
+    render(<CommentItem item={mod} onToggle={() => {}} isOwn saved />);
+    expect(screen.getByText("MOD")).toBeTruthy();
+    expect(screen.getByText("YOU")).toBeTruthy();
+    expect(screen.getByLabelText(/moderator, you, .*saved/)).toBeTruthy();
+    screen.unmount();
+    const admin: VisibleComment = {
+      ...visible[2],
+      comment: { ...visible[2].comment, distinguished: "admin" },
+    };
+    render(<CommentItem item={admin} onToggle={() => {}} />);
+    expect(screen.getByText("ADMIN")).toBeTruthy();
+  });
+
+  it("does not leak a revealed spoiler into the next comment a recycled cell shows (T11)", () => {
+    const a: VisibleComment = {
+      ...rootRow,
+      comment: { ...rootRow.comment, body: { text: "look >!first secret!<" } },
+    };
+    const b: VisibleComment = {
+      ...visible[2],
+      comment: {
+        ...visible[2].comment,
+        body: { text: "and >!second secret!<" },
+      },
+    };
+    const { rerender } = render(<CommentItem item={a} onToggle={() => {}} />);
+    fireEvent.press(screen.getByLabelText("Spoiler. Tap to reveal."));
+    expect(screen.getByLabelText("first secret")).toBeTruthy();
+    // Same component instance, new comment — what FlashList recycling does.
+    rerender(<CommentItem item={b} onToggle={() => {}} />);
+    expect(screen.getByLabelText("Spoiler. Tap to reveal.")).toBeTruthy();
+    expect(screen.queryByLabelText("second secret")).toBeNull();
+  });
+
+  it("splits a remote Lemmy handle so the instance is secondary", () => {
+    const remote: VisibleComment = {
+      ...visible[2],
+      comment: {
+        ...visible[2].comment,
+        author: {
+          ...visible[2].comment.author,
+          username: "bob",
+          handle: "bob@lemmy.ml",
+        },
+      },
+    };
+    render(<CommentItem item={remote} onToggle={() => {}} />);
+    expect(screen.getByText("@lemmy.ml")).toBeTruthy();
   });
 });

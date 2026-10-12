@@ -1,12 +1,17 @@
 import {
+  commentShareUrl,
   postShareUrl,
   hostname,
   isHttpUrl,
   openLink,
   setInAppUrlRouter,
 } from "../links";
-import { mapLemmyPost } from "../../sources/lemmy/mappers";
-import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { mapLemmyPost, mapLemmyComment } from "../../sources/lemmy/mappers";
+import {
+  lemmyListFixture,
+  lemmyCommentsFixture,
+} from "../../sources/lemmy/__fixtures__/lemmySamples";
+import type { Comment } from "../../core/model";
 import { mapPost } from "../../sources/reddit/mappers/post";
 import { listingFixture } from "../../sources/reddit/__fixtures__/redditSamples";
 
@@ -58,5 +63,37 @@ describe("openLink (in-app routing before the browser)", () => {
       }),
     );
     await expect(openLink("ftp://example.com")).resolves.toBe(false);
+  });
+});
+
+describe("commentShareUrl (T6)", () => {
+  it("builds the Reddit comment permalink", () => {
+    const c = {
+      source: "reddit",
+      instance: "www.reddit.com",
+      id: "reddit:www.reddit.com:comment:c1",
+      permalinkRoute: {
+        kind: "post",
+        params: { permalink: "/r/aww/comments/abc/x/c1/" },
+      },
+      ext: { source: "reddit" },
+    } as unknown as Comment;
+    expect(commentShareUrl(c)).toBe(
+      "https://www.reddit.com/r/aww/comments/abc/x/c1/",
+    );
+  });
+
+  it("uses the Lemmy comment ap_id, else the home-instance comment page", () => {
+    const c = mapLemmyComment(
+      lemmyCommentsFixture.comments[0],
+      "lemmy:lemmy.world:post:1" as never,
+      "lemmy.world",
+    );
+    const apId = c.ext.source === "lemmy" ? c.ext.apId : "";
+    expect(commentShareUrl(c)).toBe(apId);
+    const noAp = { ...c, ext: { ...c.ext, apId: "" } } as Comment;
+    expect(commentShareUrl(noAp)).toMatch(
+      /^https:\/\/lemmy\.world\/comment\/\d+$/,
+    );
   });
 });

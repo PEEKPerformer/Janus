@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SourceAdapter } from "../../../core/adapter";
+import type { Comment, LoadMoreRef, Post } from "../../../core/model";
+import type { JanusId } from "../../../core/ids";
+import {
+  buildCommentTree,
+  flattenVisible,
+  type VisibleComment,
+} from "../../../core/comment-tree";
+import {
+  COMMENTS_CACHE,
+  COMMENTS_TTL_MS,
+  commentsCacheKey,
+} from "../../../app/contentCaches";
+import { defaultCommentSortFor } from "../../../app/commentSortResolve";
+import {
+  getCommunitySort,
+  setCommunitySort,
+} from "../../../app/communityPrefs";
+import { useCachedAsync } from "../../hooks";
+import { useLiveThread } from "./useLiveThread";
+
+const EMPTY = new Set<JanusId>();
+
+function toggled<T>(set: Set<T>, id: T, on: boolean): Set<T> {
+  if (set.has(id) === on) return set;
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
+/**
+ * The thread's comment data: sort (default + remembered per community), the
+ * cache-first fetch, locally-added comments, live mode, the built tree,
+ * collapse state, load-more paging, and the AutoModerator auto-collapse.
+ *
+ * Comments are textual and re-read constantly (History / Read Later / watches /
+ * scroll-restore all reopen threads). The shared cache (also bulk-warmed by
+ * the plane-mode packer) means a reopen within the TTL paints instantly AND
+ * skips the network — fewer Reddit hits. Live mode and pull-to-refresh still
+ * fetch fresh.
+ */
+export function useThreadComments({
+  post,
+  adapter,
+  defaultSortSetting,
+  rememberCommunitySort,
+  collapseAutoModerator,
+  focused,
+}: {
+  post: Post;
+  /** The adapter that OWNS this post (W2). */
+  adapter: SourceAdapter;
+  defaultSortSetting: string;
+  rememberCommunitySort: boolean;
+  collapseAutoModerator: boolean;
+  /** Screen focus — live mode only polls while focused. */
+  focused: boolean;
+}) {
+  const commentSorts = adapter.capabilities.sorts.comment;
+  // Resolve the user's default comment sort against this adapter's options
+  // case-insensitively (Lemmy ids are PascalCase, Reddit lowercase), so one
+  // unified preference like "top" works across both sources.
+  const [commentSort, setCommentSortState] = useState<string>(() =>
+    defaultCommentSortFor(commentSorts, defaultSortSetting),
+  );
+  // Honour the community's remembered comment sort (if enabled).
+  useEffect(() => {
+    if (!rememberCommunitySort) return;
+    let alive = true;
+    void getCommunitySort(post.community.id, "comment").then((saved) => {
+      if (alive && saved && commentSorts.some((s) => s.id === saved)) {
+        setCommentSortState(saved);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [post.community.id]);
+
+  const comments = useCachedAsync(
+    COMMENTS_CACHE,
+    commentsCacheKey(post.source, post.id, commentSort),
+    COMMENTS_TTL_MS,
+    () => adapter.getComments(post.id, { sort: commentSort || undefined }),
+    [post.id, commentSort],
+    { cacheFirst: true },
+  );
+  // Locally-submitted comments, merged into the fetched set and re-threaded.
+  const [extraComments, setExtraComments] = useState<Comment[]>([]);
+  const addComments = useCallback((more: Comment[]) => {
+    if (more.length) setExtraComments((prev) => [...prev, ...more]);
+  }, []);
+
+  const fetched = comments.data?.items;
+  const [live, setLive] = useState(false);
+  // Ids on screen, for live-mode diffing — computed once per data change, not
+  // on every render (T10).
+  const knownIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of fetched ?? []) s.add(c.id);
+    for (const c of extraComments) s.add(c.id);
+    return s;
+  }, [fetched, extraComments]);
+  const liveThread = useLiveThread({
+    enabled: live,
+    focused,
+    fetchComments: () =>
+      adapter.getComments(post.id, { sort: commentSort || undefined }),
+    knownIds,
+  });
+  const { liveComments, liveNewIds, reset: resetLive } = liveThread;
+
+  const baseComments = liveComments ?? fetched;
+  const allComments = useMemo(
+    () => [...(baseComments ?? []), ...extraComments],
+    [baseComments, extraComments],
+  );
+  const roots = useMemo(() => buildCommentTree(allComments), [allComments]);
+  const byId = useMemo(() => {
+    const m = new Map<string, Comment>();
+    for (const c of allComments) m.set(c.id, c);
+    return m;
+  }, [allComments]);
+
+  const setCommentSort = useCallback(
+    (id: string) => {
+      if (id === commentSort) return;
+      setCommentSortState(id);
+      // A different sort invalidates the live snapshot.
+      resetLive();
+      if (rememberCommunitySort)
+        void setCommunitySort(post.community.id, "comment", id);
+    },
+    [commentSort, rememberCommunitySort, post.community.id, resetLive],
+  );
+
+  const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
+  const toggleCollapsed = useCallback((id: JanusId) => {
+    setCollapsed((prev) => toggled(prev, id, !prev.has(id)));
+  }, []);
+  const setCollapsedFor = useCallback((id: JanusId, on: boolean) => {
+    setCollapsed((prev) => toggled(prev, id, on));
+  }, []);
+  /** Expand every id given (a search hit's collapsed ancestors). */
+  const expand = useCallback((ids: string[]) => {
+    setCollapsed((prev) => {
+      if (!ids.some((id) => prev.has(id as JanusId))) return prev;
+      const next = new Set(prev);
+      for (const id of ids) next.delete(id as JanusId);
+      return next;
+    });
+  }, []);
+
+  // Comments whose truncated subtree the user has already expanded (hides the
+  // "load more" row), the ids being fetched (spinner), and failed ones (retry).
+  const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
+  const [loadingMore, setLoadingMore] = useState<Set<JanusId>>(new Set());
+  const [failedMore, setFailedMore] = useState<Set<JanusId>>(new Set());
+  const busyRef = useRef(new Set<JanusId>());
+  const loadMore = useCallback(
+    async (parent: Comment, ref: LoadMoreRef) => {
+      if (busyRef.current.has(parent.id)) return;
+      busyRef.current.add(parent.id);
+      setLoadingMore((prev) => toggled(prev, parent.id, true));
+      setFailedMore((prev) => toggled(prev, parent.id, false));
+      try {
+        const more = await adapter.loadMoreComments(post.id, ref);
+        setExtraComments((prev) => [...prev, ...more]);
+        setLoadedMore((prev) => toggled(prev, parent.id, true));
+      } catch {
+        setFailedMore((prev) => toggled(prev, parent.id, true));
+      } finally {
+        busyRef.current.delete(parent.id);
+        setLoadingMore((prev) => toggled(prev, parent.id, false));
+      }
+    },
+    [adapter, post.id],
+  );
+
+  const visible = useMemo<VisibleComment[]>(
+    () => flattenVisible(roots, collapsed, loadedMore),
+    [roots, collapsed, loadedMore],
+  );
+
+  // Optionally start AutoModerator's top-level comment collapsed — seeded once
+  // per post, so the user can still expand it and it won't re-collapse.
+  const autoModSeeded = useRef<string | null>(null);
+  useEffect(() => {
+    if (!collapseAutoModerator || roots.length === 0) return;
+    if (autoModSeeded.current === post.id) return;
+    autoModSeeded.current = post.id;
+    const botIds = roots
+      .filter(
+        (r) => r.comment.author.username.toLowerCase() === "automoderator",
+      )
+      .map((r) => r.comment.id);
+    if (botIds.length) {
+      setCollapsed((prev) => new Set([...prev, ...botIds]));
+    }
+  }, [roots, collapseAutoModerator, post.id]);
+
+  /** Pull-to-refresh: a manual refresh supersedes the live snapshot. */
+  const refresh = useCallback(() => {
+    resetLive();
+    comments.reload();
+  }, [resetLive, comments.reload]);
+
+  return {
+    commentSorts,
+    commentSort,
+    setCommentSort,
+    comments,
+    /** Fetched (or live) comments plus local ones, in thread order. */
+    allComments,
+    byId,
+    roots,
+    visible,
+    collapsed,
+    toggleCollapsed,
+    setCollapsedFor,
+    expand,
+    loadedMore,
+    loadingMore,
+    failedMore,
+    loadMore,
+    addComments,
+    live,
+    setLive,
+    liveRunning: liveThread.running,
+    liveNewIds,
+    refresh,
+    /** The sort is refetching over an already-painted thread. */
+    sortLoading: comments.loading && roots.length > 0,
+  };
+}
+
+/** The whole tree flattened with nothing collapsed — for full-tree search. */
+export function flattenAll(
+  roots: ReturnType<typeof buildCommentTree>,
+  loadedMore: Set<JanusId>,
+): VisibleComment[] {
+  return flattenVisible(roots, EMPTY, loadedMore);
+}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -10,12 +10,11 @@ import Animated, {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme";
 import { Vote } from "../../core/vote";
+import { DEFAULT_THRESHOLDS } from "../swipeVote";
 import {
-  resolveSwipeAction,
-  DEFAULT_THRESHOLDS,
-  type SwipeAction,
-} from "../swipeVote";
-import { DEFAULT_SWIPE, type SwipeConfig } from "../../app/settingsStore";
+  DEFAULT_SWIPE,
+  type CommentSwipeActionId,
+} from "../../app/settingsStore";
 import { SPRING, rubberBand } from "../motion";
 import { playHaptic } from "../haptics";
 
@@ -30,11 +29,48 @@ const MAX_TRAVEL = t2 + 36;
 // sliding free, signalling you've armed the strongest action.
 const RUBBER_GIVE = 80;
 
+/** Any slot action: the feed's (vote/save) plus the comment-only ones. */
+export type RowSwipeAction = CommentSwipeActionId;
+
+/** Four graduated slots — the feed's SwipeConfig or a CommentSwipeConfig. */
+export interface RowSwipeConfig {
+  rightShort: RowSwipeAction;
+  rightLong: RowSwipeAction;
+  leftShort: RowSwipeAction;
+  leftLong: RowSwipeAction;
+}
+
+/** The tier (−2..2) a horizontal offset arms. */
+export function swipeTier(dx: number): number {
+  if (dx >= t2) return 2;
+  if (dx >= t1) return 1;
+  if (dx <= -t2) return -2;
+  if (dx <= -t1) return -1;
+  return 0;
+}
+
+/** tier → the action that slot commits, honouring the downvote permission. */
+export function tierAction(
+  tier: number,
+  config: RowSwipeConfig,
+  allowDownvote: boolean,
+): RowSwipeAction {
+  let a: RowSwipeAction = "none";
+  if (tier === 2) a = config.rightLong;
+  else if (tier === 1) a = config.rightShort;
+  else if (tier === -2) a = config.leftLong;
+  else if (tier === -1) a = config.leftShort;
+  if (a === "downvote" && !allowDownvote) a = "upvote";
+  return a;
+}
+
 /**
- * Wraps a feed card with Apollo/Voyager-style swipe-to-act, built on the shared
+ * Wraps a feed card or comment row with Apollo/Voyager-style swipe-to-act, built on the shared
  * motion vocabulary ({@link SPRING}, {@link rubberBand}) and escalating
  * {@link playHaptic} haptics. The four slots (right/left × short/long) come from
- * the user's {@link SwipeConfig}.
+ * the user's SwipeConfig (posts) or CommentSwipeConfig (comments, which can
+ * also reply / collapse). Committed actions go to `onAction`; the feed's
+ * `onUpvote`/`onDownvote`/`onSave` callbacks still work for the vote/save ones.
  *
  * The feel comes from three things working together, all on the UI thread:
  *  - the finger tracks 1:1, then rubber-bands past the last threshold;
@@ -56,13 +92,15 @@ export function SwipeableVoteRow({
   onUpvote,
   onDownvote,
   onSave,
+  onAction,
 }: {
   children: React.ReactNode;
   enabled: boolean;
   allowDownvote: boolean;
   userVote: Vote;
   saved: boolean;
-  config?: SwipeConfig;
+  config?: RowSwipeConfig;
+  /** @deprecated haptics are gated globally (Settings → Haptics). */
   haptics?: boolean;
   /**
    * Px of the left screen edge to leave for the OS back-swipe (so swiping back
@@ -70,34 +108,24 @@ export function SwipeableVoteRow({
    * (the feed, which has no back gesture).
    */
   edgeBackInset?: number;
-  onUpvote: () => void;
-  onDownvote: () => void;
-  onSave: () => void;
+  onUpvote?: () => void;
+  onDownvote?: () => void;
+  onSave?: () => void;
+  /** Every committed action (after the specific callbacks above). */
+  onAction?: (action: RowSwipeAction) => void;
 }) {
   const t = useTheme();
   // Motion lives on the UI thread; armedTier (a sentinel −2..2) is shared so the
   // pan worklet can debounce tier crossings without a JS round-trip per frame.
   const translateX = useSharedValue(0);
   const armedTier = useSharedValue(0);
-  const [armed, setArmed] = useState<SwipeAction>("none");
+  const [armed, setArmed] = useState<RowSwipeAction>("none");
   const [dir, setDir] = useState(0);
-
-  const thresholds = useMemo(
-    () => ({ ...DEFAULT_THRESHOLDS, allowDownvote, config }),
-    [allowDownvote, config],
-  );
 
   // tier sentinel → the action that tier would commit, honouring the user's slot
   // mapping and the instance's downvote permission.
-  const tierToAction = (tier: number): SwipeAction => {
-    let a: SwipeAction = "none";
-    if (tier === 2) a = config.rightLong;
-    else if (tier === 1) a = config.rightShort;
-    else if (tier === -2) a = config.leftLong;
-    else if (tier === -1) a = config.leftShort;
-    if (a === "downvote" && !allowDownvote) a = "upvote";
-    return a;
-  };
+  const tierToAction = (tier: number): RowSwipeAction =>
+    tierAction(tier, config, allowDownvote);
 
   // Runs on the JS thread when a new tier arms (or disarms): reveal the icon and
   // fire the escalating haptic at the moment of the crossing.
@@ -112,10 +140,12 @@ export function SwipeableVoteRow({
     setDir(0);
   };
   const commit = (dx: number) => {
-    const action = resolveSwipeAction(dx, thresholds);
-    if (action === "upvote") onUpvote();
-    else if (action === "downvote") onDownvote();
-    else if (action === "save") onSave();
+    const action = tierToAction(swipeTier(dx));
+    if (action === "none") return;
+    if (action === "upvote") onUpvote?.();
+    else if (action === "downvote") onDownvote?.();
+    else if (action === "save") onSave?.();
+    onAction?.(action);
   };
 
   let pan = Gesture.Pan()
@@ -161,21 +191,24 @@ export function SwipeableVoteRow({
 
   if (!enabled) return <>{children}</>;
 
-  const iconFor = (a: SwipeAction): keyof typeof Ionicons.glyphMap => {
+  const iconFor = (a: RowSwipeAction): keyof typeof Ionicons.glyphMap => {
     if (a === "downvote") return "arrow-down";
     if (a === "save") return saved ? "bookmark" : "bookmark-outline";
+    if (a === "reply") return "arrow-undo";
+    if (a === "collapse") return "chevron-collapse-outline";
+    if (a === "collapseThread") return "contract-outline";
     return "arrow-up";
   };
   // Same tokens as VoteControl so the swipe and the buttons agree: upvote warm
   // (orange), downvote cool (blue), save the app accent.
-  const colorFor = (a: SwipeAction): string =>
+  const colorFor = (a: RowSwipeAction): string =>
     a === "downvote"
       ? t.colors.downvote
-      : a === "save"
-        ? t.colors.accentText
-        : a === "upvote"
-          ? t.colors.upvote
-          : t.colors.textTertiary;
+      : a === "upvote"
+        ? t.colors.upvote
+        : a === "none"
+          ? t.colors.textTertiary
+          : t.colors.accentText;
   const showLeft = dir > 0;
   const showRight = dir < 0;
 

@@ -1,0 +1,221 @@
+import { useCallback, useState } from "react";
+import type { SourceAdapter } from "../../../core/adapter";
+import type { Comment, Post } from "../../../core/model";
+import type { JanusId, SourceKind } from "../../../core/ids";
+import { isConnectivityError } from "../../../core/errors";
+import { isOffline } from "../../../app/offline";
+import { enqueueComment } from "../../../app/outbox";
+import { bumpUsage } from "../../../app/usageStats";
+import { track } from "../../../app/analytics";
+import { draftKeys } from "../../../app/drafts";
+import { playHaptic } from "../../haptics";
+import { writeErrorInfo, type WriteErrorInfo } from "../../writeErrors";
+import {
+  toastFailed,
+  toastQueued,
+  toastSignIn,
+  toastSuccess,
+} from "./feedback";
+
+export interface ComposerState {
+  mode: "reply" | "edit";
+  targetId: JanusId;
+  /** The comment being replied to (undefined = top-level / post edit). */
+  parent?: Comment;
+  label: string;
+  initial: string;
+  /** W1: the draft slot — `reply:<target>` / `edit:<target>`. */
+  draftKey: string;
+}
+
+/**
+ * The PostScreen side of the comment composer: who you're replying to or
+ * editing, submit (online, offline-queued, or connectivity-queued), and the
+ * failure state.
+ *
+ *  - Replies are blocked on locked/archived threads (W16) and for guests,
+ *    with a Sign-in action on the toast.
+ *  - A failed submit keeps the composer open with an inline, plain-language
+ *    error (W3 — `writeErrorInfo`) and REJECTS, so the composer keeps the
+ *    draft (W1). The error clears on the next submit.
+ *  - A posted reply plays the success haptic and is handed to `onPosted`,
+ *    which scrolls to and flashes it (W32).
+ */
+export function useComposer({
+  post,
+  adapter,
+  replyBlockedReason,
+  requestLogin,
+  onPosted,
+  onEditedComment,
+  onEditedPost,
+}: {
+  post: Post;
+  /** The post's OWNING adapter (W2). */
+  adapter: SourceAdapter;
+  /** Why replies are closed ("This thread is locked"), or null if open. */
+  replyBlockedReason: string | null;
+  requestLogin: (s: SourceKind) => void;
+  /** A reply landed: merge it into the thread, scroll to + flash it (W32). */
+  onPosted: (created: Comment) => void;
+  onEditedComment: (id: JanusId, markdown: string) => void;
+  onEditedPost: (markdown: string) => void;
+}) {
+  const [composer, setComposer] = useState<ComposerState | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<WriteErrorInfo | null>(null);
+  const guest = adapter.account.isGuest;
+
+  /** Open a reply (to `target`, or top-level); `initialText` seeds a quote. */
+  const startReply = useCallback(
+    (target?: Comment, initialText = "") => {
+      if (replyBlockedReason) {
+        toastFailed(replyBlockedReason);
+        return;
+      }
+      if (guest) {
+        toastSignIn("Sign in to comment", post.source, requestLogin);
+        return;
+      }
+      const targetId = target?.id ?? post.id;
+      setError(null);
+      setComposer({
+        mode: "reply",
+        targetId,
+        parent: target,
+        label: target ? `Replying to ${target.author.handle}` : "Add a comment",
+        initial: initialText,
+        draftKey: draftKeys.reply(targetId),
+      });
+    },
+    [replyBlockedReason, guest, post.id, post.source, requestLogin],
+  );
+
+  const startEditComment = useCallback((comment: Comment, current: string) => {
+    setError(null);
+    setComposer({
+      mode: "edit",
+      targetId: comment.id,
+      label: "Edit comment",
+      initial: current,
+      draftKey: draftKeys.edit(comment.id),
+    });
+  }, []);
+
+  const startEditPost = useCallback(
+    (current: string) => {
+      setError(null);
+      setComposer({
+        mode: "edit",
+        targetId: post.id,
+        label: "Edit post",
+        initial: current,
+        draftKey: draftKeys.edit(post.id),
+      });
+    },
+    [post.id],
+  );
+
+  const cancel = useCallback(() => {
+    setComposer(null);
+    setError(null);
+  }, []);
+
+  const submit = useCallback(
+    async (markdown: string) => {
+      if (!composer || submitting) return;
+      // Offline replies queue in the outbox (visible in Plane Mode) and send
+      // on reconnect — never silently lost. Edits stay online-only.
+      if (isOffline() && composer.mode === "reply") {
+        enqueueComment({
+          postId: post.id,
+          parentId: composer.targetId,
+          markdown,
+          postTitle: post.title,
+        });
+        setComposer(null);
+        toastQueued("Queued — posts when you're online");
+        return;
+      }
+      setSubmitting(true);
+      setError(null);
+      try {
+        if (composer.mode === "reply") {
+          const created = await adapter.submitComment({
+            postId: post.id,
+            parentId: composer.targetId,
+            markdown,
+          });
+          void bumpUsage("commentsPosted", Date.now());
+          track("comment_submitted", {
+            source: post.source,
+            top_level: composer.targetId === post.id,
+          });
+          playHaptic("success");
+          toastSuccess("Comment posted");
+          onPosted(created);
+        } else {
+          await adapter.editContent(composer.targetId, markdown);
+          const targetId = composer.targetId;
+          if (targetId === post.id) onEditedPost(markdown);
+          else onEditedComment(targetId, markdown);
+          playHaptic("success");
+          toastSuccess(targetId === post.id ? "Post edited" : "Comment edited");
+        }
+        setComposer(null);
+      } catch (e) {
+        // A reply that died to transient connectivity queues instead of
+        // failing — the text is never lost. Edits still surface the error.
+        if (isConnectivityError(e) && composer.mode === "reply") {
+          enqueueComment({
+            postId: post.id,
+            parentId: composer.targetId,
+            markdown,
+            postTitle: post.title,
+          });
+          setComposer(null);
+          toastQueued("Queued — posts when you're back");
+          return;
+        }
+        // Inline in the composer (above its toolbar), and reject so the
+        // composer keeps the draft.
+        setError(
+          writeErrorInfo(e, {
+            source: post.source,
+            instance: adapter.instance,
+            action: composer.mode === "edit" ? "edit" : "reply",
+          }),
+        );
+        throw e;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [
+      composer,
+      submitting,
+      post.id,
+      post.title,
+      post.source,
+      adapter,
+      onPosted,
+      onEditedComment,
+      onEditedPost,
+    ],
+  );
+
+  return {
+    composer,
+    submitting,
+    error,
+    /** "Sign in" next to the inline error when the failure was auth. */
+    errorAction: error?.signIn
+      ? { label: "Sign in", onPress: () => requestLogin(post.source) }
+      : undefined,
+    startReply,
+    startEditComment,
+    startEditPost,
+    submit,
+    cancel,
+  };
+}

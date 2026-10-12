@@ -8,11 +8,12 @@ import {
 } from "@testing-library/react-native";
 import { PostScreen } from "../screens/PostScreen";
 import {
-  renderWithAdapters,
+  renderWithAdapters as renderBare,
   makeAdapters,
   mockNavigation,
   mockRoute,
 } from "./testUtils";
+import { ToastProvider } from "../components/Toast";
 import { mapLemmyPost, mapLemmyComment } from "../../sources/lemmy/mappers";
 import {
   lemmyListFixture,
@@ -31,6 +32,13 @@ const post = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
 const comments = lemmyCommentsFixture.comments.map((cv: unknown) =>
   mapLemmyComment(cv, post.id, "lemmy.world"),
 );
+
+// Every PostScreen toast is the global one (T3) — mount a provider so tests
+// can assert on it.
+const renderWithAdapters = (
+  ui: React.ReactElement,
+  opts?: Parameters<typeof renderBare>[1],
+) => renderBare(<ToastProvider>{ui}</ToastProvider>, opts);
 
 const props = {
   navigation: mockNavigation as any,
@@ -224,10 +232,17 @@ describe("PostScreen", () => {
       />,
       { adapters },
     );
+    fireEvent.press(await screen.findByLabelText("More"));
     fireEvent.press(await screen.findByLabelText("Moderate post"));
     fireEvent.press(await screen.findByLabelText("Remove"));
     await waitFor(() =>
       expect(moderate).toHaveBeenCalledWith(modPost.id, { kind: "remove" }),
+    );
+    // W35: a specific outcome, with Undo (which approves).
+    expect(await screen.findByText("Post removed")).toBeTruthy();
+    fireEvent.press(screen.getByText("Undo"));
+    await waitFor(() =>
+      expect(moderate).toHaveBeenCalledWith(modPost.id, { kind: "approve" }),
     );
   });
 
@@ -237,6 +252,8 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("A local image post");
+    fireEvent.press(screen.getByLabelText("More"));
+    expect(await screen.findByLabelText("Copy link")).toBeTruthy();
     expect(screen.queryByLabelText("Moderate post")).toBeNull();
   });
 
@@ -308,9 +325,14 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("OP top comment");
-    // First visible comment's upvote (distinct label from the post's "Upvote").
-    fireEvent.press(screen.getAllByLabelText("Upvote comment")[0]);
-    expect(vote).toHaveBeenCalledWith(comments[0].id, Vote.Up);
+    // T7: comment actions live in the long-press / ⋯ menu.
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    // The sheet renders after the post footer (which has its own "Upvote").
+    await screen.findByLabelText("Share comment");
+    fireEvent.press(screen.getAllByLabelText("Upvote").at(-1)!);
+    await waitFor(() =>
+      expect(vote).toHaveBeenCalledWith(comments[0].id, Vote.Up),
+    );
   });
 
   const myComment = mapLemmyComment(
@@ -340,7 +362,8 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("mine");
-    fireEvent.press(screen.getByLabelText("Edit comment"));
+    fireEvent.press(screen.getByLabelText("Comment actions"));
+    fireEvent.press(await screen.findByLabelText("Edit comment"));
     fireEvent.changeText(screen.getByLabelText("Comment text"), "edited!");
     fireEvent.press(screen.getByLabelText("Save"));
     await waitFor(() =>
@@ -366,7 +389,8 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("mine");
-    fireEvent.press(screen.getByLabelText("Delete comment"));
+    fireEvent.press(screen.getByLabelText("Comment actions"));
+    fireEvent.press(await screen.findByLabelText("Delete comment"));
     await waitFor(() =>
       expect(deleteContent).toHaveBeenCalledWith(myComment.id),
     );
@@ -380,6 +404,8 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("OP top comment"); // authored by someone else
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    expect(await screen.findByLabelText("Share comment")).toBeTruthy();
     expect(screen.queryByLabelText("Edit comment")).toBeNull();
     expect(screen.queryByLabelText("Delete comment")).toBeNull();
   });
@@ -390,8 +416,9 @@ describe("PostScreen", () => {
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("OP top comment");
     // The default comment-sort setting ("top") resolves to Lemmy's "Top";
-    // tapping cycles to the next option ("New").
-    fireEvent.press(screen.getByLabelText(/Sort comments by Top/));
+    // T5: the sort opens a sheet with every option — pick "New".
+    fireEvent.press(screen.getByLabelText("Sort comments: Top"));
+    fireEvent.press(await screen.findByLabelText("New"));
     await waitFor(() =>
       expect(getComments).toHaveBeenCalledWith(
         post.id,

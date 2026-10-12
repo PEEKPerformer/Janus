@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Vote } from "../../core/vote";
 import { useTheme } from "../theme";
 import { compactNumber } from "../format";
+import { playHaptic } from "../haptics";
 
 export function VoteControl({
   score,
@@ -40,7 +41,10 @@ export function VoteControl({
         ? t.colors.downvote
         : t.colors.textSecondary;
 
-  const press = (dir: Vote) => () => onVote(userVote === dir ? Vote.None : dir);
+  const press = (dir: Vote) => () => {
+    playHaptic("light");
+    onVote(userVote === dir ? Vote.None : dir);
+  };
 
   return (
     <View style={[styles.row, vertical && styles.col]}>

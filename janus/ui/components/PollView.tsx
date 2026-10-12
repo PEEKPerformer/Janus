@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
 import { compactNumber } from "../format";
 import type { PollData } from "../../core/model";
 
@@ -35,7 +35,18 @@ export function PollView({ poll }: { poll: PollData }) {
             ? Math.round(((o.voteCount ?? 0) / total) * 100)
             : undefined;
         return (
-          <View key={o.id} style={styles.option}>
+          <View
+            key={o.id}
+            style={styles.option}
+            accessible
+            accessibilityLabel={[
+              o.text,
+              pct !== undefined ? `${pct} percent` : null,
+              picked ? "your vote" : null,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          >
             {haveTallies ? (
               <View
                 style={[
@@ -43,7 +54,7 @@ export function PollView({ poll }: { poll: PollData }) {
                   {
                     width: `${Math.round(((o.voteCount ?? 0) / max) * 100)}%`,
                     backgroundColor: picked
-                      ? t.colors.accent + "33"
+                      ? withAlpha(t.colors.accent, 0.2)
                       : t.colors.bgElevated,
                     borderRadius: t.radius.sm,
                   },

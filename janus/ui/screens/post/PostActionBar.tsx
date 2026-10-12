@@ -1,0 +1,120 @@
+import React from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import type { Vote } from "../../../core/vote";
+import { useTheme } from "../../theme";
+import { compactNumber } from "../../format";
+import { VoteControl } from "../../components/VoteControl";
+import { IconButton } from "../../components/IconButton";
+import { JText } from "../../components/JText";
+
+/**
+ * The post footer (T4): vote · comment count (opens the composer, or shows a
+ * lock when replies are closed) · Save · Share. Everything else lives in the
+ * nav bar's More menu.
+ */
+export function PostActionBar({
+  score,
+  vote,
+  scoreHidden,
+  allowDownvote,
+  canVote,
+  commentCount,
+  saved,
+  replyLocked,
+  onVote,
+  onReply,
+  onToggleSave,
+  onShare,
+}: {
+  score: number;
+  vote: Vote;
+  scoreHidden: boolean;
+  allowDownvote: boolean;
+  /** False on archived threads (the vote control is hidden). */
+  canVote: boolean;
+  commentCount: number;
+  saved: boolean;
+  /** Replies are closed (locked/archived) — the count shows a lock. */
+  replyLocked: boolean;
+  onVote: (next: Vote) => void;
+  onReply: () => void;
+  onToggleSave: () => void;
+  onShare: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <View
+      style={[
+        styles.footer,
+        {
+          marginTop: t.spacing.lg,
+          borderTopColor: t.colors.border,
+          paddingTop: t.spacing.xs,
+        },
+      ]}
+    >
+      {canVote ? (
+        <VoteControl
+          score={score}
+          userVote={vote}
+          scoreHidden={scoreHidden}
+          onVote={onVote}
+          allowDownvote={allowDownvote}
+        />
+      ) : (
+        <JText variant="meta" tone="secondary" style={styles.staticScore}>
+          {scoreHidden ? "•" : `↑ ${compactNumber(score)}`}
+        </JText>
+      )}
+      <Pressable
+        onPress={onReply}
+        accessibilityRole="button"
+        accessibilityLabel={
+          replyLocked
+            ? `${compactNumber(commentCount)} comments. Comments are locked`
+            : "Add a comment"
+        }
+        style={[styles.stat, { marginLeft: t.spacing.lg, minHeight: t.hit }]}
+      >
+        <Ionicons
+          name={replyLocked ? "lock-closed-outline" : "chatbubble-outline"}
+          size={t.iconSize.sm}
+          color={t.colors.textSecondary}
+        />
+        <JText variant="meta" tone="secondary" style={{ marginLeft: 5 }}>
+          {compactNumber(commentCount)}
+        </JText>
+      </Pressable>
+      <View style={styles.spacer} />
+      <IconButton
+        icon="bookmark-outline"
+        selectedIcon="bookmark"
+        selected={saved}
+        size="md"
+        tone="secondary"
+        label={saved ? "Remove from saved" : "Save post"}
+        onPress={onToggleSave}
+      />
+      <IconButton
+        icon="share-outline"
+        size="md"
+        tone="secondary"
+        label="Share post"
+        onPress={onShare}
+        style={{ marginRight: -12 }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  footer: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  stat: { flexDirection: "row", alignItems: "center" },
+  staticScore: { minHeight: 44, textAlignVertical: "center", paddingTop: 13 },
+  spacer: { flex: 1 },
+});

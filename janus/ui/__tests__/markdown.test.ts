@@ -1,4 +1,8 @@
-import { tokenizeInline, parseBlocks } from "../components/Markdown";
+import {
+  tokenizeInline,
+  parseBlocks,
+  markdownToPlainText,
+} from "../components/Markdown";
 
 describe("tokenizeInline", () => {
   it("returns a single text token for plain text", () => {
@@ -149,5 +153,28 @@ describe("tokenizeInline — strikethrough, spoiler, superscript", () => {
     expect(tokenizeInline("^(small print)")).toEqual([
       { type: "superscript", content: "small print" },
     ]);
+  });
+});
+
+describe("markdownToPlainText (VoiceOver labels)", () => {
+  it("drops formatting and reads links as their text", () => {
+    expect(
+      markdownToPlainText("**Bold** and [a link](https://x.y) with `code`"),
+    ).toBe("Bold and a link with code");
+  });
+  it("never reads a spoiler's content", () => {
+    expect(markdownToPlainText("the killer is >!the butler!<")).toBe(
+      "the killer is spoiler",
+    );
+  });
+  it("names images and separates blocks", () => {
+    expect(
+      markdownToPlainText(
+        "# Title\n\n![a cat](https://x.y/c.png)\n\n- one\n- two",
+      ),
+    ).toBe("Title. image: a cat. one, two");
+  });
+  it("is empty for blank input", () => {
+    expect(markdownToPlainText("   ")).toBe("");
   });
 });

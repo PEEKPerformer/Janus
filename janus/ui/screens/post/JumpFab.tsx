@@ -1,0 +1,62 @@
+import React from "react";
+import { Pressable, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "../../theme";
+import { PRESS_SCALE } from "../../motion";
+
+/**
+ * Jump between top-level comments relative to what's on screen (T8): tap for
+ * the next one, long-press for the previous one (Voyager's JumpFab).
+ */
+export function JumpFab({
+  bottom,
+  onNext,
+  onPrev,
+}: {
+  bottom: number;
+  onNext: () => void;
+  onPrev: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onNext}
+      onLongPress={onPrev}
+      accessibilityRole="button"
+      accessibilityLabel="Jump to next comment"
+      accessibilityHint="Long-press for the previous comment"
+      accessibilityActions={[{ name: "previous", label: "Previous comment" }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "previous") onPrev();
+      }}
+      testID="jump-fab"
+      style={({ pressed }) => [
+        styles.fab,
+        {
+          backgroundColor: t.colors.accentActive,
+          bottom,
+          transform: [{ scale: pressed ? PRESS_SCALE : 1 }],
+        },
+      ]}
+    >
+      <Ionicons name="chevron-down" size={22} color={t.colors.onAccent} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  fab: {
+    position: "absolute",
+    right: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 5,
+  },
+});

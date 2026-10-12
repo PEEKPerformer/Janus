@@ -1,0 +1,196 @@
+import React from "react";
+import type { VisibleComment } from "../../../core/comment-tree";
+import type { JanusId } from "../../../core/ids";
+import type {
+  ArchiveProvenance,
+  Comment,
+  LoadMoreRef,
+} from "../../../core/model";
+import type { Vote } from "../../../core/vote";
+import type { UserTag } from "../../../app/userTags";
+import type { AiTreatment } from "../../../app/aiLensPolicy";
+import { CommentItem } from "../../components/CommentItem";
+import { LoadMoreRow } from "../../components/LoadMoreRow";
+import {
+  SwipeableVoteRow,
+  type RowSwipeAction,
+  type RowSwipeConfig,
+} from "../../components/SwipeableVoteRow";
+
+/**
+ * Every callback a comment row can fire. Built ONCE per screen (stable
+ * identity, reading the latest state through a ref), so the memoized rows
+ * below only re-render when their own data changes (T10).
+ */
+export interface CommentRowActions {
+  toggle: (id: JanusId) => void;
+  reply: (c: Comment) => void;
+  vote: (c: Comment, next: Vote) => void;
+  swipe: (c: Comment, action: RowSwipeAction) => void;
+  openMenu: (c: Comment) => void;
+  collapseThread: (c: Comment) => void;
+  authorPress: (c: Comment) => void;
+  authorLongPress: (c: Comment) => void;
+  recover: (c: Comment) => void;
+  checkWriting: (c: Comment) => void;
+  revealAi: (c: Comment) => void;
+  aiDetail: (c: Comment) => void;
+  edit: (c: Comment) => void;
+  remove: (c: Comment) => void;
+  moderate: (c: Comment) => void;
+  report: (c: Comment) => void;
+  loadMore: (c: Comment, ref: LoadMoreRef) => void;
+}
+
+/** Screen-wide row flags — one memoized object, changes rarely. */
+export interface CommentRowConfig {
+  allowDownvote: boolean;
+  colorizeAuthor: boolean;
+  colorfulRails: boolean;
+  showActionBar: boolean;
+  showHumanChip: boolean;
+  swipeEnabled: boolean;
+  swipeConfig: RowSwipeConfig;
+  edgeBackInset: number;
+  canReply: boolean;
+  canVote: boolean;
+  canModerate: boolean;
+  canReport: boolean;
+  canRecover: boolean;
+  aiLensOn: boolean;
+  me: string | null;
+}
+
+/** A load-more row (memoized; primitives only). */
+export const LoadMoreCell = React.memo(function LoadMoreCell({
+  item,
+  busy,
+  failed,
+  colorfulRails,
+  actions,
+}: {
+  item: VisibleComment;
+  busy: boolean;
+  failed: boolean;
+  colorfulRails: boolean;
+  actions: CommentRowActions;
+}) {
+  return (
+    <LoadMoreRow
+      item={item}
+      busy={busy}
+      failed={failed}
+      colorfulRails={colorfulRails}
+      onPress={() => actions.loadMore(item.comment, item.loadMore!)}
+    />
+  );
+});
+
+/**
+ * One comment row: the swipe wrapper + CommentItem. Props are the row's own
+ * primitives (vote state, saved, tint flags, AI outcome…) plus the stable
+ * `actions` / `config`, so typing in search or voting elsewhere re-renders
+ * only the rows whose state actually changed.
+ */
+export const CommentRow = React.memo(function CommentRow({
+  item,
+  actions,
+  config,
+  voteState,
+  saved,
+  deleted,
+  bodyOverride,
+  recoveredText,
+  recoveredReason,
+  isNew,
+  searchHit,
+  currentMatch,
+  tag,
+  aiVerdict,
+  aiTreatment,
+  aiRevealed,
+  aiStatus,
+  aiChipNote,
+}: {
+  item: VisibleComment;
+  actions: CommentRowActions;
+  config: CommentRowConfig;
+  voteState?: { vote: Vote; score: number };
+  saved: boolean;
+  deleted: boolean;
+  bodyOverride?: string;
+  recoveredText?: string;
+  recoveredReason?: ArchiveProvenance["reason"];
+  isNew: boolean;
+  searchHit: boolean;
+  currentMatch: boolean;
+  tag?: UserTag;
+  aiVerdict?: { index: number; confidence: number };
+  aiTreatment: AiTreatment;
+  aiRevealed: boolean;
+  aiStatus?: string;
+  aiChipNote?: string;
+}) {
+  const c = item.comment;
+  const isOwn = !!config.me && c.author.username === config.me;
+  const vote = voteState?.vote ?? c.userVote;
+  return (
+    <SwipeableVoteRow
+      enabled={config.swipeEnabled && !deleted}
+      allowDownvote={config.allowDownvote}
+      userVote={vote}
+      saved={saved}
+      config={config.swipeConfig}
+      edgeBackInset={config.edgeBackInset}
+      onAction={(a) => actions.swipe(c, a)}
+    >
+      <CommentItem
+        item={item}
+        onToggle={actions.toggle}
+        onReply={config.canReply ? actions.reply : undefined}
+        onVote={config.canVote ? actions.vote : undefined}
+        voteState={voteState}
+        allowDownvote={config.allowDownvote}
+        colorizeAuthor={config.colorizeAuthor}
+        colorfulRails={config.colorfulRails}
+        showActionBar={config.showActionBar}
+        onOpenMenu={actions.openMenu}
+        onCollapseThread={actions.collapseThread}
+        saved={saved}
+        isOwn={isOwn}
+        onEdit={config.showActionBar && isOwn ? actions.edit : undefined}
+        onDelete={config.showActionBar && isOwn ? actions.remove : undefined}
+        onModerate={
+          config.showActionBar && config.canModerate
+            ? actions.moderate
+            : undefined
+        }
+        onReport={
+          config.showActionBar && config.canReport && !isOwn
+            ? actions.report
+            : undefined
+        }
+        bodyOverride={bodyOverride}
+        recoveredText={recoveredText}
+        recoveredReason={recoveredReason}
+        onRecover={config.canRecover ? actions.recover : undefined}
+        deleted={deleted}
+        isNew={isNew}
+        searchHit={searchHit}
+        currentMatch={currentMatch}
+        tag={tag}
+        onAuthorPress={actions.authorPress}
+        onAuthorLongPress={actions.authorLongPress}
+        onCheckWriting={config.aiLensOn ? actions.checkWriting : undefined}
+        aiVerdict={aiVerdict}
+        aiTreatment={aiTreatment}
+        aiRevealed={aiRevealed}
+        onRevealAi={actions.revealAi}
+        onPressAiChip={actions.aiDetail}
+        showHumanChip={config.showHumanChip}
+        aiStatus={aiStatus}
+        aiChipNote={aiChipNote}
+      />
+    </SwipeableVoteRow>
+  );
+});

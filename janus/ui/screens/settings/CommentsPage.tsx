@@ -30,6 +30,18 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
           onChange={(v) => set({ collapseAutoModerator: v })}
         />
         <ToggleRow
+          label="Show comment action bar"
+          hint="Vote, reply and more under every comment. Off: long-press or ⋯ for actions."
+          value={settings.showCommentActionBar}
+          onChange={(v) => set({ showCommentActionBar: v })}
+        />
+        <ToggleRow
+          label="Colorful thread lines"
+          hint="Six distinct colors for reply depth instead of grey."
+          value={settings.colorfulThreadLines}
+          onChange={(v) => set({ colorfulThreadLines: v })}
+        />
+        <ToggleRow
           label="Color-code commenters"
           hint="Give each commenter a stable color so the same person is easy to follow."
           value={settings.colorizeUsernames}

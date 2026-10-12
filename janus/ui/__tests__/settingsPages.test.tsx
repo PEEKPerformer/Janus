@@ -364,7 +364,11 @@ describe("Gestures", () => {
     expect(current.swipe.leftLong).toBe("downvote");
     fireEvent.press(screen.getByLabelText("Reset to defaults"));
     expect(current.swipe.leftLong).toBe("none");
-    expect(screen.getByText(/posts in feeds and to comments/)).toBeTruthy();
+    expect(screen.getByText(/Posts in feeds/)).toBeTruthy();
+    // T27: comments have their own slots, which can also reply/collapse.
+    fireEvent.press(screen.getByLabelText("Short left swipe on comments"));
+    fireEvent.press(screen.getByLabelText("Collapse thread"));
+    expect(current.commentSwipe.leftShort).toBe("collapseThread");
   });
 });
 

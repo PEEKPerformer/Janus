@@ -6,13 +6,25 @@
  * code/links/images, Reddit `>!spoilers!<` and `^superscript`. Parser
  * functions are exported for unit testing.
  */
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ActionSheetIOS,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { useTheme, type Theme } from "../theme";
-import { openLink, isHttpUrl } from "../links";
+import { openLink, openExternal, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
+import { playHaptic } from "../haptics";
+import { ActionSheet } from "./ActionSheet";
+import { showToast } from "./Toast";
 
 export type InlineToken =
   | { type: "text"; content: string }
@@ -102,7 +114,8 @@ export function tokenizeInline(text: string): InlineToken[] {
   return tokens;
 }
 
-const HEADING_SIZE: Record<number, number> = { 1: 20, 2: 18, 3: 16 };
+/** Heading sizes relative to the (font-scaled) body size, so they track Dynamic Type. */
+const HEADING_SCALE: Record<number, number> = { 1: 1.33, 2: 1.2, 3: 1.07 };
 
 export type TableAlign = "left" | "center" | "right";
 
@@ -261,7 +274,10 @@ function renderToken(
     // RN Text has no real vertical-align; approximate a footnote with a
     // smaller glyph (Reddit superscript is mostly tiny disclaimers anyway).
     return (
-      <Text key={idx} style={{ fontSize: 10, color }}>
+      <Text
+        key={idx}
+        style={{ fontSize: Math.round(t.type.small.fontSize * 0.85), color }}
+      >
         {tok.content}
       </Text>
     );
@@ -273,7 +289,7 @@ function renderToken(
         key={idx}
         style={{
           fontFamily: "SpaceMono",
-          fontSize: 13,
+          fontSize: t.type.meta.fontSize,
           color: t.colors.accentText,
         }}
       >
@@ -288,12 +304,25 @@ function renderToken(
         accessibilityLabel={
           tok.type === "image" ? `Image: ${tok.content || "open"}` : undefined
         }
+        accessibilityHint="Long-press for link options"
         style={{ color: t.colors.accentText, textDecorationLine: "underline" }}
         onPress={() => {
           void openLink(tok.url);
         }}
+        onLongPress={() => showLinkMenu(tok.url)}
       >
-        {tok.type === "image" ? `🖼 ${tok.content || "image"}` : tok.content}
+        {tok.type === "image" ? (
+          <>
+            <Ionicons
+              name="image-outline"
+              size={t.type.body.fontSize}
+              color={t.colors.accentText}
+            />{" "}
+            {tok.content || "image"}
+          </>
+        ) : (
+          tok.content
+        )}
       </Text>
     );
   if (tok.type === "emoji")
@@ -360,13 +389,16 @@ function MarkdownTable({
   color: string;
 }) {
   const cols = block.header.length;
+  // Wide tables keep a readable column width and scroll sideways instead of
+  // crushing every column into an equal sliver of the screen.
+  const wide = cols > 3;
   const cell = (text: string, idx: number, bold: boolean) => (
     <Text
       key={idx}
       style={[
         t.type.small,
         {
-          flex: 1,
+          ...(wide ? { width: TABLE_COL_WIDTH } : { flex: 1 }),
           color: bold ? color : t.colors.textSecondary,
           fontWeight: bold ? "700" : "400",
           textAlign: block.align[idx] ?? "left",
@@ -378,7 +410,7 @@ function MarkdownTable({
       <Inline text={text} t={t} color={bold ? color : t.colors.textSecondary} />
     </Text>
   );
-  return (
+  const table = (
     <View style={[styles.table, { borderColor: t.colors.border }]}>
       <View
         style={[
@@ -410,7 +442,19 @@ function MarkdownTable({
       ))}
     </View>
   );
+  if (!wide) return table;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator
+      accessibilityLabel={`Table, ${cols} columns. Scroll sideways for more.`}
+    >
+      {table}
+    </ScrollView>
+  );
 }
+
+const TABLE_COL_WIDTH = 120;
 
 /** A real, collapsible inline image — replaces the old "🖼 image" text link. */
 function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
@@ -541,7 +585,13 @@ function BlockText({
   return <View style={{ marginTop: topMargin }}>{out}</View>;
 }
 
-export function Markdown({
+/**
+ * Memoized: a comment row re-rendering for an unrelated reason (a vote, a
+ * search keystroke) never re-parses its body. Callers inside recycled list
+ * cells should pass `key={comment.id}` so per-instance state (a revealed
+ * spoiler, a hidden image) can't leak into the next comment the cell shows.
+ */
+export const Markdown = React.memo(function Markdown({
   source,
   color,
   numberOfLines,
@@ -552,6 +602,10 @@ export function Markdown({
 }) {
   const t = useTheme();
   const textColor = color ?? t.colors.text;
+  const blocks = useMemo(
+    () => (numberOfLines || !source?.trim() ? [] : parseBlocks(source)),
+    [source, numberOfLines],
+  );
   if (!source?.trim()) return null;
 
   // Collapsed preview: one paragraph, clamped.
@@ -570,7 +624,6 @@ export function Markdown({
     );
   }
 
-  const blocks = parseBlocks(source);
   return (
     <View>
       {blocks.map((b, i) => {
@@ -584,7 +637,9 @@ export function Markdown({
                 color: textColor,
                 marginTop: i ? t.spacing.md : 0,
                 marginBottom: t.spacing.xs,
-                fontSize: HEADING_SIZE[b.level] ?? 15,
+                fontSize: Math.round(
+                  t.type.body.fontSize * (HEADING_SCALE[b.level] ?? 1),
+                ),
               }}
             >
               <Inline text={b.text} t={t} color={textColor} />
@@ -603,15 +658,17 @@ export function Markdown({
                 },
               ]}
             >
-              <Text
-                style={{
-                  fontFamily: "SpaceMono",
-                  fontSize: 13,
-                  color: t.colors.textSecondary,
-                }}
-              >
-                {b.text}
-              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <Text
+                  style={{
+                    fontFamily: "SpaceMono",
+                    fontSize: t.type.meta.fontSize,
+                    color: t.colors.textSecondary,
+                  }}
+                >
+                  {b.text}
+                </Text>
+              </ScrollView>
             </View>
           );
         if (b.type === "quote")
@@ -670,6 +727,140 @@ export function Markdown({
         );
       })}
     </View>
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Plain text (VoiceOver labels, copy)
+// ---------------------------------------------------------------------------
+
+function inlineToPlain(text: string): string {
+  return tokenizeInline(text)
+    .map((tok) => {
+      if (tok.type === "spoiler") return "spoiler";
+      if (tok.type === "image") return `image: ${tok.content || "untitled"}`;
+      if (tok.type === "emoji") return `:${tok.content}:`;
+      return tok.content;
+    })
+    .join("");
+}
+
+/**
+ * Markdown → readable plain text for a VoiceOver label: formatting dropped,
+ * links read as their text, spoilers as "spoiler" (never their content),
+ * images as "image: alt". Blocks are separated by a sentence break.
+ */
+export function markdownToPlainText(src: string): string {
+  if (!src?.trim()) return "";
+  const parts: string[] = [];
+  for (const b of parseBlocks(src)) {
+    if (b.type === "hr") continue;
+    if (b.type === "code") parts.push(b.text);
+    else if (b.type === "list")
+      parts.push(b.items.map(inlineToPlain).join(", "));
+    else if (b.type === "table")
+      parts.push(
+        [b.header, ...b.rows]
+          .map((r) => r.map(inlineToPlain).join(", "))
+          .join(". "),
+      );
+    else parts.push(inlineToPlain(b.text));
+  }
+  return parts
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(". ");
+}
+
+// ---------------------------------------------------------------------------
+// Link long-press menu (Open · Copy link · Share)
+// ---------------------------------------------------------------------------
+
+type LinkMenuOpener = (url: string) => void;
+/** Mounted hosts, oldest first; the newest one handles the long-press. */
+const linkMenuHosts: LinkMenuOpener[] = [];
+
+/**
+ * Long-press on a markdown link. Shown by the most recently mounted
+ * {@link LinkMenuHost}; without one (a screen that doesn't mount a host),
+ * falls back to the native iOS action sheet so the gesture always works.
+ */
+export function showLinkMenu(url: string): void {
+  playHaptic("medium");
+  const host = linkMenuHosts[linkMenuHosts.length - 1];
+  if (host) {
+    host(url);
+    return;
+  }
+  ActionSheetIOS.showActionSheetWithOptions(
+    {
+      title: url,
+      options: ["Open", "Copy link", "Share", "Cancel"],
+      cancelButtonIndex: 3,
+    },
+    (i) =>
+      runLinkAction(
+        i === 0 ? "open" : i === 1 ? "copy" : i === 2 ? "share" : null,
+        url,
+      ),
+  );
+}
+
+function runLinkAction(
+  action: "open" | "copy" | "share" | null,
+  url: string,
+): void {
+  if (action === "open") void openExternal(url);
+  else if (action === "copy")
+    void Clipboard.setStringAsync(url).then(() =>
+      showToast({
+        message: "Link copied",
+        icon: "checkmark-circle",
+        tone: "success",
+      }),
+    );
+  else if (action === "share")
+    void Share.share({ url, message: url }).catch(() => {});
+}
+
+/** Renders the design-system ActionSheet for markdown link long-presses. */
+export function LinkMenuHost() {
+  const [url, setUrl] = useState<string | null>(null);
+  const [shown, setShown] = useState("");
+  useEffect(() => {
+    const open: LinkMenuOpener = (u) => {
+      setShown(u);
+      setUrl(u);
+    };
+    linkMenuHosts.push(open);
+    return () => {
+      const i = linkMenuHosts.indexOf(open);
+      if (i >= 0) linkMenuHosts.splice(i, 1);
+    };
+  }, []);
+  return (
+    <ActionSheet
+      visible={url !== null}
+      title={shown}
+      onClose={() => setUrl(null)}
+      items={[
+        {
+          label: "Open link",
+          icon: "open-outline",
+          onPress: () => runLinkAction("open", shown),
+        },
+        {
+          label: "Copy link",
+          icon: "copy-outline",
+          onPress: () => runLinkAction("copy", shown),
+        },
+        {
+          label: "Share link",
+          icon: "share-outline",
+          onPress: () => runLinkAction("share", shown),
+        },
+      ]}
+    />
   );
 }
 

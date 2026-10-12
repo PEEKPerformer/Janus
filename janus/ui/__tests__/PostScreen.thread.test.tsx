@@ -1,0 +1,451 @@
+/**
+ * PostScreen behaviours that need a list with a ref (jump FAB, search
+ * scrolling, W32 scroll-to-new) plus W2 routing and locked/archived gating.
+ * The FlashList mock here extends the global one with an imperative handle
+ * and exposes the latest props so a test can drive viewability.
+ */
+import React from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import { PostScreen } from "../screens/PostScreen";
+import { AdapterProvider } from "../AdapterContext";
+import { AccountManager } from "../../app/AccountManager";
+import { ToastProvider } from "../components/Toast";
+import * as reportFlow from "../reportFlow";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
+import {
+  makeAdapters,
+  makeMockAdapter,
+  mockNavigation,
+  mockRoute,
+} from "./testUtils";
+import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
+import {
+  lemmyCommentsFixture,
+  lemmyListFixture,
+} from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { buildId } from "../../core/ids";
+import { NotAuthenticatedError } from "../../core/errors";
+import type { SourceAdapter } from "../../core/adapter";
+import type { Post } from "../../core/model";
+
+type FlashApi = {
+  scrollToIndex: jest.Mock;
+  scrollToOffset: jest.Mock;
+  props: Record<string, any> | null;
+};
+const flash = (): FlashApi => (globalThis as any).__flash;
+
+/* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories can't use imports */
+jest.mock("@shopify/flash-list", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  const resolve = (C: any) =>
+    typeof C === "function" ? React.createElement(C) : (C ?? null);
+  const FlashList = React.forwardRef((props: any, ref: any) => {
+    React.useImperativeHandle(ref, () => ({
+      scrollToIndex: (a: unknown) =>
+        (globalThis as any).__flash.scrollToIndex(a),
+      scrollToOffset: (a: unknown) =>
+        (globalThis as any).__flash.scrollToOffset(a),
+    }));
+    (globalThis as any).__flash.props = props;
+    const { data = [], renderItem, keyExtractor } = props;
+    return React.createElement(
+      View,
+      null,
+      resolve(props.ListHeaderComponent),
+      data.length === 0
+        ? resolve(props.ListEmptyComponent)
+        : data.map((item: any, index: number) =>
+            React.createElement(
+              React.Fragment,
+              { key: keyExtractor ? keyExtractor(item, index) : index },
+              renderItem({ item, index }),
+            ),
+          ),
+    );
+  });
+  return { FlashList };
+});
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+beforeEach(() => {
+  (globalThis as any).__flash = {
+    scrollToIndex: jest.fn(),
+    scrollToOffset: jest.fn(),
+    props: null,
+  } satisfies FlashApi;
+});
+
+const worldPost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
+const comments = lemmyCommentsFixture.comments.map((cv: unknown) =>
+  mapLemmyComment(cv, worldPost.id, "lemmy.world"),
+);
+
+function signedIn(instance: string) {
+  return {
+    id: buildId({ source: "lemmy", instance, kind: "user", nativeId: "me" }),
+    source: "lemmy" as const,
+    instance,
+    username: "me",
+    isGuest: false,
+  };
+}
+
+function renderPost(
+  post: Post,
+  opts: {
+    adapters?: ReturnType<typeof makeAdapters>;
+    manager?: AccountManager;
+    settings?: Partial<JanusSettings>;
+    params?: Record<string, unknown>;
+  } = {},
+) {
+  const provider = opts.manager
+    ? { manager: opts.manager }
+    : { adapters: opts.adapters ?? makeAdapters() };
+  return render(
+    <AdapterProvider {...provider} initialSource="lemmy" initialScope="lemmy">
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...opts.settings }}>
+        <ToastProvider>
+          <PostScreen
+            navigation={mockNavigation as any}
+            route={mockRoute({ post, ...opts.params }) as any}
+          />
+        </ToastProvider>
+      </SettingsProvider>
+    </AdapterProvider>,
+  );
+}
+
+describe("W2: writes go through the adapter that owns the post", () => {
+  it("a lemmy.ml post opened while lemmy.world is focused uses lemmy.ml", async () => {
+    const mlPost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.ml");
+    const mlComments = lemmyCommentsFixture.comments.map((cv: unknown) =>
+      mapLemmyComment(cv, mlPost.id, "lemmy.ml"),
+    );
+    const world = makeMockAdapter("lemmy", {
+      account: signedIn("lemmy.world"),
+      getComments: jest.fn(async () => ({ items: [] })),
+      vote: jest.fn(async () => {}),
+    } as unknown as Partial<SourceAdapter>);
+    const ml = makeMockAdapter("lemmy", {
+      instance: "lemmy.ml",
+      account: signedIn("lemmy.ml"),
+      getComments: jest.fn(async () => ({ items: mlComments })),
+      vote: jest.fn(async () => {}),
+    } as unknown as Partial<SourceAdapter>);
+    const manager = AccountManager.fromAdapters({
+      reddit: makeMockAdapter("reddit"),
+      lemmy: [world, ml],
+    });
+    // Sanity: lemmy.world is the focused ("back-compat") Lemmy adapter.
+    expect(manager.primaryLemmy().instance).toBe("lemmy.world");
+
+    renderPost(mlPost, { manager });
+    expect(await screen.findByText("OP top comment")).toBeTruthy();
+    expect(ml.getComments).toHaveBeenCalledWith(mlPost.id, expect.anything());
+    expect(world.getComments).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getAllByLabelText("Upvote")[0]);
+    await waitFor(() =>
+      expect(ml.vote).toHaveBeenCalledWith(mlPost.id, expect.any(Number)),
+    );
+    expect(world.vote).not.toHaveBeenCalled();
+  });
+});
+
+describe("locked / archived threads (T2 / W16)", () => {
+  const signed = { account: signedIn("lemmy.world") };
+
+  it("shows the lock, closes replies, and says why", async () => {
+    const lockedPost: Post = { ...worldPost, interactionStatus: "locked" };
+    const submitComment = jest.fn();
+    renderPost(lockedPost, {
+      adapters: makeAdapters({
+        lemmy: {
+          ...signed,
+          getComments: async () => ({ items: comments }),
+          submitComment,
+        },
+      }),
+    });
+    await screen.findByText("OP top comment");
+    expect(screen.getByText("Locked — new comments are off")).toBeTruthy();
+    expect(screen.queryByLabelText("Add a comment")).toBeNull();
+    fireEvent.press(screen.getByLabelText(/Comments are locked/));
+    expect(await screen.findByText("This thread is locked")).toBeTruthy();
+    expect(screen.queryByLabelText("Comment text")).toBeNull();
+    // The comment menu has no Reply either.
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    await screen.findByLabelText("Share comment");
+    expect(screen.queryByLabelText("Reply")).toBeNull();
+    expect(submitComment).not.toHaveBeenCalled();
+  });
+
+  it("archived: voting is closed too", async () => {
+    const archivedPost: Post = { ...worldPost, interactionStatus: "archived" };
+    renderPost(archivedPost, {
+      adapters: makeAdapters({
+        lemmy: { ...signed, getComments: async () => ({ items: [] }) },
+      }),
+    });
+    expect(
+      await screen.findByText("Archived — voting and replies are closed"),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Upvote")).toBeNull();
+    expect(await screen.findByText("Comments are locked")).toBeTruthy();
+  });
+
+  it("a guest's comment attempt offers Sign in", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+    });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    expect(await screen.findByText("Sign in to comment")).toBeTruthy();
+    expect(screen.getByText("Sign in")).toBeTruthy();
+  });
+});
+
+describe("jump button (T8)", () => {
+  it("moves relative to the viewport, never wraps, long-press goes back", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+    });
+    await screen.findByText("OP top comment");
+    // Rows: 0 = c10 (root), 1 = c11 (reply), 2 = c12 (root).
+    const fab = screen.getByTestId("jump-fab");
+    fireEvent.press(fab);
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+    // The reader scrolls down into c11 by hand.
+    act(() => {
+      flash().props!.onViewableItemsChanged({
+        viewableItems: [{ index: 1 }, { index: 2 }],
+      });
+    });
+    fireEvent.press(fab);
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 2 }),
+    );
+    // Already at the last root: nothing (a warning haptic), no wrap to 0.
+    const calls = flash().scrollToIndex.mock.calls.length;
+    fireEvent.press(fab);
+    expect(flash().scrollToIndex.mock.calls.length).toBe(calls);
+    // Long-press: the previous root.
+    fireEvent(fab, "longPress");
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+});
+
+describe("find in thread (T19)", () => {
+  const automod = mapLemmyComment(
+    {
+      comment: {
+        id: 300,
+        content: "Please follow the rules.",
+        path: "0.300",
+        published: "2024-05-01T12:20:00",
+        ap_id: "https://lemmy.world/comment/300",
+      },
+      creator: { name: "AutoModerator" },
+      counts: { score: 1, child_count: 1 },
+    },
+    worldPost.id,
+    "lemmy.world",
+  );
+  const buried = mapLemmyComment(
+    {
+      comment: {
+        id: 301,
+        content: "a needle under the bot",
+        path: "0.300.301",
+        published: "2024-05-01T12:21:00",
+        ap_id: "https://lemmy.world/comment/301",
+      },
+      creator: { name: "carol" },
+      counts: { score: 1 },
+    },
+    worldPost.id,
+    "lemmy.world",
+  );
+
+  it("searches collapsed subtrees, expands them and jumps to the hit", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: {
+          getComments: async () => ({ items: [...comments, automod, buried] }),
+        },
+      }),
+      settings: { collapseAutoModerator: true },
+    });
+    await screen.findByText("OP top comment");
+    // AutoModerator starts collapsed — its reply isn't rendered.
+    await waitFor(() =>
+      expect(screen.queryByText("a needle under the bot")).toBeNull(),
+    );
+    fireEvent.press(screen.getByLabelText("Search comments"));
+    fireEvent.changeText(screen.getByLabelText("Find in thread"), "needle");
+    // Debounced: no Return needed. The hit's ancestors expand, then scroll.
+    expect(await screen.findByText("a needle under the bot")).toBeTruthy();
+    expect(await screen.findByText("1 of 1")).toBeTruthy();
+    await waitFor(() =>
+      expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: 4 }),
+      ),
+    );
+  });
+
+  it("says 'No matches' instead of '0'", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+    });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Search comments"));
+    fireEvent.changeText(screen.getByLabelText("Find in thread"), "zzzz");
+    expect(await screen.findByText("No matches")).toBeTruthy();
+  });
+});
+
+describe("focus + posting feedback (T25 / W32)", () => {
+  it("toasts when the deep-linked comment isn't in the loaded thread", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      params: { focusCommentId: "lemmy:lemmy.world:comment:999999" },
+    });
+    expect(
+      await screen.findByText("That comment isn't in the loaded thread"),
+    ).toBeTruthy();
+  });
+
+  it("scrolls to a freshly posted reply", async () => {
+    const created = mapLemmyComment(
+      {
+        comment: {
+          id: 999,
+          content: "my new reply",
+          path: "0.999",
+          published: "2024-06-01T00:00:00Z",
+          ap_id: "https://lemmy.world/comment/999",
+        },
+        creator: { name: "me" },
+        counts: { score: 1 },
+      },
+      worldPost.id,
+      "lemmy.world",
+    );
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: {
+          account: signedIn("lemmy.world"),
+          getComments: async () => ({ items: comments }),
+          submitComment: jest.fn(async () => created),
+        },
+      }),
+    });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "my new reply");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(await screen.findByText("Comment posted")).toBeTruthy();
+    await waitFor(() =>
+      expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: 3 }),
+      ),
+    );
+  });
+});
+
+describe("embedded in the split view (T13)", () => {
+  it("has no Back button", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: [] }) },
+      }),
+      params: { embedded: true },
+    });
+    await screen.findByText("No comments yet");
+    expect(screen.queryByLabelText("Back")).toBeNull();
+  });
+});
+
+describe("composer + report wiring (W1/W3/W7/W17)", () => {
+  const signedAdapters = (over: Partial<SourceAdapter> = {}) =>
+    makeAdapters({
+      lemmy: {
+        account: signedIn("lemmy.world"),
+        getComments: async () => ({ items: comments }),
+        ...over,
+      },
+    });
+
+  it("a reply shows what it answers; Quote in reply pre-fills a blockquote", async () => {
+    renderPost(worldPost, { adapters: signedAdapters() });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    fireEvent.press(await screen.findByLabelText("Quote in reply"));
+    const input = await screen.findByLabelText("Comment text");
+    expect(String(input.props.value)).toMatch(/^> OP top comment/);
+    expect(screen.getByLabelText("alice wrote")).toBeTruthy();
+    expect(screen.getByTestId("composer-identity")).toBeTruthy();
+  });
+
+  it("a failed reply stays open with an inline error + Retry (and a Sign in for auth)", async () => {
+    const submitComment = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockRejectedValueOnce(new NotAuthenticatedError());
+    renderPost(worldPost, { adapters: signedAdapters({ submitComment }) });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "my reply");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(await screen.findByLabelText("Retry")).toBeTruthy();
+    // Still open, text kept (the composer keeps the draft on rejection).
+    expect(screen.getByLabelText("Comment text").props.value).toBe("my reply");
+    fireEvent.press(screen.getByLabelText("Retry"));
+    await waitFor(() => expect(submitComment).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Sign in")).toBeTruthy();
+  });
+
+  it("reports open the report sheet through the owning adapter", async () => {
+    const spy = jest
+      .spyOn(reportFlow, "openReportFor")
+      .mockImplementation(() => {});
+    const adapters = signedAdapters({ reportContent: jest.fn() });
+    renderPost(worldPost, { adapters });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("More"));
+    fireEvent.press(await screen.findByLabelText("Report post"));
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "post",
+          target: worldPost.id,
+          adapter: adapters.lemmy,
+          community: worldPost.community,
+        }),
+      ),
+    );
+    spy.mockRestore();
+  });
+});

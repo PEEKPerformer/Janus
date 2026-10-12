@@ -1,14 +1,30 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type AccessibilityActionEvent,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { VisibleComment } from "../../core/comment-tree";
 import type { JanusId } from "../../core/ids";
 import type { Comment, ArchiveProvenance } from "../../core/model";
 import { Vote } from "../../core/vote";
-import { useTheme, type Theme } from "../theme";
+import {
+  useTheme,
+  withAlpha,
+  contrastRatio,
+  relativeLuminance,
+  lighten,
+  darken,
+  type Theme,
+} from "../theme";
 import { compactNumber, relativeTime } from "../format";
-import { Markdown } from "./Markdown";
+import { Markdown, markdownToPlainText } from "./Markdown";
 import { VoteControl } from "./VoteControl";
+import { IconButton } from "./IconButton";
+import { JText } from "./JText";
 import type { UserTag } from "../../app/userTags";
 import {
   chipColorFor,
@@ -18,17 +34,154 @@ import {
 import { MIN_BODY_CHARS } from "../aiPrefetch";
 import { userColor } from "../userColors";
 
-const MAX_INDENT = 6;
+/** Indent levels before depth stops adding margin (rails still change colour). */
+export const MAX_INDENT = 8;
+/** Points of indent per depth level. */
+export const INDENT_STEP = 10;
 
-function railColor(t: Theme, depth: number): string {
-  const rails = t.colors.depthRails;
-  return rails[(depth - 1) % rails.length];
+/** Six distinct hues for the optional "Colorful thread lines" setting. */
+const RAIL_HUES = [
+  "#e5534b",
+  "#e0823d",
+  "#c9a227",
+  "#57ab5a",
+  "#39a5cf",
+  "#8e7cf0",
+];
+/** WCAG 1.4.11 non-text contrast for a structural line. */
+const RAIL_MIN_CONTRAST = 3;
+const railCache = new Map<string, string[]>();
+
+function railRamp(t: Theme, colorful: boolean): string[] {
+  const key = `${t.colors.bg}|${colorful ? 1 : 0}|${t.colors.depthRails.join()}`;
+  const hit = railCache.get(key);
+  if (hit) return hit;
+  const bg = t.colors.bg;
+  const dark = relativeLuminance(bg) < 0.5;
+  const base = colorful ? RAIL_HUES : t.colors.depthRails;
+  const ramp = base.map((c) => {
+    if (!/^#[0-9a-f]{6}$/i.test(c)) return c;
+    let out = c;
+    for (let i = 1; i <= 20 && contrastRatio(out, bg) < RAIL_MIN_CONTRAST; i++)
+      out = dark ? lighten(c, i * 0.05) : darken(c, i * 0.05);
+    return out;
+  });
+  railCache.set(key, ramp);
+  return ramp;
+}
+
+/**
+ * The nesting rail for `depth` (≥1): a ≥3:1 line against the background,
+ * cycling through the neutral ramp — or six distinct hues when the user turned
+ * on colorful thread lines. Shared with {@link LoadMoreRow}.
+ */
+export function railColor(t: Theme, depth: number, colorful = false): string {
+  const rails = railRamp(t, colorful);
+  return rails[(Math.max(1, depth) - 1) % rails.length];
+}
+
+/** Why a comment's body is gone, from the live (un-recovered) payload. */
+export function missingReason(comment: Comment): "moderator" | "author" | null {
+  const raw = comment.body.text?.trim();
+  if (raw === "[removed]") return "moderator";
+  if (raw === "[deleted]" || comment.author.username === "[deleted]")
+    return "author";
+  return null;
+}
+
+/**
+ * What VoiceOver reads for a comment row: who, badges, score, when, then the
+ * body as plain text (or the collapsed summary). Exported for tests.
+ */
+export function commentA11yLabel(opts: {
+  comment: Comment;
+  depth: number;
+  score: number;
+  collapsed: boolean;
+  descendantCount: number;
+  edited: boolean;
+  saved: boolean;
+  isOwn: boolean;
+  isNew: boolean;
+  body: string | undefined;
+  missing: "moderator" | "author" | null;
+  aiChip?: string | null;
+}): string {
+  const c = opts.comment;
+  const parts: string[] = [c.author.handle];
+  if (c.isOP) parts.push("original poster");
+  if (c.distinguished === "moderator") parts.push("moderator");
+  if (c.distinguished === "admin") parts.push("admin");
+  if (opts.isOwn) parts.push("you");
+  if (c.isStickied) parts.push("pinned");
+  if (opts.isNew) parts.push("new");
+  if (opts.depth > 0) parts.push(`reply level ${opts.depth + 1}`);
+  if (!c.scoreHidden)
+    parts.push(
+      `${compactNumber(opts.score)} ${Math.abs(opts.score) === 1 ? "point" : "points"}`,
+    );
+  parts.push(relativeTime(c.createdAt));
+  if (opts.edited) parts.push("edited");
+  if (opts.saved) parts.push("saved");
+  if (opts.aiChip) parts.push(`AI Lens: likely ${opts.aiChip}`);
+  if (opts.collapsed) {
+    const n = opts.descendantCount;
+    parts.push(
+      n > 0
+        ? `collapsed, ${n} ${n === 1 ? "reply" : "replies"} hidden`
+        : "collapsed",
+    );
+    return parts.join(", ");
+  }
+  const text = opts.missing
+    ? opts.missing === "moderator"
+      ? "Removed by a moderator"
+      : "Deleted by the author"
+    : markdownToPlainText(opts.body ?? "");
+  return text ? `${parts.join(", ")}. ${text}` : parts.join(", ");
+}
+
+/** A micro badge (OP / MOD / ADMIN / YOU / NEW / tag / AI chip). */
+function Badge({
+  label,
+  color,
+  fill,
+  ink,
+  a11y,
+}: {
+  label: string;
+  color: string;
+  /** Solid fill (NEW, YOU); otherwise an outlined badge in `color`. */
+  fill?: string;
+  ink?: string;
+  a11y?: string;
+}) {
+  return (
+    <JText
+      variant="micro"
+      numberOfLines={1}
+      accessibilityLabel={a11y}
+      style={[
+        styles.badge,
+        fill
+          ? { color: ink ?? color, backgroundColor: fill, borderColor: fill }
+          : { color, borderColor: color },
+      ]}
+    >
+      {label}
+    </JText>
+  );
 }
 
 /**
  * A single, flat, virtualizable comment row (the tree is flattened by
- * flattenVisible). Depth shows as a capped indent + neutral rail; tapping
+ * flattenVisible). Depth shows as a capped indent + a ≥3:1 rail; tapping
  * toggles collapse. No recursion — so a huge thread can't stall the JS thread.
+ *
+ * Actions live behind long-press / the ⋯ button ({@link onOpenMenu}) and the
+ * row's swipes; the old inline action bar is opt-in (`showActionBar`).
+ * VoiceOver reads the whole comment as one element, with custom actions for
+ * vote / reply / author / more.
  */
 export const CommentItem = React.memo(function CommentItem({
   item,
@@ -40,13 +193,20 @@ export const CommentItem = React.memo(function CommentItem({
   onDelete,
   onModerate,
   onReport,
+  onOpenMenu,
+  onCollapseThread,
+  showActionBar = false,
+  saved = false,
+  isOwn = false,
   bodyOverride,
-  recovered,
+  recoveredText,
+  recoveredReason,
   onRecover,
   deleted,
   allowDownvote = true,
   isNew = false,
   searchHit = false,
+  currentMatch = false,
   tag,
   onAuthorPress,
   onAuthorLongPress,
@@ -58,7 +218,9 @@ export const CommentItem = React.memo(function CommentItem({
   onRevealAi,
   onPressAiChip,
   aiStatus,
+  aiChipNote,
   colorizeAuthor = false,
+  colorfulRails = false,
 }: {
   item: VisibleComment;
   onToggle: (id: JanusId) => void;
@@ -67,20 +229,31 @@ export const CommentItem = React.memo(function CommentItem({
   allowDownvote?: boolean;
   /** Optimistic vote override from the screen; falls back to the comment's own. */
   voteState?: { vote: Vote; score: number };
-  /** Manage actions, shown only for the user's own comment. */
+  /** Manage actions (action-bar mode), shown only for the user's own comment. */
   onEdit?: (comment: Comment) => void;
   onDelete?: (comment: Comment) => void;
-  /** Mod action entry, shown when you moderate this comment's community. */
+  /** Mod action entry (action-bar mode), when you moderate this community. */
   onModerate?: (comment: Comment) => void;
-  /** Report action, shown for others' comments when signed in. */
+  /** Report action (action-bar mode), for others' comments when signed in. */
   onReport?: (comment: Comment) => void;
+  /** Long-press / ⋯ / VoiceOver "More actions": the full comment menu. */
+  onOpenMenu?: (comment: Comment) => void;
+  /** VoiceOver "Collapse thread": fold this reply's whole root thread. */
+  onCollapseThread?: (comment: Comment) => void;
+  /** Bring back the classic inline action bar (Settings → Comments). */
+  showActionBar?: boolean;
+  /** Saved by you (optimistic) — a bookmark glyph in the meta row. */
+  saved?: boolean;
+  /** Written by the signed-in account — the YOU badge. */
+  isOwn?: boolean;
   /** Locally-edited body / deleted state (optimistic). */
   bodyOverride?: string;
   /**
    * A `[removed]`/`[deleted]` body recovered from a public archive — renders the
    * original text under a provenance caption, distinct from the "edited" marker.
    */
-  recovered?: { text: string; reason: ArchiveProvenance["reason"] };
+  recoveredText?: string;
+  recoveredReason?: ArchiveProvenance["reason"];
   /**
    * Offer to recover a `[removed]`/`[deleted]` body from a public archive on
    * tap. Shown only while the body is missing and not yet recovered; the tap is
@@ -90,15 +263,17 @@ export const CommentItem = React.memo(function CommentItem({
   deleted?: boolean;
   /** Landed after your previous visit to this thread (NEW badge). */
   isNew?: boolean;
-  /** Current find-in-thread match (row tint). */
+  /** A find-in-thread match / the focused comment (row tint). */
   searchHit?: boolean;
+  /** THE current find-in-thread match (tint + accent bar). */
+  currentMatch?: boolean;
   /** RES-style local tag for this author. */
   tag?: UserTag;
   /** Tap the author name (e.g. open profile). */
   onAuthorPress?: (comment: Comment) => void;
   /** Long-press the author name (e.g. edit tag). */
   onAuthorLongPress?: (comment: Comment) => void;
-  /** AI Lens: ask for an on-device verdict on this comment's text. */
+  /** AI Lens: ask for an on-device verdict (action-bar mode "AI?"). */
   onCheckWriting?: (comment: Comment) => void;
   /** AI Lens verdict for this comment, once judged (chip + policy input). */
   aiVerdict?: { index: number; confidence: number };
@@ -111,14 +286,18 @@ export const CommentItem = React.memo(function CommentItem({
   onRevealAi?: (comment: Comment) => void;
   /** Tap the verdict chip (screen shows the full breakdown). */
   onPressAiChip?: (comment: Comment) => void;
-  /** Transient AI Lens line ("Checking…" / "Too short to judge fairly"). */
+  /** Transient AI Lens line for a manual check ("Checking…", "Too short…"). */
   aiStatus?: string;
+  /** Automatic AI Lens outcome without a verdict — a micro chip, not a line. */
+  aiChipNote?: string;
   /**
    * Color the author name with a stable per-user hue so the same commenter is
    * the same color throughout the thread. OP keeps the accent (already their
    * marker); the OP badge still flags them.
    */
   colorizeAuthor?: boolean;
+  /** Six distinct rail hues instead of the neutral ramp. */
+  colorfulRails?: boolean;
 }) {
   const t = useTheme();
   const { comment, depth, collapsed, descendantCount, hasChildren } = item;
@@ -128,31 +307,32 @@ export const CommentItem = React.memo(function CommentItem({
     bodyOverride !== undefined;
   // Archive recovery takes precedence over the live [removed]/[deleted] body,
   // but a local optimistic delete still wins (it's the user's own action).
+  const recovered = recoveredText !== undefined;
+  const missing =
+    !recovered && !deleted && bodyOverride === undefined
+      ? missingReason(comment)
+      : null;
   const body = deleted
     ? "*[deleted]*"
-    : (recovered?.text ?? bodyOverride ?? comment.body.text)?.trim();
+    : (recoveredText ?? bodyOverride ?? comment.body.text)?.trim();
   const recoveredNote = recovered
-    ? recovered.reason === "moderator-removed"
+    ? recoveredReason === "moderator-removed"
       ? "Recovered from archive · removed by a moderator"
-      : recovered.reason === "user-deleted"
+      : recoveredReason === "user-deleted"
         ? "Recovered from archive · deleted by the author"
         : "Recovered from archive"
     : null;
-  // A live body Reddit has stripped — eligible for on-tap archive recovery.
-  const rawBody = comment.body.text?.trim();
-  const missingBody =
-    !recovered &&
-    !deleted &&
-    (rawBody === "[removed]" ||
-      rawBody === "[deleted]" ||
-      comment.author.username === "[deleted]");
+  const authorGone = comment.author.username === "[deleted]";
   const vote = voteState?.vote ?? comment.userVote;
   const score = voteState?.score ?? comment.score;
   const authorColor = comment.isOP
     ? t.colors.accentText
-    : colorizeAuthor && comment.author.username !== "[deleted]"
+    : colorizeAuthor && !authorGone
       ? userColor(comment.author.username, t.scheme)
       : t.colors.textSecondary;
+  // Votes and replies make no sense on a removed/deleted husk.
+  const canVote = !!onVote && !deleted && !missing;
+  const canReply = !!onReply && !deleted && !missing;
   const canManage = !deleted && (onEdit || onDelete || onModerate || onReport);
 
   // AI Lens: chip + the user's policy outcome. A collapse/hide veil replaces
@@ -178,41 +358,144 @@ export const CommentItem = React.memo(function CommentItem({
       : null;
   const aiDim = aiTreatment === "dim" && !!aiChip && !aiRevealed;
 
+  // Lemmy remote handles: "name@instance" — the name carries the colour, the
+  // instance is tertiary and truncates first (Voyager-style).
+  const at = comment.author.handle.indexOf("@");
+  const handleName = at > 0 ? comment.author.handle.slice(0, at) : null;
+  const handleInstance = at > 0 ? comment.author.handle.slice(at) : null;
+
+  const scoreColor =
+    vote === Vote.Up
+      ? t.colors.upvote
+      : vote === Vote.Down
+        ? t.colors.downvote
+        : t.colors.textTertiary;
+  // In action-bar mode the VoteControl already shows the score.
+  const showMetaScore = !(showActionBar && canVote);
+
+  // --- VoiceOver -----------------------------------------------------------
+  const a11yLabel = commentA11yLabel({
+    comment,
+    depth,
+    score,
+    collapsed,
+    descendantCount,
+    edited,
+    saved,
+    isOwn,
+    isNew,
+    body: aiVeil ? undefined : body,
+    missing,
+    aiChip: showAiChip ? aiChip : null,
+  });
+  const a11yActions: { name: string; label: string }[] = [];
+  if (canVote) {
+    a11yActions.push({
+      name: "upvote",
+      label: vote === Vote.Up ? "Remove upvote" : "Upvote",
+    });
+    if (allowDownvote)
+      a11yActions.push({
+        name: "downvote",
+        label: vote === Vote.Down ? "Remove downvote" : "Downvote",
+      });
+  }
+  if (canReply) a11yActions.push({ name: "reply", label: "Reply" });
+  if (onCollapseThread && depth > 0)
+    a11yActions.push({ name: "collapseThread", label: "Collapse thread" });
+  if (onAuthorPress && !authorGone)
+    a11yActions.push({
+      name: "openAuthor",
+      label: `View ${comment.author.handle}`,
+    });
+  if (aiVeil && onRevealAi)
+    a11yActions.push({ name: "revealAi", label: "Show hidden comment" });
+  if (onRecover && missing)
+    a11yActions.push({ name: "recover", label: "Recover from archive" });
+  if (onOpenMenu) a11yActions.push({ name: "more", label: "More actions" });
+  const onA11yAction = (e: AccessibilityActionEvent) => {
+    switch (e.nativeEvent.actionName) {
+      case "upvote":
+        onVote?.(comment, vote === Vote.Up ? Vote.None : Vote.Up);
+        break;
+      case "downvote":
+        onVote?.(comment, vote === Vote.Down ? Vote.None : Vote.Down);
+        break;
+      case "reply":
+        onReply?.(comment);
+        break;
+      case "collapseThread":
+        onCollapseThread?.(comment);
+        break;
+      case "openAuthor":
+        onAuthorPress?.(comment);
+        break;
+      case "revealAi":
+        onRevealAi?.(comment);
+        break;
+      case "recover":
+        onRecover?.(comment);
+        break;
+      case "more":
+        onOpenMenu?.(comment);
+        break;
+      case "activate":
+        onToggle(comment.id);
+        break;
+    }
+  };
+
+  const tinted = searchHit || currentMatch;
+
   return (
     <Pressable
       onPress={() => onToggle(comment.id)}
+      onLongPress={onOpenMenu ? () => onOpenMenu(comment) : undefined}
+      delayLongPress={350}
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
-      accessibilityLabel={`Comment by ${comment.author.handle}, level ${depth}${
-        collapsed ? `, collapsed, ${descendantCount} replies hidden` : ""
-      }`}
+      accessibilityLabel={a11yLabel}
       accessibilityHint={
-        hasChildren ? "Double tap to collapse or expand replies" : undefined
+        collapsed
+          ? "Double-tap to expand."
+          : "Double-tap to collapse. Swipe up or down for actions."
       }
+      accessibilityActions={a11yActions}
+      onAccessibilityAction={onA11yAction}
       style={[
         styles.row,
         {
-          marginLeft: indent * 12,
+          marginLeft: indent * INDENT_STEP,
           borderLeftWidth: depth > 0 ? 2 : 0,
-          borderLeftColor: depth > 0 ? railColor(t, depth) : "transparent",
+          borderLeftColor:
+            depth > 0 ? railColor(t, depth, colorfulRails) : "transparent",
           paddingLeft: depth > 0 ? 10 : t.spacing.lg,
-          paddingRight: t.spacing.lg,
+          paddingRight: onOpenMenu ? t.spacing.xs : t.spacing.lg,
           paddingVertical: t.spacing.sm + 2,
-          backgroundColor: searchHit ? t.colors.cardPressed : t.colors.bg,
+          backgroundColor: tinted
+            ? withAlpha(t.colors.accentActive, 0.14)
+            : t.colors.bg,
           borderBottomColor: t.colors.border,
-          opacity: collapsed ? 0.8 : 1,
         },
       ]}
     >
+      {currentMatch ? (
+        <View
+          pointerEvents="none"
+          style={[styles.matchBar, { backgroundColor: t.colors.accentActive }]}
+        />
+      ) : null}
       <View style={styles.metaRow}>
         <Pressable
           onPress={onAuthorPress ? () => onAuthorPress(comment) : undefined}
           onLongPress={
             onAuthorLongPress ? () => onAuthorLongPress(comment) : undefined
           }
-          disabled={!onAuthorPress && !onAuthorLongPress}
+          disabled={authorGone || (!onAuthorPress && !onAuthorLongPress)}
           hitSlop={6}
-          accessibilityRole={onAuthorPress ? "button" : undefined}
+          accessibilityRole={
+            onAuthorPress && !authorGone ? "button" : undefined
+          }
           accessibilityLabel={`${comment.author.handle}. Tap for profile, long-press to tag.`}
           style={styles.authorPress}
         >
@@ -223,58 +506,75 @@ export const CommentItem = React.memo(function CommentItem({
                 fontWeight: "700",
                 color: authorColor,
                 flexShrink: 1,
+                fontStyle: authorGone ? "italic" : "normal",
               },
             ]}
             numberOfLines={1}
           >
-            {comment.author.handle}
+            {handleName && handleInstance ? (
+              <>
+                {handleName}
+                <Text
+                  style={{ color: t.colors.textTertiary, fontWeight: "500" }}
+                >
+                  {handleInstance}
+                </Text>
+              </>
+            ) : (
+              comment.author.handle
+            )}
           </Text>
-          {tag ? (
-            <Text
-              style={[
-                styles.badge,
-                { color: tag.color, borderColor: tag.color },
-              ]}
-              numberOfLines={1}
-            >
-              {tag.label}
-            </Text>
-          ) : null}
+          {tag ? <Badge label={tag.label} color={tag.color} /> : null}
         </Pressable>
-        {isNew ? (
-          <Text
-            style={[
-              styles.badge,
-              styles.newBadge,
-              {
-                color: t.colors.onAccent,
-                backgroundColor: t.colors.accentActive,
-                borderColor: t.colors.accentActive,
-              },
-            ]}
+        {comment.author.flair?.text ? (
+          <JText
+            variant="micro"
+            tone="tertiary"
+            numberOfLines={1}
+            style={styles.flair}
           >
-            NEW
-          </Text>
+            {comment.author.flair.text}
+          </JText>
+        ) : null}
+        {isNew ? (
+          <Badge
+            label="NEW"
+            color={t.colors.onAccent}
+            fill={t.colors.accentActive}
+            ink={t.colors.onAccent}
+            a11y="new"
+          />
         ) : null}
         {comment.isOP ? (
-          <Text
-            style={[
-              styles.badge,
-              { color: t.colors.accentText, borderColor: t.colors.accentText },
-            ]}
-          >
-            OP
-          </Text>
+          <Badge
+            label="OP"
+            color={t.colors.accentText}
+            a11y="original poster"
+          />
         ) : null}
         {comment.distinguished === "moderator" ? (
-          <Text
-            style={[
-              styles.badge,
-              { color: t.colors.lemmy, borderColor: t.colors.lemmy },
-            ]}
-          >
-            MOD
-          </Text>
+          <Badge label="MOD" color={t.colors.success} a11y="moderator" />
+        ) : null}
+        {comment.distinguished === "admin" ? (
+          <Badge label="ADMIN" color={t.colors.danger} a11y="admin" />
+        ) : null}
+        {isOwn ? (
+          <Badge
+            label="YOU"
+            color={t.colors.onAccent}
+            fill={t.colors.accentActive}
+            ink={t.colors.onAccent}
+            a11y="you"
+          />
+        ) : null}
+        {comment.isStickied ? (
+          <Ionicons
+            name="pin"
+            size={12}
+            color={t.colors.success}
+            style={{ marginLeft: 5 }}
+            accessibilityLabel="pinned"
+          />
         ) : null}
         {showAiChip ? (
           <Pressable
@@ -284,27 +584,35 @@ export const CommentItem = React.memo(function CommentItem({
             accessibilityRole={onPressAiChip ? "button" : undefined}
             accessibilityLabel={`AI Lens: likely ${aiChip}. Tap for details.`}
           >
-            <Text
-              style={[styles.badge, { color: aiColor, borderColor: aiColor }]}
-              numberOfLines={1}
-            >
-              {aiChip}
-            </Text>
+            <Badge label={aiChip!} color={aiColor ?? t.colors.textTertiary} />
           </Pressable>
+        ) : aiChipNote ? (
+          <Badge label={aiChipNote} color={t.colors.textTertiary} />
         ) : null}
         <Text
           style={[
             t.type.small,
-            { color: t.colors.textTertiary, marginLeft: 6 },
+            { color: t.colors.textTertiary, marginLeft: 6, flexShrink: 0 },
           ]}
           numberOfLines={1}
         >
-          {onVote
-            ? ""
-            : `${comment.scoreHidden ? "•" : compactNumber(score)} · `}
+          {showMetaScore ? (
+            <Text style={{ color: scoreColor, fontWeight: "600" }}>
+              {comment.scoreHidden ? "↑ •" : `↑ ${compactNumber(score)}`}
+            </Text>
+          ) : null}
+          {showMetaScore ? " · " : ""}
           {relativeTime(comment.createdAt)}
           {edited ? " · edited" : ""}
         </Text>
+        {saved ? (
+          <Ionicons
+            name="bookmark"
+            size={11}
+            color={t.colors.accentText}
+            style={{ marginLeft: 5 }}
+          />
+        ) : null}
         <View style={{ flex: 1, minWidth: 8 }} />
         {collapsed && descendantCount > 0 ? (
           <Text
@@ -315,11 +623,27 @@ export const CommentItem = React.memo(function CommentItem({
           >
             +{descendantCount}
           </Text>
+        ) : collapsed ? (
+          <Ionicons
+            name="chevron-forward"
+            size={15}
+            color={t.colors.textTertiary}
+          />
         ) : hasChildren ? (
           <Ionicons
             name="chevron-down"
             size={15}
             color={t.colors.textTertiary}
+          />
+        ) : null}
+        {onOpenMenu ? (
+          <IconButton
+            icon="ellipsis-horizontal"
+            size="sm"
+            tone="tertiary"
+            label="Comment actions"
+            onPress={() => onOpenMenu(comment)}
+            style={styles.moreBtn}
           />
         ) : null}
       </View>
@@ -348,9 +672,22 @@ export const CommentItem = React.memo(function CommentItem({
         </Pressable>
       ) : (
         <>
-          {!collapsed && body ? (
-            <View style={{ marginTop: 4, opacity: aiDim ? 0.55 : 1 }}>
-              <Markdown source={body} color={t.colors.text} />
+          {!collapsed && missing ? (
+            <JText
+              variant="body"
+              tone="tertiary"
+              style={[styles.bodyGap, { fontStyle: "italic" }]}
+            >
+              {missing === "moderator"
+                ? "Removed by a moderator"
+                : "Deleted by the author"}
+            </JText>
+          ) : !collapsed && body ? (
+            <View style={[styles.bodyGap, { opacity: aiDim ? 0.55 : 1 }]}>
+              {/* key: FlashList recycles this cell for other comments — a
+                  fresh Markdown per comment means a revealed spoiler or a
+                  hidden image can't carry over (T11). */}
+              <Markdown key={comment.id} source={body} color={t.colors.text} />
             </View>
           ) : null}
           {!collapsed && recoveredNote ? (
@@ -370,7 +707,7 @@ export const CommentItem = React.memo(function CommentItem({
               </Text>
             </View>
           ) : null}
-          {!collapsed && onRecover && missingBody ? (
+          {!collapsed && onRecover && missing ? (
             <Pressable
               onPress={() => onRecover(comment)}
               hitSlop={8}
@@ -413,9 +750,13 @@ export const CommentItem = React.memo(function CommentItem({
           ) : null}
         </>
       )}
-      {!collapsed && !deleted && !aiVeil && (onReply || onVote || canManage) ? (
+      {showActionBar &&
+      !collapsed &&
+      !deleted &&
+      !aiVeil &&
+      (canReply || canVote || canManage) ? (
         <View style={styles.actionRow}>
-          {onVote ? (
+          {canVote ? (
             <VoteControl
               score={score}
               userVote={vote}
@@ -423,138 +764,62 @@ export const CommentItem = React.memo(function CommentItem({
               size={17}
               target="comment"
               allowDownvote={allowDownvote}
-              onVote={(next) => onVote(comment, next)}
+              onVote={(next) => onVote!(comment, next)}
             />
           ) : null}
-          {onReply ? (
-            <Pressable
-              onPress={() => onReply(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={`Reply to ${comment.author.handle}`}
-              style={[styles.actionBtn, onVote && { marginLeft: 8 }]}
-            >
-              <Ionicons
-                name="arrow-undo-outline"
-                size={14}
-                color={t.colors.textSecondary}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginLeft: 5 },
-                ]}
-              >
-                Reply
-              </Text>
-            </Pressable>
+          {canReply ? (
+            <ActionBtn
+              icon="arrow-undo-outline"
+              text="Reply"
+              label={`Reply to ${comment.author.handle}`}
+              color={t.colors.textSecondary}
+              onPress={() => onReply!(comment)}
+              style={canVote ? { marginLeft: 8 } : undefined}
+            />
           ) : null}
           {onCheckWriting && !aiVerdict && !aiStatus && judgeable ? (
-            <Pressable
+            <ActionBtn
+              icon="scan-outline"
+              text="AI?"
+              label="Check whether this comment reads AI-written"
+              color={t.colors.textSecondary}
               onPress={() => onCheckWriting(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Check whether this comment reads AI-written"
-              style={styles.actionBtn}
-            >
-              <Ionicons
-                name="scan-outline"
-                size={14}
-                color={t.colors.textSecondary}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginLeft: 5 },
-                ]}
-              >
-                AI?
-              </Text>
-            </Pressable>
+            />
           ) : null}
           {onEdit ? (
-            <Pressable
+            <ActionBtn
+              icon="create-outline"
+              text="Edit"
+              label="Edit comment"
+              color={t.colors.textSecondary}
               onPress={() => onEdit(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Edit comment"
-              style={styles.actionBtn}
-            >
-              <Ionicons
-                name="create-outline"
-                size={14}
-                color={t.colors.textSecondary}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginLeft: 5 },
-                ]}
-              >
-                Edit
-              </Text>
-            </Pressable>
+            />
           ) : null}
           {onDelete ? (
-            <Pressable
+            <ActionBtn
+              icon="trash-outline"
+              text="Delete"
+              label="Delete comment"
+              color={t.colors.danger}
               onPress={() => onDelete(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Delete comment"
-              style={styles.actionBtn}
-            >
-              <Ionicons
-                name="trash-outline"
-                size={14}
-                color={t.colors.danger}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.danger, marginLeft: 5 },
-                ]}
-              >
-                Delete
-              </Text>
-            </Pressable>
+            />
           ) : null}
           {onModerate ? (
-            <Pressable
+            <ActionBtn
+              icon="shield-outline"
+              text="Mod"
+              label="Moderate comment"
+              color={t.colors.accentText}
               onPress={() => onModerate(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Moderate comment"
-              style={styles.actionBtn}
-            >
-              <Ionicons
-                name="shield-outline"
-                size={14}
-                color={t.colors.accentText}
-              />
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.accentText, marginLeft: 5 },
-                ]}
-              >
-                Mod
-              </Text>
-            </Pressable>
+            />
           ) : null}
           {onReport ? (
-            <Pressable
+            <ActionBtn
+              icon="flag-outline"
+              label="Report comment"
+              color={t.colors.textTertiary}
               onPress={() => onReport(comment)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Report comment"
-              style={styles.actionBtn}
-            >
-              <Ionicons
-                name="flag-outline"
-                size={14}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
+            />
           ) : null}
         </View>
       ) : null}
@@ -562,15 +827,50 @@ export const CommentItem = React.memo(function CommentItem({
   );
 });
 
+function ActionBtn({
+  icon,
+  text,
+  label,
+  color,
+  onPress,
+  style,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  text?: string;
+  label: string;
+  color: string;
+  onPress: () => void;
+  style?: object;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[styles.actionBtn, styles.barBtn, style]}
+    >
+      <Ionicons name={icon} size={14} color={color} />
+      {text ? (
+        <Text style={[t.type.small, { color, marginLeft: 5 }]}>{text}</Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   row: { borderBottomWidth: StyleSheet.hairlineWidth },
+  matchBar: { position: "absolute", left: 0, top: 0, bottom: 0, width: 3 },
   metaRow: { flexDirection: "row", alignItems: "center" },
   authorPress: {
     flexDirection: "row",
     alignItems: "center",
     flexShrink: 1,
   },
-  newBadge: { overflow: "hidden" },
+  flair: { marginLeft: 6, flexShrink: 2 },
+  bodyGap: { marginTop: 4 },
+  moreBtn: { marginVertical: -12, marginLeft: 2 },
   actionRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
   verdictRow: {
     flexDirection: "row",
@@ -583,13 +883,12 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingRight: 12,
   },
+  barBtn: { minHeight: 32 },
   badge: {
     marginLeft: 6,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 4,
     paddingHorizontal: 4,
-    fontSize: 10,
-    fontWeight: "700",
     overflow: "hidden",
   },
 });

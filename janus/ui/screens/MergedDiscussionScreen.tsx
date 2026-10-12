@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { FlashList } from "@shopify/flash-list";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
@@ -9,14 +10,19 @@ import type { JanusId, SourceKind } from "../../core/ids";
 import { useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import { useAsync } from "../hooks";
 import { compactNumber } from "../format";
 import { SourcePill } from "../components/SourcePill";
 import { CommentItem } from "../components/CommentItem";
-import { LoadingView, ErrorView } from "../components/StateViews";
+import { ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Chip } from "../components/Chip";
-import { buildCommentTree, flattenVisible } from "../../core/comment-tree";
+import { Button } from "../components/Button";
+import { JText } from "../components/JText";
+import {
+  buildCommentTree,
+  flattenVisible,
+  type VisibleComment,
+} from "../../core/comment-tree";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MergedDiscussion">;
 
@@ -26,9 +32,55 @@ const PER_SECTION = 50;
 
 type Filter = "all" | SourceKind;
 
-interface Section {
-  post: Post;
-  comments: Comment[];
+type SectionState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ok"; comments: Comment[] };
+
+/** One row of the virtualized list (T21). */
+type Row =
+  | { type: "title"; key: string }
+  | { type: "section"; key: string; post: Post }
+  | { type: "loading"; key: string }
+  | { type: "error"; key: string; post: Post }
+  | { type: "empty"; key: string }
+  | { type: "comment"; key: string; vc: VisibleComment }
+  | { type: "more"; key: string; post: Post; remaining: number };
+
+/** "3 communities across Reddit and Lemmy" / "2 communities on Lemmy". */
+export function discussionsSubtitle(posts: Post[]): string {
+  const n = posts.length;
+  const noun = `${n} ${n === 1 ? "community" : "communities"}`;
+  const sources = new Set(posts.map((p) => p.source));
+  if (sources.size > 1) return `${noun} across Reddit and Lemmy`;
+  return `${noun} on ${sources.has("reddit") ? "Reddit" : "Lemmy"}`;
+}
+
+/**
+ * Rows for one section's comments: the first PER_SECTION visible rows, then a
+ * "N more" row counting the COMMENTS not shown (hidden replies of collapsed
+ * rows count as shown — they're one tap away here).
+ */
+export function sectionRows(
+  post: Post,
+  comments: Comment[],
+  collapsed: Set<JanusId>,
+): Row[] {
+  const all = flattenVisible(buildCommentTree(comments), collapsed, new Set());
+  const shown = all.filter((v) => !v.loadMore).slice(0, PER_SECTION);
+  const covered = shown.reduce(
+    (n, v) => n + 1 + (v.collapsed ? v.descendantCount : 0),
+    0,
+  );
+  const rows: Row[] = shown.map((vc) => ({
+    type: "comment",
+    key: `c:${vc.comment.id}`,
+    vc,
+  }));
+  const remaining = Math.max(0, comments.length - covered);
+  if (remaining > 0)
+    rows.push({ type: "more", key: `more:${post.id}`, post, remaining });
+  return rows;
 }
 
 /**
@@ -37,36 +89,52 @@ interface Section {
  * comment tagged by where it lives — without faking a single merged tree (those
  * are genuinely separate conversations with separate id-spaces). Read + collapse
  * here; tap a section header to jump into that post to vote or reply on its home
- * network. This is the cross-network payoff no single-network app can offer.
+ * network. Virtualized (one FlashList over sections + comments), and each
+ * section loads — and fails, with its own Retry — independently.
  */
 export function MergedDiscussionScreen({ route, navigation }: Props) {
   const t = useTheme();
+  const { settings } = useSettings();
   const { adapterForEntity } = useAdapters();
   const posts = route.params.posts;
   const lead = posts[0];
   const [filter, setFilter] = useState<Filter>("all");
   const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
-  const toggle = (id: JanusId) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggle = useCallback(
+    (id: JanusId) =>
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    [],
+  );
 
+  const [sections, setSections] = useState<Record<string, SectionState>>(() =>
+    Object.fromEntries(posts.map((p) => [p.id, { status: "loading" }])),
+  );
+  const load = useCallback(
+    (p: Post) => {
+      setSections((s) => ({ ...s, [p.id]: { status: "loading" } }));
+      adapterForEntity(p)
+        .getComments(p.id, {})
+        .then((page) =>
+          setSections((s) => ({
+            ...s,
+            [p.id]: { status: "ok", comments: page.items },
+          })),
+        )
+        .catch(() =>
+          setSections((s) => ({ ...s, [p.id]: { status: "error" } })),
+        );
+    },
+    [adapterForEntity],
+  );
   const postKey = posts.map((p) => p.id).join(",");
-  const { data, loading, error, reload } = useAsync<Section[]>(async () => {
-    const settled = await Promise.allSettled(
-      posts.map((p) => adapterForEntity(p).getComments(p.id, {})),
-    );
-    return posts.map((p, i) => ({
-      post: p,
-      comments:
-        settled[i].status === "fulfilled"
-          ? (settled[i] as PromiseFulfilledResult<{ items: Comment[] }>).value
-              .items
-          : [],
-    }));
+  useEffect(() => {
+    posts.forEach(load);
+    // One load per post set; retries go through `load` directly.
   }, [postKey]);
 
   const sourcesPresent = useMemo(
@@ -74,10 +142,6 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
     [postKey],
   );
   const showFilter = sourcesPresent.length > 1;
-  const sections = (data ?? []).filter(
-    (s) => filter === "all" || s.post.source === filter,
-  );
-
   const SEGMENTS: { id: Filter; label: string }[] = [
     { id: "all", label: "Both" },
     ...sourcesPresent.map((s) => ({
@@ -86,11 +150,143 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
     })),
   ];
 
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [{ type: "title", key: "title" }];
+    for (const p of posts) {
+      if (filter !== "all" && p.source !== filter) continue;
+      out.push({ type: "section", key: `s:${p.id}`, post: p });
+      const st = sections[p.id];
+      if (!st || st.status === "loading")
+        out.push({ type: "loading", key: `l:${p.id}` });
+      else if (st.status === "error")
+        out.push({ type: "error", key: `e:${p.id}`, post: p });
+      else if (st.comments.length === 0)
+        out.push({ type: "empty", key: `n:${p.id}` });
+      else out.push(...sectionRows(p, st.comments, collapsed));
+    }
+    return out;
+  }, [posts, filter, sections, collapsed]);
+
+  const openPost = useCallback(
+    (p: Post) => navigation.navigate("Post", { post: p }),
+    [navigation],
+  );
+  const openAuthor = useCallback(
+    (c: Comment) =>
+      navigation.navigate("Profile", {
+        userId: c.author.id,
+        source: c.source,
+        handle: c.author.handle,
+      }),
+    [navigation],
+  );
+
+  const renderItem = ({ item }: { item: Row }) => {
+    switch (item.type) {
+      case "title":
+        return (
+          <JText
+            variant="headline"
+            numberOfLines={3}
+            accessibilityRole="header"
+            style={styles.title}
+          >
+            {lead.title}
+          </JText>
+        );
+      case "section":
+        return (
+          <Pressable
+            onPress={() => openPost(item.post)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${item.post.community.handle} discussion, ${compactNumber(item.post.commentCount)} comments`}
+            style={({ pressed }) => [
+              styles.sectionHead,
+              {
+                backgroundColor: pressed
+                  ? t.colors.cardPressed
+                  : t.colors.bgElevated,
+                borderColor: t.colors.border,
+              },
+            ]}
+          >
+            <SourcePill
+              source={item.post.source}
+              instance={item.post.instance}
+              size="xs"
+            />
+            <JText
+              variant="label"
+              numberOfLines={1}
+              style={{ flex: 1, marginLeft: 8 }}
+            >
+              {item.post.community.handle}
+            </JText>
+            <JText variant="small" tone="tertiary">
+              {compactNumber(item.post.commentCount)} comments
+            </JText>
+            <Ionicons
+              name="open-outline"
+              size={t.iconSize.sm}
+              color={t.colors.accentText}
+              style={{ marginLeft: 8 }}
+            />
+          </Pressable>
+        );
+      case "loading":
+        return <ListSkeleton variant="row" count={2} />;
+      case "error":
+        return (
+          <View style={styles.inline}>
+            <JText variant="small" tone="danger" style={{ flex: 1 }}>
+              Couldn't load this discussion.
+            </JText>
+            <Button
+              title="Retry"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel={`Retry ${item.post.community.handle}`}
+              onPress={() => load(item.post)}
+            />
+          </View>
+        );
+      case "empty":
+        return (
+          <JText variant="small" tone="tertiary" style={styles.inlineText}>
+            No comments here yet.
+          </JText>
+        );
+      case "comment":
+        return (
+          <CommentItem
+            item={item.vc}
+            onToggle={toggle}
+            onAuthorPress={openAuthor}
+            colorizeAuthor={settings.colorizeUsernames}
+            colorfulRails={settings.colorfulThreadLines}
+          />
+        );
+      case "more":
+        return (
+          <Pressable
+            onPress={() => openPost(item.post)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open full discussion, ${item.remaining} more comments`}
+            style={styles.more}
+          >
+            <JText variant="label" tone="accent">
+              Open full discussion ({compactNumber(item.remaining)} more) →
+            </JText>
+          </Pressable>
+        );
+    }
+  };
+
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       <ScreenHeader
         title="Discussions"
-        subtitle={`${posts.length} communities across both networks`}
+        subtitle={discussionsSubtitle(posts)}
         back={() => navigation.goBack()}
       />
 
@@ -111,131 +307,21 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
-      {loading ? (
-        <LoadingView label="Gathering discussions…" />
-      ) : error ? (
-        <ErrorView error={error} onRetry={reload} />
-      ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-          <Text
-            style={[
-              t.type.headline,
-              {
-                color: t.colors.text,
-                paddingHorizontal: 16,
-                paddingTop: 12,
-              },
-            ]}
-            numberOfLines={3}
-          >
-            {lead.title}
-          </Text>
-
-          {sections.map((section) => (
-            <DiscussionSection
-              key={section.post.id}
-              section={section}
-              collapsed={collapsed}
-              onToggle={toggle}
-              onOpen={() => navigation.navigate("Post", { post: section.post })}
-            />
-          ))}
-        </ScrollView>
-      )}
-    </View>
-  );
-}
-
-function DiscussionSection({
-  section,
-  collapsed,
-  onToggle,
-  onOpen,
-}: {
-  section: Section;
-  collapsed: Set<JanusId>;
-  onToggle: (id: JanusId) => void;
-  onOpen: () => void;
-}) {
-  const t = useTheme();
-  const { settings } = useSettings();
-  const { post, comments } = section;
-  const all = useMemo(
-    () => flattenVisible(buildCommentTree(comments), collapsed, new Set()),
-    [comments, collapsed],
-  );
-  const shown = all.slice(0, PER_SECTION);
-
-  return (
-    <View style={{ marginTop: 16 }}>
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${post.community.handle} discussion`}
-        style={[
-          styles.sectionHead,
-          {
-            backgroundColor: t.colors.bgElevated,
-            borderColor: t.colors.border,
-          },
-        ]}
-      >
-        <SourcePill source={post.source} instance={post.instance} size="xs" />
-        <Text
-          style={[
-            t.type.label,
-            { color: t.colors.text, flex: 1, marginLeft: 8 },
-          ]}
-          numberOfLines={1}
-        >
-          {post.community.handle}
-        </Text>
-        <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-          {compactNumber(post.commentCount)} comments
-        </Text>
-        <Ionicons
-          name="open-outline"
-          size={t.iconSize.sm}
-          color={t.colors.accentText}
-          style={{ marginLeft: 8 }}
-        />
-      </Pressable>
-
-      {comments.length === 0 ? (
-        <Text
-          style={[t.type.small, { color: t.colors.textTertiary, padding: 16 }]}
-        >
-          No comments here yet.
-        </Text>
-      ) : (
-        shown.map((vc) => (
-          <CommentItem
-            key={vc.comment.id}
-            item={vc}
-            onToggle={onToggle}
-            colorizeAuthor={settings.colorizeUsernames}
-          />
-        ))
-      )}
-      {all.length > shown.length ? (
-        <Pressable
-          onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel="Open full discussion"
-          style={styles.more}
-        >
-          <Text style={[t.type.label, { color: t.colors.accentText }]}>
-            Open full discussion ({compactNumber(all.length - shown.length)}{" "}
-            more) →
-          </Text>
-        </Pressable>
-      ) : null}
+      <FlashList
+        data={rows}
+        keyExtractor={(r) => r.key}
+        getItemType={(r) => r.type}
+        extraData={`${settings.colorizeUsernames}-${settings.colorfulThreadLines}`}
+        renderItem={renderItem}
+        contentContainerStyle={{ paddingBottom: 40 }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  title: { paddingHorizontal: 16, paddingTop: 12 },
   segments: {
     flexDirection: "row",
     gap: 8,
@@ -247,12 +333,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: 12,
+    marginTop: 16,
     paddingHorizontal: 12,
     paddingVertical: 12,
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 10,
   },
+  inline: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  inlineText: { padding: 16 },
   more: {
     paddingHorizontal: 16,
     paddingVertical: 12,

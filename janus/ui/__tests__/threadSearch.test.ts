@@ -1,4 +1,11 @@
-import { findThreadMatches, isNewComment } from "../threadSearch";
+import {
+  ancestorIds,
+  findThreadMatchIds,
+  findThreadMatches,
+  isNewComment,
+} from "../threadSearch";
+import { buildCommentTree, flattenVisible } from "../../core/comment-tree";
+import type { Comment } from "../../core/model";
 import type { VisibleComment } from "../../core/comment-tree";
 
 const row = (
@@ -66,5 +73,43 @@ describe("isNewComment", () => {
   it("never marks your own fresh replies", () => {
     expect(isNewComment(c(200, "me"), 100, "me")).toBe(false);
     expect(isNewComment(c(200, "other"), 100, "me")).toBe(true);
+  });
+});
+
+describe("full-tree search (T19)", () => {
+  const c = (id: string, text: string, parentId?: string) =>
+    ({
+      id,
+      parentId,
+      body: { text },
+      author: { handle: "u", username: "u" },
+      createdAt: 0,
+    }) as unknown as Comment;
+  const flat = [
+    c("a", "root one"),
+    c("b", "hidden needle", "a"),
+    c("d", "deeper needle", "b"),
+    c("e", "root two"),
+  ];
+  const roots = buildCommentTree(flat);
+
+  it("finds matches inside collapsed subtrees, in thread order", () => {
+    // "a" collapsed: its subtree isn't visible…
+    const visible = flattenVisible(roots, new Set(["a" as never]));
+    expect(findThreadMatches(visible, "needle")).toEqual([]);
+    // …but the full-tree search still finds both replies.
+    const all = flattenVisible(roots, new Set());
+    expect(findThreadMatchIds(all, "needle")).toEqual(["b", "d"]);
+  });
+
+  it("walks ancestors nearest-first and survives cycles", () => {
+    const byId = new Map(flat.map((x) => [x.id as string, x]));
+    expect(ancestorIds("d", byId)).toEqual(["b", "a"]);
+    expect(ancestorIds("a", byId)).toEqual([]);
+    const loop = new Map([
+      ["x", { parentId: "y" }],
+      ["y", { parentId: "x" }],
+    ]);
+    expect(ancestorIds("x", loop)).toEqual(["y"]);
   });
 });

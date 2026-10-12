@@ -1,6 +1,7 @@
 import { Linking } from "react-native";
 import * as WebBrowser from "expo-web-browser";
-import type { Post } from "../core/model";
+import type { Comment, Post } from "../core/model";
+import { parseId } from "../core/ids";
 
 /**
  * Open an external URL safely. Post/comment bodies are untrusted, so we
@@ -158,4 +159,28 @@ export function postShareUrl(post: Post): string {
   return id
     ? `https://${post.instance}/post/${id}`
     : `https://${post.instance}`;
+}
+
+/**
+ * Canonical, shareable web URL for a comment: the Reddit comment permalink, or
+ * the Lemmy federation ap_id (falling back to the home-instance comment page).
+ */
+export function commentShareUrl(comment: Comment): string {
+  if (comment.source === "reddit") {
+    const permalink = comment.permalinkRoute?.params?.permalink;
+    return permalink
+      ? `https://www.reddit.com${permalink}`
+      : `https://www.reddit.com`;
+  }
+  const apId = comment.ext.source === "lemmy" ? comment.ext.apId : undefined;
+  if (apId) return apId;
+  let nativeId: string | undefined;
+  try {
+    nativeId = parseId(comment.id).nativeId;
+  } catch {
+    nativeId = undefined;
+  }
+  return nativeId
+    ? `https://${comment.instance}/comment/${nativeId}`
+    : `https://${comment.instance}`;
 }

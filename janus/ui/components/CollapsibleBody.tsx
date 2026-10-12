@@ -7,7 +7,11 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { useTheme, withAlpha } from "../theme";
+
+/** Stacked translucent strips → a soft fade without a gradient dependency. */
+const FADE_STEPS = [0.15, 0.35, 0.55, 0.75, 0.92];
+const FADE_STEP_H = 10;
 
 /**
  * Clamps a tall body to `collapsedHeight` with a Read more / Show less toggle.
@@ -18,9 +22,12 @@ import { useTheme } from "../theme";
 export function CollapsibleBody({
   children,
   collapsedHeight = 360,
+  fadeColor,
 }: {
   children: React.ReactNode;
   collapsedHeight?: number;
+  /** Surface behind the body (#rrggbb) — the clamp fades into it. Default bg. */
+  fadeColor?: string;
 }) {
   const t = useTheme();
   const [fullHeight, setFullHeight] = useState(0);
@@ -42,6 +49,19 @@ export function CollapsibleBody({
         }
       >
         <View onLayout={onLayout}>{children}</View>
+        {tall && collapsed ? (
+          <View style={styles.fade} pointerEvents="none">
+            {FADE_STEPS.map((a) => (
+              <View
+                key={a}
+                style={{
+                  height: FADE_STEP_H,
+                  backgroundColor: withAlpha(fadeColor ?? t.colors.bg, a),
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
       </View>
       {tall ? (
         <Pressable
@@ -70,6 +90,7 @@ export function CollapsibleBody({
 }
 
 const styles = StyleSheet.create({
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   toggle: {
     flexDirection: "row",
     alignItems: "center",

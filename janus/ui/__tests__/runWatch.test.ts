@@ -46,7 +46,9 @@ describe("adaptersForWatch (routing)", () => {
   });
 
   it("single-source watches hit just that source", () => {
-    expect(adaptersForWatch(search({ source: "reddit" }), ctx)).toEqual([reddit]);
+    expect(adaptersForWatch(search({ source: "reddit" }), ctx)).toEqual([
+      reddit,
+    ]);
     expect(adaptersForWatch(search({ source: "lemmy" }), ctx)).toEqual([lemmy]);
   });
 
@@ -116,7 +118,13 @@ describe("unseenIds (the 'N new' diff)", () => {
 });
 
 const comment = (id: string, body: string, createdAt: number) =>
-  ({ id, body: { text: body }, createdAt, author: { handle: "u/x" }, score: 1 }) as any;
+  ({
+    id,
+    body: { text: body },
+    createdAt,
+    author: { handle: "u/x" },
+    score: 1,
+  }) as any;
 
 describe("filterCommentsByQuery", () => {
   const comments = [

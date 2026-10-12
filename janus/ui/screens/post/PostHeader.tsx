@@ -1,0 +1,306 @@
+import React from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Image } from "expo-image";
+import type { Post } from "../../../core/model";
+import type { Vote } from "../../../core/vote";
+import type { UserTag } from "../../../app/userTags";
+import { useTheme } from "../../theme";
+import { relativeTime } from "../../format";
+import { isHttpUrl } from "../../links";
+import { isMediaPost } from "../../mediaSize";
+import { JText } from "../../components/JText";
+import { Chip } from "../../components/Chip";
+import { ListRow } from "../../components/ListRow";
+import { Markdown } from "../../components/Markdown";
+import { CollapsibleBody } from "../../components/CollapsibleBody";
+import { PollView } from "../../components/PollView";
+import { CrosspostCard } from "../../components/CrosspostCard";
+import { PostMedia } from "./PostMedia";
+import { LinkCard } from "./LinkCard";
+import { PostActionBar } from "./PostActionBar";
+
+/** Stable callbacks for the header (built once per screen). */
+export interface PostHeaderActions {
+  openCommunity: () => void;
+  openAuthor: () => void;
+  tagAuthor: () => void;
+  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+  checkPost: () => void;
+  openCrosspost: (p: Post) => void;
+  openDiscussions: () => void;
+  vote: (next: Vote) => void;
+  reply: () => void;
+  toggleSave: () => void;
+  share: () => void;
+}
+
+function MicroTag({ label, color }: { label: string; color: string }) {
+  return (
+    <JText
+      variant="micro"
+      style={[styles.tag, { color, borderColor: color }]}
+      numberOfLines={1}
+    >
+      {label}
+    </JText>
+  );
+}
+
+/**
+ * The post at the top of the thread (T22): community · time · tags, author,
+ * the title (a header for VoiceOver), media or a link card, the body
+ * (clamped only when huge, T23), poll, crosspost, "Discussed in N other
+ * communities" (T20), and the vote/comment/save/share bar. Memoized — the
+ * header doesn't rebuild on every comment-list render (T10).
+ */
+export const PostHeader = React.memo(function PostHeader({
+  post,
+  postBody,
+  authorTag,
+  blurNsfw,
+  blurSpoilers,
+  locked,
+  pinned,
+  vote,
+  score,
+  saved,
+  allowDownvote,
+  canVote,
+  replyLocked,
+  aiLensOn,
+  postAiVerdict,
+  companions,
+  bodyClampHeight,
+  actions,
+}: {
+  post: Post;
+  postBody: string | undefined;
+  authorTag?: UserTag;
+  blurNsfw: boolean;
+  blurSpoilers: boolean;
+  locked: boolean;
+  pinned: boolean;
+  vote: Vote;
+  score: number;
+  saved: boolean;
+  allowDownvote: boolean;
+  canVote: boolean;
+  replyLocked: boolean;
+  aiLensOn: boolean;
+  postAiVerdict: string | null;
+  companions: number;
+  /** Clamp the body only past this height (≈2.5 screens). */
+  bodyClampHeight: number;
+  actions: PostHeaderActions;
+}) {
+  const t = useTheme();
+  const sourceColor =
+    post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const edited = !!post.editedAt && post.editedAt > post.createdAt;
+  const crossPost =
+    post.ext.source === "reddit" ? post.ext.crossPost : undefined;
+  const linkUrl =
+    post.externalLink ?? post.media.find((m) => m.kind === "link")?.url;
+  const showMedia = isMediaPost(post) || !linkUrl;
+
+  return (
+    <View style={{ padding: t.spacing.lg, backgroundColor: t.colors.bg }}>
+      <View style={styles.metaRow}>
+        <Pressable
+          onPress={actions.openCommunity}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${post.community.handle}`}
+          hitSlop={6}
+          style={styles.community}
+        >
+          {isHttpUrl(post.community.icon) ? (
+            <Image
+              source={{ uri: post.community.icon }}
+              style={[styles.avatar, { borderColor: sourceColor }]}
+              contentFit="cover"
+            />
+          ) : (
+            <View style={[styles.dot, { backgroundColor: sourceColor }]} />
+          )}
+          <JText
+            variant="label"
+            numberOfLines={1}
+            style={{ flexShrink: 1, marginLeft: 8 }}
+          >
+            {post.community.handle}
+          </JText>
+        </Pressable>
+        <JText
+          variant="small"
+          tone="tertiary"
+          numberOfLines={1}
+          style={{ marginLeft: 6 }}
+        >
+          · {relativeTime(post.createdAt)}
+          {edited ? " · edited" : ""}
+        </JText>
+      </View>
+      {post.isNSFW || post.isSpoiler || pinned || locked || post.flair?.text ? (
+        <View style={styles.tags}>
+          {post.isNSFW ? (
+            <MicroTag label="NSFW" color={t.colors.danger} />
+          ) : null}
+          {post.isSpoiler ? (
+            <MicroTag label="SPOILER" color={t.colors.warning} />
+          ) : null}
+          {pinned ? <MicroTag label="PINNED" color={t.colors.success} /> : null}
+          {locked ? <MicroTag label="LOCKED" color={t.colors.warning} /> : null}
+          {post.flair?.text ? (
+            <JText
+              variant="micro"
+              tone="tertiary"
+              numberOfLines={1}
+              style={styles.flair}
+            >
+              {post.flair.text}
+            </JText>
+          ) : null}
+        </View>
+      ) : null}
+      <Pressable
+        onPress={actions.openAuthor}
+        onLongPress={actions.tagAuthor}
+        accessibilityRole="button"
+        accessibilityLabel={`View ${post.author.handle}'s profile`}
+        accessibilityHint="Long-press to tag"
+        hitSlop={6}
+        style={styles.author}
+      >
+        <JText
+          variant="small"
+          tone="accent"
+          numberOfLines={1}
+          style={{ flexShrink: 1 }}
+        >
+          by {post.author.handle}
+        </JText>
+        {authorTag ? (
+          <JText
+            variant="micro"
+            numberOfLines={1}
+            style={[
+              styles.tag,
+              { color: authorTag.color, borderColor: authorTag.color },
+            ]}
+          >
+            {authorTag.label}
+          </JText>
+        ) : null}
+      </Pressable>
+
+      <JText
+        variant="title"
+        accessibilityRole="header"
+        style={{
+          fontSize: t.type.title.fontSize + 3,
+          lineHeight: t.type.title.lineHeight + 4,
+          marginTop: t.spacing.sm,
+        }}
+      >
+        {post.title}
+      </JText>
+
+      {showMedia ? (
+        <PostMedia
+          post={post}
+          blurNsfw={blurNsfw}
+          blurSpoilers={blurSpoilers}
+          onOpenImage={actions.openImage}
+        />
+      ) : null}
+      {linkUrl ? <LinkCard post={post} url={linkUrl} /> : null}
+
+      {postBody?.trim() ? (
+        <View style={{ marginTop: t.spacing.md }}>
+          <CollapsibleBody collapsedHeight={bodyClampHeight}>
+            <Markdown source={postBody} />
+          </CollapsibleBody>
+          {aiLensOn ? (
+            postAiVerdict ? (
+              <View style={styles.aiRow}>
+                <JText variant="small" tone="secondary" numberOfLines={2}>
+                  AI Lens: {postAiVerdict}
+                </JText>
+              </View>
+            ) : (
+              <Chip
+                label="AI?"
+                icon="scan-outline"
+                onPress={actions.checkPost}
+                accessibilityLabel="Check whether this post reads AI-written"
+                style={styles.aiChip}
+              />
+            )
+          ) : null}
+        </View>
+      ) : null}
+
+      {post.poll ? <PollView poll={post.poll} /> : null}
+
+      {crossPost ? (
+        <CrosspostCard
+          post={crossPost}
+          onPress={() => actions.openCrosspost(crossPost)}
+        />
+      ) : null}
+
+      {companions > 0 ? (
+        <ListRow
+          icon="git-merge-outline"
+          title={`Discussed in ${companions} other ${
+            companions === 1 ? "community" : "communities"
+          }`}
+          accessory="chevron"
+          onPress={actions.openDiscussions}
+          position="only"
+          style={{ marginTop: t.spacing.md }}
+        />
+      ) : null}
+
+      <PostActionBar
+        score={score}
+        vote={vote}
+        scoreHidden={post.scoreHidden}
+        allowDownvote={allowDownvote}
+        canVote={canVote}
+        commentCount={post.commentCount}
+        saved={saved}
+        replyLocked={replyLocked}
+        onVote={actions.vote}
+        onReply={actions.reply}
+        onToggleSave={actions.toggleSave}
+        onShare={actions.share}
+      />
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  metaRow: { flexDirection: "row", alignItems: "center" },
+  community: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  avatar: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
+  tags: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    marginTop: 6,
+    marginLeft: -6,
+  },
+  tag: {
+    marginLeft: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    overflow: "hidden",
+  },
+  flair: { marginLeft: 6, flexShrink: 1 },
+  author: { flexDirection: "row", alignItems: "center", marginTop: 4 },
+  aiRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
+  aiChip: { alignSelf: "flex-start", marginTop: 8 },
+});
