@@ -15,6 +15,7 @@ import {
   RateLimitError,
   NetworkError,
 } from "../../core/errors";
+import { RECOMMENDED_LEMMY_INSTANCE } from "./instanceDirectory";
 
 const LEMMY_LOGIN_ERRORS = /not_logged_in|incorrect_login|missing_totp/;
 
@@ -66,7 +67,12 @@ const realFetchJson: FetchJson = async (url, init) => {
   return res.json();
 };
 
-export const DEFAULT_LEMMY_INSTANCE = "lemmy.ml";
+/**
+ * The Lemmy home a FRESH install starts on (onboarding preselects it). Installs
+ * from before the home was persisted keep lemmy.ml — AccountManager.init()
+ * migrates them via LEGACY_DEFAULT_LEMMY_INSTANCE.
+ */
+export const DEFAULT_LEMMY_INSTANCE = RECOMMENDED_LEMMY_INSTANCE;
 
 export function createLemmyAdapter(
   instance: string = DEFAULT_LEMMY_INSTANCE,

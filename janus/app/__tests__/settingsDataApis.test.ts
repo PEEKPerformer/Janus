@@ -54,7 +54,7 @@ describe("removeBrowseInstance (S9)", () => {
       ],
     });
     await expect(mgr.removeBrowseInstance("lemmy.ml")).rejects.toThrow(
-      /default/,
+      /home instance/,
     );
     await expect(mgr.removeBrowseInstance("hexbear.net")).rejects.toThrow(
       /Log out/,

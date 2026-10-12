@@ -23,7 +23,10 @@ import type {
   VoteResult,
   ResolvedRemote,
   ModAction,
+  ReportOptions,
+  UnreadCounts,
 } from "../../core/adapter";
+import { InstanceMismatchError } from "../../core/adapter";
 import type {
   Post,
   Comment,
@@ -40,6 +43,7 @@ import { Vote } from "../../core/vote";
 import { parseId, buildId, dedupKey, type JanusId } from "../../core/ids";
 import {
   CapabilityError,
+  JanusError,
   NetworkError,
   NotAuthenticatedError,
   NotFoundError,
@@ -76,7 +80,7 @@ export const LEMMY_USER_AGENT =
 export type UploadFetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: FormData },
-) => Promise<{ json: () => Promise<any> }>;
+) => Promise<{ json: () => Promise<any>; status?: number; ok?: boolean }>;
 
 export interface FetchJsonInit {
   method?: string;
@@ -190,6 +194,21 @@ export class LemmyAdapter implements SourceAdapter {
     if (!this.jwt)
       throw new NotAuthenticatedError("Log in to a Lemmy account to do that.");
     return this.jwt;
+  }
+
+  /**
+   * W2 safety net: Lemmy numeric ids only mean something on the instance that
+   * minted them. Every write asserts its target ids belong to THIS adapter's
+   * instance, so a write routed through the wrong account fails loudly instead
+   * of landing on whatever unrelated object shares that number here.
+   */
+  private assertLocal(...ids: (JanusId | undefined)[]): void {
+    for (const id of ids) {
+      if (!id) continue;
+      const inst = parseId(id).instance.toLowerCase();
+      if (inst !== this.instance.toLowerCase())
+        throw new InstanceMismatchError(this.instance, inst);
+    }
   }
 
   /** Authenticated POST of a JSON body to a v3 endpoint. */
@@ -365,6 +384,7 @@ export class LemmyAdapter implements SourceAdapter {
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
     this.requireJwt();
+    this.assertLocal(target);
     const { kind, nativeId } = parseId(target);
     const path = kind === "comment" ? "/comment/like" : "/post/like";
     const body =
@@ -381,6 +401,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async save(target: JanusId, saved: boolean): Promise<void> {
+    this.assertLocal(target);
     const { kind, nativeId } = parseId(target);
     if (kind === "comment") {
       await this.authedPost("/comment/save", {
@@ -395,9 +416,18 @@ export class LemmyAdapter implements SourceAdapter {
     }
   }
 
-  async reportContent(target: JanusId, reason: string): Promise<void> {
+  async reportContent(
+    target: JanusId,
+    reason: string,
+    opts?: ReportOptions,
+  ): Promise<void> {
     this.requireJwt();
+    this.assertLocal(target);
     const { kind, nativeId } = parseId(target);
+    // Lemmy rejects an empty reason (`report_reason_required`, W5). Fall back
+    // to the cited rule, then a generic reason, so a report never fails on it.
+    reason =
+      reason.trim() || opts?.ruleReason?.trim() || "Breaks community rules";
     if (kind === "comment") {
       await this.authedPost("/comment/report", {
         comment_id: Number(nativeId),
@@ -577,6 +607,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async setSubscription(id: JanusId, subscribed: boolean): Promise<Community> {
+    this.assertLocal(id);
     const res = await this.authedPost("/community/follow", {
       community_id: Number(parseId(id).nativeId),
       follow: subscribed,
@@ -587,9 +618,13 @@ export class LemmyAdapter implements SourceAdapter {
 
   async getTrendingCommunities(): Promise<Community[]> {
     const res = await this.fetchJson(
+      // 0.19 rejects "ActiveMonthly" ("unknown variant"); "Active" ranks
+      // mostly empty communities. TopMonth over All federated communities
+      // is the useful "what's busy" list. Never NSFW (onboarding, Search).
       this.url("/community/list", {
-        type_: "Local",
-        sort: "ActiveMonthly",
+        type_: "All",
+        sort: "TopMonth",
+        show_nsfw: "false",
         limit: 20,
       }),
       { headers: this.authHeaders() },
@@ -599,6 +634,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async submitPost(input: SubmitPostInput): Promise<Post> {
+    this.assertLocal(input.communityId);
     const body: Record<string, unknown> = {
       name: input.title,
       community_id: Number(parseId(input.communityId).nativeId),
@@ -616,6 +652,7 @@ export class LemmyAdapter implements SourceAdapter {
     postId: JanusId;
     markdown: string;
   }): Promise<Comment> {
+    this.assertLocal(input.postId, input.parentId);
     const parent = parseId(input.parentId);
     const body: Record<string, unknown> = {
       content: input.markdown,
@@ -629,6 +666,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
   async editContent(id: JanusId, markdown: string): Promise<Post | Comment> {
     this.requireJwt();
+    this.assertLocal(id);
     const { kind, nativeId } = parseId(id);
     if (kind === "comment") {
       const res = await this.fetchJson(`${this.base}/comment`, {
@@ -657,6 +695,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async deleteContent(id: JanusId): Promise<void> {
+    this.assertLocal(id);
     const { kind, nativeId } = parseId(id);
     if (kind === "comment") {
       await this.authedPost("/comment/delete", {
@@ -694,9 +733,24 @@ export class LemmyAdapter implements SourceAdapter {
         body: form,
       },
     );
-    const data = await res.json();
+    if (res.status === 413)
+      throw new NetworkError(`Image too large for ${this.instance}.`, 413);
+    if (res.status === 401 || res.status === 403)
+      throw new NotAuthenticatedError(`Sign in to ${this.instance} to upload.`);
+    let data: any;
+    try {
+      data = await res.json();
+    } catch {
+      throw new NetworkError("Image upload failed.", res.status);
+    }
     const f = data?.files?.[0];
-    if (!f?.file) throw new NetworkError("Image upload failed.");
+    if (!f?.file)
+      throw new NetworkError(
+        data?.msg === "too_large" || data?.msg === "Payload too large"
+          ? `Image too large for ${this.instance}.`
+          : "Image upload failed.",
+        res.status,
+      );
     return {
       url: pictrsUrl(this.instance, f.file),
       deleteToken: f.delete_token,
@@ -739,7 +793,31 @@ export class LemmyAdapter implements SourceAdapter {
     const hasMore = mappedPosts.length > 0 || mappedComments.length > 0;
     return { items, nextCursor: hasMore ? nextPage : undefined };
   }
+  /**
+   * Delete an uploaded pict-rs image (W14) — the user removed it before
+   * posting. Lemmy 0.19's delete route is `GET /pictrs/image/delete/{token}/
+   * {file}`. Best-effort: a non-JSON success body is fine; only typed failures
+   * (auth / network) propagate, and callers ignore those too.
+   */
+  async deleteImage(ref: { url: string; deleteToken: string }): Promise<void> {
+    this.requireJwt();
+    const file = ref.url.split("/pictrs/image/")[1]?.split("?")[0];
+    if (!file || !ref.deleteToken) return;
+    try {
+      await this.fetchJson(
+        `https://${this.instance}/pictrs/image/delete/${encodeURIComponent(
+          ref.deleteToken,
+        )}/${encodeURIComponent(file)}`,
+        { headers: this.authHeaders() },
+      );
+    } catch (e) {
+      if (e instanceof JanusError) throw e;
+      /* empty/non-JSON success body */
+    }
+  }
+
   async blockUser(id: JanusId, blocked: boolean): Promise<void> {
+    this.assertLocal(id);
     await this.authedPost("/user/block", {
       person_id: Number(parseId(id).nativeId),
       block: blocked,
@@ -759,6 +837,21 @@ export class LemmyAdapter implements SourceAdapter {
       );
     } catch {
       return 0;
+    }
+  }
+
+  async getUnreadCounts(): Promise<UnreadCounts> {
+    if (!this.jwt) return { inbox: 0, messages: 0 };
+    try {
+      const res = await this.fetchJson(this.url("/user/unread_count", {}), {
+        headers: this.authHeaders(),
+      });
+      return {
+        inbox: (res?.replies ?? 0) + (res?.mentions ?? 0),
+        messages: res?.private_messages ?? 0,
+      };
+    } catch {
+      return { inbox: 0, messages: 0 };
     }
   }
 
@@ -938,6 +1031,7 @@ export class LemmyAdapter implements SourceAdapter {
     subject?: string;
   }): Promise<void> {
     // Lemmy PMs have no subject; ignore it.
+    this.assertLocal(input.to);
     await this.authedPost("/private_message", {
       content: input.markdown,
       recipient_id: Number(parseId(input.to).nativeId),
@@ -949,6 +1043,7 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async moderate(target: JanusId, action: ModAction): Promise<void> {
+    this.assertLocal(target);
     const parsed = parseId(target);
     const numId = Number(parsed.nativeId);
     if (parsed.kind === "post") {
@@ -957,6 +1052,7 @@ export class LemmyAdapter implements SourceAdapter {
           return void (await this.authedPost("/post/remove", {
             post_id: numId,
             removed: true,
+            ...(action.reason ? { reason: action.reason } : {}),
           }));
         case "approve":
           return void (await this.authedPost("/post/remove", {
@@ -984,6 +1080,7 @@ export class LemmyAdapter implements SourceAdapter {
           return void (await this.authedPost("/comment/remove", {
             comment_id: numId,
             removed: true,
+            ...(action.reason ? { reason: action.reason } : {}),
           }));
         case "approve":
           return void (await this.authedPost("/comment/remove", {
@@ -1083,16 +1180,24 @@ export class LemmyAdapter implements SourceAdapter {
     correspondentId: JanusId,
     page: PageRequest,
   ): Promise<Page<DirectMessage>> {
-    const personId = Number(parseId(correspondentId).nativeId);
-    // Lemmy's list returns messages we RECEIVED; creator_id narrows to theirs.
-    // Sent replies aren't returned by the API, so the thread screen appends
-    // them optimistically after a successful send.
-    const msgs = await this.fetchPrivateMessages(page, personId);
+    // W20: /private_message/list returns messages in BOTH directions (sent
+    // and received). Filtering by creator_id would keep only theirs and drop
+    // your own replies on reopen, so fetch unfiltered and keep the exchange
+    // between you and them, either way round.
+    const theirs = parseId(correspondentId).nativeId;
+    const raw = await this.fetchPrivateMessages(page);
+    const msgs = raw.filter((m) =>
+      m.fromMe
+        ? parseId(m.to.id).nativeId === theirs
+        : parseId(m.from.id).nativeId === theirs,
+    );
     msgs.sort((a, b) => a.createdAt - b.createdAt);
     const pageNum = typeof page.cursor === "number" ? page.cursor : 1;
     return {
       items: msgs,
-      nextCursor: msgs.length >= (page.limit ?? 50) ? pageNum + 1 : undefined,
+      // Paged on the RAW list: a page can hold none of this thread yet still
+      // have older messages behind it.
+      nextCursor: raw.length >= (page.limit ?? 50) ? pageNum + 1 : undefined,
     };
   }
   async search(

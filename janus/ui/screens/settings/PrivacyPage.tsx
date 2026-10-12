@@ -12,6 +12,7 @@ import {
 } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { resetHints } from "../../../app/hints";
+import { resetFirstRun } from "../../../app/firstRun";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { confirmClearSeen } from "./FeedPage";
 
@@ -126,6 +127,16 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
             });
           }}
           testID="reset-tips"
+        />
+        <ActionRow
+          title="Show welcome again"
+          subtitle="Walk through setup again. Your accounts stay signed in."
+          icon="sparkles-outline"
+          onPress={() => {
+            resetFirstRun();
+            navigation.navigate("Onboarding");
+          }}
+          testID="show-welcome-again"
         />
         <ActionRow
           title="Clear image cache"

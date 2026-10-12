@@ -21,8 +21,8 @@ describe("LemmyInstanceModal", () => {
         onClose={() => {}}
       />,
     );
-    fireEvent.press(screen.getByText("beehaw.org"));
-    expect(onSelect).toHaveBeenCalledWith("beehaw.org");
+    fireEvent.press(screen.getByText("lemmy.zip"));
+    expect(onSelect).toHaveBeenCalledWith("lemmy.zip");
   });
 
   it("accepts a normalized custom instance", () => {

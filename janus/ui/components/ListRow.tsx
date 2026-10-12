@@ -27,7 +27,7 @@
  *        separator, no rounding).
  *     surface?: "card" | "none"      // row background (default "card"; "none" inside sheets)
  *     haptic?: Haptic | false        // default false ("selection" for toggles)
- *     role?: "button" | "link" | "radio" | "menuitem"   // a11y role when pressable (default "button")
+ *     role?: "button" | "link" | "radio" | "checkbox" | "menuitem"   // a11y role (default "button"); radio/checkbox report `checked` from `selected`
  *     titleLines?: number            // default 1; subtitle wraps to 2
  *     accessibilityLabel?, hint?, testID?, style?
  *   />
@@ -73,7 +73,7 @@ export interface ListRowProps {
   position?: RowPosition;
   surface?: "card" | "none";
   haptic?: Haptic | false;
-  role?: "button" | "link" | "radio" | "menuitem";
+  role?: "button" | "link" | "radio" | "checkbox" | "menuitem";
   titleLines?: number;
   accessibilityLabel?: string;
   hint?: string;
@@ -121,7 +121,7 @@ export function ListRow({
   const stackValue =
     !!value && (t.type.body.fontSize / BODY_SIZE) * (fontScale || 1) >= 1.3;
   const isToggle = accessory === "toggle";
-  const isCheckable = role === "radio";
+  const isCheckable = role === "radio" || role === "checkbox";
   const titleColor = disabled
     ? c.textTertiary
     : destructive

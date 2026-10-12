@@ -94,6 +94,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["server", "instance", "browse", "hexbear", "lemmy.world"],
   },
   {
+    id: "accounts.homeInstance",
+    label: "Home instance",
+    page: "accounts",
+    keywords: ["default instance", "home", "lemmy", "server", "make home"],
+  },
+  {
     id: "accounts.removeInstance",
     label: "Remove instance",
     page: "accounts",
@@ -105,6 +111,20 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Start on",
     page: "feed",
     keywords: ["default feed", "subscribed", "all", "local", "home", "launch"],
+  },
+  {
+    id: "feed.defaultScope",
+    label: "Start with",
+    page: "feed",
+    keywords: [
+      "sources",
+      "networks",
+      "reddit only",
+      "lemmy only",
+      "both",
+      "scope",
+      "default feed",
+    ],
   },
   {
     id: "feed.sort",
@@ -414,6 +434,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Reset tips",
     page: "privacy",
     keywords: ["hints", "onboarding", "tips"],
+  },
+  {
+    id: "privacy.showWelcome",
+    label: "Show welcome again",
+    page: "privacy",
+    keywords: ["onboarding", "welcome", "setup", "first run", "intro", "tour"],
   },
   // About
   {

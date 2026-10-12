@@ -3,6 +3,8 @@ import type { JanusId, SourceKind } from "../core/ids";
 import type { SettingsPageId } from "./settingsIndex";
 
 export type RootStackParamList = {
+  /** First-run onboarding (initial route while first-run is pending). */
+  Onboarding: undefined;
   Feed: undefined;
   /**
    * One community's feed, pushed on top of whatever you were reading (X2) —
@@ -10,8 +12,18 @@ export type RootStackParamList = {
    * native swipe-back returns to the post/profile/search you came from.
    */
   Community: { community: Community };
-  /** `focusCommentId` opens the thread scrolled to that comment (inbox taps). */
-  Post: { post: Post; focusCommentId?: string };
+  /**
+   * `focusCommentId` opens the thread scrolled to that comment (inbox taps).
+   * `embedded`: rendered inside another screen (the iPad split-view detail
+   * pane) — no Back button, delete doesn't pop. `companions`: the same content
+   * posted elsewhere (a repost-collapsed feed card), for "Other discussions".
+   */
+  Post: {
+    post: Post;
+    focusCommentId?: string;
+    embedded?: boolean;
+    companions?: Post[];
+  };
   Profile: { userId: JanusId; source: SourceKind; handle: string };
   Compose: { presetCommunity?: Community } | undefined;
   /**

@@ -23,6 +23,12 @@ export interface StoredAccount {
 
 const ACCOUNTS_KEY = "janus.accounts.v1";
 const INSTANCES_KEY = "janus.lemmyInstances.v1";
+/**
+ * The persisted Lemmy home: the always-registered instance the guest feed
+ * reads and onboarding's "Pick a home" step writes. Absent on installs from
+ * before it existed (AccountManager.init migrates those to lemmy.ml).
+ */
+const HOME_KEY = "janus.lemmyHome.v1";
 
 // Legacy single-session keys (pre-multi-account). Migrated once, then left
 // alone — clearing them is unnecessary because migration is guarded on the new
@@ -121,6 +127,33 @@ export async function removeBrowseInstance(
   );
   await saveBrowseInstances(next);
   return next;
+}
+
+/**
+ * The stored Lemmy home host, or null when none was ever saved. THROWS on a
+ * Keychain error, so the caller can tell "no home yet" from "couldn't read it"
+ * and never overwrite a real home after a transient failure.
+ */
+export async function loadHomeInstance(): Promise<string | null> {
+  const raw = await SecureStore.getItemAsync(HOME_KEY);
+  const host = raw?.trim().toLowerCase();
+  return host ? host : null;
+}
+
+export async function saveHomeInstance(instance: string): Promise<void> {
+  await SecureStore.setItemAsync(HOME_KEY, instance.trim().toLowerCase());
+}
+
+/**
+ * Did this install exist before the home was persisted? True when the
+ * multi-account store or a pre-multi-account Lemmy key is present. Must run
+ * BEFORE {@link migrateLegacyIfNeeded}, which writes the accounts key on
+ * every launch (even a brand-new install's first). Throws on Keychain errors.
+ */
+export async function hadAccountStoreBeforeLaunch(): Promise<boolean> {
+  for (const key of [ACCOUNTS_KEY, LEGACY_SESSION_KEY, LEGACY_INSTANCE_KEY])
+    if (await SecureStore.getItemAsync(key)) return true;
+  return false;
 }
 
 /**

@@ -162,8 +162,24 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     });
   };
 
+  const makeHome = async (a: SourceAdapter) => {
+    try {
+      // The old home stays as a browse instance — nothing leaves your feeds.
+      await manager.setHomeInstance(a.instance, { previous: "keep" });
+      showToast({
+        message: `${a.instance} is now your home instance`,
+        icon: "home-outline",
+        tone: "success",
+      });
+    } catch {
+      Alert.alert("Couldn't change your home instance", "Please try again.");
+    } finally {
+      bumpAccountVersion();
+    }
+  };
+
   const openLemmy = (a: SourceAdapter) => {
-    const isDefault = a.instance.toLowerCase() === manager.defaultLemmy;
+    const isHome = a.instance.toLowerCase() === manager.defaultLemmy;
     const items: ActionItem[] = a.account.isGuest
       ? [
           {
@@ -179,13 +195,20 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
             onPress: () => logout(a.account),
           },
         ];
+    if (!isHome)
+      items.push({
+        label: "Make home instance",
+        icon: "home-outline",
+        subtitle: "Your default Lemmy feed and where a guest reads from",
+        onPress: () => void makeHome(a),
+      });
     items.push({
       label: "Remove instance",
       icon: "trash-outline",
       destructive: true,
-      disabled: isDefault,
-      subtitle: isDefault
-        ? "The default instance is always available"
+      disabled: isHome,
+      subtitle: isHome
+        ? "Your home instance is always available"
         : a.account.isGuest
           ? undefined
           : "Signs you out first",
@@ -222,7 +245,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Lemmy"
-        footer="Browse any instance as a guest, or sign in to one account per instance. Your feeds mix every instance listed here."
+        footer="Browse any instance as a guest, or sign in to one account per instance. Your feeds mix every instance listed here; your home instance is always included."
       >
         {lemmyAdapters.map((a) => (
           <ListRow
@@ -230,6 +253,11 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
             icon="planet-outline"
             iconTint={t.colors.lemmy}
             title={a.instance}
+            subtitle={
+              a.instance.toLowerCase() === manager.defaultLemmy
+                ? "Home instance"
+                : undefined
+            }
             value={a.account.isGuest ? "Guest" : a.account.username}
             accessibilityLabel={`${a.instance}, ${
               a.account.isGuest ? "guest" : `signed in as ${a.account.username}`

@@ -14,6 +14,15 @@ import { showToast } from "../../components/Toast";
 import { clearSeenPosts } from "../../../app/seenPosts";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { FEED_MIXES, FEED_MODES, POST_SORTS, TIME_WINDOWS } from "./options";
+import type { DefaultScope } from "../../../app/settingsStore";
+import type { ChoiceOption } from "../../components/SettingRows";
+
+/** Which sources the root feed opens on (onboarding's "Where do you read?"). */
+const DEFAULT_SCOPES: readonly ChoiceOption<DefaultScope>[] = [
+  { id: "all", label: "Both" },
+  { id: "reddit", label: "Reddit" },
+  { id: "lemmy", label: "Lemmy" },
+];
 
 /** "Clear read posts" — shared by the Feed and Privacy pages. */
 export function confirmClearSeen(onDone?: () => void): void {
@@ -55,8 +64,16 @@ export function FeedPage({ navigation }: SettingsPageProps) {
       <SettingsGroup
         first
         header="Opening"
-        footer="Start on and Default Top range take effect the next time Janus launches."
+        footer="Start with, Start on and Default Top range take effect the next time Janus launches."
       >
+        <SegmentedRow
+          label="Start with"
+          hint="Which networks the main feed shows when Janus opens."
+          value={settings.defaultScope}
+          options={DEFAULT_SCOPES}
+          onChange={(v) => set({ defaultScope: v })}
+          testID="default-scope"
+        />
         <PickerRow
           label="Start on"
           hint={

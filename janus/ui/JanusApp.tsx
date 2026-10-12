@@ -52,9 +52,49 @@ import type { AccountManager } from "../app/AccountManager";
 import type { RootStackParamList } from "./types";
 import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider } from "./components/Toast";
+import { ReportSheetHost } from "./components/ReportSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
 import { setImageViewerOpener } from "./imageViewer";
 import { trackScreen } from "../app/analytics";
+import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
+import {
+  gatherFirstRunEvidence,
+  initFirstRun,
+  needsFirstRunEvidence,
+  shouldShowOnboarding,
+} from "../app/firstRun";
+import {
+  hasLegacyKeychainSettings,
+  hasPriorSettings,
+} from "../app/settingsStore";
+import { loadAccounts } from "../app/accountStore";
+
+/**
+ * Launch order matters: first-run evidence (MMKV settings, the legacy
+ * Keychain settings key, stored accounts) is read BEFORE AccountManager.init()
+ * runs migrateLegacyIfNeeded (writes the accounts store) and before
+ * SettingsProvider runs migrateSettings (writes the MMKV marker) — otherwise
+ * a fresh install would look like an existing one, or vice versa. Exported
+ * for tests; never throws.
+ */
+export async function prepareLaunch(
+  manager: Pick<AccountManager, "init">,
+  opts: { demo?: boolean } = {},
+): Promise<void> {
+  try {
+    const evidence = needsFirstRunEvidence()
+      ? await gatherFirstRunEvidence({
+          priorSettings: hasPriorSettings,
+          legacyKeychainSettings: hasLegacyKeychainSettings,
+          storedAccounts: loadAccounts,
+        })
+      : null;
+    initFirstRun(evidence, opts);
+  } catch {
+    /* first-run bookkeeping must never block launch */
+  }
+  await manager.init().catch(() => {});
+}
 
 /** Screen-view analytics: route names only, never params (params carry ids). */
 function reportCurrentScreen() {
@@ -189,12 +229,17 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
       oledBlack={settings.oledBlack}
     >
       <StatusBar style={scheme === "light" ? "dark" : "light"} />
-      <AdapterProvider manager={manager} initialSource="lemmy">
+      <AdapterProvider
+        manager={manager}
+        initialSource={settings.defaultScope === "reddit" ? "reddit" : "lemmy"}
+        initialScope={settings.defaultScope}
+      >
         <BackgroundPackService />
         <ToastProvider>
           <NavShell />
           <LoginHost />
           <DeepLinkHandler navRef={navRef} />
+          <ReportSheetHost />
         </ToastProvider>
       </AdapterProvider>
     </ThemeProvider>
@@ -243,6 +288,11 @@ function NavShell() {
   // restored so the user stays on the same screen.
   const { fontScale } = useWindowDimensions();
   const navState = useRef<NavState | undefined>(undefined);
+  // Fresh installs (and a resumed, half-finished flow) open on Onboarding;
+  // frozen for the session so finishing it can't re-route the navigator.
+  const [initialRoute] = useState<"Onboarding" | "Feed">(() =>
+    shouldShowOnboarding() ? "Onboarding" : "Feed",
+  );
   return (
     <NavigationContainer
       key={`font-${fontScale}`}
@@ -255,7 +305,19 @@ function NavShell() {
         reportCurrentScreen();
       }}
     >
-      <Stack.Navigator screenOptions={screenOptions}>
+      <Stack.Navigator
+        screenOptions={screenOptions}
+        initialRouteName={initialRoute}
+      >
+        <Stack.Screen
+          name="Onboarding"
+          component={OnboardingScreen}
+          options={{
+            headerShown: false,
+            gestureEnabled: false,
+            animation: "fade",
+          }}
+        />
         <Stack.Screen
           name="Feed"
           component={FeedScreen}
@@ -397,12 +459,11 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
   // the tree, so AdapterProvider sees the populated registry.
   useEffect(() => {
     let cancelled = false;
-    manager
-      .init()
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setReady(true);
-      });
+    void prepareLaunch(manager, {
+      demo: process.env.EXPO_PUBLIC_DEMO === "1",
+    }).finally(() => {
+      if (!cancelled) setReady(true);
+    });
     return () => {
       cancelled = true;
     };

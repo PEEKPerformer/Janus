@@ -28,6 +28,8 @@ export type LinkHandling = "in-app" | "browser";
  * whose centre of gravity is one network. Single-source feeds ignore this.
  */
 export type FeedMix = "balanced" | "reddit" | "lemmy";
+/** Which sources the root feed opens on: both merged, or just one. */
+export type DefaultScope = "all" | "reddit" | "lemmy";
 /** What a feed opens as when it has no per-community override. */
 export type FeedView = "list" | "gallery";
 
@@ -44,6 +46,21 @@ export interface SwipeConfig {
   rightLong: SwipeActionId;
   leftShort: SwipeActionId;
   leftLong: SwipeActionId;
+}
+
+/** Comment swipe slots also reply and collapse (comment-only actions). */
+export type CommentSwipeActionId =
+  | SwipeActionId
+  | "reply"
+  | "collapse"
+  | "collapseThread";
+
+/** The four swipe slots for comment rows in a thread (separate from posts). */
+export interface CommentSwipeConfig {
+  rightShort: CommentSwipeActionId;
+  rightLong: CommentSwipeActionId;
+  leftShort: CommentSwipeActionId;
+  leftLong: CommentSwipeActionId;
 }
 
 export interface PostFilters {
@@ -96,6 +113,8 @@ export interface JanusSettings {
   // Feed behaviour
   defaultFeed: FeedMode;
   feedMix: FeedMix;
+  /** Sources the root feed opens on (onboarding writes it from "Where do you read?"). */
+  defaultScope: DefaultScope;
   defaultPostSort: string;
   topTimeWindow: TimeWindow;
   defaultCommentSort: string;
@@ -108,6 +127,10 @@ export interface JanusSettings {
   rememberCommunitySort: boolean;
   /** Start AutoModerator comments collapsed. */
   collapseAutoModerator: boolean;
+  /** Show the classic inline action row (vote · reply · …) under each comment. */
+  showCommentActionBar: boolean;
+  /** Six distinct hues for comment nesting rails instead of the neutral ramp. */
+  colorfulThreadLines: boolean;
   /**
    * Give every commenter in a thread a stable color derived from their name,
    * so the same person is the same color throughout a back-and-forth.
@@ -138,9 +161,18 @@ export interface JanusSettings {
   haptics: boolean;
   // Gestures
   swipe: SwipeConfig;
+  commentSwipe: CommentSwipeConfig;
   // Filters & blocks
   filters: PostFilters;
 }
+
+/** Hydra-style comment defaults: right votes, left replies / collapses. */
+export const DEFAULT_COMMENT_SWIPE: CommentSwipeConfig = {
+  rightShort: "upvote",
+  rightLong: "downvote",
+  leftShort: "reply",
+  leftLong: "collapse",
+};
 
 export const DEFAULT_SWIPE: SwipeConfig = {
   rightShort: "upvote",
@@ -163,6 +195,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   defaultFeedView: "list",
   defaultFeed: "subscribed",
   feedMix: "balanced",
+  defaultScope: "all",
   defaultPostSort: "hot",
   topTimeWindow: "day",
   defaultCommentSort: "top",
@@ -171,6 +204,8 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   hideSeenPosts: false,
   rememberCommunitySort: true,
   collapseAutoModerator: false,
+  showCommentActionBar: false,
+  colorfulThreadLines: false,
   colorizeUsernames: true,
   shareUsageData: false,
   splitView: true,
@@ -181,6 +216,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   readerMode: false,
   haptics: true,
   swipe: { ...DEFAULT_SWIPE },
+  commentSwipe: { ...DEFAULT_COMMENT_SWIPE },
   filters: {
     keywords: [],
     mutedCommunities: [],
@@ -234,6 +270,27 @@ function coerceSwipe(v: unknown): SwipeConfig {
     SWIPE_ACTIONS.includes(o[k] as SwipeActionId)
       ? (o[k] as SwipeActionId)
       : DEFAULT_SWIPE[k];
+  return {
+    rightShort: pick("rightShort"),
+    rightLong: pick("rightLong"),
+    leftShort: pick("leftShort"),
+    leftLong: pick("leftLong"),
+  };
+}
+
+const COMMENT_SWIPE_ACTIONS: readonly CommentSwipeActionId[] = [
+  ...SWIPE_ACTIONS,
+  "reply",
+  "collapse",
+  "collapseThread",
+];
+
+function coerceCommentSwipe(v: unknown): CommentSwipeConfig {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const pick = (k: keyof CommentSwipeConfig): CommentSwipeActionId =>
+    COMMENT_SWIPE_ACTIONS.includes(o[k] as CommentSwipeActionId)
+      ? (o[k] as CommentSwipeActionId)
+      : DEFAULT_COMMENT_SWIPE[k];
   return {
     rightShort: pick("rightShort"),
     rightLong: pick("rightLong"),
@@ -300,6 +357,11 @@ export function coerceSettings(raw: unknown): JanusSettings {
       ["balanced", "reddit", "lemmy"] as const,
       "balanced",
     ),
+    defaultScope: oneOf(
+      o.defaultScope,
+      ["all", "reddit", "lemmy"] as const,
+      "all",
+    ),
     defaultPostSort:
       typeof o.defaultPostSort === "string" ? o.defaultPostSort : "hot",
     topTimeWindow: oneOf(
@@ -323,6 +385,14 @@ export function coerceSettings(raw: unknown): JanusSettings {
     collapseAutoModerator:
       typeof o.collapseAutoModerator === "boolean"
         ? o.collapseAutoModerator
+        : false,
+    showCommentActionBar:
+      typeof o.showCommentActionBar === "boolean"
+        ? o.showCommentActionBar
+        : false,
+    colorfulThreadLines:
+      typeof o.colorfulThreadLines === "boolean"
+        ? o.colorfulThreadLines
         : false,
     colorizeUsernames:
       typeof o.colorizeUsernames === "boolean" ? o.colorizeUsernames : true,
@@ -348,6 +418,7 @@ export function coerceSettings(raw: unknown): JanusSettings {
     readerMode: typeof o.readerMode === "boolean" ? o.readerMode : false,
     haptics: typeof o.haptics === "boolean" ? o.haptics : true,
     swipe: coerceSwipe(o.swipe),
+    commentSwipe: coerceCommentSwipe(o.commentSwipe),
     filters: coerceFilters(o.filters),
   };
 }
@@ -372,6 +443,32 @@ function coerceFilters(raw: unknown): PostFilters {
     mutedLabels,
     wholeWords: typeof f.wholeWords === "boolean" ? f.wholeWords : false,
   };
+}
+
+/**
+ * First-run evidence: has this install ever run a settings-aware build? True
+ * when MMKV holds the migration marker or a settings blob. Must be read before
+ * {@link migrateSettings} first runs (it writes the marker even on a fresh
+ * install). Never throws.
+ */
+export function hasPriorSettings(): boolean {
+  try {
+    return store.getString(MIGRATED_KEY) === "1" || !!store.getString(KEY);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * First-run evidence: the pre-MMKV Keychain settings blob is still present
+ * (an upgrade from a build that predates MMKV settings). Never throws.
+ */
+export async function hasLegacyKeychainSettings(): Promise<boolean> {
+  try {
+    return !!(await SecureStore.getItemAsync(LEGACY_KEY));
+  } catch {
+    return false;
+  }
 }
 
 /**
