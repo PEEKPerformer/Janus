@@ -6,6 +6,8 @@ import {
 import type { AdapterMap } from "../AdapterContext";
 import type { Post } from "../../core/model";
 import type { Page } from "../../core/pagination";
+import { ForbiddenError, NetworkError } from "../../core/errors";
+import { AggregateFeedError } from "../feedFailures";
 
 function post(id: string, source: "reddit" | "lemmy"): Post {
   return { id, source, title: id } as unknown as Post;
@@ -20,12 +22,18 @@ function makeAdapters(
   const lemmyCalls: unknown[] = [];
   const adapters = {
     reddit: {
+      source: "reddit",
+      instance: "www.reddit.com",
+      account: { isGuest: true },
       getFeed: async (_q: unknown, page: { cursor?: unknown }) => {
         redditCalls.push(page.cursor);
         return reddit(page.cursor);
       },
     },
     lemmy: {
+      source: "lemmy",
+      instance: "lemmy.ml",
+      account: { isGuest: true },
       getFeed: async (_q: unknown, page: { cursor?: unknown }) => {
         lemmyCalls.push(page.cursor);
         return lemmy(page.cursor);
@@ -129,10 +137,11 @@ describe("createUnifiedFeed", () => {
     expect(page.nextCursor).toBeUndefined();
   });
 
-  it("survives one source failing — shows the other", async () => {
+  it("survives one source failing — shows the other and reports the failure", async () => {
+    const blocked = new ForbiddenError();
     const { adapters } = makeAdapters(
       () => {
-        throw new Error("reddit needs login");
+        throw blocked;
       },
       () => ({ items: [post("l1", "lemmy")], nextCursor: "lC2" }),
     );
@@ -144,18 +153,72 @@ describe("createUnifiedFeed", () => {
       r: null,
       l: "lC2",
     });
+    // …but the failure is on the page, not swallowed.
+    expect(page.partialFailures).toEqual([
+      {
+        key: "r",
+        source: "reddit",
+        instance: "www.reddit.com",
+        guest: true,
+        error: blocked,
+      },
+    ]);
   });
 
-  it("throws only when every attempted source fails", async () => {
-    const { adapters } = makeAdapters(
+  it("a load-more failure keeps that source's cursor so the next page retries it", async () => {
+    const { adapters, lemmyCalls } = makeAdapters(
+      () => ({ items: [post("r2", "reddit")], nextCursor: "rC3" }),
       () => {
-        throw new Error("reddit down");
-      },
-      () => {
-        throw new Error("lemmy down");
+        throw new NetworkError("Couldn't reach lemmy.ml.");
       },
     );
     const fetchPage = createUnifiedFeed(adapters, {});
-    await expect(fetchPage({ limit: 25 })).rejects.toThrow(/down/);
+    const page = await fetchPage({
+      cursor: JSON.stringify({ r: "rC2", l: "lC2" }),
+      limit: 25,
+    });
+    expect(lemmyCalls).toEqual(["lC2"]);
+    expect(JSON.parse(page.nextCursor as string)).toEqual({
+      r: "rC3",
+      l: "lC2",
+    });
+    expect(page.partialFailures?.map((f) => f.key)).toEqual(["l"]);
+  });
+
+  it("when every source fails, throws an aggregate naming each source's own reason", async () => {
+    const { adapters } = makeAdapters(
+      () => {
+        throw new ForbiddenError();
+      },
+      () => {
+        throw new NetworkError("Couldn't reach lemmy.ml.");
+      },
+    );
+    const fetchPage = createUnifiedFeed(adapters, {});
+    const err = await fetchPage({ limit: 25 }).catch((e) => e);
+    expect(err).toBeInstanceOf(AggregateFeedError);
+    expect((err as AggregateFeedError).failures.map((f) => f.key)).toEqual([
+      "r",
+      "l",
+    ]);
+    // Not "Reddit + Lemmy refused the request" — each source, its own reason.
+    expect(err.message).toBe(
+      "Reddit blocked the request (sign in to Reddit to include it). lemmy.ml couldn't be reached.",
+    );
+  });
+
+  it("a lone attempted source that fails throws its own error", async () => {
+    const own = new NetworkError("Couldn't reach lemmy.ml.");
+    const { adapters } = makeAdapters(
+      () => ({ items: [] }),
+      () => {
+        throw own;
+      },
+    );
+    const fetchPage = createUnifiedFeed(adapters, {});
+    // reddit exhausted, lemmy still open → only lemmy is attempted.
+    await expect(
+      fetchPage({ cursor: JSON.stringify({ r: null, l: "lC2" }), limit: 25 }),
+    ).rejects.toBe(own);
   });
 });

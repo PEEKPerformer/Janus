@@ -121,8 +121,9 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
 
   // Let navigation-free renderers (markdown images) open the image viewer.
   useEffect(() => {
-    setImageViewerOpener((images, index) => {
-      if (navRef.isReady()) navRef.navigate("ImageViewer", { images, index });
+    setImageViewerOpener((images, index, placeholders) => {
+      if (navRef.isReady())
+        navRef.navigate("ImageViewer", { images, index, placeholders });
     });
     return () => setImageViewerOpener(null);
   }, []);

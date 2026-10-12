@@ -66,7 +66,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const inCommunity = route.params?.community ?? null;
 
   const [scope, setScope] = useState<Scope>("posts");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(route.params?.query ?? "");
   const [sort, setSort] = useState("relevance");
   const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);

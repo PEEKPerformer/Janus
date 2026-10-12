@@ -18,9 +18,14 @@ import {
 } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Ionicons } from "@expo/vector-icons";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import {
+  Gesture,
+  GestureDetector,
+  type PanGesture,
+} from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -59,6 +64,7 @@ import {
   addressLabel,
   removeGroup,
   saveGroup,
+  updateGroup,
   type CommunityAddress,
   type FeedGroup,
 } from "../../app/feedGroups";
@@ -142,8 +148,90 @@ export interface CommunityDrawerProps {
   onOpenAbout?: (community: Community) => void;
   /** When the drawer opens, focus the "Jump to community…" field (title tap). */
   focusSearch?: boolean;
-  /** Left-edge swipe-to-open (default on). */
+  /** Left-edge swipe-to-open via the drawer's own 20pt strip (default on). */
   edgeSwipeEnabled?: boolean;
+  /**
+   * Motion owned by the host (from {@link useDrawerMotion}). Lets the host wrap
+   * its OWN content in `motion.edgePan`, so the edge swipe lives on the feed
+   * itself instead of a sibling strip that swallows taps and scrolls — pass
+   * `edgeSwipeEnabled={false}` alongside it.
+   */
+  motion?: DrawerMotion;
+}
+
+export interface DrawerMotion {
+  /** Panel translateX: 0 = open, -width = closed. */
+  tx: SharedValue<number>;
+  /** Panel/scrim opacity (Reduce Motion fades instead of sliding). */
+  fade: SharedValue<number>;
+  /** Panel width for the current window. */
+  width: number;
+  /** Set when a gesture already animated the panel, so the open effect doesn't. */
+  gestureDriven: React.MutableRefObject<boolean>;
+  /**
+   * Left-edge pan that drags the closed drawer open with the finger. Its hit
+   * area is only the leftmost {@link DRAWER_EDGE_WIDTH}pt of whatever view it
+   * wraps; it activates on horizontal movement and fails on vertical, so taps
+   * and scrolls that start in the strip pass through to the content.
+   */
+  edgePan: PanGesture;
+}
+
+/**
+ * The drawer's motion state + edge-open gesture. The drawer calls it for
+ * itself; a host that wants the edge swipe on its own content calls it too
+ * and passes the result as `motion`.
+ */
+export function useDrawerMotion(
+  open: boolean,
+  onOpenChange: (open: boolean) => void,
+): DrawerMotion {
+  const { width: winW } = useWindowDimensions();
+  const W = Math.round(Math.min(winW * 0.86, 360));
+  const tx = useSharedValue(open ? 0 : -W);
+  const fade = useSharedValue(open ? 1 : 0);
+  const gestureDriven = useRef(false);
+  const openChangeRef = useRef(onOpenChange);
+  openChangeRef.current = onOpenChange;
+
+  const openFromEdge = useCallback(() => {
+    gestureDriven.current = true;
+    playHaptic("light");
+    openChangeRef.current(true);
+  }, []);
+
+  const edgePan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!open)
+        .hitSlop({ left: 0, width: DRAWER_EDGE_WIDTH })
+        .activeOffsetX(10)
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          fade.value = 1;
+          tx.value = Math.min(0, -W + Math.max(0, e.translationX));
+        })
+        .onEnd((e, success) => {
+          if (success && (e.translationX > W * 0.33 || e.velocityX > 500)) {
+            tx.value = withSpring(0, {
+              ...SPRING.gentle,
+              velocity: e.velocityX,
+            });
+            runOnJS(openFromEdge)();
+          } else {
+            tx.value = withSpring(-W, {
+              ...SPRING.gentle,
+              velocity: e.velocityX,
+            });
+          }
+        }),
+    [W, open, openFromEdge],
+  );
+
+  return useMemo(
+    () => ({ tx, fade, width: W, gestureDriven, edgePan }),
+    [tx, fade, W, edgePan],
+  );
 }
 
 type Item =
@@ -250,12 +338,13 @@ function CommunityDrawerImpl({
   onOpenAbout,
   focusSearch = false,
   edgeSwipeEnabled = true,
+  motion,
 }: CommunityDrawerProps) {
   const t = useTheme();
   const c = t.colors;
   const insets = useSafeAreaInsets();
-  const { width: winW } = useWindowDimensions();
-  const W = Math.round(Math.min(winW * 0.86, 360));
+  const ownMotion = useDrawerMotion(open, onOpenChange);
+  const { tx, fade, width: W, gestureDriven, edgePan } = motion ?? ownMotion;
   const reduceMotion = useReduceMotion();
   const {
     manager,
@@ -293,10 +382,6 @@ function CommunityDrawerImpl({
   };
 
   // ── Motion ────────────────────────────────────────────────────────────────
-  const tx = useSharedValue(open ? 0 : -W);
-  const fade = useSharedValue(open ? 1 : 0);
-  const gestureDriven = useRef(false);
-
   useEffect(() => {
     if (open) {
       setEverOpened(true);
@@ -329,41 +414,10 @@ function CommunityDrawerImpl({
     if (!open) tx.value = -W;
   }, [W]);
 
-  const openFromEdge = useCallback(() => {
-    gestureDriven.current = true;
-    playHaptic("light");
-    openChangeRef.current(true);
-  }, []);
   const closeFromDrag = useCallback(() => {
     gestureDriven.current = true;
     openChangeRef.current(false);
   }, []);
-
-  const edgePan = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetX(10)
-        .failOffsetY([-12, 12])
-        .onUpdate((e) => {
-          fade.value = 1;
-          tx.value = Math.min(0, -W + Math.max(0, e.translationX));
-        })
-        .onEnd((e, success) => {
-          if (success && (e.translationX > W * 0.33 || e.velocityX > 500)) {
-            tx.value = withSpring(0, {
-              ...SPRING.gentle,
-              velocity: e.velocityX,
-            });
-            runOnJS(openFromEdge)();
-          } else {
-            tx.value = withSpring(-W, {
-              ...SPRING.gentle,
-              velocity: e.velocityX,
-            });
-          }
-        }),
-    [W, openFromEdge],
-  );
 
   const makeClosePan = useCallback(
     () =>
@@ -603,9 +657,29 @@ function CommunityDrawerImpl({
     });
   };
 
-  const addToGroup = async (g: FeedGroup, row: CommunityRowData) => {
-    await saveGroup({ ...g, members: [...g.members, addressOf(row)] });
+  /** Edit the STORED group (serialized); false + a toast on a storage error. */
+  const editGroup = async (
+    id: string,
+    fn: (g: FeedGroup) => FeedGroup | null,
+  ): Promise<boolean> => {
+    try {
+      await updateGroup(id, fn);
+    } catch {
+      showToast({ message: "Couldn't save the group.", tone: "warning" });
+      return false;
+    }
     await reloadGroups();
+    return true;
+  };
+
+  const addToGroup = async (g: FeedGroup, row: CommunityRowData) => {
+    const addr = addressOf(row);
+    const ok = await editGroup(g.id, (cur) =>
+      cur.members.some((m) => sameAddress(m, addr))
+        ? null
+        : { ...cur, members: [...cur.members, addr] },
+    );
+    if (!ok) return;
     showToast({
       message: `Added ${row.handle} to ${g.name}`,
       icon: "checkmark-circle",
@@ -805,8 +879,7 @@ function CommunityDrawerImpl({
               async (name) => {
                 const trimmed = (name ?? "").trim();
                 if (!trimmed) return;
-                await saveGroup({ ...g, name: trimmed });
-                await reloadGroups();
+                await editGroup(g.id, (cur) => ({ ...cur, name: trimmed }));
               },
               "plain-text",
               g.name,
@@ -830,16 +903,18 @@ function CommunityDrawerImpl({
                         onPress: () => {},
                       },
                     ]
-                  : g.members.map((m, i) => ({
+                  : g.members.map((m) => ({
                       label: addressLabel(m),
                       icon: "remove-circle-outline" as const,
                       destructive: true,
                       onPress: async () => {
-                        await saveGroup({
-                          ...g,
-                          members: g.members.filter((_, j) => j !== i),
-                        });
-                        await reloadGroups();
+                        const ok = await editGroup(g.id, (cur) => ({
+                          ...cur,
+                          members: cur.members.filter(
+                            (x) => !sameAddress(x, m),
+                          ),
+                        }));
+                        if (!ok) return;
                         showToast({ message: `Removed ${addressLabel(m)}` });
                       },
                     })),
@@ -1200,8 +1275,16 @@ function CommunityDrawerImpl({
       else if (only.type === "fav") selectRow(only.fav);
       return;
     }
+    // Only a FINISHED answer to THIS query: during the debounce (or while more
+    // sources are still answering) the rows on screen belong to the previous
+    // query, or may not stay a single match.
+    const remoteSettled = remote.resultsQuery === q && !remote.loading;
     const remoteRows = items.filter((i) => i.type === "remote");
-    if (localJumpTargets.length === 0 && remoteRows.length === 1) {
+    if (
+      remoteSettled &&
+      localJumpTargets.length === 0 &&
+      remoteRows.length === 1
+    ) {
       const r = remoteRows[0];
       if (r.type === "remote") selectRow(r.c, r.c);
       return;
@@ -1803,28 +1886,32 @@ function CommunityDrawerImpl({
                   ) : null}
                 </View>
 
+                {/* The scrubber gets its own gutter beside the list instead
+                    of floating over the rows' trailing pin stars. */}
                 <View style={styles.listWrap}>
-                  <FlashList
-                    ref={listRef}
-                    data={items}
-                    renderItem={renderItem}
-                    keyExtractor={(it) => it.key}
-                    getItemType={(it) => it.type}
-                    extraData={{
-                      currentCommunityId,
-                      currentGroupId,
-                      currentMode,
-                      hasActiveSelection,
-                      feedScope,
-                      pinnedIds,
-                      origin: effectiveOrigin,
-                    }}
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode="on-drag"
-                    automaticallyAdjustKeyboardInsets
-                    contentContainerStyle={{ paddingBottom: t.spacing.lg }}
-                    showsVerticalScrollIndicator={letters.length === 0}
-                  />
+                  <View style={styles.listFill}>
+                    <FlashList
+                      ref={listRef}
+                      data={items}
+                      renderItem={renderItem}
+                      keyExtractor={(it) => it.key}
+                      getItemType={(it) => it.type}
+                      extraData={{
+                        currentCommunityId,
+                        currentGroupId,
+                        currentMode,
+                        hasActiveSelection,
+                        feedScope,
+                        pinnedIds,
+                        origin: effectiveOrigin,
+                      }}
+                      keyboardShouldPersistTaps="handled"
+                      keyboardDismissMode="on-drag"
+                      automaticallyAdjustKeyboardInsets
+                      contentContainerStyle={{ paddingBottom: t.spacing.lg }}
+                      showsVerticalScrollIndicator={letters.length === 0}
+                    />
+                  </View>
                   {!q && letters.length > 1 ? (
                     <AlphabetScrubber
                       letters={letters}
@@ -1943,9 +2030,11 @@ function FooterTile({
 
 /**
  * Right-edge A–Z index (D26): touch or drag to jump; a selection haptic per
- * letter crossed. VoiceOver: an adjustable element (swipe up/down).
+ * letter crossed. VoiceOver: an adjustable element (swipe up/down). Each touch
+ * starts fresh, so tapping the same letter again (after scrolling away by
+ * hand) jumps again. Exported for tests.
  */
-function AlphabetScrubber({
+export function AlphabetScrubber({
   letters,
   onLetter,
 }: {
@@ -1953,32 +2042,37 @@ function AlphabetScrubber({
   onLetter: (letter: string) => void;
 }) {
   const t = useTheme();
-  const [height, setHeight] = useState(0);
   const [current, setCurrent] = useState<string>();
   const last = useRef<string | undefined>(undefined);
+  // Read through refs so the gesture is built once and never goes stale.
+  const height = useRef(0);
+  const latest = useRef({ letters, onLetter });
+  latest.current = { letters, onLetter };
 
-  const pick = useCallback(
-    (y: number) => {
-      if (!height || letters.length === 0) return;
-      const i = Math.max(
-        0,
-        Math.min(letters.length - 1, Math.floor((y / height) * letters.length)),
-      );
-      const l = letters[i];
-      if (l !== last.current) {
-        last.current = l;
-        setCurrent(l);
-        playHaptic("selection");
-        onLetter(l);
-      }
-    },
-    [height, letters, onLetter],
-  );
+  const pick = useCallback((y: number) => {
+    const { letters: ls, onLetter: jump } = latest.current;
+    if (!height.current || ls.length === 0) return;
+    const i = Math.max(
+      0,
+      Math.min(ls.length - 1, Math.floor((y / height.current) * ls.length)),
+    );
+    const l = ls[i];
+    if (l !== last.current) {
+      last.current = l;
+      setCurrent(l);
+      playHaptic("selection");
+      jump(l);
+    }
+  }, []);
+  // The touch ended: forget the letter, so the next touch on it jumps again.
+  const endScrub = useCallback(() => {
+    last.current = undefined;
+    setCurrent(undefined);
+  }, []);
   const step = (dir: 1 | -1) => {
     const i = current ? letters.indexOf(current) : -1;
     const next = letters[Math.max(0, Math.min(letters.length - 1, i + dir))];
     if (next) {
-      last.current = next;
       setCurrent(next);
       onLetter(next);
     }
@@ -1987,6 +2081,7 @@ function AlphabetScrubber({
   const pan = useMemo(
     () =>
       Gesture.Pan()
+        .withTestId("drawer-scrubber-pan")
         .minDistance(0)
         .onBegin((e) => {
           runOnJS(pick)(e.y);
@@ -1995,15 +2090,17 @@ function AlphabetScrubber({
           runOnJS(pick)(e.y);
         })
         .onFinalize(() => {
-          runOnJS(setCurrent)(undefined);
+          runOnJS(endScrub)();
         }),
-    [pick],
+    [pick, endScrub],
   );
 
   return (
     <GestureDetector gesture={pan}>
       <View
-        onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+        onLayout={(e) => {
+          height.current = e.nativeEvent.layout.height;
+        }}
         style={[styles.scrubber, { paddingVertical: t.spacing.xs }]}
         accessible
         accessibilityRole="adjustable"
@@ -2064,7 +2161,8 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, paddingVertical: 8 },
   clear: { marginRight: -8 },
-  listWrap: { flex: 1 },
+  listWrap: { flex: 1, flexDirection: "row" },
+  listFill: { flex: 1 },
   originLine: { flexDirection: "row", alignItems: "center" },
   chips: { flexDirection: "row", flexWrap: "wrap" },
   letter: { paddingVertical: 4 },
@@ -2087,11 +2185,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   scrubber: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    bottom: 0,
     width: 18,
+    alignSelf: "stretch",
     justifyContent: "space-around",
   },
 });

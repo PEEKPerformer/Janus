@@ -8,8 +8,11 @@ export type RootStackParamList = {
   Post: { post: Post; focusCommentId?: string };
   Profile: { userId: JanusId; source: SourceKind; handle: string };
   Compose: { presetCommunity?: Community } | undefined;
-  /** Optional `community` scopes a post search to that community (in-community search). */
-  Search: { community?: Community } | undefined;
+  /**
+   * Optional `community` scopes a post search to that community (in-community
+   * search); `query` pre-fills the field (the drawer's "Search posts for …").
+   */
+  Search: { community?: Community; query?: string } | undefined;
   Inbox: undefined;
   Messages: undefined;
   MessageThread: {

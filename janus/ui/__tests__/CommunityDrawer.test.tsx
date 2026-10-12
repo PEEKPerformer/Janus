@@ -1,7 +1,21 @@
 import React from "react";
 import { Alert } from "react-native";
-import { screen, fireEvent, waitFor, act } from "@testing-library/react-native";
-import { CommunityDrawer } from "../components/CommunityDrawer";
+import {
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+  render,
+} from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import {
+  AlphabetScrubber,
+  CommunityDrawer,
+} from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters } from "./testUtils";
 import { useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
@@ -208,6 +222,33 @@ describe("CommunityDrawer", () => {
     expect(props.onSelectCommunity).toHaveBeenCalledWith(
       expect.objectContaining({ name: "technology" }),
     );
+  });
+
+  it("Return during the search debounce never opens the previous query's result", async () => {
+    const remote = lemmyCom("linux", "lemmy.ml");
+    const adapters = makeAdapters({
+      lemmy: {
+        account: lemmyUser,
+        getSubscriptions: async () => [lemmyCom("privacy")],
+        searchCommunities: async () => ({ items: [remote] }),
+      },
+      reddit: { searchCommunities: async () => ({ items: [] }) },
+    });
+    const { props } = renderDrawer({}, { adapters });
+    await screen.findByLabelText("privacy on lemmy.world");
+    const input = screen.getByLabelText("Jump to community");
+    fireEvent.changeText(input, "li");
+    await screen.findByLabelText("linux@lemmy.ml on lemmy.ml");
+    // A new query: "li"'s lone result is still on screen while it debounces.
+    fireEvent.changeText(input, "lix");
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectCommunity).not.toHaveBeenCalled();
+    // Once THIS query has answered, Return opens its single result.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(remote);
   });
 
   it("shows an Everywhere section and a Search posts row for 2+ chars (D6)", async () => {
@@ -442,5 +483,41 @@ describe("CommunityDrawer", () => {
     expect(
       screen.getByTestId("community-drawer").props.accessibilityViewIsModal,
     ).toBe(true);
+  });
+});
+
+describe("AlphabetScrubber", () => {
+  const touch = (y: number) =>
+    act(() =>
+      fireGestureHandler(getByGestureTestId("drawer-scrubber-pan"), [
+        { state: State.BEGAN, y },
+        { state: State.ACTIVE, y },
+        { state: State.END, y },
+      ]),
+    );
+
+  it("jumps again when the same letter is tapped a second time", () => {
+    const onLetter = jest.fn();
+    render(<AlphabetScrubber letters={["A", "M", "Z"]} onLetter={onLetter} />);
+    fireEvent(screen.getByTestId("drawer-scrubber"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 18, height: 300 } },
+    });
+    touch(150); // "M"
+    expect(onLetter).toHaveBeenCalledTimes(1);
+    expect(onLetter).toHaveBeenLastCalledWith("M");
+    // …the user scrolls away by hand, then taps "M" again.
+    touch(150);
+    expect(onLetter).toHaveBeenCalledTimes(2);
+    expect(onLetter).toHaveBeenLastCalledWith("M");
+  });
+
+  it("sits in its own gutter, not over the rows (pin stars stay tappable)", async () => {
+    const many = Array.from({ length: 35 }, (_, i) =>
+      lemmyCom(`${String.fromCharCode(97 + (i % 26))}comm${i}`),
+    );
+    renderDrawer({}, { adapters: signedInLemmy(many) });
+    const scrubber = await screen.findByTestId("drawer-scrubber");
+    const style = Object.assign({}, ...[scrubber.props.style].flat(3));
+    expect(style.position).not.toBe("absolute");
   });
 });

@@ -99,13 +99,23 @@ export function ErrorView({
   error,
   onRetry,
   sourceLabel,
+  title: titleOverride,
+  detail: detailOverride,
+  action,
 }: {
   error: Error;
   onRetry?: () => void;
   sourceLabel?: string;
+  /** Replace the copy derived from `error` (e.g. a per-source breakdown). */
+  title?: string;
+  detail?: string;
+  /** A secondary action under Retry (e.g. "Sign in to Reddit"). */
+  action?: { label: string; onPress: () => void };
 }) {
   const t = useTheme();
-  const { title, detail } = humanError(error, sourceLabel);
+  const human = humanError(error, sourceLabel);
+  const title = titleOverride ?? human.title;
+  const detail = detailOverride ?? human.detail;
   return (
     <View style={styles.center} accessibilityRole="alert">
       <Ionicons
@@ -145,6 +155,14 @@ export function ErrorView({
           accessibilityLabel="Retry"
           onPress={onRetry}
           style={{ marginTop: t.spacing.xl }}
+        />
+      ) : null}
+      {action ? (
+        <Button
+          title={action.label}
+          variant="ghost"
+          onPress={action.onPress}
+          style={{ marginTop: onRetry ? t.spacing.sm : t.spacing.xl }}
         />
       ) : null}
     </View>

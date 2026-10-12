@@ -9,8 +9,9 @@
  * keyed by a caller-chosen string. A source with no further pages is marked
  * exhausted (null) and skipped on subsequent loads, so it never restarts from
  * the top and duplicates posts. Sources failing individually don't sink the
- * feed — we show whatever succeeded, and only surface an error if EVERY
- * attempted source fails on the same page.
+ * feed — we show whatever succeeded and report each failure on the page
+ * (`partialFailures`); only when EVERY attempted source fails on the same page
+ * do we throw — an {@link AggregateFeedError} naming each source and reason.
  *
  * `createUnifiedFeed` is the original two-source (Reddit + one Lemmy) wrapper,
  * kept for its exact `{r, l}` cursor contract; new callers use
@@ -21,6 +22,10 @@ import type { SourceAdapter, FeedQuery } from "../core/adapter";
 import type { Post } from "../core/model";
 import type { Page, PageRequest, PageCursor } from "../core/pagination";
 import type { TimeWindow } from "../core/capabilities";
+import { AggregateFeedError, type SourceFailure } from "./feedFailures";
+
+/** An aggregate page: the merged items plus any sources that failed on it. */
+export type AggregatePage = Page<Post> & { partialFailures?: SourceFailure[] };
 
 /** Sorts common to both Reddit and Lemmy, used when the feed scope is merged. */
 export const UNIFIED_FEED_SORTS = [
@@ -101,8 +106,8 @@ export function createAggregateFeed(
   specs: FeedSourceSpec[],
   /** Per-spec interleave weight (aligned to `specs`). Omit for an even 1:1. */
   weights?: number[],
-): (page: PageRequest) => Promise<Page<Post>> {
-  return async function fetchPage(page: PageRequest): Promise<Page<Post>> {
+): (page: PageRequest) => Promise<AggregatePage> {
+  return async function fetchPage(page: PageRequest): Promise<AggregatePage> {
     const first = page.cursor === undefined;
     const cc = parseComposite(page.cursor);
     const limit = page.limit ?? 25;
@@ -126,16 +131,31 @@ export function createAggregateFeed(
       r.status === "fulfilled" ? r.value : null,
     );
 
+    // Every failing source, each with its own reason — never just the first.
+    const failures: SourceFailure[] = [];
+    settled.forEach((r, i) => {
+      if (!active[i] || r.status !== "rejected") return;
+      const s = specs[i];
+      failures.push({
+        key: s.key,
+        source: s.adapter.source,
+        instance: s.adapter.instance,
+        guest: !!s.adapter.account?.isGuest,
+        error:
+          r.reason instanceof Error
+            ? r.reason
+            : new Error(String(r.reason ?? "Feed failed to load.")),
+      });
+    });
+
     // If every source we attempted failed, propagate so useFeed shows an error
-    // (first page) or a retry footer (load-more) instead of a silent blank.
+    // (first page) or a retry footer (load-more) instead of a silent blank. A
+    // lone source throws its own error (keeps its per-code copy); several
+    // throw an aggregate that names each one.
     const attempted = active.filter(Boolean).length;
-    const failed = specs.filter((_, i) => active[i] && !pages[i]).length;
-    if (attempted > 0 && failed === attempted) {
-      const firstRejection = settled.find((r) => r.status === "rejected") as
-        | PromiseRejectedResult
-        | undefined;
-      const err = firstRejection?.reason;
-      throw err instanceof Error ? err : new Error("Feed failed to load.");
+    if (attempted > 0 && failures.length === attempted) {
+      if (failures.length === 1) throw failures[0].error;
+      throw new AggregateFeedError(failures);
     }
 
     const lists = pages.map((p) => p?.items ?? []);
@@ -143,16 +163,29 @@ export function createAggregateFeed(
       ? weightedInterleaveN(lists, weights)
       : interleaveN(lists);
 
-    // Each source is exhausted (null) when skipped, failed, or out of pages.
+    // A source is exhausted (null) when skipped, out of pages, or when it
+    // failed on the FIRST page (a guest's Reddit 403 shouldn't be re-hit every
+    // page; pull-to-refresh retries). A load-more failure keeps the source's
+    // previous cursor so the next page retries it.
     const next: CompositeCursor = {};
     let anyOpen = false;
     specs.forEach((s, i) => {
-      const c = pages[i]?.nextCursor ?? null;
+      const failedHere = active[i] && settled[i].status === "rejected";
+      const c = failedHere
+        ? first
+          ? null
+          : (cc[s.key] ?? null)
+        : (pages[i]?.nextCursor ?? null);
       next[s.key] = c;
       if (c !== null) anyOpen = true;
     });
 
-    return { items, nextCursor: anyOpen ? JSON.stringify(next) : undefined };
+    const out: AggregatePage = {
+      items,
+      nextCursor: anyOpen ? JSON.stringify(next) : undefined,
+    };
+    if (failures.length) out.partialFailures = failures;
+    return out;
   };
 }
 
@@ -164,7 +197,7 @@ export function createAggregateFeed(
 export function createUnifiedFeed(
   adapters: AdapterMap,
   opts: { sort?: string; timeWindow?: TimeWindow; subscribed?: boolean },
-): (page: PageRequest) => Promise<Page<Post>> {
+): (page: PageRequest) => Promise<AggregatePage> {
   return createAggregateFeed([
     {
       key: "r",

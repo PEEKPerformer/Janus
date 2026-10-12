@@ -20,13 +20,14 @@ import {
   reportConnectivityFailure,
   reportConnectivitySuccess,
 } from "../app/offline";
-import { isConnectivityError, JanusError } from "../core/errors";
+import { JanusError } from "../core/errors";
 import { track } from "../app/analytics";
+import { isFeedConnectivityError, type SourceFailure } from "./feedFailures";
 
 /** Feed a fetch outcome into the offline-inference signal. */
 function reportOutcome(error?: unknown): void {
   if (error === undefined) reportConnectivitySuccess();
-  else if (isConnectivityError(error)) reportConnectivityFailure();
+  else if (isFeedConnectivityError(error)) reportConnectivityFailure();
 }
 
 /**
@@ -218,6 +219,12 @@ export interface FeedState<T> {
   error?: Error; // first-page error (drives the empty/error state)
   loadMoreError?: Error; // pagination error (drives a retry footer, never latches)
   atEnd: boolean;
+  /**
+   * Sources of an aggregate feed that failed while the page still rendered
+   * (see unifiedFeed's `partialFailures`). Replaced on (re)load, accumulated
+   * across load-more pages. Always [] for single-source fetchers.
+   */
+  partialFailures: SourceFailure[];
   refresh: () => void;
   loadMore: () => void;
 }
@@ -247,6 +254,8 @@ export function useFeed<T>(
   const [error, setError] = useState<Error>();
   const [loadMoreError, setLoadMoreError] = useState<Error>();
   const [atEnd, setAtEnd] = useState(false);
+  const [partialFailures, setPartialFailures] =
+    useState<SourceFailure[]>(NO_FAILURES);
 
   const cursorRef = useRef<PageCursor | undefined>(undefined);
   const inFlight = useRef(false);
@@ -293,6 +302,20 @@ export function useFeed<T>(
       setItems((prev) =>
         mode === "more" ? [...prev, ...page.items] : page.items,
       );
+      const failed = (page as Page<T> & { partialFailures?: SourceFailure[] })
+        .partialFailures;
+      setPartialFailures((prev) =>
+        mode === "more"
+          ? failed?.length
+            ? [
+                ...prev.filter((p) => !failed.some((f) => f.key === p.key)),
+                ...failed,
+              ]
+            : prev
+          : failed?.length
+            ? failed
+            : NO_FAILURES,
+      );
     } catch (e) {
       reportOutcome(e);
       report(0, e);
@@ -321,6 +344,7 @@ export function useFeed<T>(
         setItems([]);
         setError(undefined);
         setLoadMoreError(undefined);
+        setPartialFailures(NO_FAILURES);
       }
       run(mode);
     },
@@ -342,10 +366,13 @@ export function useFeed<T>(
     error,
     loadMoreError,
     atEnd,
+    partialFailures,
     refresh,
     loadMore,
   };
 }
+
+const NO_FAILURES: SourceFailure[] = [];
 
 /**
  * Fans a feed across SEVERAL sources (e.g. Reddit + each signed-in Lemmy
@@ -482,6 +509,7 @@ export function useAggregateFeed<T>(
     error,
     loadMoreError,
     atEnd,
+    partialFailures: NO_FAILURES,
     refresh,
     loadMore,
   };

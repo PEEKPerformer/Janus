@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +19,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { FlashList } from "@shopify/flash-list";
 import { Ionicons } from "@expo/vector-icons";
+import { GestureDetector } from "react-native-gesture-handler";
 import {
   SafeAreaView,
   useSafeAreaInsets,
@@ -42,9 +49,32 @@ import { useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { PostScreen } from "./PostScreen";
 import { GalleryGrid } from "../components/GalleryGrid";
-import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
+import {
+  ErrorView,
+  EmptyView,
+  ListSkeleton,
+  SkeletonFeed,
+} from "../components/StateViews";
 import { InboxButton } from "../components/InboxButton";
+import { IconButton } from "../components/IconButton";
+import { Banner } from "../components/Banner";
+import { showToast } from "../components/Toast";
 import { createAggregateFeed, UNIFIED_FEED_SORTS } from "../unifiedFeed";
+import {
+  AggregateFeedError,
+  describeAllFailed,
+  describePartialFailures,
+  failureSignature,
+  isGuestRedditBlock,
+} from "../feedFailures";
+import {
+  createPostsChannel,
+  registerReelSession,
+  unregisterReelSession,
+} from "../reelSession";
+import { useOfferGalleryMode } from "../useOfferGalleryMode";
+import { playHaptic } from "../haptics";
+import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
 import { buildAggregateSpecs, type FeedMode } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
 import type { FeedGroup } from "../../app/feedGroups";
@@ -52,7 +82,14 @@ import {
   recordCommunityVisit,
   type CommunityVisit,
 } from "../../app/communityAffinity";
-import { getCommunitySort, setCommunitySort } from "../../app/communityPrefs";
+import {
+  getCommunitySort,
+  getCommunityView,
+  peekCommunityView,
+  preloadCommunityPrefs,
+  setCommunitySort,
+  setCommunityView,
+} from "../../app/communityPrefs";
 import { initSeenPosts, isSeen, markSeen } from "../../app/seenPosts";
 import { initThreadVisits } from "../../app/threadVisits";
 import {
@@ -78,12 +115,16 @@ import {
   collapseCrossposts,
   type FeedEntry,
 } from "../../app/crosspostCollapse";
-import { CommunityPicker } from "../components/CommunityPicker";
-import { CommunityDrawer } from "../components/CommunityDrawer";
+import {
+  CommunityDrawer,
+  DRAWER_EDGE_WIDTH,
+  useDrawerMotion,
+} from "../components/CommunityDrawer";
 import { SwipeableVoteRow } from "../components/SwipeableVoteRow";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { PressableScale } from "../components/PressableScale";
 import { applyVote } from "../swipeVote";
+import type { SwipeConfig } from "../../app/settingsStore";
 import { useSettings } from "../SettingsContext";
 import { filterPosts } from "../postFilters";
 import { postShareUrl } from "../links";
@@ -104,6 +145,20 @@ interface VoteOverlay {
   userVote: Vote;
   score: number;
   saved: boolean;
+}
+
+function recordCommunity(c: Community): void {
+  void recordCommunityVisit(
+    {
+      id: c.id,
+      source: c.source,
+      instance: c.instance,
+      name: c.name,
+      handle: c.handle,
+      icon: c.icon,
+    },
+    Date.now(),
+  );
 }
 
 const MODE_LABELS: Record<FeedMode, string> = {
@@ -128,23 +183,40 @@ export function FeedScreen({ navigation, route }: Props) {
     manager,
     adapters,
     feedScope,
-    setFeedScope,
     accountVersion,
     lemmyAdapters,
     adapterForEntity,
     groups,
+    requestLogin,
   } = useAdapters();
 
   const [community, setCommunity] = useState<Community | null>(null);
   const [multi, setMulti] = useState<Multireddit | null>(null);
   const [group, setGroup] = useState<FeedGroup | null>(null);
   const [mode, setMode] = useState<FeedMode>(settings.defaultFeed);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [density, setDensity] = useState<Density>(
-    settings.postLayout === "comfortable" ? "comfortable" : "compact",
-  );
+  // Title tap opens the drawer with its "Jump to community…" field focused;
+  // the hamburger and the edge swipe open it without (D30).
+  const [drawerFocusSearch, setDrawerFocusSearch] = useState(false);
+  const onDrawerOpenChange = useCallback((next: boolean) => {
+    setDrawerOpen(next);
+    if (!next) setDrawerFocusSearch(false);
+  }, []);
+  const openDrawer = useCallback(() => {
+    setDrawerFocusSearch(false);
+    setDrawerOpen(true);
+  }, []);
+  const openDrawerSearch = useCallback(() => {
+    setDrawerFocusSearch(true);
+    setDrawerOpen(true);
+  }, []);
+  // The edge swipe lives on the feed content itself (not the drawer's sibling
+  // strip, which swallowed taps and scrolls starting in it): this hook owns the
+  // drawer's motion and hands us the edge pan to wrap the list with.
+  const drawerMotion = useDrawerMotion(drawerOpen, onDrawerOpenChange);
+  // Card density is the live `postLayout` setting; the feed toggle writes it.
+  const density: Density =
+    settings.postLayout === "comfortable" ? "comfortable" : "compact";
   // Optimistic swipe-vote/save state, keyed by post id.
   const [voteOverlay, setVoteOverlay] = useState<Record<string, VoteOverlay>>(
     {},
@@ -195,8 +267,12 @@ export function FeedScreen({ navigation, route }: Props) {
   // Honour the user's default sort when the current context supports it, else
   // fall back to the first available — so "default sort = Top" applies to both
   // sources without forking.
+  // Read through a ref: changing the default sort in Settings applies to the
+  // NEXT feed you open, it doesn't reset the one you're reading (S5).
+  const defaultSortRef = useRef(settings.defaultPostSort);
+  defaultSortRef.current = settings.defaultPostSort;
   const resolveSort = (opts: readonly SortOption[]): string =>
-    opts.find((s) => s.id === settings.defaultPostSort)?.id ??
+    opts.find((s) => s.id === defaultSortRef.current)?.id ??
     opts[0]?.id ??
     "hot";
   const [sort, setSort] = useState<string>(() => resolveSort(feedSorts));
@@ -227,9 +303,64 @@ export function FeedScreen({ navigation, route }: Props) {
     community?.id,
     multi?.id,
     group?.id,
-    settings.defaultPostSort,
     settings.rememberCommunitySort,
   ]);
+
+  // List vs gallery (G10): a community's remembered view wins, else the global
+  // `defaultFeedView`. Home keeps its own session choice, seeded from (and
+  // following) the setting. Community choices persist via communityPrefs.
+  const [homeView, setHomeView] = useState<ViewMode>(
+    settings.defaultFeedView ?? "list",
+  );
+  useEffect(() => {
+    setHomeView(settings.defaultFeedView ?? "list");
+  }, [settings.defaultFeedView]);
+  const [communityViews, setCommunityViews] = useState<
+    Record<string, ViewMode>
+  >({});
+  // Re-render once the prefs cache is warm so the sync peek can answer.
+  const [, setPrefsWarm] = useState(false);
+  useEffect(() => {
+    void preloadCommunityPrefs().then(() => setPrefsWarm(true));
+  }, []);
+  useEffect(() => {
+    if (!community) return;
+    let alive = true;
+    const id = community.id;
+    void getCommunityView(id).then((v) => {
+      if (alive && v) setCommunityViews((m) => (m[id] ? m : { ...m, [id]: v }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [community?.id]);
+  const viewMode: ViewMode = community
+    ? (communityViews[community.id] ??
+      peekCommunityView(community.id) ??
+      settings.defaultFeedView ??
+      "list")
+    : homeView;
+  const applyView = useCallback(
+    (next: ViewMode) => {
+      if (community) {
+        const id = community.id;
+        setCommunityViews((m) => ({ ...m, [id]: next }));
+        void setCommunityView(id, next);
+      } else {
+        setHomeView(next);
+      }
+    },
+    [community?.id],
+  );
+  // G26: side effects outside the state updater (StrictMode-safe).
+  const toggleViewMode = () => {
+    const next: ViewMode = viewMode === "list" ? "gallery" : "list";
+    applyView(next);
+    track("feed_layout", { layout: next });
+    playHaptic("selection");
+  };
+  const toggleDensity = () =>
+    set({ postLayout: density === "compact" ? "comfortable" : "compact" });
 
   // Persist a community sort choice so it sticks next time you open it.
   const chooseSort = (id: string) => {
@@ -351,6 +482,12 @@ export function FeedScreen({ navigation, route }: Props) {
     track("subscribe", { source: community.source, on: next });
     try {
       await communityAdapter!.setSubscription(community.id, next);
+      // D11: the drawer/picker patch their subscription lists from this.
+      emitSubscriptionChanged({
+        communityId: community.id,
+        subscribed: next,
+        community,
+      });
     } catch {
       setFollowing(!next);
     } finally {
@@ -664,24 +801,45 @@ export function FeedScreen({ navigation, route }: Props) {
       setLongPressTipSeen(true);
     }
   }, [menuPost, longPressTipSeen]);
+  // Mutes save a readable label (S2) — also what lets a mute match the same
+  // community/user across instances (S29). Functional form: built on the
+  // latest settings, so a stale closure can't drop another mute.
+  const mute = (
+    list: "mutedCommunities" | "mutedUsers",
+    id: string,
+    label: string,
+  ) => {
+    set((s) => ({
+      filters: {
+        ...s.filters,
+        [list]: Array.from(new Set([...s.filters[list], id])),
+        mutedLabels: { ...(s.filters.mutedLabels ?? {}), [id]: label },
+      },
+    }));
+    showToast({
+      message: `Muted ${label}`,
+      haptic: "warning",
+      action: {
+        label: "Undo",
+        onPress: () =>
+          set((s) => {
+            const labels = { ...(s.filters.mutedLabels ?? {}) };
+            delete labels[id];
+            return {
+              filters: {
+                ...s.filters,
+                [list]: s.filters[list].filter((x) => x !== id),
+                mutedLabels: labels,
+              },
+            };
+          }),
+      },
+    });
+  };
   const muteCommunity = (p: Post) =>
-    set({
-      filters: {
-        ...settings.filters,
-        mutedCommunities: Array.from(
-          new Set([...settings.filters.mutedCommunities, p.community.id]),
-        ),
-      },
-    });
+    mute("mutedCommunities", p.community.id, p.community.handle);
   const muteUser = (p: Post) =>
-    set({
-      filters: {
-        ...settings.filters,
-        mutedUsers: Array.from(
-          new Set([...settings.filters.mutedUsers, p.author.id]),
-        ),
-      },
-    });
+    mute("mutedUsers", p.author.id, p.author.handle);
   const menuItems = (p: Post): ActionItem[] => {
     const url = postShareUrl(p);
     const adapter = adapterForEntity(p);
@@ -814,37 +972,28 @@ export function FeedScreen({ navigation, route }: Props) {
     else navigation.navigate("Post", { post });
   };
 
-  const recordCommunity = (c: Community) =>
-    void recordCommunityVisit(
-      {
-        id: c.id,
-        source: c.source,
-        instance: c.instance,
-        name: c.name,
-        handle: c.handle,
-        icon: c.icon,
-      },
-      Date.now(),
-    );
+  // Drawer callbacks are stable (D4): the drawer is React.memo'd, and inline
+  // lambdas would re-render its whole list on every feed render.
+  const selectCommunity = useCallback(
+    (sel: Community | null | "subscribed") => {
+      setGroup(null); // community/subscribed selection clears any active group
+      setMulti(null);
+      if (sel === "subscribed") {
+        setCommunity(null);
+        setMode("subscribed");
+      } else {
+        if (sel) recordCommunity(sel);
+        setCommunity(sel);
+      }
+    },
+    [],
+  );
 
-  const selectCommunity = (sel: Community | null | "subscribed") => {
-    setGroup(null); // community/subscribed selection clears any active group
-    setMulti(null);
-    if (sel === "subscribed") {
-      setCommunity(null);
-      setMode("subscribed");
-    } else {
-      if (sel) recordCommunity(sel);
-      setCommunity(sel);
-    }
-    setPickerOpen(false);
-  };
-
-  const selectMulti = (m: Multireddit) => {
+  const selectMulti = useCallback((m: Multireddit) => {
     setCommunity(null);
     setGroup(null);
     setMulti(m);
-  };
+  }, []);
 
   // Open a community handed in from search (navigation param), then clear the
   // param so a later back-nav/refresh doesn't re-open it.
@@ -855,23 +1004,218 @@ export function FeedScreen({ navigation, route }: Props) {
     navigation.setParams({ openCommunity: undefined });
   }, [openCommunity]);
 
-  // Auto-favorite tapped: reconstruct a routable community from the snapshot.
-  const selectFavorite = (f: CommunityVisit) =>
-    selectCommunity({
-      id: f.id,
-      source: f.source,
-      instance: f.instance,
-      name: f.name,
-      handle: f.handle,
-      icon: f.icon,
-    } as unknown as Community);
+  // A pinned/frequent community you don't follow: hydrate the snapshot into a
+  // full Community (capabilities, subscription state) on its own instance
+  // (D10). Offline or on failure, fall back to the snapshot so it still opens.
+  const selectFavorite = useCallback(
+    (f: CommunityVisit) => {
+      const snapshot = {
+        id: f.id,
+        source: f.source,
+        instance: f.instance,
+        name: f.name,
+        handle: f.handle,
+        icon: f.icon,
+      } as unknown as Community;
+      if (isOffline()) {
+        selectCommunity(snapshot);
+        return;
+      }
+      void resolveCommunityRef(adapterForEntity, snapshot).then((full) =>
+        selectCommunity(full ?? snapshot),
+      );
+    },
+    [adapterForEntity, selectCommunity],
+  );
 
-  const selectGroup = (g: FeedGroup) => {
+  const selectGroup = useCallback((g: FeedGroup) => {
     setCommunity(null);
     setMulti(null);
     setGroup(g);
-    setPickerOpen(false);
+  }, []);
+
+  const selectScope = useCallback((m: FeedMode) => {
+    setCommunity(null);
+    setGroup(null);
+    setMulti(null);
+    setMode(m);
+  }, []);
+
+  const ownAccountId = ownAccount?.id;
+  const ownAccountRef = useRef(ownAccount);
+  ownAccountRef.current = ownAccount;
+  const openOwnProfile = useMemo(
+    () =>
+      ownAccountId
+        ? () => {
+            const a = ownAccountRef.current;
+            if (!a) return;
+            navigation.navigate("Profile", {
+              userId: a.id,
+              source: a.source,
+              handle: a.source === "reddit" ? `u/${a.username}` : a.username,
+            });
+          }
+        : undefined,
+    [ownAccountId, navigation],
+  );
+  const drawerNav = useMemo(
+    () => ({
+      settings: () => navigation.navigate("Settings"),
+      readLater: () => navigation.navigate("ReadLater"),
+      watches: () => navigation.navigate("Watches"),
+      briefing: () => navigation.navigate("Briefing"),
+      planeMode: () => navigation.navigate("PlaneMode"),
+      searchScreen: (q: string) => navigation.navigate("Search", { query: q }),
+      about: (c: Community) =>
+        navigation.navigate("CommunityAbout", { community: c }),
+    }),
+    [navigation],
+  );
+
+  // ── Row + reel wiring ────────────────────────────────────────────────────
+  // Everything the rows and the reel call goes through `latest`, so the
+  // handler objects below are created once and memo'd rows/cards hold (X7).
+  const latest = useRef({
+    swipeVotePost,
+    swipeSavePost,
+    openPost,
+    allowDownvote,
+    adapterForEntity,
+    selectCommunity,
+    community,
+  });
+  latest.current = {
+    swipeVotePost,
+    swipeSavePost,
+    openPost,
+    allowDownvote,
+    adapterForEntity,
+    selectCommunity,
+    community,
   };
+  const rowActions: FeedRowActions = useMemo(
+    () => ({
+      open: (post, companions) => latest.current.openPost(post, companions),
+      menu: (post) => setMenuPost(post),
+      vote: (post, dir) => latest.current.swipeVotePost(post, dir),
+      save: (post) => latest.current.swipeSavePost(post),
+      openCommunity: (c) => {
+        const l = latest.current;
+        // Already pinned to it? A second tap is a no-op.
+        if (l.community?.id === c.id) return;
+        void resolveCommunityRef(l.adapterForEntity, c).then(
+          (full) => full && latest.current.selectCommunity(full),
+        );
+      },
+      openMerged: (post, companions) => {
+        track("merged_discussion_opened", {
+          source: post.source,
+          companions: companions.length,
+          cross_network: companions.some((c) => c.source !== post.source),
+        });
+        navigation.navigate("MergedDiscussion", {
+          posts: [post, ...companions],
+        });
+      },
+      openLinkedPost: (p) => navigation.navigate("Post", { post: p }),
+      openImage: (images, index, placeholders) =>
+        navigation.navigate("ImageViewer", { images, index, placeholders }),
+    }),
+    [navigation],
+  );
+
+  // What the grid and the reel show: the collapsed feed with optimistic
+  // vote/save state applied (G6).
+  const galleryPosts = useMemo(
+    () => feedEntries.map((e) => effectivePost(e.post)),
+    [feedEntries, voteOverlay],
+  );
+  // The reel follows the LIVE feed: it reads posts through this channel, asks
+  // for more pages, marks what you view as seen and reports votes back (G8/G22).
+  const reelChannel = useRef(createPostsChannel()).current;
+  useEffect(() => reelChannel.set(galleryPosts), [galleryPosts]);
+  const reelSessionId = useRef<string | undefined>(undefined);
+  useEffect(() => () => unregisterReelSession(reelSessionId.current), []);
+  const loadMore = feed.loadMore;
+  const openReel = useCallback(
+    (post: Post, mediaIndex?: number) => {
+      markSeen(post.id);
+      const sessionId = registerReelSession({
+        getPosts: reelChannel.get,
+        subscribe: reelChannel.subscribe,
+        loadMore,
+        onActive: (id) => markSeen(id),
+        onVote: (id, s) => setVoteOverlay((o) => ({ ...o, [id]: s })),
+        allowDownvote: (p) => latest.current.allowDownvote(p),
+        isGuest: (p) => latest.current.adapterForEntity(p).account.isGuest,
+      });
+      reelSessionId.current = sessionId;
+      track("reel_opened", { source: post.source });
+      navigation.navigate("Reel", { postId: post.id, mediaIndex, sessionId });
+    },
+    [loadMore, navigation, reelChannel],
+  );
+
+  // "Mostly images here" → offer the gallery once per community (G12).
+  const acceptGalleryOffer = useCallback(
+    () => applyView("gallery"),
+    [applyView],
+  );
+  const galleryOffer = useOfferGalleryMode({
+    communityId: community?.id,
+    viewMode,
+    posts: galleryPosts,
+    onAccept: acceptGalleryOffer,
+  });
+
+  // Sources that failed while the rest of the feed loaded: a quiet banner,
+  // never a full-screen error. For a guest, Reddit's 403 is the expected case.
+  const failures = feed.partialFailures;
+  const failureSig = failureSignature(failures);
+  const [dismissedFailures, setDismissedFailures] = useState("");
+  const showFailureBanner =
+    !offline && failures.length > 0 && failureSig !== dismissedFailures;
+  const redditGuestBlocked = failures.some(isGuestRedditBlock);
+  const failureMessage = showFailureBanner
+    ? describePartialFailures(
+        failures,
+        Array.from(new Set(feed.items.map((p) => p.source))),
+      )
+    : "";
+
+  const listHeader =
+    showFailureBanner || galleryOffer.visible ? (
+      <View>
+        {showFailureBanner ? (
+          <Banner
+            tone="warning"
+            icon="cloud-offline-outline"
+            message={failureMessage}
+            primaryAction={
+              redditGuestBlocked
+                ? { label: "Sign in", onPress: () => requestLogin("reddit") }
+                : undefined
+            }
+            onDismiss={() => setDismissedFailures(failureSig)}
+            testID="feed-partial-failure"
+          />
+        ) : null}
+        {galleryOffer.visible ? (
+          <Banner
+            tone="promo"
+            icon="images-outline"
+            message="Mostly images here"
+            primaryAction={{
+              label: "View as gallery",
+              onPress: galleryOffer.accept,
+            }}
+            onDismiss={galleryOffer.dismiss}
+            testID="gallery-offer"
+          />
+        ) : null}
+      </View>
+    ) : null;
 
   const appBar = (
     <SafeAreaView
@@ -880,7 +1224,7 @@ export function FeedScreen({ navigation, route }: Props) {
     >
       <View style={[styles.appBar, { borderBottomColor: t.colors.border }]}>
         <Pressable
-          onPress={() => setDrawerOpen(true)}
+          onPress={openDrawer}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Open menu"
@@ -888,11 +1232,14 @@ export function FeedScreen({ navigation, route }: Props) {
         >
           <Ionicons name="menu" size={26} color={t.colors.text} />
         </Pressable>
+        {/* D30: the title is the community jumper — opens the drawer with its
+            search field focused. */}
         <Pressable
-          onPress={() => setDrawerOpen(true)}
+          onPress={openDrawerSearch}
           accessibilityRole="button"
-          accessibilityLabel="Open communities menu"
+          accessibilityLabel={`${targetLabel}. Jump to community`}
           style={styles.barTitle}
+          testID="feed-title"
         >
           <Text
             style={[t.type.title, { color: t.colors.text, flexShrink: 1 }]}
@@ -900,22 +1247,15 @@ export function FeedScreen({ navigation, route }: Props) {
           >
             {targetLabel}
           </Text>
-          <Ionicons
-            name="chevron-down"
-            size={15}
-            color={t.colors.textSecondary}
-            style={{ marginLeft: 4 }}
-          />
         </Pressable>
-        <Pressable
+        <IconButton
+          icon="search"
+          label="Search"
+          tone="primary"
+          size="md"
+          glyphSize={22}
           onPress={() => navigation.navigate("Search")}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Search"
-          style={styles.barIcon}
-        >
-          <Ionicons name="search" size={22} color={t.colors.text} />
-        </Pressable>
+        />
         <InboxButton onPress={() => navigation.navigate("Inbox")} />
       </View>
       {offline ? (
@@ -1132,7 +1472,7 @@ export function FeedScreen({ navigation, route }: Props) {
               style={[
                 t.type.small,
                 {
-                  color: following ? t.colors.textSecondary : "#fff",
+                  color: following ? t.colors.textSecondary : t.colors.onAccent,
                   fontWeight: "700",
                 },
               ]}
@@ -1191,9 +1531,7 @@ export function FeedScreen({ navigation, route }: Props) {
         <View style={{ flex: 1 }} />
         {viewMode === "list" ? (
           <Pressable
-            onPress={() =>
-              setDensity((d) => (d === "compact" ? "comfortable" : "compact"))
-            }
+            onPress={toggleDensity}
             accessibilityRole="button"
             accessibilityLabel={
               density === "compact"
@@ -1215,13 +1553,7 @@ export function FeedScreen({ navigation, route }: Props) {
           </Pressable>
         ) : null}
         <Pressable
-          onPress={() =>
-            setViewMode((m) => {
-              const next = m === "list" ? "gallery" : "list";
-              track("feed_layout", { layout: next });
-              return next;
-            })
-          }
+          onPress={toggleViewMode}
           accessibilityRole="button"
           accessibilityLabel={
             viewMode === "list"
@@ -1270,7 +1602,9 @@ export function FeedScreen({ navigation, route }: Props) {
               <Text
                 style={[
                   t.type.meta,
-                  { color: active ? "#fff" : t.colors.textSecondary },
+                  {
+                    color: active ? t.colors.onAccent : t.colors.textSecondary,
+                  },
                 ]}
               >
                 {s.label}
@@ -1393,7 +1727,11 @@ export function FeedScreen({ navigation, route }: Props) {
                 <Text
                   style={[
                     t.type.small,
-                    { color: active ? "#fff" : t.colors.textSecondary },
+                    {
+                      color: active
+                        ? t.colors.onAccent
+                        : t.colors.textSecondary,
+                    },
                   ]}
                   numberOfLines={1}
                 >
@@ -1407,7 +1745,9 @@ export function FeedScreen({ navigation, route }: Props) {
     </View>
   );
 
-  const Footer = () => {
+  // An element, not an inline component (a fresh component type per render
+  // would remount the footer every time).
+  const renderFooter = (): React.ReactElement => {
     if (feed.loadingMore)
       return (
         <ActivityIndicator
@@ -1479,9 +1819,53 @@ export function FeedScreen({ navigation, route }: Props) {
     }
   };
 
+  // Full-screen error copy. Every source failed → each one with its own reason;
+  // a lone guest Reddit refused → say it's the sign-in, not an outage.
+  const singleAdapter: SourceAdapter | null = community
+    ? communityAdapter
+    : multi
+      ? adapters.reddit
+      : !group && activePool.length === 1
+        ? activePool[0]
+        : null;
+  const isRedditGuestRefusal = (e: Error) =>
+    !!singleAdapter &&
+    singleAdapter.source === "reddit" &&
+    singleAdapter.account.isGuest &&
+    e instanceof JanusError &&
+    (e.code === "FORBIDDEN" || e.code === "NOT_AUTHENTICATED");
+  const feedErrorCopy = (e: Error): { title?: string; detail?: string } => {
+    if (e instanceof AggregateFeedError) return describeAllFailed(e.failures);
+    if (isRedditGuestRefusal(e))
+      return {
+        title: "Reddit needs sign-in",
+        detail:
+          "Reddit refused the request without an account. Sign in to Reddit to load it.",
+      };
+    return {};
+  };
+  const errorWantsRedditSignIn = (e: Error) =>
+    e instanceof AggregateFeedError
+      ? e.failures.some(isGuestRedditBlock)
+      : isRedditGuestRefusal(e);
+
+  // Rows re-render when these change (votes, AI verdicts); the memo'd rows
+  // skip everything else.
+  const rowExtra = useMemo(
+    () => ({ voteOverlay, aiFeedVerdicts, aiFeedTick }),
+    [voteOverlay, aiFeedVerdicts, aiFeedTick],
+  );
+
+  const footer = renderFooter();
   let body: React.ReactNode;
   if (feed.loading) {
-    body = <SkeletonFeed />;
+    // G17: the skeleton matches the layout that's about to appear.
+    body =
+      viewMode === "gallery" ? (
+        <ListSkeleton variant="grid" />
+      ) : (
+        <SkeletonFeed />
+      );
   } else if (gatedError && feed.items.length === 0) {
     body = (
       <View style={styles.gated}>
@@ -1520,7 +1904,7 @@ export function FeedScreen({ navigation, route }: Props) {
             },
           ]}
         >
-          <Text style={[t.type.body, { color: "#fff", fontWeight: "700" }]}>
+          <Text style={[t.type.headline, { color: t.colors.onAccent }]}>
             Continue
           </Text>
         </Pressable>
@@ -1532,25 +1916,33 @@ export function FeedScreen({ navigation, route }: Props) {
         error={feed.error}
         onRetry={feed.refresh}
         sourceLabel={sourceLabel}
+        {...feedErrorCopy(feed.error)}
+        action={
+          errorWantsRedditSignIn(feed.error)
+            ? {
+                label: "Sign in to Reddit",
+                onPress: () => requestLogin("reddit"),
+              }
+            : undefined
+        }
       />
     );
   } else if (viewMode === "gallery") {
     body = (
       <GalleryGrid
-        posts={visibleItems}
+        posts={galleryPosts}
         onPressPost={openPost}
-        onOpenReel={(post) => {
-          markSeen(post.id);
-          track("reel_opened", { source: post.source });
-          navigation.navigate("Reel", {
-            posts: visibleItems,
-            postId: post.id,
-          });
-        }}
+        onOpenReel={openReel}
+        onLongPressPost={setMenuPost}
+        onSwitchToList={() => applyView("list")}
         onEndReached={feed.loadMore}
+        loadingMore={feed.loadingMore}
+        atEnd={feed.atEnd}
+        showSource={multiOrigin || !!group}
         refreshing={feed.refreshing}
         onRefresh={feed.refresh}
-        ListFooterComponent={<Footer />}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={footer}
         contentBottomInset={insets.bottom + 24}
       />
     );
@@ -1559,70 +1951,40 @@ export function FeedScreen({ navigation, route }: Props) {
       <FlashList
         data={feedEntries}
         keyExtractor={(e) => e.post.id}
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const post = item.post;
-          const shown = effectivePost(post);
+          const shown = galleryPosts[index] ?? effectivePost(post);
+          const guest = adapterForEntity(post).account.isGuest;
           return (
-            <SwipeableVoteRow
-              enabled={!adapterForEntity(post).account.isGuest}
+            <FeedRow
+              entry={item}
+              shown={shown}
+              guest={guest}
               allowDownvote={allowDownvote(post)}
-              userVote={shown.userVote}
-              saved={shown.saved}
-              config={settings.swipe}
+              swipe={settings.swipe}
               haptics={settings.haptics}
-              onUpvote={() => swipeVotePost(post, Vote.Up)}
-              onDownvote={() => swipeVotePost(post, Vote.Down)}
-              onSave={() => swipeSavePost(post)}
-            >
-              <PostCard
-                post={shown}
-                companions={item.companions}
-                onPress={() => openPost(post, item.companions.length)}
-                onLongPress={() => setMenuPost(post)}
-                onOpenCommunity={(c) => {
-                  // Already pinned to it? A second tap is a no-op.
-                  if (community?.id === c.id) return;
-                  void resolveCommunityRef(adapterForEntity, c).then(
-                    (full) => full && selectCommunity(full),
-                  );
-                }}
-                onOpenMerged={() => {
-                  track("merged_discussion_opened", {
-                    source: post.source,
-                    companions: item.companions.length,
-                    cross_network: item.companions.some(
-                      (c) => c.source !== post.source,
-                    ),
-                  });
-                  navigation.navigate("MergedDiscussion", {
-                    posts: [post, ...item.companions],
-                  });
-                }}
-                onOpenPost={(p) => navigation.navigate("Post", { post: p })}
-                onOpenImage={(images, index) =>
-                  navigation.navigate("ImageViewer", { images, index })
-                }
-                compact={density === "compact"}
-                showSource={multiOrigin || !!group}
-                aiVerdict={aiFeedVerdicts.get(post.id)}
-                showHumanChip={aiPolicy.showHuman}
-                aiPending={
-                  aiLensOn &&
-                  aiAuto === "ahead" &&
-                  aiPolicy.showActivity &&
-                  !aiFeedVerdicts.has(post.id) &&
-                  (post.body?.text?.trim().length ?? 0) >= MIN_BODY_CHARS
-                }
-              />
-            </SwipeableVoteRow>
+              compact={density === "compact"}
+              showSource={multiOrigin || !!group}
+              aiVerdict={aiFeedVerdicts.get(post.id)}
+              showHumanChip={aiPolicy.showHuman}
+              aiPending={
+                aiLensOn &&
+                aiAuto === "ahead" &&
+                aiPolicy.showActivity &&
+                !aiFeedVerdicts.has(post.id) &&
+                (post.body?.text?.trim().length ?? 0) >= MIN_BODY_CHARS
+              }
+              actions={rowActions}
+            />
           );
         }}
-        extraData={`${aiFeedVerdicts.size}-${aiFeedTick}`}
+        extraData={rowExtra}
         // FlashList v2 keeps the visible content anchored by default (a
         // chat-list behavior). In a feed it can strand a phantom offset
         // between rows when an early card grows during mount (image/companion
         // strip arriving), leaving a blank band until the user scrolls.
         maintainVisibleContentPosition={{ disabled: true }}
+        ListHeaderComponent={listHeader}
         ListEmptyComponent={
           <EmptyView
             title="Nothing here yet"
@@ -1637,7 +1999,7 @@ export function FeedScreen({ navigation, route }: Props) {
           paddingTop: t.spacing.sm,
           paddingBottom: insets.bottom + 24,
         }}
-        ListFooterComponent={Footer}
+        ListFooterComponent={footer}
       />
     );
   }
@@ -1656,11 +2018,13 @@ export function FeedScreen({ navigation, route }: Props) {
       {toolbar}
       {splitView ? (
         <View style={styles.splitRow}>
-          <View
-            style={[styles.splitFeed, { borderRightColor: t.colors.border }]}
-          >
-            {body}
-          </View>
+          <GestureDetector gesture={drawerMotion.edgePan}>
+            <View
+              style={[styles.splitFeed, { borderRightColor: t.colors.border }]}
+            >
+              {body}
+            </View>
+          </GestureDetector>
           <View style={styles.fill}>
             {detailPost ? (
               <PostScreen
@@ -1694,7 +2058,9 @@ export function FeedScreen({ navigation, route }: Props) {
           </View>
         </View>
       ) : (
-        <View style={styles.fill}>{body}</View>
+        <GestureDetector gesture={drawerMotion.edgePan}>
+          <View style={styles.fill}>{body}</View>
+        </GestureDetector>
       )}
       {canCompose ? (
         <Pressable
@@ -1714,24 +2080,8 @@ export function FeedScreen({ navigation, route }: Props) {
             },
           ]}
         >
-          <Ionicons name="create-outline" size={26} color="#fff" />
+          <Ionicons name="create-outline" size={26} color={t.colors.onAccent} />
         </Pressable>
-      ) : null}
-      {pickerOpen ? (
-        <CommunityPicker
-          adapters={adapters}
-          scope={feedScope}
-          current={community}
-          subscribedActive={
-            !community && !group && effectiveMode === "subscribed"
-          }
-          groups={groups}
-          currentGroupId={group?.id}
-          onChangeScope={setFeedScope}
-          onSelectGroup={selectGroup}
-          onSelect={selectCommunity}
-          onClose={() => setPickerOpen(false)}
-        />
       ) : null}
       <ActionSheet
         visible={!!menuPost}
@@ -1759,46 +2109,138 @@ export function FeedScreen({ navigation, route }: Props) {
       />
       <CommunityDrawer
         open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+        onOpenChange={onDrawerOpenChange}
+        motion={drawerMotion}
+        edgeSwipeEnabled={false}
+        focusSearch={drawerFocusSearch}
         groups={groups}
         currentMode={effectiveMode}
         currentGroupId={group?.id}
         currentCommunityId={community?.id ?? multi?.id}
         hasActiveSelection={!!community || !!group || !!multi}
-        onSelectScope={(m) => {
-          setCommunity(null);
-          setGroup(null);
-          setMulti(null);
-          setMode(m);
-        }}
+        onSelectScope={selectScope}
         onSelectGroup={selectGroup}
         onSelectCommunity={selectCommunity}
         onSelectMulti={selectMulti}
         onSelectFavorite={selectFavorite}
-        onOpenSearch={() => setPickerOpen(true)}
-        onOpenSettings={() => navigation.navigate("Settings")}
-        onOpenReadLater={() => navigation.navigate("ReadLater")}
+        onOpenSettings={drawerNav.settings}
+        onOpenReadLater={drawerNav.readLater}
         readLaterCount={drawerOpen ? readLaterCount() : 0}
-        onOpenWatches={() => navigation.navigate("Watches")}
-        onOpenBriefing={() => navigation.navigate("Briefing")}
-        onOpenPlaneMode={() => navigation.navigate("PlaneMode")}
-        onOpenProfile={
-          ownAccount
-            ? () =>
-                navigation.navigate("Profile", {
-                  userId: ownAccount.id,
-                  source: ownAccount.source,
-                  handle:
-                    ownAccount.source === "reddit"
-                      ? `u/${ownAccount.username}`
-                      : ownAccount.username,
-                })
-            : undefined
-        }
+        onOpenWatches={drawerNav.watches}
+        onOpenBriefing={drawerNav.briefing}
+        onOpenPlaneMode={drawerNav.planeMode}
+        onOpenSearchScreen={drawerNav.searchScreen}
+        onOpenAbout={drawerNav.about}
+        onOpenProfile={openOwnProfile}
       />
     </View>
   );
 }
+
+/** Stable (created-once) handlers every feed row shares. */
+interface FeedRowActions {
+  open: (post: Post, companions: number) => void;
+  menu: (post: Post) => void;
+  vote: (post: Post, dir: Vote) => void;
+  save: (post: Post) => void;
+  openCommunity: (c: Post["community"]) => void;
+  openMerged: (post: Post, companions: Post[]) => void;
+  openLinkedPost: (post: Post) => void;
+  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+}
+
+interface FeedRowProps {
+  entry: FeedEntry;
+  /** The post with optimistic vote/save state applied. */
+  shown: Post;
+  guest: boolean;
+  allowDownvote: boolean;
+  swipe: SwipeConfig;
+  haptics: boolean;
+  compact: boolean;
+  showSource: boolean;
+  aiVerdict?: AiVerdict;
+  showHumanChip: boolean;
+  aiPending: boolean;
+  actions: FeedRowActions;
+}
+
+/**
+ * One list row: swipe-to-vote around a PostCard. Memo'd, with per-row stable
+ * callbacks, so a vote or an AI verdict re-renders only the row it touches
+ * (and PostCard's own memo holds).
+ */
+const FeedRow = React.memo(function FeedRow({
+  entry,
+  shown,
+  guest,
+  allowDownvote,
+  swipe,
+  haptics,
+  compact,
+  showSource,
+  aiVerdict,
+  showHumanChip,
+  aiPending,
+  actions,
+}: FeedRowProps) {
+  const post = entry.post;
+  const companions = entry.companions;
+  const onPress = useCallback(
+    () => actions.open(post, companions.length),
+    [actions, post, companions.length],
+  );
+  const onMenu = useCallback(() => actions.menu(post), [actions, post]);
+  const onUpvote = useCallback(
+    () => actions.vote(post, Vote.Up),
+    [actions, post],
+  );
+  const onDownvote = useCallback(
+    () => actions.vote(post, Vote.Down),
+    [actions, post],
+  );
+  const onSave = useCallback(() => actions.save(post), [actions, post]);
+  const onOpenMerged = useCallback(
+    () => actions.openMerged(post, companions),
+    [actions, post, companions],
+  );
+  return (
+    <SwipeableVoteRow
+      enabled={!guest}
+      allowDownvote={allowDownvote}
+      userVote={shown.userVote}
+      saved={shown.saved}
+      config={swipe}
+      haptics={haptics}
+      // D2: leave the left edge to the drawer's edge-open swipe.
+      edgeBackInset={DRAWER_EDGE_WIDTH}
+      onUpvote={onUpvote}
+      onDownvote={onDownvote}
+      onSave={onSave}
+    >
+      <PostCard
+        post={shown}
+        companions={companions}
+        onPress={onPress}
+        onLongPress={onMenu}
+        onMore={onMenu}
+        onOpenCommunity={actions.openCommunity}
+        onOpenMerged={onOpenMerged}
+        onOpenPost={actions.openLinkedPost}
+        onOpenImage={actions.openImage}
+        // Guests can't vote or save; instances without downvotes don't get one.
+        onUpvote={guest ? undefined : onUpvote}
+        onDownvote={guest || !allowDownvote ? undefined : onDownvote}
+        onSave={guest ? undefined : onSave}
+        compact={compact}
+        showSource={showSource}
+        aiVerdict={aiVerdict}
+        showHumanChip={showHumanChip}
+        aiPending={aiPending}
+      />
+    </SwipeableVoteRow>
+  );
+});
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

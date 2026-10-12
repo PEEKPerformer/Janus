@@ -270,3 +270,43 @@ describe("useFeed", () => {
     }
   });
 });
+
+describe("useFeed partial failures", () => {
+  const fail = (key: string) => ({
+    key,
+    source: "lemmy" as const,
+    instance: key,
+    guest: true,
+    error: new Error(`${key} down`),
+  });
+
+  it("surfaces a page's partialFailures, accumulates on load-more, resets on refresh", async () => {
+    let call = 0;
+    const fetchPage = async (_p: PageRequest) => {
+      call += 1;
+      if (call === 1)
+        return { items: [1], nextCursor: "c2", partialFailures: [fail("a")] };
+      if (call === 2)
+        return { items: [2], nextCursor: "c3", partialFailures: [fail("b")] };
+      return { items: [3], nextCursor: undefined };
+    };
+    const { result } = renderHook(() => useFeed<number>(fetchPage, []));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.items).toEqual([1]);
+    expect(result.current.partialFailures.map((f) => f.key)).toEqual(["a"]);
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.items).toEqual([1, 2]));
+    expect(call).toBe(2);
+    expect(result.current.partialFailures.map((f) => f.key)).toEqual([
+      "a",
+      "b",
+    ]);
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.items).toEqual([3]));
+    expect(result.current.partialFailures).toEqual([]);
+  });
+});
