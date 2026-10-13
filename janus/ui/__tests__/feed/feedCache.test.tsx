@@ -48,6 +48,7 @@ import {
   mockNavigation,
   mockRoute,
   renderWithAdapters,
+  settle,
 } from "../testUtils";
 
 /**
@@ -589,6 +590,7 @@ describe("FeedScreen with a cached page 1", () => {
     // Synchronously on mount — the network never answered.
     expect(screen.getByText("A local image post")).toBeTruthy();
     expect(screen.queryByText("A federated link post")).toBeNull();
+    await settle();
   });
 
   it("swaps fresh posts in while at the top", async () => {

@@ -1,5 +1,5 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
 import {
   AdapterProvider,
   type AdapterMap,
@@ -78,6 +78,16 @@ export function renderWithAdapters(
     ),
   };
 }
+
+/**
+ * Let in-flight async effects land inside act(): AdapterProvider's feed-group
+ * load, SWR/settings reads, a resolved fetch. A test that asserts on the first
+ * paint synchronously ends before they resolve, and they would otherwise land
+ * between the test and its teardown — outside act ("not wrapped in act(...)").
+ * Await it after the synchronous assertions (or before, when the test is
+ * about the settled state).
+ */
+export const settle = () => act(async () => {});
 
 /** A throwaway navigation prop for rendering screens in isolation. */
 export const mockNavigation = {

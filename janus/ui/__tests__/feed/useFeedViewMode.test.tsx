@@ -8,6 +8,7 @@ import {
 } from "../../../app/communityPrefs";
 import type { JanusSettings } from "../../../app/settingsStore";
 import type { Community } from "../../../core/model";
+import { settle } from "../testUtils";
 
 const community = { id: "lemmy:lemmy.world:community:7" } as Community;
 
@@ -28,7 +29,7 @@ function setup(initial: P) {
 beforeEach(() => __resetCommunityPrefs());
 
 describe("useFeedViewMode", () => {
-  it("home follows defaultFeedView", () => {
+  it("home follows defaultFeedView", async () => {
     const { result, rerender } = setup({
       community: null,
       postLayout: "compact",
@@ -43,6 +44,7 @@ describe("useFeedViewMode", () => {
     });
     expect(result.current.viewMode).toBe("gallery");
     expect(result.current.layout).toBe("gallery");
+    await settle();
   });
 
   it("a community's remembered view wins over the default", async () => {
@@ -72,7 +74,7 @@ describe("useFeedViewMode", () => {
     );
   });
 
-  it("Cards/Compact write the live postLayout and leave the gallery", () => {
+  it("Cards/Compact write the live postLayout and leave the gallery", async () => {
     const { result, set, rerender } = setup({
       community: null,
       postLayout: "compact",
@@ -92,9 +94,10 @@ describe("useFeedViewMode", () => {
     expect(set).not.toHaveBeenCalled();
     act(() => result.current.chooseLayout("compact"));
     expect(set).toHaveBeenCalledWith({ postLayout: "compact" });
+    await settle();
   });
 
-  it("applyView is stable while the community id holds", () => {
+  it("applyView is stable while the community id holds", async () => {
     const { result, rerender } = setup({
       community,
       postLayout: "compact",
@@ -107,5 +110,6 @@ describe("useFeedViewMode", () => {
       defaultFeedView: "list",
     });
     expect(result.current.applyView).toBe(first);
+    await settle();
   });
 });

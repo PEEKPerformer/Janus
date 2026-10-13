@@ -12,6 +12,7 @@ import {
   mockNavigation,
   mockRoute,
   renderWithAdapters,
+  settle,
 } from "./testUtils";
 
 const nav = mockNavigation as unknown as { goBack: jest.Mock };
@@ -46,7 +47,7 @@ describe("secondary screens use the shared ScreenHeader", () => {
     expect(queryByLabelText("Clear Read Later")).toBeNull();
   });
 
-  it("Watch results: a missing watch still renders the header and an empty state", () => {
+  it("Watch results: a missing watch still renders the header and an empty state", async () => {
     const { getByRole, getByText } = renderWithAdapters(
       <WatchResultsScreen
         navigation={mockNavigation as never}
@@ -55,6 +56,7 @@ describe("secondary screens use the shared ScreenHeader", () => {
     );
     getByRole("header", { name: "Watch" });
     getByText("Watch not found");
+    await settle();
   });
 
   it("Community about: titles the header with the handle and uses section headers", async () => {

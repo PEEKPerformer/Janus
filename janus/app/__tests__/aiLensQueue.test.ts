@@ -360,6 +360,10 @@ describe("createAiQueue — everywhere mode", () => {
     const yields: number[] = [];
     const q = createAiQueue(async (t) => verdict(t), {
       yieldNow: async () => void yields.push(1),
+      // A frozen clock: every job measures 0 ms, i.e. "instant". On the wall
+      // clock a starved worker (full parallel run) can stretch a job past the
+      // 16 ms instant threshold, and then it rightly doesn't yield.
+      now: () => 0,
     });
     await Promise.all([q.run("a", 1), q.run("b", 1), q.run("c", 1)]);
     expect(yields.length).toBe(2); // between jobs, not after the last

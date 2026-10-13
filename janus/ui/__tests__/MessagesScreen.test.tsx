@@ -7,6 +7,7 @@ import {
   makeAdapters,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
 
@@ -31,10 +32,11 @@ const me = {
 };
 
 describe("MessagesScreen", () => {
-  it("offers Sign in when no account is signed in", () => {
+  it("offers Sign in when no account is signed in", async () => {
     renderWithAdapters(<MessagesScreen {...props} />);
     expect(screen.getByText("Not signed in")).toBeTruthy();
     expect(screen.getByText("Sign in")).toBeTruthy();
+    await settle();
   });
 
   it("explains where new messages start", async () => {

@@ -9,7 +9,12 @@ import { CommunityPicker } from "../components/CommunityPicker";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { AccountManager } from "../../app/AccountManager";
 import { onSubscriptionChanged } from "../../app/subscriptionEvents";
-import { makeAdapters, makeMockAdapter, renderWithAdapters } from "./testUtils";
+import {
+  makeAdapters,
+  makeMockAdapter,
+  renderWithAdapters,
+  settle,
+} from "./testUtils";
 import { mapRedditCommunity } from "../../sources/reddit/mappers/community";
 import { mapLemmyCommunity } from "../../sources/lemmy/mappers";
 import { buildId } from "../../core/ids";
@@ -78,7 +83,7 @@ describe("CommunityPicker", () => {
     expect(onSelect).toHaveBeenCalledWith(redditCommunity);
   });
 
-  it("offers a Default feed shortcut that clears the selection", () => {
+  it("offers a Default feed shortcut that clears the selection", async () => {
     const adapters = makeAdapters();
     const onSelect = jest.fn();
     renderWithAdapters(
@@ -94,6 +99,7 @@ describe("CommunityPicker", () => {
     );
     fireEvent.press(screen.getByText("Default feed"));
     expect(onSelect).toHaveBeenCalledWith(null);
+    await settle();
   });
 
   it("only searches the active source when scoped to one", async () => {
@@ -178,9 +184,10 @@ describe("CommunityPicker", () => {
       { adapters: stalled },
     );
     expect(screen.getByText("r/aww")).toBeTruthy(); // synchronous, from cache
+    await settle();
   });
 
-  it("does not show the Subscribed feed when signed out", () => {
+  it("does not show the Subscribed feed when signed out", async () => {
     const adapters = makeAdapters();
     renderWithAdapters(
       <CommunityPicker
@@ -193,6 +200,7 @@ describe("CommunityPicker", () => {
       { adapters: adapters },
     );
     expect(screen.queryByText("Subscribed")).toBeNull();
+    await settle();
   });
 
   it("follow toggle calls setSubscription for the row's source", async () => {
@@ -221,7 +229,7 @@ describe("CommunityPicker", () => {
     );
   });
 
-  it("is a plain chooser by default: no feed-only rows (D19)", () => {
+  it("is a plain chooser by default: no feed-only rows (D19)", async () => {
     const adapters = makeAdapters({
       reddit: { account: redditUser, getSubscriptions: async () => [] },
     });
@@ -232,6 +240,7 @@ describe("CommunityPicker", () => {
     expect(screen.getByText("Choose a community")).toBeTruthy();
     expect(screen.queryByText("Default feed")).toBeNull();
     expect(screen.queryByText("Subscribed")).toBeNull();
+    await settle();
   });
 
   it("source tabs are local: they never change the global feed scope (D16)", async () => {

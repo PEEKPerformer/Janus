@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { InboxButton } from "../components/InboxButton";
-import { makeAdapters, renderWithAdapters } from "./testUtils";
+import { makeAdapters, renderWithAdapters, settle } from "./testUtils";
 import { buildId } from "../../core/ids";
 
 const lemmyAccount = {
@@ -50,13 +50,14 @@ describe("InboxButton", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("renders an inert 44pt placeholder when signed out", () => {
+  it("renders an inert 44pt placeholder when signed out", async () => {
     renderWithAdapters(<InboxButton onPress={() => {}} />);
     const placeholder = screen.getByTestId("inbox-button-placeholder", {
       includeHiddenElements: true,
     });
     expect(placeholder.props.style).toMatchObject({ width: 44, height: 44 });
     expect(screen.queryByLabelText("Inbox")).toBeNull();
+    await settle();
   });
 
   it("shows the unread count as a capped badge and opens the inbox", async () => {

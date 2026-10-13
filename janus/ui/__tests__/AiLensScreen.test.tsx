@@ -8,7 +8,7 @@ import {
   maybeDefaultAutoForAne,
 } from "../../app/aiLensPolicy";
 import { noteJudged } from "../../app/aiLensStats";
-import { mockNavigation, mockRoute } from "./testUtils";
+import { mockNavigation, mockRoute, settle } from "./testUtils";
 
 const renderScreen = () =>
   render(
@@ -19,7 +19,7 @@ const renderScreen = () =>
   );
 
 describe("AiLensScreen", () => {
-  it("walks the gate → token → download steps when nothing is installed", () => {
+  it("walks the gate → token → download steps when nothing is installed", async () => {
     const { getByText, getByLabelText } = renderScreen();
     getByText("Accept the license on Hugging Face");
     getByText("Paste a read token");
@@ -28,16 +28,18 @@ describe("AiLensScreen", () => {
     // Download is disabled until a token is saved.
     const btn = getByLabelText("Download and install the model");
     expect(btn.props.accessibilityState?.disabled).toBe(true);
+    await settle();
   });
 
-  it("preempts the manual-approval wait (days, sometimes weeks)", () => {
+  it("preempts the manual-approval wait (days, sometimes weeks)", async () => {
     const { getByText } = renderScreen();
     getByText(/approves requests by hand/);
     getByText(/sometimes\s+weeks/);
     getByText(/Save your token below now/);
+    await settle();
   });
 
-  it("keeps treatments under Advanced and persists a level's choice", () => {
+  it("keeps treatments under Advanced and persists a level's choice", async () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     const { getByText, getByTestId, queryByText, getByRole } = renderScreen();
     // Simple by default: the ladder is one tap away, not a wall of chips.
@@ -54,9 +56,10 @@ describe("AiLensScreen", () => {
       moderate: "label",
       light: "label",
     });
+    await settle();
   });
 
-  it("one segmented control drives automatic checks and explains it", () => {
+  it("one segmented control drives automatic checks and explains it", async () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     const { getByText, getByLabelText, getByRole } = renderScreen();
     getByRole("header", { name: "Automatic Checks" });
@@ -65,16 +68,18 @@ describe("AiLensScreen", () => {
     fireEvent.press(getByLabelText("Check automatically: Off"));
     expect(getAiLensPolicy().auto).toBe("off");
     getByText(/judge only when you tap/);
+    await settle();
   });
 
-  it("an explicit Settings choice is never overridden by the ANE default bump", () => {
+  it("an explicit Settings choice is never overridden by the ANE default bump", async () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     const { getByLabelText } = renderScreen();
     fireEvent.press(getByLabelText("Check automatically: Off"));
     expect(maybeDefaultAutoForAne().auto).toBe("off");
+    await settle();
   });
 
-  it("status card: engine, speed, judged today and queue state", () => {
+  it("status card: engine, speed, judged today and queue state", async () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     noteJudged(62, 1);
     noteJudged(64, 1);
@@ -86,9 +91,10 @@ describe("AiLensScreen", () => {
     getByText("2");
     expect(getByTestId("ai-lens-queue")).toBeTruthy();
     getByText("Idle");
+    await settle();
   });
 
-  it("shows readiness and the delete affordance once installed", () => {
+  it("shows readiness and the delete affordance once installed", async () => {
     setPangramState({
       phase: "ready",
       sha: "abc1234def",
@@ -100,17 +106,20 @@ describe("AiLensScreen", () => {
     getByText(/4 levels · rev abc1234/);
     getByLabelText("Delete the model");
     expect(queryByText("Download the model")).toBeNull();
+    await settle();
   });
 
-  it("explains the half-installed state (checkpoint without bundled graph)", () => {
+  it("explains the half-installed state (checkpoint without bundled graph)", async () => {
     setPangramState({ phase: "downloaded", sha: "abc1234def", numLabels: 4 });
     const { getByText } = renderScreen();
     getByText(/doesn't bundle the inference graph yet/);
+    await settle();
   });
 
-  it("surfaces install errors verbatim", () => {
+  it("surfaces install errors verbatim", async () => {
     setPangramState({ phase: "error", error: "Your token works, but…" });
     const { getByText } = renderScreen();
     getByText("Your token works, but…");
+    await settle();
   });
 });

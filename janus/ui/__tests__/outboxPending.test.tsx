@@ -340,7 +340,7 @@ describe("PostScreen: queued replies and votes", () => {
       );
     });
     await waitFor(() =>
-      expect(screen.queryByText(PENDING_REPLY_NOTE)).toBeNull(),
+      expect(screen.queryByText(PENDING_REPLY_NOTE)).not.toBeOnTheScreen(),
     );
     expect(screen.getAllByText("written on the plane")).toHaveLength(1);
     expect(submitComment).toHaveBeenCalledTimes(1);

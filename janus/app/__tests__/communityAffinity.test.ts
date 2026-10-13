@@ -341,7 +341,9 @@ describe("NSFW communities and Frequent", () => {
     await recordCommunityVisit(nsfwInput("lewd", true), 51);
     await recordCommunityVisit(nsfwInput("tame", false), 50);
     await recordCommunityVisit(nsfwInput("unknown"), 50);
-    // Unknown (pre-flag) entries aren't treated as NSFW.
+    // Unknown (pre-flag) entries aren't treated as NSFW. tame and unknown tie
+    // exactly (one visit each at t=50), so their relative order is the stored
+    // (recording) order, not a ranking fact: compare as a set.
     expect((await frequentIds()).sort()).toEqual(["tame", "unknown"]);
     expect((await loadFavorites(100)).map((f) => f.id)).not.toContain("lewd");
   });

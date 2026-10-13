@@ -506,6 +506,15 @@ function ReelPage({
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle",
   );
+  // The "Saved" checkmark's reset timer: cleared on unmount so a page swiped
+  // away (or a closed reel) doesn't leave it pending.
+  const savedResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedResetRef.current) clearTimeout(savedResetRef.current);
+    },
+    [],
+  );
 
   const handleZoom = (z: boolean) => {
     setZoomed(z);
@@ -568,7 +577,11 @@ function ReelPage({
         tone: "success",
         haptic: "success",
       });
-      setTimeout(() => setSaveState("idle"), 1800);
+      if (savedResetRef.current) clearTimeout(savedResetRef.current);
+      savedResetRef.current = setTimeout(() => {
+        savedResetRef.current = null;
+        setSaveState("idle");
+      }, 1800);
     } else {
       setSaveState("idle");
       showToast({

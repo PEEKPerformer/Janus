@@ -550,7 +550,9 @@ describe("Group detail (S19)", () => {
     await act(async () => {
       fireEvent.press(screen.getByLabelText("Remove r/privacy from Privacy"));
     });
-    await waitFor(() => expect(screen.queryByText("r/privacy")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("r/privacy")).not.toBeOnTheScreen(),
+    );
   });
 
   it("undoes a removal from the toast", async () => {
@@ -559,7 +561,9 @@ describe("Group detail (S19)", () => {
     await act(async () => {
       fireEvent.press(screen.getByLabelText("Remove r/privacy from Privacy"));
     });
-    await waitFor(() => expect(screen.queryByText("r/privacy")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("r/privacy")).not.toBeOnTheScreen(),
+    );
     await act(async () => {
       fireEvent.press(screen.getByText("Undo"));
     });

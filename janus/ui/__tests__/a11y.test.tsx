@@ -9,6 +9,7 @@ import {
   useScreenReader,
   __setScreenReader,
 } from "../a11y";
+import { settle } from "./testUtils";
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -76,7 +77,7 @@ describe("useAnnounce", () => {
 });
 
 describe("useScreenReader", () => {
-  it("tracks the shared state", () => {
+  it("tracks the shared state", async () => {
     let seen = false;
     function Probe() {
       seen = useScreenReader();
@@ -86,6 +87,7 @@ describe("useScreenReader", () => {
     expect(seen).toBe(false);
     act(() => __setScreenReader(true));
     expect(seen).toBe(true);
+    await settle();
   });
 });
 

@@ -11,7 +11,7 @@ import {
   trendSummary,
 } from "../components/AiLensStatsCard";
 import { AiLensScreen } from "../screens/AiLensScreen";
-import { mockNavigation, mockRoute } from "./testUtils";
+import { mockNavigation, mockRoute, settle } from "./testUtils";
 import {
   __resetLifetimeMemory,
   attributeLensItem,
@@ -198,7 +198,7 @@ describe("AiLensStatsCard", () => {
 });
 
 describe("AiLensScreen", () => {
-  it("shows the all-time card once the model is ready", () => {
+  it("shows the all-time card once the model is ready", async () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     const { getByRole, getByTestId } = render(
       <AiLensScreen
@@ -208,5 +208,6 @@ describe("AiLensScreen", () => {
     );
     getByRole("header", { name: "Your AI Lens" });
     getByTestId("ai-lens-lifetime");
+    await settle();
   });
 });

@@ -5,6 +5,7 @@ import type { Page, PageRequest } from "../../core/pagination";
 import type { SwrCache, CacheRead } from "../../app/swrCache";
 import { configureAnalytics } from "../../app/analytics";
 import { RateLimitError } from "../../core/errors";
+import { settle } from "./testUtils";
 
 /** In-memory SwrCache double. */
 function memCache(): SwrCache {
@@ -50,6 +51,7 @@ describe("useCachedAsync key changes", () => {
     // Back to A: its cached value paints at once.
     rerender({ k: "set-A" });
     expect(result.current.data).toBe(7);
+    await settle();
   });
 });
 

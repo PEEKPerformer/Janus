@@ -150,7 +150,9 @@ describe("MessageThreadScreen", () => {
     fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByText("Not delivered · Tap to retry")).toBeNull(),
+      expect(
+        screen.queryByText("Not delivered · Tap to retry"),
+      ).not.toBeOnTheScreen(),
     );
     expect(screen.getByText("are you there")).toBeTruthy();
   });

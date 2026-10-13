@@ -8,7 +8,7 @@ import { SettingsProvider, useSettings } from "../SettingsContext";
 import type { SettingsPatch } from "../SettingsContext";
 import { AccountManager } from "../../app/AccountManager";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
-import { makeAdapters, mockNavigation, mockRoute } from "./testUtils";
+import { makeAdapters, mockNavigation, mockRoute, settle } from "./testUtils";
 import { AiAutoMuteBridge, autoMuteToastMessage } from "../AiAutoMuteBridge";
 import { withAutoMute, withoutAutoMute } from "../aiAutoMute";
 import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
@@ -274,13 +274,14 @@ describe("AI Lens settings — auto-mute", () => {
     );
   };
 
-  it("is off by default, with a persistent footer", () => {
+  it("is off by default, with a persistent footer", async () => {
     setAutoMuteEnabled(false);
     renderLens();
     const toggle = screen.getByTestId("toggle-ai-automute");
     expect(toggle.props.accessibilityState?.checked).toBe(false);
     screen.getByText(autoMuteFooter(false, 2, false));
     expect(screen.getByText(/never on Reddit or Lemmy/)).toBeTruthy();
+    await settle();
   });
 
   it("turning it on goes through the confirmation sheet", () => {
@@ -312,11 +313,12 @@ describe("AI Lens settings — auto-mute", () => {
     });
   });
 
-  it("turning it off is immediate (no sheet)", () => {
+  it("turning it off is immediate (no sheet)", async () => {
     renderLens();
     fireEvent.press(screen.getByTestId("toggle-ai-automute"));
     expect(getAiLensPolicy().autoMute.enabled).toBe(false);
     expect(screen.queryByText(AUTO_MUTE_SHEET_TITLE)).toBeNull();
+    await settle();
   });
 });
 

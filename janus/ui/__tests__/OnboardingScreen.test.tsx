@@ -337,6 +337,8 @@ describe("OnboardingScreen — flows", () => {
     fireEvent.press(screen.getByTestId("onboarding-continue"));
     // Reddit signed in → picks are offered even for Reddit only.
     expect(title("Start with a few communities")).toBeTruthy();
+    // The picks step loads its suggestions async; let that land in act.
+    await flush();
   });
 });
 

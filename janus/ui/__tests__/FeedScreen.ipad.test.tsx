@@ -2,7 +2,7 @@ import React from "react";
 import { Platform, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { FeedScreen } from "../screens/FeedScreen";
-import { makeAdapters, mockNavigation, mockRoute } from "./testUtils";
+import { makeAdapters, mockNavigation, mockRoute, settle } from "./testUtils";
 import { AdapterProvider } from "../AdapterContext";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
@@ -175,6 +175,7 @@ describe("FeedScreen on iPad and in landscape", () => {
     expect(
       screen.getByTestId("community-drawer").props.accessibilityViewIsModal,
     ).toBeFalsy();
+    await settle();
   });
 
   it("expanded with the sidebar hidden starts on the overlay drawer", async () => {
@@ -201,6 +202,7 @@ describe("FeedScreen on iPad and in landscape", () => {
       fireEvent.press(screen.getByRole("button", { name: "Close menu" }));
     });
     expect(layout().props.accessibilityElementsHidden).toBe(false);
+    await settle();
   });
 
   it("A27: VoiceOver gets Compose before the list; the floating button is hidden from it", async () => {

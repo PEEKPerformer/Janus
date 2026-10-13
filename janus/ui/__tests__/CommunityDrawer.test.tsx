@@ -16,7 +16,7 @@ import {
   AlphabetScrubber,
   CommunityDrawer,
 } from "../components/CommunityDrawer";
-import { renderWithAdapters, makeAdapters } from "./testUtils";
+import { renderWithAdapters, makeAdapters, settle } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
 import { ForbiddenError } from "../../core/errors";
@@ -175,34 +175,38 @@ describe("CommunityDrawer", () => {
     await screen.findByText(/Communities you follow/);
   });
 
-  it("routes a feed tap to onSelectScope and closes", () => {
+  it("routes a feed tap to onSelectScope and closes", async () => {
     const { props } = renderDrawer({}, { adapters: signedInLemmy([]) });
     fireEvent.press(screen.getByLabelText("All feed"));
     expect(props.onSelectScope).toHaveBeenCalledWith("all");
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
+    await settle();
   });
 
-  it("routes a group tap to onSelectGroup", () => {
+  it("routes a group tap to onSelectGroup", async () => {
     const { props } = renderDrawer();
     fireEvent.press(screen.getByLabelText("Privacy group"));
     expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
+    await settle();
   });
 
-  it("guests get sign-in prompts instead of Subscribed / an empty list (D15/D18)", () => {
+  it("guests get sign-in prompts instead of Subscribed / an empty list (D15/D18)", async () => {
     renderDrawer();
     expect(screen.queryByLabelText("Subscribed feed")).toBeNull();
     expect(screen.getByText("Sign in to see your Home feed")).toBeTruthy();
     expect(screen.getByLabelText("Sign in to Reddit")).toBeTruthy();
     expect(screen.getByLabelText("Sign in to Lemmy")).toBeTruthy();
+    await settle();
   });
 
-  it("hides Local while the source scope is Reddit (D15)", () => {
+  it("hides Local while the source scope is Reddit (D15)", async () => {
     renderDrawer({}, { initialScope: "reddit" });
     expect(screen.getByLabelText("All feed")).toBeTruthy();
     expect(screen.queryByLabelText("Local feed")).toBeNull();
+    await settle();
   });
 
-  it("the source segmented control drives the global feed scope (D16)", () => {
+  it("the source segmented control drives the global feed scope (D16)", async () => {
     let scope = "";
     function Probe() {
       scope = useAdapters().feedScope;
@@ -218,9 +222,10 @@ describe("CommunityDrawer", () => {
     expect(scope).toBe("all");
     fireEvent.press(screen.getByLabelText("Sources: Reddit"));
     expect(scope).toBe("reddit");
+    await settle();
   });
 
-  it("has one Settings entry — the footer tile (no duplicate header gear)", () => {
+  it("has one Settings entry — the footer tile (no duplicate header gear)", async () => {
     const { props } = renderDrawer({ onOpenReadLater: jest.fn() });
     expect(screen.queryByTestId("drawer-settings")).toBeNull();
     const settingsButtons = screen.getAllByLabelText("Settings");
@@ -228,6 +233,7 @@ describe("CommunityDrawer", () => {
     fireEvent.press(settingsButtons[0]);
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Read later")).toBeTruthy();
+    await settle();
   });
 
   it("filters the subscribed community list by the jump query", async () => {
@@ -241,7 +247,9 @@ describe("CommunityDrawer", () => {
     expect(screen.getByLabelText("technology on lemmy.world")).toBeTruthy();
     fireEvent.changeText(screen.getByLabelText("Jump to community"), "priv");
     await waitFor(() =>
-      expect(screen.queryByLabelText("technology on lemmy.world")).toBeNull(),
+      expect(
+        screen.queryByLabelText("technology on lemmy.world"),
+      ).not.toBeOnTheScreen(),
     );
     expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
   });
@@ -383,7 +391,7 @@ describe("CommunityDrawer", () => {
     fireEvent.press(retry);
     await waitFor(() => expect(getReddit).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByText("Couldn't load Reddit")).toBeNull(),
+      expect(screen.queryByText("Couldn't load Reddit")).not.toBeOnTheScreen(),
     );
   });
 
@@ -441,9 +449,7 @@ describe("CommunityDrawer", () => {
     // D10: a pinned community you follow opens with the full subscription.
     // Wait for the subscription to load (pinned row + COMMUNITIES row).
     await waitFor(() =>
-      expect(screen.getAllByLabelText("privacy on lemmy.world")).toHaveLength(
-        2,
-      ),
+      expect(screen.getAllByLabelText("privacy on lemmy.world").length).toBe(2),
     );
     fireEvent.press(screen.getAllByLabelText("privacy on lemmy.world")[0]);
     expect(props.onSelectCommunity).toHaveBeenCalledWith(sub);
@@ -472,12 +478,11 @@ describe("CommunityDrawer", () => {
     await screen.findByLabelText("memes on lemmy.world");
     expect(screen.queryByLabelText("lewd on lemmy.world")).toBeNull();
     // Only the COMMUNITIES row is left once the backfill re-ranks Frequent.
-    await waitFor(
-      () =>
-        expect(screen.getAllByLabelText("spicy on lemmy.world")).toHaveLength(
-          1,
-        ),
-      { timeout: 5000 },
+    // Assert on the count, not `toHaveLength` over the elements: a failed
+    // poll would pretty-print the host instances (their whole fiber graph),
+    // a multi-second stall per poll that timed this test out under load.
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("spicy on lemmy.world").length).toBe(1),
     );
   });
 
@@ -514,6 +519,7 @@ describe("CommunityDrawer", () => {
       emitSubscriptionChanged({ communityId: sub.id, subscribed: false });
     });
     expect(screen.queryByLabelText("privacy on lemmy.world")).toBeNull();
+    await settle();
   });
 
   it("long-press → Unsubscribe confirms, calls the adapter and drops the row (D14)", async () => {
@@ -544,6 +550,7 @@ describe("CommunityDrawer", () => {
     );
     expect(screen.queryByLabelText("privacy on lemmy.world")).toBeNull();
     alert.mockRestore();
+    await settle();
   });
 
   it("adds A–Z headers and a scrubber past 30 communities (D26)", async () => {
@@ -558,7 +565,7 @@ describe("CommunityDrawer", () => {
     );
   });
 
-  it("is hidden from VoiceOver when closed and modal when open (D22)", () => {
+  it("is hidden from VoiceOver when closed and modal when open (D22)", async () => {
     const closed = renderDrawer({ open: false });
     const panel = screen.getByTestId("community-drawer", {
       includeHiddenElements: true,
@@ -571,6 +578,7 @@ describe("CommunityDrawer", () => {
     expect(
       screen.getByTestId("community-drawer").props.accessibilityViewIsModal,
     ).toBe(true);
+    await settle();
   });
 });
 
@@ -611,13 +619,14 @@ describe("AlphabetScrubber", () => {
 });
 
 describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
-  it("has a Close menu button in the header (A4)", () => {
+  it("has a Close menu button in the header (A4)", async () => {
     const { props } = renderDrawer();
     fireEvent.press(screen.getByRole("button", { name: "Close menu" }));
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
+    await settle();
   });
 
-  it("group rows offer More actions from the rotor, with no long-press hint (A26)", () => {
+  it("group rows offer More actions from the rotor, with no long-press hint (A26)", async () => {
     renderDrawer();
     const row = screen.getByLabelText("Privacy group");
     expect(row.props.accessibilityHint).toBeUndefined();
@@ -629,9 +638,10 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
       nativeEvent: { actionName: "longpress" },
     });
     expect(screen.getByText("Rename")).toBeTruthy();
+    await settle();
   });
 
-  it("moves VoiceOver focus to the account row when it opens (A3)", () => {
+  it("moves VoiceOver focus to the account row when it opens (A3)", async () => {
     jest.useFakeTimers();
     const { AccessibilityInfo } = jest.requireActual("react-native");
     const spy = AccessibilityInfo.sendAccessibilityEvent as jest.Mock;
@@ -649,6 +659,7 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
     });
     expect(spy).not.toHaveBeenCalled();
     jest.useRealTimers();
+    await settle();
   });
   it("the A–Z scrubber's adjust actions are spoken by label (a11yActionProps)", () => {
     const onLetter = jest.fn();
@@ -689,15 +700,25 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
       },
       reddit: { searchCommunities: async () => ({ items: [] }) },
     });
-    renderDrawer({}, { adapters });
-    await screen.findByLabelText("privacy on lemmy.world");
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "linu");
-    // One local match + one remote match.
-    await waitFor(() => expect(spoken()).toContain("2 results"));
-    // Nothing was spoken while the remote search was still running.
-    expect(spoken()).not.toContain("1 result");
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "zzz");
-    await waitFor(() => expect(spoken()).toContain("No communities match zzz"));
+    // Fake timers: the search debounce + the 500 ms announce delay already
+    // use most of waitFor's 1 s wall-clock budget, so a loaded run timed out.
+    // RNTL's waitFor steps fake timers itself.
+    jest.useFakeTimers();
+    try {
+      renderDrawer({}, { adapters });
+      await screen.findByLabelText("privacy on lemmy.world");
+      fireEvent.changeText(screen.getByLabelText("Jump to community"), "linu");
+      // One local match + one remote match.
+      await waitFor(() => expect(spoken()).toContain("2 results"));
+      // Nothing was spoken while the remote search was still running.
+      expect(spoken()).not.toContain("1 result");
+      fireEvent.changeText(screen.getByLabelText("Jump to community"), "zzz");
+      await waitFor(() =>
+        expect(spoken()).toContain("No communities match zzz"),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -720,7 +741,7 @@ describe("CommunityDrawer remounts (review-wave34 #2/#3)", () => {
     const r = render(<CommunityDrawer {...props} />, { wrapper });
     return { props, ...r };
   };
-  it("mounting the overlay drawer closed never dismisses the keyboard", () => {
+  it("mounting the overlay drawer closed never dismisses the keyboard", async () => {
     const { Keyboard } = jest.requireActual("react-native");
     const dismiss = jest
       .spyOn(Keyboard, "dismiss")
@@ -732,9 +753,10 @@ describe("CommunityDrawer remounts (review-wave34 #2/#3)", () => {
     rerender(<CommunityDrawer {...props} open={false} />);
     expect(dismiss).toHaveBeenCalledTimes(1);
     dismiss.mockRestore();
+    await settle();
   });
 
-  it("a remounted sidebar doesn't refocus search for an old title-tap nonce", () => {
+  it("a remounted sidebar doesn't refocus search for an old title-tap nonce", async () => {
     const focusOf = () => {
       let n: any = screen.getByTestId("drawer-jump-input");
       while (n && !n.instance?.focus) n = n.parent;
@@ -753,11 +775,12 @@ describe("CommunityDrawer remounts (review-wave34 #2/#3)", () => {
       <CommunityDrawer {...props} variant="sidebar" focusSearchNonce={4} />,
     );
     expect(focusOf()).toHaveBeenCalledTimes(1);
+    await settle();
   });
 });
 
 describe("CommunityDrawer variant=sidebar (I17)", () => {
-  it("renders as a plain, non-modal column with no scrim, edge or close button", () => {
+  it("renders as a plain, non-modal column with no scrim, edge or close button", async () => {
     renderDrawer({ variant: "sidebar", open: false, width: 264 });
     const panel = screen.getByTestId("community-drawer");
     expect(panel.props.accessibilityViewIsModal).toBeFalsy();
@@ -768,22 +791,25 @@ describe("CommunityDrawer variant=sidebar (I17)", () => {
     expect(screen.queryByTestId("drawer-close")).toBeNull();
     // Live although `open` is false: the rows are there.
     expect(screen.getByLabelText("All feed")).toBeTruthy();
+    await settle();
   });
 
-  it("selecting a row never asks to close (close is a no-op)", () => {
+  it("selecting a row never asks to close (close is a no-op)", async () => {
     const { props } = renderDrawer({ variant: "sidebar", open: false });
     fireEvent.press(screen.getByLabelText("All feed"));
     expect(props.onSelectScope).toHaveBeenCalledWith("all");
     fireEvent.press(screen.getByLabelText("Privacy group"));
     expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
     expect(props.onOpenChange).not.toHaveBeenCalled();
+    await settle();
   });
 
-  it("keeps its jump query across selections", () => {
+  it("keeps its jump query across selections", async () => {
     renderDrawer({ variant: "sidebar", open: false });
     fireEvent.changeText(screen.getByTestId("drawer-jump-input"), "pri");
     fireEvent.press(screen.getByLabelText("Privacy group"));
     expect(screen.getByTestId("drawer-jump-input").props.value).toBe("pri");
+    await settle();
   });
 });
 

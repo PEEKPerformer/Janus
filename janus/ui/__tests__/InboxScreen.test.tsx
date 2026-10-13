@@ -302,7 +302,7 @@ describe("InboxScreen", () => {
       expect.anything(),
     );
     await waitFor(() =>
-      expect(screen.queryByText("Replying to bob")).toBeNull(),
+      expect(screen.queryByText("Replying to bob")).not.toBeOnTheScreen(),
     );
   });
 

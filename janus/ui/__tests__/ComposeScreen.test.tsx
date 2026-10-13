@@ -13,6 +13,7 @@ import {
   makeMockAdapter,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { AccountManager } from "../../app/AccountManager";
@@ -187,7 +188,7 @@ describe("ComposeScreen", () => {
     dismiss.mockRestore();
   });
 
-  it("requires a community and a title before it can submit", () => {
+  it("requires a community and a title before it can submit", async () => {
     const submitPost = jest.fn(async () => createdPost);
     const adapters = makeAdapters({
       lemmy: { submitPost, account: me("lemmy") },
@@ -195,6 +196,7 @@ describe("ComposeScreen", () => {
     renderWithAdapters(<ComposeScreen {...props()} />, { adapters }); // no preset, no title
     fireEvent.press(screen.getByLabelText("Submit post"));
     expect(submitPost).not.toHaveBeenCalled();
+    await settle();
   });
 
   it("validates link posts require an http(s) URL", async () => {

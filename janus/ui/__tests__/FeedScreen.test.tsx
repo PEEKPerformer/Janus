@@ -13,6 +13,7 @@ import {
   makeAdapters,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -261,7 +262,9 @@ describe("FeedScreen", () => {
     fireEvent.press(
       screen.getByTestId("sheet-scrim", { includeHiddenElements: true }),
     );
-    await waitFor(() => expect(screen.queryByText("This Week")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("This Week")).not.toBeOnTheScreen(),
+    );
     expect(screen.getByTestId("feed-sort").props.accessibilityLabel).toBe(
       before,
     );
@@ -689,7 +692,9 @@ describe("FeedScreen — integration wiring", () => {
     focus.mockClear();
     fireEvent.press(screen.getByLabelText("Open menu"));
     expect(drawer().props.accessibilityViewIsModal).toBe(true);
-    await new Promise((r) => setTimeout(r, 350));
+    // Outlive the title-tap focus delay; inside act, so the drawer's first
+    // open (its favorites load) lands in it.
+    await act(() => new Promise((r) => setTimeout(r, 350)));
     expect(focus).not.toHaveBeenCalled();
     fireEvent.press(
       screen.getByTestId("drawer-scrim", { includeHiddenElements: true }),
@@ -703,6 +708,7 @@ describe("FeedScreen — integration wiring", () => {
     );
     expect(drawer().props.accessibilityViewIsModal).toBe(true);
     await waitFor(() => expect(focus).toHaveBeenCalled());
+    await settle();
   });
 });
 
@@ -793,8 +799,15 @@ describe("FeedScreen — header and menus (X3/X5/X6)", () => {
       username: "me",
       isGuest,
     });
+    // Reddit's page must not reuse the Lemmy posts' ids: once the pool turns
+    // mixed both pages share one list, and identical ids are duplicate keys.
+    const redditPosts = posts.map((p: Post) => ({
+      ...p,
+      id: `${p.id}-reddit` as Post["id"],
+      dedupKey: `${p.dedupKey}-reddit`,
+    }));
     const redditFeed = jest.fn(async () => ({
-      items: posts,
+      items: redditPosts,
       nextCursor: undefined,
     }));
     const lemmyFeed = jest.fn(async () => ({
@@ -1070,7 +1083,9 @@ describe("FeedScreen — Community route (X2)", () => {
     await screen.findByText("A local image post");
     fireEvent.press(screen.getByLabelText("Follow technology"));
     expect(setSubscription).toHaveBeenCalledWith(tech.id, true);
-    await waitFor(() => expect(screen.queryByTestId("feed-follow")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByTestId("feed-follow")).not.toBeOnTheScreen(),
+    );
 
     fireEvent.press(screen.getByTestId("feed-more"));
     expect(await screen.findByText("About")).toBeTruthy();

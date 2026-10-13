@@ -103,6 +103,8 @@ describe("DeepLinkHandler", () => {
         lemmy: { resolveRemoteUrl, getCommunity } as any,
       }),
     });
+    // The provider's feed-group load lands in act, not mid-link-handling.
+    await flush();
     // Tapping a link in a comment goes through the registered in-app router.
     await expect(openLink("https://lemmy.world/c/technology")).resolves.toBe(
       true,

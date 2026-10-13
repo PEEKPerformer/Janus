@@ -57,12 +57,21 @@ describe("CommentComposer — drafts (W1)", () => {
     expect(peekCommentDraft("reply:c1")).toBeUndefined();
   });
 
-  it("autosaves after typing stops", async () => {
-    setup({ draftKey: "reply:c2" });
-    fireEvent.changeText(input(), "typing away");
-    await waitFor(() =>
-      expect(peekCommentDraft("reply:c2")).toBe("typing away"),
-    );
+  it("autosaves after typing stops", () => {
+    // Fake timers: the 400 ms debounce is stepped, not raced against
+    // waitFor's 1 s wall-clock budget (which a loaded run can overrun).
+    jest.useFakeTimers();
+    try {
+      setup({ draftKey: "reply:c2" });
+      fireEvent.changeText(input(), "typing away");
+      expect(peekCommentDraft("reply:c2")).toBeUndefined();
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+      expect(peekCommentDraft("reply:c2")).toBe("typing away");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("clears the draft when the host closes it after a successful submit", async () => {

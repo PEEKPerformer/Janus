@@ -43,6 +43,19 @@ beforeEach(() => {
   jest.useRealTimers();
 });
 
+/**
+ * CPU milliseconds spent in `fn` (this process, user + system). The perf
+ * ceilings below measure the work itself: wall-clock time also counts every
+ * moment a loaded machine (parallel jest workers) kept this worker off-CPU,
+ * which made them flake under a full run.
+ */
+function cpuMs(fn: () => void): number {
+  const c0 = process.cpuUsage();
+  fn();
+  const d = process.cpuUsage(c0);
+  return (d.user + d.system) / 1000;
+}
+
 describe("usageStats: counters (legacy API kept)", () => {
   it("starts empty", async () => {
     const s = await loadUsageStats();
@@ -116,9 +129,9 @@ describe("usageStats: batching (no disk write per event)", () => {
   });
 
   it("noting 100k scroll events stays cheap", () => {
-    const t0 = performance.now();
-    for (let i = 0; i < 100_000; i++) noteScroll("thread", 7);
-    const elapsed = performance.now() - t0;
+    const elapsed = cpuMs(() => {
+      for (let i = 0; i < 100_000; i++) noteScroll("thread", 7);
+    });
     expect(getUsageStats().scrollPoints).toBe(700_000);
     // ~a few ns each in practice; generous ceiling for slow CI.
     expect(elapsed).toBeLessThan(500);
@@ -126,19 +139,20 @@ describe("usageStats: batching (no disk write per event)", () => {
 
   it("the reducer folds a big delta quickly", () => {
     let s = emptyUsageStats();
-    const t0 = performance.now();
-    for (let i = 0; i < 2000; i++)
-      s = applyUsage(
-        s,
-        {
-          counters: { postsSeen: 1 },
-          scroll: { feed: 100 },
-          foregroundMs: 1000,
-          active: true,
-        },
-        at(2026, 1, 1) + i * 3_600_000,
-      );
-    expect(performance.now() - t0).toBeLessThan(1000);
+    const elapsed = cpuMs(() => {
+      for (let i = 0; i < 2000; i++)
+        s = applyUsage(
+          s,
+          {
+            counters: { postsSeen: 1 },
+            scroll: { feed: 100 },
+            foregroundMs: 1000,
+            active: true,
+          },
+          at(2026, 1, 1) + i * 3_600_000,
+        );
+    });
+    expect(elapsed).toBeLessThan(1000);
     expect(s.postsSeen).toBe(2000);
     // Only DAY_KEEP days of per-day time are kept.
     expect(Object.keys(s.dayMs).length).toBeLessThanOrEqual(121);

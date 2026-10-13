@@ -1,6 +1,7 @@
 import React from "react";
 import { Alert, Share } from "react-native";
 import {
+  act,
   fireEvent,
   screen,
   waitFor,
@@ -78,7 +79,9 @@ describe("PostScreen", () => {
     spy.mockClear();
     const plain = renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("No comments yet");
-    await new Promise((r) => setTimeout(r, 500));
+    // Outlive the focus delays; inside act, so the timers' updates (the
+    // thread search's debounce) land in it.
+    await act(() => new Promise((r) => setTimeout(r, 500)));
     // A pushed (phone) Post screen leaves focus to the navigator.
     expect(spy).not.toHaveBeenCalledWith(expect.anything(), "focus");
     plain.unmount();

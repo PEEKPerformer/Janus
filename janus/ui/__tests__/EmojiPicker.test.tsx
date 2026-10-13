@@ -10,6 +10,7 @@ import {
   emojiSpokenLabel,
   filterEmoji,
 } from "../components/EmojiPicker";
+import { settle } from "./testUtils";
 import * as Recent from "../recentEmoji";
 import type { CustomEmoji } from "../../core/model";
 
@@ -98,6 +99,8 @@ describe("EmojiPicker", () => {
     fireEvent.changeText(screen.getByLabelText("Search emoji"), "marx");
     fireEvent.press(screen.getByLabelText("marx hi"));
     expect(record).toHaveBeenCalledWith("hexbear.net", "marx-hi");
+    // The recorded list comes back async and refreshes the Recent tab.
+    await settle();
 
     load.mockRestore();
     record.mockRestore();

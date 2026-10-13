@@ -10,6 +10,7 @@ import {
   mockNavigation,
   mockRoute,
   renderWithAdapters,
+  settle,
 } from "./testUtils";
 import { mapLemmyPerson, mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -84,6 +85,7 @@ describe("ProfileScreen cache", () => {
     // Synchronously — the network never answered.
     expect(screen.getByText("1.2k posts")).toBeTruthy();
     expect(screen.getByText("A local image post")).toBeTruthy();
+    await settle();
   });
 
   it("your Saved tab is cached under your account and cleared on logout", async () => {
@@ -118,6 +120,7 @@ describe("ProfileScreen cache", () => {
     });
     fireEvent.press(screen.getByLabelText("Saved"));
     expect(screen.queryByText("A federated link post")).toBeNull();
+    await settle();
   });
 });
 
@@ -129,7 +132,7 @@ describe("InboxButton cache", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("shows the last known count on the first render (no 0 flash)", () => {
+  it("shows the last known count on the first render (no 0 flash)", async () => {
     INBOX_CACHE.write(unreadKey([me.id]), 4, Date.now());
     renderWithAdapters(<InboxButton onPress={() => {}} />, {
       adapters: makeAdapters({
@@ -137,6 +140,7 @@ describe("InboxButton cache", () => {
       }),
     });
     expect(screen.getByText("4")).toBeTruthy();
+    await settle();
   });
 
   it("writes the fetched count through", async () => {
@@ -205,6 +209,7 @@ describe("InboxScreen cache", () => {
       initialScope: "lemmy",
     });
     expect(screen.getByText("notification 1")).toBeTruthy();
+    await settle();
   });
 
   it("mark read patches the cache and the bell count (never resurrects unread)", async () => {

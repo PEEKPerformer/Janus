@@ -6,6 +6,7 @@ import {
   makeAdapters,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -165,7 +166,7 @@ describe("SearchScreen", () => {
     );
   });
 
-  it("ignores queries shorter than two characters", () => {
+  it("ignores queries shorter than two characters", async () => {
     const search = jest.fn(async () => ({ items: posts }));
     const adapters = makeAdapters({ lemmy: { search } });
     renderWithAdapters(<SearchScreen {...props} />, {
@@ -174,6 +175,7 @@ describe("SearchScreen", () => {
     });
     fireEvent.changeText(screen.getByLabelText("Search"), "a");
     expect(search).not.toHaveBeenCalled();
+    await settle();
   });
 
   it("shows ErrorView when every source fails and retries the search", async () => {
@@ -258,7 +260,7 @@ describe("SearchScreen", () => {
     await screen.findByText("A local image post");
     fireEvent.press(screen.getByLabelText("Clear search"));
     await waitFor(() =>
-      expect(screen.queryByText("A local image post")).toBeNull(),
+      expect(screen.queryByText("A local image post")).not.toBeOnTheScreen(),
     );
     expect(screen.queryByLabelText("Clear search")).toBeNull();
   });
@@ -284,12 +286,13 @@ describe("SearchScreen", () => {
     ).not.toContainEqual(expect.stringMatching(/results?$/));
   });
 
-  it("uses a 44pt Back button in the header", () => {
+  it("uses a 44pt Back button in the header", async () => {
     renderWithAdapters(<SearchScreen {...props} />, {
       adapters: makeAdapters({}),
       initialScope: "lemmy",
     });
     fireEvent.press(screen.getByLabelText("Back"));
     expect(mockNavigation.goBack).toHaveBeenCalled();
+    await settle();
   });
 });

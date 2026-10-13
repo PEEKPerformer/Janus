@@ -21,6 +21,7 @@ import {
   packedSortFallback,
   useThreadComments,
 } from "../screens/post/useThreadComments";
+import { settle } from "./testUtils";
 
 jest.mock("../../app/communityPrefs", () => ({
   getCommunitySort: jest.fn(async () => undefined),
@@ -265,13 +266,14 @@ describe("offline comment sort falls back to the packed sort", () => {
     expect(result.current.allComments.map((c) => c.id)).toEqual(["c-top"]);
   });
 
-  it("online, the user's default stands", () => {
+  it("online, the user's default stands", async () => {
     seedPacked();
     const { result } = hook();
     expect(result.current.commentSort).toBe("Hot");
+    await settle();
   });
 
-  it("an explicit sort choice offline wins over the fallback", () => {
+  it("an explicit sort choice offline wins over the fallback", async () => {
     seedPacked();
     act(() => __setOffline(true));
     const { result } = hook();
@@ -279,5 +281,6 @@ describe("offline comment sort falls back to the packed sort", () => {
     expect(result.current.commentSort).toBe("New");
     act(() => result.current.setCommentSort("Hot"));
     expect(result.current.commentSort).toBe("Hot");
+    await settle();
   });
 });

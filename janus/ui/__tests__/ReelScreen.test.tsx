@@ -3,7 +3,7 @@ import { FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ReelScreen, reelSlides, reelSourceTag } from "../screens/ReelScreen";
 import { originKeyOf } from "../drawerData";
-import { renderWithAdapters } from "./testUtils";
+import { renderWithAdapters, settle } from "./testUtils";
 import {
   __resetReelSession,
   createPostsChannel,
@@ -101,7 +101,7 @@ describe("reelSourceTag", () => {
 });
 
 describe("ReelScreen", () => {
-  it("badges the post with its community's home instance", () => {
+  it("badges the post with its community's home instance", async () => {
     // Fetched through lemmy.world; the community lives on lemmy.ml.
     const federated: Post = {
       ...imagePost,
@@ -111,9 +111,10 @@ describe("ReelScreen", () => {
     renderReel({ posts: [federated], postId: federated.id });
     expect(screen.getByText("lemmy.ml")).toBeTruthy();
     expect(screen.queryByText("lemmy.world")).toBeNull();
+    await settle();
   });
 
-  it("draws the action rail above the media, over a scrim, and keeps it tappable", () => {
+  it("draws the action rail above the media, over a scrim, and keeps it tappable", async () => {
     const signedInPost: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([signedInPost]);
     const onVote = jest.fn();
@@ -147,20 +148,23 @@ describe("ReelScreen", () => {
       imagePost.id,
       expect.objectContaining({ userVote: Vote.Up }),
     );
+    await settle();
   });
 
-  it("opens at the tapped post from a params snapshot (no session)", () => {
+  it("opens at the tapped post from a params snapshot (no session)", async () => {
     renderReel({ posts: [imagePost, linkPost], postId: imagePost.id });
     expect(screen.getByText("A local image post")).toBeTruthy();
     expect(getLastReelActive()).toBe(imagePost.id);
+    await settle();
   });
 
-  it("has nothing to show for link-only feeds", () => {
+  it("has nothing to show for link-only feeds", async () => {
     renderReel({ posts: [linkPost], postId: linkPost.id });
     expect(screen.getByText("No media to show")).toBeTruthy();
+    await settle();
   });
 
-  it("blurs spoilers (Blur spoilers is on by default)", () => {
+  it("blurs spoilers (Blur spoilers is on by default)", async () => {
     renderReel({ posts: [spoilerPost], postId: spoilerPost.id });
     const cover = screen.getByLabelText("Spoiler. Tap to reveal.");
     fireEvent.press(cover);
@@ -168,26 +172,29 @@ describe("ReelScreen", () => {
     expect(
       screen.getByLabelText(/Ending revealed, image 1 of 1$/),
     ).toBeTruthy();
+    await settle();
   });
 
-  it("guests can't vote or save; downvote is hidden", () => {
+  it("guests can't vote or save; downvote is hidden", async () => {
     renderReel({ posts: [imagePost], postId: imagePost.id });
     const up = screen.getByLabelText("Upvote (sign in to vote)");
     expect(up.props.accessibilityState.disabled).toBe(true);
     expect(screen.queryByLabelText("Downvote")).toBeNull();
     expect(screen.queryByLabelText("Save")).toBeNull();
+    await settle();
   });
 
-  it("starts a gallery post at the requested media index", () => {
+  it("starts a gallery post at the requested media index", async () => {
     renderReel({ posts: [galleryPost], postId: galleryPost.id, mediaIndex: 2 });
     const pager = screen
       .UNSAFE_getAllByType(ScrollView)
       .find((v) => v.props.horizontal);
     expect(pager?.props.contentOffset.x).toBeGreaterThan(0);
     expect(screen.getByLabelText(/Three photos, image 3 of 3/)).toBeTruthy();
+    await settle();
   });
 
-  it("is a live view over a registered session and syncs votes back", () => {
+  it("is a live view over a registered session and syncs votes back", async () => {
     const unvoted: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([unvoted]);
     const onVote = jest.fn();
@@ -212,9 +219,10 @@ describe("ReelScreen", () => {
     // New pages from the feed show up without reopening.
     act(() => channel.set([unvoted, galleryPost]));
     expect(screen.UNSAFE_getByType(FlatList).props.data).toHaveLength(2);
+    await settle();
   });
 
-  it("never blanks or swaps content when the feed refreshes behind it", () => {
+  it("never blanks or swaps content when the feed refreshes behind it", async () => {
     const channel = createPostsChannel([imagePost, galleryPost]);
     const sessionId = registerReelSession({
       getPosts: channel.get,
@@ -234,9 +242,10 @@ describe("ReelScreen", () => {
       screen.UNSAFE_getByType(FlatList).props.data.map((p: Post) => p.id),
     ).toEqual([imagePost.id, galleryPost.id, spoilerPost.id]);
     expect(screen.getByText("Three photos")).toBeTruthy();
+    await settle();
   });
 
-  it("ignores a stale session id and falls back to params", () => {
+  it("ignores a stale session id and falls back to params", async () => {
     registerReelSession({ getPosts: () => [galleryPost] });
     renderReel({
       posts: [imagePost],
@@ -245,6 +254,7 @@ describe("ReelScreen", () => {
     });
     expect(screen.getByText("A local image post")).toBeTruthy();
     expect(screen.queryByText("Three photos")).toBeNull();
+    await settle();
   });
   describe("feedback inside the Reel (its own toast layer)", () => {
     // The Reel is a native fullScreenModal covering the app's toast layer, so
@@ -264,11 +274,12 @@ describe("ReelScreen", () => {
       renderReel({ postId: imagePost.id, sessionId });
     }
 
-    it("offline save is blocked with a visible message", () => {
+    it("offline save is blocked with a visible message", async () => {
       signedIn();
       act(() => __setOffline(true));
       fireEvent.press(screen.getByLabelText("Save"));
       expect(screen.getByText(/You're offline/)).toBeTruthy();
+      await settle();
     });
 
     it.each([
@@ -308,7 +319,7 @@ describe("ReelScreen VoiceOver / Reduce Motion", () => {
     ],
   };
 
-  it("the caption speaks title, community, author and spoken time (A32)", () => {
+  it("the caption speaks title, community, author and spoken time (A32)", async () => {
     renderReel({ posts: [imagePost], postId: imagePost.id });
     const caption = screen.getByTestId("reel-caption");
     expect(caption.props.accessibilityLabel).toMatch(
@@ -317,9 +328,10 @@ describe("ReelScreen VoiceOver / Reduce Motion", () => {
       ),
     );
     expect(caption.props.accessibilityLabel).not.toMatch(/\b\d+[mhdwy]\b/);
+    await settle();
   });
 
-  it("the escape gesture closes the reel (A14)", () => {
+  it("the escape gesture closes the reel (A14)", async () => {
     renderReel({ posts: [imagePost], postId: imagePost.id });
     const root = screen.UNSAFE_root.findAll(
       (n: { props: Record<string, unknown> }) =>
@@ -327,6 +339,7 @@ describe("ReelScreen VoiceOver / Reduce Motion", () => {
     )[0];
     root.props.onAccessibilityEscape();
     expect(navigation.goBack).toHaveBeenCalled();
+    await settle();
   });
 
   it("under Reduce Motion a video waits behind a play button (A16)", async () => {

@@ -300,7 +300,9 @@ describe("find in thread (T19)", () => {
     await screen.findByText("OP top comment");
     // AutoModerator starts collapsed — its reply isn't rendered.
     await waitFor(() =>
-      expect(screen.queryByText("a needle under the bot")).toBeNull(),
+      expect(
+        screen.queryByText("a needle under the bot"),
+      ).not.toBeOnTheScreen(),
     );
     fireEvent.press(screen.getByLabelText("Search comments"));
     fireEvent.changeText(screen.getByLabelText("Find in thread"), "needle");
