@@ -25,6 +25,7 @@ export type SettingsPageId =
   | "aiAutoMute"
   | "sensitive"
   | "media"
+  | "notifications"
   | "privacy"
   | "about";
 
@@ -45,6 +46,7 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPageMeta> = {
   aiAutoMute: { title: "Auto-muted by AI Lens", icon: "sparkles-outline" },
   sensitive: { title: "Sensitive Content", icon: "warning-outline" },
   media: { title: "Media & Links", icon: "play-circle-outline" },
+  notifications: { title: "Notifications", icon: "notifications-outline" },
   privacy: { title: "Privacy & Data", icon: "shield-checkmark-outline" },
   about: { title: "About", icon: "information-circle-outline" },
 };
@@ -432,6 +434,55 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       "track my activity",
       "reset stats",
     ],
+  },
+  // Notifications
+  {
+    id: "notifications.enabled",
+    label: "Notifications",
+    page: "notifications",
+    keywords: [
+      "alerts",
+      "push",
+      "badge",
+      "replies",
+      "mentions",
+      "messages",
+      "dm",
+      "inbox",
+      "livecontainer",
+      "fix local notifications",
+      "background",
+    ],
+  },
+  {
+    id: "notifications.content",
+    label: "Show in notifications",
+    page: "notifications",
+    keywords: ["preview", "lock screen", "privacy", "sender", "count"],
+  },
+  {
+    id: "notifications.quietHours",
+    label: "Quiet hours",
+    page: "notifications",
+    keywords: ["do not disturb", "night", "sleep", "silent"],
+  },
+  {
+    id: "notifications.banners",
+    label: "New-item banners",
+    page: "notifications",
+    keywords: ["toast", "in-app", "banner"],
+  },
+  {
+    id: "notifications.digest",
+    label: "While you were away summary",
+    page: "notifications",
+    keywords: ["digest", "summary", "away", "missed"],
+  },
+  {
+    id: "notifications.test",
+    label: "Send test notification",
+    page: "notifications",
+    keywords: ["test", "try"],
   },
   // Privacy & Data
   {

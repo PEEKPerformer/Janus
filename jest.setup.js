@@ -144,10 +144,56 @@ jest.mock("expo-video", () => {
   };
 });
 
-// expo-sharing -> available, share is a spy-able no-op.
+// expo-sharing -> available, share is a spy-able no-op; nothing shared in.
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(async () => true),
   shareAsync: jest.fn(async () => {}),
+  getSharedPayloads: jest.fn(() => []),
+  clearSharedPayloads: jest.fn(),
+}));
+
+// expo-notifications -> permission undetermined until requested; posting,
+// the badge and listeners are spy-able no-ops (janus/app/notify/present.ts).
+jest.mock("expo-notifications", () => ({
+  getPermissionsAsync: jest.fn(async () => ({
+    granted: false,
+    status: "undetermined",
+    canAskAgain: true,
+  })),
+  requestPermissionsAsync: jest.fn(async () => ({
+    granted: true,
+    status: "granted",
+    canAskAgain: true,
+  })),
+  scheduleNotificationAsync: jest.fn(async () => "id"),
+  setBadgeCountAsync: jest.fn(async () => true),
+  dismissAllNotificationsAsync: jest.fn(async () => {}),
+  setNotificationHandler: jest.fn(),
+  getLastNotificationResponse: jest.fn(() => null),
+  clearLastNotificationResponse: jest.fn(),
+  addNotificationResponseReceivedListener: jest.fn(() => ({
+    remove: jest.fn(),
+  })),
+}));
+
+// expo-task-manager / expo-background-fetch (janus/app/notify/background.ts):
+// defineTask records the executor so tests can run it.
+jest.mock("expo-task-manager", () => {
+  const tasks = (globalThis.__definedTasks = globalThis.__definedTasks || {});
+  return {
+    defineTask: jest.fn((name, fn) => {
+      tasks[name] = fn;
+    }),
+    isTaskRegisteredAsync: jest.fn(async () => false),
+    unregisterTaskAsync: jest.fn(async () => {}),
+  };
+});
+jest.mock("expo-background-fetch", () => ({
+  registerTaskAsync: jest.fn(async () => {}),
+  unregisterTaskAsync: jest.fn(async () => {}),
+  getStatusAsync: jest.fn(async () => 3),
+  BackgroundFetchResult: { NoData: 1, NewData: 2, Failed: 3 },
+  BackgroundFetchStatus: { Denied: 1, Restricted: 2, Available: 3 },
 }));
 
 // expo-media-library -> granted permission, save is a spy-able no-op.

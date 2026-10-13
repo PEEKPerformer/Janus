@@ -50,6 +50,8 @@ import { excludePackImagesFromBackup } from "../app/packImages";
 import { WatchResultsScreen } from "./screens/WatchResultsScreen";
 import { MergedDiscussionScreen } from "./screens/MergedDiscussionScreen";
 import { DeepLinkHandler } from "./DeepLinkHandler";
+import { InboxPollerService } from "./InboxPollerService";
+import { markNotifyReady } from "../app/notify/runtime";
 import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
 import { HistoryAffinityService } from "./HistoryAffinityService";
 import { UsageStatsService } from "./UsageStatsService";
@@ -275,16 +277,19 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
         <HistoryAffinityService />
         <UsageStatsService />
         <ToastProvider>
-          <NavShell />
-          <LoginHost />
-          <DeepLinkHandler navRef={navRef} />
-          <AiAutoMuteBridge
-            onReview={() => {
-              if (navRef.isReady())
-                navRef.navigate("SettingsPage", { page: "aiAutoMute" });
-            }}
-          />
-          <ReportSheetHost />
+          {/* Inbox polling while open: toast, digest, badge (notify/). */}
+          <InboxPollerService navRef={navRef}>
+            <NavShell />
+            <LoginHost />
+            <DeepLinkHandler navRef={navRef} />
+            <AiAutoMuteBridge
+              onReview={() => {
+                if (navRef.isReady())
+                  navRef.navigate("SettingsPage", { page: "aiAutoMute" });
+              }}
+            />
+            <ReportSheetHost />
+          </InboxPollerService>
         </ToastProvider>
       </AdapterProvider>
     </ThemeProvider>
@@ -507,6 +512,8 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
     void prepareLaunch(manager, {
       demo: process.env.EXPO_PUBLIC_DEMO === "1",
     }).finally(() => {
+      // Accounts are restored: a waiting background inbox check can run.
+      markNotifyReady();
       if (!cancelled) setReady(true);
     });
     return () => {

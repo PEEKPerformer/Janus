@@ -25,8 +25,18 @@ export type RootStackParamList = {
     companions?: Post[];
   };
   Profile: { userId: JanusId; source: SourceKind; handle: string };
-  /** `editPost` opens the screen in edit mode for that post (W33). */
-  Compose: { presetCommunity?: Community; editPost?: Post } | undefined;
+  /**
+   * `editPost` opens the screen in edit mode for that post (W33). `shared`
+   * prefills a new post from something shared into Janus (a link → Link
+   * post, text → body; janus/app/shareInto.ts).
+   */
+  Compose:
+    | {
+        presetCommunity?: Community;
+        editPost?: Post;
+        shared?: { url?: string; title?: string; text?: string };
+      }
+    | undefined;
   /**
    * Optional `community` scopes a post search to that community (in-community
    * search); `query` pre-fills the field (the drawer's "Search posts for …").
@@ -53,8 +63,11 @@ export type RootStackParamList = {
   Watches: undefined;
   /** Briefing — per-series megathread digest ("what did I miss?"). */
   Briefing: undefined;
-  /** Plane Mode — pack threads, comments and images for offline reading. */
-  PlaneMode: undefined;
+  /**
+   * Plane Mode — pack threads, comments and images for offline reading.
+   * `startPack`: run the one-tap pack on arrival ("Pack for a flight").
+   */
+  PlaneMode: { startPack?: boolean } | undefined;
   /** AI Lens — on-device AI-writing detection (Open Pangram) setup. */
   AiLens: undefined;
   /** One watch's current results, newest first, NEW-badged. */

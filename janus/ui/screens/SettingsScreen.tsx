@@ -24,6 +24,7 @@ import {
 import { getAiLensPolicy } from "../../app/aiLensPolicy";
 import { aiLensStatus } from "../../app/aiLensService";
 import { getPackPrefs } from "../../app/packPrefs";
+import { getNotifyPrefs, subscribeNotifyPrefs } from "../../app/notify/prefs";
 import { getUsageStats, isUsageTracking } from "../../app/usageStats";
 import { distanceSummary } from "../../app/usageDistance";
 import {
@@ -91,6 +92,12 @@ export function SettingsScreen({ navigation }: Props) {
     { delayMs: 600 },
   );
   const go = (page: SettingsPageId) => openSettingsPage(nav, page);
+  // Re-read on focus (the sub-page changes it).
+  const [notifyOn, setNotifyOn] = useState(() => getNotifyPrefs().enabled);
+  useEffect(
+    () => subscribeNotifyPrefs(() => setNotifyOn(getNotifyPrefs().enabled)),
+    [],
+  );
   const openEntry = (e: SettingsIndexEntry) => {
     if (e.route) navigation.navigate(e.route);
     else if (e.page !== "root")
@@ -324,6 +331,16 @@ export function SettingsScreen({ navigation }: Props) {
               value={`Auto: ${PACK_REFRESH_LABELS[packRefresh]}`}
               onPress={() => navigation.navigate("PlaneMode")}
               testID="settings-row-plane-mode"
+            />
+          </SettingsGroup>
+
+          <SettingsGroup header="Notifications">
+            <NavRow
+              title="Notifications"
+              icon={SETTINGS_PAGES.notifications.icon}
+              value={notifyOn ? "On" : "Off"}
+              onPress={() => go("notifications")}
+              testID="settings-row-notifications"
             />
           </SettingsGroup>
 

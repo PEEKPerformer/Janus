@@ -1,4 +1,4 @@
-import React, { useContext, useEffect } from "react";
+import React, { useContext, useEffect, useRef } from "react";
 import { AppState, View } from "react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { useTheme } from "../theme";
@@ -6,6 +6,7 @@ import { useAdapters } from "../AdapterContext";
 import { useCachedAsync } from "../hooks";
 import { INBOX_CACHE, UNREAD_FRESH_MS, unreadKey } from "../../app/userCaches";
 import { IconButton } from "./IconButton";
+import { useLiveUnread } from "../inboxLive";
 
 /**
  * Header bell with an unread badge. Sums unread counts across signed-in sources.
@@ -29,18 +30,25 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
 
   // Sum unread across EVERY signed-in account (Reddit + each Lemmy instance).
   const signedIn = manager.signedInAdapters();
+  const key =
+    signedIn.length > 0 ? unreadKey(signedIn.map((a) => a.account.id)) : null;
+  const fetchedAt = useRef(0);
   const { data: unread, reload } = useCachedAsync<number>(
     INBOX_CACHE,
-    signedIn.length > 0 ? unreadKey(signedIn.map((a) => a.account.id)) : null,
+    key,
     UNREAD_FRESH_MS,
     async () => {
       const counts = await Promise.all(
         signedIn.map((a) => a.getUnreadCount().catch(() => 0)),
       );
+      fetchedAt.current = Date.now();
       return counts.reduce((a, b) => a + b, 0);
     },
     [accountVersion],
   );
+  // The inbox poller (InboxPollerService) checks every couple of minutes;
+  // its count wins when it's newer than this button's own fetch.
+  const live = useLiveUnread(key);
 
   // Refresh when the hosting screen is focused again.
   useEffect(() => {
@@ -66,7 +74,8 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
         style={{ width: t.hit, height: t.hit }}
       />
     );
-  const count = unread ?? 0;
+  const count =
+    live && live.at > fetchedAt.current ? live.total : (unread ?? 0);
 
   return (
     <IconButton

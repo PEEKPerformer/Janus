@@ -64,6 +64,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     for userActivity in connectionOptions.userActivities {
       self.scene(scene, continue: userActivity)
     }
+    // A home-screen quick action that launched the app. Its janus:// URL went
+    // into the launch options above (Linking.getInitialURL), so the JS side
+    // routes it exactly like a cold-start deep link. Replaying it through
+    // application(_:open:) as well keeps expo-linking's registry in step;
+    // the JS URL listener isn't attached yet, so nothing runs twice.
+    if connectionOptions.urlContexts.isEmpty,
+       let shortcutItem = connectionOptions.shortcutItem,
+       let url = SceneDelegate.url(for: shortcutItem) {
+      _ = appDelegate.application(UIApplication.shared, open: url, options: [:])
+    }
   }
 
   func sceneDidDisconnect(_ scene: UIScene) {
@@ -142,8 +152,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     appDelegate?.application(UIApplication.shared, didUpdate: userActivity)
   }
 
-  // Home-screen quick actions while the app is running. A cold-start
-  // shortcut item goes into the launch options instead.
+  // Home-screen quick actions while the app is running (a cold-start one
+  // arrives in connectionOptions.shortcutItem, see above). Each Janus action
+  // names a janus:// URL in its userInfo (app.config.ts), so it takes the
+  // deep-link path: RCTLinkingManager emits the URL to Linking listeners and
+  // DeepLinkHandler routes it. Anything else goes to the app delegate's
+  // subscribers as before.
   func windowScene(
     _ windowScene: UIWindowScene,
     performActionFor shortcutItem: UIApplicationShortcutItem,
@@ -153,10 +167,28 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       completionHandler(false)
       return
     }
+    if let url = SceneDelegate.url(for: shortcutItem) {
+      completionHandler(appDelegate.application(UIApplication.shared, open: url, options: [:]))
+      return
+    }
     appDelegate.application(UIApplication.shared, performActionFor: shortcutItem, completionHandler: completionHandler)
   }
 
   // MARK: - Helpers
+
+  /// The deep link a quick action stands for: `userInfo["url"]` (set on
+  /// Janus's static items in app.config.ts), else `janus://shortcut/<type>`
+  /// for items without one.
+  static func url(for shortcutItem: UIApplicationShortcutItem) -> URL? {
+    if let raw = shortcutItem.userInfo?["url"] as? String, let url = URL(string: raw) {
+      return url
+    }
+    let scheme = "janus"
+    guard let type = shortcutItem.type.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+      return nil
+    }
+    return URL(string: "\(scheme)://shortcut/\(type)")
+  }
 
   private func openURLOptions(for options: UIScene.OpenURLOptions) -> [UIApplication.OpenURLOptionsKey: Any] {
     var result: [UIApplication.OpenURLOptionsKey: Any] = [.openInPlace: options.openInPlace]
@@ -196,6 +228,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     if let shortcutItem = connectionOptions.shortcutItem {
       options[.shortcutItem] = shortcutItem
+      // Quick actions route as deep links (see windowScene(_:performActionFor:)).
+      if options[.url] == nil, let url = SceneDelegate.url(for: shortcutItem) {
+        options[.url] = url
+      }
     }
     return options
   }

@@ -210,15 +210,19 @@ export function ComposeScreen({ route, navigation }: Props) {
   const editPost = route.params?.editPost ?? null;
   const editing = editPost !== null;
   const preset = editing ? null : (route.params?.presetCommunity ?? null);
+  // Shared into Janus: a link becomes a Link post, text the body.
+  const shared = editing ? null : (route.params?.shared ?? null);
 
   const [community, setCommunity] = useState<Community | null>(preset);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [kind, setKind] = useState<SubmitKind>("self");
-  const [title, setTitle] = useState(editPost?.title ?? "");
+  const [kind, setKind] = useState<SubmitKind>(shared?.url ? "link" : "self");
+  const [title, setTitle] = useState(editPost?.title ?? shared?.title ?? "");
   const [bodyText, setBodyText] = useState(
-    editPost ? postMarkdown(editPost) : "",
+    editPost ? postMarkdown(editPost) : (shared?.text ?? ""),
   );
-  const [url, setUrl] = useState(editPost ? postLinkUrl(editPost) : "");
+  const [url, setUrl] = useState(
+    editPost ? postLinkUrl(editPost) : (shared?.url ?? ""),
+  );
   const [nsfw, setNsfw] = useState(editPost?.isNSFW ?? false);
   const [spoiler, setSpoiler] = useState(editPost?.isSpoiler ?? false);
   const [image, setImage] = useState<AttachedImage | null>(null);
@@ -383,7 +387,8 @@ export function ComposeScreen({ route, navigation }: Props) {
   // community MOVES the content (the old slot is cleared on the next save).
   const slotRef = useRef<string | null>(null);
   // Typed before the async restore finished: never overwrite that text.
-  const touchedRef = useRef(false);
+  // Shared content counts as typed (a saved draft is offered instead).
+  const touchedRef = useRef(shared != null);
   const applyDraft = (d: PostDraft) => {
     slotRef.current = postDraftSlot(d.community?.id ?? d.communityId);
     if (d.community) setCommunity(d.community);

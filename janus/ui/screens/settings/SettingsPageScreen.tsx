@@ -20,6 +20,7 @@ import { FiltersPage } from "./FiltersPage";
 import { AiAutoMutePage } from "./AiAutoMutePage";
 import { SensitivePage } from "./SensitivePage";
 import { MediaPage } from "./MediaPage";
+import { NotificationsPage } from "./NotificationsPage";
 import { PrivacyPage } from "./PrivacyPage";
 import { AboutPage } from "./AboutPage";
 
@@ -39,6 +40,7 @@ const PAGES: Record<
   aiAutoMute: AiAutoMutePage,
   sensitive: SensitivePage,
   media: MediaPage,
+  notifications: NotificationsPage,
   privacy: PrivacyPage,
   about: AboutPage,
 };

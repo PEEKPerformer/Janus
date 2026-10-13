@@ -52,6 +52,8 @@ import { SplitDetailPane } from "./feed/SplitDetailPane";
 import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
+import { useInboxDigest } from "../InboxPollerService";
+import { InboxDigestCard } from "../components/InboxDigestCard";
 
 /**
  * The feed: the root "Feed" route (drawer, scopes, promos) and a pushed
@@ -307,7 +309,21 @@ export function FeedScreen({ navigation, route }: FeedProps) {
       onDismiss={failureBanner.dismiss}
     />
   ) : null;
-  const promoCard = promo.kind ? (
+  // "While you were away" (InboxPollerService): root feed only; it takes the
+  // promo slot while it shows, so there's still one card at most.
+  const inboxDigest = useInboxDigest();
+  const digestCard =
+    caps.rootPromos && inboxDigest?.digest ? (
+      <InboxDigestCard
+        digest={inboxDigest.digest}
+        onOpen={(target) => {
+          inboxDigest.dismissDigest();
+          navigation.navigate(target === "messages" ? "Messages" : "Inbox");
+        }}
+        onDismiss={inboxDigest.dismissDigest}
+      />
+    ) : null;
+  const promoCard = digestCard ? null : promo.kind ? (
     <PromoSlot
       kind={promo.kind}
       navigation={navigation}
@@ -334,7 +350,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
       />
     ) : null;
   const listHeader =
-    failureStrip || promoCard || seriesRow || flairRow ? (
+    failureStrip || digestCard || promoCard || seriesRow || flairRow ? (
       // The grid's tiles would butt against a strip; the list's cards carry
       // their own top margin.
       <View
@@ -345,6 +361,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         }
       >
         {failureStrip}
+        {digestCard}
         {promoCard}
         {seriesRow}
         {flairRow}

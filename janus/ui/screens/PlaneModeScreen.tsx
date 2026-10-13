@@ -166,7 +166,7 @@ function contentsLine(parts: string[]): string {
  * themselves (tap to read, long-press to remove). Cross-network like
  * everything else: Reddit threads and Lemmy threads pack identically.
  */
-export function PlaneModeScreen({ navigation }: Props) {
+export function PlaneModeScreen({ navigation, route }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity, manager } = useAdapters();
@@ -315,6 +315,19 @@ export function PlaneModeScreen({ navigation }: Props) {
       },
     });
   };
+
+  // "Pack for a flight" (home-screen quick action → janus://plane?pack=1):
+  // run the one-tap pack once the plan's inputs have loaded. Online only, and
+  // never on top of a pack already running.
+  const startPack = route?.params?.startPack === true;
+  const startedFromRoute = React.useRef(false);
+  useEffect(() => {
+    if (!startPack || startedFromRoute.current || !ready.data) return;
+    startedFromRoute.current = true;
+    navigation.setParams({ startPack: undefined });
+    if (offline || packing) return;
+    void packSmart();
+  }, [startPack, ready.data]);
 
   // Auto-refresh a stale pack when you open Plane Mode (onOpen or background
   // mode). Runs through the SHARED automatic path — a quiet background-source

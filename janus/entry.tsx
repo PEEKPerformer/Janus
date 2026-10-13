@@ -28,6 +28,10 @@ import type { RateLimitInfo } from "./core/errors";
 import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
 import { onForeground } from "./app/foregroundClock";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
+// Defines the background inbox-check task at module scope: a background
+// fetch launch must find it before the root component mounts.
+import "./app/notify/background";
+import { setNotifyManager } from "./app/notify/runtime";
 
 // Demo mode (screenshots / UI work): fixture adapters through the real UI.
 // Inlined at bundle time; absent in any normal build.
@@ -88,6 +92,9 @@ const manager = new AccountManager({
       await RedditCookies.restoreSessionCookies(account.username);
   },
 });
+
+// The background inbox check reads accounts through the same manager.
+if (!DEMO) setNotifyManager(manager);
 
 function App() {
   return <JanusRoot manager={manager} />;
