@@ -21,10 +21,14 @@ import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import {
   ActionRow,
+  NavRow,
   PickerRow,
   SegmentedRow,
   ToggleRow,
 } from "../components/SettingRows";
+import { AutoMuteConfirmSheet } from "../components/AutoMuteConfirmSheet";
+import { showToast } from "../components/Toast";
+import { useAutoMuteSnapshot } from "../aiAutoMute";
 import { announce, useAnnounce } from "../a11y";
 import { progressBarA11y, useProgressAnnouncements } from "../progressA11y";
 import { openExternal } from "../links";
@@ -45,6 +49,7 @@ import {
   SCAN_CAP_OPTIONS,
   chooseAiLensPolicy,
   getAiLensPolicy,
+  setAutoMuteEnabled,
   type AiAutoMode,
   type AiLensPolicy,
   type AiLevelKey,
@@ -109,6 +114,25 @@ const AUTO_LABELS: Record<AiAutoMode, string> = {
   threads: "Thread",
   ahead: "Everywhere",
 };
+
+/**
+ * The persistent fair-warning line under the auto-mute toggle (exported for
+ * tests): what it does, that it's Janus-only, that detectors err, and where
+ * to undo.
+ */
+export function autoMuteFooter(
+  enabled: boolean,
+  strikes: number,
+  autoOff: boolean,
+): string {
+  const rule = `${strikes} separate posts or comments read fully AI-generated (90%+ confidence, about 90+ words each)`;
+  const base = enabled
+    ? `On. Janus mutes someone on this device after ${rule}. It never blocks anyone on Reddit or Lemmy. Detectors can be wrong — every auto-mute has Undo and is listed below with its evidence.`
+    : `Off. When on, Janus mutes someone on this device — never on Reddit or Lemmy — after ${rule}. You'll see exactly what it does before it starts.`;
+  return enabled && autoOff
+    ? `${base} Automatic checks are off, so only posts you check by hand can count.`
+    : base;
+}
 
 /** What each automatic mode covers — engine-aware, because the Neural
  * Engine judges whole threads where the CPU engines take a capped slice. */
@@ -179,6 +203,30 @@ export function AiLensScreen({ navigation }: Props) {
   const [benchRunning, setBenchRunning] = useState(false);
   const [aneRetrying, setAneRetrying] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [confirmAutoMute, setConfirmAutoMute] = useState(false);
+  const autoMute = useAutoMuteSnapshot();
+  const openAutoMuteReview = () =>
+    navigation.push("SettingsPage", { page: "aiAutoMute" });
+  const toggleAutoMute = (on: boolean) => {
+    // Turning it ON always goes through the fair-warning sheet.
+    if (on) {
+      setConfirmAutoMute(true);
+      return;
+    }
+    setPolicyState(setAutoMuteEnabled(false));
+    showToast({
+      message:
+        "Auto-mute off — people it already muted stay muted until you unmute them",
+      action: { label: "Review", onPress: openAutoMuteReview },
+    });
+  };
+  const confirmAutoMuteOn = () => {
+    setPolicyState(setAutoMuteEnabled(true));
+    setConfirmAutoMute(false);
+    announce(
+      "Auto-mute is on. AI Lens will mute repeat AI posters in Janus only.",
+    );
+  };
   const retryAne = async () => {
     if (aneRetrying) return;
     setAneRetrying(true);
@@ -508,6 +556,45 @@ export function AiLensScreen({ navigation }: Props) {
             onChange={(m) => choose({ auto: m })}
           />
         </ListGroup>
+
+        <ListGroup
+          header="Auto-Mute"
+          footer={autoMuteFooter(
+            policy.autoMute.enabled,
+            policy.autoMute.strikes,
+            policy.auto === "off",
+          )}
+        >
+          <ToggleRow
+            icon="volume-mute-outline"
+            label="Auto-mute repeat AI posters"
+            value={policy.autoMute.enabled}
+            onChange={toggleAutoMute}
+            testID="toggle-ai-automute"
+          />
+          {policy.autoMute.enabled ||
+          autoMute.muted.length ||
+          autoMute.suggested.length ||
+          autoMute.allow.length ? (
+            <NavRow
+              icon="list-outline"
+              title="Auto-muted by AI Lens"
+              value={
+                autoMute.muted.length + autoMute.suggested.length
+                  ? String(autoMute.muted.length + autoMute.suggested.length)
+                  : undefined
+              }
+              onPress={openAutoMuteReview}
+              testID="ai-automute-review"
+            />
+          ) : null}
+        </ListGroup>
+        <AutoMuteConfirmSheet
+          visible={confirmAutoMute}
+          strikes={policy.autoMute.strikes}
+          onConfirm={confirmAutoMuteOn}
+          onClose={() => setConfirmAutoMute(false)}
+        />
 
         <ListGroup>
           <ListRow

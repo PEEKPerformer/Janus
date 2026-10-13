@@ -10,6 +10,7 @@
  *   showToast({
  *     message: string,
  *     action?: { label: string; onPress: () => void },   // e.g. Undo
+ *     secondaryAction?: { label: string; onPress: () => void }, // e.g. Review (shown before action)
  *     haptic?: Haptic,          // played on show (global Haptics setting gates it)
  *     durationMs?: number,      // default DURATION.toast (3s), DURATION.toastWithAction (5s) with an action
  *     icon?: IoniconName,       // leading glyph
@@ -60,6 +61,9 @@ export const SCREEN_READER_ACTION_MS = 10000;
 export interface ToastOptions {
   message: string;
   action?: { label: string; onPress: () => void };
+  /** A second, quieter button before `action` ("Undo · Review"). The magic
+   * tap still runs the primary `action`. */
+  secondaryAction?: { label: string; onPress: () => void };
   haptic?: Haptic;
   durationMs?: number;
   icon?: IoniconName;
@@ -134,12 +138,19 @@ export function ToastHost() {
       setToast({ ...o, id });
       progress.value = withSpring(1, SPRING.snappy);
       if (o.haptic) playHaptic(o.haptic);
-      announce(
-        o.action ? `${o.message}. ${o.action.label} available.` : o.message,
+      const actions = [o.action?.label, o.secondaryAction?.label].filter(
+        Boolean,
       );
+      announce(
+        actions.length
+          ? `${o.message}. ${actions.join(" and ")} available.`
+          : o.message,
+      );
+      const actionable = !!(o.action || o.secondaryAction);
       let ms =
-        o.durationMs ?? (o.action ? DURATION.toastWithAction : DURATION.toast);
-      if (o.action && isScreenReaderOn())
+        o.durationMs ??
+        (actionable ? DURATION.toastWithAction : DURATION.toast);
+      if (actionable && isScreenReaderOn())
         ms = Math.max(ms, SCREEN_READER_ACTION_MS);
       timer.current = setTimeout(hide, ms);
     },
@@ -176,6 +187,11 @@ export function ToastHost() {
     hide();
     act?.onPress();
   };
+  const runSecondary = () => {
+    const act = toast.secondaryAction;
+    hide();
+    act?.onPress();
+  };
   const iconColor =
     toast.tone === "success"
       ? c.success
@@ -202,7 +218,10 @@ export function ToastHost() {
             borderRadius: t.radius.lg,
             marginHorizontal: t.spacing.lg,
             paddingLeft: t.spacing.lg,
-            paddingRight: toast.action ? t.spacing.xs : t.spacing.lg,
+            paddingRight:
+              toast.action || toast.secondaryAction
+                ? t.spacing.xs
+                : t.spacing.lg,
             minHeight: t.hit + 4,
           },
           animStyle,
@@ -223,6 +242,26 @@ export function ToastHost() {
         >
           {toast.message}
         </JText>
+        {toast.secondaryAction ? (
+          <Pressable
+            onPress={runSecondary}
+            accessibilityRole="button"
+            accessibilityLabel={toast.secondaryAction.label}
+            testID="toast-secondary"
+            style={({ pressed }) => [
+              styles.action,
+              {
+                minHeight: t.hit,
+                paddingHorizontal: t.spacing.sm,
+                opacity: pressed ? 0.6 : 1,
+              },
+            ]}
+          >
+            <JText variant="label" tone="secondary">
+              {toast.secondaryAction.label}
+            </JText>
+          </Pressable>
+        ) : null}
         {toast.action ? (
           <Pressable
             onPress={runAction}

@@ -26,6 +26,8 @@ afterEach(() => {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("./janus/app/aiLens").__resetAiLensMemory();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/aiLensAutoMute").__resetAutoMuteMemory();
   } catch {
     /* suite may not transpile app code — fine */
   }

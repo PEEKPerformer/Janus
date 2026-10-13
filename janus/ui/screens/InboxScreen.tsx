@@ -46,8 +46,23 @@ import { useReadableInsets } from "../layout";
 import { useAiLensVerdicts } from "../useAiLensVerdicts";
 import { AiLensChip } from "../components/AiLensChip";
 import { chipLabelFor } from "../../app/aiLensPolicy";
+import type { AiStrikeSubject } from "../../app/aiLensAutoMute";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Inbox">;
+
+/** A reply/mention as an auto-mute strike candidate (its thread + comment). */
+function strikeOf(n: Notification): AiStrikeSubject | null {
+  const text = n.body.text?.trim();
+  const target = notificationTarget(n);
+  if (!text || !n.author?.id || !target) return null;
+  return {
+    itemId: target.commentId ?? target.postId,
+    kind: target.commentId ? "comment" : "post",
+    postId: target.postId,
+    text,
+    author: { id: n.author.id, handle: n.author.handle },
+  };
+}
 type Filter = "all" | "unread" | "replies" | "mentions";
 
 const FILTERS: { id: Filter; label: string }[] = [
@@ -528,7 +543,7 @@ export function InboxScreen({ navigation }: Props) {
   const ai = useAiLensVerdicts(
     visible
       .filter((n) => AI_LENS_KINDS.has(n.kind))
-      .map((n) => ({ id: n.id, text: n.body.text })),
+      .map((n) => ({ id: n.id, text: n.body.text, strike: strikeOf(n) })),
   );
   const aiKey = [...ai.verdicts]
     .map(([id, v]) => `${id}:${v.index}`)

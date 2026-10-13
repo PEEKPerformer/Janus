@@ -120,6 +120,7 @@ export const CommentRow = React.memo(function CommentRow({
   aiRevealed,
   aiStatus,
   aiChipNote,
+  muted = null,
   a11yFocus = 0,
 }: {
   item: VisibleComment;
@@ -142,6 +143,8 @@ export const CommentRow = React.memo(function CommentRow({
   aiRevealed: boolean;
   aiStatus?: string;
   aiChipNote?: string;
+  /** The author is muted ("ai-lens" = auto-muted): the body is a stub. */
+  muted?: "user" | "ai-lens" | null;
   /** Nonce: move VoiceOver focus to this row when it changes (A5). */
   a11yFocus?: number;
 }) {
@@ -205,6 +208,7 @@ export const CommentRow = React.memo(function CommentRow({
         showHumanChip={config.showHumanChip}
         aiStatus={aiStatus}
         aiChipNote={aiChipNote}
+        muted={muted}
         onToggleSave={config.canSave ? actions.save : undefined}
         a11yFocus={a11yFocus}
       />

@@ -33,12 +33,14 @@ import {
 import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
 import { aiLensStatus } from "../app/aiLensService";
 import { aiQueue, createLaneJudge } from "../app/aiLensQueue";
+import { noteAiVerdict, type AiStrikeSubject } from "../app/aiLensAutoMute";
 import {
   aiLensFastPath,
   readConditions,
   throttleFor,
 } from "../app/aiLensConditions";
 import { onOutboxDrained, type DrainResult } from "../app/outbox";
+import type { AiLensResult } from "../app/aiLens";
 import { storePackImage } from "../app/packImages";
 
 // How often we re-check staleness while you're using the app. The 6h staleness
@@ -133,15 +135,34 @@ export function buildPackDeps(
     // prefetch, and a held lane skips the garnish instead of stalling the pack.
     judgeText:
       aiReady && prefs.aiScan
-        ? createLaneJudge(aiQueue, {
-            priority: 3,
-            isHeld: () =>
-              throttleFor(3, readConditions(), aiLensFastPath()).pause !== null,
-          })
+        ? withStrikes(
+            createLaneJudge(aiQueue, {
+              priority: 3,
+              isHeld: () =>
+                throttleFor(3, readConditions(), aiLensFastPath()).pause !==
+                null,
+            }),
+          )
         : undefined,
     feedLimit: prefs.feedLimit,
     onProgress: (p: PackProgress) => reportPackProgress(p),
     ...extra,
+  };
+}
+
+/**
+ * A pack judge whose verdicts also count toward AI Lens auto-mute (opt-in;
+ * the ledger ignores anything that isn't strike-grade). Pack scans run
+ * through the same ledger as the feed, and the resulting mute is local, so it
+ * holds offline exactly as online.
+ */
+export function withStrikes(
+  judge: (text: string) => Promise<AiLensResult | null>,
+): (text: string, subject?: AiStrikeSubject | null) => Promise<unknown> {
+  return async (text, subject) => {
+    const r = await judge(text);
+    if (r?.kind === "verdict") noteAiVerdict(subject, r.verdict);
+    return r;
   };
 }
 

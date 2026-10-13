@@ -14,6 +14,12 @@ import {
   unjudgeableReason,
 } from "../app/aiLens";
 import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
+import {
+  noteAiVerdict,
+  subjectFromComment,
+  subjectFromPost,
+  type AiStrikeSubject,
+} from "../app/aiLensAutoMute";
 
 /**
  * "Everywhere" prefetching: while the user browses the feed, judge what
@@ -84,9 +90,20 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
    * shed job was never judged, and leaving it "seen" would strand the row
    * on "judging…". A genuinely failed check stays seen (no retry storm).
    */
-  const enqueue = (text: string, priority: 2 | 3, onShed: () => void) => {
+  const enqueue = (
+    text: string,
+    priority: 2 | 3,
+    onShed: () => void,
+    subject: AiStrikeSubject | null = null,
+  ) => {
     if (text.length < MIN_BODY_CHARS) return;
-    if (cachedVerdict(text, deps.modelSha)) return;
+    const hit = cachedVerdict(text, deps.modelSha);
+    if (hit) {
+      // Background judging feeds auto-mute strikes too (opt-in; a no-op
+      // unless the verdict is strike-grade).
+      noteAiVerdict(subject, hit);
+      return;
+    }
     if (unjudgeableReason(text, deps.modelSha)) return;
     deps.queue.run(text, priority, deps.owner).then(
       (r) => {
@@ -94,6 +111,7 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
         // remembered, so the row stops showing "judging…".
         if (r?.kind === "too-short")
           noteUnjudgeable(text, deps.modelSha, "too-short");
+        else if (r?.kind === "verdict") noteAiVerdict(subject, r.verdict);
       },
       (e: unknown) => {
         if (isPrefetchShed(e)) onShed();
@@ -110,8 +128,11 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
     for (const post of posts) {
       if (seenPosts.has(post.id)) continue;
       seenPosts.add(post.id);
-      enqueue(post.body?.text?.trim() ?? "", 2, () =>
-        seenPosts.delete(post.id),
+      enqueue(
+        post.body?.text?.trim() ?? "",
+        2,
+        () => seenPosts.delete(post.id),
+        subjectFromPost(post),
       );
     }
 
@@ -155,8 +176,11 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
           .slice(0, deps.rootsCap ?? depth.roots);
         for (const c of roots)
-          enqueue(c.body?.text?.trim() ?? "", 3, () =>
-            seenThreads.delete(post.id),
+          enqueue(
+            c.body?.text?.trim() ?? "",
+            3,
+            () => seenThreads.delete(post.id),
+            subjectFromComment(c),
           );
       } catch {
         /* speculative — a failed thread prefetch costs nothing */

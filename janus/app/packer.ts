@@ -1,4 +1,9 @@
 import type { Comment, Post } from "../core/model";
+import {
+  subjectFromComment,
+  subjectFromPost,
+  type AiStrikeSubject,
+} from "./aiLensAutoMute";
 import type { FeedQuery, SourceAdapter } from "../core/adapter";
 import type { TimeWindow } from "../core/capabilities";
 import type { PackPrefs } from "./packPrefs";
@@ -184,7 +189,10 @@ export interface PackDeps {
    * AI Lens hook: judge one text on-device (verdicts land in the detector's
    * own cache — nothing to thread back). Failures are swallowed per text.
    */
-  judgeText?: (text: string) => Promise<unknown>;
+  judgeText?: (
+    text: string,
+    subject?: AiStrikeSubject | null,
+  ) => Promise<unknown>;
   /** Root comments judged per thread when aiScan is on. */
   aiRootsCap?: number;
 }
@@ -554,16 +562,18 @@ export async function runPack(
     let textBytes = JSON.stringify(post).length;
     let packedSort: string | undefined;
     let commentsPacked: number | undefined;
-    const judge = async (text?: string) => {
+    // `subject` lets a pack-time verdict count toward AI Lens auto-mute
+    // (opt-in; the mute is local, so it applies offline just the same).
+    const judge = async (text?: string, subject?: AiStrikeSubject | null) => {
       if (!scope.aiScan || !deps.judgeText) return;
       if (!text?.trim() || stopped()) return;
       try {
-        await deps.judgeText(text);
+        await deps.judgeText(text, subject);
       } catch {
         /* judging is best-effort garnish on the pack */
       }
     };
-    await judge(post.body?.text);
+    await judge(post.body?.text, subjectFromPost(post));
     try {
       const sort = await deps.resolveSort(adapter, post.community.id);
       const page = await adapter.getComments(post.id as JanusId, {
@@ -585,7 +595,7 @@ export async function runPack(
           .filter((c) => !c.parentId)
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
           .slice(0, deps.aiRootsCap ?? 10);
-        for (const c of roots) await judge(c.body?.text);
+        for (const c of roots) await judge(c.body?.text, subjectFromComment(c));
       }
     } catch {
       status = "partial";

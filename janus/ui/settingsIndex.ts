@@ -22,6 +22,7 @@ export type SettingsPageId =
   | "gestures"
   | "appearance"
   | "filters"
+  | "aiAutoMute"
   | "sensitive"
   | "media"
   | "privacy"
@@ -41,6 +42,7 @@ export const SETTINGS_PAGES: Record<SettingsPageId, SettingsPageMeta> = {
   gestures: { title: "Gestures", icon: "hand-left-outline" },
   appearance: { title: "Appearance", icon: "color-palette-outline" },
   filters: { title: "Muted & Filtered", icon: "eye-off-outline" },
+  aiAutoMute: { title: "Auto-muted by AI Lens", icon: "sparkles-outline" },
   sensitive: { title: "Sensitive Content", icon: "warning-outline" },
   media: { title: "Media & Links", icon: "play-circle-outline" },
   privacy: { title: "Privacy & Data", icon: "shield-checkmark-outline" },
@@ -321,6 +323,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Muted users",
     page: "filters",
     keywords: ["mute", "block", "hide", "unmute", "people"],
+  },
+  {
+    id: "filters.aiAutoMute",
+    label: "Auto-muted by AI Lens",
+    page: "aiAutoMute",
+    keywords: ["ai", "auto-mute", "automute", "strikes", "allowlist", "bot"],
   },
   // Sensitive
   {

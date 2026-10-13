@@ -55,6 +55,26 @@ describe("Toast", () => {
     expect(screen.queryByText("Muted r/foo")).toBeNull();
   });
 
+  it("a secondary action sits beside the primary; both are announced", () => {
+    const undo = jest.fn();
+    const review = jest.fn();
+    render(<ToastProvider>{null}</ToastProvider>);
+    act(() =>
+      showToast({
+        message: "Muted u/x",
+        action: { label: "Undo", onPress: undo },
+        secondaryAction: { label: "Review", onPress: review },
+      }),
+    );
+    const said =
+      (globalThis as { __announcements?: string[] }).__announcements ?? [];
+    expect(said).toContain("Muted u/x. Undo and Review available.");
+    fireEvent.press(screen.getByRole("button", { name: "Review" }));
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(undo).not.toHaveBeenCalled();
+    expect(screen.queryByText("Muted u/x")).toBeNull();
+  });
+
   it("a new toast replaces the current one; hideToast dismisses early", () => {
     render(<ToastProvider>{null}</ToastProvider>);
     act(() => showToast({ message: "One" }));

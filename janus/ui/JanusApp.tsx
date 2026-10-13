@@ -50,6 +50,7 @@ import { excludePackImagesFromBackup } from "../app/packImages";
 import { WatchResultsScreen } from "./screens/WatchResultsScreen";
 import { MergedDiscussionScreen } from "./screens/MergedDiscussionScreen";
 import { DeepLinkHandler } from "./DeepLinkHandler";
+import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import RedditCookies from "../sources/reddit/RedditCookies";
@@ -273,6 +274,12 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
           <NavShell />
           <LoginHost />
           <DeepLinkHandler navRef={navRef} />
+          <AiAutoMuteBridge
+            onReview={() => {
+              if (navRef.isReady())
+                navRef.navigate("SettingsPage", { page: "aiAutoMute" });
+            }}
+          />
           <ReportSheetHost />
         </ToastProvider>
       </AdapterProvider>

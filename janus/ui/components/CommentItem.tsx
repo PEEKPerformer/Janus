@@ -115,6 +115,8 @@ export function commentA11yLabel(opts: {
   aiChip?: string | null;
   /** A vote on it is queued offline. */
   votePending?: boolean;
+  /** The author is muted and the body is folded behind a stub. */
+  muted?: "user" | "ai-lens" | null;
 }): string {
   const c = opts.comment;
   const parts: string[] = [c.author.handle];
@@ -133,6 +135,12 @@ export function commentA11yLabel(opts: {
   if (opts.edited) parts.push("edited");
   if (opts.saved) parts.push("saved");
   if (opts.aiChip) parts.push(`AI Lens: likely ${opts.aiChip}`);
+  if (opts.muted && !opts.collapsed)
+    parts.push(
+      opts.muted === "ai-lens"
+        ? "hidden, muted by AI Lens"
+        : "hidden, from a muted user",
+    );
   if (opts.collapsed) {
     const n = opts.descendantCount;
     parts.push(
@@ -229,6 +237,7 @@ export const CommentItem = React.memo(function CommentItem({
   onPressAiChip,
   aiStatus,
   aiChipNote,
+  muted = null,
   colorizeAuthor = false,
   colorfulRails = false,
   onToggleSave,
@@ -305,6 +314,12 @@ export const CommentItem = React.memo(function CommentItem({
   /** Automatic AI Lens outcome without a verdict — a micro chip, not a line. */
   aiChipNote?: string;
   /**
+   * The author is on the mute list ("ai-lens" = auto-muted by AI Lens): the
+   * body folds into a one-line stub, one tap (`onRevealAi`) from visible —
+   * muted, never silently removed. `aiRevealed` lifts it like an AI veil.
+   */
+  muted?: "user" | "ai-lens" | null;
+  /**
    * Color the author name with a stable per-user hue so the same commenter is
    * the same color throughout the thread. OP keeps the accent (already their
    * marker); the OP badge still flags them.
@@ -371,7 +386,10 @@ export const CommentItem = React.memo(function CommentItem({
   // The detector refuses text below MIN_BODY_CHARS, so don't offer the manual
   // "AI?" check on a comment too short to ever get a verdict.
   const judgeable = (comment.body.text?.trim().length ?? 0) >= MIN_BODY_CHARS;
+  const muteVeil =
+    !collapsed && !deleted && !aiRevealed && muted ? muted : null;
   const aiVeil =
+    !muteVeil &&
     !collapsed &&
     !deleted &&
     !aiRevealed &&
@@ -407,10 +425,11 @@ export const CommentItem = React.memo(function CommentItem({
     saved,
     isOwn,
     isNew,
-    body: aiVeil ? undefined : body,
+    body: aiVeil || muteVeil ? undefined : body,
     missing,
     aiChip: showAiChip ? aiChip : null,
     votePending: canVote && votePending,
+    muted: muteVeil,
   });
   const a11yActions: { name: string; label: string }[] = [];
   if (canVote) {
@@ -432,7 +451,7 @@ export const CommentItem = React.memo(function CommentItem({
       name: "openAuthor",
       label: `View ${comment.author.handle}`,
     });
-  if (aiVeil && onRevealAi)
+  if ((aiVeil || muteVeil) && onRevealAi)
     a11yActions.push({ name: "revealAi", label: "Show hidden comment" });
   if (onRecover && missing)
     a11yActions.push({ name: "recover", label: "Recover from archive" });
@@ -442,7 +461,8 @@ export const CommentItem = React.memo(function CommentItem({
     a11yActions.push({ name: "aiDetail", label: "AI Lens details" });
   // Links, images and spoilers inside the body are unreachable while the row
   // is one element (A7): expose them as actions instead.
-  const readable = !collapsed && !aiVeil && !missing && !deleted && body;
+  const readable =
+    !collapsed && !aiVeil && !muteVeil && !missing && !deleted && body;
   const links = readable ? markdownLinks(body).slice(0, 5) : [];
   links.forEach((l, i) =>
     a11yActions.push({
@@ -754,7 +774,35 @@ export const CommentItem = React.memo(function CommentItem({
           />
         ) : null}
       </View>
-      {aiVeil ? (
+      {muteVeil ? (
+        <Pressable
+          onPress={onRevealAi ? () => onRevealAi(comment) : undefined}
+          disabled={!onRevealAi}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`Comment hidden: ${
+            muteVeil === "ai-lens" ? "muted by AI Lens" : "from a muted user"
+          }. Tap to show it.`}
+          style={styles.verdictRow}
+          testID={`muted-stub-${comment.id}`}
+        >
+          <Ionicons
+            name="volume-mute-outline"
+            size={12}
+            color={t.colors.textTertiary}
+          />
+          <JText
+            variant="small"
+            tone="tertiary"
+            numberOfLines={1}
+            style={styles.stubText}
+          >
+            {muteVeil === "ai-lens"
+              ? "Muted by AI Lens — show"
+              : "From a muted user — show"}
+          </JText>
+        </Pressable>
+      ) : aiVeil ? (
         <Pressable
           onPress={onRevealAi ? () => onRevealAi(comment) : undefined}
           disabled={!onRevealAi}
@@ -861,6 +909,7 @@ export const CommentItem = React.memo(function CommentItem({
       !collapsed &&
       !deleted &&
       !aiVeil &&
+      !muteVeil &&
       (canReply || canVote || canManage) ? (
         <View style={styles.actionRow}>
           {canVote ? (
@@ -980,6 +1029,7 @@ const styles = StyleSheet.create({
   bodyGap: { marginTop: 4 },
   moreBtn: { marginVertical: -12, marginLeft: 2 },
   actionRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
+  stubText: { marginLeft: 5 },
   verdictRow: {
     flexDirection: "row",
     alignItems: "center",

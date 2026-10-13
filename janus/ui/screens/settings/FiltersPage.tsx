@@ -7,12 +7,22 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { Button } from "../../components/Button";
 import { IconButton } from "../../components/IconButton";
-import { SettingRowShell, ToggleRow } from "../../components/SettingRows";
+import {
+  NavRow,
+  SettingRowShell,
+  ToggleRow,
+} from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { describeMute } from "../../postFilters";
+import { useAutoMuteActions, useAutoMuteSnapshot } from "../../aiAutoMute";
+import { autoMuteRecordFor } from "../../../app/aiLensAutoMute";
 import type { JanusId } from "../../../core/ids";
 import type { PostFilters } from "../../../app/settingsStore";
-import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
+import {
+  openSettingsPage,
+  SettingsPageLayout,
+  type SettingsPageProps,
+} from "./SettingsLayout";
 
 type MuteList = "mutedCommunities" | "mutedUsers";
 
@@ -27,6 +37,9 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   const f = settings.filters;
   const [draft, setDraft] = useState("");
+  // Re-render when the auto-mute ledger changes (labels, review count).
+  const autoMute = useAutoMuteSnapshot();
+  const { unmute: unmuteAuto } = useAutoMuteActions();
 
   const patchFilters = (fn: (f: PostFilters) => Partial<PostFilters>) =>
     set((s) => ({ filters: { ...s.filters, ...fn(s.filters) } }));
@@ -89,6 +102,10 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   const muteRow = (list: MuteList, id: JanusId) => {
     const kind = list === "mutedCommunities" ? "community" : "user";
     const d = describeMute(id, f.mutedLabels?.[id], kind);
+    // Auto-mutes read distinctly ("by AI Lens"), and their Unmute also
+    // allowlists the person — the same as Undo on the auto-mute toast.
+    const auto =
+      kind === "user" ? autoMuteRecordFor(id, f.mutedLabels?.[id]) : null;
     const icon =
       kind === "user"
         ? "person-circle-outline"
@@ -107,14 +124,19 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
         icon={icon}
         iconTint={tint}
         title={d.title}
-        accessibilityLabel={`Muted ${kind} ${d.title}`}
+        subtitle={auto ? "Muted by AI Lens" : undefined}
+        accessibilityLabel={
+          auto ? `${d.title}, muted by AI Lens` : `Muted ${kind} ${d.title}`
+        }
         accessory={
           <Button
             title="Unmute"
             variant="ghost"
             size="sm"
             accessibilityLabel={`Unmute ${d.title}`}
-            onPress={() => unmute(list, id, d.title)}
+            onPress={() =>
+              auto ? unmuteAuto(auto) : unmute(list, id, d.title)
+            }
           />
         }
       />
@@ -209,6 +231,25 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
       >
         {f.mutedUsers.map((id) => muteRow("mutedUsers", id))}
       </SettingsGroup>
+
+      {autoMute.enabled ||
+      autoMute.muted.length ||
+      autoMute.suggested.length ||
+      autoMute.allow.length ? (
+        <SettingsGroup footer="People AI Lens muted after repeated high-confidence AI posts, with the evidence — unmute or keep each one.">
+          <NavRow
+            icon="sparkles-outline"
+            title="Auto-muted by AI Lens"
+            value={
+              autoMute.muted.length + autoMute.suggested.length
+                ? String(autoMute.muted.length + autoMute.suggested.length)
+                : undefined
+            }
+            onPress={() => openSettingsPage(navigation, "aiAutoMute")}
+            testID="filters-ai-automute"
+          />
+        </SettingsGroup>
+      ) : null}
     </SettingsPageLayout>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { cachedVerdict, type AiVerdict } from "../app/aiLens";
 import { aiQueue } from "../app/aiLensQueue";
 import { getAiLensPolicy } from "../app/aiLensPolicy";
+import { noteAiVerdict, type AiStrikeSubject } from "../app/aiLensAutoMute";
 import { aiLensStatus } from "../app/aiLensService";
 import { getPangramState } from "../app/pangramModel";
 import { MIN_BODY_CHARS } from "./aiPrefetch";
@@ -20,7 +21,12 @@ import { MIN_BODY_CHARS } from "./aiPrefetch";
  * Returns an empty map (and queues nothing) until AI Lens is installed.
  */
 export function useAiLensVerdicts(
-  items: { id: string; text?: string | null }[],
+  items: {
+    id: string;
+    text?: string | null;
+    /** Who wrote it — lets a strike-grade verdict count toward auto-mute. */
+    strike?: AiStrikeSubject | null;
+  }[],
 ): { verdicts: Map<string, AiVerdict>; showHuman: boolean; on: boolean } {
   const on = aiLensStatus() === "ready";
   const policy = getAiLensPolicy();
@@ -49,6 +55,17 @@ export function useAiLensVerdicts(
     return map;
     // `key` stands in for `items` (a fresh array each render).
   }, [on, tick, key, sha]);
+
+  // Auto-mute strikes (opt-in; idempotent, non-strike-grade dropped first).
+  const autoMuteOn = on && policy.autoMute.enabled;
+  useEffect(() => {
+    if (!autoMuteOn) return;
+    for (const i of items) {
+      const v = i.strike ? verdicts.get(i.id) : undefined;
+      if (v) noteAiVerdict(i.strike, v);
+    }
+    // `key` stands in for `items`; `verdicts` changes when one lands.
+  }, [autoMuteOn, verdicts, key]);
 
   const everywhere = on && policy.auto === "ahead";
   useEffect(() => {

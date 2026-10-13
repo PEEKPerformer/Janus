@@ -14,6 +14,7 @@ import {
   type AiVerdict,
 } from "../../../app/aiLens";
 import { getAiLensPolicy, type AiLensPolicy } from "../../../app/aiLensPolicy";
+import { noteAiVerdict, subjectFromPost } from "../../../app/aiLensAutoMute";
 import { getPangramState } from "../../../app/pangramModel";
 import { resolveCommentSort } from "../../../app/commentSortResolve";
 import type { FeedEntry } from "../../../app/crosspostCollapse";
@@ -95,6 +96,17 @@ export function useFeedAiLens({
     latest.current = out;
     return out;
   }, [aiLensOn, aiFeedTick, feedEntries, aiSha]);
+  // Auto-mute strikes (opt-in): every verdict the feed shows is a candidate.
+  // Cheap and idempotent — the ledger drops non-strike-grade verdicts first
+  // and remembers what it already counted.
+  const autoMuteOn = aiPolicy.autoMute.enabled;
+  useEffect(() => {
+    if (!autoMuteOn || !aiFeedVerdicts.size) return;
+    for (const e of feedEntries) {
+      const v = aiFeedVerdicts.get(e.post.id);
+      if (v) noteAiVerdict(subjectFromPost(e.post), v);
+    }
+  }, [autoMuteOn, aiFeedVerdicts, feedEntries]);
   const held = aiLensOn ? feedTierHeld() : false;
   const heldRef = useRef(held);
   heldRef.current = held;

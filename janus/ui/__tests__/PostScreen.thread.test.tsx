@@ -33,8 +33,10 @@ import {
 import { buildId } from "../../core/ids";
 import { NotAuthenticatedError } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
-import type { Post } from "../../core/model";
+import type { Comment, Post } from "../../core/model";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
+import * as am from "../../app/aiLensAutoMute";
+import { setAutoMuteEnabled } from "../../app/aiLensPolicy";
 
 type FlashApi = {
   scrollToIndex: jest.Mock;
@@ -492,5 +494,70 @@ describe("composer + report wiring (W1/W3/W7/W17)", () => {
       ),
     );
     spy.mockRestore();
+  });
+});
+
+describe("muted authors' comments fold into a stub", () => {
+  const carol = comments.find((c: Comment) => c.author.handle === "carol")!;
+  const muted = (handle = "carol") => ({
+    filters: {
+      ...DEFAULT_SETTINGS.filters,
+      mutedUsers: [carol.author.id],
+      mutedLabels: { [carol.author.id]: handle },
+    },
+  });
+
+  it("a muted user's comment is a tappable stub, never silently gone", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings: muted(),
+    });
+    await screen.findByText("OP top comment");
+    expect(screen.queryByText("A reply")).toBeNull();
+    fireEvent.press(
+      screen.getByLabelText(
+        "Comment hidden: from a muted user. Tap to show it.",
+      ),
+    );
+    expect(await screen.findByText("A reply")).toBeTruthy();
+  });
+
+  it("an AI Lens auto-mute says so", async () => {
+    setAutoMuteEnabled(true);
+    am.setAutoMuteContext({ ownKeys: [] });
+    const text = (n: number) =>
+      `Honestly I think that the best way to handle this is to ask your landlord about it first, because they would know what the rules are for the building and what you can do. ${n}`;
+    for (const n of [1, 2])
+      am.noteAiVerdict(
+        {
+          itemId: `lemmy:lemmy.world:comment:9${n}`,
+          kind: "comment",
+          postId: worldPost.id,
+          text: text(n),
+          author: { id: carol.author.id, handle: "carol" },
+        },
+        {
+          index: 3,
+          label: "Fully AI-generated",
+          probs: [0.01, 0.01, 0.02, 0.96],
+          confidence: 0.96,
+          peakIndex: 3,
+          windows: 1,
+          tokens: 200,
+          truncated: false,
+        },
+      );
+    am.markApplied(am.listAutoMutes()[0].key);
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings: muted(),
+    });
+    await screen.findByText("OP top comment");
+    expect(screen.getByText("Muted by AI Lens — show")).toBeTruthy();
+    expect(screen.queryByText("A reply")).toBeNull();
   });
 });

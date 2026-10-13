@@ -60,6 +60,7 @@ import { useReadableInsets } from "../layout";
 import { useAiLensVerdicts } from "../useAiLensVerdicts";
 import { AiLensChip } from "../components/AiLensChip";
 import { chipLabelFor } from "../../app/aiLensPolicy";
+import { subjectFromComment, subjectFromPost } from "../../app/aiLensAutoMute";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
@@ -229,6 +230,7 @@ export function ProfileScreen({ route, navigation }: Props) {
     [...content.items, ...archive.items].map((i) => ({
       id: i.id,
       text: i.body?.text,
+      strike: isPost(i) ? subjectFromPost(i) : subjectFromComment(i),
     })),
   );
   const aiChipOf = (id: string): { index: number; label: string } | null => {

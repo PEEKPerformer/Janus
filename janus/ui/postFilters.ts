@@ -1,6 +1,7 @@
 import type { Post } from "../core/model";
 import type { PostFilters } from "../app/settingsStore";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
+import { federatedAddress } from "../app/federatedAddress";
 
 /**
  * Client-side, source-agnostic feed filtering. Muting a community or user and
@@ -71,35 +72,9 @@ function codePointBefore(s: string, i: number): string {
 
 type MuteKind = "community" | "user";
 
-/**
- * Federation-stable address for a community/user ("lemmy:community:
- * asklemmy@lemmy.ml"), from its instance-local id + the handle the source
- * gave us. Lemmy ids are numeric per fetching instance, so the same community
- * read through lemmy.world and lemmy.ml has two ids — but one address. Local
- * Lemmy handles are bare ("asklemmy"); the id's instance qualifies them.
- */
-export function federatedAddress(
-  id: string,
-  handle: string | undefined,
-  kind: MuteKind,
-): string | null {
-  if (!handle) return null;
-  let source: SourceKind;
-  let instance: string;
-  try {
-    ({ source, instance } = parseId(id as JanusId));
-  } catch {
-    return null;
-  }
-  let h = handle
-    .trim()
-    .toLowerCase()
-    .replace(/^[!@]/, "")
-    .replace(/^\/?(r|u|c)\//, "");
-  if (!h) return null;
-  if (source === "lemmy" && !h.includes("@")) h = `${h}@${instance}`;
-  return `${source}:${kind}:${h}`;
-}
+// Moved to the app layer (the AI Lens auto-mute ledger keys people the same
+// way); re-exported so existing imports keep working.
+export { federatedAddress };
 
 interface MuteIndex {
   communities: Set<string>;
@@ -152,6 +127,23 @@ export function matchingMuteIds(
     (m) =>
       m === id || (!!addr && federatedAddress(m, labels[m], kind) === addr),
   );
+}
+
+/**
+ * Is this person muted (by id, or the same federated address muted through
+ * another instance)? Index-backed, so a thread can ask once per comment row.
+ */
+export function isUserMuted(
+  filters: PostFilters,
+  id: string,
+  handle: string | undefined,
+): boolean {
+  if (!filters.mutedUsers.length) return false;
+  const mutes = muteIndex(filters);
+  if (mutes.users.has(id as JanusId)) return true;
+  if (!mutes.userAddrs.size) return false;
+  const a = federatedAddress(id, handle, "user");
+  return !!a && mutes.userAddrs.has(a);
 }
 
 /** True if the post should be HIDDEN under the given filters. */

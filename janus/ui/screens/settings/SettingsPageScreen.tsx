@@ -17,6 +17,7 @@ import { GroupDetailPage } from "./GroupDetailPage";
 import { GesturesPage } from "./GesturesPage";
 import { AppearancePage } from "./AppearancePage";
 import { FiltersPage } from "./FiltersPage";
+import { AiAutoMutePage } from "./AiAutoMutePage";
 import { SensitivePage } from "./SensitivePage";
 import { MediaPage } from "./MediaPage";
 import { PrivacyPage } from "./PrivacyPage";
@@ -35,6 +36,7 @@ const PAGES: Record<
   gestures: GesturesPage,
   appearance: AppearancePage,
   filters: FiltersPage,
+  aiAutoMute: AiAutoMutePage,
   sensitive: SensitivePage,
   media: MediaPage,
   privacy: PrivacyPage,

@@ -15,6 +15,13 @@ import {
   type AiVerdict,
 } from "../../../app/aiLens";
 import { getAiLensPolicy, scanLimitFor } from "../../../app/aiLensPolicy";
+import {
+  noteAiVerdict,
+  strikeNoteFor,
+  strikeNoteText,
+  subjectFromComment,
+  subjectFromPost,
+} from "../../../app/aiLensAutoMute";
 import { getPangramState } from "../../../app/pangramModel";
 import { track } from "../../../app/analytics";
 import { confidenceBucket } from "../../aiLensAnalytics";
@@ -148,6 +155,37 @@ export function useThreadAiLens({
     });
   }, [aiLensOn, aiSha, allComments]);
 
+  // Auto-mute strikes (opt-in): cache-hydrated verdicts count like fresh
+  // ones. The ledger is idempotent and drops non-strike-grade verdicts first.
+  const autoMuteOn = aiLensOn && aiPolicy.autoMute.enabled;
+  useEffect(() => {
+    if (!autoMuteOn) return;
+    for (const c of allComments) {
+      const v = verdicts.get(c.id);
+      if (v) noteAiVerdict(subjectFromComment(c), v);
+    }
+  }, [autoMuteOn, verdicts, allComments]);
+
+  /** Record a fresh verdict as a possible strike; returns the strike line
+   * ("Strike 1 of 2 toward auto-mute") when this item counts. */
+  const noteStrike = useCallback(
+    (id: string, verdict: AiVerdict): string | null => {
+      if (!getAiLensPolicy().autoMute.enabled) return null;
+      const c = id === post.id ? null : allRef.current.find((x) => x.id === id);
+      const subject =
+        id === post.id
+          ? subjectFromPost(post)
+          : c
+            ? subjectFromComment(c)
+            : null;
+      if (!subject) return null;
+      noteAiVerdict(subject, verdict);
+      const n = strikeNoteFor(id, subject.author);
+      return n ? strikeNoteText(n) : null;
+    },
+    [post],
+  );
+
   // Batched landing for pass results: verdicts accumulate here and flush
   // to state together (alreadyJudged consults both).
   const pendingRef = useRef(new Map<string, AiVerdict>());
@@ -204,9 +242,17 @@ export function useThreadAiLens({
           });
         }
         pendingRef.current.set(id, verdict);
+        const strike = noteStrike(id, verdict);
         pendingNotesRef.current.set(
           id,
-          announce ? { text: verdictSummary(verdict), chip: false } : null,
+          announce
+            ? {
+                text: strike
+                  ? `${verdictSummary(verdict)} · ${strike}`
+                  : verdictSummary(verdict),
+                chip: false,
+              }
+            : null,
         );
       } else {
         tooShortRef.current.add(id);
@@ -224,7 +270,7 @@ export function useThreadAiLens({
       if (announce) flush();
       else scheduleFlush();
     },
-    [post.id, flush, scheduleFlush],
+    [post.id, flush, scheduleFlush, noteStrike],
   );
 
   const checkComment = useCallback(
@@ -253,9 +299,14 @@ export function useThreadAiLens({
   const showDetail = useCallback((c: Comment) => {
     const v = verdictsRef.current.get(c.id) ?? pendingRef.current.get(c.id);
     if (!v) return;
+    // Auto-mute transparency: say when this comment counted as a strike.
+    const n = strikeNoteFor(c.id, c.author);
+    const strike = n
+      ? `\n\n${strikeNoteText(n)}. Auto-mute is Janus-only; review or undo it in Settings → AI Lens → Auto-muted.`
+      : "";
     Alert.alert(
       "AI Lens",
-      `${verdictSummary(v)}\n\nJudged on-device by Open Pangram across ${v.windows} window${v.windows === 1 ? "" : "s"}. Detectors make mistakes — treat this as a signal, not proof.`,
+      `${verdictSummary(v)}\n\nJudged on-device by Open Pangram across ${v.windows} window${v.windows === 1 ? "" : "s"}. Detectors make mistakes — treat this as a signal, not proof.${strike}`,
     );
   }, []);
 
@@ -345,7 +396,11 @@ export function useThreadAiLens({
     if (!aiLensOn) return null;
     const text = post.body.text ?? "";
     const hit = text ? cachedVerdict(text, aiSha) : null;
-    return hit ? verdictSummary(hit) : null;
+    if (!hit) return null;
+    const n = strikeNoteFor(post.id, post.author);
+    return n
+      ? `${verdictSummary(hit)} · ${strikeNoteText(n)}`
+      : verdictSummary(hit);
   });
   const checkPost = useCallback(
     (quiet = false) => {
@@ -355,11 +410,14 @@ export function useThreadAiLens({
         .run(text, quiet ? 1 : 0, owner)
         .then((res) => {
           if (!mountedRef.current) return;
+          if (res.kind === "too-short") {
+            setPostVerdict(quiet ? null : "Too short to judge fairly");
+            return;
+          }
+          const strike = noteStrike(post.id, res.verdict);
           setPostVerdict(
-            res.kind === "too-short"
-              ? quiet
-                ? null
-                : "Too short to judge fairly"
+            strike
+              ? `${verdictSummary(res.verdict)} · ${strike}`
               : verdictSummary(res.verdict),
           );
         })
@@ -373,7 +431,7 @@ export function useThreadAiLens({
             );
         });
     },
-    [post.body.text, owner],
+    [post.body.text, post.id, owner, noteStrike],
   );
 
   // Automatic judging, per the user's setting: "posts" judges the post body

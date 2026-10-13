@@ -79,6 +79,76 @@ export interface AiLensPolicy {
   showActivity: boolean;
   /** Judged-human content gets a quiet green chip (vs unmarked = unjudged). */
   showHuman: boolean;
+  /** Opt-in auto-mute of repeat AI posters (Janus-only; see below). */
+  autoMute: AiAutoMutePolicy;
+}
+
+/**
+ * Auto-mute — the one deliberate exception to "the detector only labels".
+ * Opt-in (default OFF), user-requested, local and reversible: after
+ * `strikes` separate texts from the same person are judged the TOP AI level
+ * ("Fully AI-generated") with at least `minConfidence`, each at least
+ * `minTokens` long, Janus adds them to the ordinary local mute list (never a
+ * Reddit/Lemmy block). The ledger, eligibility rules and rate limit live in
+ * {@link ./aiLensAutoMute}.
+ *
+ * Thresholds, and why:
+ *  - top class only: "lightly"/"moderately AI-assisted" describe edited human
+ *    writing (grammar fixes, translation help) — never grounds for muting.
+ *  - minConfidence 0.9: the display floor ({@link CONFIDENCE_FLOOR}, 0.6) only
+ *    decides whether a verdict may fold a comment that stays one tap away;
+ *    an automatic action needs the model to put ≥90% of its token-weighted
+ *    probability on "fully AI" across the whole text — the band where a
+ *    calibrated classifier is least often wrong, and where a human writer
+ *    rarely lands by accident. Two such strikes compound that.
+ *  - minTokens 120 (≈90 words, a solid paragraph): the detector refuses text
+ *    under 48 tokens, but reliability keeps climbing well past that; a strike
+ *    must never ride on a one-liner whose verdict is close to a coin toss.
+ *  - strikes 2: one verdict can be wrong; two independent texts from the same
+ *    person both reading fully AI at ≥90% is a pattern.
+ * Stored values are clamped so a corrupt or hand-edited blob can never make
+ * the rule LOOSER than these floors.
+ */
+export interface AiAutoMutePolicy {
+  enabled: boolean;
+  strikes: number;
+  minConfidence: number;
+  minTokens: number;
+}
+
+export const DEFAULT_AUTO_MUTE: AiAutoMutePolicy = {
+  enabled: false,
+  strikes: 2,
+  minConfidence: 0.9,
+  minTokens: 120,
+};
+
+/** Coerce a stored auto-mute block: unknown → defaults, never looser than the floors. */
+export function coerceAutoMute(raw: unknown): AiAutoMutePolicy {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const num = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const strikes = num(o.strikes);
+  const conf = num(o.minConfidence);
+  const tokens = num(o.minTokens);
+  return {
+    enabled: o.enabled === true,
+    strikes:
+      strikes !== null && strikes >= DEFAULT_AUTO_MUTE.strikes && strikes <= 5
+        ? Math.round(strikes)
+        : DEFAULT_AUTO_MUTE.strikes,
+    minConfidence:
+      conf !== null && conf >= DEFAULT_AUTO_MUTE.minConfidence && conf <= 1
+        ? conf
+        : DEFAULT_AUTO_MUTE.minConfidence,
+    minTokens:
+      tokens !== null && tokens >= DEFAULT_AUTO_MUTE.minTokens && tokens <= 4096
+        ? Math.round(tokens)
+        : DEFAULT_AUTO_MUTE.minTokens,
+  };
 }
 
 export const DEFAULT_AI_POLICY: AiLensPolicy = {
@@ -97,6 +167,7 @@ export const DEFAULT_AI_POLICY: AiLensPolicy = {
   // an ambiguous "human, or never checked". Opt out in Settings if you only
   // ever want the AI flags.
   showHuman: true,
+  autoMute: { ...DEFAULT_AUTO_MUTE },
 };
 
 export const CONFIDENCE_FLOOR = 0.6;
@@ -110,7 +181,8 @@ const HUMAN_FLAG = "humanFlagDefaultedOn";
 export function getAiLensPolicy(): AiLensPolicy {
   try {
     const raw = store.getString(KEY);
-    if (!raw) return { ...DEFAULT_AI_POLICY };
+    if (!raw)
+      return { ...DEFAULT_AI_POLICY, autoMute: { ...DEFAULT_AUTO_MUTE } };
     const parsed = JSON.parse(raw) as Partial<AiLensPolicy>;
     const valid = (t: unknown): t is AiTreatment =>
       AI_TREATMENTS.includes(t as AiTreatment);
@@ -137,9 +209,11 @@ export function getAiLensPolicy(): AiLensPolicy {
         typeof parsed.showHuman === "boolean"
           ? parsed.showHuman
           : DEFAULT_AI_POLICY.showHuman,
+      // Policies saved before auto-mute existed have no block → OFF.
+      autoMute: coerceAutoMute(parsed.autoMute),
     };
   } catch {
-    return { ...DEFAULT_AI_POLICY };
+    return { ...DEFAULT_AI_POLICY, autoMute: { ...DEFAULT_AUTO_MUTE } };
   }
 }
 
@@ -168,6 +242,15 @@ export function chooseAiLensPolicy(patch: Partial<AiLensPolicy>): AiLensPolicy {
     /* best-effort */
   }
   return setAiLensPolicy(patch);
+}
+
+/**
+ * Turn auto-mute on or off (Settings, after the confirmation sheet). Only
+ * `enabled` is user-facing; the thresholds stay at their coerced values.
+ */
+export function setAutoMuteEnabled(enabled: boolean): AiLensPolicy {
+  const current = getAiLensPolicy();
+  return setAiLensPolicy({ autoMute: { ...current.autoMute, enabled } });
 }
 
 /**

@@ -105,6 +105,9 @@ import {
 import { toastInfo } from "./post/feedback";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
+import { isUserMuted } from "../postFilters";
+import { useAutoMuteSnapshot } from "../aiAutoMute";
+import { autoMuteRecordFor } from "../../app/aiLensAutoMute";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -677,6 +680,24 @@ export function PostScreen({ route, navigation }: Props) {
   const { commentIsNew } = visit;
   const { loadingMore, failedMore } = thread;
   const removedComments = mod.removedComments;
+  // Muted authors' comments fold into a tappable stub ("Muted by AI Lens —
+  // show" for auto-mutes): muted, never silently removed. Re-derived when
+  // the mute list or the auto-mute ledger changes.
+  const autoMuteLedger = useAutoMuteSnapshot();
+  const filters = settings.filters;
+  const account = rowConfig.account;
+  const mutedOf = useCallback(
+    (c: Comment): "user" | "ai-lens" | null => {
+      void autoMuteLedger;
+      if (!filters.mutedUsers.length) return null;
+      if (isOwnAuthor(c.author, account)) return null;
+      if (!isUserMuted(filters, c.author.id, c.author.handle)) return null;
+      return autoMuteRecordFor(c.author.id, c.author.handle)
+        ? "ai-lens"
+        : "user";
+    },
+    [filters, account, autoMuteLedger],
+  );
   const renderItem = useCallback(
     ({ item }: { item: ThreadRow }) => {
       const id = item.comment.id;
@@ -729,6 +750,7 @@ export function PostScreen({ route, navigation }: Props) {
               ? getUserTag(item.comment.author.handle)
               : undefined
           }
+          muted={mutedOf(item.comment)}
           aiVerdict={verdict}
           aiTreatment={verdict ? treatmentFor(verdict, aiPolicy) : "label"}
           aiRevealed={revealed.has(id)}
@@ -760,6 +782,7 @@ export function PostScreen({ route, navigation }: Props) {
       revealed,
       a11yFocus,
       outboxV,
+      mutedOf,
     ],
   );
 
