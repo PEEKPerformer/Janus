@@ -22,6 +22,7 @@ import {
 } from "../app/offline";
 import { JanusError } from "../core/errors";
 import { track } from "../app/analytics";
+import { seedCommunityIcons } from "../app/communityIcons";
 import { hasSeenHint, subscribeHints } from "../app/hints";
 import { isFeedConnectivityError, type SourceFailure } from "./feedFailures";
 
@@ -313,6 +314,9 @@ export function useFeed<T>(
       const page = await fetchRef.current({ cursor, limit: 25 });
       reportOutcome();
       report(page.items.length);
+      // Every loaded page feeds the shared community-icon cache (posts carry
+      // icons; profile comment rows and archive history often don't).
+      seedCommunityIcons(page.items);
       if (gen !== genRef.current) return; // stale generation — discard
       cursorRef.current = page.nextCursor;
       atEndRef.current = page.nextCursor === undefined;

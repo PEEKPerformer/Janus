@@ -451,6 +451,41 @@ export class RedditAdapter implements SourceAdapter {
     return mapRedditCommunity(res);
   }
 
+  /**
+   * Batch icon lookup via `/api/info?sr_name=a,b,c` (≤100 names per call) —
+   * one request for a whole profile page, where /r/{name}/about would be one
+   * per subreddit. Unknown/banned names are simply absent from the listing,
+   * so they stay absent here (not authoritative).
+   */
+  async getCommunityIcons(
+    ids: JanusId[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<Record<string, string | null>> {
+    const byName = new Map<string, JanusId[]>();
+    for (const id of ids) {
+      const name = parseId(id).nativeId.toLowerCase();
+      if (!name) continue;
+      byName.set(name, [...(byName.get(name) ?? []), id]);
+    }
+    const names = [...byName.keys()];
+    const out: Record<string, string | null> = {};
+    for (let i = 0; i < names.length; i += 100) {
+      const chunk = names.slice(i, i + 100);
+      const res = await this.transport.request<any>(
+        withParams("/api/info", { sr_name: chunk.join(",") }),
+        { auth: this.auth, signal: opts?.signal },
+      );
+      for (const child of res?.data?.children ?? []) {
+        if (child?.kind !== "t5") continue;
+        const c = mapRedditCommunity(child);
+        for (const id of byName.get(c.name.toLowerCase()) ?? []) {
+          out[id] = c.icon ?? null;
+        }
+      }
+    }
+    return out;
+  }
+
   async createMultireddit(name: string): Promise<Multireddit> {
     const user = this.account.username;
     const slug =
@@ -1044,6 +1079,10 @@ export class RedditAdapter implements SourceAdapter {
         if (comments.length) {
           // The /user listing carries the comment's post + subreddit; surface
           // it so the profile can show context instead of a bare body.
+          // NOTE: `sr_detail` is only expanded on links (t3) — Reddit's
+          // comment JSON template has no sr_detail — so the icon is normally
+          // absent here; it's backfilled below from this page's links, and
+          // otherwise by the UI's icon resolver (getCommunityIcons).
           comments[0].context = {
             community: communityRef(d.subreddit, subredditIcon(d.sr_detail)),
             postTitle: d.link_title ? decodeEntities(d.link_title) : undefined,
@@ -1051,6 +1090,17 @@ export class RedditAdapter implements SourceAdapter {
           items.push(comments[0]);
         }
       }
+    }
+    // Free backfill: an overview/saved page mixes links (with sr_detail) and
+    // comments, often in the same subreddits.
+    const icons = new Map<string, string>();
+    for (const item of items) {
+      if ("title" in item && item.community.icon)
+        icons.set(item.community.id.toLowerCase(), item.community.icon);
+    }
+    for (const item of items) {
+      const ref = "title" in item ? undefined : item.context?.community;
+      if (ref && !ref.icon) ref.icon = icons.get(ref.id.toLowerCase());
     }
     return { items, nextCursor: res?.data?.after ?? undefined };
   }

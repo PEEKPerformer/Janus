@@ -14,6 +14,14 @@ afterEach(() => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // The community-icon resolver's queued/in-flight lookups (module state; its
+  // disk cache is an MMKV store, cleared above).
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/communityIcons").__resetCommunityIconResolver();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
   // VoiceOver mocks (jest.setup.js) and the a11y helper's module state.
   if (Array.isArray(globalThis.__announcements))
     globalThis.__announcements.length = 0;

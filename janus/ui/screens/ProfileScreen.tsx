@@ -21,6 +21,7 @@ import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
 import { radius, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
+import { CommunityHeaderIcon } from "../components/CommunityHeaderIcon";
 import { Markdown } from "../components/Markdown";
 import { CommentComposer } from "../components/CommentComposer";
 import { popularEmojiFor } from "../emojiPopular";
@@ -504,24 +505,20 @@ export function ProfileScreen({ route, navigation }: Props) {
           <>
             {/* Community header, matching the post card's avatar + handle. */}
             <View style={styles.commentContext}>
-              {isHttpUrl(ctx.community.icon) ? (
-                <Image
-                  source={{ uri: ctx.community.icon }}
-                  style={[styles.contextAvatar, { borderColor: sourceColor }]}
-                  contentFit="cover"
-                />
-              ) : (
-                <View
-                  style={[styles.contextDot, { backgroundColor: sourceColor }]}
-                />
-              )}
+              {/* Reddit's /user comment rows carry no subreddit icon (no
+                  sr_detail on comments): resolve it through the shared,
+                  batched community-icon cache. */}
+              <CommunityHeaderIcon
+                community={ctx.community}
+                source={source}
+                resolve
+              />
               <Text
                 style={[
                   t.type.label,
                   {
                     color: t.colors.text,
                     flexShrink: 1,
-                    marginLeft: isHttpUrl(ctx.community.icon) ? 8 : 7,
                   },
                 ]}
                 numberOfLines={1}
@@ -724,6 +721,8 @@ export function ProfileScreen({ route, navigation }: Props) {
                 onPress={() => openPost(item)}
                 compact
                 showSource={false}
+                // Archived posts arrive without subreddit icons.
+                resolveCommunityIcon
               />
             ) : (
               commentRow(item)
@@ -985,13 +984,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   commentContext: { flexDirection: "row", alignItems: "center" },
-  contextAvatar: {
-    width: 22,
-    height: 22,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-  },
-  contextDot: { width: 9, height: 9, borderRadius: radius.pill },
   headerTrail: {
     flexDirection: "row",
     alignItems: "center",

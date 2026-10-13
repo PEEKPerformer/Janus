@@ -31,6 +31,7 @@ import { Markdown } from "./Markdown";
 import { InlineVideo } from "./InlineVideo";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
+import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
 
@@ -95,6 +96,13 @@ export interface PostCardProps {
    * as selected. The visual highlight is drawn by FeedRow.
    */
   selected?: boolean;
+  /**
+   * Look a missing community icon up over the network (shared resolver,
+   * batched). Off by default — feed listings carry icons, so a gap there
+   * almost always means the community has none; on for sources that arrive
+   * without icons (archived profile history). Cached icons show either way.
+   */
+  resolveCommunityIcon?: boolean;
 }
 
 export const PostCard = React.memo(function PostCard({
@@ -117,6 +125,7 @@ export const PostCard = React.memo(function PostCard({
   onDownvote,
   onSave,
   onMore,
+  resolveCommunityIcon = false,
 }: PostCardProps) {
   const t = useTheme();
   const { settings } = useSettings();
@@ -181,8 +190,6 @@ export const PostCard = React.memo(function PostCard({
         />
       </Pressable>
     ) : null;
-  const sourceColor =
-    post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   // The pin glyph is a status mark on the card surface: text-safe tone.
   const pinColor = t.colors.lemmyText;
   // Filled tag: the darker "active" brand tones clear 4.5:1 under white text.
@@ -268,7 +275,6 @@ export const PostCard = React.memo(function PostCard({
     (post.isNSFW && settings.blurNsfw) ||
     (post.isSpoiler && settings.blurSpoilers);
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
-  const hasIcon = isHttpUrl(post.community.icon);
 
   // "+N new" since your last visit to this thread (RIF-style).
   const visit = getVisit(post.id);
@@ -472,22 +478,17 @@ export const PostCard = React.memo(function PostCard({
         hitSlop={6}
         style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
       >
-        {hasIcon ? (
-          <Image
-            source={{ uri: post.community.icon }}
-            style={[styles.avatar, { borderColor: sourceColor }]}
-            contentFit="cover"
-          />
-        ) : (
-          <View style={[styles.dot, { backgroundColor: sourceColor }]} />
-        )}
+        <CommunityHeaderIcon
+          community={post.community}
+          source={post.source}
+          resolve={resolveCommunityIcon}
+        />
         <Text
           style={[
             t.type.label,
             {
               color: t.colors.text,
               flexShrink: 1,
-              marginLeft: hasIcon ? 8 : 7,
             },
           ]}
           numberOfLines={1}
@@ -927,13 +928,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginLeft: 6,
     flexShrink: 0,
-  },
-  dot: { width: 9, height: 9, borderRadius: radius.pill },
-  avatar: {
-    width: 22,
-    height: 22,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
   },
   aiChip: {
     marginLeft: 6,

@@ -4,7 +4,7 @@ import {
   lemmyPostFixture,
   lemmyCommentsFixture,
 } from "../__fixtures__/lemmySamples";
-import { lid } from "../mappers";
+import { lid, mapLemmyComment } from "../mappers";
 import { buildCommentTree, countComments } from "../../../core/comment-tree";
 import { Vote } from "../../../core/vote";
 
@@ -638,5 +638,88 @@ describe("LemmyAdapter", () => {
         distinguished: true,
       });
     });
+  });
+});
+
+describe("LemmyAdapter.getCommunityIcons", () => {
+  it("looks each id up via /community?id= and leaves failures out", async () => {
+    const urls: string[] = [];
+    const fetchJson: FetchJson = async (url) => {
+      urls.push(url);
+      const id = new URL(url).searchParams.get("id");
+      if (id === "1")
+        return {
+          community_view: {
+            community: {
+              id: 1,
+              name: "pics",
+              actor_id: "https://lemmy.world/c/pics",
+              local: true,
+              icon: "https://lemmy.world/pictrs/image/pics.png",
+            },
+            counts: {},
+          },
+        };
+      if (id === "2")
+        return {
+          community_view: {
+            community: {
+              id: 2,
+              name: "plain",
+              actor_id: "https://lemmy.world/c/plain",
+              local: true,
+            },
+            counts: {},
+          },
+        };
+      throw new Error("HTTP 404");
+    };
+    const adapter = new LemmyAdapter({ instance: "lemmy.world", fetchJson });
+    const ids = [
+      lid("lemmy.world", "community", 1),
+      lid("lemmy.world", "community", 2),
+      lid("lemmy.world", "community", 3),
+    ];
+    const icons = await adapter.getCommunityIcons(ids);
+    expect(urls.every((u) => u.includes("/api/v3/community?id="))).toBe(true);
+    expect(icons).toEqual({
+      [ids[0]]: "https://lemmy.world/pictrs/image/pics.png",
+      [ids[1]]: null,
+    });
+  });
+
+  it("profile comment rows already carry the community icon (CommentView)", () => {
+    const c = mapLemmyComment(
+      {
+        comment: {
+          id: 9,
+          post_id: 5,
+          path: "0.9",
+          content: "hi",
+          published: "2024-01-01T00:00:00Z",
+          ap_id: "x",
+        },
+        creator: {
+          id: 1,
+          name: "alice",
+          actor_id: "https://lemmy.world/u/alice",
+          local: true,
+        },
+        post: { id: 5, name: "A post" },
+        community: {
+          id: 1,
+          name: "pics",
+          actor_id: "https://lemmy.world/c/pics",
+          local: true,
+          icon: "https://lemmy.world/pictrs/image/pics.png",
+        },
+        counts: { score: 1 },
+      },
+      lid("lemmy.world", "post", 5),
+      "lemmy.world",
+    );
+    expect(c.context?.community.icon).toBe(
+      "https://lemmy.world/pictrs/image/pics.png",
+    );
   });
 });

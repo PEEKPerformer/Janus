@@ -26,6 +26,7 @@ import { buildId } from "../../core/ids";
 import { ForbiddenError, NetworkError } from "../../core/errors";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
+import { rememberCommunityIcons } from "../../app/communityIcons";
 
 const userId = buildId({
   source: "lemmy",
@@ -411,5 +412,120 @@ describe("ProfileScreen", () => {
     renderWithAdapters(<ProfileScreen {...ownProps} />, { adapters });
     await screen.findByText("1.2k posts");
     expect(screen.queryByLabelText("Message me")).toBeNull();
+  });
+
+  describe("community icons on comment rows", () => {
+    const redditUserId = buildId({
+      source: "reddit",
+      instance: "www.reddit.com",
+      kind: "user",
+      nativeId: "alice",
+    });
+    const awwId = buildId({
+      source: "reddit",
+      instance: "www.reddit.com",
+      kind: "community",
+      nativeId: "aww",
+    });
+    const AWW_ICON = "https://styles.redditmedia.com/aww.png";
+    // A Reddit /user comment row as the adapter maps it: no sr_detail on
+    // comments, so the context names the subreddit without its icon.
+    const redditComment = {
+      ...comments[0],
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "comment",
+        nativeId: "t1_c1",
+      }),
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+      context: {
+        community: { id: awwId, name: "aww", handle: "r/aww" },
+        postTitle: "Cute",
+      },
+    };
+    const redditProps = {
+      navigation: mockNavigation as any,
+      route: mockRoute({
+        userId: redditUserId,
+        source: "reddit",
+        handle: "u/alice",
+      }) as any,
+    };
+    const iconUri = async () => {
+      const img = await screen.findByTestId("community-header-icon", {
+        includeHiddenElements: true,
+      });
+      return img.props.source?.uri;
+    };
+
+    it("resolves the subreddit icon a comment's context lacked", async () => {
+      const getCommunityIcons = jest.fn(async (ids: string[]) =>
+        Object.fromEntries(ids.map((id) => [id, AWW_ICON])),
+      );
+      const adapters = makeAdapters({
+        reddit: {
+          getUser: async () => ({ ...user, source: "reddit" as const }),
+          getUserContent: async () => ({ items: [redditComment] }),
+          getCommunityIcons,
+        },
+      });
+      renderWithAdapters(<ProfileScreen {...redditProps} />, {
+        adapters,
+        initialSource: "reddit",
+      });
+      expect(await screen.findByText("r/aww")).toBeTruthy();
+      expect(await iconUri()).toBe(AWW_ICON);
+      expect(getCommunityIcons).toHaveBeenCalledTimes(1);
+      expect(getCommunityIcons.mock.calls[0][0]).toEqual([awwId]);
+    });
+
+    it("uses an icon already seen elsewhere without a network lookup", async () => {
+      rememberCommunityIcons([{ id: awwId, icon: AWW_ICON }]);
+      const getCommunityIcons = jest.fn(async () => ({}));
+      const adapters = makeAdapters({
+        reddit: {
+          getUser: async () => ({ ...user, source: "reddit" as const }),
+          getUserContent: async () => ({ items: [redditComment] }),
+          getCommunityIcons,
+        },
+      });
+      renderWithAdapters(<ProfileScreen {...redditProps} />, {
+        adapters,
+        initialSource: "reddit",
+      });
+      expect(await iconUri()).toBe(AWW_ICON);
+      expect(getCommunityIcons).not.toHaveBeenCalled();
+    });
+
+    it("keeps the post card's dot when the community has no icon", async () => {
+      const getCommunityIcons = jest.fn(async (ids: string[]) =>
+        Object.fromEntries(ids.map((id) => [id, null])),
+      );
+      const adapters = makeAdapters({
+        reddit: {
+          getUser: async () => ({ ...user, source: "reddit" as const }),
+          getUserContent: async () => ({ items: [redditComment] }),
+          getCommunityIcons,
+        },
+      });
+      renderWithAdapters(<ProfileScreen {...redditProps} />, {
+        adapters,
+        initialSource: "reddit",
+      });
+      expect(await screen.findByText("r/aww")).toBeTruthy();
+      await waitFor(() => expect(getCommunityIcons).toHaveBeenCalled());
+      expect(
+        screen.getByTestId("community-header-dot", {
+          includeHiddenElements: true,
+        }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByTestId("community-header-icon", {
+          includeHiddenElements: true,
+        }),
+      ).toBeNull();
+    });
   });
 });

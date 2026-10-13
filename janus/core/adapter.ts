@@ -263,6 +263,21 @@ export interface SourceAdapter {
 
   // --- Communities ----------------------------------------------------------
   getCommunity(id: JanusId): Promise<Community>;
+  /**
+   * Batch-look-up community icons by id, for listings that name a community
+   * without its icon (Reddit's /user comment rows carry no `sr_detail`; the
+   * public archive carries none at all). Optional — the UI's icon resolver
+   * (app/communityIcons) skips network resolution when absent.
+   *
+   * Result, keyed by the REQUESTED id: a string = the icon URL; `null` = the
+   * community exists but has no icon; a missing key = couldn't tell (lookup
+   * failed or the community wasn't found), which callers must not treat as
+   * authoritative.
+   */
+  getCommunityIcons?(
+    ids: JanusId[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<Record<string, string | null>>;
   getSubscriptions(): Promise<Community[]>;
   setSubscription(id: JanusId, subscribed: boolean): Promise<Community>;
   searchCommunities(q: string, page: PageRequest): Promise<Page<Community>>;

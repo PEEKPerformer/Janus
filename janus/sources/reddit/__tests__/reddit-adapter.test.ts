@@ -10,6 +10,11 @@ import {
 } from "../__fixtures__/redditSamples";
 import { rid } from "../mappers/shared";
 import { Vote } from "../../../core/vote";
+import type { Comment } from "../../../core/model";
+import {
+  resolveCommunityIcons,
+  BATCH_DELAY_MS,
+} from "../../../app/communityIcons";
 
 function jsonRes(body: unknown): HttpResponse {
   return {
@@ -664,5 +669,152 @@ describe("Reddit login", () => {
       sessionCookie: "ck",
     });
     expect(adapter.account.isGuest).toBe(false);
+  });
+});
+
+describe("Reddit community icons on profile comment rows", () => {
+  // What Reddit actually sends for /user/{name}/comments?sr_detail=true:
+  // sr_detail is expanded on links only, so t1 rows name the subreddit bare.
+  const commentsListing = {
+    kind: "Listing",
+    data: {
+      after: null,
+      children: [
+        {
+          kind: "t1",
+          data: {
+            name: "t1_c1",
+            body: "first",
+            author: "alice",
+            subreddit: "aww",
+            link_id: "t3_p1",
+            link_title: "Cute",
+            created: 1,
+            ups: 3,
+          },
+        },
+        {
+          kind: "t1",
+          data: {
+            name: "t1_c2",
+            body: "second",
+            author: "alice",
+            subreddit: "AskScience",
+            link_id: "t3_p2",
+            link_title: "Why",
+            created: 2,
+            ups: 1,
+          },
+        },
+      ],
+    },
+  };
+  const info = {
+    kind: "Listing",
+    data: {
+      children: [
+        {
+          kind: "t5",
+          data: {
+            display_name: "aww",
+            name: "t5_aww",
+            community_icon:
+              "https://styles.redditmedia.com/aww.png?width=256&amp;s=x",
+          },
+        },
+        {
+          kind: "t5",
+          data: {
+            display_name: "askscience",
+            name: "t5_ask",
+            community_icon: "",
+            icon_img: "",
+          },
+        },
+      ],
+    },
+  };
+
+  afterEach(() => jest.useRealTimers());
+
+  it("getCommunityIcons batch-resolves via /api/info?sr_name=", async () => {
+    const { adapter, calls } = authedWriteAdapter({ "/api/info": info });
+    const icons = await adapter.getCommunityIcons([
+      rid("community", "aww"),
+      rid("community", "AskScience"),
+      rid("community", "gone"),
+    ]);
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0].url);
+    expect(url.pathname).toBe("/api/info.json");
+    expect(url.searchParams.get("sr_name")).toBe("aww,askscience,gone");
+    expect(icons).toEqual({
+      [rid("community", "aww")]: "https://styles.redditmedia.com/aww.png",
+      [rid("community", "AskScience")]: null, // exists, no icon
+      // "gone" absent: not found isn't "has no icon"
+    });
+  });
+
+  it("comment rows come back iconless, and gain icons via the resolver", async () => {
+    const { adapter, calls } = authedWriteAdapter({
+      "/user/alice/comments": commentsListing,
+      "/api/info": info,
+    });
+    const page = await adapter.getUserContent(
+      rid("user", "alice"),
+      "comments",
+      { limit: 25 },
+    );
+    const refs = page.items.map((c) => (c as Comment).context!.community);
+    expect(refs.map((r) => r.icon)).toEqual([undefined, undefined]);
+
+    jest.useFakeTimers();
+    const pending = resolveCommunityIcons(
+      adapter,
+      refs.map((r) => r.id),
+    );
+    jest.advanceTimersByTime(BATCH_DELAY_MS + 1);
+    jest.useRealTimers();
+    const icons = await pending;
+    expect(icons[refs[0].id]).toBe("https://styles.redditmedia.com/aww.png");
+    expect(icons[refs[1].id]).toBeUndefined();
+    // One listing request + ONE batched info request for both subreddits.
+    expect(calls.filter((c) => c.url.includes("/api/info"))).toHaveLength(1);
+  });
+
+  it("overview comments borrow icons from links on the same page", async () => {
+    const { adapter } = authedWriteAdapter({
+      "/user/alice/overview": {
+        kind: "Listing",
+        data: {
+          children: [
+            {
+              kind: "t3",
+              data: {
+                name: "t3_p1",
+                title: "Cute",
+                author: "alice",
+                subreddit: "aww",
+                created: 1,
+                ups: 1,
+                sr_detail: {
+                  community_icon: "https://styles.redditmedia.com/aww.png?s=1",
+                },
+              },
+            },
+            commentsListing.data.children[0],
+          ],
+        },
+      },
+    });
+    const page = await adapter.getUserContent(
+      rid("user", "alice"),
+      "overview",
+      { limit: 25 },
+    );
+    const comment = page.items[1] as Comment;
+    expect(comment.context?.community.icon).toBe(
+      "https://styles.redditmedia.com/aww.png",
+    );
   });
 });

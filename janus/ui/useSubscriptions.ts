@@ -11,6 +11,7 @@ import {
   type SubscriptionChange,
 } from "../app/subscriptionEvents";
 import { dedupeCommunities, mergeSubscriptionResults } from "./drawerData";
+import { seedCommunityIcons } from "../app/communityIcons";
 import type { Community } from "../core/model";
 import type { SourceKind } from "../core/ids";
 
@@ -112,7 +113,9 @@ export function useSubscriptions({
             Number.MAX_SAFE_INTEGER,
           )?.value
         : undefined;
-      return mergeSubscriptionResults(results, previous).communities;
+      const merged = mergeSubscriptionResults(results, previous).communities;
+      seedCommunityIcons(merged);
+      return merged;
     },
     [],
   );

@@ -320,6 +320,41 @@ export class LemmyAdapter implements SourceAdapter {
     return mapLemmyCommunity(res.community_view, this.instance);
   }
 
+  /**
+   * Icon lookup for the UI resolver. Lemmy has no batch community endpoint,
+   * so this is `GET /community?id=` per id, at most 4 in flight. (Lemmy's
+   * CommentView/PostView already embed `community.icon`, so this only runs
+   * for refs that arrived without one.) A failed lookup is left out of the
+   * result rather than reported as "no icon".
+   */
+  async getCommunityIcons(
+    ids: JanusId[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<Record<string, string | null>> {
+    const out: Record<string, string | null> = {};
+    const queue = [...new Set(ids)];
+    const worker = async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        if (opts?.signal?.aborted) return;
+        try {
+          const res = await this.fetchJson(
+            this.url("/community", { id: parseId(id).nativeId }),
+            { headers: this.authHeaders(), signal: opts?.signal },
+          );
+          const view = res?.community_view;
+          if (view)
+            out[id] = mapLemmyCommunity(view, this.instance).icon ?? null;
+        } catch {
+          /* unknown → absent */
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, queue.length) }, worker),
+    );
+    return out;
+  }
+
   async searchCommunities(
     q: string,
     page: PageRequest,
