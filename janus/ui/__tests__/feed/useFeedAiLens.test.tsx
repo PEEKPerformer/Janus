@@ -110,6 +110,17 @@ describe("useFeedAiLens", () => {
     expect(quiet.result.current.isPending(entries[0].post)).toBe(false);
   });
 
+  it("isPending: a queue held by Low Power / heat / background isn't 'judging'", () => {
+    jest.spyOn(aiQueue, "status").mockReturnValue({
+      pending: 3,
+      running: false,
+      paused: "lowPower",
+      completed: 0,
+    });
+    const { result } = render();
+    expect(result.current.isPending(entries[0].post)).toBe(false);
+  });
+
   it("status and policy are read live on every render", () => {
     const { result, rerender } = render();
     expect(result.current.aiLensOn).toBe(true);

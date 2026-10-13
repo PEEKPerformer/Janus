@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { isOffline } from "../../../app/offline";
 import { aiLensStatus } from "../../../app/aiLensService";
 import { aiQueue } from "../../../app/aiLensQueue";
+import { aiLensFastPath } from "../../../app/aiLensConditions";
 import { cachedVerdict, type AiVerdict } from "../../../app/aiLens";
 import { getAiLensPolicy, type AiLensPolicy } from "../../../app/aiLensPolicy";
 import { getPangramState } from "../../../app/pangramModel";
@@ -14,10 +15,12 @@ import type { AdapterForEntity } from "./types";
 
 /**
  * AI Lens in the feed: judged posts wear a chip BEFORE you tap, and in
- * "ahead" mode each page is prefetched — post bodies plus the top comments
- * of the most-commented threads — so verdicts greet you from cache. All of
- * it rides the global inference queue at lowest priority; leaving the feed
- * sheds whatever hasn't run.
+ * "ahead" (Everywhere) mode each page is judged as it loads — every post
+ * body, plus the comments of the threads you're likely to open (all their
+ * roots on the Neural Engine, a top slice on CPU engines) — so verdicts greet
+ * you from cache. All of it rides the global inference queue below the open
+ * thread and taps; the queue holds it in Low Power Mode, when the phone is
+ * hot, and in the background. Leaving the feed sheds whatever hasn't run.
  *
  * Per instance: an identity token (`useState(() => ({}))`) tags this
  * screen's prefetch jobs in the shared `aiQueue`, so unmounting sheds ONLY
@@ -45,7 +48,8 @@ export function useFeedAiLens({
   aiPolicy: AiLensPolicy;
   aiFeedTick: number;
   aiFeedVerdicts: Map<string, AiVerdict>;
-  /** The row's "judging…" spinner: ahead mode, activity shown, no verdict yet. */
+  /** The row's "judging…" chip: ahead mode, activity shown, no verdict yet,
+   * and the queue isn't holding feed work (a paused queue isn't "judging"). */
   isPending: (post: Post) => boolean;
 } {
   const aiLensOn = aiLensStatus() === "ready";
@@ -86,6 +90,7 @@ export function useFeedAiLens({
         owner: aiPrefetchOwner,
         isOffline: () => isOffline(),
         modelSha: aiSha,
+        fast: () => aiLensFastPath(),
       }),
     [
       adapterForEntity,
@@ -106,10 +111,12 @@ export function useFeedAiLens({
     [aiPrefetchOwner],
   );
 
+  const held = aiLensOn ? aiQueue.status().paused !== null : false;
   const isPending = (post: Post) =>
     aiLensOn &&
     aiAuto === "ahead" &&
     aiPolicy.showActivity &&
+    !held &&
     !aiFeedVerdicts.has(post.id) &&
     (post.body?.text?.trim().length ?? 0) >= MIN_BODY_CHARS;
 

@@ -35,7 +35,10 @@ function makeDeps(over: Partial<PrefetchDeps> = {}) {
     },
     size: () => 0,
     shedPrefetch: () => {},
+    cancel: () => {},
+    status: () => ({ pending: 0, running: false, paused: null, completed: 0 }),
     subscribe: () => () => {},
+    wake: () => {},
   };
   const getComments = jest.fn(async () => ({
     items: [
@@ -85,6 +88,39 @@ describe("createAiPrefetcher", () => {
         60_000,
       ),
     ).toBeTruthy();
+  });
+
+  it("speculative thread comments queue BELOW feed bodies", async () => {
+    const { deps, ran } = makeDeps({ threadCap: 1 });
+    await createAiPrefetcher(deps)([
+      post("busy", {
+        commentCount: 50,
+        body: { text: LONG },
+      } as Partial<Post>),
+    ]);
+    expect(ran[0]).toEqual({ text: LONG, priority: 2 });
+    expect(ran.slice(1).every((r) => r.priority === 3)).toBe(true);
+  });
+
+  it("Neural Engine depth: more threads and EVERY fetched root", async () => {
+    const { deps, ran, getComments } = makeDeps({ fast: () => true });
+    const page = Array.from({ length: 8 }, (_, i) =>
+      post(`t${i}`, { commentCount: 10 + i } as Partial<Post>),
+    );
+    await createAiPrefetcher(deps)(page);
+    expect(getComments).toHaveBeenCalledTimes(6);
+    // Both roots of every thread (the CPU budget would also take 2 here, so
+    // check the per-thread count against the uncapped root set).
+    expect(ran).toHaveLength(6 * 2);
+  });
+
+  it("CPU depth keeps the 4-thread budget", async () => {
+    const { deps, getComments } = makeDeps({ fast: () => false });
+    const page = Array.from({ length: 8 }, (_, i) =>
+      post(`u${i}`, { commentCount: 10 + i } as Partial<Post>),
+    );
+    await createAiPrefetcher(deps)(page);
+    expect(getComments).toHaveBeenCalledTimes(4);
   });
 
   it("reuses a fresh comments cache instead of refetching", async () => {

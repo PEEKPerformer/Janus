@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { Comment, Post } from "../../../core/model";
+import type { VisibleComment } from "../../../core/comment-tree";
 import { aiLensStatus } from "../../../app/aiLensService";
-import { aiQueue } from "../../../app/aiLensQueue";
+import { aiQueue, isAiJobCancelled } from "../../../app/aiLensQueue";
+import {
+  aiLensFastPath,
+  type PauseReason,
+} from "../../../app/aiLensConditions";
 import {
   cachedVerdict,
   verdictSummary,
   type AiLensResult,
   type AiVerdict,
 } from "../../../app/aiLens";
-import { getAiLensPolicy } from "../../../app/aiLensPolicy";
+import { getAiLensPolicy, scanLimitFor } from "../../../app/aiLensPolicy";
 import { getPangramState } from "../../../app/pangramModel";
 import { track } from "../../../app/analytics";
 import { confidenceBucket } from "../../aiLensAnalytics";
 import {
   scanThreadComments,
+  visibleFirstOrder,
   type ThreadScanProgress,
 } from "../../threadAiScan";
 import { showToast } from "../../components/Toast";
@@ -25,22 +31,54 @@ export interface AiNote {
   chip: boolean;
 }
 
+/** The thread-level AI Lens line in the comments toolbar. */
+export interface ThreadAiSummary {
+  /** Comments with a verdict (cache-hydrated or judged this visit). */
+  judged: number;
+  /** …of which the verdict is any AI level (lightly / assisted / written). */
+  likelyAi: number;
+  /** Comments with text (the judgeable universe, loaded so far). */
+  total: number;
+  /** A pass is running right now (progress for this pass). */
+  scanning: ThreadScanProgress | null;
+  /** The pass is user-started (shows Stop), not the automatic one. */
+  manual: boolean;
+  /** The queue is holding automatic work (Low Power, hot, background). */
+  paused: PauseReason | null;
+}
+
+/** Verdicts produced during a pass land in React state at most this often:
+ * one re-render per ~5 checks instead of one per 60 ms check. */
+const FLUSH_MS = 300;
+
 /**
  * AI Lens — on-device "was this written by AI?" verdicts (Open Pangram).
  * Inference is local, so this works offline too; the actions only appear
  * once the user has installed the model in Settings → AI Lens. The user's
  * policy ladder (label/dim/collapse/hide per level) decides what a verdict
  * does to the row — the detector itself only ever labels.
+ *
+ * Automatic coverage on the Neural Engine is the WHOLE thread: every
+ * comment, rows on screen first (`displayed()` + `anchorIndex()` from the
+ * list), then the rest, and comments loaded later ("load more") join in.
+ * On the CPU fallbacks the per-visit cap still applies. All of it is owned
+ * by this screen: leaving cancels the queued work.
  */
 export function useThreadAiLens({
   post,
   allComments,
   loaded,
+  displayed,
+  anchorIndex,
 }: {
   post: Post;
   allComments: Comment[];
   /** Comments have arrived (the automatic thread scan waits for this). */
   loaded: boolean;
+  /** The rows as displayed, top to bottom (for reader-first ordering). */
+  displayed?: () => VisibleComment[];
+  /** Index of the first row on screen (-1 while the post header shows). */
+  anchorIndex?: () => number;
 }) {
   const aiLensOn = aiLensStatus() === "ready";
   // Read per render (it's a synchronous MMKV read), but keep one object
@@ -53,14 +91,48 @@ export function useThreadAiLens({
   const [notes, setNotes] = useState<Map<string, AiNote>>(new Map());
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [scanning, setScanning] = useState<ThreadScanProgress | null>(null);
+  const [scanManual, setScanManual] = useState(false);
+  const [paused, setPaused] = useState<PauseReason | null>(null);
   const stopRef = useRef(false);
   const verdictsRef = useRef(verdicts);
   verdictsRef.current = verdicts;
   const allRef = useRef(allComments);
   allRef.current = allComments;
+  const displayedRef = useRef(displayed);
+  displayedRef.current = displayed;
+  const anchorRef = useRef(anchorIndex);
+  anchorRef.current = anchorIndex;
+  // Identity tokens for this screen's jobs in the shared queue: one for
+  // single checks (taps, the post body), one for passes — stopping a pass
+  // must not cancel a tap that's waiting on its answer.
+  const [owner] = useState(() => ({}));
+  const [scanOwner] = useState(() => ({}));
+  const mountedRef = useRef(true);
+  // Too-short refusals have no verdict to store; remember them so a later
+  // pass (load more, re-scan) doesn't spend a check on them again.
+  const tooShortRef = useRef(new Set<string>());
 
-  // Hydrate verdicts judged elsewhere (earlier visits, pack-time scans) from
-  // the persistent cache, so judged threads light up without re-inference.
+  // Leaving the screen stops the pass and drops everything still queued.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopRef.current = true;
+      aiQueue.cancel(owner);
+      aiQueue.cancel(scanOwner);
+    };
+  }, [owner, scanOwner]);
+
+  // Mirror the queue's hold state, so the toolbar can say "paused".
+  useEffect(() => {
+    if (!aiLensOn) return undefined;
+    const sync = () => setPaused(aiQueue.status().paused);
+    sync();
+    return aiQueue.subscribe(sync);
+  }, [aiLensOn]);
+
+  // Hydrate verdicts judged elsewhere (earlier visits, feed prefetch, pack-
+  // time scans) from the persistent cache — judged threads light up free.
   useEffect(() => {
     if (!aiLensOn) return;
     setVerdicts((prev) => {
@@ -76,50 +148,83 @@ export function useThreadAiLens({
     });
   }, [aiLensOn, aiSha, allComments]);
 
+  // Batched landing for pass results: verdicts accumulate here and flush
+  // to state together (alreadyJudged consults both).
+  const pendingRef = useRef(new Map<string, AiVerdict>());
+  const pendingNotesRef = useRef(new Map<string, AiNote | null>());
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = useCallback(() => {
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = null;
+    if (!mountedRef.current) return;
+    const vs = pendingRef.current;
+    const ns = pendingNotesRef.current;
+    pendingRef.current = new Map();
+    pendingNotesRef.current = new Map();
+    if (vs.size)
+      setVerdicts((m) => {
+        const next = new Map(m);
+        vs.forEach((v, id) => next.set(id, v));
+        return next;
+      });
+    if (ns.size)
+      setNotes((m) => {
+        const next = new Map(m);
+        ns.forEach((n, id) => (n ? next.set(id, n) : next.delete(id)));
+        return next;
+      });
+  }, []);
+  useEffect(
+    () => () => {
+      if (flushTimer.current) clearTimeout(flushTimer.current);
+    },
+    [],
+  );
+  const scheduleFlush = useCallback(() => {
+    if (!flushTimer.current) flushTimer.current = setTimeout(flush, FLUSH_MS);
+  }, [flush]);
+
+  const tracked = useRef(new Set<string>());
   // announce=true is the manual path: the user asked a question, so they
-  // always get a written answer — including "likely human-written", which
-  // deliberately has no chip. Scans stay chip-only (humans unmarked).
+  // always get a written answer — including "likely human-written". Passes
+  // stay chip-only and land in batches; nothing is announced per item.
   const recordResult = useCallback(
     (id: string, res: AiLensResult, announce = false) => {
       if (res.kind === "verdict") {
         const verdict = res.verdict;
-        setVerdicts((m) => {
-          // Emit once per (id, session) — the first time this thread surfaces
-          // a verdict — so re-renders and cache re-reads don't inflate counts.
-          if (!m.has(id))
-            track("ai_verdict", {
-              index: verdict.index,
-              confidence_bucket: confidenceBucket(verdict),
-              trigger: announce ? "manual" : "auto",
-              surface: id === post.id ? "post" : "comment",
-            });
-          return new Map(m).set(id, verdict);
-        });
-        setNotes((m) => {
-          const next = new Map(m);
-          if (announce)
-            next.set(id, { text: verdictSummary(res.verdict), chip: false });
-          else next.delete(id);
-          return next;
-        });
+        // Emit once per (id, session), so re-renders and cache re-reads
+        // don't inflate counts.
+        if (!tracked.current.has(id) && !verdictsRef.current.has(id)) {
+          tracked.current.add(id);
+          track("ai_verdict", {
+            index: verdict.index,
+            confidence_bucket: confidenceBucket(verdict),
+            trigger: announce ? "manual" : "auto",
+            surface: id === post.id ? "post" : "comment",
+          });
+        }
+        pendingRef.current.set(id, verdict);
+        pendingNotesRef.current.set(
+          id,
+          announce ? { text: verdictSummary(verdict), chip: false } : null,
+        );
       } else {
-        // Surface too-short for auto-scans too (not just manual checks), so a
-        // judged-but-unjudgeable comment isn't mistaken for an unchecked one —
-        // gated by the "flag non-AI outcomes" toggle. Automatic notes are a
-        // quiet micro chip (T26); a manual check always answers in a line.
-        setNotes((m) => {
-          if (announce)
-            return new Map(m).set(id, {
-              text: "Too short to judge fairly",
-              chip: false,
-            });
-          return getAiLensPolicy().showHuman
-            ? new Map(m).set(id, { text: "Too short", chip: true })
-            : m;
-        });
+        tooShortRef.current.add(id);
+        // Surface too-short for automatic passes too (not just manual
+        // checks), so a judged-but-unjudgeable comment isn't mistaken for an
+        // unchecked one — gated by the "flag non-AI outcomes" toggle.
+        if (announce)
+          pendingNotesRef.current.set(id, {
+            text: "Too short to judge fairly",
+            chip: false,
+          });
+        else if (getAiLensPolicy().showHuman)
+          pendingNotesRef.current.set(id, { text: "too short", chip: true });
       }
+      if (announce) flush();
+      else scheduleFlush();
     },
-    [post.id],
+    [post.id, flush, scheduleFlush],
   );
 
   const checkComment = useCallback(
@@ -127,9 +232,10 @@ export function useThreadAiLens({
       const text = c.body.text ?? "";
       setNotes((m) => new Map(m).set(c.id, { text: "Checking…", chip: false }));
       void aiQueue
-        .run(text, 0)
+        .run(text, 0, owner)
         .then((res) => recordResult(c.id, res, true))
         .catch((e) => {
+          if (isAiJobCancelled(e) || !mountedRef.current) return;
           setNotes((m) => {
             const next = new Map(m);
             next.delete(c.id);
@@ -141,11 +247,11 @@ export function useThreadAiLens({
           );
         });
     },
-    [recordResult],
+    [recordResult, owner],
   );
 
   const showDetail = useCallback((c: Comment) => {
-    const v = verdictsRef.current.get(c.id);
+    const v = verdictsRef.current.get(c.id) ?? pendingRef.current.get(c.id);
     if (!v) return;
     Alert.alert(
       "AI Lens",
@@ -157,34 +263,50 @@ export function useThreadAiLens({
     setRevealed((s) => (s.has(c.id) ? s : new Set(s).add(c.id)));
   }, []);
 
-  // One deliberate tap judges the thread's highest-leverage comments (roots
-  // first, capped); tapping again stops, and the NEXT tap digs into the next
-  // batch (judged comments spend no budget). quiet=true is the automatic
-  // path: same scan, no toast, errors swallowed.
+  // One pass over the thread. quiet=true is the automatic path: no toast,
+  // errors swallowed. Tapping while a pass runs stops it.
   const scanningRef = useRef(false);
   const startThreadScan = useCallback(
     async (quiet = false) => {
       if (scanningRef.current) {
         stopRef.current = true;
+        aiQueue.cancel(scanOwner);
         return;
       }
       scanningRef.current = true;
       stopRef.current = false;
+      setScanManual(!quiet);
       setScanning({ done: 0, total: 0 });
-      const policy = getAiLensPolicy();
       try {
         const summary = await scanThreadComments(allRef.current, {
-          check: (text) => aiQueue.run(text, 1),
-          alreadyJudged: (id) => verdictsRef.current.has(id),
+          // Passes run at "auto" priority — manual or not, a 100-comment pass
+          // must not starve the single taps queued behind it.
+          check: (text) => aiQueue.run(text, 1, scanOwner),
+          alreadyJudged: (id) =>
+            verdictsRef.current.has(id) ||
+            pendingRef.current.has(id) ||
+            tooShortRef.current.has(id),
           onVerdict: recordResult,
           shouldStop: () => stopRef.current,
-          onProgress: setScanning,
-          // Automatic scans run unasked, so they take a lighter touch:
-          // a smaller batch per visit, with breathers between inferences.
-          cap: quiet ? policy.autoCap : policy.scanCap,
-          paceMs: quiet ? 250 : undefined,
+          onProgress: (p) => {
+            if (mountedRef.current) setScanning(p);
+          },
+          // Re-read every step: the engine may become known mid-pass, and
+          // the reader may scroll — the pass follows them.
+          cap: () => scanLimitFor(getAiLensPolicy(), aiLensFastPath(), quiet),
+          order: () => {
+            const rows = displayedRef.current?.();
+            if (!rows) return allRef.current;
+            const shown = rows.filter((r) => !r.loadMore).map((r) => r.comment);
+            const anchor = Math.max(0, anchorRef.current?.() ?? 0);
+            return visibleFirstOrder(shown, anchor, allRef.current);
+          },
+          // Keep the next comment of THIS thread waiting in the queue, so
+          // feed prefetch can't interleave between every two comments.
+          lookahead: 2,
         });
-        if (!quiet)
+        flush();
+        if (!quiet && mountedRef.current)
           showToast({
             message: summary.cancelled
               ? `AI Lens: stopped after ${summary.judged}`
@@ -192,21 +314,22 @@ export function useThreadAiLens({
             icon: "scan-outline",
           });
       } catch (e) {
-        if (!quiet)
+        if (!quiet && mountedRef.current)
           Alert.alert(
             "AI Lens",
             e instanceof Error ? e.message : "Scan couldn't run.",
           );
       } finally {
         scanningRef.current = false;
-        setScanning(null);
+        if (mountedRef.current) setScanning(null);
       }
     },
-    [recordResult],
+    [recordResult, scanOwner, flush],
   );
   const stopScan = useCallback(() => {
     stopRef.current = true;
-  }, []);
+    aiQueue.cancel(scanOwner);
+  }, [scanOwner]);
 
   // Seeded from the cache so a judged post stays judged across revisits.
   const [postVerdict, setPostVerdict] = useState<string | null>(() => {
@@ -220,31 +343,32 @@ export function useThreadAiLens({
       const text = post.body.text ?? "";
       setPostVerdict("Checking…");
       void aiQueue
-        .run(text, quiet ? 1 : 0)
-        .then((res) =>
+        .run(text, quiet ? 1 : 0, owner)
+        .then((res) => {
+          if (!mountedRef.current) return;
           setPostVerdict(
             res.kind === "too-short"
               ? quiet
                 ? null
                 : "Too short to judge fairly"
               : verdictSummary(res.verdict),
-          ),
-        )
+          );
+        })
         .catch((e) => {
+          if (!mountedRef.current) return;
           setPostVerdict(null);
-          if (!quiet)
+          if (!quiet && !isAiJobCancelled(e))
             Alert.alert(
               "AI Lens",
               e instanceof Error ? e.message : "Couldn't run the check.",
             );
         });
     },
-    [post.body.text],
+    [post.body.text, owner],
   );
 
   // Automatic judging, per the user's setting: "posts" judges the post body
-  // on open; "threads" also runs the comment scan once comments land. The
-  // verdict cache makes revisits free — but it stays strictly opt-in.
+  // on open; "threads"/"ahead" also judge the comments once they land.
   const autoPostRan = useRef<string | null>(null);
   useEffect(() => {
     if (!aiLensOn || aiPolicy.auto === "off") return;
@@ -254,14 +378,42 @@ export function useThreadAiLens({
     checkPost(true);
   }, [aiLensOn, aiPolicy.auto, post.id, post.body.text, checkPost]);
 
+  const autoComments =
+    aiLensOn && (aiPolicy.auto === "threads" || aiPolicy.auto === "ahead");
   const autoScanRan = useRef<string | null>(null);
   useEffect(() => {
-    if (!aiLensOn || (aiPolicy.auto !== "threads" && aiPolicy.auto !== "ahead"))
-      return;
-    if (!loaded || autoScanRan.current === post.id) return;
+    if (!autoComments || !loaded) return;
+    if (autoScanRan.current === post.id) return;
     autoScanRan.current = post.id;
     void startThreadScan(true);
-  }, [aiLensOn, aiPolicy.auto, loaded, post.id, startThreadScan]);
+  }, [autoComments, loaded, post.id, startThreadScan]);
+
+  // Fast path: comments that arrive later (load more, live refresh, a new
+  // sort) are judged too. The pass only picks unjudged comments, so this is
+  // a no-op when nothing new landed. CPU engines keep one capped pass/visit.
+  const commentCount = allComments.length;
+  useEffect(() => {
+    if (!autoComments || !loaded || autoScanRan.current !== post.id) return;
+    if (scanningRef.current || !aiLensFastPath()) return;
+    void startThreadScan(true);
+  }, [autoComments, loaded, commentCount, post.id, startThreadScan]);
+
+  // The toolbar's thread-level line.
+  const aiSummary = useMemo<ThreadAiSummary | null>(() => {
+    if (!aiLensOn) return null;
+    let judged = 0;
+    let likelyAi = 0;
+    let total = 0;
+    for (const c of allComments) {
+      if (!(c.body.text ?? "").trim()) continue;
+      total++;
+      const v = verdicts.get(c.id);
+      if (!v) continue;
+      judged++;
+      if (v.index >= 1) likelyAi++;
+    }
+    return { judged, likelyAi, total, scanning, manual: scanManual, paused };
+  }, [aiLensOn, allComments, verdicts, scanning, scanManual, paused]);
 
   return {
     aiLensOn,
@@ -271,6 +423,7 @@ export function useThreadAiLens({
     revealed,
     reveal,
     scanning,
+    aiSummary,
     startThreadScan,
     stopScan,
     checkComment,

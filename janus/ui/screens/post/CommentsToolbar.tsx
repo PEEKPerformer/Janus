@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { compactNumber, spokenQuantity } from "../../format";
 import { announce } from "../../a11y";
@@ -14,7 +16,8 @@ import { playHaptic } from "../../haptics";
 import { sortIcon } from "../../sortIcons";
 import { Chip } from "../../components/Chip";
 import { JText } from "../../components/JText";
-import type { ThreadScanProgress } from "../../threadAiScan";
+import type { ThreadAiSummary } from "./useThreadAiLens";
+import { pauseLabel } from "../../../app/aiLensConditions";
 
 /** A pulsing "live" dot — static under Reduce Motion. */
 function LiveDot({ color }: { color: string }) {
@@ -54,7 +57,9 @@ function LiveDot({ color }: { color: string }) {
 /**
  * The comments header row (T4/T5/T17/T26): "N comments" · NEW chip · sort
  * chip (opens the sort sheet; a spinner while a new sort loads) · LIVE chip
- * (only while live) · AI Lens progress chip (only while scanning, tap stops).
+ * (only while live) · AI Lens: a progress chip while a pass runs (tap stops;
+ * "paused" while Low Power / heat / background holds it), then a quiet
+ * "3 of 84 likely AI" summary once comments are judged (tap: breakdown).
  */
 export const CommentsToolbar = React.memo(function CommentsToolbar({
   commentCount,
@@ -64,7 +69,7 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
   canSort,
   sortLoading,
   live,
-  aiScanning,
+  aiLens,
   onJumpNew,
   onOpenSort,
   onToggleLive,
@@ -77,7 +82,7 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
   canSort: boolean;
   sortLoading: boolean;
   live: boolean;
-  aiScanning: ThreadScanProgress | null;
+  aiLens?: ThreadAiSummary | null;
   onJumpNew: () => void;
   onOpenSort: () => void;
   onToggleLive: () => void;
@@ -147,24 +152,7 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
           </JText>
         </Pressable>
       ) : null}
-      {aiScanning ? (
-        <Chip
-          label={`AI Lens ${
-            aiScanning.total > 0
-              ? `${aiScanning.done}/${aiScanning.total}`
-              : "…"
-          } · Stop`}
-          icon="scan-outline"
-          selected
-          onPress={onStopScan}
-          accessibilityLabel={`AI Lens is scanning this thread${
-            aiScanning.total > 0
-              ? `, ${aiScanning.done} of ${aiScanning.total}`
-              : ""
-          }`}
-          hint="Double-tap to stop"
-        />
-      ) : null}
+      {aiLens ? <AiLensStatus ai={aiLens} onStop={onStopScan} /> : null}
       {canSort ? (
         <View style={styles.sortWrap}>
           {sortLoading ? (
@@ -190,7 +178,91 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
   );
 });
 
+/** Spoken + visible copy for the thread's AI Lens summary (exported for tests). */
+export function aiSummaryText(ai: ThreadAiSummary): {
+  short: string;
+  spoken: string;
+} {
+  const n = ai.judged;
+  if (ai.likelyAi > 0)
+    return {
+      short: `${ai.likelyAi} of ${n} likely AI`,
+      spoken: `AI Lens: ${ai.likelyAi} of ${n} judged ${n === 1 ? "comment" : "comments"} likely AI-written or assisted`,
+    };
+  return {
+    short: `${n} judged · none AI`,
+    spoken: `AI Lens: ${n} ${n === 1 ? "comment" : "comments"} judged, none likely AI`,
+  };
+}
+
+function AiLensStatus({
+  ai,
+  onStop,
+}: {
+  ai: ThreadAiSummary;
+  onStop: () => void;
+}) {
+  const t = useTheme();
+  if (ai.scanning) {
+    const { done, total } = ai.scanning;
+    const count = total > 0 ? `${done}/${total}` : "…";
+    const label = ai.paused
+      ? "AI Lens paused"
+      : ai.manual
+        ? `AI Lens ${count} · Stop`
+        : `AI Lens ${count}`;
+    return (
+      <Chip
+        label={label}
+        icon={ai.paused ? "pause-circle-outline" : "scan-outline"}
+        selected={ai.manual}
+        onPress={onStop}
+        haptic={false}
+        accessibilityLabel={
+          ai.paused
+            ? `AI Lens: ${pauseLabel(ai.paused)}`
+            : `AI Lens is judging this thread${total > 0 ? `, ${done} of ${total}` : ""}`
+        }
+        hint="Double-tap to stop"
+      />
+    );
+  }
+  if (ai.judged === 0) return null;
+  const { short, spoken } = aiSummaryText(ai);
+  const showBreakdown = () =>
+    Alert.alert(
+      "AI Lens",
+      `${spoken.replace("AI Lens: ", "")} (of ${ai.total} with text loaded).\n\nJudged on this device by Open Pangram. Detectors make mistakes — treat a verdict as a signal, not proof.`,
+    );
+  return (
+    <Pressable
+      onPress={showBreakdown}
+      hitSlop={{ top: 10, bottom: 10 }}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityHint="Shows the breakdown"
+      style={styles.aiSummary}
+      testID="thread-ai-summary"
+    >
+      <Ionicons
+        name="scan-outline"
+        size={t.iconSize.xs}
+        color={ai.likelyAi > 0 ? t.colors.warning : t.colors.textTertiary}
+      />
+      <JText
+        variant="meta"
+        tone={ai.likelyAi > 0 ? "secondary" : "tertiary"}
+        style={{ marginLeft: t.spacing.xxs }}
+        numberOfLines={1}
+      >
+        {short}
+      </JText>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  aiSummary: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
   row: {
     flexDirection: "row",
     alignItems: "center",

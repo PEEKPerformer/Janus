@@ -1,7 +1,9 @@
 import {
   chipColorFor,
   chipLabelFor,
+  chooseAiLensPolicy,
   maybeDefaultAutoForAne,
+  scanLimitFor,
   CONFIDENCE_FLOOR,
   DEFAULT_AI_POLICY,
   getAiLensPolicy,
@@ -88,6 +90,46 @@ describe("maybeDefaultAutoForAne (one-shot upgrade to the real default)", () => 
     // Anything chosen AFTER the bump sticks forever.
     setAiLensPolicy({ auto: "off" });
     expect(maybeDefaultAutoForAne().auto).toBe("off");
+  });
+});
+
+describe("explicit choices vs the one-shot defaults", () => {
+  it("an explicit auto choice made BEFORE the ANE first loads is never bumped", () => {
+    // A fresh install whose user picked "Off" in Settings while the model
+    // was still CPU-only (or before the Neural Engine compiled)…
+    chooseAiLensPolicy({ auto: "off" });
+    // …must stay Off when the ANE later proves itself.
+    expect(maybeDefaultAutoForAne().auto).toBe("off");
+    expect(getAiLensPolicy().auto).toBe("off");
+  });
+
+  it("without an explicit choice the ANE still upgrades to Everywhere once", () => {
+    setAiLensPolicy({ auto: "posts" }); // a legacy stored tier, not a choice
+    expect(maybeDefaultAutoForAne().auto).toBe("ahead");
+  });
+
+  it("an explicit flag-humans opt-out survives the human-flag migration", () => {
+    setAiLensPolicy({ light: "dim" }); // some persisted pre-migration policy
+    chooseAiLensPolicy({ showHuman: false });
+    migrateAiLensPolicy();
+    expect(getAiLensPolicy().showHuman).toBe(false);
+  });
+
+  it("choosing persists like setAiLensPolicy", () => {
+    expect(chooseAiLensPolicy({ full: "collapse" }).full).toBe("collapse");
+    expect(getAiLensPolicy().full).toBe("collapse");
+  });
+});
+
+describe("scanLimitFor (unlimited on the Neural Engine, capped on CPU)", () => {
+  const policy = { scanCap: 30, autoCap: 12 };
+  it("the fast path judges the whole thread, manual or automatic", () => {
+    expect(scanLimitFor(policy, true, true)).toBe(Number.POSITIVE_INFINITY);
+    expect(scanLimitFor(policy, true, false)).toBe(Number.POSITIVE_INFINITY);
+  });
+  it("CPU engines keep the per-visit and per-tap caps", () => {
+    expect(scanLimitFor(policy, false, true)).toBe(12);
+    expect(scanLimitFor(policy, false, false)).toBe(30);
   });
 });
 

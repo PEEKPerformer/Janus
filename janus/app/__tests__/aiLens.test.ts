@@ -10,6 +10,7 @@ import {
   type PangramEngine,
 } from "../aiLens";
 import type { PangramTokenizer } from "../pangramTokenizer";
+import { todayStats } from "../aiLensStats";
 
 /** Tokenizer stub: 1 token per word, windows of `windowBody` words. */
 const stubTokenizer = (windowBody = 510): PangramTokenizer => ({
@@ -146,5 +147,17 @@ describe("detectAi", () => {
         modelSha: "x",
       }),
     ).rejects.toThrow(/malformed/);
+  });
+});
+
+describe("judged-today tally", () => {
+  it("counts real inferences only — not cache hits or too-short refusals", async () => {
+    const engine = engineOf([[0, 0, 0, 5]]);
+    const deps = { tokenizer: stubTokenizer(), engine, modelSha: "sha-stats" };
+    await detectAi(words(MIN_TOKENS - 1), deps); // refused
+    const text = words(80);
+    await detectAi(text, deps); // judged
+    await detectAi(text, deps); // cache hit
+    expect(todayStats()).toMatchObject({ judged: 1, windows: 1 });
   });
 });

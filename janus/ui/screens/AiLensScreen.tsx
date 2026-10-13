@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -16,9 +15,16 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { SectionHeader } from "../components/SectionHeader";
-import { Chip } from "../components/Chip";
-import { Icon } from "../components/Icon";
+import { ListGroup } from "../components/ListGroup";
+import { ListRow } from "../components/ListRow";
+import { Banner } from "../components/Banner";
+import { Button } from "../components/Button";
+import {
+  ActionRow,
+  PickerRow,
+  SegmentedRow,
+  ToggleRow,
+} from "../components/SettingRows";
 import { announce, useAnnounce } from "../a11y";
 import { progressBarA11y, useProgressAnnouncements } from "../progressA11y";
 import { openExternal } from "../links";
@@ -37,13 +43,15 @@ import {
   AI_TREATMENTS,
   AUTO_CAP_OPTIONS,
   SCAN_CAP_OPTIONS,
+  chooseAiLensPolicy,
   getAiLensPolicy,
-  setAiLensPolicy,
   type AiAutoMode,
   type AiLensPolicy,
   type AiLevelKey,
   type AiTreatment,
 } from "../../app/aiLensPolicy";
+import { aiLensFastPath, pauseLabel } from "../../app/aiLensConditions";
+import { todayStats } from "../../app/aiLensStats";
 import {
   getPangramState,
   installPangram,
@@ -87,20 +95,53 @@ const TREATMENT_LABELS: Record<AiTreatment, string> = {
   hide: "Hide",
 };
 
+const TREATMENT_HINTS: Record<AiTreatment, string> = {
+  none: "No marker at all",
+  label: "A quiet chip next to the comment",
+  dim: "Chip, and the text fades",
+  collapse: "Folds into a stub — tap to show",
+  hide: "A hairline stub — still one tap away",
+};
+
 const AUTO_LABELS: Record<AiAutoMode, string> = {
   off: "Off",
-  posts: "Open post",
-  threads: "Open thread",
+  posts: "Post",
+  threads: "Thread",
   ahead: "Everywhere",
 };
 
-const AUTO_DESCRIPTIONS: Record<AiAutoMode, string> = {
-  off: 'Nothing automatic — judge only when you tap "AI?" or run a scan.',
-  posts: "Judges a post's body when you open its thread.",
-  threads: "Judges the post and its top comments when you open a thread.",
-  ahead:
-    "Labels the feed itself: posts (and busy threads' top comments) are judged as you browse, so AI chips appear on cards BEFORE you tap. Everything is cached forever.",
-};
+/** What each automatic mode covers — engine-aware, because the Neural
+ * Engine judges whole threads where the CPU engines take a capped slice. */
+export function autoDescription(mode: AiAutoMode, fast: boolean): string {
+  switch (mode) {
+    case "off":
+      return 'Nothing automatic — judge only when you tap "AI?" or run a scan.';
+    case "posts":
+      return "Judges a post's body when you open its thread.";
+    case "threads":
+      return fast
+        ? "Judges the post and every comment when you open a thread — what's on screen first."
+        : "Judges the post and its top comments when you open a thread.";
+    case "ahead":
+      return fast
+        ? "Judges everything you could see, in the background: every post as the feed loads, every comment of a thread you open, and the comments of threads you're likely to open next. Pauses in Low Power Mode, when the phone runs hot, and while Janus is in the background."
+        : "Labels the feed itself: posts (and busy threads' top comments) are judged as you browse, so chips appear BEFORE you tap. Paced gently on this engine.";
+  }
+}
+
+const LEVELS: [string, AiLevelKey][] = [
+  ["Fully AI-generated", "full"],
+  ["Moderately AI-assisted", "moderate"],
+  ["Lightly AI-assisted", "light"],
+];
+
+/** "Neural Engine" | "XNNPACK" | … — or a promise of one before first use. */
+function engineLabel(backend: string | null): string {
+  return backend ?? "Loads on first check";
+}
+
+const ms = (n: number) =>
+  n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`;
 
 /**
  * AI Lens setup — on-device AI-writing detection via Open Pangram.
@@ -129,8 +170,15 @@ export function AiLensScreen({ navigation }: Props) {
     getAiLensPolicy(),
   );
   const [bench, setBench] = useState(() => lastBench());
+  // Live status: re-render as the queue works (coalesced events), so the
+  // card's "Judging 12…" / judged-today / speed stay current.
+  const [, setQueueTick] = useState(0);
+  useEffect(() => aiQueue.subscribe(() => setQueueTick((n) => n + 1)), []);
+  const choose = (patch: Partial<AiLensPolicy>) =>
+    setPolicyState(chooseAiLensPolicy(patch));
   const [benchRunning, setBenchRunning] = useState(false);
   const [aneRetrying, setAneRetrying] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const retryAne = async () => {
     if (aneRetrying) return;
     setAneRetrying(true);
@@ -327,6 +375,256 @@ export function AiLensScreen({ navigation }: Props) {
     </View>
   );
 
+  // --- Installed: status card ----------------------------------------------
+  const renderStatus = () => {
+    const backend = engineBackend();
+    const fast = aiLensFastPath(backend);
+    const stats = todayStats();
+    const q = aiQueue.status();
+    const inFlight = q.pending + (q.running ? 1 : 0);
+    const queueText = q.paused
+      ? pauseLabel(q.paused)
+      : inFlight > 0
+        ? `Judging ${inFlight}…`
+        : "Idle";
+    // Real use beats a one-off test: today's mean forward pass, else the
+    // last speed test's comment-sized check.
+    const speed =
+      stats.windows > 0
+        ? `${ms(stats.meanWindowMs)} per check`
+        : bench
+          ? `${ms(bench.shortMs)} per check`
+          : "Not measured";
+    const mb = Math.round(
+      ((state.dataBytes ?? state.weightsBytes ?? 0) +
+        (state.coremlBytes ?? 0)) /
+        1e6,
+    );
+    const coreml = COREML_MANIFEST;
+    const needsAneBuild =
+      !!coreml &&
+      coreMlAvailable() &&
+      state.coremlBytes !== coreml.weightBinSize;
+    const aneFellBack =
+      !!coreml &&
+      coreMlAvailable() &&
+      state.coremlBytes === coreml.weightBinSize &&
+      !!backend &&
+      backend !== "Neural Engine";
+    return (
+      <>
+        <ListGroup
+          first
+          header="Status"
+          testID="ai-lens-status"
+          footer={
+            fast
+              ? "On the Neural Engine a check costs about as much as a screen refresh — fast and efficient enough to judge everything you scroll past."
+              : undefined
+          }
+        >
+          <ListRow
+            icon="checkmark-circle"
+            iconTint={t.colors.success}
+            title={
+              engineAvailable()
+                ? "Ready"
+                : "Ready — engine missing in this build"
+            }
+            subtitle={`${state.numLabels} levels · rev ${state.sha?.slice(0, 7)} · ${mb} MB on disk`}
+            titleLines={2}
+          />
+          <ListRow
+            icon="hardware-chip-outline"
+            title="Engine"
+            value={engineLabel(backend)}
+          />
+          <ActionRow
+            icon="speedometer-outline"
+            title="Speed"
+            subtitle={
+              benchRunning
+                ? "Timing two checks…"
+                : bench
+                  ? `Speed test: ${benchSummary(bench)}`
+                  : "Tap to run a speed test"
+            }
+            value={benchRunning ? undefined : speed}
+            loading={benchRunning}
+            onPress={() => void runBench()}
+            accessibilityLabel={`Speed, ${speed}. Run an AI Lens speed test`}
+          />
+          <ListRow
+            icon="checkmark-done-outline"
+            title="Judged today"
+            value={String(stats.judged)}
+          />
+          <ListRow
+            icon={q.paused ? "pause-circle-outline" : "pulse-outline"}
+            title="Queue"
+            value={queueText}
+            testID="ai-lens-queue"
+          />
+        </ListGroup>
+        {needsAneBuild ? (
+          <Banner
+            tone="info"
+            icon="hardware-chip-outline"
+            message="This build added a Neural Engine model (~10× faster). Re-download the model to build it — your token is saved."
+          />
+        ) : null}
+        {aneFellBack ? (
+          <Banner
+            tone="warning"
+            icon="hardware-chip-outline"
+            title="Running on the CPU"
+            message="The Neural Engine model is built, but its compile failed enough times that auto-retry gave up. Force another attempt (no re-download); if it keeps failing, the model genuinely won't compile on this device."
+            primaryAction={{
+              label: aneRetrying ? "Recompiling…" : "Retry on Neural Engine",
+              onPress: () => void retryAne(),
+            }}
+          />
+        ) : null}
+      </>
+    );
+  };
+
+  // --- Installed: the main control + advanced --------------------------------
+  const renderControls = () => {
+    const fast = aiLensFastPath();
+    return (
+      <>
+        <ListGroup
+          header="Automatic Checks"
+          footer={autoDescription(policy.auto, fast)}
+        >
+          <SegmentedRow
+            label="Check automatically"
+            value={policy.auto}
+            options={AI_AUTO_MODES.map((m) => ({
+              id: m,
+              label: AUTO_LABELS[m],
+            }))}
+            onChange={(m) => choose({ auto: m })}
+          />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow
+            icon="options-outline"
+            title="Advanced"
+            subtitle="What a verdict does, markers, scan depth"
+            expanded={advanced}
+            accessory={
+              <Ionicons
+                name={advanced ? "chevron-up" : "chevron-down"}
+                size={t.iconSize.sm}
+                color={t.colors.textTertiary}
+              />
+            }
+            onPress={() => setAdvanced((v) => !v)}
+            testID="ai-lens-advanced"
+          />
+        </ListGroup>
+
+        {advanced ? (
+          <>
+            <ListGroup
+              header="What a Verdict Does"
+              footer="The detector only labels — you decide what each level does to a comment. Folded or hidden comments stay one tap from visible, and uncertain verdicts never escalate past a label."
+            >
+              {LEVELS.map(([title, key]) => (
+                <PickerRow
+                  key={key}
+                  label={title}
+                  value={policy[key]}
+                  options={AI_TREATMENTS.map((tr: AiTreatment) => ({
+                    id: tr,
+                    label: TREATMENT_LABELS[tr],
+                    subtitle: TREATMENT_HINTS[tr],
+                  }))}
+                  onChange={(tr) =>
+                    choose({ [key]: tr } as Partial<AiLensPolicy>)
+                  }
+                  sheetTitle={title}
+                />
+              ))}
+            </ListGroup>
+
+            <ListGroup header="Markers">
+              <ToggleRow
+                label="Flag humans too"
+                hint="Judged-human content gets a quiet green check, so an unmarked card means “not judged yet”, never “secretly fine”."
+                value={policy.showHuman}
+                onChange={(v) => choose({ showHuman: v })}
+              />
+              <ToggleRow
+                label="Working indicator"
+                hint="Feed cards show “judging” while their check is queued — so you can tell AI Lens is on the job."
+                value={policy.showActivity}
+                onChange={(v) => choose({ showActivity: v })}
+              />
+            </ListGroup>
+
+            {!fast ? (
+              <ListGroup
+                header="Scan Depth"
+                footer="How many comments one pass judges on this engine. On the Neural Engine every comment is judged."
+              >
+                <PickerRow
+                  label="Scan pill (per tap)"
+                  value={String(policy.scanCap)}
+                  options={SCAN_CAP_OPTIONS.map((n) => ({
+                    id: String(n),
+                    label: `${n} comments`,
+                  }))}
+                  onChange={(v) => choose({ scanCap: Number(v) })}
+                />
+                <PickerRow
+                  label="Automatic (per visit)"
+                  value={String(policy.autoCap)}
+                  options={AUTO_CAP_OPTIONS.map((n) => ({
+                    id: String(n),
+                    label: `${n} comments`,
+                  }))}
+                  onChange={(v) => choose({ autoCap: Number(v) })}
+                />
+              </ListGroup>
+            ) : null}
+          </>
+        ) : null}
+      </>
+    );
+  };
+
+  // --- Installed: model housekeeping -----------------------------------------
+  const renderModelGroup = () => (
+    <ListGroup header="Model">
+      <ActionRow
+        icon="trash-outline"
+        title="Delete model from device"
+        destructive
+        onPress={confirmDelete}
+        accessibilityLabel="Delete the model"
+      />
+      {tokenSaved ? (
+        <ActionRow
+          icon="key-outline"
+          title="Forget Hugging Face token"
+          subtitle="No longer needed once the model is installed"
+          onPress={() => {
+            void (async () => {
+              await clearHfToken();
+              setTokenSaved(false);
+              setUsername(null);
+            })();
+          }}
+          accessibilityLabel="Forget the Hugging Face token"
+        />
+      ) : null}
+    </ListGroup>
+  );
+
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       <ScreenHeader
@@ -336,350 +634,29 @@ export function AiLensScreen({ navigation }: Props) {
       />
 
       <ScrollView contentContainerStyle={{ ...readable, paddingBottom: 48 }}>
-        <View style={[styles.intro, { backgroundColor: t.colors.bgElevated }]}>
-          <Icon name="scan-outline" size={18} color={t.colors.accentText} />
-          <Text
-            style={[
-              t.type.small,
-              { color: t.colors.textSecondary, marginLeft: 10, flex: 1 },
-            ]}
-          >
-            Ask "was this written by AI?" about any post or comment — judged
-            entirely on this device by Open Pangram (EditLens, roberta-large).
-            Nothing you check ever leaves your phone, and it works offline.
-            English text only; verdicts are probabilistic, not proof.
-          </Text>
-        </View>
-
-        {state.phase === "ready" ? (
-          <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Icon
-              name="checkmark-circle"
-              size={18}
-              color={t.colors.accentText}
-            />
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text style={[t.type.headline, { color: t.colors.text }]}>
-                Ready
-                {engineAvailable() ? "" : " — engine missing in this build"}
-              </Text>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                {state.numLabels} levels · rev {state.sha?.slice(0, 7)} ·{" "}
-                {Math.round(
-                  ((state.dataBytes ?? state.weightsBytes ?? 0) +
-                    (state.coremlBytes ?? 0)) /
-                    1e6,
-                )}{" "}
-                MB on disk
-              </Text>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                {bench
-                  ? benchSummary(bench)
-                  : engineBackend()
-                    ? `running on ${engineBackend()}`
-                    : "speed untested this session"}
-              </Text>
-              {COREML_MANIFEST &&
-              coreMlAvailable() &&
-              state.coremlBytes !== COREML_MANIFEST.weightBinSize ? (
-                <Text
-                  style={[
-                    t.type.small,
-                    { color: t.colors.textSecondary, marginTop: spacing.xs },
-                  ]}
-                >
-                  This build added a Neural Engine model (~10× faster).
-                  Re-download the model to build it — your token is saved.
-                </Text>
-              ) : null}
-              <Pressable
-                onPress={() => void runBench()}
-                disabled={benchRunning}
-                accessibilityRole="button"
-                accessibilityState={{
-                  disabled: benchRunning,
-                  busy: benchRunning,
-                }}
-                accessibilityLabel="Run an AI Lens speed test"
-                style={[styles.inlineBtn, { borderColor: t.colors.border }]}
-              >
-                <Ionicons
-                  name="speedometer-outline"
-                  size={t.iconSize.xs}
-                  color={t.colors.accentText}
-                />
-                <Text
-                  style={[
-                    t.type.small,
-                    { color: t.colors.accentText, marginLeft: 6 },
-                  ]}
-                >
-                  {benchRunning ? "Timing two checks…" : "Run speed test"}
-                </Text>
-              </Pressable>
-              {COREML_MANIFEST &&
-              coreMlAvailable() &&
-              state.coremlBytes === COREML_MANIFEST.weightBinSize &&
-              engineBackend() &&
-              engineBackend() !== "Neural Engine" ? (
-                <>
-                  <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.textSecondary, marginTop: spacing.xs },
-                    ]}
-                  >
-                    The Neural Engine model is built but inference is on the CPU
-                    — the compile failed enough times that auto-retry gave up.
-                    Force another attempt here (no re-download); if it keeps
-                    failing the model genuinely won't compile on this device.
-                  </Text>
-                  <Pressable
-                    onPress={() => void retryAne()}
-                    disabled={aneRetrying}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      disabled: aneRetrying,
-                      busy: aneRetrying,
-                    }}
-                    accessibilityLabel="Retry running AI Lens on the Neural Engine"
-                    style={[styles.inlineBtn, { borderColor: t.colors.border }]}
-                  >
-                    <Ionicons
-                      name="hardware-chip-outline"
-                      size={t.iconSize.xs}
-                      color={t.colors.accentText}
-                    />
-                    <Text
-                      style={[
-                        t.type.small,
-                        { color: t.colors.accentText, marginLeft: 6 },
-                      ]}
-                    >
-                      {aneRetrying ? "Recompiling…" : "Retry on Neural Engine"}
-                    </Text>
-                  </Pressable>
-                </>
-              ) : null}
-              <Text
-                style={[
-                  t.type.small,
-                  { color: t.colors.textSecondary, marginTop: spacing.xs },
-                ]}
-              >
-                Tap "AI?" under any comment or post body, use the scan pill in a
-                thread's comment bar to judge the top comments in one go, or
-                turn on the AI Lens scan in Plane Mode to land with chips
-                already on.
-              </Text>
-            </View>
-          </View>
+        {state.phase !== "ready" ? (
+          <Banner
+            tone="info"
+            icon="scan-outline"
+            message={
+              'Ask "was this written by AI?" about any post or comment — judged entirely on this device by Open Pangram (EditLens, roberta-large). Nothing you check ever leaves your phone, and it works offline. English text only; verdicts are probabilistic, not proof.'
+            }
+          />
         ) : null}
+
+        {state.phase === "ready" ? renderStatus() : null}
         {state.phase === "downloaded" ? (
-          <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Icon
-              name="cube-outline"
-              size={18}
-              color={t.colors.textSecondary}
-            />
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.textSecondary, marginLeft: 10, flex: 1 },
-              ]}
-            >
-              Checkpoint downloaded and verified, but this build doesn't bundle
-              the inference graph yet — a future build will finish setup without
-              re-downloading.
-            </Text>
-          </View>
+          <Banner
+            tone="info"
+            icon="cube-outline"
+            message="Checkpoint downloaded and verified, but this build doesn't bundle the inference graph yet — a future build will finish setup without re-downloading."
+          />
         ) : null}
         {state.phase === "error" && state.error ? (
-          <View style={[styles.statusCard, { borderColor: t.colors.border }]}>
-            <Icon name="warning-outline" size={18} color={t.colors.danger} />
-            <Text
-              style={[
-                t.type.small,
-                { color: t.colors.danger, marginLeft: 10, flex: 1 },
-              ]}
-            >
-              {state.error}
-            </Text>
-          </View>
+          <Banner tone="warning" message={state.error} />
         ) : null}
 
-        {installed ? (
-          <>
-            <SectionHeader title="What a Verdict Does" />
-            <Text
-              style={[
-                t.type.small,
-                {
-                  color: t.colors.textSecondary,
-                  marginHorizontal: spacing.lg,
-                  marginTop: spacing.xs,
-                  marginBottom: spacing.xs,
-                },
-              ]}
-            >
-              The detector only labels — you decide what each level does to a
-              comment: a quiet chip, a faded body, a folded stub, or hidden
-              behind a hairline. Anything folded or hidden stays one tap from
-              visible, and uncertain verdicts never escalate past a label.
-            </Text>
-            {(
-              [
-                ["Fully AI-generated", "full"],
-                ["Moderately AI-assisted", "moderate"],
-                ["Lightly AI-assisted", "light"],
-              ] as [string, AiLevelKey][]
-            ).map(([title, key]) => (
-              <View
-                key={key}
-                style={[styles.step, { borderBottomColor: t.colors.border }]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[t.type.body, { color: t.colors.text }]}>
-                    {title}
-                  </Text>
-                  <View style={styles.chipRow}>
-                    {AI_TREATMENTS.map((tr: AiTreatment) => (
-                      <Chip
-                        key={tr}
-                        label={TREATMENT_LABELS[tr]}
-                        role="radio"
-                        selected={policy[key] === tr}
-                        onPress={() =>
-                          setPolicyState(setAiLensPolicy({ [key]: tr }))
-                        }
-                        accessibilityLabel={`${title}: ${TREATMENT_LABELS[tr]}`}
-                      />
-                    ))}
-                  </View>
-                </View>
-              </View>
-            ))}
-
-            <SectionHeader title="Automatic Checks" />
-            <Text
-              style={[
-                t.type.small,
-                {
-                  color: t.colors.textSecondary,
-                  marginHorizontal: spacing.lg,
-                  marginTop: spacing.xs,
-                  marginBottom: spacing.xs,
-                },
-              ]}
-            >
-              Judge content as you read, without tapping: the post body when you
-              open a thread, or that plus an automatic comment scan. Everything
-              runs on-device and is cached forever — fast on recent phones, but
-              it does spend battery; leave it off on older hardware.
-            </Text>
-            <View style={[styles.step, { borderBottomColor: t.colors.border }]}>
-              <View style={{ flex: 1 }}>
-                <View style={[styles.chipRow, { marginTop: 0 }]}>
-                  {AI_AUTO_MODES.map((mode: AiAutoMode) => (
-                    <Chip
-                      key={mode}
-                      label={AUTO_LABELS[mode]}
-                      role="radio"
-                      selected={policy.auto === mode}
-                      onPress={() =>
-                        setPolicyState(setAiLensPolicy({ auto: mode }))
-                      }
-                      accessibilityLabel={`Automatic checks: ${AUTO_LABELS[mode]}`}
-                    />
-                  ))}
-                </View>
-                <Text
-                  style={[
-                    t.type.small,
-                    { color: t.colors.textSecondary, marginTop: spacing.sm },
-                  ]}
-                >
-                  {AUTO_DESCRIPTIONS[policy.auto]}
-                </Text>
-              </View>
-            </View>
-
-            {(
-              [
-                [
-                  "Working indicator",
-                  "Feed cards show \u201cjudging\u2026\u201d while their check is queued — so you can tell AI Lens is on the job.",
-                  "showActivity",
-                ],
-                [
-                  "Flag humans too",
-                  "Judged-human content gets a quiet green chip, so a clean card means \u201cnot judged yet\u201d, never \u201csecretly fine\u201d.",
-                  "showHuman",
-                ],
-              ] as [string, string, "showActivity" | "showHuman"][]
-            ).map(([title, detail, key]) => (
-              <View
-                key={key}
-                style={[styles.step, { borderBottomColor: t.colors.border }]}
-              >
-                <View style={{ flex: 1, marginRight: spacing.md }}>
-                  <Text style={[t.type.body, { color: t.colors.text }]}>
-                    {title}
-                  </Text>
-                  <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.textTertiary, marginTop: spacing.xxs },
-                    ]}
-                  >
-                    {detail}
-                  </Text>
-                </View>
-                <Switch
-                  value={policy[key]}
-                  onValueChange={(v) =>
-                    setPolicyState(setAiLensPolicy({ [key]: v }))
-                  }
-                  trackColor={{ true: t.colors.accent }}
-                  accessibilityLabel={title}
-                />
-              </View>
-            ))}
-
-            <SectionHeader title="Scan Depth" />
-            {(
-              [
-                ["Scan pill (per tap)", "scanCap", SCAN_CAP_OPTIONS],
-                ["Automatic (per visit)", "autoCap", AUTO_CAP_OPTIONS],
-              ] as [string, "scanCap" | "autoCap", number[]][]
-            ).map(([title, key, options]) => (
-              <View
-                key={key}
-                style={[styles.step, { borderBottomColor: t.colors.border }]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[t.type.body, { color: t.colors.text }]}>
-                    {title}
-                  </Text>
-                  <View style={styles.chipRow}>
-                    {options.map((n) => (
-                      <Chip
-                        key={n}
-                        label={String(n)}
-                        role="radio"
-                        selected={policy[key] === n}
-                        onPress={() =>
-                          setPolicyState(setAiLensPolicy({ [key]: n }))
-                        }
-                        accessibilityLabel={`${title}: ${n} comments`}
-                      />
-                    ))}
-                  </View>
-                </View>
-              </View>
-            ))}
-          </>
-        ) : null}
+        {installed ? renderControls() : null}
 
         {!installed ? (
           <>
@@ -700,55 +677,26 @@ export function AiLensScreen({ navigation }: Props) {
                   waiting when access opens.
                 </Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                  <Pressable
+                  <Button
+                    title="Open model page"
+                    icon="open-outline"
+                    variant="secondary"
+                    size="sm"
                     onPress={() => void openExternal(PANGRAM_REPO_URL)}
-                    accessibilityRole="button"
                     accessibilityLabel="Open the model page"
-                    style={[styles.inlineBtn, { borderColor: t.colors.border }]}
-                  >
-                    <Ionicons
-                      name="open-outline"
-                      size={t.iconSize.xs}
-                      color={t.colors.accentText}
-                    />
-                    <Text
-                      style={[
-                        t.type.small,
-                        { color: t.colors.accentText, marginLeft: 6 },
-                      ]}
-                    >
-                      Open model page
-                    </Text>
-                  </Pressable>
+                    style={styles.inlineBtn}
+                  />
                   {tokenSaved ? (
-                    <Pressable
+                    <Button
+                      title="Check approval status"
+                      icon="refresh-outline"
+                      variant="secondary"
+                      size="sm"
                       onPress={() => void checkAccess()}
                       disabled={working}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: working, busy: working }}
                       accessibilityLabel="Check whether your access request was approved"
-                      style={[
-                        styles.inlineBtn,
-                        {
-                          borderColor: t.colors.border,
-                          marginLeft: spacing.sm,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name="refresh-outline"
-                        size={t.iconSize.xs}
-                        color={t.colors.accentText}
-                      />
-                      <Text
-                        style={[
-                          t.type.small,
-                          { color: t.colors.accentText, marginLeft: 6 },
-                        ]}
-                      >
-                        Check approval status
-                      </Text>
-                    </Pressable>
+                      style={styles.inlineBtn}
+                    />
                   ) : null}
                 </View>
                 {accessNote ? (
@@ -803,37 +751,15 @@ export function AiLensScreen({ navigation }: Props) {
                       },
                     ]}
                   />
-                  <Pressable
+                  <Button
+                    title="Save"
+                    size="sm"
                     onPress={() => void saveToken()}
                     disabled={working || !tokenInput.trim()}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      disabled: working || !tokenInput.trim(),
-                      busy,
-                    }}
+                    loading={busy && !!tokenInput.trim()}
                     accessibilityLabel="Save token"
-                    style={[
-                      styles.saveBtn,
-                      {
-                        backgroundColor: tokenInput.trim()
-                          ? t.colors.accentActive
-                          : t.colors.bgElevated,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        t.type.label,
-                        {
-                          color: tokenInput.trim()
-                            ? t.colors.onAccent
-                            : t.colors.textTertiary,
-                        },
-                      ]}
-                    >
-                      Save
-                    </Text>
-                  </Pressable>
+                    style={{ marginLeft: spacing.sm }}
+                  />
                 </View>
               </>,
             )}
@@ -892,97 +818,22 @@ export function AiLensScreen({ navigation }: Props) {
               </View>
             ) : null}
 
-            <Pressable
+            <Button
+              title={working ? "Installing…" : "Download model (1.4 GB)"}
+              icon="cloud-download-outline"
               onPress={() => void startDownload()}
               disabled={working || !tokenSaved}
-              accessibilityRole="button"
+              loading={working}
+              fullWidth
               accessibilityLabel={
                 working ? "Installing model" : "Download and install the model"
               }
-              accessibilityState={{
-                disabled: working || !tokenSaved,
-                busy: working,
-              }}
-              style={[
-                styles.bigBtn,
-                {
-                  backgroundColor:
-                    working || !tokenSaved
-                      ? t.colors.bgElevated
-                      : t.colors.accentActive,
-                },
-              ]}
-            >
-              <Ionicons
-                name="cloud-download-outline"
-                size={t.iconSize.sm}
-                color={
-                  working || !tokenSaved
-                    ? t.colors.textTertiary
-                    : t.colors.onAccent
-                }
-              />
-              <Text
-                style={[
-                  t.type.headline,
-                  {
-                    color:
-                      working || !tokenSaved
-                        ? t.colors.textTertiary
-                        : t.colors.onAccent,
-                    marginLeft: t.spacing.sm,
-                  },
-                ]}
-              >
-                {working ? "Installing…" : "Download model (1.4 GB)"}
-              </Text>
-            </Pressable>
+              style={styles.bigBtn}
+            />
           </>
         ) : (
-          <Pressable
-            onPress={confirmDelete}
-            accessibilityRole="button"
-            accessibilityLabel="Delete the model"
-            style={[styles.bigBtn, { backgroundColor: t.colors.bgElevated }]}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={t.iconSize.sm}
-              color={t.colors.danger}
-            />
-            <Text
-              style={[
-                t.type.headline,
-                { color: t.colors.danger, marginLeft: t.spacing.sm },
-              ]}
-            >
-              Delete model from device
-            </Text>
-          </Pressable>
+          renderModelGroup()
         )}
-
-        {installed && tokenSaved ? (
-          <Pressable
-            onPress={() => {
-              void (async () => {
-                await clearHfToken();
-                setTokenSaved(false);
-                setUsername(null);
-              })();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Forget the Hugging Face token"
-            style={{
-              alignSelf: "center",
-              marginTop: spacing.xs,
-              padding: spacing.sm,
-            }}
-          >
-            <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-              Forget HF token (no longer needed)
-            </Text>
-          </Pressable>
-        ) : null}
 
         <View style={{ margin: spacing.lg, marginTop: 20 }}>
           <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
@@ -1034,24 +885,6 @@ export function AiLensScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  intro: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.xs,
-    marginBottom: 10,
-    padding: spacing.md,
-    borderRadius: radius.md,
-  },
-  statusCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginHorizontal: spacing.lg,
-    marginBottom: 10,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   step: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1068,16 +901,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.md,
     marginTop: 1,
   },
-  inlineBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    marginTop: spacing.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
+  inlineBtn: { marginTop: spacing.sm, marginRight: spacing.sm },
   tokenRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1090,27 +914,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: spacing.sm,
   },
-  saveBtn: {
-    marginLeft: spacing.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: radius.md,
-  },
-  bigBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: radius.md,
-  },
+  bigBtn: { marginHorizontal: spacing.lg, marginTop: spacing.lg },
   progressTrack: { height: 4, borderRadius: radius.pill, overflow: "hidden" },
   progressFill: { height: 4, borderRadius: radius.pill },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginTop: spacing.sm,
-    gap: 6,
-  },
 });

@@ -159,6 +159,31 @@ explicit tiers, all feeding the same persistent verdict cache:
 `PostScreen` hydrates verdicts from the cache on thread load, so anything
 judged anywhere (an earlier visit, a pack) lights up for free.
 
+### Everywhere, on the Neural Engine (v0.7.x)
+
+At ~60 ms per check on the ANE, "Everywhere" (the default once the ANE
+first loads; an explicit choice in Settings is never overridden) means
+everything you could see is judged in the background:
+
+- feed post bodies as pages load (queue priority 2),
+- every comment of an opened thread — rows on screen first, then below,
+  then above, then collapsed branches; "load more" joins the pass
+  (priority 1, uncapped; CPU engines keep the 6/12/24 caps),
+- the roots of the ~6 threads you're most likely to open (priority 3),
+- profile / inbox lists via `useAiLensVerdicts`.
+
+`aiLensQueue` is the only lane (0 tap · 1 open thread · 2 feed · 3
+speculative), dedupes identical text, resolves cache hits at enqueue, and
+consults `aiLensConditions.throttleFor` before every job: backgrounded or
+thermal-critical → hold all but taps; Low Power Mode or thermal-serious →
+hold feed/speculative work and slow the open thread; CPU engines keep their
+250/800 ms breathers. Low Power and thermal state come from the native
+module (`isLowPowerMode()`, `thermalState()`, `onConditionsChange`), app
+state from `AppState`; a held queue also re-polls every 30 s. Inference runs
+on a private serial utility queue in Swift (not Expo's shared async queue),
+long posts cross the bridge once via `classifyBatch`, and leaving a screen
+cancels its queued work.
+
 ## Status — LIVE (graph bundled + validated, 2026-06-11)
 
 The graph asset is generated from the **real checkpoint header** (gate

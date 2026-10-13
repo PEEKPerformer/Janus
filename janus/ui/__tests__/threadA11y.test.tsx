@@ -47,7 +47,7 @@ describe("CommentsToolbar (A22/A29)", () => {
       canSort
       sortLoading={sortLoading}
       live={false}
-      aiScanning={null}
+      aiLens={null}
       onJumpNew={() => {}}
       onOpenSort={() => {}}
       onToggleLive={() => {}}

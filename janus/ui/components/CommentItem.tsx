@@ -36,11 +36,8 @@ import { VoteControl } from "./VoteControl";
 import { IconButton } from "./IconButton";
 import { JText } from "./JText";
 import type { UserTag } from "../../app/userTags";
-import {
-  chipColorFor,
-  chipLabelFor,
-  type AiTreatment,
-} from "../../app/aiLensPolicy";
+import { chipLabelFor, type AiTreatment } from "../../app/aiLensPolicy";
+import { AiLensChip, aiChipInk } from "./AiLensChip";
 import { MIN_BODY_CHARS } from "../aiPrefetch";
 import { userColor } from "../userColors";
 
@@ -360,9 +357,7 @@ export const CommentItem = React.memo(function CommentItem({
     ? chipLabelFor(aiVerdict.index, showHumanChip)
     : null;
   // Policy hues are tuned for dark chips; make them legible as text here (A13).
-  const aiColor = aiVerdict
-    ? readableText(chipColorFor(aiVerdict.index), t.colors)
-    : undefined;
+  const aiColor = aiVerdict ? aiChipInk(aiVerdict.index, t.colors) : undefined;
   // The "human" chip (index 0) carries no policy treatment — it's always
   // "none" — so it must not be gated on treatment the way AI chips are.
   const isHumanChip = aiVerdict?.index === 0;
@@ -664,19 +659,6 @@ export const CommentItem = React.memo(function CommentItem({
             accessibilityLabel="pinned"
           />
         ) : null}
-        {showAiChip ? (
-          <Pressable
-            onPress={onPressAiChip ? () => onPressAiChip(comment) : undefined}
-            disabled={!onPressAiChip}
-            hitSlop={6}
-            accessibilityRole={onPressAiChip ? "button" : undefined}
-            accessibilityLabel={`AI Lens: likely ${aiChip}. Tap for details.`}
-          >
-            <Badge label={aiChip!} color={aiColor ?? t.colors.textTertiary} />
-          </Pressable>
-        ) : aiChipNote ? (
-          <Badge label={aiChipNote} color={t.colors.textTertiary} />
-        ) : null}
         <Text
           style={[
             t.type.small,
@@ -702,6 +684,30 @@ export const CommentItem = React.memo(function CommentItem({
           />
         ) : null}
         <View style={{ flex: 1, minWidth: 8 }} />
+        {/* AI Lens marker after the spacer: a verdict landing mid-read takes
+            free space instead of shifting the author/score/time. */}
+        {showAiChip ? (
+          <AiLensChip
+            kind="verdict"
+            index={aiVerdict!.index}
+            label={aiChip!}
+            itemKey={comment.id}
+            onPress={onPressAiChip ? () => onPressAiChip(comment) : undefined}
+            accessibilityLabel={
+              onPressAiChip
+                ? `AI Lens: likely ${aiChip}. Tap for details.`
+                : `AI Lens: likely ${aiChip}`
+            }
+            style={styles.aiChip}
+          />
+        ) : aiChipNote ? (
+          <AiLensChip
+            kind="note"
+            label={aiChipNote}
+            itemKey={comment.id}
+            style={styles.aiChip}
+          />
+        ) : null}
         {collapsed && descendantCount > 0 ? (
           <Text
             style={[
@@ -972,6 +978,7 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   barBtn: { minHeight: 32 },
+  aiChip: { marginLeft: 0, marginRight: 6 },
   badge: {
     marginLeft: 6,
     borderWidth: StyleSheet.hairlineWidth,

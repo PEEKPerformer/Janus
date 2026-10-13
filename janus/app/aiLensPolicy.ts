@@ -34,19 +34,39 @@ export type AiLevelKey = "light" | "moderate" | "full";
 /**
  * Automatic judging: off (manual + scans only), posts (judge the post body
  * when a thread opens), threads (posts + an automatic comment scan), or
- * ahead (all of that, plus feed-time prefetching: post bodies and the top
- * comments of the most-commented threads are judged BEFORE you open them,
- * so verdicts come from cache). Everything lands in the verdict cache, so
- * re-visits cost nothing.
+ * ahead ("Everywhere": all of that, plus feed-time prefetching — post bodies
+ * as pages load and the comments of the threads you're likely to open are
+ * judged BEFORE you open them, so verdicts come from cache). Everything
+ * lands in the verdict cache, so re-visits cost nothing.
+ *
+ * How much an automatic pass covers depends on the engine, not the mode: on
+ * the Neural Engine (~60 ms/check) every comment of an opened thread is
+ * judged; on the CPU fallbacks the per-visit caps below still apply. See
+ * {@link scanLimitFor}.
  */
 export type AiAutoMode = "off" | "posts" | "threads" | "ahead";
 
 export const AI_AUTO_MODES: AiAutoMode[] = ["off", "posts", "threads", "ahead"];
 
-/** Comments judged per manual scan-pill tap. */
+/** Comments judged per manual scan-pill tap (CPU engines only). */
 export const SCAN_CAP_OPTIONS = [15, 30, 60];
-/** Comments judged per automatic scan (thread open). */
+/** Comments judged per automatic scan on thread open (CPU engines only). */
 export const AUTO_CAP_OPTIONS = [6, 12, 24];
+
+/**
+ * How many comments one thread pass may judge. The caps exist for the CPU
+ * engines (0.5–5 s per check); on the fast path (Neural Engine, ~60 ms) a
+ * thread pass covers everything — 100 comments is ~6 s of background work,
+ * guarded by the queue's Low Power / thermal / background holds.
+ */
+export function scanLimitFor(
+  policy: Pick<AiLensPolicy, "scanCap" | "autoCap">,
+  fast: boolean,
+  quiet: boolean,
+): number {
+  if (fast) return Number.POSITIVE_INFINITY;
+  return quiet ? policy.autoCap : policy.scanCap;
+}
 
 export interface AiLensPolicy {
   light: AiTreatment;
@@ -83,6 +103,9 @@ export const CONFIDENCE_FLOOR = 0.6;
 
 const store = createMMKV({ id: "janus.aiLensPolicy.v1" });
 const KEY = "policy";
+/** One-shot migration flags (see chooseAiLensPolicy). */
+const ANE_AUTO_FLAG = "aneAutoApplied2";
+const HUMAN_FLAG = "humanFlagDefaultedOn";
 
 export function getAiLensPolicy(): AiLensPolicy {
   try {
@@ -131,6 +154,23 @@ export function setAiLensPolicy(patch: Partial<AiLensPolicy>): AiLensPolicy {
 }
 
 /**
+ * An explicit choice made in Settings. Same write as {@link setAiLensPolicy},
+ * but it also consumes the one-shot migrations that touch the chosen keys,
+ * so a deliberate choice can never be overridden later — e.g. picking "Off"
+ * for automatic checks before the Neural Engine first loads must not be
+ * bumped to "Everywhere" by {@link maybeDefaultAutoForAne}.
+ */
+export function chooseAiLensPolicy(patch: Partial<AiLensPolicy>): AiLensPolicy {
+  try {
+    if (patch.auto !== undefined) store.set(ANE_AUTO_FLAG, "1");
+    if (patch.showHuman !== undefined) store.set(HUMAN_FLAG, "1");
+  } catch {
+    /* best-effort */
+  }
+  return setAiLensPolicy(patch);
+}
+
+/**
  * One-time migration: "Flag humans too" shipped opt-OUT-shaped (default off),
  * so judged-human and too-short comments were invisible — a "clean" comment was
  * ambiguous between "human" and "never checked". Flip existing installs on once
@@ -139,8 +179,8 @@ export function setAiLensPolicy(patch: Partial<AiLensPolicy>): AiLensPolicy {
  */
 export function migrateAiLensPolicy(): void {
   try {
-    if (store.getString("humanFlagDefaultedOn") === "1") return;
-    store.set("humanFlagDefaultedOn", "1");
+    if (store.getString(HUMAN_FLAG) === "1") return;
+    store.set(HUMAN_FLAG, "1");
     const raw = store.getString(KEY);
     // No persisted policy → the new default (true) already applies. A persisted
     // one predates the new default, so flip it on.
@@ -177,16 +217,18 @@ export function treatmentFor(
 
 /**
  * One-shot upgrade to the real default: the first time the Neural Engine
- * proves itself on this device, auto mode bumps to "ahead" — including
+ * proves itself on this device, auto mode bumps to "ahead" (Everywhere —
+ * which on the ANE means every post and comment you could see) — including
  * installs that picked a lower tier back when checks cost seconds. Strictly
- * once: any choice made AFTER the bump (e.g. turning it down) sticks
- * forever.
+ * once, and never over an explicit choice: any choice made AFTER the bump,
+ * or made in Settings BEFORE it ({@link chooseAiLensPolicy} consumes the
+ * flag), sticks forever.
  */
 export function maybeDefaultAutoForAne(): AiLensPolicy {
   const current = getAiLensPolicy();
   try {
-    if (store.getString("aneAutoApplied2") === "1") return current;
-    store.set("aneAutoApplied2", "1");
+    if (store.getString(ANE_AUTO_FLAG) === "1") return current;
+    store.set(ANE_AUTO_FLAG, "1");
   } catch {
     return current;
   }

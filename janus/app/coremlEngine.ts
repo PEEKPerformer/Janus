@@ -23,7 +23,16 @@ const SEQ = 512; // the MLProgram is compiled for a static [1, 512] shape
 interface NativeCoreML {
   compileAndLoad(packagePath: string, cacheKey: string): Promise<boolean>;
   classify(ids: number[], mask: number[]): Promise<number[]>;
+  /** Several windows per bridge crossing (newer builds only). */
+  classifyBatch?(ids: number[][], masks: number[][]): Promise<number[][]>;
   unload(): void;
+  /** Device-condition reads + change event (newer builds only). */
+  isLowPowerMode?(): boolean;
+  thermalState?(): string;
+  addListener?(
+    event: "onConditionsChange",
+    fn: (e: { lowPowerMode?: boolean; thermalState?: string }) => void,
+  ): { remove(): void };
 }
 
 let native: NativeCoreML | null | undefined;
@@ -41,6 +50,42 @@ function loadNative(): NativeCoreML | null {
 
 export function coreMlAvailable(): boolean {
   return loadNative() !== null;
+}
+
+/**
+ * Low Power Mode / thermal state, straight from ProcessInfo via the same
+ * native module. Every member is optional: builds that predate these
+ * functions (and Jest) simply report nothing, and callers treat "unknown"
+ * as "no reason to hold back".
+ */
+export interface NativeConditions {
+  isLowPowerMode?: () => boolean;
+  thermalState?: () => string;
+  subscribe?: (
+    fn: (e: { lowPowerMode?: boolean; thermalState?: string }) => void,
+  ) => () => void;
+}
+
+export function nativeConditions(): NativeConditions {
+  const nat = loadNative();
+  if (!nat) return {};
+  return {
+    isLowPowerMode:
+      typeof nat.isLowPowerMode === "function"
+        ? () => !!nat.isLowPowerMode!()
+        : undefined,
+    thermalState:
+      typeof nat.thermalState === "function"
+        ? () => String(nat.thermalState!())
+        : undefined,
+    subscribe:
+      typeof nat.addListener === "function"
+        ? (fn) => {
+            const sub = nat.addListener!("onConditionsChange", fn);
+            return () => sub.remove();
+          }
+        : undefined,
+  };
 }
 
 const fence = createMMKV({ id: "janus.coreml.v1" });
@@ -171,22 +216,41 @@ export async function loadCoreMlEngine(
   // default the first time the ANE proves itself (one-shot, respects any
   // explicit user choice).
   maybeDefaultAutoForAne();
-  engine = {
+  engine = createCoreMlEngine(nat, padId);
+  return engine;
+}
+
+/**
+ * Static shape: every window pads to the full 512 — on the ANE the cost is
+ * flat (~60ms) regardless of length, so buckets buy nothing here. A long
+ * post's windows cross the bridge in ONE call when the native batch API is
+ * present (one round trip instead of up to eight); older builds fall back to
+ * one call per window. Exported for tests.
+ */
+export function createCoreMlEngine(
+  nat: Pick<NativeCoreML, "classify" | "classifyBatch">,
+  padId = 1,
+): PangramEngine {
+  const pad = (rawIds: number[]) => {
+    const ids = rawIds.slice(0, SEQ);
+    const mask = new Array<number>(SEQ).fill(0);
+    for (let i = 0; i < ids.length; i++) mask[i] = 1;
+    while (ids.length < SEQ) ids.push(padId);
+    return { ids, mask };
+  };
+  return {
     async classify(windows) {
+      const padded = windows.map(pad);
+      if (padded.length > 1 && typeof nat.classifyBatch === "function")
+        return nat.classifyBatch(
+          padded.map((p) => p.ids),
+          padded.map((p) => p.mask),
+        );
       const out: number[][] = [];
-      for (const rawIds of windows) {
-        // Static shape: every window pads to the full 512 — on the ANE the
-        // cost is flat (~90ms) regardless, so buckets buy nothing here.
-        const ids = rawIds.slice(0, SEQ);
-        const mask = new Array<number>(SEQ).fill(0);
-        for (let i = 0; i < ids.length; i++) mask[i] = 1;
-        while (ids.length < SEQ) ids.push(padId);
-        out.push(await nat.classify(ids, mask));
-      }
+      for (const p of padded) out.push(await nat.classify(p.ids, p.mask));
       return out;
     },
   };
-  return engine;
 }
 
 export function unloadCoreMlEngine(): void {

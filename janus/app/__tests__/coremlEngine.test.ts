@@ -4,6 +4,8 @@ import {
   resetCoreMlFence,
   loadCoreMlEngine,
   coreMlLoadFail,
+  createCoreMlEngine,
+  nativeConditions,
 } from "../coremlEngine";
 
 /**
@@ -58,5 +60,63 @@ describe("Core ML crash budget", () => {
     const engine = await loadCoreMlEngine("/tmp/pkg", "key", 1);
     expect(engine).toBeNull();
     expect(coreMlLoadFail()).not.toBe("poisoned");
+  });
+});
+
+describe("createCoreMlEngine (static [1,512] windows)", () => {
+  it("pads every window to 512 with a matching attention mask", async () => {
+    const classify = jest.fn(async () => [0.1, 0.2, 0.3, 0.4]);
+    const engine = createCoreMlEngine({ classify }, 7);
+    await engine.classify([[0, 5, 6, 2]]);
+    const [ids, mask] = classify.mock.calls[0] as unknown as [
+      number[],
+      number[],
+    ];
+    expect(ids).toHaveLength(512);
+    expect(ids.slice(0, 5)).toEqual([0, 5, 6, 2, 7]);
+    expect(mask.slice(0, 5)).toEqual([1, 1, 1, 1, 0]);
+    expect(mask.reduce((a, b) => a + b, 0)).toBe(4);
+  });
+
+  it("sends a long post's windows in ONE batch call when the module has it", async () => {
+    const classify = jest.fn(async () => [0, 0, 0, 1]);
+    const classifyBatch = jest.fn(async (ids: number[][]) =>
+      ids.map((_, i) => [i, 0, 0, 0]),
+    );
+    const engine = createCoreMlEngine({ classify, classifyBatch });
+    const out = await engine.classify([[1], [2], [3]]);
+    expect(classifyBatch).toHaveBeenCalledTimes(1);
+    expect(classify).not.toHaveBeenCalled();
+    expect(out).toEqual([
+      [0, 0, 0, 0],
+      [1, 0, 0, 0],
+      [2, 0, 0, 0],
+    ]);
+    const [ids, masks] = classifyBatch.mock.calls[0] as unknown as [
+      number[][],
+      number[][],
+    ];
+    expect(ids.every((w) => w.length === 512)).toBe(true);
+    expect(masks.every((w) => w.length === 512)).toBe(true);
+  });
+
+  it("single windows (comments) and older builds use per-window calls", async () => {
+    const classify = jest.fn(async () => [0, 0, 0, 1]);
+    const classifyBatch = jest.fn(async () => [[9]]);
+    await createCoreMlEngine({ classify, classifyBatch }).classify([[1]]);
+    expect(classifyBatch).not.toHaveBeenCalled();
+    const legacy = jest.fn(async () => [1, 0, 0, 0]);
+    const out = await createCoreMlEngine({ classify: legacy }).classify([
+      [1],
+      [2],
+    ]);
+    expect(legacy).toHaveBeenCalledTimes(2);
+    expect(out).toHaveLength(2);
+  });
+});
+
+describe("nativeConditions", () => {
+  it("module absent (Jest, sim, Android) ⇒ no functions, never a throw", () => {
+    expect(nativeConditions()).toEqual({});
   });
 });

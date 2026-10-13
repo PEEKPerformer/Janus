@@ -12,19 +12,24 @@ import { cachedVerdict } from "../app/aiLens";
 import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
 
 /**
- * "Ahead of you" prefetching: while the user browses the feed, judge what
- * they're likely to open NEXT, so verdicts come from cache the moment a
- * thread appears. Two tiers per feed page:
+ * "Everywhere" prefetching: while the user browses the feed, judge what
+ * they can see and what they're likely to open NEXT, so verdicts come from
+ * cache the moment a card or thread appears. Two tiers per feed page:
  *
- * 1. Every text post's body is queued for judging (inference only — the
- *    text is already in hand).
+ * 1. Every text post's body is queued for judging at prefetch priority (2)
+ *    as the page loads (inference only — the text is already in hand).
  * 2. The most-commented few threads get their comments fetched into the
  *    shared comments cache (which makes the thread itself open instantly,
- *    AI Lens aside) and their top root comments queued.
+ *    AI Lens aside) and their root comments queued at speculative priority
+ *    (3) — behind every visible card, so a long backlog never delays the
+ *    chips on page 2.
  *
- * All inference rides the global queue at prefetch priority — taps and
- * auto checks always jump ahead, and leaving the feed sheds the backlog.
- * Already-judged text never re-queues (verdict-cache check up front).
+ * Depth is engine-aware: on the Neural Engine (`fast()`), more threads and
+ * EVERY fetched root; on the CPU fallbacks the old 4-thread × 6-root budget.
+ * The queue's guardrails hold all of it in Low Power Mode, when the phone
+ * runs hot, and in the background. Taps and the open thread always jump
+ * ahead, and leaving the feed sheds the backlog. Already-judged text never
+ * re-queues (verdict-cache check up front).
  */
 
 export interface PrefetchDeps {
@@ -42,11 +47,20 @@ export interface PrefetchDeps {
   isOffline?: () => boolean;
   modelSha?: string;
   now?: () => number;
-  /** Threads whose comments are fetched + judged per page. */
+  /** Threads whose comments are fetched + judged per page (overrides the
+   * engine-aware default). */
   threadCap?: number;
-  /** Root comments judged per prefetched thread. */
+  /** Root comments judged per prefetched thread (overrides the default). */
   rootsCap?: number;
+  /** The fast path (Neural Engine) is active — read at each page. */
+  fast?: () => boolean;
 }
+
+/** Per-page prefetch depth: CPU engines keep the conservative budget. */
+export const PREFETCH_DEPTH = {
+  cpu: { threads: 4, roots: 6 },
+  fast: { threads: 6, roots: Number.POSITIVE_INFINITY },
+} as const;
 
 export const MIN_BODY_CHARS = 180; // shorter text is refused by the detector anyway
 
@@ -58,21 +72,24 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
    * shed job was never judged, and leaving it "seen" would strand the row
    * on "judging…". A genuinely failed check stays seen (no retry storm).
    */
-  const enqueue = (text: string, onShed: () => void) => {
+  const enqueue = (text: string, priority: 2 | 3, onShed: () => void) => {
     if (text.length < MIN_BODY_CHARS) return;
     if (cachedVerdict(text, deps.modelSha)) return;
-    deps.queue.run(text, 2, deps.owner).catch((e: unknown) => {
+    deps.queue.run(text, priority, deps.owner).catch((e: unknown) => {
       if (isPrefetchShed(e)) onShed();
       /* otherwise a failed prefetch — it was speculative */
     });
   };
 
   return async function prefetchPage(posts: Post[]): Promise<void> {
+    const depth = deps.fast?.() ? PREFETCH_DEPTH.fast : PREFETCH_DEPTH.cpu;
     // Tier 1: post bodies — free of network, queue them all.
     for (const post of posts) {
       if (seenPosts.has(post.id)) continue;
       seenPosts.add(post.id);
-      enqueue(post.body?.text?.trim() ?? "", () => seenPosts.delete(post.id));
+      enqueue(post.body?.text?.trim() ?? "", 2, () =>
+        seenPosts.delete(post.id),
+      );
     }
 
     // Tier 2: comments for the threads most likely to be opened.
@@ -80,7 +97,7 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
     const candidates = posts
       .filter((p) => !seenThreads.has(p.id) && (p.commentCount ?? 0) > 0)
       .sort((a, b) => (b.commentCount ?? 0) - (a.commentCount ?? 0))
-      .slice(0, deps.threadCap ?? 4);
+      .slice(0, deps.threadCap ?? depth.threads);
     for (const post of candidates) {
       seenThreads.add(post.id);
       try {
@@ -111,9 +128,9 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
         const roots = items
           .filter((c) => !c.parentId)
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-          .slice(0, deps.rootsCap ?? 6);
+          .slice(0, deps.rootsCap ?? depth.roots);
         for (const c of roots)
-          enqueue(c.body?.text?.trim() ?? "", () =>
+          enqueue(c.body?.text?.trim() ?? "", 3, () =>
             seenThreads.delete(post.id),
           );
       } catch {

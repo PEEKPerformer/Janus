@@ -1,5 +1,6 @@
 import { createMMKV } from "react-native-mmkv";
 
+import { noteJudged } from "./aiLensStats";
 import { PANGRAM_CONTEXT, type PangramTokenizer } from "./pangramTokenizer";
 
 /**
@@ -140,9 +141,11 @@ export async function detectAi(
   const truncated = allWindows.length > MAX_WINDOWS;
   const windows = truncated ? allWindows.slice(0, MAX_WINDOWS) : allWindows;
 
+  const started = Date.now();
   const logits = await engine.classify(windows);
   if (logits.length !== windows.length || logits.some((l) => !l.length))
     throw new Error("AI Lens engine returned malformed logits");
+  noteJudged(Date.now() - started, windows.length);
 
   const numLabels = logits[0].length;
   const labels = labelsFor(numLabels, deps.labels);

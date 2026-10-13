@@ -3,7 +3,11 @@ import { fireEvent, render } from "@testing-library/react-native";
 
 import { AiLensScreen } from "../screens/AiLensScreen";
 import { setPangramState } from "../../app/pangramModel";
-import { getAiLensPolicy } from "../../app/aiLensPolicy";
+import {
+  getAiLensPolicy,
+  maybeDefaultAutoForAne,
+} from "../../app/aiLensPolicy";
+import { noteJudged } from "../../app/aiLensStats";
 import { mockNavigation, mockRoute } from "./testUtils";
 
 const renderScreen = () =>
@@ -33,40 +37,55 @@ describe("AiLensScreen", () => {
     getByText(/Save your token below now/);
   });
 
-  it("shows the policy ladder once installed and persists chip taps", () => {
+  it("keeps treatments under Advanced and persists a level's choice", () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
-    const { getByText, getByLabelText, getByRole } = renderScreen();
-    // A SectionHeader now (A22): Title Case text, uppercased visually.
+    const { getByText, getByTestId, queryByText, getByRole } = renderScreen();
+    // Simple by default: the ladder is one tap away, not a wall of chips.
+    expect(queryByText("Fully AI-generated")).toBeNull();
+    fireEvent.press(getByTestId("ai-lens-advanced"));
     getByRole("header", { name: "What a Verdict Does" });
     getByText("Fully AI-generated");
-    // Each level's options are a radio set (A34): the current one is checked.
-    expect(
-      getByRole("radio", { name: "Fully AI-generated: Label" }).props
-        .accessibilityState,
-    ).toMatchObject({ checked: true });
-    fireEvent.press(getByLabelText("Fully AI-generated: Fold"));
-    expect(
-      getByRole("radio", { name: "Fully AI-generated: Fold" }).props
-        .accessibilityState,
-    ).toMatchObject({ checked: true });
+    // Each level is a picker row showing its current treatment…
+    fireEvent.press(getByText("Fully AI-generated"));
+    // …opening a radio list; picking "Fold" persists.
+    fireEvent.press(getByRole("radio", { name: /Fold/ }));
     expect(getAiLensPolicy().full).toBe("collapse");
-    fireEvent.press(getByLabelText("Moderately AI-assisted: Dim"));
     expect(getAiLensPolicy()).toMatchObject({
-      full: "collapse",
-      moderate: "dim",
+      moderate: "label",
       light: "label",
     });
   });
 
-  it("offers automatic-check modes once installed and persists the choice", () => {
+  it("one segmented control drives automatic checks and explains it", () => {
     setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
     const { getByText, getByLabelText, getByRole } = renderScreen();
     getByRole("header", { name: "Automatic Checks" });
-    fireEvent.press(getByLabelText("Automatic checks: Open thread"));
+    fireEvent.press(getByLabelText("Check automatically: Thread"));
     expect(getAiLensPolicy().auto).toBe("threads");
-    fireEvent.press(getByLabelText("Automatic checks: Off"));
+    fireEvent.press(getByLabelText("Check automatically: Off"));
     expect(getAiLensPolicy().auto).toBe("off");
     getByText(/judge only when you tap/);
+  });
+
+  it("an explicit Settings choice is never overridden by the ANE default bump", () => {
+    setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
+    const { getByLabelText } = renderScreen();
+    fireEvent.press(getByLabelText("Check automatically: Off"));
+    expect(maybeDefaultAutoForAne().auto).toBe("off");
+  });
+
+  it("status card: engine, speed, judged today and queue state", () => {
+    setPangramState({ phase: "ready", sha: "abc1234def", numLabels: 4 });
+    noteJudged(62, 1);
+    noteJudged(64, 1);
+    const { getByText, getByTestId } = renderScreen();
+    getByText("Engine");
+    getByText("Loads on first check"); // no backend loaded under Jest
+    getByText("63 ms per check");
+    getByText("Judged today");
+    getByText("2");
+    expect(getByTestId("ai-lens-queue")).toBeTruthy();
+    getByText("Idle");
   });
 
   it("shows readiness and the delete affordance once installed", () => {
