@@ -15,6 +15,7 @@ import {
   type SourcesChoice,
 } from "../../../app/firstRun";
 import type { DefaultScope } from "../../../app/settingsStore";
+import type { EventProps } from "../../../app/analytics";
 import {
   directoryEntry,
   RECOMMENDED_LEMMY_INSTANCE,
@@ -245,7 +246,7 @@ export function completionProps(args: {
   skippedSteps: number;
   startedAt?: number;
   now: number;
-}): Record<string, string | number | boolean> {
+}): EventProps<"onboarding_completed"> {
   const home = args.home?.toLowerCase();
   return {
     sources: args.sources,

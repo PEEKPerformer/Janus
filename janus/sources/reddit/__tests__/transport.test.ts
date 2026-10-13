@@ -13,6 +13,7 @@ import {
   NotFoundError,
   ForbiddenError,
   NetworkError,
+  type RateLimitInfo,
 } from "../../../core/errors";
 
 function res(
@@ -231,13 +232,25 @@ describe("RedditTransport", () => {
     let clock = 0;
     const { fn } = scripted([res(429)]);
     const { delay } = recordingDelay();
+    const infos: RateLimitInfo[] = [];
     const t = new RedditTransport(
-      { fetchImpl: fn, delay, userAgent: "test-ua", now: () => clock },
+      {
+        fetchImpl: fn,
+        delay,
+        userAgent: "test-ua",
+        now: () => clock,
+        onRateLimited: (i) => infos.push(i),
+      },
       { maxRetries: 1, defaultCooldownMs: 60_000 },
     );
     await expect(t.request("/x.json")).rejects.toMatchObject({
       retryAfterSeconds: 60,
     });
+    // Telemetry reports the cooldown actually entered, and that the server
+    // gave no Retry-After (the 06-19/07-14 events had neither).
+    expect(infos).toEqual([
+      { retryAfterSeconds: undefined, cooldownSeconds: 60 },
+    ]);
     expect(t.rateLimitedForSeconds()).toBe(60);
     clock = 61_000;
     expect(t.rateLimitedForSeconds()).toBe(0);

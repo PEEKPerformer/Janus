@@ -10,7 +10,17 @@ import {
   whenForeground,
 } from "../../backgroundPack";
 import { packSummaryMessage } from "../../planeCopy";
-import { buildPackScope, runPack, type PackSummary } from "../../../app/packer";
+import {
+  buildPackScope,
+  runPack,
+  trackPackRun,
+  type PackSummary,
+} from "../../../app/packer";
+import { trackError } from "../../../app/analytics";
+import {
+  foregroundElapsed,
+  foregroundMark,
+} from "../../../app/foregroundClock";
 import {
   resolvePackScope,
   type ResolvedPackCommunity,
@@ -78,6 +88,8 @@ export function usePackRunner() {
       } catch {
         /* keep-awake is best-effort */
       }
+      // Foreground time: a manual pack parks while the app is backgrounded.
+      const startedAt = foregroundMark();
       try {
         const aiReady = aiLensStatus() === "ready";
         const scope = opts.communities
@@ -101,6 +113,7 @@ export function usePackRunner() {
             },
           ),
         );
+        trackPackRun(result, foregroundElapsed(startedAt).ms, false);
         setSummary(result);
         showToast({
           message: packSummaryMessage(result),
@@ -108,7 +121,8 @@ export function usePackRunner() {
           tone: result.cancelled ? "warning" : "success",
           haptic: result.cancelled ? undefined : "success",
         });
-      } catch {
+      } catch (e) {
+        trackError("pack", e);
         showToast({
           message: "Packing hit a problem — what's packed so far is kept.",
           icon: "alert-circle-outline",

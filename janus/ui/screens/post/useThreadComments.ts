@@ -18,6 +18,7 @@ import {
   setCommunitySort,
 } from "../../../app/communityPrefs";
 import { getPackedItem } from "../../../app/offlinePack";
+import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { useLiveThread } from "./useLiveThread";
 
@@ -108,6 +109,11 @@ export function useThreadComments({
     [post.id, effectiveSort],
     { cacheFirst: true },
   );
+  // A failed thread load (once per distinct error) — code only.
+  const loadError = comments.error;
+  useEffect(() => {
+    if (loadError) trackError("thread", loadError);
+  }, [loadError]);
   // Locally-submitted comments, merged into the fetched set and re-threaded.
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const addComments = useCallback((more: Comment[]) => {
@@ -151,6 +157,7 @@ export function useThreadComments({
   const setCommentSort = useCallback(
     (id: string) => {
       if (id === effectiveSort) return;
+      track("sort_changed", { surface: "comments", sort: id });
       // An explicit choice ends the offline packed-sort fallback.
       setUserPicked(true);
       setLatchedSort(null);

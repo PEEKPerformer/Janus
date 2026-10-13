@@ -9,6 +9,7 @@ import {
   subscribeAutoMute,
   type AutoMuteRecord,
 } from "../app/aiLensAutoMute";
+import { track } from "../app/analytics";
 import { useOptionalAdapters } from "./AdapterContext";
 import { useSettings } from "./SettingsContext";
 import { showToast } from "./components/Toast";
@@ -93,6 +94,7 @@ export function AiAutoMuteBridge({ onReview }: { onReview: () => void }) {
       filters: pending.reduce((f, r) => withAutoMute(f, r), s.filters),
     }));
     for (const r of pending) markApplied(r.key);
+    track("ai_lens_auto_mute", { count: pending.length, suggested: false });
     if (pending.length === 1) {
       const rec = pending[0];
       showToast({
@@ -130,6 +132,7 @@ export function AiAutoMuteBridge({ onReview }: { onReview: () => void }) {
     const off = subscribeAutoMute((e) => {
       if (e.type === "muted") apply();
       else if (e.type === "suggested") {
+        track("ai_lens_auto_mute", { count: 1, suggested: true });
         const now = Date.now();
         if (now - lastSuggestToast.current < SUGGEST_TOAST_GAP_MS) return;
         lastSuggestToast.current = now;

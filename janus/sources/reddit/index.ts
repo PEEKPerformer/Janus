@@ -7,6 +7,7 @@
 import safeFetch from "./safeFetch";
 import { RedditTransport, type LowLevelFetch } from "./transport";
 import { RedditAdapter } from "./reddit-adapter";
+import type { RateLimitInfo } from "../../core/errors";
 
 const safeFetchLowLevel: LowLevelFetch = (url, req) =>
   safeFetch(url, {
@@ -17,7 +18,7 @@ const safeFetchLowLevel: LowLevelFetch = (url, req) =>
 
 export interface CreateRedditOptions {
   /** Telemetry hook: fired once each time a 429 puts the transport into cooldown. */
-  onRateLimited?: (info: { retryAfterSeconds?: number }) => void;
+  onRateLimited?: (info: RateLimitInfo) => void;
 }
 
 export function createRedditAdapter(

@@ -29,6 +29,7 @@ import {
   type PackStopReason,
 } from "./offlinePack";
 import { settlePackImages } from "./packImages";
+import { track } from "./analytics";
 
 /**
  * The plane-mode packer. Bulk-warms the stores the app ALREADY reads — the
@@ -141,8 +142,33 @@ export interface PackSummary {
   skipped: number;
   /** Bytes packed this run (text measured; images measured or estimated). */
   bytes: number;
+  /** Images stored this run. */
+  images?: number;
   /** The size budget stopped the run (the pack is complete at that size). */
   budgetReached: boolean;
+}
+
+/**
+ * `pack_completed` / `pack_stopped` for a finished run — counts, size and
+ * duration only (no titles, communities or URLs). `auto` = the automatic
+ * refresh, not the Plane Mode button.
+ */
+export function trackPackRun(
+  summary: PackSummary,
+  durationMs: number,
+  auto: boolean,
+): void {
+  track(summary.cancelled ? "pack_stopped" : "pack_completed", {
+    threads: summary.packed,
+    partial: summary.partial,
+    failed: summary.failed,
+    images: summary.images ?? 0,
+    mb: Math.round((summary.bytes / MB) * 10) / 10,
+    duration_s: Math.round(durationMs / 1000),
+    reason: summary.interrupted ?? (summary.budgetReached ? "budget" : "done"),
+    auto,
+    budget_reached: summary.budgetReached,
+  });
 }
 
 export interface PackDeps {
@@ -559,6 +585,7 @@ async function packTargets(
     cancelled: false,
     skipped: 0,
     bytes: 0,
+    images: 0,
     budgetReached: false,
   };
   let reason: PackStopReason | undefined = gatherCut ? stopWhy() : undefined;
@@ -755,6 +782,7 @@ async function packTargets(
       ...(account ? { account } : {}),
     });
     summary.bytes += textBytes + imageBytes;
+    summary.images = (summary.images ?? 0) + imagesPacked;
     if (status === "packed") summary.packed++;
     else summary.partial++;
 

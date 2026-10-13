@@ -21,10 +21,15 @@ import {
   reportConnectivitySuccess,
 } from "../app/offline";
 import { JanusError } from "../core/errors";
-import { track } from "../app/analytics";
+import { track, trackError } from "../app/analytics";
+import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
 import { seedCommunityIcons } from "../app/communityIcons";
 import { hasSeenHint, subscribeHints } from "../app/hints";
-import { isFeedConnectivityError, type SourceFailure } from "./feedFailures";
+import {
+  AggregateFeedError,
+  isFeedConnectivityError,
+  type SourceFailure,
+} from "./feedFailures";
 
 /** Feed a fetch outcome into the offline-inference signal. */
 function reportOutcome(error?: unknown): void {
@@ -355,6 +360,41 @@ function failuresOf<T>(page: Page<T>): {
 }
 
 /**
+ * Analytics shape of a page load — which networks it touched (from the items'
+ * and failures' `source`, never ids or names) and how many sources failed.
+ */
+export function feedPageShape<T>(
+  page: Page<T> | null,
+  error?: unknown,
+): { source?: "reddit" | "lemmy" | "mixed"; failed: number } {
+  const failures =
+    error instanceof AggregateFeedError
+      ? error.failures
+      : page
+        ? (failuresOf(page).failed ?? [])
+        : [];
+  const kinds = new Set<string>();
+  for (const f of failures) kinds.add(f.source);
+  for (const item of page?.items ?? []) {
+    const src = (item as { source?: unknown } | null)?.source;
+    if (src === "reddit" || src === "lemmy") kinds.add(src);
+    if (kinds.size > 1) break;
+  }
+  const source =
+    kinds.size > 1
+      ? "mixed"
+      : kinds.has("reddit")
+        ? "reddit"
+        : kinds.has("lemmy")
+          ? "lemmy"
+          : undefined;
+  return {
+    source,
+    failed: failures.length || (error !== undefined ? 1 : 0),
+  };
+}
+
+/**
  * Cursor-paginated feed with first-load / pull-to-refresh / append-on-scroll.
  *
  * Correctness guards:
@@ -471,17 +511,31 @@ export function useFeed<T>(
       }
       const gen = genRef.current;
       const key = mode === "more" ? null : keyRef.current;
-      const startedAt = Date.now();
-      const report = (count: number, error?: unknown) => {
+      const startedAt = foregroundMark();
+      const report = (page: Page<T> | null, error?: unknown) => {
         if (!surfaceRef.current) return;
+        // Foreground time only: a load that waited out a locked phone
+        // isn't latency (it's flagged `backgrounded` instead).
+        const took = foregroundElapsed(startedAt);
+        const shape = feedPageShape(page, error);
         track("feed_page", {
           surface: surfaceRef.current,
           mode,
           ok: error === undefined,
           error_code: error instanceof JanusError ? error.code : undefined,
-          duration_ms: Date.now() - startedAt,
-          count,
+          duration_ms: took.ms,
+          backgrounded: took.backgrounded || undefined,
+          count: page?.items.length ?? 0,
+          source: shape.source,
+          sources_failed: shape.failed,
         });
+        // Typed failures are already in feed_page; anything else is a bug.
+        if (
+          error !== undefined &&
+          !(error instanceof JanusError) &&
+          !(error instanceof AggregateFeedError)
+        )
+          trackError("feed", error);
       };
       // A background revalidation leaves the list alone (load-more waits).
       if (mode === "revalidate") {
@@ -492,7 +546,7 @@ export function useFeed<T>(
         try {
           const page = await fetchRef.current({ limit: 25 });
           reportOutcome();
-          report(page.items.length);
+          report(page);
           seedCommunityIcons(page.items);
           if (key && cacheRef.current)
             cacheRef.current.cache.write(key, cacheablePage(page), Date.now());
@@ -513,7 +567,7 @@ export function useFeed<T>(
           setRevalidating(false);
         } catch (e) {
           reportOutcome(e);
-          report(0, e);
+          report(null, e);
           // The cached page stays; load-more / pull-to-refresh still work.
           if (gen === genRef.current) setRevalidating(false);
         } finally {
@@ -535,7 +589,7 @@ export function useFeed<T>(
         const cursor = mode === "more" ? cursorRef.current : undefined;
         const page = await fetchRef.current({ cursor, limit: 25 });
         reportOutcome();
-        report(page.items.length);
+        report(page);
         // Every loaded page feeds the shared community-icon cache (posts carry
         // icons; profile comment rows and archive history often don't).
         seedCommunityIcons(page.items);
@@ -576,7 +630,7 @@ export function useFeed<T>(
         });
       } catch (e) {
         reportOutcome(e);
-        report(0, e);
+        report(null, e);
         if (gen !== genRef.current) return;
         const err = e instanceof Error ? e : new Error(String(e));
         if (mode === "more") setLoadMoreError(err);

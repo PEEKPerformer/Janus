@@ -20,6 +20,7 @@
 import {
   NotAuthenticatedError,
   RateLimitError,
+  type RateLimitInfo,
   NetworkError,
   ForbiddenError,
   NotFoundError,
@@ -63,7 +64,7 @@ export interface RedditTransportDeps {
   /** Defaults to Date.now; injected in tests (drives the rate-limit cooldown). */
   now?: () => number;
   /** Fired once each time a 429 puts the transport into cooldown (telemetry). */
-  onRateLimited?: (info: { retryAfterSeconds?: number }) => void;
+  onRateLimited?: (info: RateLimitInfo) => void;
 }
 
 export interface RedditTransportOptions {
@@ -141,9 +142,7 @@ export class RedditTransport {
   private readonly delay: (ms: number) => Promise<void>;
   private readonly userAgent: string;
   private readonly now: () => number;
-  private readonly onRateLimited?: (info: {
-    retryAfterSeconds?: number;
-  }) => void;
+  private readonly onRateLimited?: (info: RateLimitInfo) => void;
   private readonly opts: Required<RedditTransportOptions>;
 
   private inFlight = 0;
@@ -195,7 +194,10 @@ export class RedditTransport {
     const until = this.now() + ms;
     if (until > this.limitedUntil) {
       this.limitedUntil = until;
-      this.onRateLimited?.({ retryAfterSeconds: retryAfterSec });
+      this.onRateLimited?.({
+        retryAfterSeconds: retryAfterSec,
+        cooldownSeconds: Math.ceil(ms / 1000),
+      });
     }
     return new RateLimitError(retryAfterSec ?? Math.ceil(ms / 1000));
   }

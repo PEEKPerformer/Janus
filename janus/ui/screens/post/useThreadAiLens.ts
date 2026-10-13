@@ -424,8 +424,20 @@ export function useThreadAiLens({
       void aiQueue
         .run(text, quiet ? 1 : 0, owner)
         .then((res) => {
-          if (res.kind === "verdict")
+          if (res.kind === "verdict") {
             noteVerdictItem(text, { id: post.id, community: post.community });
+            // Post bodies never reached `ai_verdict` before (this path
+            // bypasses recordResult), so PostHog showed comments only.
+            if (!tracked.current.has(post.id)) {
+              tracked.current.add(post.id);
+              track("ai_verdict", {
+                index: res.verdict.index,
+                confidence_bucket: confidenceBucket(res.verdict),
+                trigger: quiet ? "auto" : "manual",
+                surface: "post",
+              });
+            }
+          }
           if (!mountedRef.current) return;
           if (res.kind === "too-short") {
             setPostVerdict(quiet ? null : "Too short to judge fairly");

@@ -5,6 +5,7 @@ import {
   setCommunitySort,
 } from "../../../app/communityPrefs";
 import type { JanusSettings } from "../../../app/settingsStore";
+import { track } from "../../../app/analytics";
 import type { ActionItem } from "../../components/ActionSheet";
 import { sortIcon } from "../../sortIcons";
 import type { FeedScope } from "../../AdapterContext";
@@ -145,6 +146,14 @@ export function useFeedSort({
     }
   };
 
+  // Analytics: the sort id / window are fixed codes (never a community).
+  const reportSort = (id: string, window?: TimeWindow) =>
+    track("sort_changed", {
+      surface: community ? "community" : "feed",
+      sort: id,
+      window,
+    });
+
   const sortMeta = feedSorts.find((s) => s.id === sort);
   // "Top"/"Controversial" compose with a window. We seed from the user's default
   // (Settings) but let them re-pick inline per view — Reddit sends it as ?t=,
@@ -171,7 +180,10 @@ export function useFeedSort({
         // Runs after the sheet has closed, so the window sheet can open (X5).
         setPendingSort(s.id);
         setWindowPickerOpen(true);
-      } else chooseSort(s.id);
+      } else {
+        chooseSort(s.id);
+        reportSort(s.id);
+      }
     },
   }));
   const windowSortId = pendingSort ?? sort;
@@ -187,6 +199,7 @@ export function useFeedSort({
       onPress: () => {
         // Sort + window land in one render → one reload.
         if (pendingSort) chooseSort(pendingSort);
+        reportSort(pendingSort ?? sort, w);
         setTopWindow(w);
         setPendingSort(null);
       },

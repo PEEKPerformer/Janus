@@ -16,7 +16,13 @@ import {
   getPackManifest,
   openPackSession,
 } from "../app/offlinePack";
-import { runPack, type PackDeps, type PackProgress } from "../app/packer";
+import {
+  runPack,
+  trackPackRun,
+  type PackDeps,
+  type PackProgress,
+} from "../app/packer";
+import { trackError } from "../app/analytics";
 import { resolvePackScope } from "../app/packCommunities";
 import { shouldAutoRefresh } from "../app/packAutoRefresh";
 import { shouldExpirePack } from "../app/packPlanner";
@@ -228,11 +234,12 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
   if (!beginPacking("background")) return;
   autoStopRequested = false;
   const appStop = deps.shouldStop ?? (() => AppState.currentState !== "active");
+  const startedAt = Date.now();
   try {
     const prefs = getPackPrefs();
     // Communities resolve fresh (manual picks + current favorites), so an
     // auto-refresh follows your reading habits like a manual pack does.
-    await runPack(
+    const summary = await runPack(
       await resolvePackScope(prefs, aiLensStatus() === "ready"),
       buildPackDeps(deps, prefs, {
         resume: !!openPackSession(),
@@ -242,8 +249,10 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
         stopReason: () => (autoStopRequested ? "stopped" : "background"),
       }),
     );
-  } catch {
+    trackPackRun(summary, Date.now() - startedAt, true);
+  } catch (e) {
     /* best-effort: a failed background refresh just tries again later */
+    trackError("pack", e);
   } finally {
     autoStopRequested = false;
     endPacking();

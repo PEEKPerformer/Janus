@@ -6,7 +6,7 @@ import { isConnectivityError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
 import { enqueueComment } from "../../../app/outbox";
 import { bumpUsage } from "../../../app/usageStats";
-import { track } from "../../../app/analytics";
+import { track, trackError } from "../../../app/analytics";
 import { draftKeys } from "../../../app/drafts";
 import { playHaptic } from "../../haptics";
 import { writeErrorInfo, type WriteErrorInfo } from "../../writeErrors";
@@ -177,6 +177,7 @@ export function useComposer({
           toastQueued("Queued — posts when you're back");
           return;
         }
+        trackError("submit", e);
         // Inline in the composer (above its toolbar), and reject so the
         // composer keeps the draft.
         setError(

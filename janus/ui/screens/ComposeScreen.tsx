@@ -60,7 +60,7 @@ import {
 import { pickLibraryImage } from "../imagePicker";
 import { emitPostEdited } from "../postEdits";
 import { bumpUsage } from "../../app/usageStats";
-import { track } from "../../app/analytics";
+import { track, trackError } from "../../app/analytics";
 import {
   loadCommunityRules,
   loadExtras,
@@ -729,6 +729,7 @@ export function ComposeScreen({ route, navigation }: Props) {
       });
       navigation.goBack();
     } catch (e) {
+      trackError("submit", e);
       setError(
         writeErrorInfo(e, {
           source: active.source,
@@ -781,6 +782,7 @@ export function ComposeScreen({ route, navigation }: Props) {
         navigation.goBack();
         return;
       }
+      trackError("submit", e);
       setError(
         writeErrorInfo(e, {
           source: adapter.source,

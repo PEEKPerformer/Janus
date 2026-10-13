@@ -19,7 +19,14 @@ import {
   seedDemoState,
   DEMO_LEMMY_INSTANCE,
 } from "./sources/demo";
-import { initAnalytics, track } from "./app/analytics";
+import {
+  initAnalytics,
+  installGlobalErrorCapture,
+  track,
+} from "./app/analytics";
+import type { RateLimitInfo } from "./core/errors";
+import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
+import { onForeground } from "./app/foregroundClock";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
 
 // Demo mode (screenshots / UI work): fixture adapters through the real UI.
@@ -27,8 +34,27 @@ import { migrateAiLensPolicy } from "./app/aiLensPolicy";
 const DEMO = process.env.EXPO_PUBLIC_DEMO === "1";
 if (DEMO) void seedDemoState();
 
-// Owner-facing usage analytics (no-op without EXPO_PUBLIC_POSTHOG_API_KEY).
-if (!DEMO) initAnalytics();
+// Owner-facing usage analytics (no-op without EXPO_PUBLIC_POSTHOG_API_KEY;
+// nothing is sent until the user opts in).
+if (!DEMO) {
+  initAnalytics();
+  installGlobalErrorCapture();
+  // The daily AI Lens aggregate: once settings (and the consent gate) have
+  // loaded, then on each return to the foreground. At most once a day.
+  setTimeout(() => maybeReportAiLensJudged(), 60_000);
+  onForeground(() => maybeReportAiLensJudged());
+}
+
+// Did a source rate-limit us, for how long, and did it say how long?
+const reportRateLimit =
+  (source: "reddit" | "lemmy") =>
+  (i: RateLimitInfo): void =>
+    track("rate_limited", {
+      source,
+      retry_after_s: i.retryAfterSeconds,
+      cooldown_s: i.cooldownSeconds,
+      has_retry_after: i.retryAfterSeconds !== undefined,
+    });
 
 // One-time: turn on flagging of human/too-short verdicts for existing installs.
 if (!DEMO) migrateAiLensPolicy();
@@ -44,16 +70,11 @@ const manager = new AccountManager({
       }
     : {
         createReddit: () =>
-          createRedditAdapter({
-            // The question this answers after a bad session: did Reddit
-            // rate-limit us, and for how long?
-            onRateLimited: (i) =>
-              track("rate_limited", {
-                source: "reddit",
-                retry_after_s: i.retryAfterSeconds,
-              }),
+          createRedditAdapter({ onRateLimited: reportRateLimit("reddit") }),
+        createLemmy: (instance, jwt) =>
+          createLemmyAdapter(instance, jwt, {
+            onRateLimited: reportRateLimit("lemmy"),
           }),
-        createLemmy: (instance, jwt) => createLemmyAdapter(instance, jwt),
       },
   // Demo: the fixtures' instance, so the signed-in demo Lemmy account and
   // the posts it serves agree (one account, no duplicate communities).

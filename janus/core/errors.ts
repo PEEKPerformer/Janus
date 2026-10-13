@@ -55,6 +55,17 @@ export class RateLimitError extends JanusError {
 }
 
 /**
+ * Telemetry for a 429 (see the sources' `onRateLimited` hooks): what the
+ * server asked for (`retryAfterSeconds`, absent when it sent no Retry-After)
+ * and how long requests to it are actually held off (`cooldownSeconds`;
+ * 0 for a source with no cooldown gate).
+ */
+export interface RateLimitInfo {
+  retryAfterSeconds?: number;
+  cooldownSeconds: number;
+}
+
+/**
  * Reddit gated/quarantined subreddit requiring an explicit accept step. Carries
  * everything the shell needs to show the interstitial and opt the user in:
  * the community name, the warning text, and which opt-in endpoint applies.
