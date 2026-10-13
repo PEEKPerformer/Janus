@@ -16,12 +16,8 @@ import {
   getPackManifest,
   openPackSession,
 } from "../app/offlinePack";
-import {
-  runPack,
-  buildPackScope,
-  type PackDeps,
-  type PackProgress,
-} from "../app/packer";
+import { runPack, type PackDeps, type PackProgress } from "../app/packer";
+import { resolvePackScope } from "../app/packCommunities";
 import { shouldAutoRefresh } from "../app/packAutoRefresh";
 import { shouldExpirePack } from "../app/packPlanner";
 import {
@@ -195,8 +191,10 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
   if (!beginPacking("background")) return;
   try {
     const prefs = getPackPrefs();
+    // Communities resolve fresh (manual picks + current favorites), so an
+    // auto-refresh follows your reading habits like a manual pack does.
     await runPack(
-      buildPackScope(prefs, aiLensStatus() === "ready"),
+      await resolvePackScope(prefs, aiLensStatus() === "ready"),
       buildPackDeps(deps, prefs, {
         resume: !!openPackSession(),
         shouldStop:

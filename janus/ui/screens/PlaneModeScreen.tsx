@@ -14,6 +14,7 @@ import { useAnnounce } from "../a11y";
 import { useProgressAnnouncements } from "../progressA11y";
 import { Icon } from "../components/Icon";
 import { EmptyView } from "../components/StateViews";
+import { JText } from "../components/JText";
 import { Button } from "../components/Button";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
@@ -32,15 +33,26 @@ import { maybeAutoPack, maybeExpirePack } from "../backgroundPack";
 import { packSummaryMessage } from "../planeCopy";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
-import { loadFavorites } from "../../app/communityAffinity";
 import {
+  excludeFrequentCommunity,
   getPackPrefs,
+  restoreFrequentCommunities,
   setPackPrefs,
   togglePackCommunity,
   PACK_BUDGETS_MB,
+  PACK_FREQUENT_LIMITS,
   PACK_REFRESH_LABELS,
   type PackPrefs,
 } from "../../app/packPrefs";
+import {
+  excludedFavorites,
+  favoritePoolSize,
+  loadPackCommunities,
+  loadPackFavorites,
+  manualPicks,
+  resolvePackCommunities,
+  type ResolvedPackCommunity,
+} from "../../app/packCommunities";
 import { buildPackScope, estimatePackTotal } from "../../app/packer";
 import {
   bytesPerThread,
@@ -85,6 +97,8 @@ const FEED_LIMITS: readonly ChoiceOption<string>[] = [25, 50, 100].map((n) => ({
 const COMMUNITY_LIMITS: readonly ChoiceOption<string>[] = [10, 25, 50].map(
   (n) => ({ id: String(n), label: String(n) }),
 );
+const FREQUENT_LIMITS: readonly ChoiceOption<string>[] =
+  PACK_FREQUENT_LIMITS.map((n) => ({ id: String(n), label: String(n) }));
 const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = (
   ["off", "onOpen", "background"] as const
 ).map((id) => ({ id, label: PACK_REFRESH_LABELS[id] }));
@@ -111,6 +125,23 @@ function freeDiskBytes(): number | null {
   } catch {
     return null;
   }
+}
+
+/** Reddit/Lemmy colour dot leading a community row. */
+function SourceDot({ source }: { source: string }) {
+  const t = useTheme();
+  return (
+    <View
+      style={[
+        styles.dot,
+        {
+          borderRadius: t.radius.pill,
+          backgroundColor:
+            source === "reddit" ? t.colors.reddit : t.colors.lemmy,
+        },
+      ]}
+    />
+  );
 }
 
 /** "Read Later, Saved, your feed and 6 favorite communities" */
@@ -154,13 +185,29 @@ export function PlaneModeScreen({ navigation }: Props) {
     () => Promise.all([initReadLater(), initThreadSeries()]).then(() => true),
     [],
   );
-  const favorites = useAsync(() => loadFavorites(Date.now(), 12), []);
+  // Favorites (pins + Frequent), re-read on every focus so the auto-included
+  // communities follow your reading; resolution itself is pure (instant on
+  // exclude / limit changes). Every pack run resolves fresh again.
+  const [focusTick, setFocusTick] = useState(0);
+  const poolSize = favoritePoolSize(prefs);
+  const favorites = useAsync(
+    () => loadPackFavorites(prefs),
+    [focusTick, prefs.includeFrequent, poolSize],
+  );
+  const favoriteList = useMemo(() => favorites.data ?? [], [favorites.data]);
+  const resolved = useMemo(
+    () => resolvePackCommunities(prefs, favoriteList),
+    [prefs, favoriteList],
+  );
+  const autoPicks = resolved.filter((c) => c.origin !== "manual");
+  const leftOut = excludedFavorites(prefs, favoriteList).length;
 
   useFocusEffect(
     useCallback(() => {
       // Auto-delete (online only) before anything reads the manifest.
       maybeExpirePack();
       setStorageTick((n) => n + 1);
+      setFocusTick((n) => n + 1);
     }, []),
   );
 
@@ -179,31 +226,22 @@ export function PlaneModeScreen({ navigation }: Props) {
 
   // --- The one-tap plan, sized to the chosen budget ------------------------
   const smartBudgetMB = prefs.budgetMB || DEFAULT_SMART_BUDGET_MB;
-  const plan = useMemo(
-    () =>
+  // Its communities are the resolved list (manual picks, then auto-included
+  // favorites when that's on) — trimmed to the budget by the plan.
+  const planFor = useCallback(
+    (list: ResolvedPackCommunity[]) =>
       planSmartPack({
         budgetMB: smartBudgetMB,
-        favorites: (favorites.data ?? []).map((f) => ({
-          id: f.id,
-          handle: f.handle,
-          source: f.source,
-        })),
-        current: prefs.communities,
+        favorites: list.filter((c) => c.origin !== "manual"),
+        current: list.filter((c) => c.origin === "manual"),
         readLaterCount,
         seriesCount,
         savedSources: signedIn.length,
         perThread,
       }),
-    [
-      smartBudgetMB,
-      favorites.data,
-      prefs.communities,
-      readLaterCount,
-      seriesCount,
-      signedIn.length,
-      perThread,
-    ],
+    [smartBudgetMB, readLaterCount, seriesCount, signedIn.length, perThread],
   );
+  const plan = useMemo(() => planFor(resolved), [planFor, resolved]);
   const planPrefs: PackPrefs = { ...prefs, ...plan };
   const savedOpts = { savedSources: signedIn.length };
   const smartEstimate = estimatePack({
@@ -233,10 +271,11 @@ export function PlaneModeScreen({ navigation }: Props) {
   );
 
   // --- The hand-tuned pack ---------------------------------------------------
+  // Estimated over the resolved list, so auto-included favorites count.
   const customEstimate = estimatePack({
     threads: ready.data
       ? estimatePackTotal(
-          buildPackScope(prefs, aiReady),
+          buildPackScope(prefs, aiReady, resolved),
           prefs.feedLimit,
           savedOpts,
         )
@@ -246,10 +285,30 @@ export function PlaneModeScreen({ navigation }: Props) {
     budgetBytes: prefs.budgetMB ? prefs.budgetMB * MB : undefined,
   });
 
-  const packSmart = () => {
-    const next = setPackPrefs(plan);
+  const packSmart = async () => {
+    // Re-resolve at press time (fresh favorites), then pack exactly the
+    // planned list. Only manual picks persist — auto-included favorites are
+    // never baked into your hand-picked list, so later packs keep following
+    // your habits.
+    const fresh = planFor(await loadPackCommunities(prefs));
+    const next = setPackPrefs({
+      ...fresh,
+      communities: manualPicks(fresh.communities),
+    });
     setPrefsState(next);
-    void runner.start(next);
+    void runner.start(next, { communities: fresh.communities });
+  };
+
+  const excludeAuto = (c: ResolvedPackCommunity) => {
+    setPrefsState(excludeFrequentCommunity(c.id));
+    showToast({
+      message: `${c.handle} won't be packed automatically`,
+      icon: "remove-circle-outline",
+      action: {
+        label: "Undo",
+        onPress: () => setPrefsState(restoreFrequentCommunities(c.id)),
+      },
+    });
   };
 
   // Auto-refresh a stale pack when you open Plane Mode (onOpen or background
@@ -451,7 +510,7 @@ export function PlaneModeScreen({ navigation }: Props) {
         includeImages={planPrefs.includeImages}
         offline={offline}
         busy={packing}
-        onPack={packSmart}
+        onPack={() => void packSmart()}
       />
 
       <PreflightChecklist
@@ -502,31 +561,52 @@ export function PlaneModeScreen({ navigation }: Props) {
         ) : null}
       </SettingsGroup>
 
-      {/* Specific communities — pack a sub you know you'll want. */}
+      {/* Specific communities — pack a sub you know you'll want — plus your
+          favorites, auto-included (packCommunities.ts). */}
       <SettingsGroup
-        header={`Communities (${prefs.communities.length})`}
+        header={`Communities (${resolved.length})`}
+        testID="pack-communities"
         footer={
-          prefs.communities.length > 0
-            ? "Pack specific communities, beyond the home feed. Tap one to remove it."
-            : "Pack specific communities, beyond the home feed."
+          <View style={[styles.footer, { paddingHorizontal: t.spacing.lg }]}>
+            <JText variant="small" tone="tertiary">
+              {prefs.includeFrequent
+                ? "Your pinned and most-read communities are added automatically after your own picks, and the list updates as your reading changes. Tap one to leave it out."
+                : prefs.communities.length > 0
+                  ? "Pack specific communities, beyond the home feed. Tap one to remove it."
+                  : "Pack specific communities, beyond the home feed."}
+            </JText>
+            {prefs.includeFrequent && prefs.excludedFrequent.length > 0 ? (
+              <Button
+                title={
+                  leftOut > 0
+                    ? `Restore excluded (${leftOut})`
+                    : "Restore excluded"
+                }
+                variant="ghost"
+                size="sm"
+                icon="refresh-outline"
+                disabled={packing}
+                accessibilityLabel={
+                  leftOut > 0
+                    ? `Restore ${leftOut} excluded ${
+                        leftOut === 1 ? "community" : "communities"
+                      }`
+                    : "Restore excluded communities"
+                }
+                hint="Lets them be packed automatically again"
+                onPress={() => setPrefsState(restoreFrequentCommunities())}
+                style={styles.restore}
+                testID="pack-restore-excluded"
+              />
+            ) : null}
+          </View>
         }
       >
         {prefs.communities.map((c) => (
           <ListRow
             key={c.id}
             title={c.handle}
-            leading={
-              <View
-                style={[
-                  styles.dot,
-                  {
-                    borderRadius: t.radius.pill,
-                    backgroundColor:
-                      c.source === "reddit" ? t.colors.reddit : t.colors.lemmy,
-                  },
-                ]}
-              />
-            }
+            leading={<SourceDot source={c.source} />}
             accessory={
               <Icon
                 name="close-circle"
@@ -539,7 +619,56 @@ export function PlaneModeScreen({ navigation }: Props) {
             accessibilityLabel={`Remove ${c.handle} from the pack`}
           />
         ))}
-        {prefs.communities.length > 0 ? (
+        {autoPicks.map((c) => {
+          const kind = c.origin === "pinned" ? "Pinned" : "Frequent";
+          return (
+            <ListRow
+              key={`auto-${c.id}`}
+              title={c.handle}
+              subtitle={`${kind} · auto`}
+              leading={<SourceDot source={c.source} />}
+              accessory={
+                <Icon
+                  name="remove-circle-outline"
+                  size={t.iconSize.md}
+                  color={t.colors.textTertiary}
+                />
+              }
+              disabled={packing}
+              onPress={() => excludeAuto(c)}
+              accessibilityLabel={`${c.handle}, ${kind.toLowerCase()}, added automatically`}
+              hint="Double-tap to leave it out of the pack"
+              testID={`pack-auto-${c.id}`}
+            />
+          );
+        })}
+        <ActionRow
+          title="Add a community…"
+          icon="add-circle-outline"
+          disabled={packing || offline}
+          accessibilityLabel="Add a community to the pack"
+          onPress={() => setPickerOpen(true)}
+          testID="pack-add-community"
+        />
+        <ToggleRow
+          label="Include my frequent communities"
+          hint="Pinned and most-read, from the sidebar"
+          value={prefs.includeFrequent}
+          onChange={(v) => patch({ includeFrequent: v })}
+          disabled={packing}
+          testID="pack-includeFrequent"
+        />
+        {prefs.includeFrequent ? (
+          <SegmentedRow
+            label="Frequent communities"
+            value={String(prefs.frequentLimit)}
+            options={FREQUENT_LIMITS}
+            onChange={(v) => patch({ frequentLimit: Number(v) })}
+            disabled={packing}
+            testID="pack-frequent-limit"
+          />
+        ) : null}
+        {resolved.length > 0 ? (
           <SegmentedRow
             label="Posts per community"
             value={String(prefs.communityLimit)}
@@ -549,14 +678,6 @@ export function PlaneModeScreen({ navigation }: Props) {
             testID="pack-community-limit"
           />
         ) : null}
-        <ActionRow
-          title="Add a community…"
-          icon="add-circle-outline"
-          disabled={packing || offline}
-          accessibilityLabel="Add a community to the pack"
-          onPress={() => setPickerOpen(true)}
-          testID="pack-add-community"
-        />
       </SettingsGroup>
 
       <SettingsGroup
@@ -737,4 +858,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   dot: { width: 8, height: 8, marginRight: 6 },
+  footer: { marginTop: spacing.sm },
+  restore: { alignSelf: "flex-start", marginTop: spacing.xs },
 });

@@ -82,15 +82,22 @@ export interface PackScope {
 /**
  * The PackScope the user's saved prefs describe. Shared by the Plane Mode screen
  * and the background refresher so the two never drift. `aiReady` gates AI Lens
- * scanning on the model actually being loaded.
+ * scanning on the model actually being loaded. `communities` is the RESOLVED
+ * target list (manual picks + auto-included favorites, packCommunities.ts);
+ * without it only the manual picks are packed — real pack runs go through
+ * `resolvePackScope`, which always passes it.
  */
-export function buildPackScope(prefs: PackPrefs, aiReady: boolean): PackScope {
+export function buildPackScope(
+  prefs: PackPrefs,
+  aiReady: boolean,
+  communities: PackScope["communities"] = prefs.communities,
+): PackScope {
   return {
     readLater: prefs.readLater,
     saved: prefs.saved,
     series: prefs.series,
     feedSnapshot: prefs.feedSnapshot,
-    communities: prefs.communities,
+    communities,
     communityLimit: prefs.communityLimit,
     includeImages: prefs.includeImages,
     aiScan: aiReady && prefs.aiScan,

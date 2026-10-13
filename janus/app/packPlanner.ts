@@ -1,4 +1,4 @@
-import type { PackCommunity, PackPrefs } from "./packPrefs";
+import { COMMUNITY_CAP, type PackCommunity, type PackPrefs } from "./packPrefs";
 import type { PackedItem, PackManifest } from "./offlinePack";
 import { PACK_STALE_MS } from "./packAutoRefresh";
 
@@ -22,7 +22,6 @@ export const MS_PER_THREAD_TEXT = 1000;
 
 const FEED_LIMIT_OPTIONS = [25, 50, 100] as const;
 const COMMUNITY_LIMIT_OPTIONS = [10, 25, 50] as const;
-const COMMUNITY_CAP = 12;
 
 export interface PerThreadBytes {
   text: number;
@@ -101,12 +100,16 @@ function largestFitting(options: readonly number[], n: number): number {
   return fit.length ? fit[fit.length - 1] : options[0];
 }
 
-export interface SmartPlanInput {
+export interface SmartPlanInput<C extends PackCommunity = PackCommunity> {
   budgetMB: number;
-  /** Favorites, best first (pins, then most-visited). */
-  favorites: PackCommunity[];
+  /**
+   * Favorites, best first (pins, then most-visited). Plane Mode passes the
+   * auto-included favorites resolved by packCommunities.ts (empty when
+   * "Include my frequent communities" is off).
+   */
+  favorites: C[];
   /** Communities the user hand-picked (kept first). */
-  current: PackCommunity[];
+  current: C[];
   readLaterCount: number;
   seriesCount: number;
   /** Signed-in accounts (each contributes its Saved posts). */
@@ -122,7 +125,9 @@ export interface SmartPlanInput {
  * along unless the budget can't fit a modest pack with them. Returns a prefs
  * patch — the budget itself is enforced again by the packer at run time.
  */
-export function planSmartPack(input: SmartPlanInput): Partial<PackPrefs> {
+export function planSmartPack<C extends PackCommunity>(
+  input: SmartPlanInput<C>,
+): Partial<PackPrefs> & { communities: C[] } {
   const budget = input.budgetMB * MB;
   const fixed =
     input.readLaterCount +
@@ -135,7 +140,7 @@ export function planSmartPack(input: SmartPlanInput): Partial<PackPrefs> {
   const flexible = Math.max(0, Math.floor(budget / per) - fixed);
 
   // Hand-picked communities first, then favorites, de-duplicated.
-  const pool: PackCommunity[] = [];
+  const pool: C[] = [];
   for (const c of [...input.current, ...input.favorites])
     if (!pool.some((p) => p.id === c.id)) pool.push(c);
 

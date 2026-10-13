@@ -12,7 +12,11 @@ import { createMMKV } from "react-native-mmkv";
 
 const store = createMMKV({ id: "janus.packPrefs.v1" });
 const KEY = "prefs";
-const COMMUNITY_CAP = 12;
+/** Most communities one pack visits (manual picks + auto-included favorites). */
+export const COMMUNITY_CAP = 12;
+/** How many of your favorites (pins, then Frequent) Plane Mode adds on its own. */
+export const PACK_FREQUENT_LIMITS = [3, 6, 10] as const;
+const EXCLUDED_CAP = 200;
 
 export interface PackCommunity {
   /** Community JanusId. */
@@ -53,6 +57,16 @@ export interface PackPrefs {
   communities: PackCommunity[];
   /** Posts packed per chosen community. */
   communityLimit: number;
+  /**
+   * Also pack your favorites — pinned communities, then the drawer's Frequent
+   * list — resolved fresh at every pack (packCommunities.ts), so the pack
+   * follows what you actually read. Manual picks always come first.
+   */
+  includeFrequent: boolean;
+  /** How many favorites are auto-included (one of PACK_FREQUENT_LIMITS). */
+  frequentLimit: number;
+  /** Community ids the user switched off from the auto-included favorites. */
+  excludedFrequent: string[];
   includeImages: boolean;
   /** Judge packed posts + top comments with AI Lens during the pack. */
   aiScan: boolean;
@@ -72,6 +86,9 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
   feedLimit: 50,
   communities: [],
   communityLimit: 25,
+  includeFrequent: true,
+  frequentLimit: 6,
+  excludedFrequent: [],
   includeImages: true,
   aiScan: false,
   autoRefresh: "onOpen",
@@ -91,6 +108,22 @@ export function getPackPrefs(): PackPrefs {
       ...DEFAULT_PACK_PREFS,
       ...parsed,
       communities: Array.isArray(parsed.communities) ? parsed.communities : [],
+      // Prefs from before auto-inclusion existed have no key: default ON (the
+      // feature is the point — favorites pack without picking them by hand).
+      includeFrequent:
+        typeof parsed.includeFrequent === "boolean"
+          ? parsed.includeFrequent
+          : DEFAULT_PACK_PREFS.includeFrequent,
+      frequentLimit: (PACK_FREQUENT_LIMITS as readonly number[]).includes(
+        parsed.frequentLimit as number,
+      )
+        ? (parsed.frequentLimit as number)
+        : DEFAULT_PACK_PREFS.frequentLimit,
+      excludedFrequent: Array.isArray(parsed.excludedFrequent)
+        ? parsed.excludedFrequent.filter(
+            (x): x is string => typeof x === "string",
+          )
+        : [],
       autoRefresh:
         parsed.autoRefresh === "off" ||
         parsed.autoRefresh === "onOpen" ||
@@ -108,6 +141,10 @@ export function getPackPrefs(): PackPrefs {
 export function setPackPrefs(patch: Partial<PackPrefs>): PackPrefs {
   const next = { ...getPackPrefs(), ...patch };
   next.communities = next.communities.slice(0, COMMUNITY_CAP);
+  next.excludedFrequent = [...new Set(next.excludedFrequent)].slice(
+    0,
+    EXCLUDED_CAP,
+  );
   try {
     store.set(KEY, JSON.stringify(next));
   } catch {
@@ -124,5 +161,22 @@ export function togglePackCommunity(c: PackCommunity): PackPrefs {
     communities: has
       ? prefs.communities.filter((x) => x.id !== c.id)
       : [...prefs.communities, c],
+  });
+}
+
+/** Stop auto-including one favorite (newest exclusion first). */
+export function excludeFrequentCommunity(id: string): PackPrefs {
+  const prefs = getPackPrefs();
+  return setPackPrefs({
+    excludedFrequent: [id, ...prefs.excludedFrequent.filter((x) => x !== id)],
+  });
+}
+
+/** Undo {@link excludeFrequentCommunity} for one id, or for all when omitted. */
+export function restoreFrequentCommunities(id?: string): PackPrefs {
+  const prefs = getPackPrefs();
+  return setPackPrefs({
+    excludedFrequent:
+      id === undefined ? [] : prefs.excludedFrequent.filter((x) => x !== id),
   });
 }

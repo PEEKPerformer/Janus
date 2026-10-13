@@ -7,6 +7,10 @@ import { showToast } from "../../components/Toast";
 import { buildPackDeps, whenForeground } from "../../backgroundPack";
 import { packSummaryMessage } from "../../planeCopy";
 import { buildPackScope, runPack, type PackSummary } from "../../../app/packer";
+import {
+  resolvePackScope,
+  type ResolvedPackCommunity,
+} from "../../../app/packCommunities";
 import { beginPacking, endPacking } from "../../../app/packLock";
 import { aiLensStatus } from "../../../app/aiLensService";
 import { isOffline } from "../../../app/offline";
@@ -31,7 +35,17 @@ export function usePackRunner() {
   const [summary, setSummary] = useState<PackSummary | null>(null);
 
   const start = useCallback(
-    async (prefs: PackPrefs, opts: { resume?: boolean } = {}) => {
+    async (
+      prefs: PackPrefs,
+      opts: {
+        resume?: boolean;
+        /**
+         * An already-resolved community list (the flight plan's, trimmed to
+         * its budget). Omitted = resolve fresh from your favorites now.
+         */
+        communities?: ResolvedPackCommunity[];
+      } = {},
+    ) => {
       if (isOffline()) return;
       // Claim the shared slot; a background refresh mid-flight wins.
       if (!beginPacking("manual")) return;
@@ -43,8 +57,12 @@ export function usePackRunner() {
         /* keep-awake is best-effort */
       }
       try {
+        const aiReady = aiLensStatus() === "ready";
+        const scope = opts.communities
+          ? buildPackScope(prefs, aiReady, opts.communities)
+          : await resolvePackScope(prefs, aiReady);
         const result = await runPack(
-          buildPackScope(prefs, aiLensStatus() === "ready"),
+          scope,
           buildPackDeps(
             {
               adapters,
