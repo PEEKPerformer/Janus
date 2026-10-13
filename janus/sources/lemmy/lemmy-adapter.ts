@@ -1007,6 +1007,34 @@ export class LemmyAdapter implements SourceAdapter {
     const hasMore = mappedPosts.length > 0 || mappedComments.length > 0;
     return { items, nextCursor: hasMore ? nextPage : undefined };
   }
+
+  /**
+   * Posts you liked: `/post/list?liked_only=true` (Lemmy 0.19+), newest
+   * first, paged by `page_cursor`. Older servers ignore the flag and list
+   * everything — so only rows with `my_vote: 1` count, and a page with posts
+   * but no likes among them ends the listing.
+   */
+  async getUpvotedPosts(page: PageRequest): Promise<Page<Post>> {
+    this.requireJwt();
+    const res = await this.fetchJson(
+      this.url("/post/list", {
+        type_: "All",
+        sort: "New",
+        liked_only: "true",
+        limit: page.limit ?? 25,
+        page_cursor: typeof page.cursor === "string" ? page.cursor : undefined,
+      }),
+      { headers: this.authHeaders(), signal: page.signal },
+    );
+    const posts: any[] = res?.posts ?? [];
+    const liked = posts.filter((pv) => pv?.my_vote === 1);
+    // Every row liked = the server filtered; anything else = it didn't.
+    const filtered = posts.length > 0 && liked.length === posts.length;
+    return {
+      items: liked.map((pv) => mapLemmyPost(pv, this.instance)),
+      nextCursor: filtered ? (res?.next_page ?? undefined) : undefined,
+    };
+  }
   /**
    * Delete an uploaded pict-rs image (W14) — the user removed it before
    * posting. Lemmy 0.19's delete route is `GET /pictrs/image/delete/{token}/

@@ -10,6 +10,7 @@
 import type { Community } from "../core/model";
 import type { SourceKind } from "../core/ids";
 import { lemmyHome, lemmyLocalName } from "./federation";
+import { federatedAddress } from "../app/federatedAddress";
 
 /**
  * The origin a community is filtered/badged by: "reddit" or its HOME Lemmy
@@ -215,4 +216,50 @@ export function mergeSubscriptionResults(
     failed.some((f) => f.source === c.source && f.instance === c.instance),
   );
   return { communities: dedupeCommunities([...fresh, ...kept]), failed };
+}
+
+/** How many "Your active communities" rows the drawer shows at most. */
+export const ACTIVE_COMMUNITIES_LIMIT = 8;
+
+/**
+ * The drawer's "Your active communities" mini-section: subscriptions you
+ * post, comment or vote in most (learned history, app/historyAffinity), best
+ * first — skipping any already shown in Pinned/Frequent (by id or community
+ * identity) and NSFW ones when Frequent hides NSFW. Matched by federated
+ * identity, so a Lemmy community you post in via one instance lights up the
+ * subscription fetched through another. Pure.
+ */
+export function pickActiveCommunities(
+  subscriptions: readonly Community[],
+  history: readonly { key: string; score: number }[],
+  opts: {
+    /** Ids already shown above (Pinned + Frequent). */
+    shownIds: ReadonlySet<string>;
+    /** Identities already shown above. */
+    shownKeys: ReadonlySet<string>;
+    excludeNsfw: boolean;
+    limit?: number;
+  },
+): Community[] {
+  if (history.length === 0) return [];
+  const score = new Map(history.map((h) => [h.key, h.score]));
+  const seen = new Set<string>();
+  return subscriptions
+    .map((c) => ({ c, key: communityKey(c) }))
+    .filter(
+      ({ c, key }) =>
+        (score.get(key) ?? 0) > 0 &&
+        !opts.shownIds.has(c.id) &&
+        !opts.shownKeys.has(key) &&
+        !(opts.excludeNsfw && c.isNSFW),
+    )
+    .sort((a, b) => (score.get(b.key) ?? 0) - (score.get(a.key) ?? 0))
+    .filter(({ key }) => !seen.has(key) && !!seen.add(key))
+    .slice(0, opts.limit ?? ACTIVE_COMMUNITIES_LIMIT)
+    .map(({ c }) => c);
+}
+
+/** Federation-stable community identity (same rule as Frequent / Plane Mode). */
+export function communityKey(c: { id: string; handle: string }): string {
+  return federatedAddress(c.id, c.handle, "community") ?? c.id;
 }

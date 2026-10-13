@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Community } from "../../../../core/model";
 import { useTheme } from "../../../theme";
 import { useAdapters } from "../../../AdapterContext";
+import { useSettings } from "../../../SettingsContext";
 import { ListGroup } from "../../../components/ListGroup";
 import { ListRow } from "../../../components/ListRow";
 import { Button } from "../../../components/Button";
@@ -19,12 +20,19 @@ import {
 } from "../../../../app/firstRunFeed";
 import { adapterKey } from "../../../../app/AccountManager";
 import {
+  ensureAccountHistory,
+  loadHistoryRanking,
+  type HistoryCommunity,
+} from "../../../../app/historyAffinity";
+import {
   compactCount,
   spokenCount,
 } from "../../../../sources/lemmy/instanceDirectory";
 import { nameBesideOrigin, originKeyOf } from "../../../drawerData";
 import {
   addressOfCommunity,
+  HISTORY_PICKS,
+  historyFirstSuggestions,
   mergeSuggestions,
   suggestionKey,
 } from "../onboardingLogic";
@@ -32,11 +40,18 @@ import { StepScaffold } from "../StepScaffold";
 import type { StepProps } from "../types";
 
 const FIRST_PAGE = 8;
+/** How long a just-signed-in account's history may hold the list back. */
+export const HISTORY_WAIT_MS = 8000;
 
 type Load =
   | { state: "loading" }
   | { state: "error" }
-  | { state: "ready"; items: Community[] };
+  | {
+      state: "ready";
+      items: Community[];
+      /** Suggestion keys that come from your own activity. */
+      learned: Set<string>;
+    };
 
 /**
  * Step 5: a few starter communities, from the home instance's busiest
@@ -44,6 +59,10 @@ type Load =
  * Reddit is signed in with fewer than 5 subscriptions. Signed in on an
  * origin → real follows; a guest's picks become the editable "Your
  * communities" group that opens as their home feed.
+ *
+ * Signed in during onboarding (and "Use my post history for Frequent" on):
+ * the communities you're most active in — from your own posts, comments
+ * and votes (app/historyAffinity), subscribed or not — lead the list.
  */
 export function PicksStep({
   state,
@@ -53,6 +72,8 @@ export function PicksStep({
 }: StepProps) {
   const t = useTheme();
   const { manager, adapters, reloadGroups } = useAdapters();
+  const { settings } = useSettings();
+  const useHistory = settings.historyFrequent;
   const wantsLemmy = state.choices.sources !== "reddit";
   const wantsReddit = state.choices.sources !== "lemmy";
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -83,23 +104,50 @@ export function PicksStep({
               subs.length < 5 ? reddit.getTrendingCommunities() : [],
             )
         : Promise.resolve([] as Community[]);
-    const [l, r] = await Promise.allSettled([lemmyP, redditP]);
+    const signedIn = useHistory
+      ? manager
+          .signedInAdapters()
+          .filter((a) => (a.source === "reddit" ? wantsReddit : wantsLemmy))
+      : [];
+    const historyP: Promise<HistoryCommunity[]> = signedIn.length
+      ? Promise.all(
+          signedIn.map((a) => ensureAccountHistory(a, HISTORY_WAIT_MS)),
+        ).then(() =>
+          loadHistoryRanking(
+            Date.now(),
+            signedIn.map((a) => a.account.id),
+          ),
+        )
+      : Promise.resolve([]);
+    const [l, r, h] = await Promise.allSettled([lemmyP, redditP, historyP]);
     const lemmy = l.status === "fulfilled" ? l.value : [];
     const red = r.status === "fulfilled" ? r.value : [];
-    const merged = mergeSuggestions(lemmy, red);
+    const history = h.status === "fulfilled" ? h.value : [];
+    const merged = historyFirstSuggestions(
+      history,
+      mergeSuggestions(lemmy, red),
+      24 + HISTORY_PICKS,
+    );
+    const learnedKeys = new Set(
+      merged
+        .slice(0, HISTORY_PICKS)
+        .filter((c) => history.some((x) => x.id === c.id))
+        .map(suggestionKey),
+    );
     const failed = l.status === "rejected" || r.status === "rejected";
     setLoad(
       merged.length === 0 && failed
         ? { state: "error" }
-        : { state: "ready", items: merged },
+        : { state: "ready", items: merged, learned: learnedKeys },
     );
-  }, [wantsLemmy, wantsReddit, home, reddit]);
+  }, [wantsLemmy, wantsReddit, home, reddit, manager, useHistory]);
 
   useEffect(() => {
     void fetchSuggestions();
   }, [fetchSuggestions]);
 
   const items = load.state === "ready" ? load.items : [];
+  const learned = load.state === "ready" ? load.learned : null;
   const visible = showAll ? items : items.slice(0, FIRST_PAGE);
   const chosen = useMemo(
     () => items.filter((c) => picked.has(suggestionKey(c))),
@@ -228,6 +276,7 @@ export function PicksStep({
                 const origin = originKeyOf(c);
                 const where = c.source === "reddit" ? "Reddit" : origin;
                 const count = c.subscriberCount;
+                const mine = !!learned?.has(suggestionKey(c));
                 return (
                   <ListRow
                     key={suggestionKey(c)}
@@ -257,11 +306,19 @@ export function PicksStep({
                       )
                     }
                     title={nameBesideOrigin(c)}
-                    subtitle={`${where} · ${compactCount(count)} subscribers`}
+                    subtitle={
+                      mine
+                        ? `${where} · You're active here`
+                        : `${where} · ${compactCount(count)} subscribers`
+                    }
                     role="checkbox"
                     accessory="check"
                     selected={picked.has(suggestionKey(c))}
-                    accessibilityLabel={`${nameBesideOrigin(c)} on ${where}, ${spokenCount(count)} subscribers`}
+                    accessibilityLabel={
+                      mine
+                        ? `${nameBesideOrigin(c)} on ${where}, you're active here`
+                        : `${nameBesideOrigin(c)} on ${where}, ${spokenCount(count)} subscribers`
+                    }
                     // The label already speaks the subtitle (with the count
                     // spelled out); don't read it again as the hint (A35).
                     hint=""

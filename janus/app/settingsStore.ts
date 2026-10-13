@@ -125,6 +125,12 @@ export interface JanusSettings {
    * "Hide NSFW posts" implies it.
    */
   hideNsfwFromFrequent: boolean;
+  /**
+   * Let Frequent (and so Plane Mode's auto picks) learn from your own posts,
+   * comments and upvotes, fetched for your signed-in accounts and scored on
+   * this device (app/historyAffinity). Default on.
+   */
+  historyFrequent: boolean;
   /** Keep NSFW threads out of History (and out of new-comment tracking). */
   excludeNsfwFromHistory: boolean;
   /** Hide posts you've already opened. */
@@ -212,6 +218,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   defaultCommentSort: "top",
   hideNsfw: false,
   hideNsfwFromFrequent: true,
+  historyFrequent: true,
   excludeNsfwFromHistory: false,
   hideSeenPosts: false,
   rememberCommunitySort: true,
@@ -389,6 +396,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
       typeof o.hideNsfwFromFrequent === "boolean"
         ? o.hideNsfwFromFrequent
         : true,
+    historyFrequent:
+      typeof o.historyFrequent === "boolean" ? o.historyFrequent : true,
     excludeNsfwFromHistory:
       typeof o.excludeNsfwFromHistory === "boolean"
         ? o.excludeNsfwFromHistory

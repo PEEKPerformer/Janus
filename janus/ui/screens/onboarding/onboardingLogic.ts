@@ -4,6 +4,8 @@
  * suggestion merging, and the (consented) completion event's payload.
  */
 import type { Community } from "../../../core/model";
+import { dedupKey, parseId, type JanusId } from "../../../core/ids";
+import type { HistoryCommunity } from "../../../app/historyAffinity";
 import type { CommunityAddress } from "../../../app/feedGroups";
 import {
   onboardingSteps,
@@ -158,6 +160,73 @@ export function mergeSuggestions(
       if (out.length >= limit) break;
     }
   }
+  return out;
+}
+
+/** How many history-based picks lead the Picks step. */
+export const HISTORY_PICKS = 8;
+
+/**
+ * A learned-history community (app/historyAffinity) as a pickable Community.
+ * Only the fields Picks uses are real (id, names, icon, NSFW); following it
+ * goes through the account that read the history.
+ */
+export function communityFromHistory(h: HistoryCommunity): Community {
+  let nativeId = h.name;
+  try {
+    nativeId = parseId(h.id as JanusId).nativeId;
+  } catch {
+    /* keep the name */
+  }
+  return {
+    id: h.id as JanusId,
+    dedupKey: dedupKey(h.key),
+    source: h.source,
+    instance: h.instance,
+    name: h.name,
+    handle: h.handle,
+    icon: h.icon,
+    subscriberCount: 0,
+    subscription: "none",
+    isNSFW: h.nsfw === true,
+    isModerator: false,
+    postingRestrictedToMods: false,
+    permalinkRoute: {
+      source: h.source,
+      instance: h.instance,
+      kind: "community",
+      params: h.source === "reddit" ? { name: h.name } : { id: nativeId },
+    },
+    ext:
+      h.source === "reddit"
+        ? { source: "reddit" }
+        : { source: "lemmy", apId: "", local: false },
+  };
+}
+
+/**
+ * Picks for a user who signed in during onboarding: the communities they're
+ * most active in (learned history, best first, never NSFW — subscribed or
+ * not) lead, then the trending suggestions, de-duplicated by address.
+ */
+export function historyFirstSuggestions(
+  history: readonly HistoryCommunity[],
+  trending: readonly Community[],
+  limit = 24,
+): Community[] {
+  const out: Community[] = [];
+  const seen = new Set<string>();
+  const add = (c: Community) => {
+    const k = suggestionKey(c);
+    if (seen.has(k) || out.length >= limit) return;
+    seen.add(k);
+    out.push(c);
+  };
+  for (const h of history
+    .filter((x) => x.nsfw !== true)
+    .slice(0, HISTORY_PICKS))
+    add(communityFromHistory(h));
+  for (const c of trending) if (!c.isNSFW) add(c);
   return out;
 }
 

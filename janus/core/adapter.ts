@@ -20,7 +20,6 @@ import type {
   Conversation,
   DirectMessage,
   Multireddit,
-  Route,
   LoadMoreRef,
   CustomEmoji,
   CommunityRule,
@@ -31,11 +30,7 @@ import type { JanusId, SourceKind } from "./ids";
 import { JanusError } from "./errors";
 import type { Page, PageRequest } from "./pagination";
 import type { Vote } from "./vote";
-import type {
-  SourceCapabilities,
-  TimeWindow,
-  SubscribedState,
-} from "./capabilities";
+import type { SourceCapabilities, TimeWindow } from "./capabilities";
 
 // ---------------------------------------------------------------------------
 // Auth / accounts
@@ -365,6 +360,15 @@ export interface SourceAdapter {
     kind: UserContentKind,
     page: PageRequest,
   ): Promise<Page<Post | Comment>>;
+  /**
+   * The signed-in user's OWN upvoted (Reddit `/user/<me>/upvoted`) or liked
+   * (Lemmy `/post/list?liked_only=true`, 0.19+) posts — a private, self-only
+   * listing, used on-device to learn which communities you engage with
+   * (app/historyAffinity). Optional; throws NotAuthenticatedError as a guest.
+   * A Lemmy server that ignores `liked_only` ends the listing (no cursor)
+   * rather than passing off unliked posts as likes.
+   */
+  getUpvotedPosts?(page: PageRequest): Promise<Page<Post>>;
   blockUser(id: JanusId, blocked: boolean): Promise<void>;
 
   /**
@@ -435,6 +439,3 @@ export interface SourceAdapter {
   // --- Federation (Lemmy-only; Reddit throws CapabilityError) ---------------
   resolveRemoteUrl(url: string): Promise<ResolvedRemote>;
 }
-
-// Re-exported for convenience at adapter implementation sites.
-export type { Route, SubscribedState };

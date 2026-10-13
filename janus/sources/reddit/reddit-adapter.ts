@@ -1117,6 +1117,27 @@ export class RedditAdapter implements SourceAdapter {
     }
     return { items, nextCursor: res?.data?.after ?? undefined };
   }
+
+  /** `/user/<me>/upvoted` — private to the signed-in user (see SourceAdapter). */
+  async getUpvotedPosts(page: PageRequest): Promise<Page<Post>> {
+    const me = this.account.username;
+    if (!me || this.account.isGuest)
+      throw new NotAuthenticatedError("Sign in to Reddit to see your upvotes.");
+    const res = await this.transport.request<any>(
+      withParams(`/user/${me}/upvoted`, {
+        limit: page.limit ?? 25,
+        after: typeof page.cursor === "string" ? page.cursor : undefined,
+        sr_detail: "true",
+      }),
+      { auth: this.auth, signal: page.signal },
+    );
+    const children: any[] = res?.data?.children ?? [];
+    return {
+      items: children.filter((c) => c?.kind === "t3").map((c) => mapPost(c)),
+      nextCursor: res?.data?.after ?? undefined,
+    };
+  }
+
   async blockUser(id: JanusId, blocked: boolean): Promise<void> {
     const name = parseId(id).nativeId;
     await this.transport.request(

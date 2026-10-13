@@ -26,7 +26,7 @@ import { loadGroups } from "../../app/feedGroups";
 import { hasSeenHint } from "../../app/hints";
 import { configureAnalytics } from "../../app/analytics";
 import { __setOffline } from "../../app/offline";
-import type { Community } from "../../core/model";
+import type { Community, Post } from "../../core/model";
 import type { SourceAdapter } from "../../core/adapter";
 import { makeMockAdapter } from "./testUtils";
 
@@ -87,7 +87,9 @@ const trending = [
 const lemmyAdapters: Record<string, SourceAdapter> = {};
 let reddit: SourceAdapter;
 
-function makeManager(opts: { lemmySignedIn?: boolean } = {}) {
+function makeManager(
+  opts: { lemmySignedIn?: boolean; history?: Community[] } = {},
+) {
   reddit = makeMockAdapter("reddit", {
     getSubscriptions: jest.fn(async () => []),
     getTrendingCommunities: jest.fn(async () => []),
@@ -99,6 +101,18 @@ function makeManager(opts: { lemmySignedIn?: boolean } = {}) {
         const a = makeMockAdapter("lemmy", {
           getTrendingCommunities: jest.fn(async () => trending),
           setSubscription: jest.fn(async (id) => community(String(id))),
+          // Your own posts (learned history): one post per listed community.
+          getUserContent: jest.fn(async () => ({
+            items: (opts.history ?? []).map(
+              (c) =>
+                ({
+                  title: "mine",
+                  community: { id: c.id, name: c.name, handle: c.handle },
+                  createdAt: Date.now(),
+                  isNSFW: false,
+                }) as unknown as Post,
+            ),
+          })),
         }) as SourceAdapter & { instance: string };
         a.instance = instance;
         if (opts.lemmySignedIn)
@@ -135,7 +149,11 @@ function Grab() {
 async function renderAt(
   step?: OnboardingStepId,
   choices?: Partial<FirstRunChoices>,
-  opts: { lemmySignedIn?: boolean; settings?: Partial<JanusSettings> } = {},
+  opts: {
+    lemmySignedIn?: boolean;
+    history?: Community[];
+    settings?: Partial<JanusSettings>;
+  } = {},
 ) {
   const manager = makeManager(opts);
   await manager.init();
@@ -458,6 +476,61 @@ describe("OnboardingScreen — picks", () => {
       true,
     );
     expect(await loadGroups()).toEqual([]);
+  });
+
+  it("signed in: communities you're active in lead, then trending", async () => {
+    await renderAt(
+      "picks",
+      { sources: "lemmy" },
+      {
+        lemmySignedIn: true,
+        history: [community("gaming"), community("gaming"), community("news")],
+      },
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("gaming on hexbear.net, you're active here"),
+      ).toBeTruthy(),
+    );
+    const labels = screen
+      .getAllByRole("checkbox")
+      .map((n) => n.props.accessibilityLabel as string);
+    expect(labels.slice(0, 3)).toEqual([
+      "gaming on hexbear.net, you're active here",
+      "news on hexbear.net, you're active here",
+      expect.stringMatching(/^technology on hexbear\.net, /),
+    ]);
+    expect(
+      screen.getAllByText("hexbear.net · You're active here"),
+    ).toHaveLength(2);
+    fireEvent.press(
+      screen.getByLabelText("gaming on hexbear.net, you're active here"),
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("onboarding-continue"));
+    });
+    await flush();
+    expect(lemmyAdapters["hexbear.net"].setSubscription).toHaveBeenCalledWith(
+      "lemmy:hexbear.net:community:gaming",
+      true,
+    );
+  });
+
+  it("history stays out of picks with 'Use my post history' off", async () => {
+    await renderAt(
+      "picks",
+      { sources: "lemmy" },
+      {
+        lemmySignedIn: true,
+        history: [community("gaming")],
+        settings: { historyFrequent: false },
+      },
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^technology on hexbear\.net/)).toBeTruthy(),
+    );
+    expect(screen.queryByLabelText(/active here/)).toBeNull();
+    expect(lemmyAdapters["hexbear.net"].getUserContent).not.toHaveBeenCalled();
   });
 
   it("a failed load offers Retry and Skip", async () => {

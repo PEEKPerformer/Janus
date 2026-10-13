@@ -20,7 +20,7 @@ import { renderWithAdapters, makeAdapters } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { buildId } from "../../core/ids";
 import { ForbiddenError } from "../../core/errors";
-import type { Community } from "../../core/model";
+import type { Community, Post } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
 import {
   SUBSCRIPTIONS_CACHE,
@@ -31,6 +31,11 @@ import {
   recordCommunityVisit,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import {
+  __resetHistoryAffinity,
+  refreshAccountHistory,
+} from "../../app/historyAffinity";
+import type { SourceAdapter } from "../../core/adapter";
 
 const spoken = () =>
   (globalThis as { __announcements?: string[] }).__announcements ?? [];
@@ -779,5 +784,92 @@ describe("CommunityDrawer variant=sidebar (I17)", () => {
     fireEvent.changeText(screen.getByTestId("drawer-jump-input"), "pri");
     fireEvent.press(screen.getByLabelText("Privacy group"));
     expect(screen.getByTestId("drawer-jump-input").props.value).toBe("pri");
+  });
+});
+
+describe("CommunityDrawer: your active communities", () => {
+  afterEach(() => __resetHistoryAffinity());
+
+  /** Learn a history where community i has `posts[i]` of your posts. */
+  async function learn(posts: Record<string, number>) {
+    const items: Post[] = [];
+    for (const [name, n] of Object.entries(posts))
+      for (let i = 0; i < n; i++)
+        items.push({
+          title: "t",
+          community: {
+            id: `lemmy:lemmy.world:community:${name}`,
+            name,
+            handle: name,
+          },
+          createdAt: Date.now(),
+          isNSFW: false,
+        } as unknown as Post);
+    await refreshAccountHistory(
+      {
+        source: "lemmy",
+        instance: "lemmy.world",
+        account: lemmyUser,
+        getUserContent: async () => ({ items }),
+      } as unknown as SourceAdapter,
+      Date.now(),
+    );
+  }
+
+  const many = () =>
+    Array.from({ length: 35 }, (_, i) =>
+      lemmyCom(`${String.fromCharCode(97 + (i % 26))}comm${i}`),
+    );
+
+  it("lists subscriptions you're most active in above A–Z, after Frequent's picks", async () => {
+    // Nine communities you post in; Frequent (5) takes the top five.
+    await learn({
+      acomm0: 20,
+      bcomm1: 19,
+      ccomm2: 18,
+      dcomm3: 17,
+      ecomm4: 16,
+      fcomm5: 15,
+      gcomm6: 14,
+      hcomm7: 13,
+      notsubscribed: 12,
+    });
+    const { props } = renderDrawer({}, { adapters: signedInLemmy(many()) });
+    expect(await screen.findByText("Your active communities")).toBeTruthy();
+    const active = screen
+      .getAllByLabelText(/, active here$/)
+      .map((n) => n.props.accessibilityLabel);
+    expect(active).toEqual([
+      "fcomm5 on lemmy.world, active here",
+      "gcomm6 on lemmy.world, active here",
+      "hcomm7 on lemmy.world, active here",
+    ]);
+    // Frequent learned the top five (no visits yet).
+    expect(screen.getAllByLabelText("acomm0 on lemmy.world").length).toBe(2);
+    // A–Z stays intact: the scrubber and every subscription remain.
+    expect(screen.getByTestId("drawer-scrubber")).toBeTruthy();
+    expect(screen.getByText("Communities (35)")).toBeTruthy();
+    fireEvent.press(
+      screen.getByTestId("drawer-active-lemmy:lemmy.world:community:gcomm6"),
+    );
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "lemmy:lemmy.world:community:gcomm6" }),
+    );
+  });
+
+  it("shows nothing extra without learned history", async () => {
+    renderDrawer({}, { adapters: signedInLemmy(many()) });
+    await screen.findByTestId("drawer-scrubber");
+    expect(screen.queryByText("Your active communities")).toBeNull();
+  });
+
+  it("stays out of a short subscription list", async () => {
+    await learn({ linux: 5 });
+    renderDrawer(
+      {},
+      { adapters: signedInLemmy([lemmyCom("linux"), lemmyCom("privacy")]) },
+    );
+    await screen.findByLabelText("privacy on lemmy.world");
+    expect(screen.queryByText("Your active communities")).toBeNull();
   });
 });

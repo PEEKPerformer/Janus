@@ -40,10 +40,12 @@ import { playHaptic } from "../haptics";
 import {
   buildOriginChips,
   capOriginChips,
+  communityKey,
   filterByOrigin,
   groupByLetter,
   matchesQuery,
   originKeyOf,
+  pickActiveCommunities,
   sortCommunities,
 } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
@@ -62,6 +64,10 @@ import {
   type FavoriteEntry,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import {
+  loadHistoryRanking,
+  subscribeHistory,
+} from "../../app/historyAffinity";
 import { outboxCount } from "../../app/outbox";
 import {
   addressLabel,
@@ -102,6 +108,8 @@ const OVERDRAG = 40;
 const STALE_MS = 5 * 60 * 1000;
 // A–Z headers + scrubber kick in past this many communities.
 const SCRUBBER_MIN = 30;
+// "Your active communities" shows once the A–Z list is long enough to bury them.
+const ACTIVE_MIN = 12;
 const FREQUENT_LIMIT = 5;
 
 const prefs = createMMKV({ id: "janus.drawer.v1" });
@@ -272,13 +280,14 @@ type Item =
   | { type: "signinFeed"; key: string }
   | { type: "scope"; key: string }
   | { type: "fav"; key: string; fav: FavoriteEntry; frequent: boolean }
-  | { type: "sub"; key: string; c: Community }
+  | { type: "sub"; key: string; c: Community; active?: boolean }
   | { type: "remote"; key: string; c: Community }
   | { type: "group"; key: string; g: FeedGroup }
   | { type: "multi"; key: string; m: Multireddit }
   | { type: "newFeed"; key: string }
   | { type: "chips"; key: string }
   | { type: "letter"; key: string; letter: string }
+  | { type: "activeHeader"; key: string }
   | { type: "skeleton"; key: string }
   | { type: "failure"; key: string; source: SourceKind; instance: string }
   | { type: "guest"; key: string }
@@ -547,26 +556,37 @@ function CommunityDrawerImpl({
   // NSFW communities stay out of Frequent per Sensitive Content settings;
   // visits recorded before the NSFW flag existed learn it from the
   // subscription list already in hand first (no network).
+  // Learned post/comment/vote history (when "Use my post history for
+  // Frequent" is on) blends into Frequent and ranks "Your active communities".
   const { settings } = useSettings();
   const excludeNsfw = frequentHidesNsfw(settings);
+  const useHistory = settings.historyFrequent;
   const [favVersion, setFavVersion] = useState(0);
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
+  useEffect(() => subscribeHistory(refreshFavorites), [refreshFavorites]);
   const { data: favs } = useAsync(async () => {
-    if (!everOpened) return { pinned: [], frequent: [] };
+    if (!everOpened) return { pinned: [], frequent: [], history: [] };
     if (subscriptions.length)
       await backfillCommunityNsfw(subscriptions).catch(() => 0);
-    return loadPinnedAndFrequent(Date.now(), FREQUENT_LIMIT, { excludeNsfw });
+    const now = Date.now();
+    const lists = await loadPinnedAndFrequent(now, FREQUENT_LIMIT, {
+      excludeNsfw,
+      useHistory,
+    });
+    return { ...lists, history: useHistory ? loadHistoryRanking(now) : [] };
   }, [
     everOpened,
     open,
     accountVersion,
     favVersion,
     excludeNsfw,
+    useHistory,
     subscriptions,
     sidebar ? currentCommunityId : undefined,
   ]);
   const pinned = favs?.pinned ?? [];
   const frequent = favs?.frequent ?? [];
+  const history = favs?.history ?? [];
   const pinnedIds = useMemo(() => new Set(pinned.map((f) => f.id)), [pinned]);
 
   // Reddit multireddits (when signed in and the caller handles them).
@@ -1332,6 +1352,22 @@ function CommunityDrawerImpl({
         const visible = sortCommunities(
           filterByOrigin(subscriptions, effectiveOrigin),
         );
+        // YOUR ACTIVE COMMUNITIES: where you post/comment/vote most, above
+        // the A–Z list (which stays complete, so the scrubber still works).
+        const shown = [...pinned, ...frequent];
+        const active =
+          visible.length > ACTIVE_MIN
+            ? pickActiveCommunities(visible, history, {
+                shownIds: new Set(shown.map((f) => f.id)),
+                shownKeys: new Set(shown.map(communityKey)),
+                excludeNsfw,
+              })
+            : [];
+        if (active.length) {
+          out.push({ type: "activeHeader", key: "active-header" });
+          for (const s of active)
+            out.push({ type: "sub", key: `a-${s.id}`, c: s, active: true });
+        }
         if (visible.length > SCRUBBER_MIN) {
           for (const sec of groupByLetter(visible)) {
             letterIdx[sec.letter] = out.length;
@@ -1355,6 +1391,8 @@ function CommunityDrawerImpl({
     subscriptions,
     pinned,
     frequent,
+    history,
+    excludeNsfw,
     groups,
     multireddits,
     onSelectMulti,
@@ -1518,7 +1556,16 @@ function CommunityDrawerImpl({
             onPress={() => selectRow(com, com)}
             onLongPress={() => openRowMenu(com, com, false)}
             {...rowA11y(com, com, false)}
-            testID={resultTestID(com)}
+            accessibilityLabel={
+              item.type === "sub" && item.active
+                ? `${com.handle} on ${originKeyOf(com)}, active here`
+                : undefined
+            }
+            testID={
+              item.type === "sub" && item.active
+                ? `drawer-active-${com.id}`
+                : resultTestID(com)
+            }
             trailing={
               item.type === "sub" ? (
                 <IconButton
@@ -1669,6 +1716,22 @@ function CommunityDrawerImpl({
           >
             <JText variant="caption" tone="tertiary" accessibilityRole="header">
               {item.letter}
+            </JText>
+          </View>
+        );
+      case "activeHeader":
+        return (
+          <View
+            style={[
+              styles.letter,
+              {
+                paddingHorizontal: t.spacing.lg,
+                backgroundColor: c.bgElevated,
+              },
+            ]}
+          >
+            <JText variant="caption" tone="tertiary" accessibilityRole="header">
+              Your active communities
             </JText>
           </View>
         );

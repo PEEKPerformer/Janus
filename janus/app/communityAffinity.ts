@@ -2,6 +2,12 @@ import * as SecureStore from "expo-secure-store";
 import { createMMKV } from "react-native-mmkv";
 import type { SourceKind } from "../core/ids";
 import { loadSettings, type JanusSettings } from "./settingsStore";
+import {
+  backfillHistoryNsfw,
+  historyIdentity,
+  loadHistoryRanking,
+  type HistoryCommunity,
+} from "./historyAffinity";
 
 /**
  * Favorites — auto-ranked by usage, with manual pin/remove on top.
@@ -17,6 +23,12 @@ import { loadSettings, type JanusSettings } from "./settingsStore";
  *  2. Manual ("Pinned"): you can PIN any community (it sticks to the top
  *     regardless of usage) and HIDE one you don't want (it's dropped from the
  *     auto list).
+ *  3. Learned (a prior on Frequent): communities you post, comment and vote
+ *     in on your signed-in accounts (app/historyAffinity), so a fresh sign-in
+ *     with hundreds of subscriptions starts with a useful Frequent list. It
+ *     dominates while you've barely browsed in Janus and fades as visits
+ *     accumulate — see {@link blendFrequent}. Off with "Use my post history
+ *     for Frequent".
  *
  * Everything is stored as community snapshots so rows render without re-fetching.
  *
@@ -53,6 +65,8 @@ export interface CommunityVisit {
 /** A favorite as shown in the drawer — a visit snapshot plus whether it's pinned. */
 export interface FavoriteEntry extends CommunityVisit {
   pinned: boolean;
+  /** Surfaced by your post/comment/vote history alone (no visits yet). */
+  learned?: boolean;
 }
 
 export type VisitInput = Omit<
@@ -142,6 +156,99 @@ export function rankVisits(
     .sort((a, b) => b.score - a.score || b.v.lastTs - a.v.lastTs)
     .slice(0, limit)
     .map((x) => x.v);
+}
+
+/**
+ * The history prior's weight, α(V), given V = total visits recorded on this
+ * device (Σ count):
+ *
+ *   α(V) = HISTORY_PRIOR_MAX · K / (K + V),   K = HISTORY_PRIOR_HALF_VISITS
+ *
+ * α(0) = 3 (a top history community outranks three fresh visits), halving
+ * by V = 50 visits, ≈0.6 at 200 and ≈0.14 at 1000 — history decides a new
+ * sign-in's Frequent and fades as your own browsing takes over.
+ */
+export const HISTORY_PRIOR_MAX = 3;
+export const HISTORY_PRIOR_HALF_VISITS = 50;
+/** History entries below this fraction of your top one never surface alone. */
+const HISTORY_FLOOR = 0.02;
+
+export function historyPriorWeight(totalVisits: number): number {
+  return (
+    (HISTORY_PRIOR_MAX * HISTORY_PRIOR_HALF_VISITS) /
+    (HISTORY_PRIOR_HALF_VISITS + Math.max(0, totalVisits))
+  );
+}
+
+/**
+ * Frequent's ranking: on-device visits blended with learned history.
+ *
+ *   score(c) = visitScore(c) + α(V) · h(c)
+ *   visitScore = count · 0.5^(age / 1 week)          (as {@link rankVisits})
+ *   h(c)       = historyScore(c) / max historyScore   ∈ [0, 1]
+ *
+ * Visits and history are matched by community identity (federated address),
+ * so a Lemmy community visited through one instance and posted in through
+ * another is one entry; the visited snapshot (the id you actually open) wins.
+ * A community only in history appears as a `learned` entry with `count: 0`.
+ * `exclude` drops candidates (hidden, pinned, NSFW) BEFORE ranking. With no
+ * history this is exactly {@link rankVisits}. Pure.
+ */
+export function blendFrequent(
+  visits: readonly CommunityVisit[],
+  history: readonly HistoryCommunity[],
+  now: number,
+  limit = 8,
+  exclude: (c: CommunityVisit & { key: string }) => boolean = () => false,
+): (CommunityVisit & { learned?: boolean })[] {
+  const totalVisits = visits.reduce((n, v) => n + Math.max(0, v.count), 0);
+  const alpha = historyPriorWeight(totalVisits);
+  const maxH = history.reduce((m, h) => Math.max(m, h.score), 0);
+  const prior = new Map<string, HistoryCommunity>();
+  if (maxH > 0) for (const h of history) prior.set(h.key, h);
+
+  type Cand = { v: CommunityVisit; score: number; learned?: boolean };
+  const out: Cand[] = [];
+  const claimed = new Set<string>();
+  const ranked = visits
+    .map((v) => ({
+      v,
+      key: historyIdentity(v),
+      score: v.count * Math.pow(0.5, (now - v.lastTs) / HALF_LIFE_MS),
+    }))
+    .sort((a, b) => b.score - a.score);
+  for (const { v, key, score } of ranked) {
+    const h = prior.get(key);
+    const merged: CommunityVisit =
+      h && typeof v.nsfw !== "boolean" && typeof h.nsfw === "boolean"
+        ? { ...v, nsfw: h.nsfw }
+        : v;
+    if (exclude({ ...merged, key })) continue;
+    // One visit entry per identity takes the prior (the busiest one).
+    const boost = h && !claimed.has(key) ? alpha * (h.score / maxH) : 0;
+    if (h) claimed.add(key);
+    out.push({ v: merged, score: score + boost });
+  }
+  for (const h of prior.values()) {
+    if (claimed.has(h.key) || h.score / maxH < HISTORY_FLOOR) continue;
+    const v: CommunityVisit = {
+      id: h.id,
+      source: h.source,
+      instance: h.instance,
+      name: h.name,
+      handle: h.handle,
+      ...(h.icon && { icon: h.icon }),
+      ...(typeof h.nsfw === "boolean" && { nsfw: h.nsfw }),
+      count: 0,
+      lastTs: h.lastTs,
+    };
+    if (exclude({ ...v, key: h.key })) continue;
+    out.push({ v, score: alpha * (h.score / maxH), learned: true });
+  }
+  return out
+    .sort((a, b) => b.score - a.score || b.v.lastTs - a.v.lastTs)
+    .slice(0, limit)
+    .map((x) => (x.learned ? { ...x.v, learned: true } : x.v));
 }
 
 function isVisit(v: unknown): v is CommunityVisit {
@@ -305,7 +412,7 @@ export async function backfillCommunityNsfw(
     });
     if (touched) await writeVisits(key, next);
   }
-  return changed;
+  return changed + backfillHistoryNsfw(flags);
 }
 
 /**
@@ -318,11 +425,16 @@ export function frequentHidesNsfw(
   return settings.hideNsfw || settings.hideNsfwFromFrequent;
 }
 
-async function settingsHideNsfw(): Promise<boolean> {
+async function frequentSettings(): Promise<{
+  excludeNsfw: boolean;
+  useHistory: boolean;
+}> {
   try {
-    return frequentHidesNsfw(await loadSettings());
+    const s = await loadSettings();
+    return { excludeNsfw: frequentHidesNsfw(s), useHistory: s.historyFrequent };
   } catch {
-    return true; // settings unreadable: the safe default (on)
+    // Settings unreadable: the safe defaults (NSFW hidden, history on).
+    return { excludeNsfw: true, useHistory: true };
   }
 }
 
@@ -332,6 +444,12 @@ export interface FavoritesOptions {
    * filtered. Omitted → read from settings ({@link frequentHidesNsfw}).
    */
   excludeNsfw?: boolean;
+  /**
+   * Blend learned post/comment/vote history into Frequent
+   * ({@link blendFrequent}). Omitted → the "Use my post history for
+   * Frequent" setting.
+   */
+  useHistory?: boolean;
 }
 
 /** True when a community is manually pinned. */
@@ -341,35 +459,51 @@ export async function isPinned(id: string): Promise<boolean> {
 
 /**
  * The favorites list: manual pins first (in pin order), then the top auto-ranked
- * communities, excluding anything hidden or already pinned (and NSFW ones,
- * per {@link FavoritesOptions.excludeNsfw}). `limit` bounds the auto tail
- * only — pins always all show.
+ * communities ({@link blendFrequent}: visits + learned history), excluding
+ * anything hidden or already pinned (and NSFW ones, per
+ * {@link FavoritesOptions.excludeNsfw}). Hidden and pinned match by id AND
+ * by community identity, so a learned entry for the same community via
+ * another instance stays out too. `limit` bounds the auto tail only — pins
+ * always all show.
  */
 export async function loadFavorites(
   now: number,
   limit = 8,
   opts: FavoritesOptions = {},
 ): Promise<FavoriteEntry[]> {
-  const [visits, pins, hidden, excludeNsfw] = await Promise.all([
+  const needSettings =
+    opts.excludeNsfw === undefined || opts.useHistory === undefined;
+  const [visits, pins, hidden, fromSettings] = await Promise.all([
     loadAll(),
     loadPins(),
     readHidden(),
-    opts.excludeNsfw ?? settingsHideNsfw(),
+    needSettings ? frequentSettings() : null,
   ]);
+  const excludeNsfw = opts.excludeNsfw ?? fromSettings?.excludeNsfw ?? true;
+  const useHistory = opts.useHistory ?? fromSettings?.useHistory ?? true;
+  const history = useHistory ? loadHistoryRanking(now) : [];
   const hiddenSet = new Set(hidden);
   const pinned: FavoriteEntry[] = pins
     .filter((p) => !hiddenSet.has(p.id))
     .map((p) => ({ ...p, pinned: true }));
   const pinnedIds = new Set(pinned.map((p) => p.id));
-  const auto: FavoriteEntry[] = rankVisits(
-    visits.filter(
-      (v) =>
-        !hiddenSet.has(v.id) &&
-        !pinnedIds.has(v.id) &&
-        !(excludeNsfw && v.nsfw === true),
-    ),
+  const pinnedKeys = new Set(pinned.map(historyIdentity));
+  const hiddenKeys = new Set(
+    [...visits, ...pins, ...history]
+      .filter((c) => hiddenSet.has(c.id))
+      .map(historyIdentity),
+  );
+  const auto: FavoriteEntry[] = blendFrequent(
+    visits,
+    history,
     now,
     limit,
+    (c) =>
+      hiddenSet.has(c.id) ||
+      hiddenKeys.has(c.key) ||
+      pinnedIds.has(c.id) ||
+      pinnedKeys.has(c.key) ||
+      (excludeNsfw && c.nsfw === true),
   ).map((v) => ({ ...v, pinned: false }));
   return [...pinned, ...auto];
 }

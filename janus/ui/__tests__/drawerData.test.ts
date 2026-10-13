@@ -9,6 +9,8 @@ import {
   capOriginChips,
   matchesQuery,
   mergeSubscriptionResults,
+  pickActiveCommunities,
+  communityKey,
 } from "../drawerData";
 import type { Community } from "../../core/model";
 
@@ -247,5 +249,71 @@ describe("mergeSubscriptionResults (D1)", () => {
       undefined,
     );
     expect(out.communities).toHaveLength(1);
+  });
+});
+
+describe("pickActiveCommunities", () => {
+  const sub = (name: string, over: Partial<Community> = {}) =>
+    ({
+      id: `lemmy:lemmy.world:community:${name}`,
+      source: "lemmy",
+      instance: "lemmy.world",
+      name,
+      handle: name,
+      isNSFW: false,
+      ...over,
+    }) as unknown as Community;
+  const h = (c: Community, score: number) => ({ key: communityKey(c), score });
+  const none = { shownIds: new Set<string>(), shownKeys: new Set<string>() };
+
+  it("orders subscriptions by history score and caps the list", () => {
+    const subs = ["a", "b", "c", "d"].map((n) => sub(n));
+    const history = [h(subs[2], 9), h(subs[0], 5), h(subs[3], 1)];
+    expect(
+      pickActiveCommunities(subs, history, { ...none, excludeNsfw: true }).map(
+        (c) => c.name,
+      ),
+    ).toEqual(["c", "a", "d"]);
+    expect(
+      pickActiveCommunities(subs, history, {
+        ...none,
+        excludeNsfw: true,
+        limit: 2,
+      }).map((c) => c.name),
+    ).toEqual(["c", "a"]);
+  });
+
+  it("matches by identity across instances and skips what's already shown or NSFW", () => {
+    const viaWorld = sub("tech", {
+      id: "lemmy:lemmy.world:community:7",
+      handle: "tech@lemmy.ml",
+    } as Partial<Community>);
+    const lewd = sub("lewd", { isNSFW: true } as Partial<Community>);
+    const pinned = sub("pinned");
+    const history = [
+      { key: "lemmy:community:tech@lemmy.ml", score: 3 },
+      h(lewd, 9),
+      h(pinned, 8),
+    ];
+    const opts = {
+      shownIds: new Set([pinned.id]),
+      shownKeys: new Set<string>(),
+      excludeNsfw: true,
+    };
+    expect(
+      pickActiveCommunities([viaWorld, lewd, pinned], history, opts).map(
+        (c) => c.name,
+      ),
+    ).toEqual(["tech"]);
+    expect(
+      pickActiveCommunities([viaWorld, lewd, pinned], history, {
+        ...opts,
+        excludeNsfw: false,
+        shownKeys: new Set(["lemmy:community:tech@lemmy.ml"]),
+      }).map((c) => c.name),
+    ).toEqual(["lewd"]);
+    expect(
+      pickActiveCommunities([viaWorld], [], { ...opts, excludeNsfw: false }),
+    ).toEqual([]);
   });
 });

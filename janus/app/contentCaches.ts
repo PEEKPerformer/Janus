@@ -2,6 +2,7 @@ import { createSwrCache, type ListableSwrCache } from "./swrCache";
 import { registerAccountCache, sweepAccountCaches } from "./accountCaches";
 import { FEED_CACHE } from "./feedCache";
 import { INBOX_CACHE, PROFILE_CACHE } from "./userCaches";
+import { removeAccountHistory } from "./historyAffinity";
 
 /**
  * The comments disk cache, shared between its two writers: PostScreen (every
@@ -71,8 +72,9 @@ export function setCommentPageKeeper(
  * user's explicit offline copy (its next refresh re-fetches them).
  */
 export function invalidateAccountCaches(accountKey: string): void {
-  // Naming the stores guarantees they exist (and so are registered).
-  void [FEED_CACHE, PROFILE_CACHE, INBOX_CACHE];
+  // Naming the stores guarantees they exist (and so are registered) —
+  // including the learned post/vote history (historyAffinity).
+  void [FEED_CACHE, PROFILE_CACHE, INBOX_CACHE, removeAccountHistory];
   sweepAccountCaches(accountKey);
   const id = accountKey.toLowerCase();
   SUBSCRIPTIONS_CACHE.removeWhere((k) =>
