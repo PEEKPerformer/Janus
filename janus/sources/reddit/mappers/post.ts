@@ -49,7 +49,11 @@ export function mapPost(child: any): Post {
     instance: S.REDDIT_INSTANCE,
     title: decode(data.title ?? ""),
     author: S.authorRef(data.author),
-    community: S.communityRef(data.subreddit, S.subredditIcon(data.sr_detail)),
+    community: S.communityRef(
+      data.subreddit,
+      S.subredditIcon(data.sr_detail),
+      S.subredditNsfw(data.sr_detail),
+    ),
     createdAt: (data.created ?? 0) * 1000,
     editedAt: data.edited ? data.edited * 1000 : undefined,
     score: data.ups ?? 0,

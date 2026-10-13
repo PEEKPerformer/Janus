@@ -119,6 +119,12 @@ export interface JanusSettings {
   topTimeWindow: TimeWindow;
   defaultCommentSort: string;
   hideNsfw: boolean;
+  /**
+   * Keep NSFW communities out of the drawer's Frequent list (and so out of
+   * Plane Mode's auto-included favorites). Pins are unaffected. Default on;
+   * "Hide NSFW posts" implies it.
+   */
+  hideNsfwFromFrequent: boolean;
   /** Keep NSFW threads out of History (and out of new-comment tracking). */
   excludeNsfwFromHistory: boolean;
   /** Hide posts you've already opened. */
@@ -205,6 +211,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   topTimeWindow: "day",
   defaultCommentSort: "top",
   hideNsfw: false,
+  hideNsfwFromFrequent: true,
   excludeNsfwFromHistory: false,
   hideSeenPosts: false,
   rememberCommunitySort: true,
@@ -378,6 +385,10 @@ export function coerceSettings(raw: unknown): JanusSettings {
     defaultCommentSort:
       typeof o.defaultCommentSort === "string" ? o.defaultCommentSort : "top",
     hideNsfw: typeof o.hideNsfw === "boolean" ? o.hideNsfw : false,
+    hideNsfwFromFrequent:
+      typeof o.hideNsfwFromFrequent === "boolean"
+        ? o.hideNsfwFromFrequent
+        : true,
     excludeNsfwFromHistory:
       typeof o.excludeNsfwFromHistory === "boolean"
         ? o.excludeNsfwFromHistory

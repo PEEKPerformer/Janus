@@ -187,3 +187,21 @@ describe("mapLemmyCommunity", () => {
     expect(c.source).toBe("lemmy");
   });
 });
+
+describe("community NSFW flag on post refs", () => {
+  it("carries Lemmy's community.nsfw onto the post's community ref", () => {
+    expect(mapLemmyPost(localPost, INSTANCE).community.nsfw).toBe(false);
+    const nsfw = {
+      ...localPost,
+      community: { ...localPost.community, nsfw: true },
+    };
+    expect(mapLemmyPost(nsfw, INSTANCE).community.nsfw).toBe(true);
+  });
+
+  it("leaves it unknown when the view omits the flag", () => {
+    const { nsfw: _omit, ...community } = localPost.community;
+    const post = mapLemmyPost({ ...localPost, community }, INSTANCE);
+    expect(post.community.nsfw).toBeUndefined();
+    expect("nsfw" in post.community).toBe(false);
+  });
+});

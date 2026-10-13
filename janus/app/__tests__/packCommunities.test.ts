@@ -25,6 +25,7 @@ import {
   type PackPrefs,
 } from "../packPrefs";
 import { buildPackScope, estimatePackTotal, runPack } from "../packer";
+import { updateSettings } from "../settingsStore";
 import { planSmartPack } from "../packPlanner";
 import { clearPack, listPackedItems } from "../offlinePack";
 
@@ -310,6 +311,35 @@ describe("loadPackCommunities / resolvePackScope (fresh from favorites)", () => 
       [rid("p"), "pinned"],
       [rid("b"), "frequent"],
     ]);
+  });
+
+  it("follows Hide NSFW from Frequent: NSFW frequents don't auto-pack, picks and pins do", async () => {
+    for (let i = 0; i < 4; i++)
+      await recordCommunityVisit({ ...input("lewd"), nsfw: true }, NOW);
+    await recordCommunityVisit({ ...input("lewder"), nsfw: true }, NOW);
+    await visit("tame", 1);
+    await pinCommunity({ ...input("pinnedlewd"), nsfw: true }, NOW);
+    const p = prefs({ communities: [manual("lewder")] });
+    // Default (setting on): only the SFW frequent auto-packs; the manual
+    // pick and the explicit pin stay even though they're NSFW.
+    expect(
+      (await loadPackCommunities(p, NOW)).map((c) => [c.id, c.origin]),
+    ).toEqual([
+      [rid("lewder"), "manual"],
+      [rid("pinnedlewd"), "pinned"],
+      [rid("tame"), "frequent"],
+    ]);
+    // Setting off: the NSFW frequent is back, ranked first.
+    await updateSettings({ hideNsfwFromFrequent: false });
+    expect(ids(await loadPackCommunities(p, NOW))).toEqual([
+      rid("lewder"),
+      rid("pinnedlewd"),
+      rid("lewd"),
+      rid("tame"),
+    ]);
+    // Global Hide NSFW posts wins over the per-list setting.
+    await updateSettings({ hideNsfw: true });
+    expect(ids(await loadPackCommunities(p, NOW))).not.toContain(rid("lewd"));
   });
 
   it("loads enough favorites that exclusions can't starve the limit", async () => {

@@ -61,6 +61,12 @@ export interface CommunityRef {
   /** "r/name" (Reddit) or "name" / "name@instance" (Lemmy local/remote). */
   handle: string;
   icon?: string;
+  /**
+   * Community-level NSFW flag (Reddit `sr_detail.over18`, Lemmy
+   * `community.nsfw`). Absent when the listing didn't say (Reddit comment
+   * rows, the public archive) — unknown, not "safe".
+   */
+  nsfw?: boolean;
 }
 
 export type MediaKind =

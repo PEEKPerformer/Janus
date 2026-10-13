@@ -52,6 +52,18 @@ export function SensitivePage({ navigation }: SettingsPageProps) {
           value={settings.excludeNsfwFromHistory}
           onChange={(v) => set({ excludeNsfwFromHistory: v })}
         />
+        <ToggleRow
+          label="Hide NSFW from Frequent"
+          hint={
+            hidden
+              ? "On while NSFW posts are hidden. Pinned communities still show."
+              : "Keep NSFW communities out of the sidebar's Frequent list and Plane Mode's auto picks. Pinned communities still show."
+          }
+          value={hidden || settings.hideNsfwFromFrequent}
+          onChange={(v) => set({ hideNsfwFromFrequent: v })}
+          disabled={hidden}
+          testID="toggle-hide-nsfw-frequent"
+        />
       </SettingsGroup>
       <SettingsGroup header="Spoilers">
         <ToggleRow

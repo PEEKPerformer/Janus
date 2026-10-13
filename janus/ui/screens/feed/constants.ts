@@ -12,6 +12,7 @@ export function recordCommunity(c: Community): void {
       name: c.name,
       handle: c.handle,
       icon: c.icon,
+      nsfw: c.isNSFW,
     },
     Date.now(),
   );

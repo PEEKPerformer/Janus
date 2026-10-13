@@ -449,6 +449,33 @@ describe("CommunityDrawer", () => {
     );
   });
 
+  it("keeps NSFW communities out of Frequent, backfilling old visits from subscriptions", async () => {
+    const visitOf = (name: string, nsfw?: boolean) => ({
+      id: `lemmy:lemmy.world:community:${name}`,
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      name,
+      handle: name,
+      ...(nsfw !== undefined && { nsfw }),
+    });
+    await recordCommunityVisit(visitOf("memes", false), Date.now());
+    await recordCommunityVisit(visitOf("lewd", true), Date.now());
+    // Recorded before the flag existed; the subscription list knows it.
+    await recordCommunityVisit(visitOf("spicy"), Date.now());
+    const spicy = { ...lemmyCom("spicy"), isNSFW: true } as Community;
+    renderDrawer({}, { adapters: signedInLemmy([spicy]) });
+    await screen.findByLabelText("memes on lemmy.world");
+    expect(screen.queryByLabelText("lewd on lemmy.world")).toBeNull();
+    // Only the COMMUNITIES row is left once the backfill re-ranks Frequent.
+    await waitFor(
+      () =>
+        expect(screen.getAllByLabelText("spicy on lemmy.world")).toHaveLength(
+          1,
+        ),
+      { timeout: 5000 },
+    );
+  });
+
   it("Frequent collapses from its header", async () => {
     await recordCommunityVisit(
       {

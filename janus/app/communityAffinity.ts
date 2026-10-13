@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { createMMKV } from "react-native-mmkv";
 import type { SourceKind } from "../core/ids";
+import { loadSettings, type JanusSettings } from "./settingsStore";
 
 /**
  * Favorites — auto-ranked by usage, with manual pin/remove on top.
@@ -19,6 +20,15 @@ import type { SourceKind } from "../core/ids";
  *
  * Everything is stored as community snapshots so rows render without re-fetching.
  *
+ * NSFW: each snapshot remembers whether its community is NSFW (`nsfw`), taken
+ * from the community's own flag when the visit carries one, else inferred from
+ * an NSFW post (`nsfwInferred`, overridden by the next community-level flag).
+ * Frequent leaves NSFW communities out while "Hide NSFW from Frequent" (default
+ * on) or the global "Hide NSFW posts" is on; pins always stay — pinning is an
+ * explicit choice. Entries recorded before the flag existed are unknown and
+ * fill in on their next visit (or from a subscription list, see
+ * {@link backfillCommunityNsfw}) — no network lookups.
+ *
  * Storage: MMKV (synchronous, no size cap). These lists used to live in the
  * iOS Keychain via SecureStore — slow, and the visit list (up to 200 snapshots)
  * blew through SecureStore's 2 KB guidance on every post open. The first read
@@ -32,6 +42,10 @@ export interface CommunityVisit {
   name: string;
   handle: string;
   icon?: string;
+  /** Community is NSFW; absent = unknown (recorded before the flag existed). */
+  nsfw?: boolean;
+  /** `nsfw` was inferred from an NSFW post, not the community's own flag. */
+  nsfwInferred?: boolean;
   count: number;
   lastTs: number;
 }
@@ -41,7 +55,17 @@ export interface FavoriteEntry extends CommunityVisit {
   pinned: boolean;
 }
 
-export type VisitInput = Omit<CommunityVisit, "count" | "lastTs">;
+export type VisitInput = Omit<
+  CommunityVisit,
+  "count" | "lastTs" | "nsfwInferred"
+> & {
+  /**
+   * The opened POST is NSFW. Never stored; only used to infer the community's
+   * flag when `nsfw` (the community-level flag) is unknown on both the input
+   * and the stored entry.
+   */
+  postNsfw?: boolean;
+};
 
 const KEY = "janus.communityVisits.v1";
 const PIN_KEY = "janus.pinnedCommunities.v1"; // manual pins (snapshots, newest first)
@@ -153,6 +177,35 @@ async function writeHidden(ids: string[]): Promise<void> {
   writeJson(HIDE_KEY, ids.slice(0, CAP));
 }
 
+/**
+ * The NSFW fields after a visit: a community-level flag always wins (and
+ * clears an inference); otherwise a known community-level flag is kept; an
+ * NSFW post marks an unknown (or already inferred) community as inferred NSFW.
+ */
+function nsfwFields(
+  existing: Pick<CommunityVisit, "nsfw" | "nsfwInferred"> | undefined,
+  input: VisitInput,
+): Pick<CommunityVisit, "nsfw" | "nsfwInferred"> {
+  if (typeof input.nsfw === "boolean") return { nsfw: input.nsfw };
+  if (typeof existing?.nsfw === "boolean" && !existing.nsfwInferred)
+    return { nsfw: existing.nsfw };
+  if (input.postNsfw || existing?.nsfwInferred)
+    return { nsfw: true, nsfwInferred: true };
+  return {};
+}
+
+/** A snapshot from `input`, minus the transient/undefined fields. */
+function snapshot(
+  base: CommunityVisit | undefined,
+  input: VisitInput,
+): Omit<CommunityVisit, "count" | "lastTs"> {
+  const { postNsfw: _post, nsfw: _nsfw, ...rest } = input;
+  const out = { ...base, ...rest };
+  delete out.nsfw;
+  delete out.nsfwInferred;
+  return { ...out, ...nsfwFields(base, input) };
+}
+
 /** Record one visit to a community, merging into the existing counter. */
 export async function recordCommunityVisit(
   input: VisitInput,
@@ -160,9 +213,11 @@ export async function recordCommunityVisit(
 ): Promise<void> {
   const all = await loadAll();
   const existing = all.find((v) => v.id === input.id);
-  const next: CommunityVisit = existing
-    ? { ...existing, ...input, count: existing.count + 1, lastTs: now }
-    : { ...input, count: 1, lastTs: now };
+  const next: CommunityVisit = {
+    ...snapshot(existing, input),
+    count: (existing?.count ?? 0) + 1,
+    lastTs: now,
+  };
   const merged = [next, ...all.filter((v) => v.id !== input.id)];
   // Bound the store: keep the most-recently-touched CAP entries.
   const bounded = merged.sort((a, b) => b.lastTs - a.lastTs);
@@ -179,9 +234,11 @@ export async function pinCommunity(
 ): Promise<void> {
   const pins = await loadPins();
   const existing = pins.find((p) => p.id === input.id);
-  const next: CommunityVisit = existing
-    ? { ...existing, ...input }
-    : { ...input, count: 0, lastTs: now };
+  const next: CommunityVisit = {
+    ...snapshot(existing, input),
+    count: existing?.count ?? 0,
+    lastTs: existing?.lastTs ?? now,
+  };
   await writeVisits(PIN_KEY, [next, ...pins.filter((p) => p.id !== input.id)]);
   const hidden = await readHidden();
   if (hidden.includes(input.id)) {
@@ -222,6 +279,61 @@ export async function removeFavorite(id: string): Promise<void> {
   await hideFromFavorites(id);
 }
 
+/**
+ * Fill in the community-level NSFW flag on stored visits/pins from Community
+ * objects the caller already has in hand (e.g. the subscription list) — no
+ * network. Only unknown or post-inferred flags are touched. Returns how many
+ * entries changed.
+ */
+export async function backfillCommunityNsfw(
+  communities: readonly { id: string; isNSFW: boolean }[],
+): Promise<number> {
+  const flags = new Map(communities.map((c) => [c.id, c.isNSFW]));
+  if (flags.size === 0) return 0;
+  let changed = 0;
+  for (const key of [KEY, PIN_KEY]) {
+    const list = await readVisits(key);
+    let touched = false;
+    const next = list.map((v) => {
+      const flag = flags.get(v.id);
+      if (flag === undefined) return v;
+      if (typeof v.nsfw === "boolean" && !v.nsfwInferred) return v;
+      touched = true;
+      changed++;
+      const { nsfwInferred: _inferred, ...rest } = v;
+      return { ...rest, nsfw: flag };
+    });
+    if (touched) await writeVisits(key, next);
+  }
+  return changed;
+}
+
+/**
+ * Whether Frequent leaves NSFW communities out: "Hide NSFW from Frequent", or
+ * the global "Hide NSFW posts" (which wins regardless).
+ */
+export function frequentHidesNsfw(
+  settings: Pick<JanusSettings, "hideNsfw" | "hideNsfwFromFrequent">,
+): boolean {
+  return settings.hideNsfw || settings.hideNsfwFromFrequent;
+}
+
+async function settingsHideNsfw(): Promise<boolean> {
+  try {
+    return frequentHidesNsfw(await loadSettings());
+  } catch {
+    return true; // settings unreadable: the safe default (on)
+  }
+}
+
+export interface FavoritesOptions {
+  /**
+   * Leave NSFW communities out of the auto (Frequent) tail. Pins are never
+   * filtered. Omitted → read from settings ({@link frequentHidesNsfw}).
+   */
+  excludeNsfw?: boolean;
+}
+
 /** True when a community is manually pinned. */
 export async function isPinned(id: string): Promise<boolean> {
   return (await loadPins()).some((p) => p.id === id);
@@ -229,17 +341,20 @@ export async function isPinned(id: string): Promise<boolean> {
 
 /**
  * The favorites list: manual pins first (in pin order), then the top auto-ranked
- * communities, excluding anything hidden or already pinned. `limit` bounds the
- * auto tail only — pins always all show.
+ * communities, excluding anything hidden or already pinned (and NSFW ones,
+ * per {@link FavoritesOptions.excludeNsfw}). `limit` bounds the auto tail
+ * only — pins always all show.
  */
 export async function loadFavorites(
   now: number,
   limit = 8,
+  opts: FavoritesOptions = {},
 ): Promise<FavoriteEntry[]> {
-  const [visits, pins, hidden] = await Promise.all([
+  const [visits, pins, hidden, excludeNsfw] = await Promise.all([
     loadAll(),
     loadPins(),
     readHidden(),
+    opts.excludeNsfw ?? settingsHideNsfw(),
   ]);
   const hiddenSet = new Set(hidden);
   const pinned: FavoriteEntry[] = pins
@@ -247,7 +362,12 @@ export async function loadFavorites(
     .map((p) => ({ ...p, pinned: true }));
   const pinnedIds = new Set(pinned.map((p) => p.id));
   const auto: FavoriteEntry[] = rankVisits(
-    visits.filter((v) => !hiddenSet.has(v.id) && !pinnedIds.has(v.id)),
+    visits.filter(
+      (v) =>
+        !hiddenSet.has(v.id) &&
+        !pinnedIds.has(v.id) &&
+        !(excludeNsfw && v.nsfw === true),
+    ),
     now,
     limit,
   ).map((v) => ({ ...v, pinned: false }));
@@ -261,8 +381,9 @@ export async function loadFavorites(
 export async function loadPinnedAndFrequent(
   now: number,
   limit = 5,
+  opts: FavoritesOptions = {},
 ): Promise<{ pinned: FavoriteEntry[]; frequent: FavoriteEntry[] }> {
-  const all = await loadFavorites(now, limit);
+  const all = await loadFavorites(now, limit, opts);
   return {
     pinned: all.filter((f) => f.pinned),
     frequent: all.filter((f) => !f.pinned),

@@ -96,6 +96,7 @@ function communityRef(instance: string, community: any): CommunityRef {
     name: community.name,
     handle: handle(community.name, !!community.local, community.actor_id ?? ""),
     icon: community.icon || undefined,
+    ...(typeof community.nsfw === "boolean" && { nsfw: community.nsfw }),
   };
 }
 

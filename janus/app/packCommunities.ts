@@ -20,6 +20,9 @@ import { COMMUNITY_CAP, type PackCommunity, type PackPrefs } from "./packPrefs";
  * Rules:
  *  - "Hide from Frequent" (and Remove from favorites) is honoured: hidden
  *    communities never come back here (communityAffinity.loadFavorites).
+ *  - So is "Hide NSFW from Frequent" (and the global "Hide NSFW posts"):
+ *    loadFavorites leaves NSFW communities out of the frequent tail, so they
+ *    aren't auto-packed. Pins and manual picks are explicit and still pack.
  *  - Communities you switched off in Plane Mode (`excludedFrequent`) are
  *    skipped, and the next favorite takes the slot.
  *  - De-duplicated by community IDENTITY, not just JanusId: the same Lemmy

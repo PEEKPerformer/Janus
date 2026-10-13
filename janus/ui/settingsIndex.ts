@@ -350,6 +350,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["nsfw", "reel", "gallery", "unblur"],
   },
   {
+    id: "sensitive.frequent",
+    label: "Hide NSFW from Frequent",
+    page: "sensitive",
+    keywords: ["nsfw", "frequent", "favorites", "sidebar", "drawer", "plane"],
+  },
+  {
     id: "sensitive.spoilers",
     label: "Blur spoilers",
     page: "sensitive",

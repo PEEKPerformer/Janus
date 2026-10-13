@@ -351,3 +351,22 @@ describe("mapPost — animated media (gifs and videos)", () => {
     });
   });
 });
+
+describe("community NSFW flag (sr_detail.over18)", () => {
+  const withDetail = (sr_detail: unknown, over_18 = false) => ({
+    kind: "t3",
+    data: { ...selfChild.data, sr_detail, over_18 },
+  });
+
+  it("maps sr_detail.over18 onto the post's community ref", () => {
+    expect(mapPost(withDetail({ over18: true })).community.nsfw).toBe(true);
+    expect(mapPost(withDetail({ over18: false })).community.nsfw).toBe(false);
+  });
+
+  it("is unknown without sr_detail — a post's own over_18 isn't the sub's", () => {
+    const post = mapPost(withDetail(undefined, true));
+    expect(post.isNSFW).toBe(true);
+    expect(post.community.nsfw).toBeUndefined();
+    expect(mapPost(withDetail({})).community.nsfw).toBeUndefined();
+  });
+});

@@ -58,12 +58,17 @@ export function authorRef(author: string): AuthorRef {
   return { id: rid("user", author), username: author, handle: `u/${author}` };
 }
 
-export function communityRef(subreddit: string, icon?: string): CommunityRef {
+export function communityRef(
+  subreddit: string,
+  icon?: string,
+  nsfw?: boolean,
+): CommunityRef {
   return {
     id: rid("community", subreddit),
     name: subreddit,
     handle: `r/${subreddit}`,
     icon: icon || undefined,
+    ...(nsfw !== undefined && { nsfw }),
   };
 }
 
@@ -105,6 +110,14 @@ export function subredditIcon(srDetail: any): string | undefined {
   const community = srDetail.community_icon as string | undefined;
   if (community) return community.split("?")[0];
   return (srDetail.icon_img as string | undefined) || undefined;
+}
+
+/**
+ * The subreddit's own NSFW flag from an expanded `sr_detail` (`over18`), or
+ * undefined when the listing carried no sr_detail (comment rows, archive).
+ */
+export function subredditNsfw(srDetail: any): boolean | undefined {
+  return typeof srDetail?.over18 === "boolean" ? srDetail.over18 : undefined;
 }
 
 export interface ExtractedMedia {

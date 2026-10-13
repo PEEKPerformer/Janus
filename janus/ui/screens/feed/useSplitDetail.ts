@@ -106,6 +106,10 @@ export function useSplitDetail({
         name: post.community.name,
         handle: post.community.handle,
         icon: post.community.icon,
+        // The community's own flag when the listing had it; the post's NSFW
+        // mark only fills in for an unknown one (communityAffinity).
+        nsfw: post.community.nsfw,
+        postNsfw: post.isNSFW,
       },
       Date.now(),
     );

@@ -47,9 +47,12 @@ import {
   sortCommunities,
 } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
+import { useSettings } from "../SettingsContext";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { resolveCommunityRef } from "../communityNav";
 import {
+  backfillCommunityNsfw,
+  frequentHidesNsfw,
   hideFromFavorites,
   loadPinnedAndFrequent,
   pinCommunity,
@@ -541,16 +544,25 @@ function CommunityDrawerImpl({
 
   // Favorites: manual pins, then usage-ranked auto picks. Re-read on each open
   // and after any pin/hide (the always-open sidebar: on each selection).
+  // NSFW communities stay out of Frequent per Sensitive Content settings;
+  // visits recorded before the NSFW flag existed learn it from the
+  // subscription list already in hand first (no network).
+  const { settings } = useSettings();
+  const excludeNsfw = frequentHidesNsfw(settings);
   const [favVersion, setFavVersion] = useState(0);
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   const { data: favs } = useAsync(async () => {
     if (!everOpened) return { pinned: [], frequent: [] };
-    return loadPinnedAndFrequent(Date.now(), FREQUENT_LIMIT);
+    if (subscriptions.length)
+      await backfillCommunityNsfw(subscriptions).catch(() => 0);
+    return loadPinnedAndFrequent(Date.now(), FREQUENT_LIMIT, { excludeNsfw });
   }, [
     everOpened,
     open,
     accountVersion,
     favVersion,
+    excludeNsfw,
+    subscriptions,
     sidebar ? currentCommunityId : undefined,
   ]);
   const pinned = favs?.pinned ?? [];

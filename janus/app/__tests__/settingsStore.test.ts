@@ -58,6 +58,20 @@ describe("coerceSettings", () => {
     expect(s.hideNsfw).toBe(true);
   });
 
+  it("Hide NSFW from Frequent: ON for old blobs and garbage, keeps an explicit off", () => {
+    expect(DEFAULT_SETTINGS.hideNsfwFromFrequent).toBe(true);
+    // A blob saved before the setting existed.
+    expect(
+      coerceSettings({ hideNsfw: false, blurNsfw: true }).hideNsfwFromFrequent,
+    ).toBe(true);
+    expect(
+      coerceSettings({ hideNsfwFromFrequent: "nope" }).hideNsfwFromFrequent,
+    ).toBe(true);
+    expect(
+      coerceSettings({ hideNsfwFromFrequent: false }).hideNsfwFromFrequent,
+    ).toBe(false);
+  });
+
   it("falls back on unknown enum values", () => {
     const s = coerceSettings({
       postLayout: "ultra",
