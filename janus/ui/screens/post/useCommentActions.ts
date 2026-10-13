@@ -22,6 +22,7 @@ import { commentShareUrl } from "../../links";
 import { openReportFor } from "../../reportFlow";
 import { markdownToPlainText } from "../../components/Markdown";
 import { toastFailed, toastSignIn, toastSuccess } from "./feedback";
+import { noteUsage, noteVote } from "../../../app/usageStats";
 
 function setToggled<T>(prev: Set<T>, id: T, on: boolean): Set<T> {
   const next = new Set(prev);
@@ -77,8 +78,10 @@ export function useCommentActions({
       const cur = effectiveVote(comment, votesRef.current);
       const optimistic = { vote: next, score: cur.score + (next - cur.vote) };
       setVotes((prev) => new Map(prev).set(comment.id, optimistic));
-      if (next !== 0 && next !== cur.vote)
+      if (next !== 0 && next !== cur.vote) {
+        noteVote(next);
         track("vote", { source: comment.source, target: "comment", dir: next });
+      }
       // Offline: keep the optimistic state, queue the vote for landing.
       if (isOffline()) {
         enqueueVote(comment.id, next, Date.now(), commentVoteTitle(post.title));
@@ -131,6 +134,7 @@ export function useCommentActions({
       }
       const next = !(savedRef.current.get(comment.id) ?? comment.saved);
       setSaved((prev) => new Map(prev).set(comment.id, next));
+      if (next) noteUsage("saves");
       adapter
         .save(comment.id, next)
         .then(() => toastSuccess(next ? "Saved" : "Unsaved"))

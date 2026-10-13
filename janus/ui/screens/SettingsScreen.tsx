@@ -24,6 +24,8 @@ import {
 import { getAiLensPolicy } from "../../app/aiLensPolicy";
 import { aiLensStatus } from "../../app/aiLensService";
 import { getPackPrefs } from "../../app/packPrefs";
+import { getUsageStats, isUsageTracking } from "../../app/usageStats";
+import { distanceSummary } from "../../app/usageDistance";
 import {
   SettingsPageLayout,
   openSettingsPage,
@@ -68,6 +70,14 @@ export function SettingsScreen({ navigation }: Props) {
     [focusTick],
   );
   const packRefresh = useMemo(() => getPackPrefs().autoRefresh, [focusTick]);
+  // "Your Janus" teaser: how far you've scrolled, re-read on every return.
+  const scrolled = useMemo(() => {
+    if (!isUsageTracking()) return null;
+    const points = getUsageStats().scrollPoints;
+    return points > 0
+      ? `You've scrolled ${distanceSummary(points).distance.spoken}`
+      : null;
+  }, [focusTick]);
 
   const results = useMemo(() => searchSettings(query), [query]);
   // VoiceOver: speak the result count once typing pauses (A29).
@@ -318,6 +328,14 @@ export function SettingsScreen({ navigation }: Props) {
           </SettingsGroup>
 
           <SettingsGroup header="General">
+            <ListRow
+              title="Your Janus"
+              subtitle={scrolled ?? undefined}
+              icon="stats-chart-outline"
+              accessory="chevron"
+              onPress={() => navigation.navigate("Stats")}
+              testID="settings-row-your-janus"
+            />
             {hapticsRow}
             <NavRow
               title="Privacy & Data"

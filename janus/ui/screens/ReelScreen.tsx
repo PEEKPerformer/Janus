@@ -57,6 +57,8 @@ import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
 import { JText } from "../components/JText";
 import { showToast, ToastHost } from "../components/Toast";
+import { noteUsage, noteVote } from "../../app/usageStats";
+import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -245,6 +247,10 @@ export function ReelScreen({ route, navigation }: Props) {
     if (!post) return;
     setActiveId(post.id);
     markSeen(post.id);
+    // "Your Janus": a landed image post is an image viewed (videos count
+    // when they start playing, in ReelVideo).
+    if (post.media.some((m) => m.kind === "image" || m.kind === "gallery"))
+      noteUsage("imagesViewed");
     reportReelActive(post.id, sessionId);
   };
   useEffect(() => {
@@ -287,6 +293,8 @@ export function ReelScreen({ route, navigation }: Props) {
     );
     playHaptic("light");
     commit(post, { ...voted, saved: cur.saved });
+    if (voted.userVote !== 0 && voted.userVote !== cur.userVote)
+      noteVote(voted.userVote);
     // Offline / transient drop: keep the optimistic state, queue for landing.
     if (isOffline()) {
       enqueueVote(post.id, voted.userVote, Date.now(), post.title);
@@ -324,6 +332,7 @@ export function ReelScreen({ route, navigation }: Props) {
     const nextSaved = !cur.saved;
     playHaptic("light");
     commit(post, { ...cur, saved: nextSaved });
+    if (nextSaved) noteUsage("saves");
     adapterForEntity(post)
       .save(post.id, nextSaved)
       .catch(() => {
@@ -332,6 +341,7 @@ export function ReelScreen({ route, navigation }: Props) {
       });
   };
 
+  const odometer = useScrollOdometer("reel");
   const onMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.y / pageH);
     const post = reelPosts[i];
@@ -406,6 +416,8 @@ export function ReelScreen({ route, navigation }: Props) {
         initialScrollIndex={start}
         onMomentumScrollEnd={onMomentumScrollEnd}
         onScrollEndDrag={onScrollEndDrag}
+        onScroll={odometer.onScroll}
+        scrollEventThrottle={odometer.scrollEventThrottle}
         onEndReached={session?.loadMore ? () => session.loadMore?.() : null}
         onEndReachedThreshold={2}
         windowSize={3}
@@ -931,6 +943,7 @@ function ReelVideo({
     try {
       if (shouldPlay) {
         player.play();
+        if (!startedRef.current && !isGif) noteUsage("videosPlayed");
         startedRef.current = true;
       } else if (startedRef.current) {
         player.pause();

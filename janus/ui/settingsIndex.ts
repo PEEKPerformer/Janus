@@ -416,10 +416,22 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   },
   {
     id: "route.stats",
-    label: "Usage stats",
+    label: "Your Janus stats",
     page: "privacy",
     route: "Stats",
-    keywords: ["stats", "activity", "statistics", "time"],
+    keywords: [
+      "stats",
+      "usage",
+      "activity",
+      "statistics",
+      "time",
+      "distance",
+      "scrolled",
+      "miles",
+      "streak",
+      "track my activity",
+      "reset stats",
+    ],
   },
   // Privacy & Data
   {
@@ -440,6 +452,28 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       "removed",
       "deleted",
     ],
+  },
+  {
+    id: "privacy.historyFrequent",
+    label: "Use my post history for Frequent",
+    page: "privacy",
+    keywords: [
+      "frequent",
+      "favorites",
+      "history",
+      "posts",
+      "comments",
+      "votes",
+      "upvotes",
+      "learned",
+      "active",
+    ],
+  },
+  {
+    id: "privacy.clearLearnedHistory",
+    label: "Clear learned history",
+    page: "privacy",
+    keywords: ["frequent", "history", "learned", "clear", "votes"],
   },
   {
     id: "privacy.imageCache",

@@ -32,7 +32,13 @@ import {
   withMember,
 } from "../screens/settings/GroupDetailPage";
 import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
-import type { Community } from "../../core/model";
+import type { Community, Post } from "../../core/model";
+import type { SourceAdapter } from "../../core/adapter";
+import {
+  loadHistoryRanking,
+  readAccountHistory,
+  refreshAccountHistory,
+} from "../../app/historyAffinity";
 
 const nav = mockNavigation as any;
 
@@ -358,8 +364,70 @@ describe("Privacy & Data", () => {
     await renderPage(<PrivacyPage navigation={nav} />);
     fireEvent.press(screen.getByLabelText("Browsing history"));
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("History");
-    fireEvent.press(screen.getByLabelText("Usage stats"));
+    fireEvent.press(screen.getByLabelText("Your Janus"));
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("Stats");
+  });
+});
+
+describe("Privacy & Data: learned history for Frequent", () => {
+  const me = {
+    id: "reddit:www.reddit.com:user:me",
+    source: "reddit" as const,
+    instance: "www.reddit.com",
+    username: "me",
+    isGuest: false,
+  };
+
+  it("explains it in a footer and toggles 'Use my post history for Frequent'", async () => {
+    await renderPage(<PrivacyPage navigation={nav} />);
+    expect(
+      screen.getByText(
+        "Frequent also learns from your own posts, comments and votes on this device.",
+      ),
+    ).toBeTruthy();
+    const toggle = screen.getByRole("switch", {
+      name: "Use my post history for Frequent",
+    });
+    expect(current.historyFrequent).toBe(true);
+    await act(async () => {
+      fireEvent.press(toggle);
+    });
+    expect(current.historyFrequent).toBe(false);
+  });
+
+  it("'Clear learned history' confirms, then forgets it until the weekly refresh", async () => {
+    const items = [
+      {
+        title: "mine",
+        community: {
+          id: "reddit:www.reddit.com:community:rust",
+          name: "rust",
+          handle: "r/rust",
+        },
+        createdAt: Date.now(),
+        isNSFW: false,
+      } as unknown as Post,
+    ];
+    const reddit = {
+      ...makeAdapters().reddit,
+      account: me,
+      getUserContent: async () => ({ items }),
+    } as unknown as SourceAdapter;
+    await refreshAccountHistory(reddit, Date.now());
+    expect(loadHistoryRanking(Date.now())).toHaveLength(1);
+    await renderPage(<PrivacyPage navigation={nav} />, {
+      manager: AccountManager.fromAdapters({
+        reddit,
+        lemmy: makeAdapters().lemmy,
+      }),
+    });
+    fireEvent.press(screen.getByTestId("clear-learned-history"));
+    expect(alertSpy.mock.calls.at(-1)![0]).toBe("Clear learned history?");
+    expect(loadHistoryRanking(Date.now())).toHaveLength(1);
+    await pressAlertButton("Clear");
+    expect(loadHistoryRanking(Date.now())).toEqual([]);
+    // Kept as an empty, freshly dated record: not relearned right away.
+    expect(readAccountHistory(me.id)?.communities).toEqual([]);
   });
 });
 

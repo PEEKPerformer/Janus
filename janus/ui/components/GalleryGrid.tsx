@@ -25,6 +25,8 @@ import { playHaptic } from "../haptics";
 import { useOffline } from "../hooks";
 import { isPackedPost } from "../../app/offlinePack";
 import { usePackImage } from "../usePackImage";
+import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
+import { notePostsSeen } from "../../app/usageStats";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import {
   gridSource,
@@ -187,6 +189,12 @@ export function GalleryGrid({
   const targetPx = targetPixels(imgW);
   const cells = useMemo(() => galleryCells(posts), [posts]);
   const listRef = useRef<FlashListRef<GalleryCell>>(null);
+  // "Your Janus": distance scrolled + posts that came into view.
+  const odometer = useScrollOdometer("gallery");
+  const countSeen = useViewableCounter<GalleryCell>(
+    (c) => c.post.id,
+    (c) => notePostsSeen(c.post.source),
+  );
   // Heights stay deterministic: each cell's ratio (post data, else one
   // measured on an earlier load) is decided once per mount and never changes
   // under a laid-out cell when a measurement lands.
@@ -335,6 +343,10 @@ export function GalleryGrid({
         }}
         onEndReached={onEndReached}
         onEndReachedThreshold={1.5}
+        onScroll={odometer.onScroll}
+        scrollEventThrottle={odometer.scrollEventThrottle}
+        viewabilityConfig={SEEN_VIEWABILITY}
+        onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
         refreshing={refreshing}
         onRefresh={onRefresh}
         maintainVisibleContentPosition={{ disabled: true }}
@@ -568,6 +580,12 @@ const GalleryCellView = React.memo(function GalleryCellView({
 });
 
 const INSET = CELL_PAD + 6;
+
+/** A cell counts as seen once half of it has been on screen for 250 ms. */
+const SEEN_VIEWABILITY = {
+  itemVisiblePercentThreshold: 50,
+  minimumViewTime: 250,
+};
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

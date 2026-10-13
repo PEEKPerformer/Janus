@@ -51,6 +51,8 @@ import { WatchResultsScreen } from "./screens/WatchResultsScreen";
 import { MergedDiscussionScreen } from "./screens/MergedDiscussionScreen";
 import { DeepLinkHandler } from "./DeepLinkHandler";
 import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
+import { HistoryAffinityService } from "./HistoryAffinityService";
+import { UsageStatsService } from "./UsageStatsService";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import RedditCookies from "../sources/reddit/RedditCookies";
@@ -270,6 +272,8 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
             if (navRef.isReady()) navRef.navigate("PlaneMode");
           }}
         />
+        <HistoryAffinityService />
+        <UsageStatsService />
         <ToastProvider>
           <NavShell />
           <LoginHost />

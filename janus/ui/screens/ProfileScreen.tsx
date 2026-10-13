@@ -61,6 +61,7 @@ import { useAiLensVerdicts } from "../useAiLensVerdicts";
 import { AiLensChip } from "../components/AiLensChip";
 import { chipLabelFor } from "../../app/aiLensPolicy";
 import { subjectFromComment, subjectFromPost } from "../../app/aiLensAutoMute";
+import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
@@ -115,6 +116,8 @@ function ArchiveBanner({
 }
 
 export function ProfileScreen({ route, navigation }: Props) {
+  // "Your Janus" distance scrolled.
+  const odometer = useScrollOdometer("profile");
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -779,6 +782,8 @@ export function ProfileScreen({ route, navigation }: Props) {
         <FlashList
           data={archive.items}
           keyExtractor={(item) => item.id}
+          onScroll={odometer.onScroll}
+          scrollEventThrottle={odometer.scrollEventThrottle}
           extraData={aiKey}
           ListHeaderComponent={
             <ArchiveBanner handle={handle} whatTab={whatTab} />
@@ -887,6 +892,8 @@ export function ProfileScreen({ route, navigation }: Props) {
       <FlashList
         data={items}
         keyExtractor={(item) => item.id}
+        onScroll={odometer.onScroll}
+        scrollEventThrottle={odometer.scrollEventThrottle}
         extraData={`${catVersion}-${activeCat}-${aiKey}`}
         ListHeaderComponent={savedChips}
         renderItem={({ item }) =>

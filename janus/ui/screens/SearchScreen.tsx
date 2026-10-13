@@ -40,6 +40,7 @@ import {
   type WatchSource,
 } from "../../app/savedSearches";
 import { useReadableInsets } from "../layout";
+import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
@@ -73,6 +74,8 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
  * just the active source. Debounced, with a request-id race guard.
  */
 export function SearchScreen({ navigation, route }: Props) {
+  // "Your Janus" distance scrolled.
+  const odometer = useScrollOdometer("search");
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -702,6 +705,8 @@ export function SearchScreen({ navigation, route }: Props) {
         <FlashList
           data={showTrending ? trending : results}
           keyExtractor={(item) => item.id}
+          onScroll={odometer.onScroll}
+          scrollEventThrottle={odometer.scrollEventThrottle}
           keyboardDismissMode="on-drag"
           renderItem={renderItem}
           ListHeaderComponent={

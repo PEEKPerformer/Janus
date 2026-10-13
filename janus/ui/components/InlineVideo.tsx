@@ -7,6 +7,7 @@ import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
 import { useReduceMotion, isReduceMotionOn } from "../motion";
+import { noteUsage } from "../../app/usageStats";
 
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
@@ -53,6 +54,10 @@ export function InlineVideo({
     if (reduceMotion && active && !userStarted.current) setActive(false);
   }, [reduceMotion, active]);
   const ratio = Math.min(Math.max(aspectRatio, 0.5), 1.9);
+  // "Your Janus": every start of a real video (not a GIF loop) is a play.
+  useEffect(() => {
+    if (active && !gif) noteUsage("videosPlayed");
+  }, [active, gif]);
 
   if (active) {
     return (

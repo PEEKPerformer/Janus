@@ -15,6 +15,7 @@ import type { Post } from "../../../core/model";
 import type { AdapterForEntity, VoteOverlay } from "./types";
 import { showToast } from "../../components/Toast";
 import { announce, isScreenReaderOn } from "../../a11y";
+import { noteUsage, noteVote } from "../../../app/usageStats";
 
 /** What VoiceOver hears after a vote lands optimistically. */
 function voteWord(next: number, prev: number): string {
@@ -84,12 +85,14 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
     }));
     if (isScreenReaderOn() && voted.userVote !== cur.userVote)
       announce(voteWord(voted.userVote, cur.userVote));
-    if (voted.userVote !== 0 && voted.userVote !== cur.userVote)
+    if (voted.userVote !== 0 && voted.userVote !== cur.userVote) {
+      noteVote(voted.userVote);
       track("vote", {
         source: post.source,
         target: "post",
         dir: voted.userVote,
       });
+    }
     // Offline: keep the optimistic state and queue the vote for landing.
     if (isOffline()) {
       enqueueVote(post.id, voted.userVote);
@@ -142,6 +145,7 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
       },
     }));
     if (isScreenReaderOn()) announce(nextSaved ? "Saved" : "Unsaved");
+    if (nextSaved) noteUsage("saves");
     adapterForEntity(post)
       .save(post.id, nextSaved)
       .catch(() => {

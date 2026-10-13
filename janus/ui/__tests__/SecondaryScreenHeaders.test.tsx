@@ -28,10 +28,10 @@ describe("secondary screens use the shared ScreenHeader", () => {
         route={mockRoute() as never}
       />,
     );
-    getByRole("header", { name: "Your activity" });
+    getByRole("header", { name: "Your Janus" });
     fireEvent.press(getByLabelText("Back"));
     expect(nav.goBack).toHaveBeenCalledTimes(1);
-    await findByText("Posts read");
+    await findByText("Posts seen");
   });
 
   it("Read Later: empty queue shows the empty state and no Clear action", async () => {

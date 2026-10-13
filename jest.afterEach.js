@@ -49,6 +49,14 @@ afterEach(() => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // "Your Janus" usage stats: the pending batch, its flush timer and the
+  // cached opt-out (its MMKV store was cleared above).
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/usageStats").__resetUsageMemory();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
   // The cached Reduce Motion answer (motion.ts): re-query per test, so a
   // test's isReduceMotionEnabled spy applies.
   try {

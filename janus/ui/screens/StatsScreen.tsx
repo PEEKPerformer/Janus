@@ -1,170 +1,348 @@
-import React from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
-import { spacing, useTheme } from "../theme";
-import { ScreenHeader } from "../components/ScreenHeader";
-import { useAsync } from "../hooks";
+import { useTheme } from "../theme";
+import { SettingsGroup } from "../components/ListGroup";
+import { ListRow } from "../components/ListRow";
+import { SectionHeader } from "../components/SectionHeader";
+import { ActionRow, NavRow, ToggleRow } from "../components/SettingRows";
+import { showToast } from "../components/Toast";
+import { compactNumber, spokenCount, spokenQuantity } from "../format";
 import {
-  compactNumber,
-  relativeTime,
-  spokenCount,
-  spokenRelativeTime,
-} from "../format";
+  SettingsPageLayout,
+  type SettingsNav,
+} from "./settings/SettingsLayout";
 import {
-  loadUsageStats,
+  DistanceHero,
+  ShareBar,
+  StatTile,
+  WeeklyChart,
+} from "./stats/StatsWidgets";
+import {
+  displayStreak,
+  getUsageStats,
+  isUsageTracking,
+  migrateLegacyUsage,
   resetUsageStats,
+  setUsageTracking,
+  type ScrollSurface,
   type UsageStats,
 } from "../../app/usageStats";
-import { useReadableInsets } from "../layout";
+import { distanceSummary } from "../../app/usageDistance";
+import {
+  favoriteHour,
+  formatDuration,
+  hourLabel,
+  longDate,
+  readingShare,
+  spokenDuration,
+  weeklyMinutes,
+} from "../../app/usageInsights";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Stats">;
 
-const CARDS: {
-  key: keyof UsageStats;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  { key: "postsOpened", label: "Posts read", icon: "book-outline" },
-  { key: "votesCast", label: "Votes cast", icon: "arrow-up-circle-outline" },
-  { key: "commentsPosted", label: "Comments", icon: "chatbubble-outline" },
-  { key: "postsCreated", label: "Posts made", icon: "create-outline" },
-];
+const SURFACE_LABELS: Record<ScrollSurface, string> = {
+  feed: "Your feeds",
+  gallery: "Gallery view",
+  thread: "Comment threads",
+  reel: "Reel",
+  profile: "Profiles",
+  inbox: "Inbox",
+  search: "Search",
+};
+
+/** "5 days" / "1 day" (also the spoken form). */
+const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /**
- * Your activity — fully on-device, private tallies of how you use Janus across
- * both networks. A small "year in review" surface, never uploaded anywhere.
+ * Your Janus — fun all-time stats, counted only on this device: how far
+ * you've scrolled (with a landmark to picture it), what you've read and
+ * written, time in the app, streaks and an 8-week activity chart. Nothing
+ * about WHAT you read is kept — only counts. Opt-out and reset live at the
+ * bottom.
  */
 export function StatsScreen({ navigation }: Props) {
-  const readable = useReadableInsets();
   const t = useTheme();
-  const { data, reload } = useAsync<UsageStats>(() => loadUsageStats(), []);
-  const stats = data;
+  const { width, fontScale } = useWindowDimensions();
+  const [tracking, setTracking] = useState(isUsageTracking);
+  const [stats, setStats] = useState<UsageStats>(() => getUsageStats());
+  const [now, setNow] = useState(() => Date.now());
+  const refresh = useCallback(() => {
+    setNow(Date.now());
+    setStats(getUsageStats());
+  }, []);
+  useEffect(() => {
+    let live = true;
+    // v1 Keychain counters fold in once; show them when they land.
+    void migrateLegacyUsage().then(() => live && refresh());
+    const unsub = navigation.addListener?.("focus", refresh);
+    return () => {
+      live = false;
+      unsub?.();
+    };
+  }, [navigation, refresh]);
 
-  const reset = () => {
-    Alert.alert("Reset stats", "Clear all your activity counters?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Reset",
-        style: "destructive",
-        onPress: async () => {
-          await resetUsageStats();
-          reload();
+  const dist = useMemo(
+    () => distanceSummary(stats.scrollPoints),
+    [stats.scrollPoints],
+  );
+  const weeks = useMemo(() => weeklyMinutes(stats, now), [stats, now]);
+  const favHour = favoriteHour(stats);
+  const share = readingShare(stats);
+  const streak = displayStreak(stats, now);
+  const topSurface = (
+    Object.entries(stats.scrollBySurface) as [ScrollSurface, number][]
+  ).sort((a, b) => b[1] - a[1])[0];
+
+  // Columns follow the room the text needs, not just the window.
+  const cols = fontScale >= 1.6 ? 1 : width >= 600 ? 3 : 2;
+  const basis: `${number}%` = cols === 1 ? "100%" : cols === 2 ? "45%" : "30%";
+
+  const reset = () =>
+    Alert.alert(
+      "Reset your stats?",
+      "Every count, your streaks and the distance scrolled go back to zero. This can't be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset",
+          style: "destructive",
+          onPress: async () => {
+            await resetUsageStats();
+            refresh();
+            showToast({
+              message: "Stats reset",
+              icon: "checkmark-circle",
+              tone: "success",
+            });
+          },
         },
-      },
-    ]);
+      ],
+    );
+
+  const toggleTracking = (on: boolean) => {
+    setUsageTracking(on);
+    setTracking(on);
   };
 
+  const tiles: {
+    key: string;
+    icon: React.ComponentProps<typeof StatTile>["icon"];
+    label: string;
+    value: string;
+    spoken: string;
+    detail?: string;
+  }[] = [
+    {
+      key: "time",
+      icon: "time-outline",
+      label: "Time in Janus",
+      value: formatDuration(stats.foregroundMs),
+      spoken: `${spokenDuration(stats.foregroundMs)} in Janus`,
+    },
+    {
+      key: "seen",
+      icon: "eye-outline",
+      label: "Posts seen",
+      value: compactNumber(stats.postsSeen),
+      spoken: `${spokenQuantity(stats.postsSeen, "post")} seen`,
+    },
+    {
+      key: "opened",
+      icon: "book-outline",
+      label: "Threads opened",
+      value: compactNumber(stats.postsOpened),
+      spoken: `${spokenQuantity(stats.postsOpened, "thread")} opened`,
+    },
+    {
+      key: "comments",
+      icon: "chatbubbles-outline",
+      label: "Comments read",
+      value: compactNumber(stats.commentsRead),
+      spoken: `${spokenQuantity(stats.commentsRead, "comment")} read`,
+    },
+    {
+      key: "votes",
+      icon: "arrow-up-circle-outline",
+      label: "Votes cast",
+      value: compactNumber(stats.votesCast),
+      spoken: `${spokenQuantity(stats.votesCast, "vote")} cast${
+        stats.upvotes + stats.downvotes > 0
+          ? `: ${spokenCount(stats.upvotes)} up, ${spokenCount(stats.downvotes)} down`
+          : ""
+      }`,
+      detail:
+        stats.upvotes + stats.downvotes > 0
+          ? `${compactNumber(stats.upvotes)} up · ${compactNumber(stats.downvotes)} down`
+          : undefined,
+    },
+    {
+      key: "saves",
+      icon: "bookmark-outline",
+      label: "Saves",
+      value: compactNumber(stats.saves),
+      spoken: spokenQuantity(stats.saves, "save"),
+    },
+    {
+      key: "images",
+      icon: "image-outline",
+      label: "Images viewed",
+      value: compactNumber(stats.imagesViewed),
+      spoken: `${spokenQuantity(stats.imagesViewed, "image")} viewed`,
+    },
+    {
+      key: "videos",
+      icon: "play-circle-outline",
+      label: "Videos played",
+      value: compactNumber(stats.videosPlayed),
+      spoken: `${spokenQuantity(stats.videosPlayed, "video")} played`,
+    },
+    {
+      key: "written",
+      icon: "chatbubble-ellipses-outline",
+      label: "Comments written",
+      value: compactNumber(stats.commentsPosted),
+      spoken: `${spokenQuantity(stats.commentsPosted, "comment")} written`,
+    },
+    {
+      key: "posted",
+      icon: "create-outline",
+      label: "Posts written",
+      value: compactNumber(stats.postsCreated),
+      spoken: `${spokenQuantity(stats.postsCreated, "post")} written`,
+    },
+  ];
+
+  const footnote = stats.since
+    ? `Since ${longDate(stats.since)} · on this device only`
+    : tracking
+      ? "Counting starts as you browse · on this device only"
+      : "Tracking is off";
+
   return (
-    <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
-      <ScreenHeader title="Your activity" back={() => navigation.goBack()} />
-      <ScrollView
-        contentContainerStyle={{
-          padding: t.spacing.lg,
-          paddingHorizontal: t.spacing.lg + readable.paddingHorizontal,
-          paddingBottom: t.spacing.xxl + t.spacing.sm,
-        }}
+    <SettingsPageLayout
+      title="Your Janus"
+      navigation={navigation as unknown as SettingsNav}
+      testID="stats-screen"
+    >
+      <View style={{ marginTop: t.spacing.sm }}>
+        <DistanceHero
+          value={dist.distance.value}
+          unit={dist.distance.unit}
+          spoken={dist.distance.spoken}
+          comparison={dist.comparison}
+          footnote={footnote}
+          testID="stats-hero"
+        />
+      </View>
+
+      <SectionHeader title="All time" />
+      <View
+        style={[
+          styles.grid,
+          { gap: t.spacing.md, marginHorizontal: t.spacing.lg },
+        ]}
       >
-        <View style={styles.grid}>
-          {CARDS.map((c) => (
-            // A36: one VoiceOver element per tile ("1.2 thousand Posts viewed").
-            <View
-              key={c.key}
-              accessible
-              accessibilityLabel={`${spokenCount(
-                stats ? (stats[c.key] as number) : 0,
-              )} ${c.label}`}
-              style={[
-                styles.card,
-                {
-                  backgroundColor: t.colors.card,
-                  borderColor: t.colors.border,
-                  borderRadius: t.radius.lg,
-                },
-              ]}
-            >
-              <Ionicons
-                name={c.icon}
-                size={t.iconSize.lg}
-                color={t.colors.accentText}
-              />
-              <Text
-                style={[
-                  t.type.largeTitle,
-                  styles.stat,
-                  { color: t.colors.text },
-                ]}
-                maxFontSizeMultiplier={t.maxFontScale.largeTitle}
-              >
-                {compactNumber(stats ? (stats[c.key] as number) : 0)}
-              </Text>
-              <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
-                {c.label}
-              </Text>
-            </View>
-          ))}
-        </View>
+        {tiles.map(({ key, ...tile }) => (
+          <StatTile
+            key={key}
+            {...tile}
+            basis={basis}
+            testID={`stats-tile-${key}`}
+          />
+        ))}
+      </View>
 
-        <Text
-          accessibilityLabel={
-            stats?.since
-              ? `Since ${spokenRelativeTime(stats.since)}, on this device only`
-              : undefined
-          }
-          style={[
-            t.type.small,
-            {
-              color: t.colors.textTertiary,
-              textAlign: "center",
-              marginTop: t.spacing.lg,
-            },
-          ]}
-        >
-          {stats?.since
-            ? `Since ${relativeTime(stats.since)} · on this device only`
-            : "Counts start as you browse — stored only on this device."}
-        </Text>
+      <SectionHeader title="Time per week" />
+      <WeeklyChart weeks={weeks} testID="stats-weekly" />
 
-        <Pressable
+      <SettingsGroup header="Streaks">
+        <ListRow
+          icon="flame-outline"
+          title="Current streak"
+          value={days(streak)}
+          testID="stats-streak-current"
+        />
+        <ListRow
+          icon="trophy-outline"
+          title="Longest streak"
+          value={days(stats.longestStreak)}
+          testID="stats-streak-longest"
+        />
+        <ListRow
+          icon="calendar-outline"
+          title="Days with Janus"
+          value={compactNumber(stats.activeDays)}
+          valueLabel={spokenQuantity(stats.activeDays, "day")}
+          testID="stats-active-days"
+        />
+      </SettingsGroup>
+
+      <SettingsGroup header="Habits">
+        {share ? <ShareBar share={share} /> : null}
+        {favHour != null ? (
+          <ListRow
+            icon="sunny-outline"
+            title="Favorite time"
+            value={hourLabel(favHour)}
+            testID="stats-favorite-hour"
+          />
+        ) : null}
+        {topSurface ? (
+          <ListRow
+            icon="swap-vertical-outline"
+            title="Most scrolled"
+            value={SURFACE_LABELS[topSurface[0]]}
+            testID="stats-top-surface"
+          />
+        ) : null}
+        <ListRow
+          icon="airplane-outline"
+          title="Offline reading"
+          value={formatDuration(stats.offlineMs)}
+          valueLabel={spokenDuration(stats.offlineMs)}
+          testID="stats-offline"
+        />
+        <ListRow
+          icon="cloud-download-outline"
+          title="Plane Mode packs"
+          value={compactNumber(stats.packsBuilt)}
+          valueLabel={spokenQuantity(stats.packsBuilt, "pack")}
+          testID="stats-packs"
+        />
+        <NavRow
+          icon="scan-outline"
+          title="AI Lens stats"
+          onPress={() => navigation.navigate("AiLens")}
+          testID="stats-ai-lens"
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        header="Privacy"
+        footer="Counted on this device only and never sent anywhere. Only numbers are kept — nothing about what you read or write."
+      >
+        <ToggleRow
+          label="Track my activity stats"
+          icon="stats-chart-outline"
+          value={tracking}
+          onChange={toggleTracking}
+          testID="stats-tracking"
+        />
+        <ActionRow
+          title="Reset stats"
+          icon="trash-outline"
+          destructive
           onPress={reset}
-          accessibilityRole="button"
-          accessibilityLabel="Reset stats"
-          style={styles.resetBtn}
-        >
-          <Text style={[t.type.meta, { color: t.colors.danger }]}>
-            Reset counters
-          </Text>
-        </Pressable>
-      </ScrollView>
-    </View>
+          testID="stats-reset"
+        />
+      </SettingsGroup>
+    </SettingsPageLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  card: {
-    width: "47%",
-    flexGrow: 1,
-    alignItems: "center",
-    paddingVertical: spacing.xl,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  stat: { marginTop: spacing.sm },
-  resetBtn: {
-    alignSelf: "center",
-    justifyContent: "center",
-    minHeight: 44,
-    marginTop: spacing.xl,
-    paddingHorizontal: spacing.md,
-  },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
 });

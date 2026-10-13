@@ -27,6 +27,7 @@ import { spacing, useTheme } from "../theme";
 import { IconButton } from "../components/IconButton";
 import { showToast, ToastHost } from "../components/Toast";
 import { announce } from "../a11y";
+import { noteUsage } from "../../app/usageStats";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 
@@ -65,6 +66,13 @@ export function ImageViewerScreen({ route, navigation }: Props) {
   const backdrop = useSharedValue(1);
   const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
   const [current, setCurrent] = useState(start);
+  // "Your Janus": each distinct image you land on counts once per open.
+  const viewed = useRef(new Set<number>());
+  useEffect(() => {
+    if (viewed.current.has(current)) return;
+    viewed.current.add(current);
+    noteUsage("imagesViewed");
+  }, [current]);
   const [zoomed, setZoomed] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(

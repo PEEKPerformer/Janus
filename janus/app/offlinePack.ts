@@ -2,6 +2,7 @@ import { createMMKV } from "react-native-mmkv";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
 import { parseId, type JanusId } from "../core/ids";
+import { noteUsage } from "./usageStats";
 import {
   COMMENTS_CACHE,
   commentsCacheKey,
@@ -328,6 +329,7 @@ export function finishPackSession(
       items: keep,
       session: { startedAt, complete: true, endedAt: now },
     });
+    noteUsage("packsBuilt");
   } else {
     writeManifest({
       ...m,

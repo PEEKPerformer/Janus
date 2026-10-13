@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 import { Image } from "expo-image";
 
 import { useSettings } from "../../SettingsContext";
+import { useOptionalAdapters } from "../../AdapterContext";
 import { SettingsGroup } from "../../components/ListGroup";
 import {
   ActionRow,
@@ -13,6 +14,7 @@ import {
 import { showToast } from "../../components/Toast";
 import { resetHints } from "../../../app/hints";
 import { resetFirstRun } from "../../../app/firstRun";
+import { clearLearnedHistory } from "../../../app/historyAffinity";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { confirmClearSeen } from "./FeedPage";
 
@@ -39,9 +41,38 @@ export function confirmArchiveLookups(allow: () => void): void {
   );
 }
 
+/**
+ * "Clear learned history" — forget the communities Frequent learned from your
+ * own posts, comments and votes. Signed-in accounts relearn on the weekly
+ * refresh while the toggle is on. Exported for tests.
+ */
+export function confirmClearLearnedHistory(accountIds: string[]): void {
+  Alert.alert(
+    "Clear learned history?",
+    "Frequent forgets what it learned from your posts, comments and votes. While “Use my post history” is on, it relearns in about a week.",
+    [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Clear",
+        style: "destructive",
+        onPress: () => {
+          clearLearnedHistory(accountIds, Date.now());
+          showToast({
+            message: "Learned history cleared",
+            icon: "checkmark-circle",
+            tone: "success",
+            haptic: "success",
+          });
+        },
+      },
+    ],
+  );
+}
+
 /** Privacy & Data — what leaves the device, your history, local caches. */
 export function PrivacyPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
+  const accountIds = (useOptionalAdapters()?.accounts ?? []).map((a) => a.id);
 
   const setArchive = (mode: ArchiveMode) => {
     if (mode === "ask") set({ archiveRecovery: false });
@@ -103,9 +134,29 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
           onPress={() => navigation.navigate("History")}
         />
         <NavRow
-          title="Usage stats"
+          title="Your Janus"
+          subtitle="All-time stats, kept on this device"
           icon="stats-chart-outline"
           onPress={() => navigation.navigate("Stats")}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        header="Frequent"
+        footer="Frequent also learns from your own posts, comments and votes on this device."
+      >
+        <ToggleRow
+          label="Use my post history for Frequent"
+          value={settings.historyFrequent}
+          onChange={(v) => set({ historyFrequent: v })}
+          testID="toggle-history-frequent"
+        />
+        <ActionRow
+          title="Clear learned history"
+          icon="trash-outline"
+          destructive
+          onPress={() => confirmClearLearnedHistory(accountIds)}
+          testID="clear-learned-history"
         />
       </SettingsGroup>
 

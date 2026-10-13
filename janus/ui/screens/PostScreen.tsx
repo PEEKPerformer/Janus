@@ -29,7 +29,7 @@ import {
   useWindowDimensions,
   type Text,
 } from "react-native";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type ViewToken } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -108,6 +108,8 @@ import { useReadableInsets } from "../layout";
 import { isUserMuted } from "../postFilters";
 import { useAutoMuteSnapshot } from "../aiAutoMute";
 import { autoMuteRecordFor } from "../../app/aiLensAutoMute";
+import { notePostOpened, noteUsage } from "../../app/usageStats";
+import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -223,6 +225,24 @@ export function PostScreen({ route, navigation }: Props) {
       if (row && !row.loadMore && !row.pending) focusComment(row.comment.id);
     },
   });
+  // "Your Janus": every thread opened (feed, deep link, profile, search…),
+  // the distance scrolled through it and the comments that came into view.
+  useEffect(() => notePostOpened(post.source), [post.id]);
+  const { onScrollY, onViewableItemsChanged: onNavViewable } = nav;
+  const odometer = useScrollOdometer("thread", (e) =>
+    onScrollY(e.nativeEvent.contentOffset.y),
+  );
+  const countRead = useViewableCounter<ThreadRow>(
+    (r) => (r.loadMore || r.pending ? null : r.comment.id),
+    () => noteUsage("commentsRead"),
+  );
+  const onViewableRows = useCallback(
+    (info: { viewableItems: ViewToken<ThreadRow>[] }) => {
+      onNavViewable(info);
+      countRead(info.viewableItems);
+    },
+    [onNavViewable, countRead],
+  );
   const mod = useModeration({ post, adapter });
   const archived = post.interactionStatus === "archived";
   const locked = mod.postLocked || archived;
@@ -1067,10 +1087,10 @@ export function PostScreen({ route, navigation }: Props) {
           getItemType={getItemType}
           extraData={renderItem}
           renderItem={renderItem}
-          onViewableItemsChanged={nav.onViewableItemsChanged}
+          onViewableItemsChanged={onViewableRows}
           viewabilityConfig={nav.viewabilityConfig}
-          onScroll={(e) => nav.onScrollY(e.nativeEvent.contentOffset.y)}
-          scrollEventThrottle={64}
+          onScroll={odometer.onScroll}
+          scrollEventThrottle={odometer.scrollEventThrottle}
           onScrollBeginDrag={nav.onScrollBeginDrag}
           onScrollEndDrag={visit.persistScroll}
           onMomentumScrollEnd={visit.persistScroll}

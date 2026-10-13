@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { recordCommunityVisit } from "../../../app/communityAffinity";
 import { markSeen } from "../../../app/seenPosts";
-import { bumpUsage } from "../../../app/usageStats";
 import { track } from "../../../app/analytics";
 import type { Post } from "../../../core/model";
 import { useLayoutClass } from "../../layout";
@@ -114,7 +113,6 @@ export function useSplitDetail({
       Date.now(),
     );
     markSeen(post.id);
-    void bumpUsage("postsOpened", Date.now());
     track("post_opened", {
       source: post.source,
       has_image: post.media.some(

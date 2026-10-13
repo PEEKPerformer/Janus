@@ -32,6 +32,8 @@ import { ConnectivityEmptyView } from "./ConnectivityEmptyView";
 import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
 import { NewPostsPill } from "./NewPostsPill";
+import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
+import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
 
 /** What each list row needs; read fresh every render (the rows are memo'd). */
@@ -309,6 +311,12 @@ export function FeedList({
   // A single column on a wide window keeps a readable width (I7); a split
   // feed column is narrower than that already.
   const readable = useReadableInsets();
+  // "Your Janus": distance scrolled + posts that actually came into view.
+  const odometer = useScrollOdometer("feed", onScroll);
+  const countSeen = useViewableCounter<FeedEntry>(
+    (e) => e.post.id,
+    (e) => notePostsSeen(e.post.source),
+  );
   return (
     <FlashList
       data={rows.entries}
@@ -345,8 +353,10 @@ export function FeedList({
       ListEmptyComponent={emptyComponent}
       onEndReached={feed.loadMore}
       onEndReachedThreshold={0.6}
-      onScroll={onScroll}
-      scrollEventThrottle={onScroll ? 64 : undefined}
+      onScroll={odometer.onScroll}
+      scrollEventThrottle={odometer.scrollEventThrottle}
+      viewabilityConfig={SEEN_VIEWABILITY}
+      onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
       refreshing={feed.refreshing}
       onRefresh={feed.refresh}
       contentContainerStyle={{
@@ -358,6 +368,12 @@ export function FeedList({
     />
   );
 }
+
+/** A post counts as seen once half of it has been on screen for 250 ms. */
+const SEEN_VIEWABILITY = {
+  itemVisiblePercentThreshold: 50,
+  minimumViewTime: 250,
+};
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

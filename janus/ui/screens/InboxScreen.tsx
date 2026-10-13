@@ -47,6 +47,7 @@ import { useAiLensVerdicts } from "../useAiLensVerdicts";
 import { AiLensChip } from "../components/AiLensChip";
 import { chipLabelFor } from "../../app/aiLensPolicy";
 import type { AiStrikeSubject } from "../../app/aiLensAutoMute";
+import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Inbox">;
 
@@ -207,6 +208,8 @@ function SwipeRow({
  * menu. DMs live behind the header chat button, which carries its own badge.
  */
 export function InboxScreen({ navigation }: Props) {
+  // "Your Janus" distance scrolled.
+  const odometer = useScrollOdometer("inbox");
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -715,6 +718,8 @@ export function InboxScreen({ navigation }: Props) {
       <FlashList
         data={visible}
         keyExtractor={(n) => n.id}
+        onScroll={odometer.onScroll}
+        scrollEventThrottle={odometer.scrollEventThrottle}
         extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}:${aiKey}`}
         renderItem={renderItem}
         ListEmptyComponent={

@@ -16,7 +16,7 @@ import {
   queuedVoteFor,
 } from "../../../app/outbox";
 import { useQueuedVote, withQueuedVote } from "../../outboxPending";
-import { bumpUsage } from "../../../app/usageStats";
+import { noteUsage, noteVote } from "../../../app/usageStats";
 import { track } from "../../../app/analytics";
 import {
   initReadLater,
@@ -92,7 +92,7 @@ export function usePostActions({
       setVote(next);
       setScore(prevScore + (next - prevVote));
       if (next !== 0 && next !== prevVote) {
-        void bumpUsage("votesCast", Date.now());
+        noteVote(next);
         track("vote", { source: post.source, target: "post", dir: next });
       }
       // Offline: keep the optimistic state, queue the vote for landing.
@@ -135,6 +135,7 @@ export function usePostActions({
     savingRef.current = true;
     const next = !saved;
     setSaved(next);
+    if (next) noteUsage("saves");
     try {
       await adapter.save(post.id, next);
       toastSuccess(next ? "Saved" : "Removed from saved");
