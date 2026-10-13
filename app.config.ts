@@ -80,6 +80,8 @@ module.exports = {
       "expo-sqlite",
       "expo-video",
       "expo-web-browser",
+      // UIScene lifecycle: required by the iOS 27 SDK (apps without it crash at launch).
+      "./plugins/withSceneDelegate",
     ],
   }
 }
