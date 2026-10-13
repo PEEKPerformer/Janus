@@ -10,6 +10,7 @@ import {
 } from "../../../app/aiLensConditions";
 import {
   cachedVerdict,
+  noteVerdictItem,
   verdictSummary,
   type AiLensResult,
   type AiVerdict,
@@ -165,6 +166,20 @@ export function useThreadAiLens({
       if (v) noteAiVerdict(subjectFromComment(c), v);
     }
   }, [autoMuteOn, verdicts, allComments]);
+
+  // All-time stats: a verdict judged this session is counted by kind,
+  // source and community once it's seen on its comment. Free (no hashing)
+  // unless a fresh verdict is waiting for its context.
+  const threadCommunity = post.community;
+  useEffect(() => {
+    if (!aiLensOn) return;
+    for (const c of allComments)
+      if (verdicts.has(c.id))
+        noteVerdictItem(c.body?.text, {
+          id: c.id,
+          community: c.context?.community ?? threadCommunity,
+        });
+  }, [aiLensOn, verdicts, allComments, threadCommunity]);
 
   /** Record a fresh verdict as a possible strike; returns the strike line
    * ("Strike 1 of 2 toward auto-mute") when this item counts. */
@@ -409,6 +424,8 @@ export function useThreadAiLens({
       void aiQueue
         .run(text, quiet ? 1 : 0, owner)
         .then((res) => {
+          if (res.kind === "verdict")
+            noteVerdictItem(text, { id: post.id, community: post.community });
           if (!mountedRef.current) return;
           if (res.kind === "too-short") {
             setPostVerdict(quiet ? null : "Too short to judge fairly");
@@ -431,7 +448,7 @@ export function useThreadAiLens({
             );
         });
     },
-    [post.body.text, post.id, owner, noteStrike],
+    [post.body.text, post.id, post.community, owner, noteStrike],
   );
 
   // Automatic judging, per the user's setting: "posts" judges the post body

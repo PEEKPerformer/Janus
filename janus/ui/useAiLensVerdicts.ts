@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { cachedVerdict, type AiVerdict } from "../app/aiLens";
+import { cachedVerdict, noteVerdictItem, type AiVerdict } from "../app/aiLens";
 import { aiQueue } from "../app/aiLensQueue";
 import { getAiLensPolicy } from "../app/aiLensPolicy";
 import { noteAiVerdict, type AiStrikeSubject } from "../app/aiLensAutoMute";
@@ -66,6 +66,17 @@ export function useAiLensVerdicts(
     }
     // `key` stands in for `items`; `verdicts` changes when one lands.
   }, [autoMuteOn, verdicts, key]);
+
+  // All-time stats: attribute this session's fresh verdicts to their item.
+  useEffect(() => {
+    for (const i of items)
+      if (verdicts.has(i.id))
+        noteVerdictItem(i.text, {
+          id: i.id,
+          community: i.strike?.community,
+        });
+    // `key` stands in for `items`; `verdicts` changes when one lands.
+  }, [verdicts, key]);
 
   const everywhere = on && policy.auto === "ahead";
   useEffect(() => {

@@ -27,6 +27,7 @@ import {
   ToggleRow,
 } from "../components/SettingRows";
 import { AutoMuteConfirmSheet } from "../components/AutoMuteConfirmSheet";
+import { AiLensStatsCard } from "../components/AiLensStatsCard";
 import { showToast } from "../components/Toast";
 import { useAutoMuteSnapshot } from "../aiAutoMute";
 import { announce, useAnnounce } from "../a11y";
@@ -732,6 +733,12 @@ export function AiLensScreen({ navigation }: Props) {
         ) : null}
 
         {state.phase === "ready" ? renderStatus() : null}
+        {state.phase === "ready" ? (
+          <AiLensStatsCard
+            autoMuted={autoMute.muted.length}
+            onOpenAutoMutes={openAutoMuteReview}
+          />
+        ) : null}
         {state.phase === "downloaded" ? (
           <Banner
             tone="info"

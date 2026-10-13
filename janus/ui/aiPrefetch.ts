@@ -180,7 +180,7 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
             c.body?.text?.trim() ?? "",
             3,
             () => seenThreads.delete(post.id),
-            subjectFromComment(c),
+            subjectFromComment(c, post.community),
           );
       } catch {
         /* speculative — a failed thread prefetch costs nothing */

@@ -1,7 +1,7 @@
 import { createMMKV } from "react-native-mmkv";
 
 import type { Comment, Post } from "../core/model";
-import { textKey, type AiVerdict } from "./aiLens";
+import { noteVerdictItem, textKey, type AiVerdict } from "./aiLens";
 import { getAiLensPolicy, type AiAutoMutePolicy } from "./aiLensPolicy";
 import { federatedAddress } from "./federatedAddress";
 
@@ -66,6 +66,8 @@ export interface AiStrikeSubject {
   text: string;
   author: { id: string; handle: string };
   distinguished?: "moderator" | "admin" | null;
+  /** Where it was posted — only for the all-time AI Lens stats. */
+  community?: { id: string; handle: string } | null;
 }
 
 export interface AiStrike {
@@ -153,10 +155,15 @@ export function subjectFromPost(post: Post): AiStrikeSubject | null {
     author: { id: post.author.id, handle: post.author.handle },
     distinguished:
       post.ext?.source === "reddit" ? (post.ext.distinguished ?? null) : null,
+    community: post.community,
   };
 }
 
-export function subjectFromComment(c: Comment): AiStrikeSubject | null {
+/** `community`: the thread's community when the comment doesn't carry one. */
+export function subjectFromComment(
+  c: Comment,
+  community?: { id: string; handle: string } | null,
+): AiStrikeSubject | null {
   const text = c.body?.text?.trim();
   if (!text || !c.author?.id) return null;
   return {
@@ -166,6 +173,7 @@ export function subjectFromComment(c: Comment): AiStrikeSubject | null {
     text,
     author: { id: c.author.id, handle: c.author.handle },
     distinguished: c.distinguished ?? null,
+    community: c.context?.community ?? community ?? null,
   };
 }
 
@@ -479,6 +487,12 @@ export function noteAiVerdict(
   now: number = Date.now(),
 ): StrikeOutcome | null {
   if (!subject || !verdict) return null;
+  // All-time stats attribution (kind/source/community) — independent of
+  // auto-mute; free unless a fresh verdict is waiting for its context.
+  noteVerdictItem(subject.text, {
+    id: subject.itemId,
+    community: subject.community,
+  });
   const policy = getAiLensPolicy().autoMute;
   if (!policy.enabled) return null;
   // Strike-grade first: almost every verdict stops here, before any I/O.

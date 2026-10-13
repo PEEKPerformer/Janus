@@ -10,6 +10,7 @@ import {
 } from "../../../app/aiLensConditions";
 import {
   cachedVerdict,
+  noteVerdictItem,
   unjudgeableReason,
   type AiVerdict,
 } from "../../../app/aiLens";
@@ -107,6 +108,16 @@ export function useFeedAiLens({
       if (v) noteAiVerdict(subjectFromPost(e.post), v);
     }
   }, [autoMuteOn, aiFeedVerdicts, feedEntries]);
+  // All-time stats: attribute this session's fresh verdicts to their post
+  // (kind, source, community). Free unless one is waiting for its context.
+  useEffect(() => {
+    for (const e of feedEntries)
+      if (aiFeedVerdicts.has(e.post.id))
+        noteVerdictItem(e.post.body?.text, {
+          id: e.post.id,
+          community: e.post.community,
+        });
+  }, [aiFeedVerdicts, feedEntries]);
   const held = aiLensOn ? feedTierHeld() : false;
   const heldRef = useRef(held);
   heldRef.current = held;

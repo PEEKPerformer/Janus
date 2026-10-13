@@ -1,5 +1,14 @@
 import { createMMKV } from "react-native-mmkv";
 
+import {
+  attributeLensItem,
+  backfillLifetimeStats,
+  lensAttributionPending,
+  lifetimeBackfillDue,
+  noteLifetimeTooShort,
+  noteLifetimeVerdict,
+  type BackfillEntry,
+} from "./aiLensLifetime";
 import { noteJudged } from "./aiLensStats";
 import { PANGRAM_CONTEXT, type PangramTokenizer } from "./pangramTokenizer";
 
@@ -319,7 +328,10 @@ export async function detectAi(
   const allWindows = tokenizer.encodeWindows(text, PANGRAM_CONTEXT);
   const tokens = allWindows.reduce((n, w) => n + w.length - 2, 0);
   if (tokens < MIN_TOKENS) {
-    if (!isScratch) noteUnjudgeable(text, modelSha, "too-short");
+    if (!isScratch) {
+      noteUnjudgeable(text, modelSha, "too-short");
+      noteLifetimeTooShort(textKey(text));
+    }
     return { kind: "too-short", tokens };
   }
 
@@ -364,8 +376,55 @@ export async function detectAi(
     tokens,
     truncated,
   };
-  if (!isScratch) storeVerdict(text, modelSha, verdict);
+  if (!isScratch) {
+    storeVerdict(text, modelSha, verdict);
+    // All-time stats: keyed by the model-independent hash, so a re-judge
+    // after a model upgrade or cache eviction doesn't count twice.
+    noteLifetimeVerdict(textKey(text), verdict);
+  }
   return { kind: "verdict", verdict };
+}
+
+/**
+ * The UI saw `text` on this post/comment: lets a verdict judged this session
+ * be counted by kind (post/comment), source and community in the all-time
+ * stats. Free when nothing is waiting (the usual case — no hashing).
+ */
+export function noteVerdictItem(
+  text: string | null | undefined,
+  item: { id: string; community?: { id: string; handle: string } | null },
+): void {
+  if (!text || !lensAttributionPending()) return;
+  attributeLensItem(textKey(text), item);
+}
+
+/**
+ * One-time seed of the all-time stats from the verdict cache (every model
+ * revision's entries; the same text under two revisions counts once).
+ * A no-op after the first run.
+ */
+export function backfillLifetimeFromCache(now = Date.now()): number {
+  if (!lifetimeBackfillDue()) return 0;
+  return backfillLifetimeStats(function* (): Generator<BackfillEntry> {
+    for (const key of cache.getAllKeys()) {
+      if (key.startsWith(META)) continue;
+      try {
+        const raw = cache.getString(key);
+        if (!raw) continue;
+        const v = JSON.parse(raw) as Partial<AiVerdict> & { at?: unknown };
+        if (typeof v.index !== "number") continue;
+        yield {
+          // Strip the revision prefix: the same id textKey(text) gives.
+          id: key.slice(key.indexOf(":")),
+          index: v.index,
+          confidence: typeof v.confidence === "number" ? v.confidence : 0,
+          at: typeof v.at === "number" ? v.at : undefined,
+        };
+      } catch {
+        /* skip an unreadable entry */
+      }
+    }
+  }, now);
 }
 
 /** One-line, non-accusatory summary for badges and alerts. */
