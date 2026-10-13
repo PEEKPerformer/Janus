@@ -43,6 +43,9 @@ import {
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
 import { useReadableInsets } from "../layout";
+import { useAiLensVerdicts } from "../useAiLensVerdicts";
+import { AiLensChip } from "../components/AiLensChip";
+import { chipLabelFor } from "../../app/aiLensPolicy";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Inbox">;
 type Filter = "all" | "unread" | "replies" | "mentions";
@@ -62,6 +65,16 @@ const KIND_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   modAction: "shield-outline",
   subscribed: "notifications-outline",
 };
+
+/**
+ * Kinds whose body is someone's writing (a reply or a mention) — the rows AI
+ * Lens judges. Mod actions and subscription pings are system text.
+ */
+const AI_LENS_KINDS: ReadonlySet<NotificationKind> = new Set([
+  "commentReply",
+  "postReply",
+  "mention",
+]);
 
 /** Plain-language verb phrase per kind (W21) — never the internal enum name. */
 export const KIND_LABEL: Record<NotificationKind, string> = {
@@ -504,8 +517,21 @@ export function InboxScreen({ navigation }: Props) {
         inbox.items.filter((n) => !n.read || readOverride.get(n.id) === false)
       : inbox.items;
 
+  // AI Lens chips on replies/mentions (cache reads; "Everywhere" judges).
+  const ai = useAiLensVerdicts(
+    visible
+      .filter((n) => AI_LENS_KINDS.has(n.kind))
+      .map((n) => ({ id: n.id, text: n.body.text })),
+  );
+  const aiKey = [...ai.verdicts]
+    .map(([id, v]) => `${id}:${v.index}`)
+    .join(",")
+    .concat(ai.showHuman ? "+h" : "");
+
   const renderItem = ({ item }: { item: Notification }) => {
     const unread = !isRead(item);
+    const verdict = ai.verdicts.get(item.id);
+    const aiLabel = verdict ? chipLabelFor(verdict.index, ai.showHuman) : null;
     const target = notificationTarget(item);
     const tappable = item.kind === "privateMessage" || target !== null;
     const who = item.author?.handle ?? "Someone";
@@ -518,6 +544,7 @@ export function InboxScreen({ navigation }: Props) {
       unread ? "unread" : undefined,
       spokenSource(item.source, item.instance),
       spokenRelativeTime(item.createdAt),
+      aiLabel ? `AI Lens: likely ${aiLabel}` : undefined,
     ]
       .filter(Boolean)
       .join(", ")
@@ -585,6 +612,20 @@ export function InboxScreen({ navigation }: Props) {
               <JText variant="small" tone="tertiary">
                 · {relativeTime(item.createdAt)}
               </JText>
+              {verdict && aiLabel ? (
+                <>
+                  {/* Trailing, after a spacer: an arriving verdict takes free
+                      space. The row's label already says "AI Lens: …". */}
+                  <View style={styles.fill} />
+                  <AiLensChip
+                    kind="verdict"
+                    index={verdict.index}
+                    label={aiLabel}
+                    itemKey={item.id}
+                    testID={`inbox-ai-chip-${item.id}`}
+                  />
+                </>
+              ) : null}
             </View>
             {item.subject ? (
               <JText
@@ -652,7 +693,7 @@ export function InboxScreen({ navigation }: Props) {
       <FlashList
         data={visible}
         keyExtractor={(n) => n.id}
-        extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}`}
+        extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}:${aiKey}`}
         renderItem={renderItem}
         ListEmptyComponent={
           <EmptyView

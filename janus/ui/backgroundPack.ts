@@ -33,6 +33,7 @@ import {
 import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
 import { aiLensStatus, checkTextWithAiLens } from "../app/aiLensService";
 import { onOutboxDrained, type DrainResult } from "../app/outbox";
+import { storePackImage } from "../app/packImages";
 
 // How often we re-check staleness while you're using the app. The 6h staleness
 // gate means almost every check is a cheap no-op (read a timestamp, compare) —
@@ -82,7 +83,7 @@ export function whenForeground(): Promise<void> {
 /**
  * The PackDeps both pack paths share (manual button + automatic refresher), so
  * they can't drift: comment-sort parity with PostScreen, feed-sort parity with
- * FeedScreen (the seeded page-1 cache), disk-only image prefetch with real
+ * FeedScreen (the seeded page-1 cache), durable image files with real
  * sizes, offline detection, Saved sources, and AI Lens judging when on.
  */
 export function buildPackDeps(
@@ -110,9 +111,13 @@ export function buildPackDeps(
         communityId,
         rememberCommunitySort: settings.rememberCommunitySort,
       }),
-    // Disk only: a 1 GB pack mustn't decode hundreds of stills into RAM.
+    // Fallback only (storeImage wins): disk-only prefetch, so a 1 GB pack
+    // never decodes hundreds of stills into RAM.
     prefetchImage: (url) => Image.prefetch(url, { cachePolicy: "disk" }),
     imageBytes: imageBytesOnDisk,
+    // Durable files in the documents dir — expo-image's disk cache evicts
+    // anything older than 7 days, which used to empty week-old packs.
+    storeImage: storePackImage,
     isOffline,
     savedSources: ctx.signedIn ?? [],
     accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),

@@ -10,7 +10,12 @@ import {
   NotAuthenticatedError,
 } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
-import { enqueueVote } from "../../../app/outbox";
+import {
+  dropQueuedVote,
+  enqueueVote,
+  queuedVoteFor,
+} from "../../../app/outbox";
+import { withQueuedVote } from "../../outboxPending";
 import { track } from "../../../app/analytics";
 import { ensureArchiveConsent } from "../../archiveConsent";
 import { commentShareUrl } from "../../links";
@@ -69,10 +74,7 @@ export function useCommentActions({
         toastFailed("Archived — voting is closed");
         return;
       }
-      const cur = votesRef.current.get(comment.id) ?? {
-        vote: comment.userVote,
-        score: comment.score,
-      };
+      const cur = effectiveVote(comment, votesRef.current);
       const optimistic = { vote: next, score: cur.score + (next - cur.vote) };
       setVotes((prev) => new Map(prev).set(comment.id, optimistic));
       if (next !== 0 && next !== cur.vote)
@@ -82,29 +84,33 @@ export function useCommentActions({
         enqueueVote(comment.id, next, Date.now(), commentVoteTitle(post.title));
         return;
       }
-      adapter.vote(comment.id, next).catch((e) => {
-        if (isConnectivityError(e)) {
-          // keep optimistic, send on reconnect
-          enqueueVote(
-            comment.id,
-            next,
-            Date.now(),
-            commentVoteTitle(post.title),
-          );
-          return;
-        }
-        setVotes((prev) => new Map(prev).set(comment.id, cur));
-        if (e instanceof NotAuthenticatedError)
-          toastSignIn("Sign in to vote", post.source, requestLogin);
-        else toastFailed("Couldn't vote — try again");
-      });
+      adapter.vote(comment.id, next).then(
+        // Sent live: a vote queued earlier must not replay over this one.
+        () => dropQueuedVote(comment.id),
+        (e) => {
+          if (isConnectivityError(e)) {
+            // keep optimistic, send on reconnect
+            enqueueVote(
+              comment.id,
+              next,
+              Date.now(),
+              commentVoteTitle(post.title),
+            );
+            return;
+          }
+          setVotes((prev) => new Map(prev).set(comment.id, cur));
+          if (e instanceof NotAuthenticatedError)
+            toastSignIn("Sign in to vote", post.source, requestLogin);
+          else toastFailed("Couldn't vote — try again");
+        },
+      );
     },
     [guest, archived, adapter, post.source, post.title, requestLogin],
   );
   /** Swipe semantics: the same direction again clears the vote. */
   const toggleVote = useCallback(
     (comment: Comment, target: Vote) => {
-      const cur = votesRef.current.get(comment.id)?.vote ?? comment.userVote;
+      const cur = effectiveVote(comment, votesRef.current).vote;
       vote(comment, cur === target ? Vote.None : target);
     },
     [vote],
@@ -259,4 +265,20 @@ export function useCommentActions({
     canReport,
     report,
   };
+}
+
+/**
+ * What a comment's vote control shows: the local optimistic state, else a
+ * vote still queued in the outbox (a thread reopened offline), else the
+ * server copy.
+ */
+export function effectiveVote(
+  comment: Comment,
+  local: Map<JanusId, { vote: Vote; score: number }>,
+): { vote: Vote; score: number } {
+  const server = { vote: comment.userVote, score: comment.score };
+  return (
+    withQueuedVote(server, local.get(comment.id), queuedVoteFor(comment.id)) ??
+    server
+  );
 }

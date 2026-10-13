@@ -19,6 +19,10 @@ import {
 } from "../mediaSize";
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
+import { useQueuedVote } from "../outboxPending";
+import { Icon } from "./Icon";
+import { usePackImage } from "../usePackImage";
+import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import { useSettings } from "../SettingsContext";
 import {
   compactNumber,
@@ -140,6 +144,8 @@ export const PostCard = React.memo(function PostCard({
   // Reactive: a memoized card already on screen re-picks its source when
   // connectivity drops or returns.
   const offline = useOffline();
+  // O4: a vote queued offline shows as cast, marked pending until it sends.
+  const votePending = useQueuedVote(post.id) !== null;
   const packed = offline && isPackedPost(post.id);
   const companionCount = companions?.length ?? 0;
   // A compact summary of where else this is being discussed (source + community).
@@ -264,6 +270,23 @@ export const PostCard = React.memo(function PostCard({
       ? gridSource(video, compact ? compactPx : fullPx, { offline, packed })
       : undefined;
   const videoPoster = videoPosterSrc?.uri;
+  // Compact thumbnail: the media's own still, else a crosspost/link preview.
+  const compactThumbUri =
+    imageUri ??
+    videoPoster ??
+    crossThumb ??
+    (isHttpUrl(link?.thumbnailUrl) ? link!.thumbnailUrl : undefined);
+  const compactThumbPlaceholder = imageUri
+    ? imageSrc?.placeholder
+    : videoPoster
+      ? videoPosterSrc?.placeholder
+      : undefined;
+  // Offline: the pack's durable files first, then the image cache, then a
+  // quiet "Not in your pack" instead of a blank box (never online).
+  const packImg = usePackImage(
+    compact ? compactThumbUri : imageUri,
+    compact ? compactThumbPlaceholder : imageSrc?.placeholder,
+  );
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
   // clicks through to the LINK (even when it has a preview image); an image-only
   // post opens the in-app image viewer. Distinct from tapping the card body.
@@ -277,11 +300,9 @@ export const PostCard = React.memo(function PostCard({
       else void openExternal(galleryImages[0]);
     }
   };
-  const thumbA11y = isVideo
-    ? "Play video"
-    : isLinkPost
-      ? "Open link"
-      : "View image";
+  const thumbA11y =
+    (isVideo ? "Play video" : isLinkPost ? "Open link" : "View image") +
+    (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
   const obscured =
     (post.isNSFW && settings.blurNsfw) ||
@@ -306,11 +327,11 @@ export const PostCard = React.memo(function PostCard({
       : null;
 
   const voteWord =
-    post.userVote === Vote.Up
+    (post.userVote === Vote.Up
       ? ", upvoted"
       : post.userVote === Vote.Down
         ? ", downvoted"
-        : "";
+        : "") + (votePending ? ", vote pending" : "");
   // What kind of media the card shows (VoiceOver can't see the thumbnail).
   const mediaKind = isVideo
     ? video?.isGif
@@ -543,6 +564,15 @@ export const PostCard = React.memo(function PostCard({
       <Text style={[t.type.label, { color: scoreColor }]}>
         {post.scoreHidden ? "• points" : `${compactNumber(post.score)} points`}
       </Text>
+      {votePending ? (
+        <Icon
+          testID="post-vote-pending"
+          name="time-outline"
+          size={t.iconSize.xs}
+          color={t.colors.textTertiary}
+          style={{ marginLeft: t.spacing.xxs }}
+        />
+      ) : null}
       <View
         style={[
           styles.stat,
@@ -623,16 +653,7 @@ export const PostCard = React.memo(function PostCard({
 
   // --- Compact: meta + title + footer on the left, a small thumbnail on the right.
   if (compact) {
-    const thumbUri =
-      imageUri ??
-      videoPoster ??
-      crossThumb ??
-      (isHttpUrl(link?.thumbnailUrl) ? link!.thumbnailUrl : undefined);
-    const thumbPlaceholder = imageUri
-      ? imageSrc?.placeholder
-      : videoPoster
-        ? videoPosterSrc?.placeholder
-        : undefined;
+    const thumbUri = compactThumbUri;
     return (
       <Pressable
         onPress={onPress}
@@ -661,29 +682,37 @@ export const PostCard = React.memo(function PostCard({
               accessibilityLabel={thumbA11y}
               style={styles.compactThumbWrap}
             >
-              <Image
-                source={{ uri: thumbUri }}
-                // expo-image never blurs the placeholder — none while obscured.
-                placeholder={
-                  !obscured && thumbPlaceholder
-                    ? { uri: thumbPlaceholder }
-                    : undefined
-                }
-                placeholderContentFit="cover"
-                style={[
-                  styles.compactThumb,
-                  {
-                    borderRadius: t.radius.md,
-                    backgroundColor: t.colors.skeleton,
-                  },
-                ]}
-                contentFit="cover"
-                recyclingKey={post.id}
-                blurRadius={obscured ? 30 : 0}
-                cachePolicy="memory-disk"
-                transition={150}
-              />
-              {obscured ? (
+              {packImg.missing ? (
+                <NotInPack
+                  compact
+                  style={[styles.compactThumb, { borderRadius: t.radius.md }]}
+                />
+              ) : (
+                <Image
+                  source={{ uri: packImg.uri }}
+                  // expo-image never blurs the placeholder — none while obscured.
+                  placeholder={
+                    !obscured && packImg.placeholder
+                      ? { uri: packImg.placeholder }
+                      : undefined
+                  }
+                  placeholderContentFit="cover"
+                  style={[
+                    styles.compactThumb,
+                    {
+                      borderRadius: t.radius.md,
+                      backgroundColor: t.colors.skeleton,
+                    },
+                  ]}
+                  contentFit="cover"
+                  onError={packImg.onError}
+                  recyclingKey={post.id}
+                  blurRadius={obscured ? 30 : 0}
+                  cachePolicy="memory-disk"
+                  transition={150}
+                />
+              )}
+              {obscured && !packImg.missing ? (
                 <View
                   style={[
                     styles.compactObscure,
@@ -794,31 +823,44 @@ export const PostCard = React.memo(function PostCard({
           accessibilityLabel={post.isNSFW ? `${thumbA11y}, NSFW` : thumbA11y}
           style={{ marginTop: t.spacing.md }}
         >
-          <Image
-            source={{ uri: imageUri }}
-            // expo-image never blurs the placeholder — none while obscured.
-            placeholder={
-              !obscured && imageSrc?.placeholder
-                ? { uri: imageSrc.placeholder }
-                : undefined
-            }
-            placeholderContentFit="cover"
-            style={[
-              styles.image,
-              {
-                aspectRatio: clampRatio(imageAspect),
-                borderRadius: t.radius.md,
-                backgroundColor: t.colors.skeleton,
-              },
-            ]}
-            contentFit="cover"
-            onLoad={measureAspectOnLoad(image)}
-            recyclingKey={post.id}
-            blurRadius={obscured ? 55 : 0}
-            cachePolicy="memory-disk"
-            transition={150}
-          />
-          {obscured ? (
+          {packImg.missing ? (
+            <NotInPack
+              style={[
+                styles.image,
+                {
+                  aspectRatio: clampRatio(imageAspect),
+                  borderRadius: t.radius.md,
+                },
+              ]}
+            />
+          ) : (
+            <Image
+              source={{ uri: packImg.uri }}
+              // expo-image never blurs the placeholder — none while obscured.
+              placeholder={
+                !obscured && packImg.placeholder
+                  ? { uri: packImg.placeholder }
+                  : undefined
+              }
+              placeholderContentFit="cover"
+              style={[
+                styles.image,
+                {
+                  aspectRatio: clampRatio(imageAspect),
+                  borderRadius: t.radius.md,
+                  backgroundColor: t.colors.skeleton,
+                },
+              ]}
+              contentFit="cover"
+              onError={packImg.onError}
+              onLoad={measureAspectOnLoad(image)}
+              recyclingKey={post.id}
+              blurRadius={obscured ? 55 : 0}
+              cachePolicy="memory-disk"
+              transition={150}
+            />
+          )}
+          {obscured && !packImg.missing ? (
             <View
               style={[
                 styles.obscure,

@@ -63,6 +63,7 @@ export const PostHeader = React.memo(function PostHeader({
   locked,
   pinned,
   vote,
+  votePending = false,
   score,
   saved,
   allowDownvote,
@@ -83,6 +84,8 @@ export const PostHeader = React.memo(function PostHeader({
   locked: boolean;
   pinned: boolean;
   vote: Vote;
+  /** The vote is queued in the outbox (offline), not yet sent. */
+  votePending?: boolean;
   score: number;
   saved: boolean;
   allowDownvote: boolean;
@@ -296,6 +299,7 @@ export const PostHeader = React.memo(function PostHeader({
       <PostActionBar
         score={score}
         vote={vote}
+        votePending={votePending}
         scoreHidden={post.scoreHidden}
         allowDownvote={allowDownvote}
         canVote={canVote}

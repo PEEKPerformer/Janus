@@ -113,6 +113,8 @@ export function commentA11yLabel(opts: {
   body: string | undefined;
   missing: "moderator" | "author" | null;
   aiChip?: string | null;
+  /** A vote on it is queued offline. */
+  votePending?: boolean;
 }): string {
   const c = opts.comment;
   const parts: string[] = [c.author.handle];
@@ -124,6 +126,7 @@ export function commentA11yLabel(opts: {
   if (opts.isNew) parts.push("new");
   if (opts.depth > 0) parts.push(`reply level ${opts.depth + 1}`);
   if (!c.scoreHidden) parts.push(spokenQuantity(opts.score, "point"));
+  if (opts.votePending) parts.push("vote pending");
   // Spoken forms: VoiceOver reads "5m" as "5 meters" (A9).
   const when = spokenRelativeTime(c.createdAt);
   if (when) parts.push(when);
@@ -195,6 +198,7 @@ export const CommentItem = React.memo(function CommentItem({
   onReply,
   onVote,
   voteState,
+  votePending = false,
   onEdit,
   onDelete,
   onModerate,
@@ -237,6 +241,8 @@ export const CommentItem = React.memo(function CommentItem({
   allowDownvote?: boolean;
   /** Optimistic vote override from the screen; falls back to the comment's own. */
   voteState?: { vote: Vote; score: number };
+  /** The vote is queued in the offline outbox, not yet sent. */
+  votePending?: boolean;
   /** Manage actions (action-bar mode), shown only for the user's own comment. */
   onEdit?: (comment: Comment) => void;
   onDelete?: (comment: Comment) => void;
@@ -404,6 +410,7 @@ export const CommentItem = React.memo(function CommentItem({
     body: aiVeil ? undefined : body,
     missing,
     aiChip: showAiChip ? aiChip : null,
+    votePending: canVote && votePending,
   });
   const a11yActions: { name: string; label: string }[] = [];
   if (canVote) {
@@ -667,7 +674,13 @@ export const CommentItem = React.memo(function CommentItem({
           numberOfLines={1}
         >
           {showMetaScore ? (
-            <Text style={{ color: scoreColor, fontWeight: "600" }}>
+            <Text
+              style={{
+                color: scoreColor,
+                fontWeight: "600",
+                opacity: votePending ? 0.55 : 1,
+              }}
+            >
               {comment.scoreHidden ? "↑ •" : `↑ ${compactNumber(score)}`}
             </Text>
           ) : null}
@@ -858,6 +871,7 @@ export const CommentItem = React.memo(function CommentItem({
               size={t.iconSize.sm}
               target="comment"
               allowDownvote={allowDownvote}
+              pending={votePending}
               onVote={(next) => onVote!(comment, next)}
             />
           ) : null}

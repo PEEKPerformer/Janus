@@ -11,6 +11,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { Image } from "expo-image";
 import { SPRING } from "../motion";
+import { usePackImage } from "../usePackImage";
+import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 
 const MAX_SCALE = 4;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -68,6 +70,8 @@ export function ZoomableImage({
   accessibilityLabel?: string;
 }) {
   const win = useWindowDimensions();
+  // Offline: the pack's files, then the image cache, then "Not in your pack".
+  const packImg = usePackImage(uri, placeholder);
   const width = widthProp ?? win.width;
   const height = heightProp ?? win.height;
   const [zoomed, setZoomedState] = useState(false);
@@ -214,21 +218,33 @@ export function ZoomableImage({
     <GestureDetector gesture={gesture}>
       <Animated.View style={[styles.page, { width, height }]}>
         <Animated.View style={[styles.fill, imgStyle]}>
-          <Image
-            source={{ uri }}
-            placeholder={placeholder ? { uri: placeholder } : undefined}
-            placeholderContentFit="contain"
-            style={styles.fill}
-            contentFit="contain"
-            cachePolicy="memory-disk"
-            transition={150}
-            // expo-image is skipped by VoiceOver unless `accessible`. The
-            // zoom/dismiss gestures aren't VoiceOver gestures, so no hint:
-            // the host offers close via the escape gesture and a button.
-            accessible
-            accessibilityRole="image"
-            accessibilityLabel={accessibilityLabel ?? "Image"}
-          />
+          {packImg.missing ? (
+            <NotInPack
+              onMedia
+              label={`${accessibilityLabel ?? "Image"}, ${NOT_IN_PACK_LABEL.replace(/^Image /, "")}`}
+              style={styles.fill}
+              testID="zoomable-not-in-pack"
+            />
+          ) : (
+            <Image
+              source={{ uri: packImg.uri }}
+              placeholder={
+                packImg.placeholder ? { uri: packImg.placeholder } : undefined
+              }
+              placeholderContentFit="contain"
+              style={styles.fill}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={150}
+              onError={packImg.onError}
+              // expo-image is skipped by VoiceOver unless `accessible`. The
+              // zoom/dismiss gestures aren't VoiceOver gestures, so no hint:
+              // the host offers close via the escape gesture and a button.
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={accessibilityLabel ?? "Image"}
+            />
+          )}
         </Animated.View>
       </Animated.View>
     </GestureDetector>

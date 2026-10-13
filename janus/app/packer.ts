@@ -20,11 +20,13 @@ import {
   type PackStatus,
   type PackStopReason,
 } from "./offlinePack";
+import { settlePackImages } from "./packImages";
 
 /**
  * The plane-mode packer. Bulk-warms the stores the app ALREADY reads — the
  * shared comments cache (so PostScreen paints offline through its normal
- * path) and expo-image's disk cache (so `<Image>` finds the bytes) — for a
+ * path) — and downloads images into the pack's own durable files
+ * (packImages.ts; offline renders resolve a packed URL to its file) — for a
  * chosen scope: the Read Later queue, your Saved posts, the newest edition of
  * every followed thread series, chosen communities, and a snapshot of the home
  * feed. Cross-network by construction: every target routes through
@@ -133,6 +135,12 @@ export interface PackDeps {
   prefetchImage: (url: string) => Promise<unknown>;
   /** Size of a prefetched image on disk, or null when unknown. */
   imageBytes?: (url: string) => Promise<number | null>;
+  /**
+   * Download one image into the pack's DURABLE files for `postId` (see
+   * packImages.ts — expo-image's cache evicts after 7 days), resolving with
+   * its bytes; rejects on failure. When set, it replaces `prefetchImage`.
+   */
+  storeImage?: (url: string, postId: string) => Promise<number>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   onProgress?: (p: PackProgress) => void;
@@ -551,16 +559,27 @@ export async function runPack(
     let imagesPacked = 0;
     let imagesFailed = 0;
     let imageBytes = 0;
+    const stored: string[] = [];
+    let imagesInterrupted = false;
     if (scope.includeImages !== false) {
       for (const url of imageUrlsFor(post, full.galleryCap ?? 10)) {
-        if (stopped()) break;
+        if (stopped()) {
+          imagesInterrupted = true;
+          break;
+        }
         try {
-          if ((await deps.prefetchImage(url)) === false)
-            throw new Error("prefetch failed");
+          let measured: number | null;
+          if (deps.storeImage) {
+            measured = await deps.storeImage(url, post.id);
+            stored.push(url);
+          } else {
+            if ((await deps.prefetchImage(url)) === false)
+              throw new Error("prefetch failed");
+            measured = deps.imageBytes
+              ? await deps.imageBytes(url).catch(() => null)
+              : null;
+          }
           imagesPacked++;
-          const measured = deps.imageBytes
-            ? await deps.imageBytes(url).catch(() => null)
-            : null;
           imageBytes +=
             typeof measured === "number" && measured > 0
               ? measured
@@ -571,6 +590,13 @@ export async function runPack(
         }
       }
     }
+    // The post now owns exactly the files that landed this run: drop any it
+    // owned before (a changed gallery, a text-only re-pack). An interrupted
+    // image loop keeps the old ones — they may be the only copies.
+    if (deps.storeImage && !imagesInterrupted)
+      settlePackImages(post.id, stored);
+    // Cut off mid-images: not fully packed, so "Continue" re-packs it.
+    if (imagesInterrupted && status === "packed") status = "partial";
 
     upsertPackedItem({
       id: post.id,
@@ -602,6 +628,12 @@ export async function runPack(
       title: post.title,
       bytes: summary.bytes,
     });
+    if (imagesInterrupted) {
+      // The stop landed inside this thread's images: the run is interrupted
+      // (even on the last thread), never a "complete" run that prunes.
+      reason = deps.stopReason ?? "stopped";
+      break;
+    }
     if (done < targets.length) await sleep(full.paceMs);
   }
 

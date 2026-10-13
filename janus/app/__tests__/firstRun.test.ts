@@ -21,6 +21,7 @@ const none: FirstRunEvidence = {
   priorSettings: false,
   legacyKeychainSettings: false,
   storedAccounts: 0,
+  priorUse: false,
 };
 
 beforeEach(() => __resetFirstRunForTests());
@@ -36,8 +37,18 @@ describe("evidence matrix → initial status", () => {
     ],
     ["stored accounts (Keychain kept)", { storedAccounts: 2 }, "legacy"],
     [
+      "an earlier build's usage traces (0.5.x guest, no settings)",
+      { priorUse: true },
+      "legacy",
+    ],
+    [
       "everything",
-      { priorSettings: true, legacyKeychainSettings: true, storedAccounts: 1 },
+      {
+        priorSettings: true,
+        legacyKeychainSettings: true,
+        storedAccounts: 1,
+        priorUse: true,
+      },
       "legacy",
     ],
   ])("%s", (_name, ev, expected) => {
@@ -45,6 +56,12 @@ describe("evidence matrix → initial status", () => {
     const s = initFirstRun({ ...none, ...ev });
     expect(s.status).toBe(expected);
     expect(shouldShowOnboarding()).toBe(expected === "pending");
+  });
+
+  it("demo mode is done whatever the evidence says", () => {
+    expect(
+      decideInitialStatus({ ...none, priorUse: true }, { demo: true }),
+    ).toBe("done");
   });
 
   it("demo mode is always done, even with no evidence", () => {
@@ -76,13 +93,25 @@ describe("evidence matrix → initial status", () => {
       priorSettings: false,
       legacyKeychainSettings: true,
       storedAccounts: 0,
+      priorUse: false,
     });
     const ev2 = await gatherFirstRunEvidence({
       priorSettings: () => false,
       legacyKeychainSettings: async () => false,
       storedAccounts: async () => [{}, {}],
+      priorUse: async () => true,
     });
     expect(ev2.storedAccounts).toBe(2);
+    expect(ev2.priorUse).toBe(true);
+    const ev3 = await gatherFirstRunEvidence({
+      priorSettings: () => false,
+      legacyKeychainSettings: async () => false,
+      storedAccounts: async () => [],
+      priorUse: () => {
+        throw new Error("mmkv");
+      },
+    });
+    expect(ev3.priorUse).toBe(false);
   });
 });
 

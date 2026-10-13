@@ -26,9 +26,12 @@ export function PostActionBar({
   onReply,
   onToggleSave,
   onShare,
+  votePending = false,
 }: {
   score: number;
   vote: Vote;
+  /** The vote is queued in the outbox (offline), not yet sent. */
+  votePending?: boolean;
   scoreHidden: boolean;
   allowDownvote: boolean;
   /** False on archived threads (the vote control is hidden). */
@@ -61,6 +64,7 @@ export function PostActionBar({
           scoreHidden={scoreHidden}
           onVote={onVote}
           allowDownvote={allowDownvote}
+          pending={votePending}
         />
       ) : (
         <JText

@@ -5,13 +5,21 @@ import { NetworkError, NotAuthenticatedError } from "../../../core/errors";
 import { Vote } from "../../../core/vote";
 import type { Post } from "../../../core/model";
 
-jest.mock("../../../app/outbox", () => ({ enqueueVote: jest.fn() }));
+jest.mock("../../../app/outbox", () => ({
+  enqueueVote: jest.fn(),
+  dropQueuedVote: jest.fn(),
+  queuedVoteFor: jest.fn(() => null),
+}));
 jest.mock("../../../app/offline", () => ({ isOffline: jest.fn(() => false) }));
 jest.mock("../../../app/analytics", () => ({ track: jest.fn() }));
 jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
 
 /* eslint-disable import/first */
-import { enqueueVote } from "../../../app/outbox";
+import {
+  dropQueuedVote,
+  enqueueVote,
+  queuedVoteFor,
+} from "../../../app/outbox";
 import { isOffline } from "../../../app/offline";
 import { showToast } from "../../components/Toast";
 import { __setScreenReader } from "../../a11y";
@@ -162,5 +170,34 @@ describe("useVoteOverlay", () => {
     expect(
       (globalThis as { __announcements?: string[] }).__announcements,
     ).toEqual([]);
+  });
+});
+
+describe("useVoteOverlay: votes still queued in the outbox (O4)", () => {
+  afterEach(() => (queuedVoteFor as jest.Mock).mockReturnValue(null));
+
+  it("shows a queued vote as cast before any local vote", () => {
+    (queuedVoteFor as jest.Mock).mockReturnValue(Vote.Up);
+    const { result } = setup({ vote: jest.fn() });
+    expect(result.current.effectivePost(post)).toMatchObject({
+      userVote: Vote.Up,
+      score: 11,
+    });
+  });
+
+  it("re-swiping the queued direction clears it from the queued state, not the server's", () => {
+    (queuedVoteFor as jest.Mock).mockReturnValue(Vote.Up);
+    (isOffline as jest.Mock).mockReturnValue(true);
+    const { result } = setup({ vote: jest.fn() });
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    expect(enqueueVote).toHaveBeenLastCalledWith("p1", Vote.None);
+    (isOffline as jest.Mock).mockReturnValue(false);
+  });
+
+  it("a vote sent live drops any stale queued one", async () => {
+    const vote = jest.fn(async () => ({ userVote: Vote.Up, score: 11 }));
+    const { result } = setup({ vote });
+    await act(async () => result.current.swipeVotePost(post, Vote.Up));
+    expect(dropQueuedVote).toHaveBeenCalledWith("p1");
   });
 });

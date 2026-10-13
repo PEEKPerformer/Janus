@@ -79,6 +79,12 @@ export interface FirstRunEvidence {
   legacyKeychainSettings: boolean;
   /** Stored accounts (a reinstall that kept its Keychain accounts). */
   storedAccounts: number;
+  /**
+   * Traces an earlier build left just from being used (cached threads, hints,
+   * a pack, AI Lens state, Keychain history/seen posts — see priorUse.ts). A
+   * 0.5.x guest who never changed a setting has only these.
+   */
+  priorUse?: boolean;
 }
 
 /** On the Nth interrupted launch the flow is force-skipped. */
@@ -216,7 +222,8 @@ export function decideInitialStatus(
   if (
     evidence.priorSettings ||
     evidence.legacyKeychainSettings ||
-    evidence.storedAccounts > 0
+    evidence.storedAccounts > 0 ||
+    evidence.priorUse
   )
     return "legacy";
   return "pending";
@@ -231,6 +238,7 @@ export async function gatherFirstRunEvidence(probes: {
   priorSettings: () => boolean;
   legacyKeychainSettings: () => Promise<boolean>;
   storedAccounts: () => Promise<unknown[]>;
+  priorUse?: () => boolean | Promise<boolean>;
 }): Promise<FirstRunEvidence> {
   const safe = async <T>(fn: () => T | Promise<T>, fb: T): Promise<T> => {
     try {
@@ -239,15 +247,18 @@ export async function gatherFirstRunEvidence(probes: {
       return fb;
     }
   };
-  const [priorSettings, legacyKeychainSettings, accounts] = await Promise.all([
-    safe(probes.priorSettings, false),
-    safe(probes.legacyKeychainSettings, false),
-    safe(probes.storedAccounts, [] as unknown[]),
-  ]);
+  const [priorSettings, legacyKeychainSettings, accounts, priorUse] =
+    await Promise.all([
+      safe(probes.priorSettings, false),
+      safe(probes.legacyKeychainSettings, false),
+      safe(probes.storedAccounts, [] as unknown[]),
+      safe(probes.priorUse ?? (() => false), false),
+    ]);
   return {
     priorSettings,
     legacyKeychainSettings,
     storedAccounts: accounts.length,
+    priorUse: priorUse === true,
   };
 }
 

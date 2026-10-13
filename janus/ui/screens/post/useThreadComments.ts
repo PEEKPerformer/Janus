@@ -17,7 +17,8 @@ import {
   getCommunitySort,
   setCommunitySort,
 } from "../../../app/communityPrefs";
-import { useCachedAsync } from "../../hooks";
+import { getPackedItem } from "../../../app/offlinePack";
+import { useCachedAsync, useOffline } from "../../hooks";
 import { useLiveThread } from "./useLiveThread";
 
 const EMPTY = new Set<JanusId>();
@@ -79,12 +80,32 @@ export function useThreadComments({
     };
   }, [post.community.id]);
 
+  // Offline, a packed thread opens under the sort it was PACKED with when the
+  // current default has no cached page (you changed the default after
+  // packing) — otherwise it would look unpacked. Sticky for this screen (no
+  // reshuffle when the signal returns) until you pick a sort yourself.
+  const offline = useOffline();
+  const [userPicked, setUserPicked] = useState(false);
+  const [latchedSort, setLatchedSort] = useState<string | null>(null);
+  const liveFallback = useMemo(
+    () =>
+      offline && !userPicked
+        ? packedSortFallback(post.source, post.id, commentSort, commentSorts)
+        : null,
+    [offline, userPicked, post.source, post.id, commentSort],
+  );
+  useEffect(() => {
+    if (liveFallback) setLatchedSort(liveFallback);
+  }, [liveFallback]);
+  const effectiveSort =
+    liveFallback ?? (userPicked ? null : latchedSort) ?? commentSort;
+
   const comments = useCachedAsync(
     COMMENTS_CACHE,
-    commentsCacheKey(post.source, post.id, commentSort),
+    commentsCacheKey(post.source, post.id, effectiveSort),
     COMMENTS_TTL_MS,
-    () => adapter.getComments(post.id, { sort: commentSort || undefined }),
-    [post.id, commentSort],
+    () => adapter.getComments(post.id, { sort: effectiveSort || undefined }),
+    [post.id, effectiveSort],
     { cacheFirst: true },
   );
   // Locally-submitted comments, merged into the fetched set and re-threaded.
@@ -107,7 +128,7 @@ export function useThreadComments({
     enabled: live,
     focused,
     fetchComments: () =>
-      adapter.getComments(post.id, { sort: commentSort || undefined }),
+      adapter.getComments(post.id, { sort: effectiveSort || undefined }),
     knownIds,
   });
   const { liveComments, liveNewIds, reset: resetLive } = liveThread;
@@ -129,14 +150,17 @@ export function useThreadComments({
 
   const setCommentSort = useCallback(
     (id: string) => {
-      if (id === commentSort) return;
+      if (id === effectiveSort) return;
+      // An explicit choice ends the offline packed-sort fallback.
+      setUserPicked(true);
+      setLatchedSort(null);
       setCommentSortState(id);
       // A different sort invalidates the live snapshot.
       resetLive();
       if (rememberCommunitySort)
         void setCommunitySort(post.community.id, "comment", id);
     },
-    [commentSort, rememberCommunitySort, post.community.id, resetLive],
+    [effectiveSort, rememberCommunitySort, post.community.id, resetLive],
   );
 
   const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
@@ -215,7 +239,8 @@ export function useThreadComments({
 
   return {
     commentSorts,
-    commentSort,
+    /** The sort on screen (offline, possibly the one the thread was packed under). */
+    commentSort: effectiveSort,
     setCommentSort,
     comments,
     /** Fetched (or live) comments plus local ones, in thread order. */
@@ -240,6 +265,42 @@ export function useThreadComments({
     /** The sort is refetching over an already-painted thread. */
     sortLoading: comments.loading && roots.length > 0,
   };
+}
+
+/**
+ * Offline: the sort a packed thread should open under instead of `sort`, or
+ * null to keep `sort`. Falls back only when the pack recorded a different
+ * sort, the current sort has no cached page (browsing may have cached it —
+ * then it wins), and the packed sort's page IS cached. Pure over the stores.
+ */
+export function packedSortFallback(
+  source: string,
+  postId: string,
+  sort: string,
+  sorts: readonly { id: string }[],
+): string | null {
+  const row = getPackedItem(postId);
+  const packed = row?.sort;
+  if (!row || row.status === "failed" || !packed || packed === sort)
+    return null;
+  // The pack stores the resolved id, so it should be one of the adapter's.
+  if (sorts.length && !sorts.some((s) => s.id === packed)) return null;
+  const now = Date.now();
+  if (
+    COMMENTS_CACHE.read(
+      commentsCacheKey(source, postId, sort),
+      now,
+      COMMENTS_TTL_MS,
+    )
+  )
+    return null;
+  return COMMENTS_CACHE.read(
+    commentsCacheKey(source, postId, packed),
+    now,
+    COMMENTS_TTL_MS,
+  )
+    ? packed
+    : null;
 }
 
 /**

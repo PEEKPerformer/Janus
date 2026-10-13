@@ -5,6 +5,7 @@ import { Vote } from "../../core/vote";
 import { iconSize, useTheme } from "../theme";
 import { compactNumber, spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
+import { Icon } from "./Icon";
 
 export function VoteControl({
   score,
@@ -15,6 +16,7 @@ export function VoteControl({
   size = iconSize.md,
   target,
   allowDownvote = true,
+  pending = false,
 }: {
   score: number;
   userVote: Vote;
@@ -27,6 +29,11 @@ export function VoteControl({
   target?: string;
   /** Some instances (e.g. Hexbear) disable downvotes — hide the down arrow. */
   allowDownvote?: boolean;
+  /**
+   * The vote is queued in the offline outbox, not yet sent: the arrows and
+   * score dim and a small clock marks the score; VoiceOver hears "pending".
+   */
+  pending?: boolean;
 }) {
   const t = useTheme();
   const vertical = layout === "vertical";
@@ -41,6 +48,11 @@ export function VoteControl({
         ? t.colors.downvoteText
         : t.colors.textSecondary;
 
+  const pendingValue = pending
+    ? { text: "Pending, sends when you're back online" }
+    : undefined;
+  const dim = pending ? styles.pending : undefined;
+
   const press = (dir: Vote) => () => {
     playHaptic("light");
     onVote(userVote === dir ? Vote.None : dir);
@@ -54,7 +66,8 @@ export function VoteControl({
         accessibilityRole="button"
         accessibilityLabel={`Upvote${suffix}`}
         accessibilityState={{ selected: userVote === Vote.Up }}
-        style={styles.hit}
+        accessibilityValue={userVote === Vote.Up ? pendingValue : undefined}
+        style={[styles.hit, userVote === Vote.Up && dim]}
       >
         <Ionicons
           name="arrow-up"
@@ -64,16 +77,27 @@ export function VoteControl({
           }
         />
       </Pressable>
-      <Text
-        style={[t.type.meta, styles.score, { color: scoreColor }]}
-        accessibilityLabel={
-          scoreHidden
-            ? "Score hidden"
-            : `Score ${spokenQuantity(score, "point")}`
-        }
-      >
-        {display}
-      </Text>
+      <View style={dim}>
+        <Text
+          style={[t.type.meta, styles.score, { color: scoreColor }]}
+          accessibilityLabel={`${
+            scoreHidden
+              ? "Score hidden"
+              : `Score ${spokenQuantity(score, "point")}`
+          }${pending ? ", vote pending" : ""}`}
+        >
+          {display}
+        </Text>
+        {pending ? (
+          <Icon
+            testID="vote-pending"
+            name="time-outline"
+            size={Math.max(9, Math.round(size * 0.5))}
+            color={t.colors.textTertiary}
+            style={styles.clock}
+          />
+        ) : null}
+      </View>
       {allowDownvote ? (
         <Pressable
           hitSlop={10}
@@ -81,7 +105,8 @@ export function VoteControl({
           accessibilityRole="button"
           accessibilityLabel={`Downvote${suffix}`}
           accessibilityState={{ selected: userVote === Vote.Down }}
-          style={styles.hit}
+          accessibilityValue={userVote === Vote.Down ? pendingValue : undefined}
+          style={[styles.hit, userVote === Vote.Down && dim]}
         >
           <Ionicons
             name="arrow-down"
@@ -108,6 +133,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  pending: { opacity: 0.55 },
+  clock: { position: "absolute", top: -6, right: -4 },
   score: {
     marginHorizontal: 2,
     minWidth: 30,

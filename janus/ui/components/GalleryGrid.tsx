@@ -24,6 +24,8 @@ import { originKeyOf } from "../drawerData";
 import { playHaptic } from "../haptics";
 import { useOffline } from "../hooks";
 import { isPackedPost } from "../../app/offlinePack";
+import { usePackImage } from "../usePackImage";
+import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import {
   gridSource,
   isGifMedia,
@@ -387,6 +389,8 @@ const GalleryCellView = React.memo(function GalleryCellView({
     offline,
     packed: offline && isPackedPost(post.id),
   });
+  // Offline: the pack's files, then the image cache, then "Not in your pack".
+  const packImg = usePackImage(src?.uri, src?.placeholder);
   const kind = kindWord(media);
   const animated = kind === "gif" || kind === "video";
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
@@ -405,7 +409,8 @@ const GalleryCellView = React.memo(function GalleryCellView({
             handle: post.community.handle,
           })}`
         : ""
-    }`;
+    }` +
+    (packImg.missing ? `. ${NOT_IN_PACK_LABEL}` : "");
   const actions = [
     ...(onOpenPost ? [{ name: "openPost", label: "Open comments" }] : []),
     ...(onMore ? [{ name: "more", label: "More actions" }] : []),
@@ -426,15 +431,24 @@ const GalleryCellView = React.memo(function GalleryCellView({
       })}
       style={styles.cell}
     >
-      {src ? (
+      {src && packImg.missing ? (
+        <NotInPack
+          compact={width < 120}
+          style={{ width, height, borderRadius: t.radius.sm }}
+          testID={`gallery-missing-${cell.key}`}
+        />
+      ) : src ? (
         <Image
-          source={{ uri: src.uri }}
+          source={{ uri: packImg.uri }}
           // expo-image never blurs the placeholder: an obscured cell gets
           // none, so a sharp thumbnail can't show while (or if) the blurred
           // source loads.
           placeholder={
-            !obscured && src.placeholder ? { uri: src.placeholder } : undefined
+            !obscured && packImg.placeholder
+              ? { uri: packImg.placeholder }
+              : undefined
           }
+          onError={packImg.onError}
           placeholderContentFit="cover"
           style={{
             width,
@@ -481,7 +495,7 @@ const GalleryCellView = React.memo(function GalleryCellView({
         </View>
       )}
 
-      {obscured ? (
+      {obscured && !packImg.missing ? (
         <View style={styles.center} pointerEvents="none">
           <View
             style={[

@@ -2,6 +2,7 @@ import { createMMKV } from "react-native-mmkv";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Vote } from "../core/vote";
+import type { Comment } from "../core/model";
 
 /**
  * The offline outbox — interact on the plane, send on landing. Two tiers,
@@ -102,6 +103,69 @@ export function onOutboxDrained(fn: (r: DrainResult) => void): () => void {
   };
 }
 
+/**
+ * Per-target view of what's still queued, memoized per outbox version so the
+ * thread can ask once per comment row while rendering (no JSON parse per row).
+ */
+let index: {
+  version: number;
+  votes: Map<string, Vote>;
+  comments: OutboxEntry[];
+} | null = null;
+function outboxIndex(): NonNullable<typeof index> {
+  if (index && index.version === version) return index;
+  const votes = new Map<string, Vote>();
+  const comments: OutboxEntry[] = [];
+  for (const e of listOutbox()) {
+    if (e.action.kind === "vote") votes.set(e.action.target, e.action.vote);
+    else comments.push(e);
+  }
+  index = { version, votes, comments };
+  return index;
+}
+
+/** The vote queued for `target` (not yet sent), or null. */
+export function queuedVoteFor(target: string): Vote | null {
+  const v = outboxIndex().votes.get(target);
+  return v === undefined ? null : v;
+}
+
+/** Replies queued on a thread (oldest first), including failed-and-retrying ones. */
+export function queuedCommentsFor(postId: string): OutboxEntry[] {
+  return outboxIndex().comments.filter(
+    (e) => e.action.kind === "comment" && e.action.postId === postId,
+  );
+}
+
+/**
+ * Forget a queued vote on `target` — an online vote just landed, so the
+ * stale queued one must not replay over it on the next drain.
+ */
+export function dropQueuedVote(target: string): void {
+  if (queuedVoteFor(target) === null) return;
+  removeOutboxEntry(`vote:${target}`);
+}
+
+export interface SentComment {
+  entry: OutboxEntry;
+  /** The comment the server created (replaces the thread's pending row). */
+  created: Comment;
+}
+const sentListeners = new Set<(s: SentComment) => void>();
+
+/**
+ * Hear about each queued reply as it sends, with the server's comment, so an
+ * open thread can swap its greyed "pending" row for the real one. Fires
+ * before the entry leaves the outbox (same tick), so there's no frame with
+ * neither.
+ */
+export function onOutboxCommentSent(fn: (s: SentComment) => void): () => void {
+  sentListeners.add(fn);
+  return () => {
+    sentListeners.delete(fn);
+  };
+}
+
 /** Oldest first — the order they'll send in. */
 export function listOutbox(): OutboxEntry[] {
   return load().sort((a, b) => a.queuedAt - b.queuedAt);
@@ -192,11 +256,19 @@ export async function drainOutbox(
         if (entry.action.kind === "vote") {
           await adapter.vote(entry.action.target as JanusId, entry.action.vote);
         } else {
-          await adapter.submitComment({
+          const created = await adapter.submitComment({
             postId: entry.action.postId as JanusId,
             parentId: entry.action.parentId as JanusId,
             markdown: entry.action.markdown,
           });
+          if (created)
+            for (const l of [...sentListeners]) {
+              try {
+                l({ entry, created });
+              } catch {
+                /* a listener's problem, not the drain's */
+              }
+            }
         }
         removeOutboxEntry(entry.id);
         sent++;

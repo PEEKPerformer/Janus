@@ -105,6 +105,7 @@ export const CommentRow = React.memo(function CommentRow({
   actions,
   config,
   voteState,
+  votePending = false,
   saved,
   deleted,
   bodyOverride,
@@ -125,6 +126,8 @@ export const CommentRow = React.memo(function CommentRow({
   actions: CommentRowActions;
   config: CommentRowConfig;
   voteState?: { vote: Vote; score: number };
+  /** The vote is queued in the outbox (offline), not yet sent. */
+  votePending?: boolean;
   saved: boolean;
   deleted: boolean;
   bodyOverride?: string;
@@ -161,6 +164,7 @@ export const CommentRow = React.memo(function CommentRow({
         onReply={config.canReply ? actions.reply : undefined}
         onVote={config.canVote ? actions.vote : undefined}
         voteState={voteState}
+        votePending={votePending}
         allowDownvote={config.allowDownvote}
         colorizeAuthor={config.colorizeAuthor}
         colorfulRails={config.colorfulRails}

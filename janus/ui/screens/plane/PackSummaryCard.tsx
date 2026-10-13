@@ -23,6 +23,7 @@ export function PackSummaryCard({
   busy,
   onContinue,
   onRefresh,
+  imagesOnCache = false,
 }: {
   packedAt: number;
   stats: PackStats;
@@ -34,6 +35,11 @@ export function PackSummaryCard({
   busy: boolean;
   onContinue: () => void;
   onRefresh: () => void;
+  /**
+   * Some rows' images live only in iOS's image cache (packed before durable
+   * pack files), which clears them after about a week.
+   */
+  imagesOnCache?: boolean;
 }) {
   const t = useTheme();
   const gaps = packGapsLine(stats);
@@ -81,7 +87,7 @@ export function PackSummaryCard({
           {gaps}
         </JText>
       ) : null}
-      {freshness === "old" ? (
+      {freshness === "old" && imagesOnCache ? (
         <JText variant="small" tone="warning" style={styles.line}>
           iOS clears cached images after about a week — refresh before you fly.
         </JText>

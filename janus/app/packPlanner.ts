@@ -206,8 +206,9 @@ export function formatBytes(n: number): string {
  *  - fresh: inside the auto-refresh window (6h);
  *  - aging: under 2 days;
  *  - stale: older;
- *  - old: 6+ days — iOS's image cache (SDWebImage, 7-day max age) may start
- *    clearing the pack's images.
+ *  - old: 6+ days — rows packed before durable pack files (packImages.ts)
+ *    lean on iOS's image cache (SDWebImage, 7-day max age), which may start
+ *    clearing their images.
  */
 export type PackFreshness = "fresh" | "aging" | "stale" | "old";
 

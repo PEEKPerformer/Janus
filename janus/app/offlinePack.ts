@@ -1,11 +1,18 @@
 import { createMMKV } from "react-native-mmkv";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
+import {
+  clearPackImages,
+  packImageUrlsOf,
+  releasePackImages,
+} from "./packImages";
 
 /**
  * The plane-mode pack manifest — what's onboard. The pack itself lives in the
- * stores the app already reads (comments in the shared SWR cache, image bytes
- * in expo-image's disk cache); this records WHICH threads were packed, their
+ * stores the app already reads (comments in the shared SWR cache) plus the
+ * pack's own durable image files (packImages.ts — expo-image's disk cache
+ * evicts after 7 days, so images are downloaded into the documents dir; rows
+ * packed before that still lean on the cache); this records WHICH threads were packed, their
  * per-item status, and a full Post snapshot per thread so a packed thread can
  * be opened with zero network (`navigate("Post", { post })` needs the object).
  *
@@ -310,11 +317,13 @@ export function packedCount(): number {
  * lives in the SHARED comments cache (the same entry PostScreen writes when
  * you browse), so removing a row from the pack leaves it there as ordinary
  * cached browsing data — clearing the pack never wipes the browsing caches;
- * "Clear cached browsing data" (browsingCache.ts) reclaims it. Image files
- * stay in expo-image's shared disk cache (no per-URL delete) and age out.
+ * "Clear cached browsing data" (browsingCache.ts) reclaims it. The row's
+ * durable image files are released (deleted unless another packed post uses
+ * the same URL); copies in expo-image's shared disk cache age out.
  */
 function dropRowData(i: PackedItem): void {
   store.remove(`post:${i.id}`);
+  releasePackImages(i.id);
 }
 
 /**
@@ -365,7 +374,8 @@ export function removePackedItem(id: string): void {
 export function clearPack(): void {
   packedIds = null;
   const m = readManifest();
-  if (m) for (const i of m.items) dropRowData(i);
+  if (m) for (const i of m.items) store.remove(`post:${i.id}`);
+  clearPackImages();
   store.remove(MANIFEST_KEY);
   changed();
 }
@@ -419,6 +429,21 @@ export function packStats(items: PackedItem[]): PackStats {
     s.bytes += rowBytes(i);
   }
   return s;
+}
+
+/**
+ * Whether any readable row's images live only in expo-image's disk cache —
+ * rows packed before durable pack files (packImages.ts), which iOS clears
+ * after about a week. The next refresh moves them into files.
+ */
+export function packImagesOnCache(items: PackedItem[]): boolean {
+  return items.some(
+    (i) =>
+      i.status !== "failed" &&
+      !i.imagesSkipped &&
+      (i.imagesPacked ?? 1) > 0 &&
+      packImageUrlsOf(i.id).length === 0,
+  );
 }
 
 export interface PackGroup {

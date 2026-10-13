@@ -11,6 +11,8 @@ import {
 } from "../../app/firstRun";
 import { hasPriorSettings, migrateSettings } from "../../app/settingsStore";
 import { makeMockAdapter } from "./testUtils";
+import { COMMENTS_CACHE } from "../../app/contentCaches";
+import { markHintSeen } from "../../app/hints";
 
 // The two candidate initial routes, stubbed: this suite is about which one
 // the navigator opens on, not what they render.
@@ -117,6 +119,45 @@ describe("prepareLaunch — evidence before migrations", () => {
     );
     await prepareLaunch(makeManager());
     expect(getFirstRun().status).toBe("legacy");
+  });
+
+  // A 0.5.x guest never changed a setting, so there's no settings blob —
+  // only the traces browsing left behind.
+  it("a 0.5.x guest who opened a thread (comments cache) is legacy", async () => {
+    COMMENTS_CACHE.write("lemmy:lemmy:1:Hot", { items: [] }, Date.now());
+    await prepareLaunch(makeManager());
+    expect(getFirstRun().status).toBe("legacy");
+  });
+
+  it("a 0.5.x guest with only Keychain history (seen posts) is legacy", async () => {
+    mockKeychain.set("janus.seenPosts.v1", JSON.stringify(["reddit:t3_a"]));
+    await prepareLaunch(makeManager());
+    expect(getFirstRun().status).toBe("legacy");
+  });
+
+  it("a 0.5.x guest who dismissed a hint is legacy", async () => {
+    markHintSeen("feed.longPress");
+    await prepareLaunch(makeManager());
+    expect(getFirstRun().status).toBe("legacy");
+  });
+
+  it("a fresh install stays pending through a full launch, and the traces the session writes don't flip it", async () => {
+    render(<JanusRoot manager={makeManager()} />);
+    await waitFor(() =>
+      expect(screen.getByText("onboarding-screen")).toBeTruthy(),
+    );
+    // This session browses (writes caches/history), then relaunches.
+    COMMENTS_CACHE.write("lemmy:lemmy:1:Hot", { items: [] }, Date.now());
+    mockKeychain.set("janus.seenPosts.v1", "[]");
+    __simulateColdLaunchForTests();
+    await prepareLaunch(makeManager());
+    expect(getFirstRun().status).toBe("pending");
+  });
+
+  it("demo mode is done even with usage traces", async () => {
+    markHintSeen("feed.longPress");
+    await prepareLaunch(makeManager(), { demo: true });
+    expect(getFirstRun().status).toBe("done");
   });
 
   it("demo mode is done", async () => {

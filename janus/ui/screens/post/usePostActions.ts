@@ -10,7 +10,12 @@ import {
   isConnectivityError,
 } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
-import { enqueueVote } from "../../../app/outbox";
+import {
+  dropQueuedVote,
+  enqueueVote,
+  queuedVoteFor,
+} from "../../../app/outbox";
+import { useQueuedVote, withQueuedVote } from "../../outboxPending";
 import { bumpUsage } from "../../../app/usageStats";
 import { track } from "../../../app/analytics";
 import {
@@ -51,8 +56,18 @@ export function usePostActions({
   /** Called after a successful delete when not embedded (navigation pop). */
   onDeleted: () => void;
 }) {
-  const [vote, setVote] = useState<Vote>(post.userVote);
-  const [score, setScore] = useState<number>(post.score);
+  // A vote queued offline (reopened thread) shows as cast, marked pending.
+  const [initialVote] = useState(
+    () =>
+      withQueuedVote(
+        { vote: post.userVote, score: post.score },
+        undefined,
+        queuedVoteFor(post.id),
+      ) ?? { vote: post.userVote, score: post.score },
+  );
+  const [vote, setVote] = useState<Vote>(initialVote.vote);
+  const [score, setScore] = useState<number>(initialVote.score);
+  const votePending = useQueuedVote(post.id) !== null;
   const [saved, setSaved] = useState<boolean>(post.saved);
   const [postBody, setPostBody] = useState<string | undefined>(post.body.text);
   const votingRef = useRef(false);
@@ -89,6 +104,8 @@ export function usePostActions({
       }
       try {
         await adapter.vote(post.id, next);
+        // Sent live: a vote queued earlier must not replay over this one.
+        dropQueuedVote(post.id);
       } catch (e) {
         // Transient connectivity (garage, tunnel): keep the optimistic state
         // and queue it — the outbox sends on reconnect.
@@ -203,6 +220,8 @@ export function usePostActions({
   return {
     vote,
     score,
+    /** The vote is queued offline, not yet sent. */
+    votePending,
     saved,
     postBody,
     setPostBody,

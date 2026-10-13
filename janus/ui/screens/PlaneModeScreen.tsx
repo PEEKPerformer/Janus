@@ -54,6 +54,7 @@ import {
   clearPack,
   getPackedPost,
   packBreakdown,
+  packImagesOnCache,
   packStats,
   removePackedItem,
   type PackedItem,
@@ -297,7 +298,7 @@ export function PlaneModeScreen({ navigation }: Props) {
   const confirmDeletePack = () =>
     Alert.alert(
       "Delete pack?",
-      `Removes ${stats.threads} packed thread${stats.threads === 1 ? "" : "s"}. Images age out of the system image cache on their own. Your recent browsing isn't affected.`,
+      `Removes ${stats.threads} packed thread${stats.threads === 1 ? "" : "s"} and their saved images. Your recent browsing isn't affected.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -433,6 +434,7 @@ export function PlaneModeScreen({ navigation }: Props) {
           packedAt={manifest.packedAt}
           stats={stats}
           freshness={packFreshness(manifest.packedAt, now)}
+          imagesOnCache={packImagesOnCache(items)}
           openSession={openSession}
           offline={offline}
           busy={packing}

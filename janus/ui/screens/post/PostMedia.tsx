@@ -14,6 +14,10 @@ import {
 } from "../../mediaSize";
 import { InlineVideo } from "../../components/InlineVideo";
 import { JText } from "../../components/JText";
+import { NotInPack, NOT_IN_PACK_LABEL } from "../../components/NotInPack";
+import { useOffline } from "../../hooks";
+import { usePackImage } from "../../usePackImage";
+import { isPackedPost } from "../../../app/offlinePack";
 
 /** The images a post carries, in order (full-size URL, cached-thumb fallback). */
 export function postGalleryImages(post: Post): string[] {
@@ -74,8 +78,25 @@ export function PostMedia({
     : undefined;
   const settingObscured =
     (post.isNSFW && blurNsfw) || (post.isSpoiler && blurSpoilers);
-  const obscured = settingObscured && !revealed;
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
+  const offline = useOffline();
+  // The rendition the feed card most likely cached (full-width list card) —
+  // offline, the one the pack holds.
+  const fromFeed = image
+    ? gridSource(image, targetPixels(width - 32), {
+        offline,
+        packed: offline && isPackedPost(post.id),
+      })?.uri
+    : undefined;
+  const placeholder =
+    fromFeed && fromFeed !== imageUri
+      ? fromFeed
+      : isHttpUrl(image?.thumbnailUrl) && image!.thumbnailUrl !== imageUri
+        ? image!.thumbnailUrl
+        : undefined;
+  // Offline: the pack's files, then the image cache, then "Not in your pack".
+  const packImg = usePackImage(videoUri ? undefined : imageUri, placeholder);
+  const obscured = settingObscured && !revealed && !packImg.missing;
 
   if (videoUri) {
     return (
@@ -96,21 +117,14 @@ export function PostMedia({
   const gallery = postGalleryImages(post);
   const images = gallery.length ? gallery : [imageUri];
   const count = images.length;
-  // The rendition the feed card most likely cached (full-width list card).
-  const fromFeed = gridSource(image, targetPixels(width - 32))?.uri;
-  const placeholder =
-    fromFeed && fromFeed !== imageUri
-      ? fromFeed
-      : isHttpUrl(image.thumbnailUrl) && image.thumbnailUrl !== imageUri
-        ? image.thumbnailUrl
-        : undefined;
   // The title is the heading right above; repeating it here made VoiceOver
   // read it twice (A32). Posts carry no caption/alt text to prefer instead.
   const label = obscured
     ? `${obscureLabel} image, hidden. Double-tap to reveal.`
-    : count > 1
-      ? `Gallery, ${count} images. Double-tap to open`
-      : "View image";
+    : (count > 1
+        ? `Gallery, ${count} images. Double-tap to open`
+        : "View image") +
+      (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
 
   return (
     <Pressable
@@ -127,24 +141,39 @@ export function PostMedia({
       accessibilityLabel={label}
       style={{ marginTop: t.spacing.md }}
     >
-      <Image
-        source={{ uri: imageUri }}
-        placeholder={placeholder ? { uri: placeholder } : undefined}
-        placeholderContentFit="contain"
-        style={[
-          styles.image,
-          {
-            borderRadius: t.radius.md,
-            backgroundColor: t.colors.skeleton,
-            aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
-          },
-        ]}
-        contentFit="contain"
-        onLoad={measureAspectOnLoad(image)}
-        recyclingKey={post.id}
-        blurRadius={obscured ? 55 : 0}
-        transition={150}
-      />
+      {packImg.missing ? (
+        <NotInPack
+          style={[
+            styles.image,
+            {
+              borderRadius: t.radius.md,
+              aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
+            },
+          ]}
+        />
+      ) : (
+        <Image
+          source={{ uri: packImg.uri }}
+          placeholder={
+            packImg.placeholder ? { uri: packImg.placeholder } : undefined
+          }
+          placeholderContentFit="contain"
+          style={[
+            styles.image,
+            {
+              borderRadius: t.radius.md,
+              backgroundColor: t.colors.skeleton,
+              aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
+            },
+          ]}
+          contentFit="contain"
+          onError={packImg.onError}
+          onLoad={measureAspectOnLoad(image)}
+          recyclingKey={post.id}
+          blurRadius={obscured ? 55 : 0}
+          transition={150}
+        />
+      )}
       {obscured ? (
         <View
           style={[

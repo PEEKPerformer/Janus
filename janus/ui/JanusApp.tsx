@@ -69,14 +69,17 @@ import {
   hasPriorSettings,
 } from "../app/settingsStore";
 import { loadAccounts } from "../app/accountStore";
+import { hasPriorUseTraces } from "../app/priorUse";
 
 /**
  * Launch order matters: first-run evidence (MMKV settings, the legacy
- * Keychain settings key, stored accounts) is read BEFORE AccountManager.init()
- * runs migrateLegacyIfNeeded (writes the accounts store) and before
- * SettingsProvider runs migrateSettings (writes the MMKV marker) — otherwise
- * a fresh install would look like an existing one, or vice versa. Exported
- * for tests; never throws.
+ * Keychain settings key, stored accounts, and an earlier build's usage
+ * traces — priorUse.ts) is read BEFORE AccountManager.init() runs
+ * migrateLegacyIfNeeded (writes the accounts store), before SettingsProvider
+ * runs migrateSettings (writes the MMKV marker), and before any screen or
+ * service mounts (they write the caches/history the traces look for) —
+ * otherwise a fresh install would look like an existing one, or vice versa.
+ * Exported for tests; never throws.
  */
 export async function prepareLaunch(
   manager: Pick<AccountManager, "init">,
@@ -88,6 +91,7 @@ export async function prepareLaunch(
           priorSettings: hasPriorSettings,
           legacyKeychainSettings: hasLegacyKeychainSettings,
           storedAccounts: loadAccounts,
+          priorUse: hasPriorUseTraces,
         })
       : null;
     initFirstRun(evidence, opts);

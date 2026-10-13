@@ -38,6 +38,14 @@ import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
 import { useAsync, useOffline } from "../hooks";
 import { getPackManifest, getPackedItem } from "../../app/offlinePack";
+import { onOutboxCommentSent, queuedVoteFor } from "../../app/outbox";
+import {
+  useOutboxVersion,
+  usePendingReplies,
+  withPendingReplies,
+  withQueuedVote,
+  type ThreadRow,
+} from "../outboxPending";
 import { treatmentFor } from "../../app/aiLensPolicy";
 import { useSettings } from "../SettingsContext";
 import {
@@ -62,7 +70,6 @@ import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { MIN_BODY_CHARS } from "../aiPrefetch";
-import type { VisibleComment } from "../../core/comment-tree";
 import type { JanusId } from "../../core/ids";
 import type { Comment, Post } from "../../core/model";
 import { Vote } from "../../core/vote";
@@ -76,7 +83,8 @@ import { useThreadVisit } from "./post/useThreadVisit";
 import { useThreadSearch } from "./post/useThreadSearch";
 import { useThreadAiLens } from "./post/useThreadAiLens";
 import { usePostActions } from "./post/usePostActions";
-import { useCommentActions } from "./post/useCommentActions";
+import { effectiveVote, useCommentActions } from "./post/useCommentActions";
+import { PendingCommentRow } from "./post/PendingCommentRow";
 import { useModeration } from "./post/useModeration";
 import { useComposer } from "./post/useComposer";
 import { useSeriesPrompt } from "./post/useSeriesPrompt";
@@ -169,6 +177,27 @@ export function PostScreen({ route, navigation }: Props) {
     collapseAutoModerator: settings.collapseAutoModerator,
     focused,
   });
+  // O4: replies queued offline show in place, greyed, until the outbox sends
+  // them — then the server's comment replaces the pending row (below).
+  const pendingReplies = usePendingReplies(
+    post,
+    guest ? null : adapter.account,
+  );
+  const rows = useMemo<ThreadRow[]>(
+    () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
+    [thread.visible, pendingReplies, thread.byId],
+  );
+  const { addComments } = thread;
+  useEffect(
+    () =>
+      onOutboxCommentSent(({ entry, created }) => {
+        if (entry.action.kind === "comment" && entry.action.postId === post.id)
+          addComments([created]);
+      }),
+    [post.id, addComments],
+  );
+  // Queued votes show as pending on their controls; re-render rows on change.
+  const outboxV = useOutboxVersion();
   // A5: where VoiceOver focus should land next — a nonce so the same comment
   // can be re-targeted. Cleared shortly after, so a row scrolled away and
   // back doesn't grab focus again.
@@ -185,10 +214,10 @@ export function PostScreen({ route, navigation }: Props) {
   }, [a11yFocus]);
   const latestVisible = useRef(thread.visible);
   latestVisible.current = thread.visible;
-  const nav = useThreadNavigation(thread.visible, {
+  const nav = useThreadNavigation(rows, {
     onJump: (index) => {
-      const row = thread.visible[index];
-      if (row && !row.loadMore) focusComment(row.comment.id);
+      const row = rows[index];
+      if (row && !row.loadMore && !row.pending) focusComment(row.comment.id);
     },
   });
   const mod = useModeration({ post, adapter });
@@ -206,7 +235,7 @@ export function PostScreen({ route, navigation }: Props) {
     excludeNsfw: settings.excludeNsfwFromHistory,
     me,
     liveNewIds: thread.liveNewIds,
-    visible: thread.visible,
+    visible: rows,
     scrollToOffset: (offset) =>
       nav.listRef.current?.scrollToOffset({ offset, animated: false }),
     scrollYRef: nav.scrollYRef,
@@ -649,8 +678,15 @@ export function PostScreen({ route, navigation }: Props) {
   const { loadingMore, failedMore } = thread;
   const removedComments = mod.removedComments;
   const renderItem = useCallback(
-    ({ item }: { item: VisibleComment }) => {
+    ({ item }: { item: ThreadRow }) => {
       const id = item.comment.id;
+      if (item.pending)
+        return (
+          <PendingCommentRow
+            row={item}
+            colorfulRails={rowConfig.colorfulRails}
+          />
+        );
       if (item.loadMore)
         return (
           <LoadMoreCell
@@ -663,13 +699,19 @@ export function PostScreen({ route, navigation }: Props) {
         );
       const rec = recovered.get(id);
       const verdict = verdicts.get(id);
+      const queuedVote = outboxV >= 0 ? queuedVoteFor(id) : null;
       const note = notes.get(id);
       return (
         <CommentRow
           item={item}
           actions={rowActions}
           config={rowConfig}
-          voteState={votes.get(id)}
+          voteState={withQueuedVote(
+            { vote: item.comment.userVote, score: item.comment.score },
+            votes.get(id),
+            queuedVote,
+          )}
+          votePending={queuedVote !== null}
           saved={savedMap.get(id) ?? item.comment.saved}
           deleted={deletedIds.has(id)}
           bodyOverride={
@@ -717,6 +759,7 @@ export function PostScreen({ route, navigation }: Props) {
       aiPolicy,
       revealed,
       a11yFocus,
+      outboxV,
     ],
   );
 
@@ -767,6 +810,7 @@ export function PostScreen({ route, navigation }: Props) {
         locked={locked}
         pinned={mod.postPinned}
         vote={postActions.vote}
+        votePending={postActions.votePending}
         score={postActions.score}
         saved={postActions.saved}
         allowDownvote={allowDownvote}
@@ -825,7 +869,7 @@ export function PostScreen({ route, navigation }: Props) {
         menuComment,
         {
           depth: menuComment.parentId ? 1 : 0,
-          vote: votes.get(menuComment.id)?.vote ?? menuComment.userVote,
+          vote: effectiveVote(menuComment, votes).vote,
           saved: savedMap.get(menuComment.id) ?? menuComment.saved,
           allowDownvote,
           canVote:
@@ -949,11 +993,11 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   const getItemType = useCallback(
-    (v: VisibleComment) => (v.loadMore ? "more" : "comment"),
+    (v: ThreadRow) => (v.pending ? "pending" : v.loadMore ? "more" : "comment"),
     [],
   );
   const keyExtractor = useCallback(
-    (v: VisibleComment) => (v.loadMore ? `more:${v.comment.id}` : v.comment.id),
+    (v: ThreadRow) => (v.loadMore ? `more:${v.comment.id}` : v.comment.id),
     [],
   );
 
@@ -995,7 +1039,7 @@ export function PostScreen({ route, navigation }: Props) {
       <View style={styles.fill}>
         <FlashList
           ref={nav.listRef}
-          data={thread.visible}
+          data={rows}
           keyExtractor={keyExtractor}
           getItemType={getItemType}
           extraData={renderItem}

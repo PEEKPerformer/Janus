@@ -57,6 +57,9 @@ import {
   listCategories,
 } from "../../app/savedCategories";
 import { useReadableInsets } from "../layout";
+import { useAiLensVerdicts } from "../useAiLensVerdicts";
+import { AiLensChip } from "../components/AiLensChip";
+import { chipLabelFor } from "../../app/aiLensPolicy";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
@@ -220,6 +223,25 @@ export function ProfileScreen({ route, navigation }: Props) {
         : Promise.resolve({ items: [] }),
     [userId, tab, archiveActive],
   );
+  // AI Lens on every tab (posts + comments), live and archived alike: chips
+  // from the verdict cache; "Everywhere" also judges what's unjudged.
+  const ai = useAiLensVerdicts(
+    [...content.items, ...archive.items].map((i) => ({
+      id: i.id,
+      text: i.body?.text,
+    })),
+  );
+  const aiChipOf = (id: string): { index: number; label: string } | null => {
+    const v = ai.verdicts.get(id);
+    const label = v ? chipLabelFor(v.index, ai.showHuman) : null;
+    return v && label ? { index: v.index, label } : null;
+  };
+  // FlashList re-renders rows only when extraData changes.
+  const aiKey = [...ai.verdicts]
+    .map(([id, v]) => `${id}:${v.index}`)
+    .join(",")
+    .concat(ai.showHuman ? "+h" : "");
+
   const requestArchive = () =>
     ensureArchiveConsent(
       settings.archiveRecovery,
@@ -517,6 +539,7 @@ export function ProfileScreen({ route, navigation }: Props) {
 
   const renderComment = (comment: Comment) => {
     const ctx = comment.context;
+    const aiChip = aiChipOf(comment.id);
     return (
       <View
         style={[
@@ -638,6 +661,20 @@ export function ProfileScreen({ route, navigation }: Props) {
               {relativeTime(comment.createdAt)}
             </Text>
           ) : null}
+          {aiChip ? (
+            <>
+              {/* After a spacer: an arriving verdict takes free space. The
+                  row's label already says "AI Lens: …". */}
+              <View style={styles.fill} />
+              <AiLensChip
+                kind="verdict"
+                index={aiChip.index}
+                label={aiChip.label}
+                itemKey={comment.id}
+                testID={`profile-ai-chip-${comment.id}`}
+              />
+            </>
+          ) : null}
         </View>
       </View>
     );
@@ -649,11 +686,13 @@ export function ProfileScreen({ route, navigation }: Props) {
   // just where it was posted; filing under a category is a custom action too.
   const commentRow = (comment: Comment, onLongPress?: () => void) => {
     const ctx = comment.context;
+    const aiChip = aiChipOf(comment.id);
     const label = [
       `Comment in ${ctx?.community.handle ?? "a thread"}`,
       spokenRelativeTime(comment.createdAt),
       spokenQuantity(comment.score, "point"),
       ctx?.postTitle ? `on ${ctx.postTitle}` : undefined,
+      aiChip ? `AI Lens: likely ${aiChip.label}` : undefined,
     ]
       .filter(Boolean)
       .join(", ")
@@ -738,6 +777,7 @@ export function ProfileScreen({ route, navigation }: Props) {
         <FlashList
           data={archive.items}
           keyExtractor={(item) => item.id}
+          extraData={aiKey}
           ListHeaderComponent={
             <ArchiveBanner handle={handle} whatTab={whatTab} />
           }
@@ -748,6 +788,8 @@ export function ProfileScreen({ route, navigation }: Props) {
                 onPress={() => openPost(item)}
                 compact
                 showSource={false}
+                aiVerdict={ai.verdicts.get(item.id)}
+                showHumanChip={ai.showHuman}
                 // Archived posts arrive without subreddit icons.
                 resolveCommunityIcon
               />
@@ -843,7 +885,7 @@ export function ProfileScreen({ route, navigation }: Props) {
       <FlashList
         data={items}
         keyExtractor={(item) => item.id}
-        extraData={`${catVersion}-${activeCat}`}
+        extraData={`${catVersion}-${activeCat}-${aiKey}`}
         ListHeaderComponent={savedChips}
         renderItem={({ item }) =>
           isPost(item) ? (
@@ -855,6 +897,8 @@ export function ProfileScreen({ route, navigation }: Props) {
               onOpenCommunity={pushCommunity}
               compact
               showSource={false}
+              aiVerdict={ai.verdicts.get(item.id)}
+              showHumanChip={ai.showHuman}
             />
           ) : savedTab ? (
             commentRow(item, () => setCatTarget(item.id))

@@ -3,7 +3,11 @@ import { useState } from "react";
 
 import { track } from "../../../app/analytics";
 import { isOffline } from "../../../app/offline";
-import { enqueueVote } from "../../../app/outbox";
+import {
+  dropQueuedVote,
+  enqueueVote,
+  queuedVoteFor,
+} from "../../../app/outbox";
 import { applyVote } from "../../swipeVote";
 import { isConnectivityError } from "../../../core/errors";
 import type { Vote } from "../../../core/vote";
@@ -48,19 +52,28 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
     {},
   );
 
+  // No overlay yet, but a vote still queued in the outbox (reopened offline):
+  // show it as cast — the card marks it pending.
+  const queuedOverlay = (p: Post): VoteOverlay | undefined => {
+    const q = queuedVoteFor(p.id);
+    if (q === null || q === p.userVote) return undefined;
+    return { userVote: q, score: p.score + (q - p.userVote), saved: p.saved };
+  };
+
   const effectivePost = (p: Post): Post => {
-    const o = voteOverlay[p.id];
+    const o = voteOverlay[p.id] ?? queuedOverlay(p);
     return o
       ? { ...p, userVote: o.userVote, score: o.score, saved: o.saved }
       : p;
   };
 
   const swipeVotePost = (post: Post, target: Vote) => {
-    const cur = voteOverlay[post.id] ?? {
-      userVote: post.userVote,
-      score: post.score,
-      saved: post.saved,
-    };
+    const cur = voteOverlay[post.id] ??
+      queuedOverlay(post) ?? {
+        userVote: post.userVote,
+        score: post.score,
+        saved: post.saved,
+      };
     const voted = applyVote(
       { userVote: cur.userVote, score: cur.score },
       target,
@@ -84,7 +97,9 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
     }
     adapterForEntity(post)
       .vote(post.id, voted.userVote)
-      .then((res) =>
+      .then((res) => {
+        // Sent live: a vote queued earlier must not replay over this one.
+        dropQueuedVote(post.id);
         setVoteOverlay((o) => ({
           ...o,
           [post.id]: {
@@ -92,8 +107,8 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
             score: res.score,
             saved: o[post.id]?.saved ?? post.saved,
           },
-        })),
-      )
+        }));
+      })
       .catch((e) => {
         // Transient connectivity: keep the optimistic state, queue it.
         if (isConnectivityError(e)) {
