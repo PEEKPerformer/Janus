@@ -22,6 +22,13 @@ module.exports = {
       "**/*"
     ],
     ios: {
+      // "Threshold" (docs/icon-options/v2): light / dark / tinted variants for
+      // iOS 18+ appearance-aware icons.
+      icon: {
+        light: "./assets/images/icon.png",
+        dark: "./assets/images/icon-dark.png",
+        tinted: "./assets/images/icon-tinted.png",
+      },
       supportsTablet: true,
       bundleIdentifier: "com.janus.client",
       infoPlist: {
