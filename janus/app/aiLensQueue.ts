@@ -81,6 +81,8 @@ interface Job {
   key: string;
   seq: number;
   waiters: Waiter[];
+  /** Most urgent waiter's priority (kept current on join / sweep). */
+  priority: AiPriority;
 }
 
 export interface AiQueueStatus {
@@ -140,11 +142,20 @@ export interface AiQueueOptions {
   /** Coalesce subscriber notifications to at most one per this many ms
    * (default 0: notify synchronously after every job). */
   notifyMs?: number;
+  /**
+   * Most jobs waiting at once (default {@link MAX_PENDING}). Past it, the
+   * OLDEST speculative work (priority ≥ 2, least urgent tier first) is shed
+   * — a long scroll session queued thousands of feed bodies nobody will
+   * see again. Taps and the open thread are never shed for room.
+   */
+  maxPending?: number;
   now?: () => number;
 }
 
 /** A job that returns faster than this never left the JS thread. */
 const INSTANT_MS = 16;
+/** Default cap on waiting jobs (see AiQueueOptions.maxPending). */
+export const MAX_PENDING = 400;
 
 export function createAiQueue(
   check: (text: string) => Promise<AiLensResult>,
@@ -166,6 +177,7 @@ export function createAiQueue(
   const now = opts.now ?? Date.now;
   const pollMs = opts.pausePollMs ?? 30_000;
   const notifyMs = opts.notifyMs ?? 0;
+  const maxPending = opts.maxPending ?? MAX_PENDING;
 
   const jobs: Job[] = [];
   const byKey = new Map<string, Job>();
@@ -238,11 +250,12 @@ export function createAiQueue(
     });
 
   // --- job bookkeeping -----------------------------------------------------
-  const priorityOf = (job: Job): AiPriority =>
-    job.waiters.reduce<AiPriority>(
+  const minPriority = (waiters: Waiter[]): AiPriority =>
+    waiters.reduce<AiPriority>(
       (min, w) => (w.priority < min ? w.priority : min),
       3,
     );
+  const priorityOf = (job: Job): AiPriority => job.priority;
 
   const best = (): Job | undefined => {
     let pick: Job | undefined;
@@ -275,6 +288,7 @@ export function createAiQueue(
         else keep.push(w);
       }
       job.waiters = keep;
+      job.priority = minPriority(keep);
     };
     for (const job of [...jobs]) {
       sweep(job);
@@ -285,6 +299,25 @@ export function createAiQueue(
     if (current) sweep(current);
     wake(); // a held queue whose work vanished should notice and exit
     notify();
+  };
+
+  /** Over the cap: shed the oldest job of the least urgent speculative tier. */
+  const shedForRoom = () => {
+    while (jobs.length > maxPending) {
+      let victim: Job | undefined;
+      for (const job of jobs) {
+        if (job.priority < 2) continue;
+        if (
+          !victim ||
+          job.priority > victim.priority ||
+          (job.priority === victim.priority && job.seq < victim.seq)
+        )
+          victim = job;
+      }
+      if (!victim) return; // only taps / open-thread work — never shed
+      removeJob(victim);
+      for (const w of victim.waiters) w.reject(new PrefetchShedError());
+    }
   };
 
   // --- the drain loop ------------------------------------------------------
@@ -350,11 +383,20 @@ export function createAiQueue(
         // Join a queued twin — or the one running right now.
         const existing =
           byKey.get(key) ?? (current?.key === key ? current : undefined);
-        if (existing) existing.waiters.push(waiter);
-        else {
-          const job: Job = { text, key, seq: seq++, waiters: [waiter] };
+        if (existing) {
+          existing.waiters.push(waiter);
+          if (priority < existing.priority) existing.priority = priority;
+        } else {
+          const job: Job = {
+            text,
+            key,
+            seq: seq++,
+            waiters: [waiter],
+            priority,
+          };
           jobs.push(job);
           byKey.set(key, job);
+          if (jobs.length > maxPending) shedForRoom();
         }
         if (priority === 0) preempt?.();
         wake();
@@ -385,6 +427,38 @@ export function createAiQueue(
       return () => listeners.delete(fn);
     },
     wake,
+  };
+}
+
+/**
+ * A judge for bulk work that AWAITS each judgement (the Plane Mode packer):
+ * it rides the shared lane at `priority` — guardrails, dedupe, cache-first,
+ * no parallel inference next to the feed's prefetch — but never waits on a
+ * held lane. Waiting would stall the whole pack for as long as Low Power
+ * Mode (or a hot phone) lasts, so a held tier skips the text (null) instead,
+ * and a hold that lands while this caller's job is queued drops it.
+ * Only "cancelled" is swallowed; engine errors still reject.
+ */
+export function createLaneJudge(
+  queue: AiQueue,
+  opts: { priority: AiPriority; isHeld: () => boolean },
+): (text: string) => Promise<AiLensResult | null> {
+  const owner = {};
+  return async (text) => {
+    if (opts.isHeld()) return null;
+    // `paused` is only set when the lane's MOST urgent job is held — and
+    // every tier that holds a more urgent job holds ours too.
+    const off = queue.subscribe(() => {
+      if (queue.status().paused) queue.cancel(owner);
+    });
+    try {
+      return await queue.run(text, opts.priority, owner);
+    } catch (e) {
+      if (isAiJobCancelled(e)) return null;
+      throw e;
+    } finally {
+      off();
+    }
   };
 }
 

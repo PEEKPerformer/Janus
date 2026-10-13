@@ -219,7 +219,8 @@ export function treatmentFor(
  * One-shot upgrade to the real default: the first time the Neural Engine
  * proves itself on this device, auto mode bumps to "ahead" (Everywhere —
  * which on the ANE means every post and comment you could see) — including
- * installs that picked a lower tier back when checks cost seconds. Strictly
+ * installs that picked a lower tier back when checks cost seconds — but
+ * never from "Off" (see below). Strictly
  * once, and never over an explicit choice: any choice made AFTER the bump,
  * or made in Settings BEFORE it ({@link chooseAiLensPolicy} consumes the
  * flag), sticks forever.
@@ -232,7 +233,11 @@ export function maybeDefaultAutoForAne(): AiLensPolicy {
   } catch {
     return current;
   }
-  if (current.auto === "ahead") return current;
+  // "Off" is never bumped. Builds before chooseAiLensPolicy wrote an
+  // explicit Off without consuming this flag, so a stored Off can't be told
+  // apart from a deliberate one — and turning checks back ON behind the
+  // user's back is the one direction that can't be assumed.
+  if (current.auto === "ahead" || current.auto === "off") return current;
   return setAiLensPolicy({ auto: "ahead" });
 }
 

@@ -295,7 +295,9 @@ export function InboxScreen({ navigation }: Props) {
       await adapterOf(n).markRead(n.id, read);
       // The disk copy (and the bell's cached count) follow, so a relaunch
       // never resurrects what was just read.
-      patchInboxReadState([n.id], read, read ? -1 : 1);
+      patchInboxReadState([n.id], read, read ? -1 : 1, {
+        accounts: [adapterOf(n).account.id],
+      });
     } catch {
       setRead([n.id], !read);
       showToast({
@@ -331,6 +333,11 @@ export function InboxScreen({ navigation }: Props) {
             .map((n) => n.id),
       true,
       failedAccounts.length === 0 ? "zero" : 0,
+      {
+        accounts: signedIn
+          .filter((_, i) => results[i].status === "fulfilled")
+          .map((a) => a.account.id),
+      },
     );
     results.forEach((r, i) => {
       if (r.status !== "rejected") return;

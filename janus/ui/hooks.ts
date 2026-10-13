@@ -155,8 +155,25 @@ export function useCachedAsync<T>(
 
     [],
   );
-  const [data, setData] = useState<T | undefined>(initial?.value);
-  const [loading, setLoading] = useState(!!cacheKey && !initial);
+  // The value is tagged with the key it belongs to: on a key change (another
+  // account set's bell count, another user's profile) the previous key's
+  // value must never show — not even for the render before the effect runs.
+  const [shown, setShown] = useState<{
+    key: string | null;
+    value: T | undefined;
+  }>(() => ({ key: cacheKey, value: initial?.value }));
+  const setData = (value: T | undefined, key: string | null) =>
+    setShown({ key, value });
+  // A new key's cached value, read synchronously so it paints this render.
+  const keyHit = useMemo(
+    () =>
+      cacheKey && shown.key !== cacheKey
+        ? cache.read<T>(cacheKey, Date.now(), ttlMs)
+        : null,
+    [cacheKey, shown.key],
+  );
+  const data = shown.key === cacheKey ? shown.value : keyHit?.value;
+  const [loadingState, setLoading] = useState(!!cacheKey && !initial);
   const [stale, setStale] = useState(initial ? !initial.fresh : false);
   const [revalidating, setRevalidating] = useState(false);
   const [networkLoads, setNetworkLoads] = useState(0);
@@ -178,10 +195,13 @@ export function useCachedAsync<T>(
     // Surface any cached value for the (possibly new) key right away.
     const cached = cache.read<T>(cacheKey, Date.now(), ttlMs);
     if (cached) {
-      setData(cached.value);
+      setData(cached.value, cacheKey);
       setLoading(false);
       setStale(!cached.fresh);
     } else {
+      setShown((cur) =>
+        cur.key === cacheKey ? cur : { key: cacheKey, value: undefined },
+      );
       setLoading(true);
       setStale(false);
     }
@@ -205,7 +225,7 @@ export function useCachedAsync<T>(
       .then((res) => {
         reportOutcome();
         if (cancelled) return;
-        setData(res);
+        setData(res, cacheKey);
         setStale(false);
         cache.write(cacheKey, res, Date.now());
       })
@@ -227,6 +247,8 @@ export function useCachedAsync<T>(
     };
   }, [...deps, nonce, cacheKey]);
 
+  // Until the effect settles a new key, it's loading unless its cache hit.
+  const loading = shown.key === cacheKey ? loadingState : !!cacheKey && !keyHit;
   return { data, loading, error, reload, revalidating, stale, networkLoads };
 }
 
@@ -287,7 +309,11 @@ export interface FeedPageCacheOptions<T> {
   paintStale?: boolean;
   /** Item identity, for "new posts" counting and load-more de-duplication. */
   keyOf: (item: T) => string;
-  /** May fresh data replace the painted cache right now? Default: yes. */
+  /**
+   * May fresh data replace the painted cache right now? Default: yes —
+   * unless the reader has already loaded more pages past the cached one
+   * (swapping would cut the list back to page 1 under them).
+   */
   canSwap?: () => boolean;
 }
 
@@ -308,6 +334,13 @@ function readCachedPage<T>(
   if (!hit || !Array.isArray(hit.value?.items) || hit.value.items.length === 0)
     return null;
   return { page: hit.value, paint: hit.fresh || !!opts.paintStale };
+}
+
+/** What to persist as page 1: the page's own cache cursor when it has one
+ * (aggregate feeds: a failed source is cached as "retry", not exhausted). */
+function cacheablePage<T>(page: Page<T>): CachedPage<T> {
+  const c = (page as Page<T> & { cacheCursor?: PageCursor }).cacheCursor;
+  return { items: page.items, nextCursor: c ?? page.nextCursor };
 }
 
 function failuresOf<T>(page: Page<T>): {
@@ -384,6 +417,13 @@ export function useFeed<T>(
   // The cache key this generation reads/writes, and its unpainted stale page.
   const keyRef = useRef<string | null>(null);
   const staleRef = useRef<CachedPage<T> | null>(null);
+  // The background page-1 refetch in flight (never rejects). Load-more waits
+  // for it instead of racing it from the cached page's (maybe days-old)
+  // cursor — whose page the landing revalidation would then throw away.
+  const revalidation = useRef<Promise<void> | null>(null);
+  const moreQueued = useRef(false);
+  // Pages appended past page 1 since the list was (re)built.
+  const extraPages = useRef(0);
 
   /**
    * Make `page` THE page 1: a new generation (any in-flight load-more from
@@ -392,6 +432,7 @@ export function useFeed<T>(
   const adoptFirstPage = useCallback((page: Page<T>) => {
     genRef.current++;
     inFlight.current = false;
+    extraPages.current = 0;
     cursorRef.current = page.nextCursor;
     atEndRef.current = page.nextCursor === undefined;
     setAtEnd(atEndRef.current);
@@ -408,7 +449,26 @@ export function useFeed<T>(
 
   const run = useCallback(
     async (mode: "initial" | "refresh" | "more" | "revalidate") => {
-      if (mode === "more" && (inFlight.current || atEndRef.current)) return;
+      if (mode === "more") {
+        if (moreQueued.current) return;
+        let waited = false;
+        while (revalidation.current && !inFlight.current && !atEndRef.current) {
+          // Page 1 is being refetched: continue from ITS cursor once it
+          // lands (or the cached one if it's held), never alongside it.
+          waited = true;
+          moreQueued.current = true;
+          setLoadingMore(true);
+          try {
+            await revalidation.current;
+          } finally {
+            moreQueued.current = false;
+          }
+        }
+        if (inFlight.current || atEndRef.current) {
+          if (waited && !inFlight.current) setLoadingMore(false);
+          return;
+        }
+      }
       const gen = genRef.current;
       const key = mode === "more" ? null : keyRef.current;
       const startedAt = Date.now();
@@ -423,8 +483,11 @@ export function useFeed<T>(
           count,
         });
       };
-      // A background revalidation leaves the list (and load-more) alone.
+      // A background revalidation leaves the list alone (load-more waits).
       if (mode === "revalidate") {
+        let settle!: () => void;
+        const done = new Promise<void>((r) => (settle = r));
+        revalidation.current = done;
         setRevalidating(true);
         try {
           const page = await fetchRef.current({ limit: 25 });
@@ -432,13 +495,10 @@ export function useFeed<T>(
           report(page.items.length);
           seedCommunityIcons(page.items);
           if (key && cacheRef.current)
-            cacheRef.current.cache.write(
-              key,
-              { items: page.items, nextCursor: page.nextCursor },
-              Date.now(),
-            );
+            cacheRef.current.cache.write(key, cacheablePage(page), Date.now());
           if (gen !== genRef.current) return;
-          const canSwap = cacheRef.current?.canSwap?.() ?? true;
+          const canSwap =
+            cacheRef.current?.canSwap?.() ?? extraPages.current === 0;
           if (canSwap) {
             adoptFirstPage(page);
             return;
@@ -456,6 +516,9 @@ export function useFeed<T>(
           report(0, e);
           // The cached page stays; load-more / pull-to-refresh still work.
           if (gen === genRef.current) setRevalidating(false);
+        } finally {
+          if (revalidation.current === done) revalidation.current = null;
+          settle();
         }
         return;
       }
@@ -477,12 +540,9 @@ export function useFeed<T>(
         // icons; profile comment rows and archive history often don't).
         seedCommunityIcons(page.items);
         if (key && cacheRef.current)
-          cacheRef.current.cache.write(
-            key,
-            { items: page.items, nextCursor: page.nextCursor },
-            Date.now(),
-          );
+          cacheRef.current.cache.write(key, cacheablePage(page), Date.now());
         if (gen !== genRef.current) return; // stale generation — discard
+        extraPages.current = mode === "more" ? extraPages.current + 1 : 0;
         cursorRef.current = page.nextCursor;
         atEndRef.current = page.nextCursor === undefined;
         setAtEnd(atEndRef.current);
@@ -547,6 +607,8 @@ export function useFeed<T>(
     (mode: "initial" | "refresh") => {
       genRef.current++;
       inFlight.current = false;
+      extraPages.current = 0;
+      revalidation.current = null; // a waiting load-more re-checks the new list
       cursorRef.current = undefined;
       atEndRef.current = false;
       setAtEnd(false);

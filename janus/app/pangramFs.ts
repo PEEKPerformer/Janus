@@ -1,5 +1,6 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Legacy from "expo-file-system/legacy";
+import { setExcludedFromBackup } from "./coremlEngine";
 
 /**
  * The one module that touches expo-file-system for the AI Lens feature.
@@ -13,6 +14,8 @@ import * as Legacy from "expo-file-system/legacy";
 
 export interface PangramFs {
   ensureDir(): Promise<void>;
+  /** Keep the model folder out of iCloud backups (real fs only). */
+  excludeFromBackup?(): boolean;
   /** Absolute path for a file inside the pangram dir. */
   path(name: string): string;
   exists(name: string): boolean;
@@ -58,11 +61,19 @@ export function createPangramFs(): PangramFs {
   };
   const file = (name: string) => new File(dir(), name);
 
+  // The model is ~2 GB of re-downloadable data in Documents, which iOS backs
+  // up to iCloud by default — keep the folder (and so its files) out.
+  const excludeFromBackup = () => {
+    const d = dir();
+    return d.exists && setExcludedFromBackup(String(d.uri));
+  };
   return {
     async ensureDir() {
       const d = dir();
       if (!d.exists) d.create({ intermediates: true });
+      excludeFromBackup();
     },
+    excludeFromBackup,
     path: (name) => file(name).uri.replace(/^file:\/\//, ""),
     exists: (name) => file(name).exists,
     fileSize(name) {

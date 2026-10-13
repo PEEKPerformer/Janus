@@ -1,4 +1,8 @@
-import { accountScopedKey, createIndexedCache } from "./accountCaches";
+import {
+  accountScopedKey,
+  accountsOfKey,
+  createIndexedCache,
+} from "./accountCaches";
 
 /**
  * Profile + inbox disk caches (account-scoped, see `accountCaches`).
@@ -56,20 +60,35 @@ export interface CachedInboxPage<T> {
 }
 
 /**
- * Apply a read-state change to every cached inbox page (all filters, all
- * account sets) and nudge the cached unread counts, keeping timestamps.
+ * Apply a read-state change to the cached inbox pages and nudge the cached
+ * unread counts, keeping timestamps.
  *  - `ids`: the notifications whose state changed (`"all"` = every item).
  *  - `read`: the new state.
- *  - `unreadDelta`: added to each cached unread count (clamped at 0);
+ *  - `unreadDelta`: added to each affected unread count (clamped at 0);
  *    `"zero"` clears them (mark all read).
+ *  - `accounts`: the account(s) the change belongs to. Only cached account
+ *    SETS containing one of them are touched — marking B's notification read
+ *    mustn't lower the cached badge of {A} — and `"zero"` / `"all"` only
+ *    apply to sets made up entirely of these accounts (a set with another
+ *    account still has that account's unread). Omitted = every set.
  */
 export function patchInboxReadState(
   ids: readonly string[] | "all",
   read: boolean,
   unreadDelta: number | "zero",
+  opts: { accounts?: readonly string[] } = {},
 ): void {
   const set = ids === "all" ? null : new Set(ids);
+  const mine = opts.accounts?.map((a) => a.toLowerCase());
+  const wholeSet = ids === "all" || unreadDelta === "zero";
   for (const key of INBOX_CACHE.keys()) {
+    if (mine) {
+      const owners = accountsOfKey(key);
+      const touches = owners.some((o) => mine.includes(o));
+      const covered =
+        owners.length > 0 && owners.every((o) => mine.includes(o));
+      if (!touches || (wholeSet && !covered)) continue;
+    }
     if (key.endsWith("::unread")) {
       INBOX_CACHE.patch<number>(key, (n) =>
         unreadDelta === "zero"

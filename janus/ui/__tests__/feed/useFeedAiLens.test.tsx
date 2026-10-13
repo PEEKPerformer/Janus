@@ -1,4 +1,5 @@
-import { renderHook } from "@testing-library/react-native";
+import { act, renderHook } from "@testing-library/react-native";
+import { createMMKV } from "react-native-mmkv";
 
 import { useFeedAiLens } from "../../screens/feed/useFeedAiLens";
 import { DEFAULT_AI_POLICY } from "../../../app/aiLensPolicy";
@@ -30,7 +31,30 @@ jest.mock("../../aiPrefetch", () => {
 
 /* eslint-disable import/first */
 import { aiQueue } from "../../../app/aiLensQueue";
+import {
+  __resetAiLensMemory,
+  noteUnjudgeable,
+  textKey,
+} from "../../../app/aiLens";
 /* eslint-enable import/first */
+
+/** A verdict written to the cache the way the detector stores one. */
+function seedVerdict(text: string) {
+  createMMKV({ id: "janus.aiLens.v1" }).set(
+    textKey(text, undefined),
+    JSON.stringify({
+      index: 0,
+      label: "Human-written",
+      probs: [0.9, 0.05, 0.03, 0.02],
+      confidence: 0.9,
+      peakIndex: 0,
+      windows: 1,
+      tokens: 90,
+      truncated: false,
+      at: 1,
+    }),
+  );
+}
 
 const long = "x".repeat(400);
 const entries: FeedEntry[] = [
@@ -87,18 +111,88 @@ describe("useFeedAiLens", () => {
     );
   });
 
-  it("doesn't prefetch offline, when not ready, or outside ahead mode", () => {
+  it("judges offline too (on-device; the prefetcher skips its network tier)", () => {
     render({ offline: true });
-    expect(mockPrefetchers[0].run).not.toHaveBeenCalled();
+    expect(mockPrefetchers[0].run).toHaveBeenCalledWith(
+      entries.map((e) => e.post),
+    );
+  });
 
+  it("doesn't prefetch when not ready, or outside ahead mode", () => {
     mockStatus.value = "not-installed";
     render();
-    expect(mockPrefetchers[1].run).not.toHaveBeenCalled();
+    expect(mockPrefetchers[0].run).not.toHaveBeenCalled();
 
     mockStatus.value = "ready";
     mockPolicy.value = { ...DEFAULT_AI_POLICY, auto: "off" as any };
     render();
-    expect(mockPrefetchers[2].run).not.toHaveBeenCalled();
+    expect(mockPrefetchers[1].run).not.toHaveBeenCalled();
+  });
+
+  it("isPending: too-short or failed texts stop 'judging…'", () => {
+    const { result } = render();
+    expect(result.current.isPending(entries[0].post)).toBe(true);
+    noteUnjudgeable(long, undefined, "too-short");
+    expect(result.current.isPending(entries[0].post)).toBe(false);
+    __resetAiLensMemory();
+    noteUnjudgeable(long, undefined, "failed");
+    expect(result.current.isPending(entries[0].post)).toBe(false);
+  });
+
+  it("queue ticks re-render only when a visible verdict lands, and never while unfocused", () => {
+    let listener: (() => void) | null = null;
+    jest.spyOn(aiQueue, "subscribe").mockImplementation((fn) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    });
+    let focused = true;
+    let onFocus: (() => void) | null = null;
+    const navigation = {
+      isFocused: () => focused,
+      addListener: (_e: "focus", cb: () => void) => {
+        onFocus = cb;
+        return () => {};
+      },
+    };
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useFeedAiLens({
+        feedEntries: entries,
+        offline: false,
+        adapterForEntity,
+        defaultCommentSort: "top",
+        rememberCommunitySort: false,
+        navigation,
+      });
+    });
+    const before = renders;
+    const firstMap = result.current.aiFeedVerdicts;
+    // Ticks with nothing new: no re-render.
+    act(() => {
+      listener!();
+      listener!();
+    });
+    expect(renders).toBe(before);
+    // Unfocused (a thread pushed on top): a verdict lands, still no work.
+    focused = false;
+    seedVerdict(long);
+    act(() => listener!());
+    expect(renders).toBe(before);
+    // Back in focus: one catch-up render with the new verdict.
+    focused = true;
+    act(() => onFocus!());
+    expect(renders).toBe(before + 1);
+    expect(result.current.aiFeedVerdicts).not.toBe(firstMap);
+    expect(result.current.aiFeedVerdicts.get("p1")).toMatchObject({
+      label: "Human-written",
+    });
+    // The parsed verdict is memoized: further ticks keep the same objects.
+    const map = result.current.aiFeedVerdicts;
+    act(() => listener!());
+    expect(result.current.aiFeedVerdicts).toBe(map);
   });
 
   it("isPending: ahead + activity shown + no verdict + long enough body", () => {
@@ -117,6 +211,21 @@ describe("useFeedAiLens", () => {
       paused: "lowPower",
       completed: 0,
     });
+    const { result } = render();
+    expect(result.current.isPending(entries[0].post)).toBe(false);
+  });
+
+  it("isPending: Low Power holds the feed tier even while an open thread's jobs keep the queue running", () => {
+    jest.spyOn(aiQueue, "status").mockReturnValue({
+      pending: 3,
+      running: true,
+      paused: null, // the thread's priority-1 jobs still run in Low Power
+      completed: 0,
+    });
+    const conditions = jest.requireActual("../../../app/aiLensConditions");
+    jest
+      .spyOn(conditions, "readConditions")
+      .mockReturnValue({ lowPower: true, thermal: "nominal", active: true });
     const { result } = render();
     expect(result.current.isPending(entries[0].post)).toBe(false);
   });

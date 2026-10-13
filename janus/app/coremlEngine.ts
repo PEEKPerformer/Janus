@@ -26,6 +26,8 @@ interface NativeCoreML {
   /** Several windows per bridge crossing (newer builds only). */
   classifyBatch?(ids: number[][], masks: number[][]): Promise<number[][]>;
   unload(): void;
+  /** Exclude a path from iCloud/Finder backups (newer builds only). */
+  setExcludedFromBackup?(path: string, excluded: boolean): boolean;
   /** Device-condition reads + change event (newer builds only). */
   isLowPowerMode?(): boolean;
   thermalState?(): string;
@@ -50,6 +52,27 @@ function loadNative(): NativeCoreML | null {
 
 export function coreMlAvailable(): boolean {
   return loadNative() !== null;
+}
+
+/**
+ * Keep a file or directory (path or file:// URI) out of iCloud / Finder
+ * backups — for big re-downloadable data in Documents, which iOS backs up
+ * by default (a 1 GB pack would bloat every backup). A directory's flag
+ * covers everything in it. Returns false when this build's native module
+ * predates the function (or there's no module — Jest, Android), the path
+ * doesn't exist, or the call failed; callers just try again later.
+ */
+export function setExcludedFromBackup(
+  pathOrUri: string,
+  excluded = true,
+): boolean {
+  const nat = loadNative();
+  if (!nat || typeof nat.setExcludedFromBackup !== "function") return false;
+  try {
+    return nat.setExcludedFromBackup(pathOrUri, excluded) === true;
+  } catch {
+    return false;
+  }
 }
 
 /**

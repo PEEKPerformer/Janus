@@ -1,5 +1,6 @@
 import { benchSummary, lastBench, runAiBench } from "../aiLensBench";
-import type { AiLensResult } from "../aiLens";
+import { cachedVerdict, detectAi, type AiLensResult } from "../aiLens";
+import { todayStats } from "../aiLensStats";
 
 const ok: AiLensResult = { kind: "too-short", tokens: 1 };
 
@@ -26,6 +27,32 @@ describe("runAiBench", () => {
     // Salted so the verdict cache can't fake an instant result.
     expect(texts[1]).toContain("fixed");
     expect(lastBench()).toMatchObject({ fullMs: 3200, shortMs: 450 });
+  });
+
+  it("doesn't inflate 'judged today' or the verdict cache", async () => {
+    const before = todayStats().judged;
+    const engine = {
+      classify: async (w: number[][]) => w.map(() => [3, 0, 0, 0]),
+    };
+    const tokenizer = {
+      encode: (t: string) => t.split(/\s+/).map((_, i) => 10 + i),
+      encodeWindows(t: string) {
+        return [[0, ...this.encode(t).slice(0, 510), 2]];
+      },
+      bosId: 0,
+      eosId: 2,
+      padId: 1,
+    };
+    const texts: string[] = [];
+    await runAiBench(
+      (t) => {
+        texts.push(t);
+        return detectAi(t, { tokenizer, engine, modelSha: "m" });
+      },
+      { salt: "s1" },
+    );
+    expect(todayStats().judged).toBe(before);
+    for (const t of texts) expect(cachedVerdict(t, "m")).toBeNull();
   });
 
   it("benchSummary speaks seconds and milliseconds", () => {

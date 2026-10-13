@@ -152,13 +152,46 @@ public class PangramCoreMLModule: Module {
           }
         }
         let tmp = try MLModel.compileModel(at: URL(fileURLWithPath: packagePath))
-        try fm.moveItem(at: tmp, to: compiled)
+        do {
+          try fm.moveItem(at: tmp, to: compiled)
+        } catch {
+          // A half-moved folder must not pass for a finished compile.
+          try? fm.removeItem(at: compiled)
+          try? fm.removeItem(at: tmp)
+          throw error
+        }
       }
       let config = MLModelConfiguration()
       config.computeUnits = .all
-      PangramCoreMLModule.model = try MLModel(contentsOf: compiled, configuration: config)
+      do {
+        PangramCoreMLModule.model = try MLModel(contentsOf: compiled, configuration: config)
+      } catch {
+        // A compiled folder that won't load (partial or corrupt — the disk
+        // filled, the process died mid-write) was reused by every later
+        // attempt, so "Retry Neural Engine" could never recover. Delete it:
+        // the next attempt recompiles from the .mlpackage.
+        try? fm.removeItem(at: compiled)
+        throw error
+      }
       return true
     }.runOnQueue(PangramCoreMLModule.inferenceQueue)
+
+    // Keep big, re-downloadable data in Documents (the Plane Mode pack's
+    // images, the AI Lens model) out of iCloud / Finder backups. Accepts a
+    // plain path or a file:// URI; a directory's flag covers its contents.
+    Function("setExcludedFromBackup") { (path: String, excluded: Bool) -> Bool in
+      var url: URL
+      if path.hasPrefix("file://"), let parsed = URL(string: path) {
+        url = parsed
+      } else {
+        url = URL(fileURLWithPath: path)
+      }
+      guard FileManager.default.fileExists(atPath: url.path) else { return false }
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = excluded
+      try url.setResourceValues(values)
+      return true
+    }
 
     AsyncFunction("classify") { (ids: [Int32], mask: [Int32]) -> [Double] in
       let model = try PangramCoreMLModule.loadedModel()

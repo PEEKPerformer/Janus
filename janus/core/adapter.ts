@@ -245,6 +245,11 @@ export interface SourceAdapter {
   ): Promise<{ account: AccountRef; secret: SecretBundle }>;
   /** Rehydrate from a Keychain-stored secret on launch / account switch. */
   restore(secret: SecretBundle): Promise<AccountRef>;
+  /**
+   * Sign in from a stored identity WITHOUT the network — `restore` couldn't
+   * reach the server (offline cold start, server down). Must not do I/O.
+   */
+  restoreOffline?(secret: SecretBundle, account: AccountRef): AccountRef;
   logout(): Promise<void>;
 
   // --- Feeds ----------------------------------------------------------------

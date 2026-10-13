@@ -1,5 +1,10 @@
 import type { SourceAdapter, AccountRef, SecretBundle } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
+import {
+  ForbiddenError,
+  NetworkError,
+  NotAuthenticatedError,
+} from "../core/errors";
 import { LEMMY_USER_AGENT } from "../sources/lemmy/lemmy-adapter";
 import { LEGACY_DEFAULT_LEMMY_INSTANCE } from "../sources/lemmy/instanceDirectory";
 import {
@@ -83,6 +88,17 @@ export interface AccountManagerOptions {
    * real instances into the fixtures). Nothing is persisted.
    */
   ephemeral?: boolean;
+}
+
+/**
+ * A restore failure that means "this session is no longer valid" (the
+ * server answered and refused it) — as opposed to "couldn't ask" (offline,
+ * timeout, 5xx), which must never sign anyone out.
+ */
+export function isAuthRejection(e: unknown): boolean {
+  if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
+    return true;
+  return e instanceof NetworkError && (e.status === 401 || e.status === 403);
 }
 
 export class AccountManager {
@@ -227,9 +243,23 @@ export class AccountManager {
         await removeAccount(acc.ref.id); // secret was stale
         invalidateAccountCaches(acc.ref.id);
       }
-    } catch {
-      await removeAccount(acc.ref.id);
-      invalidateAccountCaches(acc.ref.id);
+    } catch (e) {
+      if (isAuthRejection(e)) {
+        // The server said no: the session is dead — sign out, forget its data.
+        await removeAccount(acc.ref.id);
+        invalidateAccountCaches(acc.ref.id);
+        return;
+      }
+      // Couldn't reach the server (an offline cold start — iOS evicted the
+      // app mid-flight and it relaunched in the air) or it errored: that says
+      // nothing about the session. Keep the account AND its cached feeds,
+      // profile and inbox, signed in from the stored identity; a dead
+      // session still surfaces on the first real request.
+      try {
+        adapter.restoreOffline?.(acc.secret, acc.ref);
+      } catch {
+        /* stays guest this session; the account is kept for next launch */
+      }
     }
   }
 

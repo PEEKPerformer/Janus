@@ -18,7 +18,14 @@ import {
   type PackedItem,
 } from "../offlinePack";
 import { runPack, fetchPostsUpTo, EST_BYTES_PER_IMAGE } from "../packer";
-import { COMMENTS_CACHE, commentsCacheKey } from "../contentCaches";
+import {
+  COMMENTS_CACHE,
+  COMMUNITY_ABOUT_CACHE,
+  SUBSCRIPTIONS_CACHE,
+  commentsCacheKey,
+  invalidateAccountCaches,
+  subscriptionsCacheKey,
+} from "../contentCaches";
 import { FEED_CACHE, communityFeedCacheKey } from "../feedCache";
 import { browsingCacheStats, clearBrowsingCache } from "../browsingCache";
 import { addReadLater, __resetReadLater } from "../readLater";
@@ -227,6 +234,114 @@ describe("refresh in place (no up-front wipe)", () => {
     ).toEqual([rPost("n1").id, rPost("n2").id].sort());
     expect(getPackedPost(rPost("old").id)).toBeNull();
     expect(getPackManifest()?.packedAt).toBe(200);
+  });
+
+  it("a stop before any thread is gathered keeps the whole pack (never a 'complete' run that prunes)", async () => {
+    seedOld();
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("n1")] })),
+    });
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        shouldStop: () => true, // e.g. backgrounded during a background refresh
+        stopReason: "background",
+      }),
+    );
+    expect(summary.cancelled).toBe(true);
+    expect(summary.interrupted).toBe("background");
+    expect(listPackedItems().map((i) => i.id)).toEqual([rPost("old").id]);
+    expect(getPackedPost(rPost("old").id)).not.toBeNull();
+    expect(openPackSession()).toMatchObject({
+      complete: false,
+      reason: "background",
+    });
+    expect(getPackManifest()?.packedAt).toBe(20);
+  });
+
+  it("a stop mid-gather (targets partly collected) is interrupted too", async () => {
+    seedOld();
+    let gathered = 0;
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => {
+        gathered++;
+        return { items: [rPost("n1")] };
+      }),
+    });
+    const getComments = reddit.getComments;
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), { shouldStop: () => gathered > 0 }),
+    );
+    expect(summary.interrupted).toBe("stopped");
+    expect(getComments).not.toHaveBeenCalled();
+    expect(listPackedItems().map((i) => i.id)).toContain(rPost("old").id);
+  });
+
+  it("a stop in the middle of a thread's images leaves it partial, and Continue re-packs it", async () => {
+    const withImages = rPost("img", {
+      media: [
+        { kind: "image", url: "https://i.example/a.jpg" },
+        { kind: "image", url: "https://i.example/b.jpg" },
+      ],
+    } as Partial<Post>);
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [withImages] })),
+    });
+    let stop = false;
+    const prefetchImage = jest.fn(async () => {
+      stop = true; // the user taps Stop as the first image lands
+      return true;
+    });
+    const first = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        prefetchImage,
+        shouldStop: () => stop,
+        now: () => 100,
+      }),
+    );
+    expect(first.interrupted).toBe("stopped");
+    expect(listPackedItems()[0]).toMatchObject({
+      status: "partial",
+      imagesPacked: 1,
+    });
+    stop = false;
+    prefetchImage.mockImplementation(async () => true);
+    const resumed = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        prefetchImage,
+        resume: true,
+        now: () => 200,
+      }),
+    );
+    expect(resumed.skipped).toBe(0);
+    expect(resumed.packed).toBe(1);
+    expect(listPackedItems()[0]).toMatchObject({
+      status: "packed",
+      imagesPacked: 2,
+    });
+  });
+
+  it("a failed comments fetch keeps the row's earlier sort hint (its page is still cached)", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("n1")] })),
+    });
+    await runPack(feedOnly, deps(reddit, adapter("lemmy"), { now: () => 10 }));
+    expect(listPackedItems()[0]).toMatchObject({
+      sort: "top",
+      commentsPacked: 1,
+    });
+    reddit.getComments = jest.fn(async () => {
+      throw new Error("500");
+    });
+    await runPack(feedOnly, deps(reddit, adapter("lemmy"), { now: () => 20 }));
+    expect(listPackedItems()[0]).toMatchObject({
+      status: "partial",
+      sort: "top",
+      commentsPacked: 1,
+    });
   });
 
   it("losing signal mid-pack stops cleanly instead of writing comment-less rows", async () => {
@@ -457,6 +572,52 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     ).toMatchObject({ items: [{ id: rPost("c1").id }] });
   });
 
+  it("Top/Controversial community sorts fetch and seed under the screen's time window", async () => {
+    const reddit = adapter("reddit", {
+      capabilities: {
+        sorts: {
+          feed: [{ id: "hot" }, { id: "top", needsTimeWindow: true }],
+          comment: [{ id: "top" }],
+        },
+      },
+      getFeed: jest
+        .fn()
+        .mockResolvedValueOnce({ items: [rPost("c1")] })
+        .mockResolvedValue({ items: [] }),
+    });
+    await runPack(
+      {
+        readLater: false,
+        series: false,
+        feedSnapshot: false,
+        communities: [
+          { id: "reddit:www.reddit.com:community:pics", handle: "r/pics" },
+        ],
+      },
+      deps(reddit, adapter("lemmy"), {
+        accountIds: ["reddit:x:user:me"],
+        feedSortFor: async () => "top",
+        topTimeWindow: "week",
+      }),
+    );
+    expect(reddit.getFeed).toHaveBeenNthCalledWith(
+      1,
+      {
+        communityId: "reddit:www.reddit.com:community:pics",
+        sort: "top",
+        timeWindow: "week",
+      },
+      { limit: 25 },
+    );
+    const key = communityFeedCacheKey({
+      accountIds: ["reddit:x:user:me"],
+      communityId: "reddit:www.reddit.com:community:pics",
+      sort: "top",
+      timeWindow: "week",
+    });
+    expect(FEED_CACHE.read(key, 1_000, 1)).not.toBeNull();
+  });
+
   it("read-later posts that can't be reached keep the copy already packed", async () => {
     const p = rPost("rl");
     addReadLater(p as any, 1);
@@ -520,6 +681,43 @@ describe("derived views and per-item removal", () => {
     ]);
   });
 
+  it("two instances' same-named local communities stay separate groups (and removal takes only one)", () => {
+    beginPackSession(1);
+    const world = "lemmy:lemmy.world:community:technology";
+    const dev = "lemmy:programming.dev:community:technology";
+    upsertPackedItem(
+      row("w1", {
+        source: "lemmy",
+        community: "technology",
+        communityId: world,
+        packedAt: 1,
+      }),
+    );
+    upsertPackedItem(
+      row("w2", {
+        source: "lemmy",
+        community: "technology",
+        communityId: world,
+        packedAt: 1,
+      }),
+    );
+    upsertPackedItem(
+      row("d1", {
+        source: "lemmy",
+        community: "technology",
+        communityId: dev,
+        packedAt: 1,
+      }),
+    );
+    const groups = packBreakdown(listPackedItems());
+    expect(groups.map((g) => [g.community, g.threads])).toEqual([
+      ["technology@lemmy.world", 2],
+      ["technology@programming.dev", 1],
+    ]);
+    expect(removePackedGroup(groups[1].key)).toBe(1);
+    expect(listPackedItems().map((i) => i.id)).toEqual(["w1", "w2"]);
+  });
+
   it("removes one thread or a whole community from the pack", () => {
     beginPackSession(1);
     for (const id of ["a", "b"]) {
@@ -569,6 +767,34 @@ describe("pack vs cached browsing data: neither clear wipes the other", () => {
     expect(FEED_CACHE.read("guest::feed|x", 2, 1)).not.toBeNull();
   });
 
+  it("a refresh that prunes a thread (or removing it by hand) deletes its comment page", async () => {
+    seed();
+    const other = "reddit:www.reddit.com:post:q";
+    upsertPackedItem(row(other, { sort: "new", packedAt: 1 }));
+    COMMENTS_CACHE.write(
+      commentsCacheKey("reddit", other, "new"),
+      { items: [] },
+      1,
+    );
+    removePackedItem(other);
+    expect(
+      COMMENTS_CACHE.read(commentsCacheKey("reddit", other, "new"), 2, 1),
+    ).toBeNull();
+    // A completed refresh that no longer has the packed thread in scope.
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("fresh")] })),
+    });
+    await runPack(feedOnly, deps(reddit, adapter("lemmy"), { now: () => 50 }));
+    expect(listPackedItems().map((i) => i.id)).toEqual([rPost("fresh").id]);
+    expect(
+      COMMENTS_CACHE.read(commentsCacheKey("reddit", packedId, "top"), 51, 1),
+    ).toBeNull();
+    // Ordinary browsing data is untouched.
+    expect(
+      COMMENTS_CACHE.read(commentsCacheKey("reddit", browsedId, "top"), 51, 1),
+    ).not.toBeNull();
+  });
+
   it("clearing cached browsing keeps the pack and its comment pages", () => {
     seed();
     expect(browsingCacheStats().feeds).toBe(1);
@@ -583,5 +809,64 @@ describe("pack vs cached browsing data: neither clear wipes the other", () => {
     ).not.toBeNull();
     expect(getPackedPost(packedId)).not.toBeNull();
     expect(listPackedItems()).toHaveLength(1);
+  });
+});
+
+describe("logging an account out", () => {
+  const ME = "reddit:x:user:me";
+
+  it("takes that account's Saved posts out of the pack (and only theirs)", async () => {
+    const reddit = adapter("reddit", {
+      getUserContent: jest.fn(async () => ({ items: [rPost("s1")] })),
+    });
+    const other = adapter("lemmy", {
+      account: { id: "lemmy:y:user:you", isGuest: false },
+      getUserContent: jest.fn(async () => ({ items: [lPost("s2")] })),
+      getPost: jest.fn(async () => lPost("s2")),
+    });
+    await runPack(
+      { readLater: false, saved: true, series: false, feedSnapshot: false },
+      deps(reddit, other, { savedSources: [reddit, other] }),
+    );
+    expect(listPackedItems().map((i) => i.account)).toEqual([
+      ME,
+      "lemmy:y:user:you",
+    ]);
+    invalidateAccountCaches(ME);
+    expect(listPackedItems().map((i) => i.id)).toEqual([lPost("s2").id]);
+    expect(getPackedPost(rPost("s1").id)).toBeNull();
+  });
+
+  it("drops cached comment pages (they carry its votes/saves), subscriptions and community About — but keeps the pack's pages", () => {
+    beginPackSession(1);
+    savePackedPost(rPost("p"));
+    upsertPackedItem(row(rPost("p").id, { sort: "top", packedAt: 1 }));
+    const packedKey = commentsCacheKey("reddit", rPost("p").id, "top");
+    const browsedKey = commentsCacheKey("reddit", rPost("b").id, "top");
+    COMMENTS_CACHE.write(packedKey, { items: [] }, 1);
+    COMMENTS_CACHE.write(browsedKey, { items: [] }, 1);
+    SUBSCRIPTIONS_CACHE.write(subscriptionsCacheKey([ME]), [], 1);
+    SUBSCRIPTIONS_CACHE.write(
+      subscriptionsCacheKey(["lemmy:y:user:you"]),
+      [],
+      1,
+    );
+    COMMUNITY_ABOUT_CACHE.write("community:x", { subscribed: true }, 1);
+
+    invalidateAccountCaches(ME);
+
+    expect(COMMENTS_CACHE.read(packedKey, 2, 1)).not.toBeNull();
+    expect(COMMENTS_CACHE.read(browsedKey, 2, 1)).toBeNull();
+    expect(
+      SUBSCRIPTIONS_CACHE.read(subscriptionsCacheKey([ME]), 2, 1),
+    ).toBeNull();
+    expect(
+      SUBSCRIPTIONS_CACHE.read(
+        subscriptionsCacheKey(["lemmy:y:user:you"]),
+        2,
+        1,
+      ),
+    ).not.toBeNull();
+    expect(COMMUNITY_ABOUT_CACHE.read("community:x", 2, 1)).toBeNull();
   });
 });

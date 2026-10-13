@@ -137,3 +137,59 @@ describe("useThreadAiLens — automatic thread pass", () => {
     expect(mockCheck).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useThreadAiLens — manual scan vs automatic passes", () => {
+  it("an automatic call never stops a running manual scan", async () => {
+    setAiLensPolicy({ auto: "off" });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    mockCheck.mockImplementation(async () => {
+      await gate;
+      return verdict(0);
+    });
+    const { result, unmount } = mount(3);
+    act(() => void result.current.startThreadScan(false));
+    await waitFor(() => expect(result.current.scanning).not.toBeNull());
+    // e.g. the policy flipped to "threads" mid-scan → an automatic start.
+    act(() => void result.current.startThreadScan(true));
+    release();
+    await waitFor(() => expect(result.current.scanning).toBeNull(), {
+      timeout: 4000,
+    });
+    await waitFor(() => expect(result.current.verdicts.size).toBe(3));
+    unmount();
+  });
+
+  it("Stop is sticky: comments arriving later don't restart an automatic pass", async () => {
+    let release!: () => void;
+    let gate = new Promise<void>((r) => (release = r));
+    mockCheck.mockImplementation(async () => {
+      await gate;
+      return verdict(0);
+    });
+    let list = comments(5);
+    const { result, rerender, unmount } = renderHook(() =>
+      useThreadAiLens({ post, allComments: list, loaded: true }),
+    );
+    await waitFor(() => expect(mockCheck).toHaveBeenCalled());
+    act(() => result.current.stopScan());
+    release();
+    await waitFor(() => expect(result.current.scanning).toBeNull(), {
+      timeout: 4000,
+    });
+    const calls = mockCheck.mock.calls.length;
+    gate = Promise.resolve();
+    // Load more: 5 new comments land.
+    list = [
+      ...list,
+      ...comments(10)
+        .slice(5)
+        .map((c) => ({ ...c, id: `more-${c.id}` }) as unknown as Comment),
+    ];
+    rerender({});
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockCheck.mock.calls.length).toBe(calls);
+    expect(result.current.scanning).toBeNull();
+    unmount();
+  });
+});

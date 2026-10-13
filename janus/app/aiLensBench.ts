@@ -1,6 +1,6 @@
 import { createMMKV } from "react-native-mmkv";
 
-import type { AiLensResult } from "./aiLens";
+import { markScratchText, type AiLensResult } from "./aiLens";
 import { engineBackend } from "./pangramEngine";
 
 /**
@@ -54,7 +54,11 @@ export async function runAiBench(
   // the Core ML path that includes a one-time model compile (seconds) — a
   // field screenshot once read "9.0s full window · 63ms typical comment"
   // because the compile landed inside the first timed check.
-  await check(`Warmup ${salt}. ${FILLER.repeat(2)}`);
+  const warmText = `Warmup ${salt}. ${FILLER.repeat(2)}`;
+  // Timing only: never cached, never counted in "judged today" / mean speed
+  // (each run used to add 3 judgements and skew the average).
+  for (const t of [warmText, fullText, shortText]) markScratchText(t);
+  await check(warmText);
   const t0 = now();
   await check(fullText);
   const t1 = now();

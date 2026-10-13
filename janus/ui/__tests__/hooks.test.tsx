@@ -25,6 +25,34 @@ function memCache(): SwrCache {
   };
 }
 
+describe("useCachedAsync key changes", () => {
+  it("never shows the previous key's value for a new key (the bell's old account-set count)", async () => {
+    const cache = memCache();
+    cache.write("set-A", 7, Date.now());
+    let release!: (n: number) => void;
+    const fetcher = jest.fn((key: string) =>
+      key === "set-A"
+        ? Promise.resolve(7)
+        : new Promise<number>((r) => (release = r)),
+    );
+    const { result, rerender } = renderHook(
+      ({ k }: { k: string }) =>
+        useCachedAsync(cache, k, 60_000, () => fetcher(k), [k]),
+      { initialProps: { k: "set-A" } },
+    );
+    expect(result.current.data).toBe(7);
+    rerender({ k: "set-B" });
+    // Same render as the key change: not A's 7.
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.loading).toBe(true);
+    await act(async () => release(2));
+    expect(result.current.data).toBe(2);
+    // Back to A: its cached value paints at once.
+    rerender({ k: "set-A" });
+    expect(result.current.data).toBe(7);
+  });
+});
+
 describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
   it("cacheFirst skips the network while the cache is fresh", async () => {
     const cache = memCache();

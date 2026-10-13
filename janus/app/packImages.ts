@@ -1,6 +1,7 @@
 import { createMMKV } from "react-native-mmkv";
 import { Directory, File, Paths } from "expo-file-system";
 import { LEMMY_USER_AGENT } from "../sources/lemmy/lemmy-adapter";
+import { setExcludedFromBackup } from "./coremlEngine";
 
 /**
  * Durable Plane-mode images. A pack's images used to live only in expo-image's
@@ -40,15 +41,30 @@ export interface PackImageFs {
   uri(name: string): string;
   remove(name: string): void;
   removeAll(): void;
+  /** Keep the images folder out of iCloud backups (real fs only). */
+  excludeFromBackup?(): void;
 }
 
 function createExpoPackImageFs(): PackImageFs {
   const dir = () => new Directory(Paths.document, DIR_NAME);
   let dirUri: string | null = null;
+  // Documents is backed up to iCloud by default; a pack can be a gigabyte of
+  // re-downloadable images. The folder's flag covers its files, so it's set
+  // once per folder (re-tried until it sticks — older native builds lack it).
+  let excluded = false;
+  const exclude = () => {
+    if (excluded) return;
+    const d = dir();
+    if (d.exists) excluded = setExcludedFromBackup(String(d.uri));
+  };
   return {
     async download(url, name, headers) {
       const d = dir();
-      if (!d.exists) d.create({ intermediates: true, idempotent: true });
+      if (!d.exists) {
+        d.create({ intermediates: true, idempotent: true });
+        excluded = false;
+      }
+      exclude();
       const file = await File.downloadFileAsync(url, new File(d, name), {
         headers,
         idempotent: true,
@@ -83,7 +99,9 @@ function createExpoPackImageFs(): PackImageFs {
       } catch {
         /* best-effort */
       }
+      excluded = false;
     },
+    excludeFromBackup: exclude,
   };
 }
 
@@ -257,6 +275,19 @@ export function settlePackImages(postId: string, urls: string[]): void {
 export function releasePackImages(postId: string): void {
   for (const u of readPostUrls(postId)) release(u, postId);
   writePostUrls(postId, []);
+}
+
+/**
+ * Mark an existing pack-images folder as excluded from backups — at launch,
+ * for packs made before the flag existed (new folders are marked as they're
+ * created).
+ */
+export function excludePackImagesFromBackup(): void {
+  try {
+    getFs().excludeFromBackup?.();
+  } catch {
+    /* best-effort */
+  }
 }
 
 /** Delete every pack image file and its bookkeeping. */

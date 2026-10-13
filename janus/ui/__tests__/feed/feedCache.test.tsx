@@ -113,6 +113,78 @@ describe("useFeed page-1 cache", () => {
     ).toEqual(["n", "a"]);
   });
 
+  it("load-more during revalidation waits for it and continues from the FRESH cursor (nothing thrown away)", async () => {
+    seed([item("a"), item("b")], "old-cursor", 3 * 24 * 3600_000);
+    const first = deferred<Page<Item>>();
+    const fetchPage = jest.fn((req: PageRequest) =>
+      req.cursor
+        ? Promise.resolve({ items: [item("p2")], nextCursor: "c3" })
+        : first.promise,
+    );
+    const { result } = renderHook(() =>
+      useFeed(fetchPage, ["k"], undefined, opts({ paintStale: true })),
+    );
+    await waitFor(() => expect(result.current.revalidating).toBe(true));
+    let more!: Promise<void>;
+    act(() => {
+      more = result.current.loadMore() as unknown as Promise<void>;
+    });
+    // Not fired alongside the revalidation from the days-old cursor.
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      first.resolve({ items: [item("n"), item("a")], nextCursor: "fresh" });
+      await more;
+    });
+    expect(fetchPage).toHaveBeenLastCalledWith({ cursor: "fresh", limit: 25 });
+    expect(ids(result.current.items)).toEqual(["n", "a", "p2"]);
+  });
+
+  it("a load-more queued behind a revalidation that FAILS continues from the cached cursor", async () => {
+    seed([item("a"), item("b")], "c1");
+    const first = deferred<Page<Item>>();
+    let revalidated = false;
+    const fetchPage = jest.fn((req: PageRequest) => {
+      if (req.cursor)
+        return Promise.resolve({ items: [item("c")], nextCursor: "c2" });
+      if (!revalidated) {
+        revalidated = true;
+        return first.promise;
+      }
+      return Promise.resolve({ items: [] });
+    });
+    const { result } = renderHook(() =>
+      useFeed(fetchPage, ["k"], undefined, opts()),
+    );
+    await waitFor(() => expect(result.current.revalidating).toBe(true));
+    let more!: Promise<void>;
+    act(() => {
+      more = result.current.loadMore() as unknown as Promise<void>;
+    });
+    await act(async () => {
+      first.reject(new Error("offline"));
+      await more;
+    });
+    expect(fetchPage).toHaveBeenLastCalledWith({ cursor: "c1", limit: 25 });
+    expect(ids(result.current.items)).toEqual(["a", "b", "c"]);
+    expect(result.current.loadingMore).toBe(false);
+  });
+
+  it("writes a page's cacheCursor (a failed source cached as 'retry') instead of its session cursor", async () => {
+    const fetchPage = jest.fn(async () => ({
+      items: [item("r1")],
+      nextCursor: JSON.stringify({ r: "rC2", l: null }),
+      cacheCursor: JSON.stringify({ r: "rC2" }),
+    }));
+    const { result } = renderHook(() =>
+      useFeed(fetchPage, ["k"], undefined, opts()),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(
+      FEED_CACHE.read<{ nextCursor: string }>(KEY, Date.now(), FEED_FRESH_MS)!
+        .value.nextCursor,
+    ).toBe(JSON.stringify({ r: "rC2" }));
+  });
+
   it("holds the fresh page while the reader is engaged; applyPending swaps it in", async () => {
     seed([item("a"), item("b")], "c1");
     const fetchPage = jest.fn(async (req: PageRequest) =>

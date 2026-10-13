@@ -3,6 +3,7 @@ import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Vote } from "../core/vote";
 import type { Comment } from "../core/model";
+import { isConnectivityError } from "../core/errors";
 
 /**
  * The offline outbox — interact on the plane, send on landing. Two tiers,
@@ -46,6 +47,34 @@ export interface OutboxEntry {
   queuedAt: number;
   status: "queued" | "failed";
   error?: string;
+  /** Failed sends that reached the server (connectivity failures don't count). */
+  attempts?: number;
+  /** An automatic drain leaves a failed entry alone until this time (backoff). */
+  retryAt?: number;
+}
+
+/**
+ * Automatic retries per entry before it waits for the user ("Send now" in
+ * Plane Mode retries everything). A vote on a deleted post fails forever —
+ * without a cap it retried (and toasted) on every return to the feed.
+ */
+export const MAX_AUTO_ATTEMPTS = 5;
+const BACKOFF_BASE_MS = 60_000;
+const BACKOFF_MAX_MS = 6 * 60 * 60_000;
+
+/** How long an automatic drain waits after the `attempts`-th failure. */
+export function outboxBackoffMs(attempts: number): number {
+  return Math.min(
+    BACKOFF_MAX_MS,
+    BACKOFF_BASE_MS * 4 ** Math.max(0, attempts - 1),
+  );
+}
+
+/** Will an automatic drain try this entry at `now`? */
+export function autoRetryDue(e: OutboxEntry, now: number): boolean {
+  if (e.status !== "failed") return true;
+  if ((e.attempts ?? 0) >= MAX_AUTO_ATTEMPTS) return false;
+  return (e.retryAt ?? 0) <= now;
 }
 
 function load(): OutboxEntry[] {
@@ -87,14 +116,18 @@ export function outboxVersion(): number {
 export interface DrainResult {
   sent: number;
   failed: number;
+  /** Of `failed`, entries that hadn't failed before this drain. */
+  newlyFailed?: number;
   /** "auto" = a reconnect/focus drain; "manual" = the user tapped Send now. */
   trigger: "auto" | "manual";
 }
 const drainListeners = new Set<(r: DrainResult) => void>();
 
 /**
- * Hear about every drain that did something (sent or failed ≥ 1) — the
- * reconnect sync summary ("Back online — sent 3 queued actions").
+ * Hear about every drain with NEWS — something sent, or something failing for
+ * the first time (a manual drain always reports) — the reconnect sync summary
+ * ("Back online — sent 3 queued actions"). A drain where only already-failed
+ * entries failed again is silent: the same toast after every thread was noise.
  */
 export function onOutboxDrained(fn: (r: DrainResult) => void): () => void {
   drainListeners.add(fn);
@@ -226,9 +259,12 @@ let draining = false;
 
 /**
  * Send everything, oldest first, each entry through the adapter that owns it.
- * Successes are removed; failures stay marked "failed" (with the message) and
- * are retried on the next drain. Re-entrant calls no-op so a flappy
- * connection can't double-send.
+ * Successes are removed; failures stay marked "failed" (with the message).
+ * An AUTOMATIC drain retries a failed entry only after its backoff, and gives
+ * up after {@link MAX_AUTO_ATTEMPTS} server-side failures (it stays in the
+ * outbox for the user); a MANUAL drain retries everything now. Connectivity
+ * failures neither back off nor use up attempts. Re-entrant calls no-op so
+ * a flappy connection can't double-send.
  */
 export async function drainOutbox(
   adapterForEntity: (e: {
@@ -236,13 +272,16 @@ export async function drainOutbox(
     instance: string;
   }) => SourceAdapter,
   trigger: DrainResult["trigger"] = "auto",
+  now: number = Date.now(),
 ): Promise<{ sent: number; failed: number }> {
   if (draining) return { sent: 0, failed: 0 };
   draining = true;
   try {
     let sent = 0;
     let failed = 0;
+    let newlyFailed = 0;
     for (const entry of listOutbox()) {
+      if (trigger === "auto" && !autoRetryDue(entry, now)) continue;
       const routeId =
         entry.action.kind === "vote"
           ? entry.action.target
@@ -276,20 +315,31 @@ export async function drainOutbox(
         const entries = load();
         const i = entries.findIndex((x) => x.id === entry.id);
         if (i >= 0) {
+          // Unreachable says nothing about the action and costs the server
+          // nothing: no backoff (the reconnect drain must go right away) and
+          // no attempt used — the budget is for answers from the server.
+          const unreachable = isConnectivityError(e);
+          const attempts = (entries[i].attempts ?? 0) + (unreachable ? 0 : 1);
           entries[i] = {
             ...entries[i],
             status: "failed",
             error: e instanceof Error ? e.message : String(e),
+            attempts,
+            retryAt: unreachable
+              ? entries[i].retryAt
+              : now + outboxBackoffMs(attempts),
           };
           save(entries);
         }
+        if (entry.status !== "failed") newlyFailed++;
         failed++;
       }
     }
-    if (sent + failed > 0)
+    const news = sent > 0 || newlyFailed > 0;
+    if (news || (trigger === "manual" && failed > 0))
       for (const l of [...drainListeners]) {
         try {
-          l({ sent, failed, trigger });
+          l({ sent, failed, newlyFailed, trigger });
         } catch {
           /* a listener's problem, not the drain's */
         }

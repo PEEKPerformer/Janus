@@ -165,6 +165,34 @@ describe("createUnifiedFeed", () => {
     ]);
   });
 
+  it("a page 1 with a failed source persists that source as 'retry', so a cached copy's load-more asks it again", async () => {
+    let lemmyDown = true;
+    const { adapters, lemmyCalls } = makeAdapters(
+      (c) =>
+        c === undefined
+          ? { items: [post("r1", "reddit")], nextCursor: "rC2" }
+          : { items: [post("r2", "reddit")], nextCursor: "rC3" },
+      () => {
+        if (lemmyDown) throw new NetworkError("Couldn't reach lemmy.ml.");
+        return { items: [post("l1", "lemmy")], nextCursor: "lC2" };
+      },
+    );
+    const fetchPage = createUnifiedFeed(adapters, {});
+    const page = await fetchPage({ limit: 25 });
+    // This session: exhausted (no re-hitting it every page)…
+    expect(JSON.parse(page.nextCursor as string)).toEqual({
+      r: "rC2",
+      l: null,
+    });
+    // …but what's written to disk leaves it open from the start.
+    expect(JSON.parse(page.cacheCursor as string)).toEqual({ r: "rC2" });
+    // Relaunch: the cached page paints, load-more continues from cacheCursor.
+    lemmyDown = false;
+    const more = await fetchPage({ cursor: page.cacheCursor, limit: 25 });
+    expect(lemmyCalls).toEqual([undefined, undefined]);
+    expect(more.items.map((p) => p.id)).toEqual(["r2", "l1"]);
+  });
+
   it("a load-more failure keeps that source's cursor so the next page retries it", async () => {
     const { adapters, lemmyCalls } = makeAdapters(
       () => ({ items: [post("r2", "reddit")], nextCursor: "rC3" }),

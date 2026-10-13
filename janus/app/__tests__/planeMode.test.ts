@@ -27,7 +27,11 @@ import {
   removeOutboxEntry,
   clearOutbox,
   drainOutbox,
+  onOutboxDrained,
+  outboxBackoffMs,
+  MAX_AUTO_ATTEMPTS,
 } from "../outbox";
+import { NetworkError } from "../../core/errors";
 import { runPack, imageUrlsFor, estimatePackTotal } from "../packer";
 import {
   defaultCommentSortFor,
@@ -288,14 +292,71 @@ describe("outbox", () => {
     const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
     enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
 
-    const first = await drainOutbox(adapterForEntity);
+    const first = await drainOutbox(adapterForEntity, "auto", 1_000);
     expect(first).toEqual({ sent: 0, failed: 1 });
     expect(listOutbox()[0].status).toBe("failed");
     expect(listOutbox()[0].error).toBe("503");
 
-    const second = await drainOutbox(adapterForEntity);
+    // An automatic drain right away backs off (no retry on every focus)…
+    expect(await drainOutbox(adapterForEntity, "auto", 2_000)).toEqual({
+      sent: 0,
+      failed: 0,
+    });
+    // …and retries once the backoff has passed.
+    const second = await drainOutbox(
+      adapterForEntity,
+      "auto",
+      1_000 + outboxBackoffMs(1),
+    );
     expect(second).toEqual({ sent: 1, failed: 0 });
     expect(outboxCount()).toBe(0);
+  });
+
+  it("a failure that keeps failing: backoff grows, auto-retries stop at the cap, toasts only on news", async () => {
+    const vote = jest.fn(async () => {
+      throw new Error("deleted");
+    });
+    const reddit = fakeAdapter("reddit", { vote });
+    const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
+    enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
+    const heard = jest.fn();
+    const off = onOutboxDrained(heard);
+    let now = 0;
+    for (let i = 0; i < MAX_AUTO_ATTEMPTS + 3; i++) {
+      await drainOutbox(adapterForEntity, "auto", now);
+      now += outboxBackoffMs(MAX_AUTO_ATTEMPTS) + 1;
+    }
+    expect(vote).toHaveBeenCalledTimes(MAX_AUTO_ATTEMPTS);
+    expect(listOutbox()[0]).toMatchObject({
+      status: "failed",
+      attempts: MAX_AUTO_ATTEMPTS,
+    });
+    // One toast: the first failure. Repeats of an old failure are silent.
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith(
+      expect.objectContaining({ failed: 1, newlyFailed: 1 }),
+    );
+    // "Send now" still tries (and reports) past the cap.
+    await drainOutbox(adapterForEntity, "manual", now);
+    expect(vote).toHaveBeenCalledTimes(MAX_AUTO_ATTEMPTS + 1);
+    expect(heard).toHaveBeenCalledTimes(2);
+    off();
+    expect(outboxBackoffMs(2)).toBeGreaterThan(outboxBackoffMs(1));
+  });
+
+  it("an unreachable network neither backs off nor uses up attempts (the reconnect drain goes at once)", async () => {
+    const reddit = fakeAdapter("reddit", {
+      vote: jest.fn(async () => {
+        throw new NetworkError("Couldn't reach Reddit.");
+      }),
+    });
+    const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
+    enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
+    await drainOutbox(adapterForEntity, "auto", 0);
+    expect(listOutbox()[0]).toMatchObject({ status: "failed", attempts: 0 });
+    expect(listOutbox()[0].retryAt ?? 0).toBe(0);
+    await drainOutbox(adapterForEntity, "auto", 1);
+    expect(reddit.vote).toHaveBeenCalledTimes(2);
   });
 
   it("removeOutboxEntry discards a queued action", () => {

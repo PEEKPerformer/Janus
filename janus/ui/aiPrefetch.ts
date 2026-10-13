@@ -8,7 +8,11 @@ import {
   COMMENTS_TTL_MS,
   commentsCacheKey,
 } from "../app/contentCaches";
-import { cachedVerdict } from "../app/aiLens";
+import {
+  cachedVerdict,
+  noteUnjudgeable,
+  unjudgeableReason,
+} from "../app/aiLens";
 import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
 
 /**
@@ -27,7 +31,8 @@ import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
  * Depth is engine-aware: on the Neural Engine (`fast()`), more threads and
  * EVERY fetched root; on the CPU fallbacks the old 4-thread × 6-root budget.
  * The queue's guardrails hold all of it in Low Power Mode, when the phone
- * runs hot, and in the background. Taps and the open thread always jump
+ * runs hot, and in the background — and `isHeld` stops tier 2's comment
+ * fetches then too (the queue only gates inference, not network). Taps and the open thread always jump
  * ahead, and leaving the feed sheds the backlog. Already-judged text never
  * re-queues (verdict-cache check up front).
  */
@@ -54,6 +59,13 @@ export interface PrefetchDeps {
   rootsCap?: number;
   /** The fast path (Neural Engine) is active — read at each page. */
   fast?: () => boolean;
+  /**
+   * The lane is holding speculative work right now (Low Power Mode, a hot
+   * phone, backgrounded). The comment-page FETCHES of tier 2 skip then too —
+   * the queue only gates inference, and a 100-comment fetch per thread is
+   * exactly the work Low Power asked us not to do.
+   */
+  isHeld?: () => boolean;
 }
 
 /** Per-page prefetch depth: CPU engines keep the conservative budget. */
@@ -75,10 +87,21 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
   const enqueue = (text: string, priority: 2 | 3, onShed: () => void) => {
     if (text.length < MIN_BODY_CHARS) return;
     if (cachedVerdict(text, deps.modelSha)) return;
-    deps.queue.run(text, priority, deps.owner).catch((e: unknown) => {
-      if (isPrefetchShed(e)) onShed();
-      /* otherwise a failed prefetch — it was speculative */
-    });
+    if (unjudgeableReason(text, deps.modelSha)) return;
+    deps.queue.run(text, priority, deps.owner).then(
+      (r) => {
+        // Too short for the detector (~180–250 chars can be < 48 tokens):
+        // remembered, so the row stops showing "judging…".
+        if (r?.kind === "too-short")
+          noteUnjudgeable(text, deps.modelSha, "too-short");
+      },
+      (e: unknown) => {
+        if (isPrefetchShed(e)) onShed();
+        // A failed check: speculative, so no retry this session — but it's
+        // remembered so the row doesn't read "judging…" forever.
+        else noteUnjudgeable(text, deps.modelSha, "failed");
+      },
+    );
   };
 
   return async function prefetchPage(posts: Post[]): Promise<void> {
@@ -93,12 +116,14 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
     }
 
     // Tier 2: comments for the threads most likely to be opened.
-    if (deps.isOffline?.()) return;
+    if (deps.isOffline?.() || deps.isHeld?.()) return;
     const candidates = posts
       .filter((p) => !seenThreads.has(p.id) && (p.commentCount ?? 0) > 0)
       .sort((a, b) => (b.commentCount ?? 0) - (a.commentCount ?? 0))
       .slice(0, deps.threadCap ?? depth.threads);
     for (const post of candidates) {
+      // Conditions can change mid-page (Low Power switched on): stop fetching.
+      if (deps.isHeld?.() || deps.isOffline?.()) return;
       seenThreads.add(post.id);
       try {
         const parts = parseId(post.id as JanusId);

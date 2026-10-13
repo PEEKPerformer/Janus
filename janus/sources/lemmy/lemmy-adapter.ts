@@ -614,15 +614,34 @@ export class LemmyAdapter implements SourceAdapter {
     try {
       this.account = await this.fetchIdentity(secret.jwt);
     } catch (e) {
-      if (cached && !isRejectedAuth(e) && !(e instanceof NotFoundError)) {
+      if (!isRejectedAuth(e) && !(e instanceof NotFoundError)) {
         // Offline cold start with a known identity: stay signed in.
-        this.account = cached.value;
-        return this.account;
+        if (cached) {
+          this.account = cached.value;
+          return this.account;
+        }
+        // Unreachable and no cached identity: NOT a rejection — never sign
+        // the user out over a dead network. Rethrow so the caller can keep
+        // the account (AccountManager restores it from the stored identity
+        // via restoreOffline).
+        throw e;
       }
       // Stale/expired JWT — fall back to guest rather than wedging startup.
       this.jwt = undefined;
       this.account = guestAccount(this.instance);
     }
+    return this.account;
+  }
+
+  /**
+   * Sign in from a stored identity without the network (restore couldn't
+   * reach the instance). Requests carry the stored JWT; if it turns out to
+   * be revoked, that surfaces as an auth error on the first real call.
+   */
+  restoreOffline(secret: SecretBundle, account: AccountRef): AccountRef {
+    if (secret.source !== "lemmy" || account.isGuest) return this.account;
+    this.jwt = secret.jwt;
+    this.account = account;
     return this.account;
   }
 

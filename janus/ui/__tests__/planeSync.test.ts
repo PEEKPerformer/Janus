@@ -68,7 +68,12 @@ describe("outbox: live updates and the reconnect sync summary", () => {
       }),
     } as any;
     await drainOutbox(() => adapter);
-    expect(heard).toHaveBeenCalledWith({ sent: 1, failed: 1, trigger: "auto" });
+    expect(heard).toHaveBeenCalledWith({
+      sent: 1,
+      failed: 1,
+      newlyFailed: 1,
+      trigger: "auto",
+    });
     heard.mockClear();
     await drainOutbox(
       () => ({ ...adapter, submitComment: jest.fn(async () => ({})) }),
@@ -77,6 +82,7 @@ describe("outbox: live updates and the reconnect sync summary", () => {
     expect(heard).toHaveBeenCalledWith({
       sent: 1,
       failed: 0,
+      newlyFailed: 0,
       trigger: "manual",
     });
     heard.mockClear();

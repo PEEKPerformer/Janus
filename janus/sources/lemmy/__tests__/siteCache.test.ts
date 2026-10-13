@@ -241,6 +241,22 @@ describe("Lemmy identity cache (restore without /site)", () => {
     expect(got.username).toBe("alice");
   });
 
+  it("restore with NO cached identity rethrows an unreachable instance (never 'guest' — that signed users out offline)", async () => {
+    const { adapter } = adapterWith({
+      "/site": () => {
+        throw new NetworkError("Couldn't reach hexbear.net.");
+      },
+    });
+    await expect(
+      adapter.restore({ source: "lemmy", jwt: "JWT" }),
+    ).rejects.toBeInstanceOf(NetworkError);
+    // The manager then signs in from the stored identity, with no I/O.
+    expect(
+      adapter.restoreOffline({ source: "lemmy", jwt: "JWT" }, account),
+    ).toBe(account);
+    expect(adapter.account.username).toBe("alice");
+  });
+
   it("restore falls back to /site on servers without validate_auth", async () => {
     writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
     const { adapter, count } = adapterWith({

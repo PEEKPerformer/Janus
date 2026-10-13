@@ -1,4 +1,4 @@
-import { createAiQueue, isPrefetchShed } from "../aiLensQueue";
+import { createAiQueue, createLaneJudge, isPrefetchShed } from "../aiLensQueue";
 import type { AiLensResult } from "../aiLens";
 
 const verdict = (label: string): AiLensResult => ({
@@ -399,5 +399,80 @@ describe("createAiQueue — everywhere mode", () => {
       running: false,
       completed: 2,
     });
+  });
+});
+
+describe("long sessions: the queue is bounded", () => {
+  it("past maxPending, the oldest speculative job is shed (never taps / open thread)", async () => {
+    const { check, release } = gatedCheck();
+    const q = createAiQueue(check, { sleep: async () => {}, maxPending: 3 });
+    const running = q.run("running", 1); // occupies the lane
+    await Promise.resolve();
+    const thread = q.run("thread", 1);
+    const oldFeed = q.run("old-feed", 2);
+    const oldSpec = q.run("old-spec", 3);
+    const newFeed = q.run("new-feed", 2); // 4 waiting → shed one
+    await expect(oldSpec).rejects.toThrow("prefetch shed");
+    expect(q.size()).toBe(3);
+    const newer = q.run("newer-feed", 2); // shed the oldest feed body next
+    await expect(oldFeed).rejects.toThrow("prefetch shed");
+    release();
+    await expect(
+      Promise.all([running, thread, newFeed, newer]),
+    ).resolves.toHaveLength(4);
+  });
+});
+
+describe("createLaneJudge (the Plane Mode packer's AI scan)", () => {
+  it("rides the lane at its priority, and skips instead of waiting on a held lane", async () => {
+    const check = jest.fn(async (t: string) => verdict(t));
+    let paused = false;
+    const q = createAiQueue(check, {
+      throttle: (p) =>
+        paused && p > 0
+          ? { pause: "lowPower", paceMs: 0 }
+          : { pause: null, paceMs: 0 },
+      yieldNow: async () => {},
+      pausePollMs: 60_000,
+    });
+    const judge = createLaneJudge(q, { priority: 3, isHeld: () => paused });
+    await expect(judge("hello")).resolves.toEqual(verdict("hello"));
+    paused = true;
+    await expect(judge("held")).resolves.toBeNull();
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hold that lands while the job is queued drops it (the pack never stalls)", async () => {
+    const { check, release } = gatedCheck();
+    let paused = false;
+    const q = createAiQueue(check, {
+      throttle: (p) =>
+        paused && p > 0
+          ? { pause: "lowPower", paceMs: 0 }
+          : { pause: null, paceMs: 0 },
+      yieldNow: async () => {},
+      sleep: async () => {},
+      pausePollMs: 60_000,
+    });
+    const blocker = q.run("blocker", 1);
+    await Promise.resolve();
+    const judge = createLaneJudge(q, { priority: 3, isHeld: () => false });
+    const pending = judge("queued");
+    paused = true; // Low Power switched on while it waited
+    release();
+    await blocker;
+    await expect(pending).resolves.toBeNull();
+    expect(q.size()).toBe(0);
+  });
+
+  it("engine failures still reject (only 'cancelled' is swallowed)", async () => {
+    const q = createAiQueue(
+      async () => {
+        throw new Error("engine");
+      },
+      { yieldNow: async () => {} },
+    );
+    const judge = createLaneJudge(q, { priority: 3, isHeld: () => false });
+    await expect(judge("x")).rejects.toThrow("engine");
   });
 });

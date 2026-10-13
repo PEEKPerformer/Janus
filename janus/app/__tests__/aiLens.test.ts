@@ -1,4 +1,11 @@
 import {
+  __resetAiLensMemory,
+  cachedVerdict,
+  markScratchText,
+  sweepVerdictCache,
+  unjudgeableReason,
+  VERDICT_CACHE_CAP,
+  VERDICT_MAX_AGE_MS,
   detectAi,
   labelsFor,
   softmax,
@@ -159,5 +166,107 @@ describe("judged-today tally", () => {
     await detectAi(text, deps); // judged
     await detectAi(text, deps); // cache hit
     expect(todayStats()).toMatchObject({ judged: 1, windows: 1 });
+  });
+});
+
+describe("verdict cache bounds (old revisions, age, cap)", () => {
+  const { createMMKV } = jest.requireMock("react-native-mmkv") as {
+    createMMKV: (o: { id: string }) => {
+      set: (k: string, v: string) => void;
+      getString: (k: string) => string | undefined;
+      getAllKeys: () => string[];
+    };
+  };
+  const store = () => createMMKV({ id: "janus.aiLens.v1" });
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("purges an old model revision's verdicts at launch, keeps the installed one's", async () => {
+    const tok = stubTokenizer();
+    const engine = engineOf([[0, 0, 0, 5]]);
+    await detectAi(words(60), { tokenizer: tok, engine, modelSha: "oldsha00" });
+    await detectAi(words(61), { tokenizer: tok, engine, modelSha: "newsha00" });
+    expect(store().getAllKeys()).toHaveLength(2);
+    expect(sweepVerdictCache("newsha00aaaa", 10 * DAY)).toBe(1);
+    expect(cachedVerdict(words(60), "oldsha00")).toBeNull();
+    expect(cachedVerdict(words(61), "newsha00")).not.toBeNull();
+  });
+
+  it("drops verdicts older than the max age; stamps legacy (un-dated) ones instead of dropping them", () => {
+    const now = 100 * DAY;
+    store().set(textKey("ancient", "s"), JSON.stringify({ index: 0, at: 1 }));
+    store().set(textKey("legacy", "s"), JSON.stringify({ index: 0 }));
+    store().set(textKey("fresh", "s"), JSON.stringify({ index: 0, at: now }));
+    sweepVerdictCache("s", now);
+    expect(cachedVerdict("ancient", "s")).toBeNull();
+    expect(cachedVerdict("legacy", "s")).not.toBeNull();
+    expect(cachedVerdict("fresh", "s")).not.toBeNull();
+    expect(JSON.parse(store().getString(textKey("legacy", "s"))!).at).toBe(now);
+    expect(now - 1).toBeGreaterThan(VERDICT_MAX_AGE_MS);
+  });
+
+  it("over the cap, the oldest-written verdicts go first", () => {
+    const now = 10 * DAY;
+    for (let i = 0; i < VERDICT_CACHE_CAP + 10; i++)
+      store().set(
+        textKey(`t${i}`, "s"),
+        JSON.stringify({ index: 0, at: now - DAY + i }),
+      );
+    sweepVerdictCache("s", now);
+    const left = store()
+      .getAllKeys()
+      .filter((k) => !k.startsWith("~"));
+    expect(left.length).toBeLessThanOrEqual(VERDICT_CACHE_CAP);
+    expect(cachedVerdict("t0", "s")).toBeNull();
+    expect(cachedVerdict(`t${VERDICT_CACHE_CAP + 9}`, "s")).not.toBeNull();
+  });
+
+  it("an empty cache stays empty (no meta key — priorUse reads any key)", () => {
+    sweepVerdictCache("s", 5 * DAY);
+    expect(store().getAllKeys()).toEqual([]);
+  });
+
+  it("repeated reads hand back the same parsed object (feed rows keep their memo)", async () => {
+    await detectAi(words(60), {
+      tokenizer: stubTokenizer(),
+      engine: engineOf([[5, 0, 0, 0]]),
+      modelSha: "m",
+    });
+    __resetAiLensMemory();
+    const a = cachedVerdict(words(60), "m");
+    expect(a).not.toBeNull();
+    expect(cachedVerdict(words(60), "m")).toBe(a);
+    expect(a).not.toHaveProperty("at");
+  });
+});
+
+describe("scratch texts (the speed test)", () => {
+  it("are timed but never cached or counted in today's stats", async () => {
+    const before = todayStats().judged;
+    const text = words(80);
+    markScratchText(text);
+    const r = await detectAi(text, {
+      tokenizer: stubTokenizer(),
+      engine: engineOf([[0, 5, 0, 0]]),
+      modelSha: "m",
+    });
+    expect(r.kind).toBe("verdict");
+    expect(todayStats().judged).toBe(before);
+    expect(cachedVerdict(text, "m")).toBeNull();
+    // A later real check of the same text counts as usual.
+    await detectAi(text, {
+      tokenizer: stubTokenizer(),
+      engine: engineOf([[0, 5, 0, 0]]),
+      modelSha: "m",
+    });
+    expect(todayStats().judged).toBe(before + 1);
+  });
+
+  it("too-short texts are remembered as unjudgeable", async () => {
+    await detectAi(words(10), {
+      tokenizer: stubTokenizer(),
+      engine: engineOf([[0, 0, 0, 0]]),
+      modelSha: "m",
+    });
+    expect(unjudgeableReason(words(10), "m")).toBe("too-short");
   });
 });

@@ -1,5 +1,12 @@
 import { AccountManager, adapterKey, keyForEntity } from "../AccountManager";
-import { upsertAccount, accountId, type StoredAccount } from "../accountStore";
+import {
+  upsertAccount,
+  accountId,
+  loadAccounts,
+  type StoredAccount,
+} from "../accountStore";
+import { registerAccountCache } from "../accountCaches";
+import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import type {
   SourceAdapter,
   AccountRef,
@@ -26,7 +33,7 @@ jest.mock("expo-secure-store", () => ({
 function fakeAdapter(
   source: SourceKind,
   instance: string,
-  restoreBehavior: "ok" | "stale" | "throw" = "ok",
+  restoreBehavior: Behavior = "ok",
 ): SourceAdapter {
   const guest: AccountRef = {
     id: buildId({ source, instance, kind: "user", nativeId: "__guest__" }),
@@ -40,7 +47,9 @@ function fakeAdapter(
     instance,
     account: guest,
     async restore(secret: SecretBundle) {
-      if (restoreBehavior === "throw") throw new Error("network");
+      if (restoreBehavior === "throw")
+        throw new NetworkError("Couldn't reach the server.");
+      if (restoreBehavior === "rejected") throw new NotAuthenticatedError();
       if (restoreBehavior === "stale") {
         a.account = guest;
         return guest;
@@ -58,11 +67,17 @@ function fakeAdapter(
     async logout() {
       a.account = guest;
     },
+    restoreOffline(_secret: SecretBundle, account: AccountRef) {
+      a.account = account;
+      return account;
+    },
   };
   return a as SourceAdapter;
 }
 
-function makeManager(restoreBehavior: "ok" | "stale" | "throw" = "ok") {
+type Behavior = "ok" | "stale" | "throw" | "rejected";
+
+function makeManager(restoreBehavior: Behavior = "ok") {
   const created: Record<string, SourceAdapter> = {};
   const factories = {
     createReddit: () => {
@@ -135,11 +150,28 @@ describe("AccountManager.init", () => {
     expect(mgr.get("lemmy:hexbear.net")).toBeTruthy();
   });
 
-  it("drops accounts whose restore throws", async () => {
+  it("drops accounts whose restore is rejected by the server (and their caches)", async () => {
     await upsertAccount(lemmyAccount("hexbear.net"));
-    const { mgr } = makeManager("throw");
+    const sweep = jest.fn();
+    const off = registerAccountCache({ removeForAccount: sweep });
+    const { mgr } = makeManager("rejected");
     await mgr.init();
+    off();
     expect(mgr.accounts()).toHaveLength(0);
+    expect(await loadAccounts()).toHaveLength(0);
+    expect(sweep).toHaveBeenCalledWith(lemmyAccount("hexbear.net").ref.id);
+  });
+
+  it("an offline cold start keeps the account signed in and its caches intact", async () => {
+    await upsertAccount(lemmyAccount("hexbear.net"));
+    const sweep = jest.fn();
+    const off = registerAccountCache({ removeForAccount: sweep });
+    const { mgr } = makeManager("throw"); // the network is unreachable
+    await mgr.init();
+    off();
+    expect(mgr.accounts().map((a) => a.instance)).toEqual(["hexbear.net"]);
+    expect(await loadAccounts()).toHaveLength(1);
+    expect(sweep).not.toHaveBeenCalled();
   });
 });
 

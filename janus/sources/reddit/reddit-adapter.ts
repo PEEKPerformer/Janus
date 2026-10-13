@@ -436,6 +436,19 @@ export class RedditAdapter implements SourceAdapter {
     this.account = redditUser(me.username);
     return this.account;
   }
+  /**
+   * Sign in from a stored identity without the network (restore couldn't
+   * reach Reddit — an offline cold start). The session cookie lives in the
+   * native cookie jar; requests carry the stored modhash, refreshed by the
+   * next successful /user/me call. A dead session surfaces as an auth error
+   * on the first real request.
+   */
+  restoreOffline(secret: SecretBundle, account: AccountRef): AccountRef {
+    if (secret.source !== "reddit" || account.isGuest) return this.account;
+    this.auth = { modhash: secret.modhash };
+    this.account = account;
+    return this.account;
+  }
   async logout(): Promise<void> {
     this.auth = {};
     this.account = guestAccount();

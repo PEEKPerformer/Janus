@@ -1,6 +1,13 @@
 import { createMMKV } from "react-native-mmkv";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
+import { parseId, type JanusId } from "../core/ids";
+import {
+  COMMENTS_CACHE,
+  commentsCacheKey,
+  registerAccountCache,
+  setCommentPageKeeper,
+} from "./contentCaches";
 import {
   clearPackImages,
   packImageUrlsOf,
@@ -71,6 +78,8 @@ export interface PackedItem {
   textBytes?: number;
   /** Image bytes (measured from the disk cache where possible, else estimated). */
   imageBytes?: number;
+  /** For `saved` rows: the account whose Saved list it came from. */
+  account?: string;
 }
 
 /** Why a pack run ended without finishing its list. */
@@ -313,17 +322,27 @@ export function packedCount(): number {
 }
 
 /**
- * A row's pack-only payload: its post snapshot. The thread's comment page
- * lives in the SHARED comments cache (the same entry PostScreen writes when
- * you browse), so removing a row from the pack leaves it there as ordinary
- * cached browsing data — clearing the pack never wipes the browsing caches;
- * "Clear cached browsing data" (browsingCache.ts) reclaims it. The row's
- * durable image files are released (deleted unless another packed post uses
- * the same URL); copies in expo-image's shared disk cache age out.
+ * Drop one row's data: its post snapshot, its comment page and its durable
+ * image files (released — deleted unless another packed post uses the same
+ * URL; copies in expo-image's shared disk cache age out).
+ *
+ * The comment page lives in the SHARED comments cache, which has no eviction
+ * of its own — a row pruned by a refresh (every ~6 h in background mode) or
+ * removed by hand used to leave its ~45 KB page behind forever. It goes with
+ * the row now (a later visit just refetches it). Clearing the WHOLE pack
+ * (clearPack) still leaves comment pages as ordinary browsing data, which
+ * "Clear cached browsing data" (browsingCache.ts) reclaims.
  */
 function dropRowData(i: PackedItem): void {
   store.remove(`post:${i.id}`);
   releasePackImages(i.id);
+  if (i.sort !== undefined)
+    COMMENTS_CACHE.remove(commentsCacheKey(i.source, i.id, i.sort));
+  else {
+    // A v1 row didn't record its sort: drop the thread's page under any sort.
+    const prefix = `${i.source}:${i.id}:`;
+    COMMENTS_CACHE.removeWhere((k) => k.startsWith(prefix));
+  }
 }
 
 /**
@@ -365,6 +384,27 @@ export function removePackedWhere(pred: (i: PackedItem) => boolean): number {
   }
   return removed;
 }
+
+// Logging an account out (or dropping it) takes ITS Saved posts out of the
+// pack — they're that account's private list, not the next user's. Rows
+// packed before rows recorded their account fall back to the source.
+registerAccountCache({
+  removeForAccount: (accountId: string) => {
+    const id = accountId.toLowerCase();
+    const source = id.split(":")[0];
+    return removePackedWhere(
+      (i) =>
+        i.origin === "saved" &&
+        (i.account ? i.account.toLowerCase() === id : i.source === source),
+    );
+  },
+});
+
+// …while the account sweep's comments-cache wipe keeps packed threads' pages.
+setCommentPageKeeper(() => {
+  const prefixes = packedCommentKeyPrefixes();
+  return (key) => prefixes.some((p) => key.startsWith(p));
+});
 
 /** Remove one thread from the pack. */
 export function removePackedItem(id: string): void {
@@ -447,39 +487,70 @@ export function packImagesOnCache(items: PackedItem[]): boolean {
 }
 
 export interface PackGroup {
-  /** `${source}|${community}` */
+  /** `${source}|${communityId}` (v1 rows: `${source}|${community}`). */
   key: string;
+  /** Display label: the handle, with `@instance` when two groups share it. */
   community: string;
   source: string;
   threads: number;
   bytes: number;
 }
 
+/**
+ * A row's breakdown group. By the community's JanusId when the row has one —
+ * two Lemmy instances' LOCAL "technology" share a bare handle, and grouping
+ * by handle merged them (and "Remove" deleted both).
+ */
+function groupKeyOf(i: PackedItem): string {
+  return `${i.source}|${i.communityId ?? i.community}`;
+}
+
+const instanceOf = (communityId: string | undefined): string | undefined => {
+  if (!communityId) return undefined;
+  try {
+    return parseId(communityId as JanusId).instance;
+  } catch {
+    return undefined;
+  }
+};
+
 /** Readable threads grouped by community, largest first. */
 export function packBreakdown(items: PackedItem[]): PackGroup[] {
-  const groups = new Map<string, PackGroup>();
+  const groups = new Map<string, PackGroup & { instance?: string }>();
   for (const i of items) {
     if (i.status === "failed") continue;
-    const key = `${i.source}|${i.community}`;
+    const key = groupKeyOf(i);
     const g = groups.get(key) ?? {
       key,
       community: i.community,
       source: i.source,
       threads: 0,
       bytes: 0,
+      instance: instanceOf(i.communityId),
     };
     g.threads++;
     g.bytes += rowBytes(i);
     groups.set(key, g);
   }
-  return [...groups.values()].sort(
-    (a, b) => b.threads - a.threads || b.bytes - a.bytes,
-  );
+  // Same label on two groups (local communities of different instances):
+  // say which instance each one is.
+  const labels = new Map<string, number>();
+  for (const g of groups.values())
+    labels.set(g.community, (labels.get(g.community) ?? 0) + 1);
+  return [...groups.values()]
+    .map(({ instance, ...g }) =>
+      (labels.get(g.community) ?? 0) > 1 &&
+      instance &&
+      !g.community.includes("@")
+        ? { ...g, community: `${g.community}@${instance}` }
+        : g,
+    )
+    .sort((a, b) => b.threads - a.threads || b.bytes - a.bytes);
 }
 
 /** Remove every thread of one breakdown group. */
 export function removePackedGroup(key: string): number {
-  return removePackedWhere((i) => `${i.source}|${i.community}` === key);
+  return removePackedWhere((i) => groupKeyOf(i) === key);
 }
 
 /**

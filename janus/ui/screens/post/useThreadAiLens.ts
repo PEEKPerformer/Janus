@@ -264,15 +264,23 @@ export function useThreadAiLens({
   }, []);
 
   // One pass over the thread. quiet=true is the automatic path: no toast,
-  // errors swallowed. Tapping while a pass runs stops it.
+  // errors swallowed. TAPPING while a pass runs stops it; an automatic call
+  // never toggles (a policy change mustn't stop the user's manual scan).
   const scanningRef = useRef(false);
+  // The user stopped a pass on this thread: automatic passes (comments
+  // arriving via load-more / live refresh) stay stopped until they start one.
+  const userStoppedRef = useRef(false);
   const startThreadScan = useCallback(
     async (quiet = false) => {
       if (scanningRef.current) {
+        if (quiet) return;
+        userStoppedRef.current = true;
         stopRef.current = true;
         aiQueue.cancel(scanOwner);
         return;
       }
+      if (quiet && userStoppedRef.current) return;
+      if (!quiet) userStoppedRef.current = false;
       scanningRef.current = true;
       stopRef.current = false;
       setScanManual(!quiet);
@@ -327,6 +335,7 @@ export function useThreadAiLens({
     [recordResult, scanOwner, flush],
   );
   const stopScan = useCallback(() => {
+    userStoppedRef.current = true;
     stopRef.current = true;
     aiQueue.cancel(scanOwner);
   }, [scanOwner]);
@@ -385,6 +394,7 @@ export function useThreadAiLens({
     if (!autoComments || !loaded) return;
     if (autoScanRan.current === post.id) return;
     autoScanRan.current = post.id;
+    userStoppedRef.current = false; // a new thread starts unstopped
     void startThreadScan(true);
   }, [autoComments, loaded, post.id, startThreadScan]);
 

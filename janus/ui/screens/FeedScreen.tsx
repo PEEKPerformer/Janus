@@ -192,6 +192,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     adapterForEntity,
     defaultCommentSort: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
+    navigation,
   });
   // Optimistic swipe-vote/save state (rows, grid and Reel all read it).
   const votes = useVoteOverlay(adapterForEntity);

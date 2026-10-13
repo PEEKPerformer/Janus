@@ -32,9 +32,32 @@ import { createTokenizer, type PangramTokenizer } from "./pangramTokenizer";
  */
 
 let tokenizer: PangramTokenizer | null = null;
+let tokenizerLoad: Promise<PangramTokenizer> | null = null;
 let fsInstance: PangramFs | null = null;
 
 const fs = () => (fsInstance ??= createPangramFs());
+
+/** The tokenizer, built once (concurrent first callers share one build). */
+async function getTokenizer(): Promise<PangramTokenizer> {
+  if (tokenizer) return tokenizer;
+  if (!tokenizerLoad) {
+    const load = (async () =>
+      createTokenizer(
+        await fs().readText(PANGRAM_FILES.vocab),
+        await fs().readText(PANGRAM_FILES.merges),
+      ))();
+    tokenizerLoad = load;
+    load.then(
+      (t) => {
+        if (tokenizerLoad === load) tokenizer = t;
+      },
+      () => {
+        if (tokenizerLoad === load) tokenizerLoad = null;
+      },
+    );
+  }
+  return tokenizerLoad;
+}
 
 /** The bundled graph's data layout must match what this install built —
  * an app update that changes the engine format (fp32 -> int8) makes the old
@@ -84,9 +107,35 @@ export type CoreMlSkip =
 
 let readyReported = false;
 
+/**
+ * The one engine load in flight, shared by every caller. Without it the first
+ * feed-prefetch check and the boot warmup could both see "no session" and
+ * both load: on the CPU path two ORT sessions (the first leaked — a second
+ * full model in memory on exactly the devices that can least afford it); on
+ * the Neural Engine path two compiles, the first one's `finally` clearing the
+ * crash fence while the second was still compiling. Cleared once it settles —
+ * later calls hit the loaders' own cached engine.
+ */
+let engineLoad: Promise<PangramEngine | null> | null = null;
+
 /** Best engine first: ANE (when this install built the Core ML package and
  * the module is present and unpoisoned), else the ORT int8 session. */
-async function resolveEngine(
+function resolveEngine(
+  state: PangramState,
+  padId: number,
+): Promise<PangramEngine | null> {
+  if (!engineLoad) {
+    const load = loadEngineOnce(state, padId);
+    engineLoad = load;
+    const clear = () => {
+      if (engineLoad === load) engineLoad = null;
+    };
+    load.then(clear, clear);
+  }
+  return engineLoad;
+}
+
+async function loadEngineOnce(
   state: PangramState,
   padId: number,
 ): Promise<PangramEngine | null> {
@@ -139,16 +188,12 @@ export async function checkTextWithAiLens(text: string): Promise<AiLensResult> {
       "AI Lens engine was upgraded — re-download the model in Settings → AI Lens",
     );
   }
-  if (!tokenizer)
-    tokenizer = createTokenizer(
-      await fs().readText(PANGRAM_FILES.vocab),
-      await fs().readText(PANGRAM_FILES.merges),
-    );
-  const engine = await resolveEngine(state, tokenizer.padId);
+  const tok = await getTokenizer();
+  const engine = await resolveEngine(state, tok.padId);
   if (!engine)
     throw new Error("Detection engine isn't available in this build");
   return detectAi(text, {
-    tokenizer,
+    tokenizer: tok,
     engine,
     labels: state.labels,
     modelSha: state.sha,
@@ -158,6 +203,7 @@ export async function checkTextWithAiLens(text: string): Promise<AiLensResult> {
 /** Drop the lazily-built tokenizer (after uninstall). */
 export function resetAiLensService(): void {
   tokenizer = null;
+  tokenizerLoad = null;
 }
 
 /**
@@ -169,17 +215,11 @@ export function resetAiLensService(): void {
 export async function warmAiLens(): Promise<void> {
   try {
     if (aiLensStatus() !== "ready") return;
-    if (!tokenizer)
-      tokenizer = createTokenizer(
-        await fs().readText(PANGRAM_FILES.vocab),
-        await fs().readText(PANGRAM_FILES.merges),
-      );
-    const engine = await resolveEngine(getPangramState(), tokenizer.padId);
+    const tok = await getTokenizer();
+    const engine = await resolveEngine(getPangramState(), tok.padId);
     // Bypass the detector (which would refuse short text before the engine
     // ever ran) — one micro-window heats the kernels directly.
-    await engine?.classify([
-      [tokenizer.bosId, ...tokenizer.encode("warm up"), tokenizer.eosId],
-    ]);
+    await engine?.classify([[tok.bosId, ...tok.encode("warm up"), tok.eosId]]);
   } catch {
     /* warmup is opportunistic */
   }
@@ -197,6 +237,9 @@ export async function warmAiLens(): Promise<void> {
  * installed/ready.
  */
 export async function retryNeuralEngine(): Promise<string | null> {
+  // Let a load already in flight settle first: resetting the fence under a
+  // running compile would let its `finally` clear the new attempt's fence.
+  await engineLoad?.catch(() => null);
   resetCoreMlFence();
   unloadCoreMlEngine();
   readyReported = false; // let the next resolve re-report the backend

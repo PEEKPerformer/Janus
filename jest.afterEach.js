@@ -25,6 +25,12 @@ afterEach(() => {
   // In-memory mirrors / in-flight maps over MMKV stores cleared above.
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/aiLens").__resetAiLensMemory();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("./janus/ui/imageAspectCache").__resetImageAspects();
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("./janus/app/communityExtras").__resetCommunityExtras();

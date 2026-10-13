@@ -1,5 +1,6 @@
 import type { Comment, Post } from "../core/model";
 import type { FeedQuery, SourceAdapter } from "../core/adapter";
+import type { TimeWindow } from "../core/capabilities";
 import type { PackPrefs } from "./packPrefs";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { listReadLater } from "./readLater";
@@ -165,6 +166,12 @@ export interface PackDeps {
     adapter: SourceAdapter,
     communityId: string,
   ) => Promise<string>;
+  /**
+   * The Top/Controversial window a feed opens with (Settings' default — the
+   * screen's `topWindow` seed). A windowed community sort fetches and seeds
+   * under it, so the seeded page sits at the key the screen reads.
+   */
+  topTimeWindow?: TimeWindow;
   /** Signed-in account ids — set to seed the page-1 feed cache. */
   accountIds?: readonly string[];
   /** Posts per source in the feed snapshot. */
@@ -250,6 +257,8 @@ export async function fetchPostsUpTo(
 interface PackTarget {
   post: Post;
   origin: PackOrigin;
+  /** Saved posts: whose Saved list (logout removes them). */
+  account?: string;
 }
 
 const isPost = (x: Post | Comment): x is Post =>
@@ -326,7 +335,12 @@ async function collectTargets(
           limit: deps.savedLimit ?? 50,
         });
         for (const item of page.items)
-          if (isPost(item)) targets.push({ post: item, origin: "saved" });
+          if (isPost(item))
+            targets.push({
+              post: item,
+              origin: "saved",
+              account: adapter.account.id,
+            });
       } catch {
         unreachable++;
         keepStale.push(
@@ -379,9 +393,21 @@ async function collectTargets(
         const sort =
           (await deps.feedSortFor?.(adapter, c.id).catch(() => "")) ||
           adapter.capabilities.sorts.feed[0]?.id;
+        // Top/Controversial compose with a window (useFeedSort parity: the
+        // screen seeds it from Settings). Without it the fetch and the seeded
+        // key would both miss what the screen asks for.
+        const timeWindow = adapter.capabilities.sorts.feed.find(
+          (s) => s.id === sort,
+        )?.needsTimeWindow
+          ? (deps.topTimeWindow ?? "day")
+          : undefined;
         const page = await fetchPostsUpTo(
           adapter,
-          { communityId: c.id as JanusId, sort },
+          {
+            communityId: c.id as JanusId,
+            sort,
+            ...(timeWindow ? { timeWindow } : {}),
+          },
           scope.communityLimit ?? 25,
           () => deps.sleep(deps.paceMs),
         );
@@ -395,6 +421,7 @@ async function collectTargets(
               accountIds: deps.accountIds,
               communityId: c.id,
               sort,
+              timeWindow,
             }),
             page,
             deps.now(),
@@ -463,6 +490,11 @@ export async function runPack(
 
   const sessionStart = beginPackSession(now(), { resume: deps.resume });
   const { targets, unreachable, keepStale } = await collectTargets(scope, full);
+  // A stop during gathering cuts the target list short: the run is
+  // interrupted, never "complete" — a complete run prunes every row it
+  // didn't touch, which would wipe the pack (an early Stop, or backgrounding
+  // a background refresh, before the first thread was gathered).
+  const gatherCut = stopped();
 
   const summary: PackSummary = {
     total: targets.length,
@@ -474,10 +506,12 @@ export async function runPack(
     bytes: 0,
     budgetReached: false,
   };
-  let reason: PackStopReason | undefined;
+  let reason: PackStopReason | undefined = gatherCut
+    ? (deps.stopReason ?? "stopped")
+    : undefined;
 
   let done = 0;
-  for (const target of targets) {
+  for (const target of gatherCut ? [] : targets) {
     await deps.gate?.();
     if (stopped()) {
       reason = deps.stopReason ?? "stopped";
@@ -493,7 +527,7 @@ export async function runPack(
       summary.budgetReached = true;
       break;
     }
-    const { post, origin } = target;
+    const { post, origin, account } = target;
     if (deps.resume && isPackedSince(post.id, sessionStart)) {
       // Landed before the interruption — don't fetch it twice.
       summary.skipped++;
@@ -555,6 +589,14 @@ export async function runPack(
       }
     } catch {
       status = "partial";
+      // The fetch failed, but an earlier pack's page may still be in the
+      // comments cache: keep pointing at it rather than losing the row's
+      // sort hint (and with it, the offline thread).
+      const prior = getPackedItem(post.id);
+      if (prior?.sort !== undefined) {
+        packedSort = prior.sort;
+        commentsPacked = prior.commentsPacked;
+      }
     }
     let imagesPacked = 0;
     let imagesFailed = 0;
@@ -615,6 +657,7 @@ export async function runPack(
       imagesSkipped: scope.includeImages === false,
       textBytes,
       imageBytes,
+      ...(account ? { account } : {}),
     });
     summary.bytes += textBytes + imageBytes;
     if (status === "packed") summary.packed++;

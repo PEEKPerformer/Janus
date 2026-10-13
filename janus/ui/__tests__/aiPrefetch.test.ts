@@ -6,6 +6,7 @@ import {
   type AiPriority,
 } from "../../app/aiLensQueue";
 import type { Post } from "../../core/model";
+import { unjudgeableReason } from "../../app/aiLens";
 
 const LONG = "x".repeat(400);
 
@@ -31,7 +32,7 @@ function makeDeps(over: Partial<PrefetchDeps> = {}) {
   const queue: AiQueue = {
     run: async (text, priority) => {
       ran.push({ text, priority });
-      return { kind: "too-short", tokens: 1 };
+      return { kind: "verdict", verdict: {} as never };
     },
     size: () => 0,
     shedPrefetch: () => {},
@@ -141,6 +142,47 @@ describe("createAiPrefetcher", () => {
       post("busy", { commentCount: 50 } as Partial<Post>),
     ]);
     expect(getComments).not.toHaveBeenCalled();
+  });
+
+  it("remembers too-short and failed texts so rows stop 'judging…' (and they don't re-queue)", async () => {
+    const SHORTISH = "y".repeat(200); // ≥ MIN_BODY_CHARS, < 48 tokens
+    const BROKEN = "z".repeat(300);
+    const ran: string[] = [];
+    const { deps } = makeDeps({
+      queue: {
+        ...makeDeps().deps.queue,
+        run: async (text: string) => {
+          ran.push(text);
+          if (text === BROKEN) throw new Error("engine failed");
+          return { kind: "too-short", tokens: 40 };
+        },
+      },
+    });
+    const prefetch = createAiPrefetcher(deps);
+    await prefetch([
+      post("s", { body: { text: SHORTISH } } as Partial<Post>),
+      post("f", { body: { text: BROKEN } } as Partial<Post>),
+    ]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(unjudgeableReason(SHORTISH)).toBe("too-short");
+    expect(unjudgeableReason(BROKEN)).toBe("failed");
+    // A fresh prefetcher (new screen) doesn't queue them again this session.
+    await createAiPrefetcher(deps)([
+      post("s2", { body: { text: SHORTISH } } as Partial<Post>),
+    ]);
+    expect(ran).toEqual([SHORTISH, BROKEN]);
+  });
+
+  it("Low Power (a held lane) skips the comment-page fetches, and retries them later", async () => {
+    let held = true;
+    const { deps, getComments } = makeDeps({ isHeld: () => held });
+    const prefetch = createAiPrefetcher(deps);
+    const busy = post("busy", { commentCount: 50 } as Partial<Post>);
+    await prefetch([busy]);
+    expect(getComments).not.toHaveBeenCalled();
+    held = false;
+    await prefetch([busy]);
+    expect(getComments).toHaveBeenCalledTimes(1);
   });
 
   it("tags jobs with its owner and re-enqueues anything that gets shed", async () => {

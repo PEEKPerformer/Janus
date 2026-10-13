@@ -33,6 +33,15 @@ import { AggregateFeedError, type SourceFailure } from "./feedFailures";
 export type AggregatePage = Page<Post> & {
   partialFailures?: SourceFailure[];
   okKeys?: string[];
+  /**
+   * The cursor to PERSIST with this page when it differs from `nextCursor`:
+   * a page 1 on which a source failed marks that source exhausted for this
+   * session (no re-hitting a 403 every page), but a cached copy painted on a
+   * later launch must not silently leave the source out — and the failure
+   * banner isn't cached — so the persisted cursor marks it "retry" (absent →
+   * fetched from its start by the next load-more).
+   */
+  cacheCursor?: PageCursor;
 };
 
 /** Sorts common to both Reddit and Lemmy, used when the feed scope is merged. */
@@ -195,7 +204,14 @@ export function createAggregateFeed(
         .filter((_, i) => active[i] && settled[i].status === "fulfilled")
         .map((s) => s.key),
     };
-    if (failures.length) out.partialFailures = failures;
+    if (failures.length) {
+      out.partialFailures = failures;
+      if (first) {
+        const retry: CompositeCursor = { ...next };
+        for (const f of failures) delete retry[f.key];
+        out.cacheCursor = JSON.stringify(retry);
+      }
+    }
     return out;
   };
 }

@@ -31,7 +31,13 @@ import {
   isPackingNow,
 } from "../app/packLock";
 import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
-import { aiLensStatus, checkTextWithAiLens } from "../app/aiLensService";
+import { aiLensStatus } from "../app/aiLensService";
+import { aiQueue, createLaneJudge } from "../app/aiLensQueue";
+import {
+  aiLensFastPath,
+  readConditions,
+  throttleFor,
+} from "../app/aiLensConditions";
 import { onOutboxDrained, type DrainResult } from "../app/outbox";
 import { storePackImage } from "../app/packImages";
 
@@ -111,6 +117,7 @@ export function buildPackDeps(
         communityId,
         rememberCommunitySort: settings.rememberCommunitySort,
       }),
+    topTimeWindow: settings.topTimeWindow,
     // Fallback only (storeImage wins): disk-only prefetch, so a 1 GB pack
     // never decodes hundreds of stills into RAM.
     prefetchImage: (url) => Image.prefetch(url, { cachePolicy: "disk" }),
@@ -121,8 +128,17 @@ export function buildPackDeps(
     isOffline,
     savedSources: ctx.signedIn ?? [],
     accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),
+    // Through the shared lane (speculative tier), never beside it: Low Power,
+    // thermal and background holds apply, twins dedupe with the feed's
+    // prefetch, and a held lane skips the garnish instead of stalling the pack.
     judgeText:
-      aiReady && prefs.aiScan ? (text) => checkTextWithAiLens(text) : undefined,
+      aiReady && prefs.aiScan
+        ? createLaneJudge(aiQueue, {
+            priority: 3,
+            isHeld: () =>
+              throttleFor(3, readConditions(), aiLensFastPath()).pause !== null,
+          })
+        : undefined,
     feedLimit: prefs.feedLimit,
     onProgress: (p: PackProgress) => reportPackProgress(p),
     ...extra,

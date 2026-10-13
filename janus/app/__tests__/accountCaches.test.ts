@@ -195,6 +195,29 @@ describe("patchInboxReadState", () => {
     expect(INBOX_CACHE.read(unreadKey([ALICE]), NOW, MIN)?.value).toBe(0);
   });
 
+  it("only touches cached account sets that include the notification's account", () => {
+    INBOX_CACHE.write(unreadKey([ALICE]), 3, NOW);
+    INBOX_CACHE.write(unreadKey([BOB]), 2, NOW);
+    INBOX_CACHE.write(unreadKey([ALICE, BOB]), 5, NOW);
+    patchInboxReadState(["b1"], true, -1, { accounts: [BOB] });
+    expect(INBOX_CACHE.read(unreadKey([ALICE]), NOW, MIN)?.value).toBe(3);
+    expect(INBOX_CACHE.read(unreadKey([BOB]), NOW, MIN)?.value).toBe(1);
+    expect(INBOX_CACHE.read(unreadKey([ALICE, BOB]), NOW, MIN)?.value).toBe(4);
+  });
+
+  it("mark all read zeroes only sets made entirely of the marked accounts", () => {
+    INBOX_CACHE.write(unreadKey([ALICE]), 3, NOW);
+    INBOX_CACHE.write(unreadKey([ALICE, BOB]), 5, NOW);
+    INBOX_CACHE.write(inboxKey([ALICE, BOB], "all"), page(["a1", "b1"]), NOW);
+    patchInboxReadState("all", true, "zero", { accounts: [ALICE] });
+    expect(INBOX_CACHE.read(unreadKey([ALICE]), NOW, MIN)?.value).toBe(0);
+    // {Alice, Bob} still has Bob's unread: left for its revalidation.
+    expect(INBOX_CACHE.read(unreadKey([ALICE, BOB]), NOW, MIN)?.value).toBe(5);
+    expect(items(inboxKey([ALICE, BOB], "all")).some((n) => !n.read)).toBe(
+      true,
+    );
+  });
+
   it("never drives the count below zero", () => {
     INBOX_CACHE.write(unreadKey([ALICE]), 0, NOW);
     patchInboxReadState(["n1"], true, -1);

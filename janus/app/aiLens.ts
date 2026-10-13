@@ -77,8 +77,88 @@ export function labelsFor(numLabels: number, labels?: string[]): string[] {
 }
 
 /* Result cache: posts and comments are near-immutable, the model is fixed
- * per revision, and a 355M forward pass isn't free — never compute twice. */
+ * per revision, and a 355M forward pass isn't free — never compute twice.
+ * Bounded: entries carry their write time (`at`); the cache is capped at
+ * {@link VERDICT_CACHE_CAP} (oldest-written evicted first) and anything older
+ * than {@link VERDICT_MAX_AGE_MS} goes, and a launch-time sweep purges the
+ * entries of model revisions that are no longer installed. */
 const cache = createMMKV({ id: "janus.aiLens.v1" });
+
+/** Most verdicts kept on disk (~250 B each → a few MB). */
+export const VERDICT_CACHE_CAP = 20_000;
+/** Verdicts older than this are dropped by the sweep. */
+export const VERDICT_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+/** Meta keys (not verdicts) start with this — no textKey can. */
+const META = "~";
+const LAST_SWEEP_KEY = `${META}lastSweep`;
+/** Writes between in-session cap checks. */
+const CAP_CHECK_EVERY = 500;
+let writesSinceCapCheck = 0;
+
+/**
+ * Parsed verdicts by key, so repeated reads hand back the SAME object — a
+ * feed re-reading its visible posts' verdicts on every queue tick then keeps
+ * each row's memo intact instead of re-rendering every judged card. Bounded
+ * (insertion-ordered Map, oldest dropped).
+ */
+const parsed = new Map<string, AiVerdict>();
+const PARSED_CAP = 2_000;
+function remember(key: string, v: AiVerdict): void {
+  parsed.delete(key);
+  parsed.set(key, v);
+  if (parsed.size > PARSED_CAP) {
+    const oldest = parsed.keys().next().value;
+    if (oldest !== undefined) parsed.delete(oldest);
+  }
+}
+
+/**
+ * Texts the detector can't (or didn't manage to) judge this session — too
+ * short, or the engine failed on them — so the feed stops showing
+ * "judging…" for them. In memory only: a failure may be transient (it gets
+ * another chance next launch), and too-short is cheap to re-derive.
+ */
+const unjudgeable = new Map<string, "too-short" | "failed">();
+const UNJUDGEABLE_CAP = 5_000;
+
+export function noteUnjudgeable(
+  text: string,
+  modelSha: string | undefined,
+  why: "too-short" | "failed",
+): void {
+  const key = textKey(text, modelSha);
+  unjudgeable.delete(key);
+  unjudgeable.set(key, why);
+  if (unjudgeable.size > UNJUDGEABLE_CAP) {
+    const oldest = unjudgeable.keys().next().value;
+    if (oldest !== undefined) unjudgeable.delete(oldest);
+  }
+}
+
+/** Why this text won't get a verdict this session (null = it still may). */
+export function unjudgeableReason(
+  text: string,
+  modelSha?: string,
+): "too-short" | "failed" | null {
+  return unjudgeable.get(textKey(text, modelSha)) ?? null;
+}
+
+/**
+ * Scratch texts (the settings speed test): judged for timing only — never
+ * cached, never counted in "judged today" or the running mean speed.
+ */
+const scratch = new Set<string>();
+export function markScratchText(text: string): void {
+  scratch.add(text.trim());
+}
+
+/** Test seam: forget the in-memory memo, unjudgeable marks and scratch set. */
+export function __resetAiLensMemory(): void {
+  parsed.clear();
+  unjudgeable.clear();
+  scratch.clear();
+  writesSinceCapCheck = 0;
+}
 
 export function textKey(text: string, modelSha = ""): string {
   // Normalize before hashing so EVERY cache path keys identically. The
@@ -99,13 +179,23 @@ export function textKey(text: string, modelSha = ""): string {
   return `${modelSha.slice(0, 8)}:${h1.toString(36)}${h2.toString(36)}:${norm.length}`;
 }
 
+/** The revision prefix of a verdict key (what textKey put before the ":"). */
+const revisionOf = (key: string) => key.slice(0, key.indexOf(":"));
+
 export function cachedVerdict(
   text: string,
   modelSha?: string,
 ): AiVerdict | null {
   try {
-    const raw = cache.getString(textKey(text, modelSha));
-    return raw ? (JSON.parse(raw) as AiVerdict) : null;
+    const key = textKey(text, modelSha);
+    const mem = parsed.get(key);
+    if (mem) return mem;
+    const raw = cache.getString(key);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as AiVerdict & { at?: number };
+    delete v.at;
+    remember(key, v);
+    return v;
   } catch {
     return null;
   }
@@ -115,11 +205,99 @@ function storeVerdict(
   text: string,
   modelSha: string | undefined,
   v: AiVerdict,
+  now = Date.now(),
 ) {
   try {
-    cache.set(textKey(text, modelSha), JSON.stringify(v));
+    const key = textKey(text, modelSha);
+    cache.set(key, JSON.stringify({ ...v, at: now }));
+    remember(key, v);
+    if (++writesSinceCapCheck >= CAP_CHECK_EVERY) {
+      writesSinceCapCheck = 0;
+      evictOverCap(cache.getAllKeys(), now);
+    }
   } catch {
     /* best-effort */
+  }
+}
+
+/**
+ * Write time of a stored verdict. An entry written before verdicts carried
+ * one (or seeded without it, like demo mode's) is stamped `now` here, so it
+ * ages from the first sweep instead of being dropped as ancient. Unreadable
+ * → 0 (evicted first).
+ */
+function writtenAt(key: string, now: number): number {
+  try {
+    const raw = cache.getString(key);
+    if (!raw) return 0;
+    const v = JSON.parse(raw) as { at?: unknown };
+    if (typeof v.at === "number") return v.at;
+    cache.set(key, JSON.stringify({ ...v, at: now }));
+    return now;
+  } catch {
+    return 0;
+  }
+}
+
+/** Drop expired verdicts, then the oldest until the cache is back under
+ * 80% of the cap (so the next sweep isn't one write away). */
+function evictOverCap(keys: string[], now: number, ageSweep = false): number {
+  const verdictKeys = keys.filter((k) => !k.startsWith(META));
+  if (!ageSweep && verdictKeys.length <= VERDICT_CACHE_CAP) return 0;
+  const aged = verdictKeys.map((k) => ({ k, at: writtenAt(k, now) }));
+  let removed = 0;
+  const live: typeof aged = [];
+  for (const e of aged) {
+    if (now - e.at > VERDICT_MAX_AGE_MS) {
+      cache.remove(e.k);
+      parsed.delete(e.k);
+      removed++;
+    } else live.push(e);
+  }
+  if (live.length > VERDICT_CACHE_CAP) {
+    live.sort((a, b) => a.at - b.at);
+    const target = Math.floor(VERDICT_CACHE_CAP * 0.8);
+    for (const e of live.slice(0, live.length - target)) {
+      cache.remove(e.k);
+      parsed.delete(e.k);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/**
+ * Launch-time sweep: purge verdicts of model revisions that aren't the
+ * installed one (`modelSha` — none installed → every verdict goes, nothing
+ * can read them), and — at most daily — expired / over-cap entries.
+ * Returns how many entries were removed.
+ */
+export function sweepVerdictCache(
+  modelSha: string | undefined,
+  now = Date.now(),
+): number {
+  try {
+    const keep = (modelSha ?? "").slice(0, 8);
+    let removed = 0;
+    const keys: string[] = [];
+    for (const k of cache.getAllKeys()) {
+      if (k.startsWith(META)) continue;
+      if (!modelSha || revisionOf(k) !== keep) {
+        cache.remove(k);
+        parsed.delete(k);
+        removed++;
+      } else keys.push(k);
+    }
+    // Nothing cached → nothing to age, and no meta key written either (an
+    // empty store must stay empty: priorUse reads any key as prior use).
+    if (!keys.length) return removed;
+    const last = Number(cache.getString(LAST_SWEEP_KEY) ?? 0) || 0;
+    const daily = now - last >= 24 * 60 * 60 * 1000;
+    removed += evictOverCap(keys, now, daily);
+    if (daily) cache.set(LAST_SWEEP_KEY, String(now));
+    return removed;
+  } catch {
+    return 0;
   }
 }
 
@@ -131,12 +309,19 @@ export async function detectAi(
   // Match the cache key's normalization (see textKey) so the windows we
   // tokenize correspond exactly to what we store the verdict under.
   text = text.trim();
-  const hit = cachedVerdict(text, modelSha);
-  if (hit) return { kind: "verdict", verdict: hit };
+  // The speed test's salted texts: timed, never cached or counted.
+  const isScratch = scratch.delete(text);
+  if (!isScratch) {
+    const hit = cachedVerdict(text, modelSha);
+    if (hit) return { kind: "verdict", verdict: hit };
+  }
 
   const allWindows = tokenizer.encodeWindows(text, PANGRAM_CONTEXT);
   const tokens = allWindows.reduce((n, w) => n + w.length - 2, 0);
-  if (tokens < MIN_TOKENS) return { kind: "too-short", tokens };
+  if (tokens < MIN_TOKENS) {
+    if (!isScratch) noteUnjudgeable(text, modelSha, "too-short");
+    return { kind: "too-short", tokens };
+  }
 
   const truncated = allWindows.length > MAX_WINDOWS;
   const windows = truncated ? allWindows.slice(0, MAX_WINDOWS) : allWindows;
@@ -145,7 +330,7 @@ export async function detectAi(
   const logits = await engine.classify(windows);
   if (logits.length !== windows.length || logits.some((l) => !l.length))
     throw new Error("AI Lens engine returned malformed logits");
-  noteJudged(Date.now() - started, windows.length);
+  if (!isScratch) noteJudged(Date.now() - started, windows.length);
 
   const numLabels = logits[0].length;
   const labels = labelsFor(numLabels, deps.labels);
@@ -179,7 +364,7 @@ export async function detectAi(
     tokens,
     truncated,
   };
-  storeVerdict(text, modelSha, verdict);
+  if (!isScratch) storeVerdict(text, modelSha, verdict);
   return { kind: "verdict", verdict };
 }
 

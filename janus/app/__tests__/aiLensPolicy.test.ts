@@ -103,6 +103,12 @@ describe("explicit choices vs the one-shot defaults", () => {
     expect(getAiLensPolicy().auto).toBe("off");
   });
 
+  it("an Off stored by an older build (no explicit-choice flag) is never turned on", () => {
+    setAiLensPolicy({ auto: "off" }); // pre-chooseAiLensPolicy explicit Off
+    expect(maybeDefaultAutoForAne().auto).toBe("off");
+    expect(getAiLensPolicy().auto).toBe("off");
+  });
+
   it("without an explicit choice the ANE still upgrades to Everywhere once", () => {
     setAiLensPolicy({ auto: "posts" }); // a legacy stored tier, not a choice
     expect(maybeDefaultAutoForAne().auto).toBe("ahead");

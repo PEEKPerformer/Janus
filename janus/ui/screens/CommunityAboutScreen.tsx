@@ -9,7 +9,7 @@ import type { Community, CommunityRule, RichText } from "../../core/model";
 import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
-import { createSwrCache } from "../../app/swrCache";
+import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
 import { track } from "../../app/analytics";
 import { loadCommunityRules } from "../../app/communityExtras";
 import { compactNumber, spokenCount } from "../format";
@@ -25,7 +25,8 @@ type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 
 // A community's about/sidebar changes slowly — cache it so re-opening one is
 // instant, with a background refetch keeping description/subscriber count fresh.
-const COMMUNITY_CACHE = createSwrCache("janus.community.v1");
+// Shared with the account sweep (its `subscribed` flag is per viewer).
+const COMMUNITY_CACHE = COMMUNITY_ABOUT_CACHE;
 const COMMUNITY_TTL_MS = 60 * 60 * 1000; // 1h
 
 /** Plain markdown source out of a RichText (both sources feed the renderer markdown). */

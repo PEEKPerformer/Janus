@@ -43,6 +43,10 @@ import { BriefingScreen } from "./screens/BriefingScreen";
 import { AiLensScreen } from "./screens/AiLensScreen";
 import { warmAiLens } from "../app/aiLensService";
 import { getAiLensPolicy } from "../app/aiLensPolicy";
+import { sweepVerdictCache } from "../app/aiLens";
+import { getPangramState } from "../app/pangramModel";
+import { createPangramFs } from "../app/pangramFs";
+import { excludePackImagesFromBackup } from "../app/packImages";
 import { WatchResultsScreen } from "./screens/WatchResultsScreen";
 import { MergedDiscussionScreen } from "./screens/MergedDiscussionScreen";
 import { DeepLinkHandler } from "./DeepLinkHandler";
@@ -193,6 +197,24 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
   useEffect(() => {
     if (getAiLensPolicy().auto === "off") return;
     const id = setTimeout(() => void warmAiLens(), 2500);
+    return () => clearTimeout(id);
+  }, []);
+  // The verdict cache is bounded: purge an old model revision's verdicts
+  // (unreachable once the model changed) and, daily, expired / over-cap
+  // entries. Off the launch path; a no-op when nothing's cached.
+  // Also: keep the big re-downloadable folders in Documents (the pack's
+  // images, the AI Lens model) out of iCloud backups — folders made by
+  // builds before the flag existed get it here.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      sweepVerdictCache(getPangramState().sha);
+      excludePackImagesFromBackup();
+      try {
+        createPangramFs().excludeFromBackup?.();
+      } catch {
+        /* best-effort */
+      }
+    }, 6000);
     return () => clearTimeout(id);
   }, []);
   const system = useColorScheme() === "light" ? "light" : "dark";
