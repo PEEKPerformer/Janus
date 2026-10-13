@@ -35,6 +35,11 @@ import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
 import { writeErrorInfo } from "../writeErrors";
 import { draftKeys } from "../../app/drafts";
+import {
+  INBOX_CACHE,
+  inboxKey,
+  patchInboxReadState,
+} from "../../app/userCaches";
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
 import { useReadableInsets } from "../layout";
@@ -220,11 +225,22 @@ export function InboxScreen({ navigation }: Props) {
     [signedIn, fetchFilter],
   );
 
+  // Page 1 paints from disk (per account set + filter), then refetches.
   const inbox = useAggregateFeed<Notification>(
     sources,
     (n) => n.id,
     (n) => n.createdAt,
     [sources.map((s) => s.key).join("|"), fetchFilter],
+    {
+      cache: INBOX_CACHE,
+      key:
+        signedIn.length > 0
+          ? inboxKey(
+              signedIn.map((a) => a.account.id),
+              fetchFilter,
+            )
+          : null,
+    },
   );
 
   // W23: the Messages button carries the DM count the inbox doesn't list.
@@ -264,6 +280,9 @@ export function InboxScreen({ navigation }: Props) {
     setRead([n.id], read);
     try {
       await adapterOf(n).markRead(n.id, read);
+      // The disk copy (and the bell's cached count) follow, so a relaunch
+      // never resurrects what was just read.
+      patchInboxReadState([n.id], read, read ? -1 : 1);
     } catch {
       setRead([n.id], !read);
       showToast({
@@ -282,6 +301,23 @@ export function InboxScreen({ navigation }: Props) {
     );
     const results = await Promise.allSettled(
       signedIn.map((a) => a.markAllRead()),
+    );
+    const failedAccounts = signedIn.filter(
+      (_, i) => results[i].status === "rejected",
+    );
+    patchInboxReadState(
+      failedAccounts.length === 0
+        ? "all"
+        : all
+            .filter(
+              (n) =>
+                !failedAccounts.some(
+                  (a) => a.source === n.source && a.instance === n.instance,
+                ),
+            )
+            .map((n) => n.id),
+      true,
+      failedAccounts.length === 0 ? "zero" : 0,
     );
     results.forEach((r, i) => {
       if (r.status !== "rejected") return;

@@ -3,7 +3,8 @@ import { AppState, View } from "react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
-import { useAsync } from "../hooks";
+import { useCachedAsync } from "../hooks";
+import { INBOX_CACHE, UNREAD_FRESH_MS, unreadKey } from "../../app/userCaches";
 import { IconButton } from "./IconButton";
 
 /**
@@ -13,6 +14,10 @@ import { IconButton } from "./IconButton";
  * returns to the foreground. Navigation is injected via `onPress` so it works
  * inside any header; it reads NavigationContext directly so it also renders
  * outside a navigator.
+ *
+ * The last count is cached on disk (per signed-in account set) and painted on
+ * the first render, so the badge doesn't flash 0 on launch; the inbox's mark
+ * read / mark all read patch it, so it never resurrects cleared unread.
  *
  * Signed out it renders an inert 44pt spacer (not null) so neighbouring header
  * icons don't shift when an account is added or removed.
@@ -24,13 +29,18 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
 
   // Sum unread across EVERY signed-in account (Reddit + each Lemmy instance).
   const signedIn = manager.signedInAdapters();
-  const { data: unread, reload } = useAsync<number>(async () => {
-    if (signedIn.length === 0) return 0;
-    const counts = await Promise.all(
-      signedIn.map((a) => a.getUnreadCount().catch(() => 0)),
-    );
-    return counts.reduce((a, b) => a + b, 0);
-  }, [accountVersion]);
+  const { data: unread, reload } = useCachedAsync<number>(
+    INBOX_CACHE,
+    signedIn.length > 0 ? unreadKey(signedIn.map((a) => a.account.id)) : null,
+    UNREAD_FRESH_MS,
+    async () => {
+      const counts = await Promise.all(
+        signedIn.map((a) => a.getUnreadCount().catch(() => 0)),
+      );
+      return counts.reduce((a, b) => a + b, 0);
+    },
+    [accountVersion],
+  );
 
   // Refresh when the hosting screen is focused again.
   useEffect(() => {

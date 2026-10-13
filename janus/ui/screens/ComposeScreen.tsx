@@ -61,6 +61,15 @@ import { pickLibraryImage } from "../imagePicker";
 import { emitPostEdited } from "../postEdits";
 import { bumpUsage } from "../../app/usageStats";
 import { track } from "../../app/analytics";
+import {
+  loadCommunityRules,
+  loadExtras,
+  loadPostFlairs,
+  peekCommunityRules,
+  peekExtras,
+  peekPostFlairs,
+  resolvedCommunitySpec,
+} from "../../app/communityExtras";
 import type {
   Community,
   CommunityRule,
@@ -270,12 +279,25 @@ export function ComposeScreen({ route, navigation }: Props) {
         setWriter({ adapter, community: c });
         return;
       }
+      // Resolving a remote community is two round-trips; the result (the
+      // community as this instance knows it) is cached per instance.
+      const spec = resolvedCommunitySpec(adapter.instance, c.dedupKey);
+      const resolveRemote = async () => {
+        const r = await adapter.resolveRemoteUrl(c.dedupKey);
+        if (r.kind !== "community") throw new Error("not a community");
+        return adapter.getCommunity(r.id);
+      };
+      const known = peekExtras(spec);
+      if (known) {
+        setResolving(false);
+        setWriter({ adapter, community: known.value });
+        if (!known.fresh) void loadExtras(spec, resolveRemote).catch(() => {});
+        return;
+      }
       setWriter(null);
       setResolving(true);
       try {
-        const r = await adapter.resolveRemoteUrl(c.dedupKey);
-        if (r.kind !== "community") throw new Error("not a community");
-        const resolved = await adapter.getCommunity(r.id);
+        const resolved = await loadExtras(spec, resolveRemote);
         if (req !== writerRequest.current) return;
         setWriter({ adapter, community: resolved });
       } catch {
@@ -481,12 +503,31 @@ export function ComposeScreen({ route, navigation }: Props) {
     setFlairId(pendingFlair.current);
     pendingFlair.current = undefined;
     if (target && active?.getPostFlairs) {
-      active
-        .getPostFlairs(target.id)
+      // Cached per account + community: chips paint instantly, refresh quietly.
+      const cached = peekPostFlairs(active, target.id);
+      setFlairs(cached?.value ?? []);
+      loadPostFlairs(active, target.id, {
+        onRefresh: (f) => alive && setFlairs(f),
+      })
         .then((f) => alive && setFlairs(f))
-        .catch(() => alive && setFlairs([]));
+        .catch(() => alive && !cached && setFlairs([]));
     } else setFlairs([]);
-    setRules(null);
+    // Rules: whatever's cached now; warm the cache so the sheet opens filled.
+    setRules(
+      target && active?.capabilities.supportsRules
+        ? (peekCommunityRules(target.id)?.value ?? null)
+        : null,
+    );
+    if (
+      target &&
+      active?.getCommunityRules &&
+      active.capabilities.supportsRules
+    )
+      void loadCommunityRules(active, target.id, {
+        onRefresh: (r) => alive && setRules(r),
+      })
+        .then((r) => alive && setRules(r))
+        .catch(() => {});
     return () => {
       alive = false;
     };
@@ -513,7 +554,7 @@ export function ComposeScreen({ route, navigation }: Props) {
     setRulesOpen(true);
     if (rules || !target || !active?.getCommunityRules) return;
     try {
-      setRules(await active.getCommunityRules(target.id));
+      setRules(await loadCommunityRules(active, target.id));
     } catch {
       setRules([]);
     }

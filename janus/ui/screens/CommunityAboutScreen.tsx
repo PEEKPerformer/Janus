@@ -11,6 +11,7 @@ import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { createSwrCache } from "../../app/swrCache";
 import { track } from "../../app/analytics";
+import { loadCommunityRules } from "../../app/communityExtras";
 import { compactNumber, spokenCount } from "../format";
 import { isHttpUrl } from "../links";
 import { Markdown } from "../components/Markdown";
@@ -67,7 +68,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
   const { data: rules } = useAsync<CommunityRule[]>(async () => {
     if (!caps.supportsRules || !adapter.getCommunityRules) return [];
     try {
-      return await adapter.getCommunityRules(seed.id);
+      return await loadCommunityRules(adapter, seed.id);
     } catch {
       return [];
     }

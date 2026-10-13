@@ -4,6 +4,10 @@ import { showToast } from "../../components/Toast";
 import type { ActionItem } from "../../components/ActionSheet";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
+import {
+  invalidateMultireddits,
+  loadMultireddits,
+} from "../../../app/communityExtras";
 
 export interface MultiPick {
   title: string;
@@ -22,13 +26,17 @@ export function useMultiredditPicker(reddit: SourceAdapter): {
 } {
   const [multiPick, setMultiPick] = useState<MultiPick | null>(null);
   const openMultiPicker = async (c: Pick<Community, "id" | "handle">) => {
-    const multis = (await reddit.getMultireddits?.()) ?? [];
+    // Disk-cached per account, so the sheet opens without a round-trip.
+    const multis = await loadMultireddits(reddit);
     const items: ActionItem[] = multis.map((m) => ({
       label: m.name,
       icon: "albums-outline",
       onPress: () => {
         void reddit.addToMultireddit?.(m.id, c.id).then(
-          () => showToast({ message: `Added ${c.handle} to ${m.name}` }),
+          () => {
+            invalidateMultireddits(reddit);
+            showToast({ message: `Added ${c.handle} to ${m.name}` });
+          },
           () =>
             showToast({
               message: `Couldn't add ${c.handle} to ${m.name}`,

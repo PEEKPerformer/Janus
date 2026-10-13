@@ -16,7 +16,13 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
-import { useAsync, useFeed } from "../hooks";
+import { useAsync, useCachedAsync, useFeed } from "../hooks";
+import {
+  PROFILE_CACHE,
+  PROFILE_FRESH_MS,
+  profileTabKey,
+  profileUserKey,
+} from "../../app/userCaches";
 import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
 import { radius, spacing, useTheme } from "../theme";
@@ -165,7 +171,17 @@ export function ProfileScreen({ route, navigation }: Props) {
     return items;
   };
 
-  const user = useAsync<User>(() => adapter.getUser(userId), [userId]);
+  // Header + page 1 of each tab paint from disk (per viewing account: vote
+  // state, and Saved is only ever your own), then revalidate.
+  const viewerIds = adapter.account.isGuest ? [] : [adapter.account.id];
+  const ownProfile = !adapter.account.isGuest && adapter.account.id === userId;
+  const user = useCachedAsync<User>(
+    PROFILE_CACHE,
+    profileUserKey(viewerIds, userId),
+    PROFILE_FRESH_MS,
+    () => adapter.getUser(userId),
+    [userId],
+  );
   const customEmojis = useAsync(
     () =>
       adapter.getCustomEmojis ? adapter.getCustomEmojis() : Promise.resolve([]),
@@ -174,6 +190,17 @@ export function ProfileScreen({ route, navigation }: Props) {
   const content = useFeed<Post | Comment>(
     (page) => adapter.getUserContent(userId, tab, page),
     [userId, tab],
+    undefined,
+    {
+      cache: PROFILE_CACHE,
+      key:
+        tab === "saved" && !ownProfile
+          ? null
+          : profileTabKey(viewerIds, userId, tab),
+      freshMs: PROFILE_FRESH_MS,
+      paintStale: true,
+      keyOf: (item) => item.id,
+    },
   );
 
   // When a profile hides its history the listing 403s. Recovery from a public

@@ -2,6 +2,7 @@ import { Alert, Platform } from "react-native";
 import type { ReportOptions, SourceAdapter } from "../core/adapter";
 import type { CommunityRule } from "../core/model";
 import type { JanusId, SourceKind } from "../core/ids";
+import { loadCommunityRules } from "../app/communityExtras";
 
 /**
  * Reporting (W5 / W17). A module store, like {@link ./imageViewer}: the shell
@@ -65,7 +66,7 @@ export function openReportFor(opts: {
   if (!report) return;
   const getRules =
     community && adapter.capabilities.supportsRules && adapter.getCommunityRules
-      ? () => adapter.getCommunityRules!(community.id)
+      ? () => loadCommunityRules(adapter, community.id)
       : undefined;
   openReport({
     kind: opts.kind,

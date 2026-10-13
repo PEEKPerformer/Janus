@@ -1,6 +1,7 @@
 import { PixelRatio } from "react-native";
 import type { MediaItem, MediaVariant, Post } from "../core/model";
 import { isHttpUrl } from "./links";
+import { peekImageAspect, rememberImageAspect } from "./imageAspectCache";
 
 /**
  * Pick the right-sized rendition of a media item for the box it's drawn in.
@@ -190,4 +191,50 @@ export function isMediaPost(post: Post): boolean {
   return post.media.some(
     (m) => m.kind === "image" || m.kind === "gallery" || m.kind === "video",
   );
+}
+
+// --- Aspect ratio --------------------------------------------------------------
+
+/** The URL a media item's measured shape is remembered under. */
+function aspectUrl(media: MediaItem): string | undefined {
+  if (isHttpUrl(media.url)) return media.url;
+  return isHttpUrl(media.thumbnailUrl) ? media.thumbnailUrl : undefined;
+}
+
+/** Width / height from the post data alone (undefined when it has none). */
+export function knownAspectRatio(media?: MediaItem): number | undefined {
+  if (!media) return undefined;
+  const r = media.aspectRatio;
+  if (r && Number.isFinite(r) && r > 0) return r;
+  if (media.width && media.height && media.width > 0 && media.height > 0)
+    return media.width / media.height;
+  return undefined;
+}
+
+/**
+ * Best aspect ratio for laying out `media`: the post data's, else one
+ * measured on an earlier load (see imageAspectCache). Undefined = unknown —
+ * callers keep their own default. Callers that re-render in place should pin
+ * the result per item (a measurement landing mid-session must not resize a
+ * cell that's already on screen).
+ */
+export function mediaAspectRatio(media?: MediaItem): number | undefined {
+  if (!media) return undefined;
+  return knownAspectRatio(media) ?? peekImageAspect(aspectUrl(media));
+}
+
+/**
+ * expo-image `onLoad` handler that remembers the decoded size for `media`,
+ * or undefined when the post data already knows its shape (nothing to learn,
+ * no write churn while scrolling). Sized renditions keep the original's
+ * proportions, so measuring whichever one loaded is fine.
+ */
+export function measureAspectOnLoad(
+  media?: MediaItem,
+): ((e: { source?: { width?: number; height?: number } }) => void) | undefined {
+  if (!media || knownAspectRatio(media) !== undefined) return undefined;
+  if (media.kind !== "image" && media.kind !== "gallery") return undefined;
+  const url = aspectUrl(media);
+  if (!url) return undefined;
+  return (e) => rememberImageAspect(url, e?.source?.width, e?.source?.height);
 }

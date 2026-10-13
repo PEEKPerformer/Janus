@@ -63,6 +63,16 @@ import {
   LEMMY_SOURCE,
 } from "./mappers";
 import { readEmojiCache, writeEmojiCache } from "./emojiCache";
+import {
+  SITE_INFO_TTL_MS,
+  forgetCachedIdentity,
+  readCachedIdentity,
+  readSiteInfo,
+  siteInfoFromResponse,
+  writeCachedIdentity,
+  writeSiteInfo,
+  type LemmySiteInfo,
+} from "./siteCache";
 
 /** Public URL for a pict-rs upload result. */
 export function pictrsUrl(instance: string, file: string): string {
@@ -129,6 +139,40 @@ function lemmySort(sort?: string, timeWindow?: string): string {
   }
 }
 
+/** After a failed /site load, how long downvotes fail open before retrying. */
+const SITE_RETRY_MS = 10 * 60_000;
+
+/** The server refused the token (vs. couldn't be reached / no such route). */
+function isRejectedAuth(e: unknown): boolean {
+  if (e instanceof NotAuthenticatedError) return true;
+  const msg = e instanceof Error ? e.message : "";
+  if (/not_logged_in|incorrect_login|invalid_?auth|jwt/i.test(msg)) return true;
+  // Lemmy 0.19 reports auth failures as a plain 400 with an error code.
+  return e instanceof NetworkError && (e.status === 400 || e.status === 401);
+}
+
+/** /site `custom_emojis` rows -> insertable CustomEmoji. */
+function mapCustomEmojis(raw: any[]): import("../../core/model").CustomEmoji[] {
+  return raw.map((row) => {
+    const e = row?.custom_emoji ?? row ?? {};
+    const shortcode: string = e.shortcode ?? "";
+    const url: string = e.image_url ?? "";
+    const keywords: string[] = Array.isArray(row?.keywords)
+      ? row.keywords
+          .map((k: any) => (typeof k === "string" ? k : k?.keyword))
+          .filter(Boolean)
+      : [];
+    return {
+      shortcode,
+      url,
+      category: e.category || undefined,
+      altText: e.alt_text || undefined,
+      keywords,
+      markdown: `![${shortcode}](${url} "emoji ${shortcode}")`,
+    };
+  });
+}
+
 function guestAccount(instance: string): AccountRef {
   return {
     id: buildId({
@@ -154,7 +198,16 @@ export class LemmyAdapter implements SourceAdapter {
   private readonly uploadFetch: UploadFetch;
   private jwt?: string;
   private readonly base: string;
-  private downvotesEnabled?: boolean; // cached from /site
+  // Facts derived from /site (see siteCache.ts): memory -> disk -> network.
+  private siteInfo?: LemmySiteInfo;
+  /** When `siteInfo` was fetched (ms) — drives the background refresh. */
+  private siteInfoAt = 0;
+  /** The one in-flight /site request every consumer shares. */
+  private siteFetch?: Promise<any>;
+  /** Last background refresh attempt (at most one per TTL). */
+  private siteRefreshAt = 0;
+  /** Last failed blocking /site load (fail open without hammering). */
+  private siteFailedAt = 0;
   private customEmojis?: import("../../core/model").CustomEmoji[]; // cached from /site
 
   constructor(deps: LemmyAdapterDeps) {
@@ -532,9 +585,40 @@ export class LemmyAdapter implements SourceAdapter {
     if (secret.source !== "lemmy")
       throw new CapabilityError("Wrong secret bundle for Lemmy.");
     this.jwt = secret.jwt;
+    // A recently-resolved identity for this exact JWT skips the (huge) /site:
+    // the tiny /user/validate_auth (Lemmy 0.19+) proves the token still works.
+    const cached = readCachedIdentity(this.instance, secret.jwt, Date.now());
+    if (cached?.fresh) {
+      try {
+        await this.fetchJson(this.url("/user/validate_auth", {}), {
+          headers: { Authorization: `Bearer ${secret.jwt}` },
+        });
+        this.account = cached.value;
+        return this.account;
+      } catch (e) {
+        if (isRejectedAuth(e)) {
+          forgetCachedIdentity(this.instance, secret.jwt);
+          this.jwt = undefined;
+          this.account = guestAccount(this.instance);
+          return this.account;
+        }
+        // Couldn't reach the instance: the token was good a moment ago, so
+        // keep the session instead of signing the user out while offline.
+        if (!(e instanceof NotFoundError)) {
+          this.account = cached.value;
+          return this.account;
+        }
+        // 404: a pre-0.19 server without validate_auth — the full /site path.
+      }
+    }
     try {
       this.account = await this.fetchIdentity(secret.jwt);
-    } catch {
+    } catch (e) {
+      if (cached && !isRejectedAuth(e) && !(e instanceof NotFoundError)) {
+        // Offline cold start with a known identity: stay signed in.
+        this.account = cached.value;
+        return this.account;
+      }
       // Stale/expired JWT — fall back to guest rather than wedging startup.
       this.jwt = undefined;
       this.account = guestAccount(this.instance);
@@ -544,15 +628,11 @@ export class LemmyAdapter implements SourceAdapter {
 
   /** GET /site with the JWT -> my_user identity, mapped to an AccountRef. */
   private async fetchIdentity(jwt: string): Promise<AccountRef> {
-    const site = await this.fetchJson(this.url("/site", {}), {
-      headers: { Authorization: `Bearer ${jwt}` },
-    });
-    this.downvotesEnabled =
-      site?.site_view?.local_site?.enable_downvotes !== false;
+    const site = await this.requestSite({ Authorization: `Bearer ${jwt}` });
     const person = site?.my_user?.local_user_view?.person;
     if (!person?.name)
       throw new NotAuthenticatedError("Could not load your Lemmy account.");
-    return {
+    const account: AccountRef = {
       id: lid(this.instance, "user", person.id),
       source: "lemmy",
       instance: this.instance,
@@ -561,6 +641,76 @@ export class LemmyAdapter implements SourceAdapter {
       avatarUrl: person.avatar || undefined,
       isGuest: false,
     };
+    writeCachedIdentity(this.instance, jwt, account, Date.now());
+    return account;
+  }
+
+  /**
+   * Fetch /site and absorb everything cacheable from it (site facts + custom
+   * emoji). Registered as THE in-flight /site request, so the emoji picker,
+   * the downvote probe and a session restore never fetch it twice at once.
+   */
+  private requestSite(headers: Record<string, string>): Promise<any> {
+    const shared: Promise<any> = this.fetchJson(this.url("/site", {}), {
+      headers,
+    })
+      .then((site) => {
+        this.absorbSite(site);
+        return site;
+      })
+      .finally(() => {
+        if (this.siteFetch === shared) this.siteFetch = undefined;
+      });
+    this.siteFetch = shared;
+    shared.catch(() => {}); // consumers handle it; don't leak "unhandled"
+    return shared;
+  }
+
+  /** The in-flight /site request if any, else a new one. */
+  private fetchSite(): Promise<any> {
+    return this.siteFetch ?? this.requestSite(this.authHeaders());
+  }
+
+  private absorbSite(site: any): void {
+    if (!site || typeof site !== "object") return;
+    const now = Date.now();
+    this.siteInfo = siteInfoFromResponse(site);
+    this.siteInfoAt = now;
+    writeSiteInfo(this.instance, this.siteInfo, now);
+    if (Array.isArray(site.custom_emojis)) {
+      this.customEmojis = mapCustomEmojis(site.custom_emojis);
+      writeEmojiCache(this.instance, this.customEmojis, now);
+    }
+  }
+
+  /**
+   * Site facts: memory, then the disk cache at any age (a stale value is
+   * served while ONE background refresh per TTL runs), then a blocking /site.
+   * Throws only when nothing is cached and the network fails.
+   */
+  async getSiteInfo(): Promise<LemmySiteInfo> {
+    const now = Date.now();
+    if (!this.siteInfo) {
+      const hit = readSiteInfo(this.instance, now);
+      if (hit) {
+        this.siteInfo = hit.value;
+        this.siteInfoAt = now - hit.ageMs;
+      }
+    }
+    if (this.siteInfo) {
+      if (
+        now - this.siteInfoAt > SITE_INFO_TTL_MS &&
+        !this.siteFetch &&
+        now - this.siteRefreshAt > SITE_INFO_TTL_MS
+      ) {
+        this.siteRefreshAt = now;
+        void this.fetchSite().catch(() => {});
+      }
+      return this.siteInfo;
+    }
+    await this.fetchSite();
+    if (!this.siteInfo) throw new NetworkError("Lemmy: empty /site response");
+    return this.siteInfo;
   }
 
   /** Instance custom emoji for the composer picker (cached). */
@@ -572,49 +722,31 @@ export class LemmyAdapter implements SourceAdapter {
         this.customEmojis = cached;
         return cached;
       }
-      const site = await this.fetchJson(this.url("/site", {}), {
-        headers: this.authHeaders(),
-      });
-      const raw: any[] = site?.custom_emojis ?? [];
-      this.customEmojis = raw.map((row) => {
-        const e = row.custom_emoji ?? row;
-        const shortcode: string = e.shortcode ?? "";
-        const url: string = e.image_url ?? "";
-        const keywords: string[] = Array.isArray(row.keywords)
-          ? row.keywords
-              .map((k: any) => (typeof k === "string" ? k : k.keyword))
-              .filter(Boolean)
-          : [];
-        return {
-          shortcode,
-          url,
-          category: e.category || undefined,
-          altText: e.alt_text || undefined,
-          keywords,
-          markdown: `![${shortcode}](${url} "emoji ${shortcode}")`,
-        };
-      });
-      writeEmojiCache(this.instance, this.customEmojis, Date.now());
+      // Shares an in-flight /site (e.g. the downvote probe's) when there is one.
+      await this.fetchSite();
+      if (!this.customEmojis) {
+        this.customEmojis = [];
+        writeEmojiCache(this.instance, [], Date.now());
+      }
     }
     return this.customEmojis;
   }
 
   /** Hexbear and some others disable downvotes site-wide; cached from /site. */
   async getDownvotesEnabled(): Promise<boolean> {
-    if (this.downvotesEnabled === undefined) {
-      try {
-        const site = await this.fetchJson(this.url("/site", {}), {
-          headers: this.authHeaders(),
-        });
-        this.downvotesEnabled =
-          site?.site_view?.local_site?.enable_downvotes !== false;
-      } catch {
-        this.downvotesEnabled = true; // fail open
-      }
+    // After a failed load, fail open for a while instead of re-fetching a
+    // 1.7 MB response on every screen.
+    if (!this.siteInfo && Date.now() - this.siteFailedAt < SITE_RETRY_MS)
+      return true;
+    try {
+      return (await this.getSiteInfo()).downvotesEnabled;
+    } catch {
+      this.siteFailedAt = Date.now();
+      return true; // fail open
     }
-    return this.downvotesEnabled;
   }
   async logout(): Promise<void> {
+    if (this.jwt) forgetCachedIdentity(this.instance, this.jwt);
     this.jwt = undefined;
     this.account = guestAccount(this.instance);
   }

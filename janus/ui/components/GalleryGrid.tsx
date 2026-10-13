@@ -28,6 +28,8 @@ import {
   gridSource,
   isGifMedia,
   isMediaPost,
+  measureAspectOnLoad,
+  mediaAspectRatio,
   targetPixels,
 } from "../mediaSize";
 import { subscribeReelActive } from "../reelSession";
@@ -183,6 +185,15 @@ export function GalleryGrid({
   const targetPx = targetPixels(imgW);
   const cells = useMemo(() => galleryCells(posts), [posts]);
   const listRef = useRef<FlashListRef<GalleryCell>>(null);
+  // Heights stay deterministic: each cell's ratio (post data, else one
+  // measured on an earlier load) is decided once per mount and never changes
+  // under a laid-out cell when a measurement lands.
+  const ratios = useRef(new Map<string, number | undefined>());
+  const ratioFor = (c: GalleryCell): number | undefined => {
+    if (!ratios.current.has(c.key))
+      ratios.current.set(c.key, mediaAspectRatio(c.media));
+    return ratios.current.get(c.key);
+  };
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
@@ -308,7 +319,7 @@ export function GalleryGrid({
             <GalleryCellView
               cell={item}
               width={imgW}
-              height={imgW / clampRatio(item.media.aspectRatio)}
+              height={imgW / clampRatio(ratioFor(item))}
               targetPx={targetPx}
               offline={offline}
               obscured={!!obscured}
@@ -432,6 +443,7 @@ const GalleryCellView = React.memo(function GalleryCellView({
             backgroundColor: t.colors.skeleton,
           }}
           contentFit="cover"
+          onLoad={measureAspectOnLoad(media)}
           recyclingKey={cell.key}
           testID={`gallery-img-${cell.key}`}
           blurRadius={obscured ? 50 : 0}

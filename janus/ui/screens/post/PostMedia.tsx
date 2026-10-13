@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
@@ -6,7 +6,12 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
 import { spacing, useTheme } from "../../theme";
 import { isHttpUrl } from "../../links";
-import { gridSource, targetPixels } from "../../mediaSize";
+import {
+  gridSource,
+  measureAspectOnLoad,
+  mediaAspectRatio,
+  targetPixels,
+} from "../../mediaSize";
 import { InlineVideo } from "../../components/InlineVideo";
 import { JText } from "../../components/JText";
 
@@ -48,6 +53,11 @@ export function PostMedia({
 
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
+  );
+  // Post data's shape, else one measured on an earlier load (pinned per post).
+  const imageAspect = useMemo(
+    () => mediaAspectRatio(image),
+    [post.id, image?.url],
   );
   const imageUri = isHttpUrl(image?.url)
     ? image!.url
@@ -126,10 +136,11 @@ export function PostMedia({
           {
             borderRadius: t.radius.md,
             backgroundColor: t.colors.skeleton,
-            aspectRatio: Math.min(Math.max(image.aspectRatio ?? 1.4, 0.6), 1.8),
+            aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
           },
         ]}
         contentFit="contain"
+        onLoad={measureAspectOnLoad(image)}
         recyclingKey={post.id}
         blurRadius={obscured ? 55 : 0}
         transition={150}
