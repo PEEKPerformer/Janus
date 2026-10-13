@@ -3,9 +3,11 @@ import { createMMKV } from "react-native-mmkv";
 /**
  * Plane-mode pack preferences — the user's chosen extent and contexts for the
  * scrape, persisted so the pack button always does what they set up once:
- * which contexts (Read Later / followed series / feed snapshot / specific
- * communities), and how much of each (snapshot size, posts per community,
- * whether images come along). MMKV: synchronous, no init step.
+ * which contexts (Read Later / Saved / followed series / feed snapshot /
+ * specific communities), how much of each (snapshot size, posts per
+ * community, whether images come along), a size budget, and when to delete
+ * it. MMKV: synchronous, no init step. Fields added later default in on read,
+ * so older stored prefs migrate transparently.
  */
 
 const store = createMMKV({ id: "janus.packPrefs.v1" });
@@ -27,8 +29,22 @@ export interface PackCommunity {
  */
 export type PackAutoRefresh = "off" | "onOpen" | "background";
 
+/** Human labels for the auto-refresh modes — shared by Plane Mode and Settings. */
+export const PACK_REFRESH_LABELS: Record<PackAutoRefresh, string> = {
+  off: "Off",
+  onOpen: "On open",
+  background: "While browsing",
+};
+
+/** Size budgets offered for a pack (MB; 0 = no limit). */
+export const PACK_BUDGETS_MB = [100, 300, 1000] as const;
+/** Auto-delete choices (days; 0 = never). */
+export const PACK_EXPIRE_DAYS = [0, 3, 7, 14] as const;
+
 export interface PackPrefs {
   readLater: boolean;
+  /** Each signed-in account's server-side Saved posts. */
+  saved: boolean;
   series: boolean;
   feedSnapshot: boolean;
   /** Posts per network in the home-feed snapshot. */
@@ -42,10 +58,15 @@ export interface PackPrefs {
   aiScan: boolean;
   /** Auto re-pack policy when the pack goes stale. */
   autoRefresh: PackAutoRefresh;
+  /** Stop adding threads once the pack reaches this size (MB; 0 = no limit). */
+  budgetMB: number;
+  /** Delete the pack this many days after it was packed (0 = never; online only). */
+  expireDays: number;
 }
 
 export const DEFAULT_PACK_PREFS: PackPrefs = {
   readLater: true,
+  saved: false,
   series: true,
   feedSnapshot: true,
   feedLimit: 50,
@@ -54,7 +75,12 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
   includeImages: true,
   aiScan: false,
   autoRefresh: "onOpen",
+  budgetMB: 0,
+  expireDays: 0,
 };
+
+const nonNegative = (v: unknown, fallback: number): number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
 
 export function getPackPrefs(): PackPrefs {
   try {
@@ -71,6 +97,8 @@ export function getPackPrefs(): PackPrefs {
         parsed.autoRefresh === "background"
           ? parsed.autoRefresh
           : DEFAULT_PACK_PREFS.autoRefresh,
+      budgetMB: nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
+      expireDays: nonNegative(parsed.expireDays, DEFAULT_PACK_PREFS.expireDays),
     };
   } catch {
     return { ...DEFAULT_PACK_PREFS };

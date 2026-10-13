@@ -238,7 +238,11 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
         initialSource={settings.defaultScope === "reddit" ? "reddit" : "lemmy"}
         initialScope={settings.defaultScope}
       >
-        <BackgroundPackService />
+        <BackgroundPackService
+          onReviewOutbox={() => {
+            if (navRef.isReady()) navRef.navigate("PlaneMode");
+          }}
+        />
         <ToastProvider>
           <NavShell />
           <LoginHost />

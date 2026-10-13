@@ -37,7 +37,7 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
 import { useAsync, useOffline } from "../hooks";
-import { getPackManifest } from "../../app/offlinePack";
+import { getPackManifest, getPackedItem } from "../../app/offlinePack";
 import { treatmentFor } from "../../app/aiLensPolicy";
 import { useSettings } from "../SettingsContext";
 import {
@@ -183,6 +183,8 @@ export function PostScreen({ route, navigation }: Props) {
     const id = setTimeout(() => setA11yFocus(null), 1500);
     return () => clearTimeout(id);
   }, [a11yFocus]);
+  const latestVisible = useRef(thread.visible);
+  latestVisible.current = thread.visible;
   const nav = useThreadNavigation(thread.visible, {
     onJump: (index) => {
       const row = thread.visible[index];
@@ -214,6 +216,9 @@ export function PostScreen({ route, navigation }: Props) {
     post,
     allComments: thread.allComments,
     loaded: !!thread.comments.data,
+    // Reader-first AI Lens passes: what's on screen, then below, then above.
+    displayed: () => latestVisible.current,
+    anchorIndex: nav.currentIndex,
   });
   const search = useThreadSearch({
     post,
@@ -273,12 +278,14 @@ export function PostScreen({ route, navigation }: Props) {
   // Offline cue: say what this thread IS (a plane-mode pack / cached copy)
   // instead of looking mysteriously frozen.
   const offline = useOffline();
-  const packedAt = useMemo(() => {
+  const packed = useMemo(() => {
     if (!offline) return null;
-    const manifest = getPackManifest();
-    return manifest && manifest.items.some((i) => i.id === post.id)
-      ? manifest.packedAt
-      : null;
+    const row = getPackedItem(post.id);
+    if (!row || row.status === "failed") return null;
+    return {
+      at: row.packedAt ?? getPackManifest()?.packedAt ?? 0,
+      comments: row.commentsPacked,
+    };
   }, [offline, post.id]);
 
   // RES-style user tags (handle-keyed, so they follow users on both networks).
@@ -780,7 +787,7 @@ export function PostScreen({ route, navigation }: Props) {
         canSort={thread.commentSorts.length > 1}
         sortLoading={thread.sortLoading}
         live={thread.live}
-        aiScanning={ai.scanning}
+        aiLens={ai.aiSummary}
         onJumpNew={jumpNew}
         onOpenSort={openSort}
         onToggleLive={toggleLive}
@@ -977,7 +984,9 @@ export function PostScreen({ route, navigation }: Props) {
         archived={archived}
         removedForMod={mod.canModerate && mod.postRemoved}
         offline={offline}
-        packedAt={packedAt}
+        packedAt={packed?.at || null}
+        packedComments={packed?.comments}
+        commentCount={post.commentCount}
         hasCachedComments={!!thread.comments.data}
         seriesPrompt={series.show}
         onFollowSeries={series.follow}

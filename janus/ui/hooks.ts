@@ -128,7 +128,7 @@ export interface CachedAsyncState<T> extends AsyncState<T> {
  * (e.g. before the user is ready) — the hook then sits idle with no data.
  *
  * Built for slow-changing, list-shaped data (subscriptions, a community's about,
- * a profile). NOT for feeds.
+ * a profile). Feeds use `useFeed`'s page-1 `cache` option instead.
  */
 export interface CachedAsyncOptions {
   /**
@@ -246,6 +246,79 @@ export interface FeedState<T> {
   partialFailures: SourceFailure[];
   refresh: () => void;
   loadMore: () => void;
+  /** Showing the disk-cached page 1 (not yet replaced by a fresh fetch). */
+  fromCache?: boolean;
+  /** A background refetch of page 1 is in flight over the cached page. */
+  revalidating?: boolean;
+  /**
+   * Fresh page 1 landed while the user was reading the cached one, and was
+   * HELD rather than reflowing the list under them: this many of its posts
+   * aren't in the list. 0 = nothing held. {@link applyPending} swaps it in.
+   */
+  pendingCount?: number;
+  /** Swap the held fresh page in (the list should jump to the top). */
+  applyPending?: () => void;
+  /**
+   * Bumps whenever the list's content is replaced wholesale while it stays on
+   * screen (another feed painted from cache, a held page applied) — key the
+   * list on it so it remounts at the top instead of keeping the old offset.
+   */
+  listGen?: number;
+}
+
+/**
+ * Optional page-1 disk cache for {@link useFeed} (stale-while-revalidate).
+ *
+ * - FRESH hit (≤ `freshMs`): page 1 paints on the very first render (no
+ *   skeleton), the cursor continues from it, and page 1 is refetched in the
+ *   background.
+ * - STALE hit: not painted (unless `paintStale`) — the skeleton shows — but if
+ *   the fetch fails, the stale page beats an error screen.
+ * - When the fresh page lands over a painted cache: if `canSwap()` says the
+ *   user isn't engaged (default: always), it replaces the list; otherwise it's
+ *   held (`pendingCount`/`applyPending`) so nothing moves under the reader.
+ * - Every successful page-1 fetch writes through. `key: null` disables it.
+ */
+export interface FeedPageCacheOptions<T> {
+  cache: SwrCache;
+  key: string | null;
+  freshMs: number;
+  /** Paint past-TTL entries instantly too (profiles; not feeds). */
+  paintStale?: boolean;
+  /** Item identity, for "new posts" counting and load-more de-duplication. */
+  keyOf: (item: T) => string;
+  /** May fresh data replace the painted cache right now? Default: yes. */
+  canSwap?: () => boolean;
+}
+
+interface CachedPage<T> {
+  items: T[];
+  nextCursor?: PageCursor;
+}
+
+function readCachedPage<T>(
+  opts: FeedPageCacheOptions<T> | undefined,
+): { page: CachedPage<T>; paint: boolean } | null {
+  if (!opts?.key) return null;
+  const hit = opts.cache.read<CachedPage<T>>(
+    opts.key,
+    Date.now(),
+    opts.freshMs,
+  );
+  if (!hit || !Array.isArray(hit.value?.items) || hit.value.items.length === 0)
+    return null;
+  return { page: hit.value, paint: hit.fresh || !!opts.paintStale };
+}
+
+function failuresOf<T>(page: Page<T>): {
+  failed?: SourceFailure[];
+  okKeys?: string[];
+} {
+  const p = page as Page<T> & {
+    partialFailures?: SourceFailure[];
+    okKeys?: string[];
+  };
+  return { failed: p.partialFailures, okKeys: p.okKeys };
 }
 
 /**
@@ -259,15 +332,28 @@ export interface FeedState<T> {
  *  - first-page error and pagination error are SEPARATE: a single transient
  *    load-more failure surfaces as `loadMoreError` (retryable) and does not
  *    permanently dead-end infinite scroll.
+ *
+ * With `cache` (see {@link FeedPageCacheOptions}) page 1 is painted from disk
+ * and revalidated. The cache key is read from the latest render at each
+ * (re)load, so it must change together with `deps`.
  */
 export function useFeed<T>(
   fetchPage: (page: PageRequest) => Promise<Page<T>>,
   deps: unknown[],
   /** When set, page loads emit a `feed_page` analytics event under this label. */
   analyticsSurface?: string,
+  cache?: FeedPageCacheOptions<T>,
 ): FeedState<T> {
-  const [items, setItems] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheRef = useRef(cache);
+  cacheRef.current = cache;
+  // Read the disk cache synchronously so the FIRST render already has posts.
+  const [boot] = useState(() => {
+    const hit = readCachedPage(cache);
+    return hit?.paint ? hit.page : null;
+  });
+  const bootPending = useRef(true);
+  const [items, setItems] = useState<T[]>(() => boot?.items ?? []);
+  const [loading, setLoading] = useState(!boot);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error>();
@@ -275,6 +361,13 @@ export function useFeed<T>(
   const [atEnd, setAtEnd] = useState(false);
   const [partialFailures, setPartialFailures] =
     useState<SourceFailure[]>(NO_FAILURES);
+  const [fromCache, setFromCache] = useState(!!boot);
+  const [revalidating, setRevalidating] = useState(false);
+  const [pending, setPending] = useState<{
+    page: Page<T>;
+    count: number;
+  } | null>(null);
+  const [listGen, setListGen] = useState(0);
 
   const cursorRef = useRef<PageCursor | undefined>(undefined);
   const inFlight = useRef(false);
@@ -284,81 +377,171 @@ export function useFeed<T>(
   fetchRef.current = fetchPage;
   const surfaceRef = useRef(analyticsSurface);
   surfaceRef.current = analyticsSurface;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  // The cache key this generation reads/writes, and its unpainted stale page.
+  const keyRef = useRef<string | null>(null);
+  const staleRef = useRef<CachedPage<T> | null>(null);
 
-  const run = useCallback(async (mode: "initial" | "refresh" | "more") => {
-    if (mode === "more" && (inFlight.current || atEndRef.current)) return;
-    const gen = genRef.current;
-    const startedAt = Date.now();
-    const report = (count: number, error?: unknown) => {
-      if (!surfaceRef.current) return;
-      track("feed_page", {
-        surface: surfaceRef.current,
-        mode,
-        ok: error === undefined,
-        error_code: error instanceof JanusError ? error.code : undefined,
-        duration_ms: Date.now() - startedAt,
-        count,
-      });
-    };
-    inFlight.current = true;
-    if (mode === "initial") setLoading(true);
-    if (mode === "refresh") setRefreshing(true);
-    if (mode === "more") {
-      setLoadingMore(true);
-      setLoadMoreError(undefined);
-    } else {
-      setError(undefined);
-    }
-    try {
-      const cursor = mode === "more" ? cursorRef.current : undefined;
-      const page = await fetchRef.current({ cursor, limit: 25 });
-      reportOutcome();
-      report(page.items.length);
-      // Every loaded page feeds the shared community-icon cache (posts carry
-      // icons; profile comment rows and archive history often don't).
-      seedCommunityIcons(page.items);
-      if (gen !== genRef.current) return; // stale generation — discard
-      cursorRef.current = page.nextCursor;
-      atEndRef.current = page.nextCursor === undefined;
-      setAtEnd(atEndRef.current);
-      setItems((prev) =>
-        mode === "more" ? [...prev, ...page.items] : page.items,
-      );
-      const { partialFailures: failed, okKeys } = page as Page<T> & {
-        partialFailures?: SourceFailure[];
-        okKeys?: string[];
-      };
-      setPartialFailures((prev) => {
-        if (mode !== "more") return failed?.length ? failed : NO_FAILURES;
-        // Load-more: a source that failed earlier but succeeded on this page
-        // has recovered — drop it; a re-failure replaces its old entry.
-        const kept = prev.filter(
-          (p) =>
-            !okKeys?.includes(p.key) && !failed?.some((f) => f.key === p.key),
-        );
-        const merged = failed?.length ? [...kept, ...failed] : kept;
-        if (merged.length === 0) return NO_FAILURES;
-        return merged.length === prev.length &&
-          merged.every((f, i) => f === prev[i])
-          ? prev
-          : merged;
-      });
-    } catch (e) {
-      reportOutcome(e);
-      report(0, e);
-      if (gen !== genRef.current) return;
-      const err = e instanceof Error ? e : new Error(String(e));
-      if (mode === "more") setLoadMoreError(err);
-      else setError(err);
-    } finally {
-      if (gen === genRef.current) {
-        inFlight.current = false;
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
-      }
-    }
+  /**
+   * Make `page` THE page 1: a new generation (any in-flight load-more from
+   * the old list is discarded), its cursor, its failures.
+   */
+  const adoptFirstPage = useCallback((page: Page<T>) => {
+    genRef.current++;
+    inFlight.current = false;
+    cursorRef.current = page.nextCursor;
+    atEndRef.current = page.nextCursor === undefined;
+    setAtEnd(atEndRef.current);
+    setItems(page.items);
+    const { failed } = failuresOf(page);
+    setPartialFailures(failed?.length ? failed : NO_FAILURES);
+    setLoadingMore(false);
+    setLoadMoreError(undefined);
+    setError(undefined);
+    setPending(null);
+    setFromCache(false);
+    setRevalidating(false);
   }, []);
+
+  const run = useCallback(
+    async (mode: "initial" | "refresh" | "more" | "revalidate") => {
+      if (mode === "more" && (inFlight.current || atEndRef.current)) return;
+      const gen = genRef.current;
+      const key = mode === "more" ? null : keyRef.current;
+      const startedAt = Date.now();
+      const report = (count: number, error?: unknown) => {
+        if (!surfaceRef.current) return;
+        track("feed_page", {
+          surface: surfaceRef.current,
+          mode,
+          ok: error === undefined,
+          error_code: error instanceof JanusError ? error.code : undefined,
+          duration_ms: Date.now() - startedAt,
+          count,
+        });
+      };
+      // A background revalidation leaves the list (and load-more) alone.
+      if (mode === "revalidate") {
+        setRevalidating(true);
+        try {
+          const page = await fetchRef.current({ limit: 25 });
+          reportOutcome();
+          report(page.items.length);
+          seedCommunityIcons(page.items);
+          if (key && cacheRef.current)
+            cacheRef.current.cache.write(
+              key,
+              { items: page.items, nextCursor: page.nextCursor },
+              Date.now(),
+            );
+          if (gen !== genRef.current) return;
+          const canSwap = cacheRef.current?.canSwap?.() ?? true;
+          if (canSwap) {
+            adoptFirstPage(page);
+            return;
+          }
+          // The reader is engaged: hold the fresh page, count what's new.
+          const keyOf = cacheRef.current?.keyOf;
+          const have = new Set(keyOf ? itemsRef.current.map(keyOf) : []);
+          const count = keyOf
+            ? page.items.filter((i) => !have.has(keyOf(i))).length
+            : 0;
+          setPending(count > 0 ? { page, count } : null);
+          setRevalidating(false);
+        } catch (e) {
+          reportOutcome(e);
+          report(0, e);
+          // The cached page stays; load-more / pull-to-refresh still work.
+          if (gen === genRef.current) setRevalidating(false);
+        }
+        return;
+      }
+      inFlight.current = true;
+      if (mode === "initial") setLoading(true);
+      if (mode === "refresh") setRefreshing(true);
+      if (mode === "more") {
+        setLoadingMore(true);
+        setLoadMoreError(undefined);
+      } else {
+        setError(undefined);
+      }
+      try {
+        const cursor = mode === "more" ? cursorRef.current : undefined;
+        const page = await fetchRef.current({ cursor, limit: 25 });
+        reportOutcome();
+        report(page.items.length);
+        // Every loaded page feeds the shared community-icon cache (posts carry
+        // icons; profile comment rows and archive history often don't).
+        seedCommunityIcons(page.items);
+        if (key && cacheRef.current)
+          cacheRef.current.cache.write(
+            key,
+            { items: page.items, nextCursor: page.nextCursor },
+            Date.now(),
+          );
+        if (gen !== genRef.current) return; // stale generation — discard
+        cursorRef.current = page.nextCursor;
+        atEndRef.current = page.nextCursor === undefined;
+        setAtEnd(atEndRef.current);
+        const keyOf = cacheRef.current?.keyOf;
+        setItems((prev) => {
+          if (mode !== "more") return page.items;
+          if (!keyOf) return [...prev, ...page.items];
+          // A cursor carried over from a cached page can overlap what's shown.
+          const have = new Set(prev.map(keyOf));
+          return [...prev, ...page.items.filter((i) => !have.has(keyOf(i)))];
+        });
+        if (mode !== "more") {
+          setFromCache(false);
+          setPending(null);
+        }
+        const { failed, okKeys } = failuresOf(page);
+        setPartialFailures((prev) => {
+          if (mode !== "more") return failed?.length ? failed : NO_FAILURES;
+          // Load-more: a source that failed earlier but succeeded on this page
+          // has recovered — drop it; a re-failure replaces its old entry.
+          const kept = prev.filter(
+            (p) =>
+              !okKeys?.includes(p.key) && !failed?.some((f) => f.key === p.key),
+          );
+          const merged = failed?.length ? [...kept, ...failed] : kept;
+          if (merged.length === 0) return NO_FAILURES;
+          return merged.length === prev.length &&
+            merged.every((f, i) => f === prev[i])
+            ? prev
+            : merged;
+        });
+      } catch (e) {
+        reportOutcome(e);
+        report(0, e);
+        if (gen !== genRef.current) return;
+        const err = e instanceof Error ? e : new Error(String(e));
+        if (mode === "more") setLoadMoreError(err);
+        else setError(err);
+        // A stale cached page beats an error screen (never over a list).
+        const stale = staleRef.current;
+        if (mode === "initial" && stale) {
+          staleRef.current = null;
+          cursorRef.current = stale.nextCursor;
+          atEndRef.current = stale.nextCursor === undefined;
+          setAtEnd(atEndRef.current);
+          setItems(stale.items);
+          setFromCache(true);
+        }
+      } finally {
+        if (gen === genRef.current) {
+          inFlight.current = false;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [adoptFirstPage],
+  );
 
   const resetAndLoad = useCallback(
     (mode: "initial" | "refresh") => {
@@ -367,11 +550,41 @@ export function useFeed<T>(
       cursorRef.current = undefined;
       atEndRef.current = false;
       setAtEnd(false);
+      setPending(null);
+      setRevalidating(false);
+      keyRef.current = cacheRef.current?.key ?? null;
+      staleRef.current = null;
       if (mode === "initial") {
+        const first = bootPending.current;
+        bootPending.current = false;
+        const hit =
+          first && boot
+            ? { page: boot, paint: true }
+            : readCachedPage(cacheRef.current);
+        if (hit?.paint) {
+          // Paint page 1 from disk now; refetch it behind the scenes.
+          cursorRef.current = hit.page.nextCursor;
+          atEndRef.current = hit.page.nextCursor === undefined;
+          setAtEnd(atEndRef.current);
+          // The first render already shows the boot page.
+          if (!first || !boot) setItems(hit.page.items);
+          setError(undefined);
+          setLoadMoreError(undefined);
+          setPartialFailures(NO_FAILURES);
+          setLoading(false);
+          setLoadingMore(false);
+          setFromCache(true);
+          // Another feed's list may be on screen: start this one at the top.
+          if (!first) setListGen((g) => g + 1);
+          run("revalidate");
+          return;
+        }
+        staleRef.current = hit?.page ?? null;
         setItems([]);
         setError(undefined);
         setLoadMoreError(undefined);
         setPartialFailures(NO_FAILURES);
+        setFromCache(false);
       }
       run(mode);
     },
@@ -384,6 +597,12 @@ export function useFeed<T>(
 
   const refresh = useCallback(() => resetAndLoad("refresh"), [resetAndLoad]);
   const loadMore = useCallback(() => run("more"), [run]);
+  const applyPending = useCallback(() => {
+    const held = pendingRef.current;
+    if (!held) return;
+    adoptFirstPage(held.page);
+    setListGen((g) => g + 1);
+  }, [adoptFirstPage]);
 
   return {
     items,
@@ -396,10 +615,29 @@ export function useFeed<T>(
     partialFailures,
     refresh,
     loadMore,
+    fromCache,
+    revalidating,
+    pendingCount: pending?.count ?? 0,
+    applyPending,
+    listGen,
   };
 }
 
 const NO_FAILURES: SourceFailure[] = [];
+
+function readAggregateCache<T>(
+  opts: { cache: SwrCache; key: string | null } | undefined,
+): T[] | null {
+  if (!opts?.key) return null;
+  // Any live entry paints (the store's own max age bounds it).
+  const hit = opts.cache.read<{ items: T[] }>(
+    opts.key,
+    Date.now(),
+    Number.MAX_SAFE_INTEGER,
+  );
+  const list = hit?.value?.items;
+  return Array.isArray(list) && list.length > 0 ? list : null;
+}
 
 /**
  * Fans a feed across SEVERAL sources (e.g. Reddit + each signed-in Lemmy
@@ -418,9 +656,19 @@ export function useAggregateFeed<T>(
   keyOf: (item: T) => string,
   sortDesc: (item: T) => number,
   deps: unknown[],
+  /**
+   * Page-1 disk cache (the inbox): any hit within the cache's lifetime paints
+   * instantly and is replaced wholesale when the refetch lands. Must change
+   * together with `deps`; `key: null` disables it.
+   */
+  cache?: { cache: SwrCache; key: string | null },
 ): FeedState<T> {
-  const [items, setItems] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheRef = useRef(cache);
+  cacheRef.current = cache;
+  const [boot] = useState(() => readAggregateCache<T>(cache));
+  const bootPending = useRef(true);
+  const [items, setItems] = useState<T[]>(() => boot ?? []);
+  const [loading, setLoading] = useState(!boot);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error>();
@@ -441,12 +689,14 @@ export function useAggregateFeed<T>(
       (a, b) => sortDesc(b) - sortDesc(a),
     );
     setItems(list);
+    return list;
   }, []);
 
   const run = useCallback(
-    async (mode: "initial" | "refresh" | "more") => {
+    async (mode: "initial" | "refresh" | "more" | "revalidate") => {
       if (mode === "more" && (inFlight.current || atEnd)) return;
       const gen = genRef.current;
+      const cacheKey = mode === "more" ? null : (cacheRef.current?.key ?? null);
       inFlight.current = true;
       if (mode === "initial") setLoading(true);
       if (mode === "refresh") setRefreshing(true);
@@ -485,7 +735,15 @@ export function useAggregateFeed<T>(
       if (anyOk) reportOutcome();
       else if (firstErr) reportOutcome(firstErr);
 
-      recompute();
+      // A failed background refetch keeps the cached page on screen (and
+      // load-more then starts from page 1 again, de-duplicated by keyOf).
+      if (mode === "revalidate" && !anyOk) {
+        inFlight.current = false;
+        return;
+      }
+      const list = recompute();
+      if (cacheKey && anyOk && cacheRef.current)
+        cacheRef.current.cache.write(cacheKey, { items: list }, Date.now());
       const allDone =
         sourcesRef.current.length > 0 &&
         sourcesRef.current.every((s) => done.current.has(s.key));
@@ -512,9 +770,20 @@ export function useAggregateFeed<T>(
       merged.current = new Map();
       setAtEnd(false);
       if (mode === "initial") {
-        setItems([]);
+        const first = bootPending.current;
+        bootPending.current = false;
+        const cached =
+          first && boot ? boot : readAggregateCache<T>(cacheRef.current);
         setError(undefined);
         setLoadMoreError(undefined);
+        if (cached) {
+          // Paint the cached page 1 now; the refetch replaces it wholesale.
+          if (!first || !boot) setItems(cached);
+          setLoading(false);
+          run("revalidate");
+          return;
+        }
+        setItems([]);
       }
       run(mode);
     },

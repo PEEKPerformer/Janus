@@ -1,0 +1,94 @@
+import { useCallback, useState } from "react";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+
+import { useAdapters } from "../../AdapterContext";
+import { useSettings } from "../../SettingsContext";
+import { showToast } from "../../components/Toast";
+import { buildPackDeps, whenForeground } from "../../backgroundPack";
+import { packSummaryMessage } from "../../planeCopy";
+import { buildPackScope, runPack, type PackSummary } from "../../../app/packer";
+import { beginPacking, endPacking } from "../../../app/packLock";
+import { aiLensStatus } from "../../../app/aiLensService";
+import { isOffline } from "../../../app/offline";
+import type { PackPrefs } from "../../../app/packPrefs";
+
+/**
+ * Stop request for the running manual pack. Module-level, not per hook
+ * instance: leave Plane Mode mid-pack and come back, and Stop on the new
+ * screen still reaches the run the old one started.
+ */
+let stopRequested = false;
+
+/**
+ * The manual pack: claims the shared slot as "manual" (the full progress
+ * takeover), holds the screen awake, PAUSES while the app is backgrounded
+ * (iOS would otherwise kill in-flight requests and mark threads partial) and
+ * resumes on return, and reports the result as a toast + `summary`.
+ */
+export function usePackRunner() {
+  const { adapters, adapterForEntity, manager } = useAdapters();
+  const { settings } = useSettings();
+  const [summary, setSummary] = useState<PackSummary | null>(null);
+
+  const start = useCallback(
+    async (prefs: PackPrefs, opts: { resume?: boolean } = {}) => {
+      if (isOffline()) return;
+      // Claim the shared slot; a background refresh mid-flight wins.
+      if (!beginPacking("manual")) return;
+      stopRequested = false;
+      setSummary(null);
+      try {
+        await activateKeepAwakeAsync("janus-pack");
+      } catch {
+        /* keep-awake is best-effort */
+      }
+      try {
+        const result = await runPack(
+          buildPackScope(prefs, aiLensStatus() === "ready"),
+          buildPackDeps(
+            {
+              adapters,
+              adapterForEntity,
+              settings,
+              signedIn: manager?.signedInAdapters(),
+            },
+            prefs,
+            {
+              resume: opts.resume,
+              shouldStop: () => stopRequested,
+              stopReason: "stopped",
+              gate: whenForeground,
+            },
+          ),
+        );
+        setSummary(result);
+        showToast({
+          message: packSummaryMessage(result),
+          icon: result.cancelled ? "pause-circle-outline" : "airplane",
+          tone: result.cancelled ? "warning" : "success",
+          haptic: result.cancelled ? undefined : "success",
+        });
+      } catch {
+        showToast({
+          message: "Packing hit a problem — what's packed so far is kept.",
+          icon: "alert-circle-outline",
+          tone: "danger",
+        });
+      } finally {
+        try {
+          void deactivateKeepAwake("janus-pack");
+        } catch {
+          /* best-effort */
+        }
+        endPacking();
+      }
+    },
+    [adapters, adapterForEntity, manager, settings],
+  );
+
+  const stop = useCallback(() => {
+    stopRequested = true;
+  }, []);
+
+  return { start, stop, summary };
+}

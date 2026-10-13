@@ -1,6 +1,16 @@
 import { useMemo } from "react";
 import { useFeed, type FeedState } from "../../hooks";
-import { packedFeedPage } from "../../../app/offlinePack";
+import {
+  FEED_CACHE,
+  FEED_FRESH_MS,
+  communityFeedCacheKey,
+  feedCacheKey,
+} from "../../../app/feedCache";
+import {
+  offlineFeedPage,
+  resolveOfflineFeed,
+  type OfflineFeed,
+} from "../../../app/offlineFeed";
 import { createAggregateFeed } from "../../unifiedFeed";
 import { buildAggregateSpecs, type FeedMode } from "../../feedSources";
 import { createGroupFeed, membersKey } from "../../groupFeed";
@@ -32,6 +42,21 @@ export interface FeedDataInput {
   feedMix: JanusSettings["feedMix"];
   manager: FeedAdapterContext["manager"];
   reddit: SourceAdapter;
+  /**
+   * Page-1 cache swap gate: may a fresh page replace the cached one right
+   * now (the reader isn't engaged)? Omitted = always.
+   */
+  canSwap?: () => boolean;
+}
+
+export interface FeedData extends FeedState<Post> {
+  /** This feed's page-1 disk-cache key (null offline: nothing is written). */
+  cacheKey: string | null;
+  /**
+   * Offline only: where the list came from — the Plane-mode pack, the page-1
+   * cache ("recent browsing"), or nothing — and how old it is. Null online.
+   */
+  offlineFrom: OfflineFeed | null;
 }
 
 /**
@@ -65,7 +90,8 @@ export function useFeedData({
   feedMix,
   manager,
   reddit,
-}: FeedDataInput): FeedState<Post> {
+  canSwap,
+}: FeedDataInput): FeedData {
   // Feed-blend weights — only bites when the pool actually mixes Reddit + Lemmy.
   const mixWeight = (source: SourceAdapter["source"]): number => {
     if (feedMix === "reddit") return source === "reddit" ? 3 : 1;
@@ -111,9 +137,60 @@ export function useFeedData({
     feedMix,
     manager,
   ]);
-  return useFeed<Post>(
+  // Page 1 on disk, keyed by everything the deps below select on PLUS who's
+  // signed in (votes/subscriptions are per account). A community feed uses a
+  // canonical key (its posts don't depend on scope/pool), which the Plane-mode
+  // packer seeds too.
+  const accountIds = manager.signedInAdapters().map((a) => a.account.id);
+  const feedKey = community
+    ? communityFeedCacheKey({
+        accountIds,
+        communityId: community.id,
+        sort,
+        timeWindow,
+      })
+    : feedCacheKey({
+        accountIds,
+        scope: feedScope,
+        mode: effectiveMode,
+        poolKey,
+        communityId: undefined,
+        multiId: multi?.id,
+        groupKey,
+        extraKey,
+        sort,
+        timeWindow,
+        feedMix,
+      });
+  // Offline nothing is written; the pack wins where it has the feed, else the
+  // cached page 1 at any age ("recent browsing") — see offlineFeed.ts.
+  const cacheKey = offline ? null : feedKey;
+  const offlineFrom = useMemo(
+    () =>
+      offline
+        ? resolveOfflineFeed({
+            kind: community
+              ? "community"
+              : multi || group || starterExtra
+                ? "other"
+                : "home",
+            communityId: community?.id,
+            cacheKey: feedKey,
+            now: Date.now(),
+          })
+        : null,
+    [offline, feedKey],
+  );
+  const feed = useFeed<Post>(
     offline
-      ? (page) => Promise.resolve(packedFeedPage(page, community?.id))
+      ? (page) =>
+          Promise.resolve(
+            offlineFeedPage(
+              offlineFrom ?? { source: "pack" },
+              page,
+              community?.id,
+            ),
+          )
       : community
         ? (page) =>
             communityAdapter!.getFeed(
@@ -162,5 +239,15 @@ export function useFeedData({
           : group
             ? "group"
             : "home",
+    {
+      cache: FEED_CACHE,
+      key: cacheKey,
+      freshMs: FEED_FRESH_MS,
+      keyOf: postKey,
+      canSwap,
+    },
   );
+  return { ...feed, cacheKey, offlineFrom };
 }
+
+const postKey = (p: Post) => p.id;

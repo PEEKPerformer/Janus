@@ -23,7 +23,13 @@ const KEY = "entries";
 const CAP = 200;
 
 export type OutboxAction =
-  | { kind: "vote"; target: string; vote: Vote }
+  | {
+      kind: "vote";
+      target: string;
+      vote: Vote;
+      /** What was voted on, for the outbox list (absent on older entries). */
+      title?: string;
+    }
   | {
       kind: "comment";
       postId: string;
@@ -51,12 +57,49 @@ function load(): OutboxEntry[] {
   }
 }
 
+const listeners = new Set<() => void>();
+let version = 0;
+
 function save(entries: OutboxEntry[]): void {
   try {
     store.set(KEY, JSON.stringify(entries.slice(-CAP)));
   } catch {
     /* best-effort */
   }
+  version++;
+  for (const l of [...listeners]) l();
+}
+
+/** Re-render on any outbox change (queue, send, fail, discard). */
+export function subscribeOutbox(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Changes whenever the outbox does — a `useSyncExternalStore` snapshot. */
+export function outboxVersion(): number {
+  return version;
+}
+
+export interface DrainResult {
+  sent: number;
+  failed: number;
+  /** "auto" = a reconnect/focus drain; "manual" = the user tapped Send now. */
+  trigger: "auto" | "manual";
+}
+const drainListeners = new Set<(r: DrainResult) => void>();
+
+/**
+ * Hear about every drain that did something (sent or failed ≥ 1) — the
+ * reconnect sync summary ("Back online — sent 3 queued actions").
+ */
+export function onOutboxDrained(fn: (r: DrainResult) => void): () => void {
+  drainListeners.add(fn);
+  return () => {
+    drainListeners.delete(fn);
+  };
 }
 
 /** Oldest first — the order they'll send in. */
@@ -73,12 +116,13 @@ export function enqueueVote(
   target: string,
   vote: Vote,
   now: number = Date.now(),
+  title?: string,
 ): void {
   const id = `vote:${target}`;
   const entries = load().filter((e) => e.id !== id);
   entries.push({
     id,
-    action: { kind: "vote", target, vote },
+    action: { kind: "vote", target, vote, ...(title ? { title } : {}) },
     queuedAt: now,
     status: "queued",
   });
@@ -127,6 +171,7 @@ export async function drainOutbox(
     source: SourceKind;
     instance: string;
   }) => SourceAdapter,
+  trigger: DrainResult["trigger"] = "auto",
 ): Promise<{ sent: number; failed: number }> {
   if (draining) return { sent: 0, failed: 0 };
   draining = true;
@@ -169,6 +214,14 @@ export async function drainOutbox(
         failed++;
       }
     }
+    if (sent + failed > 0)
+      for (const l of [...drainListeners]) {
+        try {
+          l({ sent, failed, trigger });
+        } catch {
+          /* a listener's problem, not the drain's */
+        }
+      }
     return { sent, failed };
   } finally {
     draining = false;

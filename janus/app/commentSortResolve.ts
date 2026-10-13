@@ -44,3 +44,29 @@ export async function resolveCommentSort(opts: {
   }
   return fallback;
 }
+
+/**
+ * The POST sort a community feed opens with — FeedScreen's useFeedSort rule
+ * (remembered community sort when enabled and offered, else the user's default
+ * when offered, else the first option). The packer uses it so the community
+ * page it seeds into the feed cache sits under the key the screen will read.
+ */
+export async function resolveFeedSort(opts: {
+  sorts: readonly { id: string }[];
+  preferred: string;
+  communityId: string;
+  rememberCommunitySort: boolean;
+}): Promise<string> {
+  const fallback =
+    opts.sorts.find((s) => s.id === opts.preferred)?.id ??
+    opts.sorts[0]?.id ??
+    "";
+  if (!opts.rememberCommunitySort) return fallback;
+  try {
+    const saved = await getCommunitySort(opts.communityId, "post");
+    if (saved && opts.sorts.some((s) => s.id === saved)) return saved;
+  } catch {
+    /* fall through */
+  }
+  return fallback;
+}

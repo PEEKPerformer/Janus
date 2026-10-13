@@ -16,7 +16,6 @@ import type {
   TimeWindow,
 } from "../../../app/settingsStore";
 import type { AiAutoMode } from "../../../app/aiLensPolicy";
-import type { PackAutoRefresh } from "../../../app/packPrefs";
 import type { ChoiceOption } from "../../components/SettingRows";
 import { sortIcon } from "../../sortIcons";
 
@@ -125,11 +124,7 @@ export const AI_AUTO_LABELS: Record<AiAutoMode, string> = {
 };
 
 /** Same labels Plane Mode uses for auto-refresh. */
-export const PACK_REFRESH_LABELS: Record<PackAutoRefresh, string> = {
-  off: "Off",
-  onOpen: "On open",
-  background: "Background",
-};
+export { PACK_REFRESH_LABELS } from "../../../app/packPrefs";
 
 /** Seven text-size stops (85%–140%), default 100%. */
 export const TEXT_SIZE_STEPS = [0.85, 0.9, 1, 1.1, 1.2, 1.3, 1.4] as const;

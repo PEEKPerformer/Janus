@@ -25,6 +25,7 @@ import { useFeedSidebar } from "./feed/useFeedSidebar";
 import { useFeedSort } from "./feed/useFeedSort";
 import { useFeedViewMode } from "./feed/useFeedViewMode";
 import { useFeedData } from "./feed/useFeedData";
+import { useFeedCacheSync, useFeedSwapGate } from "./feed/useFeedCache";
 import { useCommunityFollow } from "./feed/useCommunityFollow";
 import { useDownvotePermissions } from "./feed/useDownvotePermissions";
 import { useFeedLocalStores } from "./feed/useFeedLocalStores";
@@ -50,6 +51,7 @@ import { FeedBody } from "./feed/FeedBody";
 import { SplitDetailPane } from "./feed/SplitDetailPane";
 import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
+import { offlineStripMessage } from "../planeCopy";
 
 /**
  * The feed: the root "Feed" route (drawer, scopes, promos) and a pushed
@@ -140,6 +142,9 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // Offline = the pack IS the feed: same cards, same gallery mode, same repost
   // collapse — just paged from disk. Flipping back online refetches live.
   const offline = useOffline();
+  // Page 1 paints from disk; a fresh page swaps in only while nobody's
+  // reading (at the top, focused) — else it waits behind "N new posts".
+  const swapGate = useFeedSwapGate(navigation, view.viewMode);
   const feed = useFeedData({
     ...sel,
     ...src,
@@ -152,6 +157,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     feedMix: settings.feedMix,
     manager,
     reddit: adapters.reddit,
+    canSwap: swapGate.canSwap,
   });
   const labels = deriveFeedLabels({ ...sel, ...src, feedScope });
 
@@ -260,6 +266,13 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     redditIsGuest: adapters.reddit.account.isGuest,
     longPressTipSeen: menu.longPressTipSeen,
     firstRun,
+  });
+  // Re-arm the swap gate per list; write swipe votes into the cached page.
+  useFeedCacheSync({
+    cacheKey: feed.cacheKey,
+    listGen: feed.listGen,
+    gate: swapGate,
+    voteOverlay: votes.voteOverlay,
   });
 
   // ── ⋯ menu (X3/X6) ───────────────────────────────────────────────────────
@@ -425,6 +438,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         label: labels.targetLabel,
         unmute: mutes.unmuteCommunity,
       }}
+      engagement={swapGate}
     />
   );
 
@@ -509,7 +523,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
                 compact
                 tone="info"
                 icon="airplane"
-                message="Offline — reading from your pack"
+                message={offlineStripMessage(feed.offlineFrom)}
                 onPress={() => navigation.navigate("PlaneMode")}
                 testID="feed-offline"
               />

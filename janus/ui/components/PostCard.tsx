@@ -11,7 +11,12 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
-import { gridSource, targetPixels } from "../mediaSize";
+import {
+  gridSource,
+  measureAspectOnLoad,
+  mediaAspectRatio,
+  targetPixels,
+} from "../mediaSize";
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
 import { useSettings } from "../SettingsContext";
@@ -24,7 +29,8 @@ import {
 } from "../format";
 import { lemmyHome } from "../federation";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
-import { chipColorFor, chipLabelFor } from "../../app/aiLensPolicy";
+import { chipLabelFor } from "../../app/aiLensPolicy";
+import { AiLensChip } from "./AiLensChip";
 import { a11yActionProps } from "../a11y";
 import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
@@ -208,6 +214,12 @@ export const PostCard = React.memo(function PostCard({
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
   );
+  // Post data's shape, else one measured on an earlier load — pinned per post
+  // so a measurement landing mid-session never resizes a card on screen.
+  const imageAspect = React.useMemo(
+    () => mediaAspectRatio(image),
+    [post.id, image?.url],
+  );
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
   // placeholder, so images sharpen in place and offline packs still render.
   const compactPx = targetPixels(COMPACT_THUMB);
@@ -290,7 +302,7 @@ export const PostCard = React.memo(function PostCard({
   const aiChipLabel = aiVerdict
     ? chipLabelFor(aiVerdict.index, showHumanChip)
     : aiPending
-      ? "judging…"
+      ? "judging"
       : null;
 
   const voteWord =
@@ -326,7 +338,7 @@ export const PostCard = React.memo(function PostCard({
       (post.isSpoiler ? ", spoiler" : "") +
       (post.flair?.text ? `, flair: ${post.flair.text}` : ""),
     mediaKind,
-    aiChipLabel ? `AI Lens: ${aiChipLabel.replace("…", "")}` : "",
+    aiChipLabel ? `AI Lens: ${aiChipLabel}` : "",
     [
       post.scoreHidden
         ? ""
@@ -447,22 +459,18 @@ export const PostCard = React.memo(function PostCard({
     </View>
   ) : null;
 
-  // The verdict ramp is a fixed hue set; step it to 4.5:1 on this scheme.
-  const aiChipColor = aiVerdict
-    ? readableText(chipColorFor(aiVerdict.index), t.colors)
-    : t.colors.textTertiary;
+  // Glyph + short label, contrast-stepped per scheme (AiLensChip). It sits
+  // at the trailing end of the header, so a verdict arriving takes free
+  // space instead of shifting the community/time; the card's a11y label
+  // already says "AI Lens: …", so the chip itself is silent.
   const aiChip = aiChipLabel ? (
-    <Text
-      style={[
-        t.type.micro,
-        styles.aiChip,
-        { color: aiChipColor, borderColor: aiChipColor },
-      ]}
-      numberOfLines={1}
-      maxFontSizeMultiplier={t.maxFontScale.micro}
-    >
-      {aiChipLabel}
-    </Text>
+    <AiLensChip
+      kind={aiVerdict ? "verdict" : "pending"}
+      index={aiVerdict?.index}
+      label={aiChipLabel}
+      itemKey={post.id}
+      style={styles.aiChip}
+    />
   ) : null;
 
   const header = (
@@ -497,7 +505,6 @@ export const PostCard = React.memo(function PostCard({
         </Text>
       </Pressable>
       {sourceTag}
-      {aiChip}
       <View style={styles.headerTrail}>
         <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
           · {relativeTime(post.createdAt)}
@@ -511,6 +518,7 @@ export const PostCard = React.memo(function PostCard({
           />
         ) : null}
       </View>
+      {aiChip}
     </View>
   );
 
@@ -798,12 +806,13 @@ export const PostCard = React.memo(function PostCard({
             style={[
               styles.image,
               {
-                aspectRatio: clampRatio(image?.aspectRatio),
+                aspectRatio: clampRatio(imageAspect),
                 borderRadius: t.radius.md,
                 backgroundColor: t.colors.skeleton,
               },
             ]}
             contentFit="cover"
+            onLoad={measureAspectOnLoad(image)}
             recyclingKey={post.id}
             blurRadius={obscured ? 55 : 0}
             cachePolicy="memory-disk"
@@ -929,14 +938,8 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     flexShrink: 0,
   },
-  aiChip: {
-    marginLeft: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    overflow: "hidden",
-  },
+  // Trailing, right-aligned: takes the header's free space when it lands.
+  aiChip: { marginLeft: "auto", paddingLeft: 6 },
   sourceTag: {
     marginLeft: 6,
     paddingHorizontal: 5,

@@ -1,4 +1,10 @@
 import React, { useEffect, useRef } from "react";
+import {
+  StyleSheet,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { FlashList } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
@@ -25,6 +31,7 @@ import { GatedCommunityView } from "./GatedCommunityView";
 import { ConnectivityEmptyView } from "./ConnectivityEmptyView";
 import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
+import { NewPostsPill } from "./NewPostsPill";
 import type { AdapterForEntity, ViewMode } from "./types";
 
 /** What each list row needs; read fresh every render (the rows are memo'd). */
@@ -85,6 +92,14 @@ export interface FeedBodyProps {
     label: string;
     unmute: (ids: JanusId[], label: string) => void;
   };
+  /**
+   * The page-1 cache's swap gate: how far the list is scrolled, and whether
+   * the grid was touched (see useFeedSwapGate).
+   */
+  engagement?: {
+    onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
+    onTouchStart: () => void;
+  };
 }
 
 /**
@@ -111,6 +126,7 @@ export function FeedBody({
   gallery,
   rows,
   muted,
+  engagement,
 }: FeedBodyProps): React.ReactElement {
   // A29: the skeleton turning into posts is silent for VoiceOver — say how
   // many arrived (once per load; refreshes keep the list on screen).
@@ -196,55 +212,72 @@ export function FeedBody({
       />
     );
   }
+  // A fresh page 1 held over the cached one (the reader had scrolled):
+  // "N new posts" floats over the list until tapped. `listGen` remounts the
+  // list at the top whenever its content is replaced wholesale.
+  const pending = feed.pendingCount ?? 0;
+  const pill =
+    pending > 0 && feed.applyPending ? (
+      <NewPostsPill count={pending} onPress={feed.applyPending} />
+    ) : null;
   if (viewMode === "gallery") {
     return (
-      <GalleryGrid
-        posts={rows.galleryPosts}
-        onPressPost={gallery.onPressPost}
-        onOpenReel={gallery.onOpenReel}
-        followsReelSession={gallery.followsReelSession}
-        onLongPressPost={gallery.onLongPressPost}
-        onSwitchToList={gallery.onSwitchToList}
-        // Its pump effect keys on this identity: pass feed.loadMore itself.
-        onEndReached={feed.loadMore}
-        loadingMore={feed.loadingMore}
-        atEnd={feed.atEnd}
-        showSource={showSource}
-        refreshing={feed.refreshing}
-        onRefresh={feed.refresh}
-        ListHeaderComponent={listHeader}
-        ListFooterComponent={footer}
-        contentBottomInset={bottomInset}
-      />
+      <View style={styles.fill} onTouchStart={engagement?.onTouchStart}>
+        <GalleryGrid
+          key={`gen-${feed.listGen ?? 0}`}
+          posts={rows.galleryPosts}
+          onPressPost={gallery.onPressPost}
+          onOpenReel={gallery.onOpenReel}
+          followsReelSession={gallery.followsReelSession}
+          onLongPressPost={gallery.onLongPressPost}
+          onSwitchToList={gallery.onSwitchToList}
+          // Its pump effect keys on this identity: pass feed.loadMore itself.
+          onEndReached={feed.loadMore}
+          loadingMore={feed.loadingMore}
+          atEnd={feed.atEnd}
+          showSource={showSource}
+          refreshing={feed.refreshing}
+          onRefresh={feed.refresh}
+          ListHeaderComponent={listHeader}
+          ListFooterComponent={footer}
+          contentBottomInset={bottomInset}
+        />
+        {pill}
+      </View>
     );
   }
   return (
-    <FeedList
-      feed={feed}
-      rows={rows}
-      showSource={showSource}
-      listHeader={listHeader}
-      footer={footer}
-      bottomInset={bottomInset}
-      emptyComponent={
-        muted.ids.length && community ? (
-          <EmptyView
-            icon="eye-off-outline"
-            title={`You muted ${muted.label}`}
-            detail="Its posts are hidden everywhere, including here."
-            action={{
-              label: "Unmute",
-              onPress: () => muted.unmute(muted.ids, community.handle),
-            }}
-          />
-        ) : (
-          <EmptyView
-            title="Nothing here yet"
-            detail="This feed has no posts."
-          />
-        )
-      }
-    />
+    <View style={styles.fill} onTouchStart={engagement?.onTouchStart}>
+      <FeedList
+        key={`gen-${feed.listGen ?? 0}`}
+        feed={feed}
+        rows={rows}
+        showSource={showSource}
+        listHeader={listHeader}
+        footer={footer}
+        bottomInset={bottomInset}
+        onScroll={engagement?.onScroll}
+        emptyComponent={
+          muted.ids.length && community ? (
+            <EmptyView
+              icon="eye-off-outline"
+              title={`You muted ${muted.label}`}
+              detail="Its posts are hidden everywhere, including here."
+              action={{
+                label: "Unmute",
+                onPress: () => muted.unmute(muted.ids, community.handle),
+              }}
+            />
+          ) : (
+            <EmptyView
+              title="Nothing here yet"
+              detail="This feed has no posts."
+            />
+          )
+        }
+      />
+      {pill}
+    </View>
   );
 }
 
@@ -261,6 +294,7 @@ export function FeedList({
   footer,
   bottomInset,
   emptyComponent,
+  onScroll,
 }: {
   feed: FeedState<Post>;
   rows: FeedListRows;
@@ -269,6 +303,7 @@ export function FeedList({
   footer: React.ReactElement;
   bottomInset: number;
   emptyComponent: React.ReactElement;
+  onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const t = useTheme();
   // A single column on a wide window keeps a readable width (I7); a split
@@ -310,6 +345,8 @@ export function FeedList({
       ListEmptyComponent={emptyComponent}
       onEndReached={feed.loadMore}
       onEndReachedThreshold={0.6}
+      onScroll={onScroll}
+      scrollEventThrottle={onScroll ? 64 : undefined}
       refreshing={feed.refreshing}
       onRefresh={feed.refresh}
       contentContainerStyle={{
@@ -321,3 +358,7 @@ export function FeedList({
     />
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});

@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 
 import { PlaneModeScreen } from "../screens/PlaneModeScreen";
 import { getPackPrefs, setPackPrefs } from "../../app/packPrefs";
@@ -8,6 +8,19 @@ import {
   beginPacking,
   reportPackProgress,
 } from "../../app/packLock";
+import { Alert } from "react-native";
+import {
+  beginPackSession,
+  finishPackSession,
+  getPackManifest,
+  savePackedPost,
+  upsertPackedItem,
+  type PackedItem,
+} from "../../app/offlinePack";
+import { enqueueVote, listOutbox } from "../../app/outbox";
+import { FEED_CACHE } from "../../app/feedCache";
+import { Vote } from "../../core/vote";
+import type { Post } from "../../core/model";
 import { mockNavigation, mockRoute, renderWithAdapters } from "./testUtils";
 
 // Rendered outside a navigator: run focus effects like plain effects.
@@ -57,9 +70,10 @@ describe("PlaneModeScreen", () => {
     await renderScreen();
     fireEvent.press(screen.getByLabelText("Posts per network: 100"));
     expect(getPackPrefs().feedLimit).toBe(100);
-    fireEvent.press(screen.getByLabelText("Auto-refresh: Background"));
+    fireEvent.press(screen.getByLabelText("Auto-refresh: While browsing"));
     expect(getPackPrefs().autoRefresh).toBe("background");
-    screen.getByText(/Stays current in the background/);
+    // Says plainly that it's in-app, not an iOS background task.
+    screen.getByText(/Nothing runs while Janus is closed/);
   });
 
   it("hides the snapshot size when the feed snapshot is off", async () => {
@@ -90,17 +104,112 @@ describe("PlaneModeScreen", () => {
         reportPackProgress({ phase: "pack", done: 11, total: 40, title: "b" }),
       );
       const bar = screen.getByRole("progressbar", { name: "Packing progress" });
-      expect(bar.props.accessibilityValue).toEqual({
+      expect(bar.props.accessibilityValue).toMatchObject({
         min: 0,
         max: 100,
         now: 28,
-        text: "28 percent, 11 of 40 threads",
       });
+      // Count first; the live ETA (from the rate so far) follows when known.
+      expect(bar.props.accessibilityValue.text).toMatch(
+        /^28 percent, 11 of 40 threads(, (less than a minute|about \d+ minutes?) left)?$/,
+      );
       expect(
         (globalThis as { __announcements?: string[] }).__announcements,
       ).toEqual(["Packing started", "Packing 25 percent"]);
     } finally {
       __resetPackLock();
     }
+  });
+
+  describe("v2: flight card, summary, outbox, storage", () => {
+    const row = (id: string, over: Partial<PackedItem> = {}): PackedItem => ({
+      id,
+      title: `Thread ${id}`,
+      community: "r/pics",
+      source: "reddit",
+      commentCount: 10,
+      origin: "feed",
+      status: "packed",
+      packedAt: Date.now(),
+      textBytes: 40_000,
+      imageBytes: 200_000,
+      imagesPacked: 2,
+      ...over,
+    });
+    const seedPack = (complete = true) => {
+      const t0 = Date.now() - 2 * 3600_000;
+      beginPackSession(t0);
+      for (const id of ["a", "b"]) {
+        savePackedPost({ id, title: `Thread ${id}` } as unknown as Post);
+        upsertPackedItem(row(id, { packedAt: t0 }));
+      }
+      if (complete) finishPackSession(t0, { complete: true });
+      else finishPackSession(t0, { complete: false, reason: "stopped" });
+    };
+    const pressAlertButton = (label: string) => {
+      const spy = jest.spyOn(Alert, "alert");
+      return () => {
+        const buttons = spy.mock.calls.at(-1)?.[2] ?? [];
+        act(() => buttons.find((b) => b.text === label)?.onPress?.());
+        spy.mockRestore();
+      };
+    };
+
+    it("offers a one-tap pack sized to a budget, with a live estimate", async () => {
+      await renderScreen();
+      screen.getByText("Get ready for a flight");
+      screen.getByTestId("pack-smart");
+      expect(
+        screen.getByTestId("pack-smart-estimate").props.children.join(""),
+      ).toMatch(/your feed/);
+      fireEvent.press(screen.getByLabelText("Pack size: 1 GB"));
+      expect(getPackPrefs().budgetMB).toBe(1000);
+    });
+
+    it("summarizes what's onboard, and offers Continue for an interrupted pack", async () => {
+      seedPack(false);
+      await renderScreen();
+      const card = within(screen.getByTestId("pack-summary"));
+      card.getByText("Your pack");
+      card.getByText(/2 threads · 4 images · ~/);
+      card.getByText(/Packed 2 hours ago/);
+      card.getByTestId("pack-continue");
+      screen.getByText("Packed threads (2)");
+      // The per-community breakdown.
+      within(screen.getByTestId("pack-breakdown")).getByText("r/pics");
+    });
+
+    it("lists queued actions by what they act on, and discards live", async () => {
+      enqueueVote("reddit:www.reddit.com:post:1", Vote.Up, Date.now(), "Cats");
+      await renderScreen();
+      screen.getByText("Waiting to send (1)");
+      screen.getByText("Upvote · Cats");
+      fireEvent.press(screen.getByLabelText("Discard queued action"));
+      expect(listOutbox()).toHaveLength(0);
+      expect(screen.queryByText("Upvote · Cats")).toBeNull();
+    });
+
+    it("deletes the pack without touching cached browsing data", async () => {
+      seedPack();
+      FEED_CACHE.write("guest::feed|x", { items: [{ id: "f" }] }, Date.now());
+      await renderScreen();
+      const confirm = pressAlertButton("Delete");
+      fireEvent.press(screen.getByTestId("pack-delete"));
+      confirm();
+      expect(getPackManifest()).toBeNull();
+      expect(FEED_CACHE.read("guest::feed|x", Date.now(), 1)).not.toBeNull();
+      screen.getByText("No pack yet");
+    });
+
+    it("clears cached browsing data without touching the pack", async () => {
+      seedPack();
+      FEED_CACHE.write("guest::feed|x", { items: [{ id: "f" }] }, Date.now());
+      await renderScreen();
+      const confirm = pressAlertButton("Clear");
+      fireEvent.press(screen.getByTestId("pack-clear-browsing"));
+      confirm();
+      expect(FEED_CACHE.read("guest::feed|x", Date.now(), 1)).toBeNull();
+      expect(getPackManifest()?.items).toHaveLength(2);
+    });
   });
 });

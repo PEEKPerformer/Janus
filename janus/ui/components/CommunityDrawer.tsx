@@ -59,6 +59,7 @@ import {
   type FavoriteEntry,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import { outboxCount } from "../../app/outbox";
 import {
   addressLabel,
   removeGroup,
@@ -82,6 +83,10 @@ import { showToast } from "./Toast";
 import { a11yActionProps, focusOn, useAnnounce } from "../a11y";
 import { Icon } from "./Icon";
 import type { Community, Multireddit } from "../../core/model";
+import {
+  invalidateMultireddits,
+  loadMultireddits,
+} from "../../app/communityExtras";
 import type { JanusId, SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
@@ -562,7 +567,11 @@ function CommunityDrawerImpl({
     if (r.account.isGuest || !r.getMultireddits) return [];
     multisFetchedAt.current = Date.now();
     try {
-      return await r.getMultireddits();
+      // Disk-cached per account: paints instantly, a stale list refetches in
+      // the background and re-runs this load when it lands.
+      return await loadMultireddits(r, {
+        onRefresh: () => setMultiVersion((v) => v + 1),
+      });
     } catch {
       return [];
     }
@@ -795,6 +804,7 @@ function CommunityDrawerImpl({
             reddit
               .addToMultireddit(m.id, row.id as JanusId)
               .then(() => {
+                invalidateMultireddits(reddit);
                 setMultiVersion((v) => v + 1);
                 showToast({
                   message: `Added ${row.handle} to ${m.name}`,
@@ -916,6 +926,7 @@ function CommunityDrawerImpl({
       if (!trimmed || !reddit.createMultireddit) return;
       try {
         await reddit.createMultireddit(trimmed);
+        invalidateMultireddits(reddit);
         setMultiVersion((v) => v + 1);
       } catch {
         Alert.alert("Couldn't create", "Try a different name.");
@@ -1040,7 +1051,10 @@ function CommunityDrawerImpl({
               onPress: () => {
                 reddit
                   .removeFromMultireddit?.(m.id, ref.id)
-                  .then(() => setMultiVersion((v) => v + 1))
+                  .then(() => {
+                    invalidateMultireddits(reddit);
+                    setMultiVersion((v) => v + 1);
+                  })
                   .catch(() =>
                     showToast({
                       message: `Couldn't remove ${ref.handle}`,
@@ -1066,6 +1080,7 @@ function CommunityDrawerImpl({
               onPress: async () => {
                 try {
                   await reddit.deleteMultireddit?.(m.id);
+                  invalidateMultireddits(reddit);
                   setMultiVersion((v) => v + 1);
                 } catch {
                   showToast({ message: "Couldn't delete", tone: "danger" });
@@ -1787,6 +1802,8 @@ function CommunityDrawerImpl({
       key: "plane",
       icon: "airplane-outline",
       label: "Plane",
+      // Votes/replies made offline, waiting to send ("N queued").
+      badge: outboxCount(),
       onPress: onOpenPlaneMode,
     });
   if (onOpenSettings)
@@ -2119,7 +2136,13 @@ function FooterTile({
       onPress={onPress}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label === "Later" ? "Read later" : label}
+      accessibilityLabel={
+        label === "Later"
+          ? "Read later"
+          : label === "Plane"
+            ? "Plane Mode"
+            : label
+      }
       accessibilityValue={count ? { text: `${count} queued` } : undefined}
       style={({ pressed }) => [
         styles.tile,

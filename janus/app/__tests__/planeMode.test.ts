@@ -371,13 +371,17 @@ describe("runPack", () => {
       deps,
     );
 
-    expect(summary).toEqual({
+    expect(summary).toMatchObject({
       total: 1,
       packed: 1,
       partial: 0,
       failed: 0,
       cancelled: false,
+      skipped: 0,
+      budgetReached: false,
     });
+    // Text measured + one image at the fallback estimate.
+    expect(summary.bytes).toBeGreaterThan(120_000);
     expect(reddit.getComments).toHaveBeenCalledWith(target.id, {
       sort: "top",
       limit: 100,

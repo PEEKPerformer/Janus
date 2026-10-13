@@ -171,6 +171,15 @@ jest.mock("react-native-mmkv", () => {
     getString: (k) => m.get(k),
     delete: (k) => m.delete(k),
     remove: (k) => m.delete(k),
+    getAllKeys: () => [...m.keys()],
+    clearAll: () => m.clear(),
+    trim: () => {},
+    // Approximates the on-disk size: the stored strings' lengths.
+    get byteSize() {
+      let n = 0;
+      for (const [k, v] of m) n += k.length + String(v).length;
+      return n;
+    },
   });
   const makeStore = (opts) => {
     const id = opts && opts.id;

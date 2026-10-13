@@ -9,7 +9,7 @@ import { createMMKV } from "react-native-mmkv";
  * additions/removals. Never throws: a miss or parse error just returns null and
  * the caller falls back to the network.
  *
- * Deliberately NOT for feeds — those should stay fresh.
+ * Feeds use the LRU-capped, account-scoped page-1 cache in feedCache.ts.
  */
 
 interface Entry<T> {
@@ -30,7 +30,36 @@ export interface SwrCache {
   remove(key: string): void;
 }
 
-export function createSwrCache(id: string): SwrCache {
+/** A {@link SwrCache} that can also list, measure and bulk-clear itself. */
+export interface ListableSwrCache extends SwrCache {
+  keys(): string[];
+  /** Bytes on disk (MMKV file size; 0 when unknown). */
+  bytes(): number;
+  /** Remove every key matching `pred`; returns how many. */
+  removeWhere(pred: (key: string) => boolean): number;
+}
+
+/** MMKV's on-disk size for a store (0 when the runtime can't say). */
+export function mmkvBytes(store: unknown): number {
+  try {
+    const s = store as { byteSize?: number; size?: number };
+    const n = s.byteSize ?? s.size;
+    return typeof n === "number" && Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reclaim space after bulk deletes (MMKV doesn't shrink on its own). */
+export function mmkvTrim(store: unknown): void {
+  try {
+    (store as { trim?: () => void }).trim?.();
+  } catch {
+    /* best-effort */
+  }
+}
+
+export function createSwrCache(id: string): ListableSwrCache {
   const store = createMMKV({ id });
   return {
     read<T>(key: string, now: number, ttlMs: number): CacheRead<T> | null {
@@ -58,6 +87,30 @@ export function createSwrCache(id: string): SwrCache {
       } catch {
         /* best-effort */
       }
+    },
+    keys(): string[] {
+      try {
+        return store.getAllKeys();
+      } catch {
+        return [];
+      }
+    },
+    bytes(): number {
+      return mmkvBytes(store);
+    },
+    removeWhere(pred: (key: string) => boolean): number {
+      let removed = 0;
+      for (const k of this.keys()) {
+        if (!pred(k)) continue;
+        try {
+          store.remove(k);
+          removed++;
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (removed) mmkvTrim(store);
+      return removed;
     },
   };
 }

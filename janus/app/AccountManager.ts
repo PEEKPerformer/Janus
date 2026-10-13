@@ -16,6 +16,7 @@ import {
   accountId,
   type StoredAccount,
 } from "./accountStore";
+import { invalidateAccountCaches } from "./contentCaches";
 
 /**
  * AccountManager — the unification keystone.
@@ -222,9 +223,13 @@ export class AccountManager {
     try {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
-      if (account.isGuest) await removeAccount(acc.ref.id); // secret was stale
+      if (account.isGuest) {
+        await removeAccount(acc.ref.id); // secret was stale
+        invalidateAccountCaches(acc.ref.id);
+      }
     } catch {
       await removeAccount(acc.ref.id);
+      invalidateAccountCaches(acc.ref.id);
     }
   }
 
@@ -418,6 +423,8 @@ export class AccountManager {
       }
     }
     await removeAccount(account.id);
+    // Its feeds, profile/Saved and inbox must never paint for anyone else.
+    invalidateAccountCaches(account.id);
   }
 }
 

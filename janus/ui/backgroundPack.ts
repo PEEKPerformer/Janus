@@ -1,25 +1,38 @@
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { Image } from "expo-image";
+import { File } from "expo-file-system";
 
 import { useAdapters, type AdapterMap } from "./AdapterContext";
 import { useSettings } from "./SettingsContext";
+import { showToast } from "./components/Toast";
 import type { SourceAdapter } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
 import type { JanusSettings } from "../app/settingsStore";
 import { isOffline } from "../app/offline";
-import { getPackPrefs } from "../app/packPrefs";
-import { getPackManifest } from "../app/offlinePack";
-import { runPack, buildPackScope } from "../app/packer";
+import { getPackPrefs, type PackPrefs } from "../app/packPrefs";
+import {
+  clearPack,
+  getPackManifest,
+  openPackSession,
+} from "../app/offlinePack";
+import {
+  runPack,
+  buildPackScope,
+  type PackDeps,
+  type PackProgress,
+} from "../app/packer";
 import { shouldAutoRefresh } from "../app/packAutoRefresh";
+import { shouldExpirePack } from "../app/packPlanner";
 import {
   beginPacking,
   endPacking,
   reportPackProgress,
   isPackingNow,
 } from "../app/packLock";
-import { resolveCommentSort } from "../app/commentSortResolve";
+import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
 import { aiLensStatus, checkTextWithAiLens } from "../app/aiLensService";
+import { onOutboxDrained, type DrainResult } from "../app/outbox";
 
 // How often we re-check staleness while you're using the app. The 6h staleness
 // gate means almost every check is a cheap no-op (read a timestamp, compare) —
@@ -29,13 +42,89 @@ const CHECK_INTERVAL_MS = 15 * 60 * 1000;
 // Let launch settle (don't fight the first feed load) before the first check.
 const INITIAL_DELAY_MS = 45 * 1000;
 
-export interface AutoPackDeps {
+/** What every pack run needs from the app (adapters, accounts, settings). */
+export interface PackContext {
   adapters: AdapterMap;
   adapterForEntity: (e: {
     source: SourceKind;
     instance: string;
   }) => SourceAdapter;
   settings: JanusSettings;
+  /** Signed-in adapters (Saved posts + feed-cache seeding). */
+  signedIn?: SourceAdapter[];
+}
+
+/** On-disk size of a prefetched image (null when the cache can't say). */
+async function imageBytesOnDisk(url: string): Promise<number | null> {
+  try {
+    const path = await Image.getCachePathAsync(url);
+    if (!path) return null;
+    const file = new File(path.startsWith("file://") ? path : `file://${path}`);
+    return file.size || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves once the app is in the foreground (immediately if it is). */
+export function whenForeground(): Promise<void> {
+  if (AppState.currentState === "active") return Promise.resolve();
+  return new Promise((resolve) => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") {
+        sub.remove();
+        resolve();
+      }
+    });
+  });
+}
+
+/**
+ * The PackDeps both pack paths share (manual button + automatic refresher), so
+ * they can't drift: comment-sort parity with PostScreen, feed-sort parity with
+ * FeedScreen (the seeded page-1 cache), disk-only image prefetch with real
+ * sizes, offline detection, Saved sources, and AI Lens judging when on.
+ */
+export function buildPackDeps(
+  ctx: PackContext,
+  prefs: PackPrefs,
+  extra: Partial<PackDeps> = {},
+): PackDeps {
+  const aiReady = aiLensStatus() === "ready";
+  const { settings } = ctx;
+  return {
+    reddit: ctx.adapters.reddit,
+    lemmy: ctx.adapters.lemmy,
+    adapterForEntity: ctx.adapterForEntity,
+    resolveSort: (adapter, communityId) =>
+      resolveCommentSort({
+        sorts: adapter.capabilities.sorts.comment,
+        preferred: settings.defaultCommentSort,
+        communityId,
+        rememberCommunitySort: settings.rememberCommunitySort,
+      }),
+    feedSortFor: (adapter, communityId) =>
+      resolveFeedSort({
+        sorts: adapter.capabilities.sorts.feed,
+        preferred: settings.defaultPostSort,
+        communityId,
+        rememberCommunitySort: settings.rememberCommunitySort,
+      }),
+    // Disk only: a 1 GB pack mustn't decode hundreds of stills into RAM.
+    prefetchImage: (url) => Image.prefetch(url, { cachePolicy: "disk" }),
+    imageBytes: imageBytesOnDisk,
+    isOffline,
+    savedSources: ctx.signedIn ?? [],
+    accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),
+    judgeText:
+      aiReady && prefs.aiScan ? (text) => checkTextWithAiLens(text) : undefined,
+    feedLimit: prefs.feedLimit,
+    onProgress: (p: PackProgress) => reportPackProgress(p),
+    ...extra,
+  };
+}
+
+export interface AutoPackDeps extends PackContext {
   /** Defaults to "stop if the app leaves the foreground". */
   shouldStop?: () => boolean;
 }
@@ -46,7 +135,8 @@ export interface AutoPackDeps {
  * timer). Always claims the slot as "background" so the UI shows the quiet
  * banner, never the full takeover (that's reserved for a pack the user
  * explicitly asked for). No-ops unless the user opted in, the pack is stale, the
- * device is online, and nothing else is packing.
+ * device is online, and nothing else is packing. An earlier refresh that was
+ * cut short (app backgrounded, signal lost) is CONTINUED, not restarted.
  */
 export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
   if (isOffline()) return;
@@ -62,28 +152,16 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
     return;
   if (!beginPacking("background")) return;
   try {
-    const aiReady = aiLensStatus() === "ready";
     const prefs = getPackPrefs();
-    await runPack(buildPackScope(prefs, aiReady), {
-      reddit: deps.adapters.reddit,
-      lemmy: deps.adapters.lemmy,
-      adapterForEntity: deps.adapterForEntity,
-      resolveSort: (adapter, communityId) =>
-        resolveCommentSort({
-          sorts: adapter.capabilities.sorts.comment,
-          preferred: deps.settings.defaultCommentSort,
-          communityId,
-          rememberCommunitySort: deps.settings.rememberCommunitySort,
-        }),
-      prefetchImage: (url) => Image.prefetch(url),
-      judgeText:
-        aiReady && prefs.aiScan
-          ? (text) => checkTextWithAiLens(text)
-          : undefined,
-      feedLimit: prefs.feedLimit,
-      onProgress: reportPackProgress,
-      shouldStop: deps.shouldStop ?? (() => AppState.currentState !== "active"),
-    });
+    await runPack(
+      buildPackScope(prefs, aiLensStatus() === "ready"),
+      buildPackDeps(deps, prefs, {
+        resume: !!openPackSession(),
+        shouldStop:
+          deps.shouldStop ?? (() => AppState.currentState !== "active"),
+        stopReason: "background",
+      }),
+    );
   } catch {
     /* best-effort: a failed background refresh just tries again later */
   } finally {
@@ -92,22 +170,57 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
 }
 
 /**
+ * Apply the user's auto-delete choice. Online only (a long trip never loses
+ * its pack), never mid-pack. Returns whether the pack was deleted.
+ */
+export function maybeExpirePack(now: number = Date.now()): boolean {
+  const expire = shouldExpirePack({
+    manifest: getPackManifest(),
+    expireDays: getPackPrefs().expireDays,
+    now,
+    online: !isOffline(),
+    packing: isPackingNow(),
+  });
+  if (expire) clearPack();
+  return expire;
+}
+
+/** The reconnect sync summary — pure, so tests can pin the copy. */
+export function drainToastMessage(r: DrainResult): string {
+  const n = (k: number) => `${k} queued action${k === 1 ? "" : "s"}`;
+  if (r.failed === 0) return `Back online — sent ${n(r.sent)}`;
+  if (r.sent === 0)
+    return `${n(r.failed).replace(/^./, (c) => c.toUpperCase())} didn't send — they'll retry`;
+  return `Sent ${r.sent}, ${r.failed} didn't send — they'll retry`;
+}
+
+/**
  * Keeps the Plane Mode pack fresh in the background WHILE YOU BROWSE (the in-app
  * refresher, not an iOS background task). The timer + foreground triggers only
  * fire in "background" mode; "onOpen" refreshes are driven by the Plane Mode
- * screen's focus instead. Mount once, near the app root, inside the providers.
+ * screen's focus instead. Also applies auto-delete, and toasts the outbox sync
+ * summary when queued actions go out. Mount once, near the app root, inside the
+ * providers.
  */
-export function useBackgroundPack(): void {
-  const { adapters, adapterForEntity } = useAdapters();
+export function useBackgroundPack(onReviewOutbox?: () => void): void {
+  const { adapters, adapterForEntity, manager } = useAdapters();
   const { settings } = useSettings();
   // Keep the latest deps without re-arming the timers every render.
-  const deps = useRef({ adapters, adapterForEntity, settings });
-  deps.current = { adapters, adapterForEntity, settings };
+  const deps = useRef<PackContext>({ adapters, adapterForEntity, settings });
+  deps.current = {
+    adapters,
+    adapterForEntity,
+    settings,
+    signedIn: manager?.signedInAdapters(),
+  };
+  const review = useRef(onReviewOutbox);
+  review.current = onReviewOutbox;
 
   useEffect(() => {
     let cancelled = false;
     const tick = () => {
       if (cancelled) return;
+      maybeExpirePack();
       if (getPackPrefs().autoRefresh !== "background") return;
       void maybeAutoPack({
         ...deps.current,
@@ -126,10 +239,32 @@ export function useBackgroundPack(): void {
       sub.remove();
     };
   }, []);
+
+  // Reconnect sync summary: one calm toast per drain that did something.
+  useEffect(
+    () =>
+      onOutboxDrained((r) => {
+        showToast({
+          message: drainToastMessage(r),
+          icon: r.failed ? "alert-circle-outline" : "cloud-done-outline",
+          tone: r.failed ? "warning" : "success",
+          action:
+            r.failed && r.trigger === "auto" && review.current
+              ? { label: "Review", onPress: () => review.current?.() }
+              : undefined,
+        });
+      }),
+    [],
+  );
 }
 
 /** Null component that runs {@link useBackgroundPack}; mount inside the providers. */
-export function BackgroundPackService(): null {
-  useBackgroundPack();
+export function BackgroundPackService({
+  onReviewOutbox,
+}: {
+  /** Opens Plane Mode's outbox from the sync toast. */
+  onReviewOutbox?: () => void;
+} = {}): null {
+  useBackgroundPack(onReviewOutbox);
   return null;
 }

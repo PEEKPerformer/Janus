@@ -1,13 +1,14 @@
 import React from "react";
 import { View } from "react-native";
 import { Banner } from "../../components/Banner";
-import { spokenRelativeTime } from "../../format";
+import { offlineThreadMessage } from "../../planeCopy";
 import { spacing } from "../../theme";
 
 /**
  * The thread's pinned status strips (T2), on the shared Banner: locked /
- * archived, removed (moderators only), offline, and the follow-this-series
- * suggestion.
+ * archived, removed (moderators only), offline (from your pack — and how much
+ * of the thread it holds — or from recent browsing), and the
+ * follow-this-series suggestion.
  */
 export function ThreadBanners({
   locked,
@@ -15,6 +16,8 @@ export function ThreadBanners({
   removedForMod,
   offline,
   packedAt,
+  packedComments,
+  commentCount,
   hasCachedComments,
   seriesPrompt,
   onFollowSeries,
@@ -26,6 +29,9 @@ export function ThreadBanners({
   removedForMod: boolean;
   offline: boolean;
   packedAt: number | null;
+  /** Comments in the packed page (the thread may have more). */
+  packedComments?: number;
+  commentCount?: number;
   hasCachedComments: boolean;
   seriesPrompt: boolean;
   onFollowSeries: () => void;
@@ -66,13 +72,12 @@ export function ThreadBanners({
           compact
           tone="info"
           icon="airplane"
-          message={
-            packedAt
-              ? `Offline — packed ${spokenRelativeTime(packedAt)}`
-              : hasCachedComments
-                ? "Offline — showing cached comments"
-                : "Offline — this thread isn't packed"
-          }
+          message={offlineThreadMessage({
+            packedAt,
+            commentsPacked: packedComments,
+            commentCount,
+            hasCachedComments,
+          })}
           testID="thread-offline"
         />
       ) : null}

@@ -19,9 +19,16 @@ export interface PackState {
   packing: boolean;
   progress: PackProgress | null;
   source: PackSource | null;
+  /** When the slot was claimed (drives the live ETA). */
+  startedAt: number | null;
 }
 
-const IDLE: PackState = { packing: false, progress: null, source: null };
+const IDLE: PackState = {
+  packing: false,
+  progress: null,
+  source: null,
+  startedAt: null,
+};
 let state: PackState = IDLE;
 const listeners = new Set<() => void>();
 
@@ -30,9 +37,12 @@ function emit(): void {
 }
 
 /** Claim the pack slot. Returns false if a pack is already running. */
-export function beginPacking(source: PackSource): boolean {
+export function beginPacking(
+  source: PackSource,
+  now: number = Date.now(),
+): boolean {
   if (state.packing) return false;
-  state = { packing: true, progress: null, source };
+  state = { packing: true, progress: null, source, startedAt: now };
   emit();
   return true;
 }

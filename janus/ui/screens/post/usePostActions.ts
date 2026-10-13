@@ -82,7 +82,7 @@ export function usePostActions({
       }
       // Offline: keep the optimistic state, queue the vote for landing.
       if (isOffline()) {
-        enqueueVote(post.id, next);
+        enqueueVote(post.id, next, Date.now(), post.title);
         toastQueued("Queued — sends when you're online");
         votingRef.current = false;
         return;
@@ -93,7 +93,7 @@ export function usePostActions({
         // Transient connectivity (garage, tunnel): keep the optimistic state
         // and queue it — the outbox sends on reconnect.
         if (isConnectivityError(e)) {
-          enqueueVote(post.id, next);
+          enqueueVote(post.id, next, Date.now(), post.title);
           toastQueued("Queued — sends when you're back");
         } else {
           setVote(prevVote);

@@ -1,27 +1,41 @@
-import type { Post } from "../core/model";
-import type { SourceAdapter } from "../core/adapter";
+import type { Comment, Post } from "../core/model";
+import type { FeedQuery, SourceAdapter } from "../core/adapter";
 import type { PackPrefs } from "./packPrefs";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { listReadLater } from "./readLater";
 import { listAllSeries } from "./threadSeries";
 import { resolveSeriesEdition } from "./seriesResolve";
 import { COMMENTS_CACHE, commentsCacheKey } from "./contentCaches";
+import { communityFeedCacheKey, seedCommunityFeedPage } from "./feedCache";
 import {
-  beginPack,
+  beginPackSession,
+  finishPackSession,
+  getPackedItem,
+  isPackedSince,
+  rowBytes,
   upsertPackedItem,
   savePackedPost,
+  type PackedItem,
   type PackOrigin,
   type PackStatus,
+  type PackStopReason,
 } from "./offlinePack";
 
 /**
  * The plane-mode packer. Bulk-warms the stores the app ALREADY reads — the
  * shared comments cache (so PostScreen paints offline through its normal
  * path) and expo-image's disk cache (so `<Image>` finds the bytes) — for a
- * chosen scope: the Read Later queue, the newest edition of every followed
- * thread series, and a snapshot of the home feed. Cross-network by
- * construction: every target routes through `adapterForEntity` on its
- * JanusId, so a Lemmy thread packs exactly like a subreddit's.
+ * chosen scope: the Read Later queue, your Saved posts, the newest edition of
+ * every followed thread series, chosen communities, and a snapshot of the home
+ * feed. Cross-network by construction: every target routes through
+ * `adapterForEntity` on its JanusId, so a Lemmy thread packs exactly like a
+ * subreddit's.
+ *
+ * Refresh-in-place: a run never wipes the previous pack up front. Rows are
+ * upserted as they land; only a run that works through its whole list (or
+ * hits its size budget) prunes the rows it didn't touch. A run that's stopped,
+ * backgrounded or loses signal keeps old + new rows and leaves its session
+ * open, so "Continue" (`resume`) picks up where it left off.
  *
  * Pure orchestration over injected effects (prefetch, sleep, clock), so the
  * whole flight-bag flow is testable without a device. Pacing keeps Reddit
@@ -29,8 +43,16 @@ import {
  * backoff underneath as the hard floor.
  */
 
+const MB = 1024 * 1024;
+/** Image bytes assumed per file when the disk cache can't tell us. */
+export const EST_BYTES_PER_IMAGE = 120_000;
+/** Largest page each source serves (Lemmy rejects limit > 50). */
+const SOURCE_PAGE_CAP: Record<string, number> = { reddit: 100, lemmy: 50 };
+
 export interface PackScope {
   readLater: boolean;
+  /** Each signed-in account's server-side Saved posts (deps.savedSources). */
+  saved?: boolean;
   series: boolean;
   feedSnapshot: boolean;
   /** Specific communities to pack (JanusId + handle), beyond the home feed. */
@@ -45,6 +67,8 @@ export interface PackScope {
    * the user already agreed to leave the phone open and working.
    */
   aiScan?: boolean;
+  /** Stop adding threads once the pack holds this many bytes (unset = no limit). */
+  budgetBytes?: number;
 }
 
 /**
@@ -55,12 +79,14 @@ export interface PackScope {
 export function buildPackScope(prefs: PackPrefs, aiReady: boolean): PackScope {
   return {
     readLater: prefs.readLater,
+    saved: prefs.saved,
     series: prefs.series,
     feedSnapshot: prefs.feedSnapshot,
     communities: prefs.communities,
     communityLimit: prefs.communityLimit,
     includeImages: prefs.includeImages,
     aiScan: aiReady && prefs.aiScan,
+    budgetBytes: prefs.budgetMB > 0 ? prefs.budgetMB * MB : undefined,
   };
 }
 
@@ -70,6 +96,8 @@ export interface PackProgress {
   done: number;
   total: number;
   title: string;
+  /** Bytes packed so far this run. */
+  bytes?: number;
 }
 
 export interface PackSummary {
@@ -77,7 +105,16 @@ export interface PackSummary {
   packed: number;
   partial: number;
   failed: number;
+  /** The run ended before its list did (see `interrupted` for why). */
   cancelled: boolean;
+  /** Why the run ended early (unset when it finished). */
+  interrupted?: PackStopReason;
+  /** Threads already packed earlier in a resumed session (not re-fetched). */
+  skipped: number;
+  /** Bytes packed this run (text measured; images measured or estimated). */
+  bytes: number;
+  /** The size budget stopped the run (the pack is complete at that size). */
+  budgetReached: boolean;
 }
 
 export interface PackDeps {
@@ -89,12 +126,39 @@ export interface PackDeps {
   }) => SourceAdapter;
   /** The sort PostScreen will resolve for this post — cache-key parity. */
   resolveSort: (adapter: SourceAdapter, communityId: string) => Promise<string>;
-  /** Pull image bytes into expo-image's disk cache (Image.prefetch). */
+  /**
+   * Pull image bytes into expo-image's disk cache (Image.prefetch). Resolving
+   * `false` counts as a failure (that's how expo-image reports one).
+   */
   prefetchImage: (url: string) => Promise<unknown>;
+  /** Size of a prefetched image on disk, or null when unknown. */
+  imageBytes?: (url: string) => Promise<number | null>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   onProgress?: (p: PackProgress) => void;
   shouldStop?: () => boolean;
+  /** Why `shouldStop` fires (recorded on the session). Default "stopped". */
+  stopReason?: PackStopReason;
+  /** Connectivity probe: going offline mid-pack ends the run cleanly. */
+  isOffline?: () => boolean;
+  /** Awaited before each thread — e.g. wait while the app is backgrounded. */
+  gate?: () => Promise<void>;
+  /** Continue the open (interrupted) session instead of starting a new one. */
+  resume?: boolean;
+  /** Signed-in adapters whose Saved posts pack when `scope.saved`. */
+  savedSources?: SourceAdapter[];
+  /** Saved posts per account. */
+  savedLimit?: number;
+  /**
+   * The post sort a community feed opens with (FeedScreen parity), so the
+   * packed page can seed the page-1 feed cache under the key it'll read.
+   */
+  feedSortFor?: (
+    adapter: SourceAdapter,
+    communityId: string,
+  ) => Promise<string>;
+  /** Signed-in account ids — set to seed the page-1 feed cache. */
+  accountIds?: readonly string[];
   /** Posts per source in the feed snapshot. */
   feedLimit?: number;
   /** Max gallery images packed per post (thumbnails always pack). */
@@ -134,13 +198,45 @@ export function imageUrlsFor(post: Post, galleryCap = 10): string[] {
 }
 
 /** Rough item count for the scope (drives the "~N items · ~M min" estimate). */
-export function estimatePackTotal(scope: PackScope, feedLimit = 50): number {
+export function estimatePackTotal(
+  scope: PackScope,
+  feedLimit = 50,
+  opts: { savedSources?: number; savedLimit?: number } = {},
+): number {
   let n = 0;
   if (scope.readLater) n += listReadLater().length;
+  if (scope.saved) n += (opts.savedSources ?? 0) * (opts.savedLimit ?? 50);
   if (scope.series) n += listAllSeries().length;
   n += (scope.communities?.length ?? 0) * (scope.communityLimit ?? 25);
   if (scope.feedSnapshot) n += feedLimit * 2;
   return n;
+}
+
+/**
+ * Up to `limit` posts from one listing, paging at the source's cap — a single
+ * `limit: 100` request is rejected by Lemmy (max 50), which used to sink the
+ * whole Lemmy side of a 100-post snapshot.
+ */
+export async function fetchPostsUpTo(
+  adapter: SourceAdapter,
+  query: FeedQuery,
+  limit: number,
+  pace: () => Promise<void> = async () => {},
+): Promise<{ items: Post[]; nextCursor?: string | number }> {
+  const cap = SOURCE_PAGE_CAP[adapter.source] ?? 50;
+  const items: Post[] = [];
+  let cursor: string | number | undefined;
+  while (items.length < limit) {
+    const page = await adapter.getFeed(query, {
+      limit: Math.min(cap, limit - items.length),
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    items.push(...page.items);
+    cursor = page.nextCursor as string | number | undefined;
+    if (cursor === undefined || page.items.length === 0) break;
+    if (items.length < limit) await pace();
+  }
+  return { items: items.slice(0, limit), nextCursor: cursor };
 }
 
 interface PackTarget {
@@ -148,23 +244,37 @@ interface PackTarget {
   origin: PackOrigin;
 }
 
+const isPost = (x: Post | Comment): x is Post =>
+  typeof (x as Post).title === "string" && Array.isArray((x as Post).media);
+
+/** A gather step that failed: its old rows are kept, not pruned. */
+type FailedGather = (row: PackedItem) => boolean;
+
 async function collectTargets(
   scope: PackScope,
-  deps: Required<Pick<PackDeps, "sleep" | "paceMs" | "feedLimit">> & PackDeps,
-): Promise<{ targets: PackTarget[]; unreachable: number }> {
+  deps: Required<Pick<PackDeps, "sleep" | "paceMs" | "feedLimit" | "now">> &
+    PackDeps,
+): Promise<{
+  targets: PackTarget[];
+  unreachable: number;
+  keepStale: FailedGather[];
+}> {
   const targets: PackTarget[] = [];
+  const keepStale: FailedGather[] = [];
   let unreachable = 0;
   const stopped = () => deps.shouldStop?.() === true;
+  const gather = (title: string) =>
+    deps.onProgress?.({
+      phase: "gather",
+      done: targets.length,
+      total: 0,
+      title,
+    });
 
   if (scope.readLater) {
     for (const entry of listReadLater()) {
       if (stopped()) break;
-      deps.onProgress?.({
-        phase: "gather",
-        done: targets.length,
-        total: 0,
-        title: entry.title,
-      });
+      gather(entry.title);
       try {
         const parts = parseId(entry.id as JanusId);
         const adapter = deps.adapterForEntity({
@@ -177,15 +287,43 @@ async function collectTargets(
         });
       } catch {
         unreachable++;
-        upsertPackedItem({
-          id: entry.id,
-          title: entry.title,
-          community: entry.community,
-          source: entry.source,
-          commentCount: entry.commentCount,
-          origin: "readLater",
-          status: "failed",
+        const prior = getPackedItem(entry.id);
+        if (prior && prior.status !== "failed") {
+          // Still on the list — keep the copy we have rather than losing it
+          // to a transient failure.
+          upsertPackedItem({ ...prior, packedAt: deps.now() });
+        } else {
+          upsertPackedItem({
+            id: entry.id,
+            title: entry.title,
+            community: entry.community,
+            source: entry.source,
+            commentCount: entry.commentCount,
+            origin: "readLater",
+            status: "failed",
+            packedAt: deps.now(),
+          });
+        }
+      }
+      await deps.sleep(deps.paceMs);
+    }
+  }
+
+  if (scope.saved) {
+    for (const adapter of deps.savedSources ?? []) {
+      if (stopped()) break;
+      gather("your saved posts");
+      try {
+        const page = await adapter.getUserContent(adapter.account.id, "saved", {
+          limit: deps.savedLimit ?? 50,
         });
+        for (const item of page.items)
+          if (isPost(item)) targets.push({ post: item, origin: "saved" });
+      } catch {
+        unreachable++;
+        keepStale.push(
+          (r) => r.origin === "saved" && r.source === adapter.source,
+        );
       }
       await deps.sleep(deps.paceMs);
     }
@@ -194,12 +332,7 @@ async function collectTargets(
   if (scope.series) {
     for (const series of listAllSeries()) {
       if (stopped()) break;
-      deps.onProgress?.({
-        phase: "gather",
-        done: targets.length,
-        total: 0,
-        title: series.label,
-      });
+      gather(series.label);
       try {
         const parts = parseId(series.communityId as JanusId);
         const adapter = deps.adapterForEntity({
@@ -217,6 +350,9 @@ async function collectTargets(
         if (newest) targets.push({ post: newest, origin: "series" });
       } catch {
         unreachable++;
+        keepStale.push(
+          (r) => r.origin === "series" && r.communityId === series.communityId,
+        );
       }
       await deps.sleep(deps.paceMs);
     }
@@ -225,29 +361,41 @@ async function collectTargets(
   if (scope.communities?.length) {
     for (const c of scope.communities) {
       if (stopped()) break;
-      deps.onProgress?.({
-        phase: "gather",
-        done: targets.length,
-        total: 0,
-        title: c.handle,
-      });
+      gather(c.handle);
       try {
         const parts = parseId(c.id as JanusId);
         const adapter = deps.adapterForEntity({
           source: parts.source as SourceKind,
           instance: parts.instance,
         });
-        const page = await adapter.getFeed(
-          {
-            communityId: c.id as JanusId,
-            sort: adapter.capabilities.sorts.feed[0]?.id,
-          },
-          { limit: scope.communityLimit ?? 25 },
+        const sort =
+          (await deps.feedSortFor?.(adapter, c.id).catch(() => "")) ||
+          adapter.capabilities.sorts.feed[0]?.id;
+        const page = await fetchPostsUpTo(
+          adapter,
+          { communityId: c.id as JanusId, sort },
+          scope.communityLimit ?? 25,
+          () => deps.sleep(deps.paceMs),
         );
         for (const post of page.items)
           targets.push({ post, origin: "community" });
+        // Seed the page-1 feed cache under the key the community screen
+        // reads, so it opens instantly after landing (and offline).
+        if (deps.accountIds && sort)
+          seedCommunityFeedPage(
+            communityFeedCacheKey({
+              accountIds: deps.accountIds,
+              communityId: c.id,
+              sort,
+            }),
+            page,
+            deps.now(),
+          );
       } catch {
         unreachable++;
+        keepStale.push(
+          (r) => r.origin === "community" && r.communityId === c.id,
+        );
       }
       await deps.sleep(deps.paceMs);
     }
@@ -256,22 +404,22 @@ async function collectTargets(
   if (scope.feedSnapshot && !stopped()) {
     for (const adapter of [deps.reddit, deps.lemmy]) {
       if (stopped()) break;
-      deps.onProgress?.({
-        phase: "gather",
-        done: targets.length,
-        total: 0,
-        title: "your feed",
-      });
+      gather("your feed");
       try {
         // Mirrors feedSources' "subscribed" mode per source.
         const listingType = adapter.source === "reddit" ? "home" : "Subscribed";
-        const page = await adapter.getFeed(
+        const page = await fetchPostsUpTo(
+          adapter,
           { listingType, sort: adapter.capabilities.sorts.feed[0]?.id },
-          { limit: deps.feedLimit },
+          deps.feedLimit,
+          () => deps.sleep(deps.paceMs),
         );
         for (const post of page.items) targets.push({ post, origin: "feed" });
       } catch {
         unreachable++;
+        keepStale.push(
+          (r) => r.origin === "feed" && r.source === adapter.source,
+        );
       }
       await deps.sleep(deps.paceMs);
     }
@@ -286,7 +434,7 @@ async function collectTargets(
     seen.add(k);
     return true;
   });
-  return { targets: deduped, unreachable };
+  return { targets: deduped, unreachable, keepStale };
 }
 
 export async function runPack(
@@ -305,8 +453,8 @@ export async function runPack(
   };
   const stopped = () => deps.shouldStop?.() === true;
 
-  beginPack(now());
-  const { targets, unreachable } = await collectTargets(scope, full);
+  const sessionStart = beginPackSession(now(), { resume: deps.resume });
+  const { targets, unreachable, keepStale } = await collectTargets(scope, full);
 
   const summary: PackSummary = {
     total: targets.length,
@@ -314,20 +462,43 @@ export async function runPack(
     partial: 0,
     failed: unreachable,
     cancelled: false,
+    skipped: 0,
+    bytes: 0,
+    budgetReached: false,
   };
+  let reason: PackStopReason | undefined;
 
   let done = 0;
   for (const target of targets) {
+    await deps.gate?.();
     if (stopped()) {
-      summary.cancelled = true;
+      reason = deps.stopReason ?? "stopped";
+      break;
+    }
+    if (deps.isOffline?.()) {
+      // Signal's gone (boarding): stop cleanly rather than overwrite good
+      // rows with comment-less "partial" ones.
+      reason = "offline";
+      break;
+    }
+    if (scope.budgetBytes && summary.bytes >= scope.budgetBytes) {
+      summary.budgetReached = true;
       break;
     }
     const { post, origin } = target;
+    if (deps.resume && isPackedSince(post.id, sessionStart)) {
+      // Landed before the interruption — don't fetch it twice.
+      summary.skipped++;
+      summary.bytes += rowBytes(getPackedItem(post.id)!);
+      done++;
+      continue;
+    }
     deps.onProgress?.({
       phase: "pack",
       done,
       total: targets.length,
       title: post.title,
+      bytes: summary.bytes,
     });
 
     const parts = parseId(post.id as JanusId);
@@ -338,6 +509,9 @@ export async function runPack(
 
     let status: PackStatus = "packed";
     savePackedPost(post);
+    let textBytes = JSON.stringify(post).length;
+    let packedSort: string | undefined;
+    let commentsPacked: number | undefined;
     const judge = async (text?: string) => {
       if (!scope.aiScan || !deps.judgeText) return;
       if (!text?.trim() || stopped()) return;
@@ -359,6 +533,9 @@ export async function runPack(
         page,
         now(),
       );
+      packedSort = sort;
+      commentsPacked = page.items.length;
+      textBytes += JSON.stringify(page).length;
       if (scope.aiScan && deps.judgeText) {
         // Pre-judge the thread's highest-leverage comments so the pack opens
         // with chips (and the user's policy) already applied, fully offline.
@@ -371,12 +548,25 @@ export async function runPack(
     } catch {
       status = "partial";
     }
+    let imagesPacked = 0;
+    let imagesFailed = 0;
+    let imageBytes = 0;
     if (scope.includeImages !== false) {
       for (const url of imageUrlsFor(post, full.galleryCap ?? 10)) {
         if (stopped()) break;
         try {
-          await deps.prefetchImage(url);
+          if ((await deps.prefetchImage(url)) === false)
+            throw new Error("prefetch failed");
+          imagesPacked++;
+          const measured = deps.imageBytes
+            ? await deps.imageBytes(url).catch(() => null)
+            : null;
+          imageBytes +=
+            typeof measured === "number" && measured > 0
+              ? measured
+              : EST_BYTES_PER_IMAGE;
         } catch {
+          imagesFailed++;
           if (status === "packed") status = "partial";
         }
       }
@@ -390,7 +580,17 @@ export async function runPack(
       commentCount: post.commentCount,
       origin,
       status,
+      packedAt: now(),
+      communityId: post.community.id,
+      sort: packedSort,
+      commentsPacked,
+      imagesPacked,
+      imagesFailed,
+      imagesSkipped: scope.includeImages === false,
+      textBytes,
+      imageBytes,
     });
+    summary.bytes += textBytes + imageBytes;
     if (status === "packed") summary.packed++;
     else summary.partial++;
 
@@ -400,9 +600,19 @@ export async function runPack(
       done,
       total: targets.length,
       title: post.title,
+      bytes: summary.bytes,
     });
     if (done < targets.length) await sleep(full.paceMs);
   }
 
+  if (reason) {
+    summary.cancelled = true;
+    summary.interrupted = reason;
+  }
+  finishPackSession(now(), {
+    complete: !reason,
+    reason,
+    keep: (row) => keepStale.some((k) => k(row)),
+  });
   return summary;
 }

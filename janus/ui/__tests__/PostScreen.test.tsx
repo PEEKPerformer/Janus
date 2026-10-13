@@ -128,7 +128,7 @@ describe("PostScreen", () => {
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     expect(
-      await screen.findByText("Offline — showing cached comments"),
+      await screen.findByText("Offline · from your recent browsing"),
     ).toBeTruthy();
   });
 
@@ -214,7 +214,7 @@ describe("PostScreen", () => {
       lemmy: { getComments: async () => ({ items: comments }) },
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
-    expect(await screen.findByText(/Offline — packed/)).toBeTruthy();
+    expect(await screen.findByText(/Offline · from your pack/)).toBeTruthy();
   });
 
   it("surfaces a gentle 'Sign in to vote' toast when an anonymous vote fails", async () => {

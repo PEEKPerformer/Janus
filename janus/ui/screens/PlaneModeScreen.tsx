@@ -1,91 +1,81 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  Alert,
-  Pressable,
-  StyleSheet,
-  View,
-  type ViewStyle,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Image } from "expo-image";
-import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import { Paths } from "expo-file-system";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
 import { useAsync, useOffline, usePackState } from "../hooks";
-import { radius, spacing, useTheme } from "../theme";
-import { compactNumber, spokenQuantity, spokenRelativeTime } from "../format";
+import { spacing, useTheme } from "../theme";
 import { useAnnounce } from "../a11y";
-import { progressBarA11y, useProgressAnnouncements } from "../progressA11y";
+import { useProgressAnnouncements } from "../progressA11y";
 import { Icon } from "../components/Icon";
 import { EmptyView } from "../components/StateViews";
 import { Button } from "../components/Button";
-import { IconButton } from "../components/IconButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { SettingsGroup } from "../components/ListGroup";
-import { ListRow, type RowPosition } from "../components/ListRow";
-import { JText } from "../components/JText";
+import { ListRow } from "../components/ListRow";
 import { Banner } from "../components/Banner";
+import { showToast } from "../components/Toast";
 import {
   ActionRow,
   SegmentedRow,
   ToggleRow,
   type ChoiceOption,
 } from "../components/SettingRows";
-import { Wormhole } from "../components/Wormhole";
+import { CommunityPicker } from "../components/CommunityPicker";
+import { maybeAutoPack, maybeExpirePack } from "../backgroundPack";
+import { packSummaryMessage } from "../planeCopy";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
-import { resolveCommentSort } from "../../app/commentSortResolve";
+import { loadFavorites } from "../../app/communityAffinity";
 import {
   getPackPrefs,
   setPackPrefs,
   togglePackCommunity,
+  PACK_BUDGETS_MB,
+  PACK_REFRESH_LABELS,
   type PackPrefs,
 } from "../../app/packPrefs";
-import { CommunityPicker } from "../components/CommunityPicker";
-import { maybeAutoPack } from "../backgroundPack";
+import { buildPackScope, estimatePackTotal } from "../../app/packer";
 import {
-  runPack,
-  buildPackScope,
-  estimatePackTotal,
-  type PackScope,
-  type PackSummary,
-} from "../../app/packer";
+  bytesPerThread,
+  estimatePack,
+  formatBytes,
+  packFreshness,
+  planSmartPack,
+  MB,
+} from "../../app/packPlanner";
 import {
-  beginPacking,
-  endPacking,
-  reportPackProgress,
-} from "../../app/packLock";
-import {
-  getPackManifest,
-  getPackedPost,
   clearPack,
+  getPackedPost,
+  packBreakdown,
+  packStats,
+  removePackedItem,
   type PackedItem,
 } from "../../app/offlinePack";
+import { drainOutbox } from "../../app/outbox";
+import { aiLensStatus } from "../../app/aiLensService";
 import {
-  listOutbox,
-  removeOutboxEntry,
-  drainOutbox,
-  type OutboxEntry,
-} from "../../app/outbox";
-import { aiLensStatus, checkTextWithAiLens } from "../../app/aiLensService";
+  browsingCacheStats,
+  clearBrowsingCache,
+} from "../../app/browsingCache";
 import { useReadableInsets } from "../layout";
+import { usePackManifest, useOutboxEntries } from "./plane/usePlaneData";
+import { usePackRunner } from "./plane/usePackRunner";
+import { PackingProgress } from "./plane/PackingProgress";
+import { PackSummaryCard } from "./plane/PackSummaryCard";
+import { FlightReadyCard, budgetLabel } from "./plane/FlightReadyCard";
+import { PreflightChecklist } from "./plane/PreflightChecklist";
+import { OutboxSection } from "./plane/OutboxSection";
+import { StorageSection } from "./plane/StorageSection";
+import { PackedRow } from "./plane/PackedRow";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PlaneMode">;
-
-/** Rough wall-clock per packed thread (comments call + media), for the estimate. */
-const EST_MS_PER_ITEM = 1500;
 
 const FEED_LIMITS: readonly ChoiceOption<string>[] = [25, 50, 100].map((n) => ({
   id: String(n),
@@ -94,24 +84,55 @@ const FEED_LIMITS: readonly ChoiceOption<string>[] = [25, 50, 100].map((n) => ({
 const COMMUNITY_LIMITS: readonly ChoiceOption<string>[] = [10, 25, 50].map(
   (n) => ({ id: String(n), label: String(n) }),
 );
-const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = [
-  { id: "off", label: "Off" },
-  { id: "onOpen", label: "On open" },
-  { id: "background", label: "Background" },
+const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = (
+  ["off", "onOpen", "background"] as const
+).map((id) => ({ id, label: PACK_REFRESH_LABELS[id] }));
+const SIZE_LIMITS: readonly ChoiceOption<string>[] = [
+  { id: "0", label: "No limit" },
+  ...PACK_BUDGETS_MB.map((mb) => ({ id: String(mb), label: budgetLabel(mb) })),
 ];
+/** The flight card's budget when the user hasn't picked one. */
+const DEFAULT_SMART_BUDGET_MB = 300;
+
+const AUTO_REFRESH_FOOTER: Record<PackPrefs["autoRefresh"], string> = {
+  off: "Janus only packs when you tap Pack.",
+  onOpen:
+    "When your pack is over 6 hours old, opening Plane Mode refreshes it.",
+  background:
+    "While you're using Janus, a pack over 6 hours old refreshes quietly. Nothing runs while Janus is closed.",
+};
+
+function freeDiskBytes(): number | null {
+  try {
+    const n = (Paths as unknown as { availableDiskSpace?: number })
+      .availableDiskSpace;
+    return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Read Later, Saved, your feed and 6 favorite communities" */
+function contentsLine(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "Your feed";
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
 
 /**
  * Plane Mode — pack your reading before a flight, then read (and interact)
  * fully offline. Packing bulk-warms the same caches the app already reads:
  * comments into the shared SWR cache, images into expo-image's disk cache.
- * The packed list below doubles as the offline browsing surface, and the
- * outbox shows what will send when you're back online. Cross-network like
+ *
+ * Top to bottom: what's onboard (summary + Continue), the one-tap "Get ready
+ * for a flight" plan sized to a budget, a pre-flight checklist, the fine
+ * controls, what's waiting to send, storage, and the packed threads
+ * themselves (tap to read, long-press to remove). Cross-network like
  * everything else: Reddit threads and Lemmy threads pack identically.
  */
 export function PlaneModeScreen({ navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
-  const { adapters, adapterForEntity } = useAdapters();
+  const { adapters, adapterForEntity, manager } = useAdapters();
   const { settings } = useSettings();
   const offline = useOffline();
 
@@ -120,90 +141,114 @@ export function PlaneModeScreen({ navigation }: Props) {
   const patch = (p: Partial<PackPrefs>) => setPrefsState(setPackPrefs(p));
   const [pickerOpen, setPickerOpen] = useState(false);
   const aiReady = aiLensStatus() === "ready";
-  const scope: PackScope = buildPackScope(prefs, aiReady);
-  // Packing state is process-wide now (the background refresher can start one
+  // Packing state is process-wide (the background refresher can start one
   // too), so read it from the shared store rather than local useState.
   const packState = usePackState();
-  const packing = packState.packing;
-  const progress = packState.progress;
-  const packSource = packState.source;
-  const [summary, setSummary] = useState<PackSummary | null>(null);
-  const [version, setVersion] = useState(0);
-  const stopRef = useRef(false);
+  const { packing, progress, source: packSource } = packState;
+  const runner = usePackRunner();
+  const signedIn = manager?.signedInAdapters() ?? [];
+  const [storageTick, setStorageTick] = useState(0);
 
   const ready = useAsync(
     () => Promise.all([initReadLater(), initThreadSeries()]).then(() => true),
     [],
   );
+  const favorites = useAsync(() => loadFavorites(Date.now(), 12), []);
 
   useFocusEffect(
     useCallback(() => {
-      setVersion((v) => v + 1);
+      // Auto-delete (online only) before anything reads the manifest.
+      maybeExpirePack();
+      setStorageTick((n) => n + 1);
     }, []),
   );
 
-  const manifest = useMemo(() => {
-    void version;
-    void packing;
-    return getPackManifest();
-  }, [version, packing]);
-  const outbox = useMemo(() => {
-    void version;
-    void offline;
-    return listOutbox();
-  }, [version, offline]);
+  const manifest = usePackManifest();
+  const outbox = useOutboxEntries();
+  const items = manifest?.items ?? [];
+  const stats = useMemo(() => packStats(items), [items]);
+  const groups = useMemo(() => packBreakdown(items), [items]);
+  const perThread = useMemo(() => bytesPerThread(items), [items]);
+  const openSession =
+    manifest?.session && !manifest.session.complete ? manifest.session : null;
+  const now = Date.now();
 
   const readLaterCount = ready.data ? listReadLater().length : 0;
   const seriesCount = ready.data ? listAllSeries().length : 0;
-  const estimate = ready.data ? estimatePackTotal(scope, prefs.feedLimit) : 0;
-  const estimateMin = Math.max(
-    1,
-    Math.ceil((estimate * EST_MS_PER_ITEM) / 60_000),
+
+  // --- The one-tap plan, sized to the chosen budget ------------------------
+  const smartBudgetMB = prefs.budgetMB || DEFAULT_SMART_BUDGET_MB;
+  const plan = useMemo(
+    () =>
+      planSmartPack({
+        budgetMB: smartBudgetMB,
+        favorites: (favorites.data ?? []).map((f) => ({
+          id: f.id,
+          handle: f.handle,
+          source: f.source,
+        })),
+        current: prefs.communities,
+        readLaterCount,
+        seriesCount,
+        savedSources: signedIn.length,
+        perThread,
+      }),
+    [
+      smartBudgetMB,
+      favorites.data,
+      prefs.communities,
+      readLaterCount,
+      seriesCount,
+      signedIn.length,
+      perThread,
+    ],
+  );
+  const planPrefs: PackPrefs = { ...prefs, ...plan };
+  const savedOpts = { savedSources: signedIn.length };
+  const smartEstimate = estimatePack({
+    threads: ready.data
+      ? estimatePackTotal(
+          buildPackScope(planPrefs, aiReady),
+          planPrefs.feedLimit,
+          savedOpts,
+        )
+      : 0,
+    includeImages: planPrefs.includeImages,
+    perThread,
+    budgetBytes: smartBudgetMB * MB,
+  });
+  const contents = contentsLine(
+    [
+      readLaterCount > 0 ? "Read Later" : "",
+      planPrefs.saved ? "Saved" : "",
+      seriesCount > 0 ? "followed series" : "",
+      "your feed",
+      planPrefs.communities.length > 0
+        ? `${planPrefs.communities.length} favorite ${
+            planPrefs.communities.length === 1 ? "community" : "communities"
+          }`
+        : "",
+    ].filter(Boolean),
   );
 
-  const startPack = async () => {
-    if (offline) return;
-    // Claim the shared slot; bail (with feedback shown elsewhere) if a background
-    // refresh is already mid-flight.
-    if (!beginPacking("manual")) return;
-    stopRef.current = false;
-    setSummary(null);
-    try {
-      await activateKeepAwakeAsync("janus-pack");
-    } catch {
-      /* keep-awake is best-effort */
-    }
-    try {
-      const result = await runPack(scope, {
-        reddit: adapters.reddit,
-        lemmy: adapters.lemmy,
-        adapterForEntity,
-        resolveSort: (adapter, communityId) =>
-          resolveCommentSort({
-            sorts: adapter.capabilities.sorts.comment,
-            preferred: settings.defaultCommentSort,
-            communityId,
-            rememberCommunitySort: settings.rememberCommunitySort,
-          }),
-        prefetchImage: (url) => Image.prefetch(url),
-        judgeText:
-          aiReady && prefs.aiScan
-            ? (text) => checkTextWithAiLens(text)
-            : undefined,
-        feedLimit: prefs.feedLimit,
-        onProgress: reportPackProgress,
-        shouldStop: () => stopRef.current,
-      });
-      setSummary(result);
-    } finally {
-      try {
-        void deactivateKeepAwake("janus-pack");
-      } catch {
-        /* best-effort */
-      }
-      endPacking();
-      setVersion((v) => v + 1);
-    }
+  // --- The hand-tuned pack ---------------------------------------------------
+  const customEstimate = estimatePack({
+    threads: ready.data
+      ? estimatePackTotal(
+          buildPackScope(prefs, aiReady),
+          prefs.feedLimit,
+          savedOpts,
+        )
+      : 0,
+    includeImages: prefs.includeImages,
+    perThread,
+    budgetBytes: prefs.budgetMB ? prefs.budgetMB * MB : undefined,
+  });
+
+  const packSmart = () => {
+    const next = setPackPrefs(plan);
+    setPrefsState(next);
+    void runner.start(next);
   };
 
   // Auto-refresh a stale pack when you open Plane Mode (onOpen or background
@@ -212,79 +257,121 @@ export function PlaneModeScreen({ navigation }: Props) {
   // online / single-slot gates, so these re-runs are safe no-ops.
   useEffect(() => {
     if (!ready.data) return;
-    void maybeAutoPack({ adapters, adapterForEntity, settings });
+    void maybeAutoPack({
+      adapters,
+      adapterForEntity,
+      settings,
+      signedIn: manager?.signedInAdapters(),
+    });
   }, [
-    manifest,
+    manifest?.packedAt,
     prefs.autoRefresh,
     offline,
     ready.data,
     adapters,
     adapterForEntity,
     settings,
+    manager,
   ]);
 
   const openPacked = (item: PackedItem) => {
-    const post = getPackedPost(item.id);
+    const post = item.status === "failed" ? null : getPackedPost(item.id);
     if (post) navigation.navigate("Post", { post });
     else
       Alert.alert(
-        "Not packed",
-        "This thread didn't finish packing — re-pack when you're online.",
+        "Not in your pack",
+        "This thread couldn't be reached while packing. Refresh the pack when you're online to try again.",
       );
   };
 
-  const confirmClear = () => {
-    Alert.alert("Clear pack", "Remove all packed threads?", [
+  const confirmRemoveItem = (item: PackedItem) =>
+    Alert.alert("Remove from pack?", item.title, [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Clear",
+        text: "Remove",
         style: "destructive",
-        onPress: () => {
-          clearPack();
-          setVersion((v) => v + 1);
-        },
+        onPress: () => removePackedItem(item.id),
       },
     ]);
-  };
 
-  const sendOutboxNow = async () => {
-    const result = await drainOutbox(adapterForEntity);
-    setVersion((v) => v + 1);
-    if (result.failed > 0)
-      Alert.alert(
-        "Some didn't send",
-        `${result.sent} sent, ${result.failed} failed — they'll retry next time.`,
-      );
-  };
+  const confirmDeletePack = () =>
+    Alert.alert(
+      "Delete pack?",
+      `Removes ${stats.threads} packed thread${stats.threads === 1 ? "" : "s"}. Images age out of the system image cache on their own. Your recent browsing isn't affected.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            clearPack();
+            setStorageTick((n) => n + 1);
+          },
+        },
+      ],
+    );
 
-  const items = manifest?.items ?? [];
+  const confirmClearBrowsing = () =>
+    Alert.alert(
+      "Clear cached browsing data?",
+      "Removes saved copies of feeds, threads, profiles and your inbox. Your pack isn't affected.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Clear",
+          style: "destructive",
+          onPress: () => {
+            clearBrowsingCache();
+            setStorageTick((n) => n + 1);
+            showToast({
+              message: "Cached browsing data cleared",
+              icon: "checkmark-circle",
+              tone: "success",
+            });
+          },
+        },
+      ],
+    );
+
+  const sendOutboxNow = () => void drainOutbox(adapterForEntity, "manual");
+
+  // Storage numbers (re-measured on focus and after a clear/pack).
+  const storage = useMemo(() => {
+    void storageTick;
+    void packing;
+    const browsing = browsingCacheStats().bytes;
+    // Packed comment pages live in the shared comments cache; don't count
+    // them twice.
+    const packedText = items.reduce((n, i) => n + (i.textBytes ?? 0), 0);
+    return {
+      browsingBytes: Math.max(0, browsing - packedText),
+      freeBytes: freeDiskBytes(),
+    };
+  }, [storageTick, packing, items]);
+
+  const summaryText = runner.summary
+    ? packSummaryMessage(runner.summary)
+    : null;
+  const manualPacking = packing && packSource === "manual";
   const pct =
     progress && progress.phase === "pack" && progress.total > 0
       ? progress.done / progress.total
       : 0;
-  const progressText = progress
-    ? progress.phase === "gather"
-      ? `Gathering… ${progress.title}`
-      : `${progress.done} / ${progress.total} · ${progress.title}`
-    : "Starting…";
-  const summaryText = summary
-    ? `${summary.cancelled ? "Stopped early — " : ""}${summary.packed} packed${
-        summary.partial > 0 ? `, ${summary.partial} partial` : ""
-      }${summary.failed > 0 ? `, ${summary.failed} unreachable` : ""}.`
-    : null;
-
   // VoiceOver (A20): a manual pack runs for minutes behind a takeover —
   // speak its start and each quarter; the summary covers done vs stopped.
-  useProgressAnnouncements(
-    "Packing",
-    packing && packSource === "manual" ? pct : null,
-  );
+  useProgressAnnouncements("Packing", manualPacking ? pct : null);
   useAnnounce(summaryText);
 
   const toggle = (
     label: string,
     hint: string,
-    key: "readLater" | "series" | "feedSnapshot" | "includeImages" | "aiScan",
+    key:
+      | "readLater"
+      | "saved"
+      | "series"
+      | "feedSnapshot"
+      | "includeImages"
+      | "aiScan",
   ) => (
     <ToggleRow
       label={label}
@@ -296,320 +383,271 @@ export function PlaneModeScreen({ navigation }: Props) {
     />
   );
 
-  const outboxLabel = (entry: OutboxEntry): string => {
-    if (entry.action.kind === "vote") {
-      const v = entry.action.vote;
-      return v > 0 ? "Upvote" : v < 0 ? "Downvote" : "Remove vote";
-    }
-    return `Reply on “${entry.action.postTitle}”`;
-  };
+  const customSummary = `~${customEstimate.threads} threads · ~${formatBytes(
+    customEstimate.bytes,
+  )} · ~${customEstimate.minutes} min`;
 
-  const bgMode = prefs.autoRefresh === "background";
-  // Manual packs take over the whole screen, so the only way the pack button
-  // is visible while packing is a background refresh in flight.
-  const packDisabled = offline || estimate === 0 || packing;
+  const header = manualPacking ? (
+    <PackingProgress
+      progress={progress}
+      startedAt={packState.startedAt}
+      onStop={runner.stop}
+    />
+  ) : (
+    <View style={{ paddingTop: t.spacing.sm }}>
+      {packing && packSource === "background" ? (
+        <Banner
+          tone="info"
+          icon="sync-outline"
+          message={
+            progress && progress.phase !== "gather"
+              ? `Refreshing your pack… ${progress.done} of ${progress.total}`
+              : "Refreshing your pack…"
+          }
+          style={styles.banner}
+          testID="pack-refreshing"
+        />
+      ) : null}
+      {offline ? (
+        <Banner
+          tone="warning"
+          icon="airplane"
+          message={
+            items.length > 0
+              ? `You're offline — open any feed to read your pack, or pick a thread below.${
+                  outbox.length > 0
+                    ? ` ${outbox.length} queued ${
+                        outbox.length === 1 ? "action" : "actions"
+                      } will send when you're back.`
+                    : ""
+                }`
+              : "You're offline. Packing needs a connection — feeds and threads you've browsed recently still open."
+          }
+          style={styles.banner}
+          testID="pack-offline"
+        />
+      ) : null}
 
-  const header = (
-    <View>
-      {packing && packSource === "manual" ? (
-        <View style={styles.packingWrap}>
-          <Wormhole />
-          <JText variant="title" style={{ marginTop: 18, textAlign: "center" }}>
-            Packing for your flight
-          </JText>
-          <JText
-            variant="small"
-            tone="secondary"
-            style={{ marginTop: 6, textAlign: "center" }}
-          >
-            Leave Janus open — about {estimateMin} min. Threads, comments and
-            images are coming aboard.
-          </JText>
-          <View
-            {...progressBarA11y(
-              "Packing progress",
-              pct,
-              progress && progress.phase === "pack"
-                ? `${progress.done} of ${progress.total} threads`
-                : "gathering threads",
-            )}
-            style={[styles.progressTrack, { backgroundColor: t.colors.border }]}
-          >
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  backgroundColor: t.colors.accent,
-                  width: `${Math.round(pct * 100)}%`,
-                },
-              ]}
-            />
-          </View>
-          <JText
-            variant="small"
-            tone="tertiary"
-            numberOfLines={1}
-            // The bar's value carries the count; "12 / 40" reads badly.
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            {progressText}
-          </JText>
-          <Button
-            title="Stop"
-            variant="secondary"
-            accessibilityLabel="Stop packing"
-            onPress={() => {
-              stopRef.current = true;
-            }}
-            style={{ marginTop: t.spacing.lg }}
+      {manifest && (items.length > 0 || openSession) ? (
+        <PackSummaryCard
+          packedAt={manifest.packedAt}
+          stats={stats}
+          freshness={packFreshness(manifest.packedAt, now)}
+          openSession={openSession}
+          offline={offline}
+          busy={packing}
+          onContinue={() => void runner.start(prefs, { resume: true })}
+          onRefresh={() => void runner.start(prefs)}
+        />
+      ) : null}
+
+      <FlightReadyCard
+        budgetMB={smartBudgetMB}
+        onBudget={(mb) => patch({ budgetMB: mb })}
+        estimate={smartEstimate}
+        contents={contents}
+        includeImages={planPrefs.includeImages}
+        offline={offline}
+        busy={packing}
+        onPack={packSmart}
+      />
+
+      <PreflightChecklist
+        state={{
+          includeImages: planPrefs.includeImages,
+          aiScanWanted: prefs.aiScan,
+          aiReady,
+          freeBytes: storage.freeBytes,
+          plannedBytes: smartEstimate.bytes,
+          outboxCount: outbox.length,
+        }}
+        onOpenAiLens={() => navigation.navigate("AiLens")}
+      />
+
+      <SectionHeader title="Customize" />
+      <SettingsGroup
+        first
+        header="What to pack"
+        footer="Threads pack with their top 100 comments, ready to read with zero signal. To pack one specific thread, add it to Read Later."
+      >
+        {toggle(
+          `Read Later (${readLaterCount})`,
+          "Your queue — the flight reading list",
+          "readLater",
+        )}
+        {signedIn.length > 0
+          ? toggle("Saved posts", "What you've saved on your accounts", "saved")
+          : null}
+        {toggle(
+          `Followed series (${seriesCount})`,
+          "Newest edition of each megathread",
+          "series",
+        )}
+        {toggle(
+          "Feed snapshot",
+          "Top posts from each network's home feed",
+          "feedSnapshot",
+        )}
+        {prefs.feedSnapshot ? (
+          <SegmentedRow
+            label="Posts per network"
+            value={String(prefs.feedLimit)}
+            options={FEED_LIMITS}
+            onChange={(v) => patch({ feedLimit: Number(v) })}
+            disabled={packing}
+            testID="pack-feed-limit"
           />
-        </View>
-      ) : (
-        <View style={{ paddingTop: t.spacing.sm }}>
-          {packing && packSource === "background" ? (
-            <Banner
-              tone="info"
-              icon="sync-outline"
-              message={
-                progress && progress.phase !== "gather"
-                  ? `Auto-refreshing… ${progress.done}/${progress.total}`
-                  : "Auto-refreshing your pack…"
-              }
-              style={styles.banner}
-              testID="pack-refreshing"
-            />
-          ) : null}
-          {offline ? (
-            <Banner
-              tone="warning"
-              icon="airplane"
-              message={`You're offline — your pack is below.${
-                outbox.length > 0
-                  ? ` ${outbox.length} queued ${
-                      outbox.length === 1 ? "action" : "actions"
-                    } will send when you're back.`
-                  : ""
-              }`}
-              style={styles.banner}
-              testID="pack-offline"
-            />
-          ) : null}
+        ) : null}
+      </SettingsGroup>
 
-          <SettingsGroup
-            first
-            header="What to pack"
-            footer="Threads pack with their comments, ready to read with zero signal."
-          >
-            {toggle(
-              `Read Later (${readLaterCount})`,
-              "Your queue — the flight reading list",
-              "readLater",
-            )}
-            {toggle(
-              `Followed series (${seriesCount})`,
-              "Newest edition of each megathread",
-              "series",
-            )}
-            {toggle(
-              "Feed snapshot",
-              "Top posts from each network's home feed",
-              "feedSnapshot",
-            )}
-            {prefs.feedSnapshot ? (
-              <SegmentedRow
-                label="Posts per network"
-                value={String(prefs.feedLimit)}
-                options={FEED_LIMITS}
-                onChange={(v) => patch({ feedLimit: Number(v) })}
-                disabled={packing}
-                testID="pack-feed-limit"
+      {/* Specific communities — pack a sub you know you'll want. */}
+      <SettingsGroup
+        header={`Communities (${prefs.communities.length})`}
+        footer={
+          prefs.communities.length > 0
+            ? "Pack specific communities, beyond the home feed. Tap one to remove it."
+            : "Pack specific communities, beyond the home feed."
+        }
+      >
+        {prefs.communities.map((c) => (
+          <ListRow
+            key={c.id}
+            title={c.handle}
+            leading={
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    borderRadius: t.radius.pill,
+                    backgroundColor:
+                      c.source === "reddit" ? t.colors.reddit : t.colors.lemmy,
+                  },
+                ]}
               />
-            ) : null}
-          </SettingsGroup>
-
-          {/* Specific communities — pack a sub you know you'll want. */}
-          <SettingsGroup
-            header={`Communities (${prefs.communities.length})`}
-            footer={
-              prefs.communities.length > 0
-                ? "Pack specific communities, beyond the home feed. Tap one to remove it."
-                : "Pack specific communities, beyond the home feed."
             }
-          >
-            {prefs.communities.map((c) => (
-              <ListRow
-                key={c.id}
-                title={c.handle}
-                leading={
-                  <View
-                    style={[
-                      styles.dot,
-                      {
-                        backgroundColor:
-                          c.source === "reddit"
-                            ? t.colors.reddit
-                            : t.colors.lemmy,
-                      },
-                    ]}
-                  />
-                }
-                accessory={
-                  <Icon
-                    name="close-circle"
-                    size={t.iconSize.md}
-                    color={t.colors.textTertiary}
-                  />
-                }
-                disabled={packing}
-                onPress={() => setPrefsState(togglePackCommunity(c))}
-                accessibilityLabel={`Remove ${c.handle} from the pack`}
+            accessory={
+              <Icon
+                name="close-circle"
+                size={t.iconSize.md}
+                color={t.colors.textTertiary}
               />
-            ))}
-            {prefs.communities.length > 0 ? (
-              <SegmentedRow
-                label="Posts per community"
-                value={String(prefs.communityLimit)}
-                options={COMMUNITY_LIMITS}
-                onChange={(v) => patch({ communityLimit: Number(v) })}
-                disabled={packing}
-                testID="pack-community-limit"
-              />
-            ) : null}
-            <ActionRow
-              title="Add a community…"
-              icon="add-circle-outline"
-              disabled={packing || offline}
-              accessibilityLabel="Add a community to the pack"
-              onPress={() => setPickerOpen(true)}
-              testID="pack-add-community"
-            />
-          </SettingsGroup>
-
-          <SettingsGroup header="Options">
-            {toggle(
-              "Include images",
-              "Off = text-only pack (faster, smaller)",
-              "includeImages",
-            )}
-            {aiReady
-              ? toggle(
-                  "AI Lens scan",
-                  "Judge posts + top comments while packing — land with chips on",
-                  "aiScan",
-                )
-              : null}
-          </SettingsGroup>
-
-          <SettingsGroup
-            header="Staying current"
-            footer={
-              bgMode
-                ? "Stays current in the background while you browse — no need to sit on this screen."
-                : undefined
             }
-          >
-            <SegmentedRow
-              label="Auto-refresh"
-              hint={
-                manifest?.packedAt
-                  ? `Keep it fresh when stale (over 6 hours). Packed ${spokenRelativeTime(manifest.packedAt)}.`
-                  : "Re-pack automatically once the pack is over 6 hours old"
-              }
-              value={prefs.autoRefresh}
-              options={AUTO_REFRESH}
-              onChange={(v) => patch({ autoRefresh: v })}
-              disabled={packing}
-              testID="pack-auto-refresh"
-            />
-          </SettingsGroup>
-
-          <Button
-            title={
-              packing
-                ? "Auto-refreshing your pack…"
-                : bgMode
-                  ? `Refresh now · ~${estimate} items`
-                  : `Pack for flight · ~${estimate} items · ~${estimateMin} min`
-            }
-            icon={bgMode ? "refresh" : "airplane"}
-            loading={packing}
-            disabled={packDisabled}
-            fullWidth
-            haptic="medium"
-            accessibilityLabel={
-              packing
-                ? "Refreshing the pack"
-                : bgMode
-                  ? "Refresh pack now"
-                  : "Pack for flight"
-            }
-            onPress={() => void startPack()}
-            style={styles.packBtn}
-            testID="pack-start"
+            disabled={packing}
+            onPress={() => setPrefsState(togglePackCommunity(c))}
+            accessibilityLabel={`Remove ${c.handle} from the pack`}
           />
+        ))}
+        {prefs.communities.length > 0 ? (
+          <SegmentedRow
+            label="Posts per community"
+            value={String(prefs.communityLimit)}
+            options={COMMUNITY_LIMITS}
+            onChange={(v) => patch({ communityLimit: Number(v) })}
+            disabled={packing}
+            testID="pack-community-limit"
+          />
+        ) : null}
+        <ActionRow
+          title="Add a community…"
+          icon="add-circle-outline"
+          disabled={packing || offline}
+          accessibilityLabel="Add a community to the pack"
+          onPress={() => setPickerOpen(true)}
+          testID="pack-add-community"
+        />
+      </SettingsGroup>
 
-          {summary ? (
-            <JText
-              variant="small"
-              tone="secondary"
-              style={{ textAlign: "center", marginBottom: t.spacing.sm }}
-            >
-              {summaryText}
-            </JText>
-          ) : null}
+      <SettingsGroup
+        header="Options"
+        footer={
+          prefs.budgetMB
+            ? `Packing stops once the pack reaches ${budgetLabel(prefs.budgetMB)} — Read Later and Saved come first.`
+            : undefined
+        }
+      >
+        {toggle(
+          "Include images",
+          "Off = text-only pack (faster, smaller)",
+          "includeImages",
+        )}
+        {aiReady
+          ? toggle(
+              "AI Lens scan",
+              "Judge posts + top comments while packing — land with chips on",
+              "aiScan",
+            )
+          : null}
+        <SegmentedRow
+          label="Size limit"
+          value={String(prefs.budgetMB)}
+          options={SIZE_LIMITS}
+          onChange={(v) => patch({ budgetMB: Number(v) })}
+          disabled={packing}
+          testID="pack-size-limit"
+        />
+      </SettingsGroup>
 
-          {outbox.length > 0 ? (
-            <SettingsGroup
-              header="Outbox — sends when you're online"
-              headerAction={
-                offline
-                  ? undefined
-                  : { label: "Send now", onPress: () => void sendOutboxNow() }
-              }
-            >
-              {outbox.map((entry) => (
-                <ListRow
-                  key={entry.id}
-                  title={outboxLabel(entry)}
-                  subtitle={
-                    entry.status === "failed"
-                      ? `Failed — will retry. ${entry.error ?? ""}`.trim()
-                      : undefined
-                  }
-                  icon={
-                    entry.action.kind === "vote"
-                      ? "arrow-up-circle-outline"
-                      : "chatbubble-ellipses-outline"
-                  }
-                  iconTint={
-                    entry.status === "failed" ? t.colors.danger : undefined
-                  }
-                  accessory={
-                    <IconButton
-                      icon="close-circle"
-                      size="sm"
-                      tone="tertiary"
-                      label="Discard queued action"
-                      onPress={() => {
-                        removeOutboxEntry(entry.id);
-                        setVersion((v) => v + 1);
-                      }}
-                    />
-                  }
-                />
-              ))}
-            </SettingsGroup>
-          ) : null}
+      <SettingsGroup
+        header="Staying current"
+        footer={AUTO_REFRESH_FOOTER[prefs.autoRefresh]}
+      >
+        <SegmentedRow
+          label="Auto-refresh"
+          value={prefs.autoRefresh}
+          options={AUTO_REFRESH}
+          onChange={(v) => patch({ autoRefresh: v })}
+          disabled={packing}
+          testID="pack-auto-refresh"
+        />
+      </SettingsGroup>
 
-          {manifest && items.length > 0 ? (
-            // Spoken form on screen too: "PACKED 5M" read as "5 meters" (A9).
-            <SectionHeader
-              title={`Packed ${spokenRelativeTime(manifest.packedAt)}`}
-            />
-          ) : null}
-        </View>
-      )}
+      <Button
+        title={
+          offline
+            ? "Connect to pack"
+            : packing
+              ? "Refreshing your pack…"
+              : `Pack with these settings · ${customSummary}`
+        }
+        variant="secondary"
+        icon="airplane-outline"
+        loading={packing}
+        disabled={offline || packing || customEstimate.threads === 0}
+        fullWidth
+        haptic="medium"
+        accessibilityLabel={
+          packing
+            ? "Refreshing the pack"
+            : `Pack with these settings, ${customSummary.replace(/~/g, "about ")}`
+        }
+        onPress={() => void runner.start(prefs)}
+        style={styles.packBtn}
+        testID="pack-start"
+      />
+
+      <OutboxSection
+        entries={outbox}
+        offline={offline}
+        onSendNow={sendOutboxNow}
+      />
+
+      <StorageSection
+        packBytes={stats.bytes}
+        groups={groups}
+        browsingBytes={storage.browsingBytes}
+        expireDays={prefs.expireDays}
+        onExpireDays={(d) => patch({ expireDays: d })}
+        onClearBrowsing={confirmClearBrowsing}
+        onDeletePack={confirmDeletePack}
+        disabled={packing}
+      />
+
+      {items.length > 0 ? (
+        <SectionHeader
+          title={`Packed threads (${items.length})`}
+          testID="pack-list-header"
+        />
+      ) : null}
     </View>
   );
 
@@ -624,9 +662,9 @@ export function PlaneModeScreen({ navigation }: Props) {
             ? [
                 {
                   icon: "trash-outline",
-                  label: "Clear pack",
+                  label: "Delete pack",
                   tone: "secondary",
-                  onPress: confirmClear,
+                  onPress: confirmDeletePack,
                 },
               ]
             : undefined
@@ -634,7 +672,7 @@ export function PlaneModeScreen({ navigation }: Props) {
       />
 
       <FlashList
-        data={packing ? [] : items}
+        data={manualPacking ? [] : items}
         keyExtractor={(i) => i.id}
         ListHeaderComponent={header}
         renderItem={({ item, index }) => (
@@ -650,13 +688,14 @@ export function PlaneModeScreen({ navigation }: Props) {
                     : "middle"
             }
             onPress={() => openPacked(item)}
+            onLongPress={() => confirmRemoveItem(item)}
           />
         )}
         ListEmptyComponent={
-          packing ? null : (
+          manualPacking ? null : (
             <EmptyView
               title="No pack yet"
-              detail="Choose what to bring and pack before you board — threads, comments and images, readable with zero signal."
+              detail="Pick a size above and pack before you board — threads, comments and images, readable with zero signal."
               icon="airplane-outline"
             />
           )
@@ -687,132 +726,13 @@ export function PlaneModeScreen({ navigation }: Props) {
   );
 }
 
-/** One packed thread, drawn as a row of an inset-grouped card. */
-function PackedRow({
-  item,
-  position,
-  onPress,
-}: {
-  item: PackedItem;
-  position: RowPosition;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  const r = t.radius.md;
-  const corners: ViewStyle | null =
-    position === "first"
-      ? { borderTopLeftRadius: r, borderTopRightRadius: r }
-      : position === "last"
-        ? { borderBottomLeftRadius: r, borderBottomRightRadius: r }
-        : position === "only"
-          ? { borderRadius: r }
-          : null;
-  const separator = position === "first" || position === "middle";
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.title}. ${item.source === "reddit" ? "Reddit" : "Lemmy"}, ${item.community}, ${spokenQuantity(item.commentCount, "comment")}${
-        item.status === "packed" ? "" : `, ${item.status}`
-      }`}
-      accessibilityHint="Opens the packed thread"
-      style={({ pressed }) => [
-        styles.row,
-        {
-          backgroundColor: pressed ? t.colors.cardPressed : t.colors.card,
-          marginHorizontal: t.spacing.lg,
-          paddingHorizontal: t.spacing.lg,
-        },
-        corners,
-      ]}
-    >
-      <View style={styles.rowMeta}>
-        <View
-          style={[
-            styles.dot,
-            {
-              backgroundColor:
-                item.source === "reddit" ? t.colors.reddit : t.colors.lemmy,
-            },
-          ]}
-        />
-        <JText
-          variant="small"
-          tone="secondary"
-          numberOfLines={1}
-          style={{ flexShrink: 1 }}
-        >
-          {item.community}
-        </JText>
-        <View style={{ flex: 1 }} />
-        <Ionicons
-          name="chatbubble-outline"
-          size={12}
-          color={t.colors.textTertiary}
-        />
-        <JText
-          variant="small"
-          tone="tertiary"
-          style={{ marginLeft: spacing.xs }}
-        >
-          {compactNumber(item.commentCount)}
-        </JText>
-        {item.status !== "packed" ? (
-          <JText variant="small" tone="tertiary" style={{ marginLeft: 6 }}>
-            {item.status === "partial" ? "partial" : "failed"}
-          </JText>
-        ) : null}
-      </View>
-      <JText
-        variant="body"
-        numberOfLines={2}
-        style={{ marginTop: spacing.xxs }}
-      >
-        {item.title}
-      </JText>
-      {separator ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.separator,
-            { left: t.spacing.lg, backgroundColor: t.colors.border },
-          ]}
-        />
-      ) : null}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  packingWrap: {
-    alignItems: "center",
-    paddingHorizontal: spacing.xxl,
-    paddingTop: 28,
-    paddingBottom: spacing.lg,
-  },
-  progressTrack: {
-    height: 4,
-    borderRadius: radius.pill,
-    alignSelf: "stretch",
-    marginTop: 18,
-    marginBottom: spacing.sm,
-    overflow: "hidden",
-  },
-  progressFill: { height: 4, borderRadius: radius.pill },
   banner: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
   packBtn: {
     marginHorizontal: spacing.lg,
-    marginTop: spacing.xl,
+    marginTop: spacing.md,
     marginBottom: spacing.md,
   },
-  row: { paddingVertical: 10, minHeight: 44 },
-  rowMeta: { flexDirection: "row", alignItems: "center" },
-  dot: { width: 8, height: 8, borderRadius: radius.pill, marginRight: 6 },
-  separator: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    height: StyleSheet.hairlineWidth,
-  },
+  dot: { width: 8, height: 8, marginRight: 6 },
 });

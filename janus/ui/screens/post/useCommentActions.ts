@@ -30,6 +30,9 @@ function setToggled<T>(prev: Set<T>, id: T, on: boolean): Set<T> {
  * deletes, archive recovery, share / copy / report. Every write goes through
  * `adapter` — the post's OWNING adapter (W2).
  */
+/** How a queued comment vote reads in Plane Mode's outbox. */
+const commentVoteTitle = (postTitle: string) => `a comment in “${postTitle}”`;
+
 export function useCommentActions({
   post,
   adapter,
@@ -76,12 +79,18 @@ export function useCommentActions({
         track("vote", { source: comment.source, target: "comment", dir: next });
       // Offline: keep the optimistic state, queue the vote for landing.
       if (isOffline()) {
-        enqueueVote(comment.id, next);
+        enqueueVote(comment.id, next, Date.now(), commentVoteTitle(post.title));
         return;
       }
       adapter.vote(comment.id, next).catch((e) => {
         if (isConnectivityError(e)) {
-          enqueueVote(comment.id, next); // keep optimistic, send on reconnect
+          // keep optimistic, send on reconnect
+          enqueueVote(
+            comment.id,
+            next,
+            Date.now(),
+            commentVoteTitle(post.title),
+          );
           return;
         }
         setVotes((prev) => new Map(prev).set(comment.id, cur));
@@ -90,7 +99,7 @@ export function useCommentActions({
         else toastFailed("Couldn't vote — try again");
       });
     },
-    [guest, archived, adapter, post.source, requestLogin],
+    [guest, archived, adapter, post.source, post.title, requestLogin],
   );
   /** Swipe semantics: the same direction again clears the vote. */
   const toggleVote = useCallback(

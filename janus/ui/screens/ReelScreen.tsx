@@ -289,7 +289,7 @@ export function ReelScreen({ route, navigation }: Props) {
     commit(post, { ...voted, saved: cur.saved });
     // Offline / transient drop: keep the optimistic state, queue for landing.
     if (isOffline()) {
-      enqueueVote(post.id, voted.userVote);
+      enqueueVote(post.id, voted.userVote, Date.now(), post.title);
       return;
     }
     adapterForEntity(post)
@@ -303,7 +303,7 @@ export function ReelScreen({ route, navigation }: Props) {
       )
       .catch((e) => {
         if (isConnectivityError(e)) {
-          enqueueVote(post.id, voted.userVote);
+          enqueueVote(post.id, voted.userVote, Date.now(), post.title);
           return;
         }
         commit(post, null);

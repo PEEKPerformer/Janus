@@ -1,0 +1,129 @@
+import React from "react";
+import { StyleSheet, View } from "react-native";
+
+import { useTheme, spacing } from "../../theme";
+import { JText } from "../../components/JText";
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/Icon";
+import { spokenRelativeTime } from "../../format";
+import { freshnessLabel, packGapsLine, packStatsLine } from "../../planeCopy";
+import type { PackSession, PackStats } from "../../../app/offlinePack";
+import type { PackFreshness } from "../../../app/packPlanner";
+
+/**
+ * "What's onboard": the pack at a glance — how much, how fresh, what's
+ * missing — plus Continue for an interrupted pack and a quiet Refresh.
+ */
+export function PackSummaryCard({
+  packedAt,
+  stats,
+  freshness,
+  openSession,
+  offline,
+  busy,
+  onContinue,
+  onRefresh,
+}: {
+  packedAt: number;
+  stats: PackStats;
+  freshness: PackFreshness;
+  /** An interrupted pack run that can be continued. */
+  openSession: PackSession | null;
+  offline: boolean;
+  /** Something is packing (buttons disabled). */
+  busy: boolean;
+  onContinue: () => void;
+  onRefresh: () => void;
+}) {
+  const t = useTheme();
+  const gaps = packGapsLine(stats);
+  const tone =
+    freshness === "fresh"
+      ? t.colors.success
+      : freshness === "aging"
+        ? t.colors.textSecondary
+        : t.colors.warning;
+  const interrupted =
+    openSession?.reason === "offline"
+      ? "Packing lost its connection before it finished."
+      : openSession
+        ? "Packing stopped before it finished."
+        : null;
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: t.colors.card, borderRadius: t.radius.md },
+      ]}
+      testID="pack-summary"
+    >
+      <View style={styles.titleRow} accessible accessibilityRole="header">
+        <Icon
+          name="airplane"
+          size={t.iconSize.md}
+          color={t.colors.accentText}
+        />
+        <JText variant="headline" style={styles.flex}>
+          Your pack
+        </JText>
+        <JText variant="label" style={{ color: tone }}>
+          {freshnessLabel(freshness)}
+        </JText>
+      </View>
+      <JText variant="body" style={{ marginTop: t.spacing.xs }}>
+        {packStatsLine(stats)}
+      </JText>
+      <JText variant="small" tone="secondary" style={styles.line}>
+        Packed {spokenRelativeTime(packedAt)}
+      </JText>
+      {gaps ? (
+        <JText variant="small" tone="secondary" style={styles.line}>
+          {gaps}
+        </JText>
+      ) : null}
+      {freshness === "old" ? (
+        <JText variant="small" tone="warning" style={styles.line}>
+          iOS clears cached images after about a week — refresh before you fly.
+        </JText>
+      ) : null}
+      {interrupted ? (
+        <>
+          <JText variant="small" tone="warning" style={styles.line}>
+            {interrupted} Everything packed so far is kept.
+          </JText>
+          <Button
+            title={offline ? "Continue when you're online" : "Continue packing"}
+            icon="play"
+            onPress={onContinue}
+            disabled={offline || busy}
+            fullWidth
+            style={{ marginTop: t.spacing.md }}
+            testID="pack-continue"
+          />
+        </>
+      ) : (
+        <Button
+          title={offline ? "Refresh when you're online" : "Refresh pack"}
+          icon="refresh"
+          variant="secondary"
+          onPress={onRefresh}
+          disabled={offline || busy}
+          fullWidth
+          style={{ marginTop: t.spacing.md }}
+          testID="pack-refresh"
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.lg,
+  },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  flex: { flex: 1 },
+  line: { marginTop: spacing.xxs },
+});
