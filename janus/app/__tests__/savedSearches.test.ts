@@ -36,7 +36,9 @@ afterAll(() => __resetSavedSearches());
 
 describe("savedSearches", () => {
   it("normalizes the watch id by query, source and community", () => {
-    expect(watchId("  150K   Offer ", "all")).toBe(watchId("150k offer", "all"));
+    expect(watchId("  150K   Offer ", "all")).toBe(
+      watchId("150k offer", "all"),
+    );
     expect(watchId("x", "all")).not.toBe(watchId("x", "reddit"));
     expect(watchId("x", "all")).not.toBe(watchId("x", "all", "c1"));
   });
@@ -62,7 +64,11 @@ describe("savedSearches", () => {
     });
     expect(watchCount()).toBe(2);
     expect(
-      isWatched("award space", "reddit", "reddit:www.reddit.com:community:awardtravel"),
+      isWatched(
+        "award space",
+        "reddit",
+        "reddit:www.reddit.com:community:awardtravel",
+      ),
     ).toBe(true);
   });
 
@@ -136,10 +142,11 @@ describe("savedSearches", () => {
     await flushSavedSearches();
     __resetSavedSearches();
     await initSavedSearches();
-    expect(listSavedSearches().map((s) => s.query).sort()).toEqual([
-      "drop",
-      "keep",
-    ]);
+    expect(
+      listSavedSearches()
+        .map((s) => s.query)
+        .sort(),
+    ).toEqual(["drop", "keep"]);
     expect(getSearch(w.id)!.seenIds).toEqual(["a", "b"]);
     removeSearch(w.id);
     expect(isWatched("keep", "all")).toBe(false);

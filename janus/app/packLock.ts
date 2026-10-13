@@ -74,6 +74,27 @@ export function subscribePack(listener: () => void): () => void {
   };
 }
 
+/**
+ * Resolves true once nothing is packing (immediately if idle), or false after
+ * `timeoutMs` — used to hand the slot from a stopping automatic refresh to a
+ * pack the user just asked for.
+ */
+export function waitForPackIdle(timeoutMs: number): Promise<boolean> {
+  if (!state.packing) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const unsubscribe = subscribePack(() => {
+      if (state.packing) return;
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(true);
+    });
+    const timer = setTimeout(() => {
+      unsubscribe();
+      resolve(false);
+    }, timeoutMs);
+  });
+}
+
 /** Test-only reset. */
 export function __resetPackLock(): void {
   state = IDLE;

@@ -23,10 +23,10 @@ import type { PangramFs } from "./pangramFs";
  * ground truth bit-exactly, TS tokenizer matches the reference tokenizer.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-export const GRAPH_MODULE: number | null = require("../../assets/models/pangram_graph.onnx");
-export const MANIFEST: RehydrationManifest | null =
+export const GRAPH_MODULE: number | null =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../assets/models/pangram_graph.onnx");
+export const MANIFEST: RehydrationManifest | null =
   require("../../assets/models/pangram_manifest.json") as RehydrationManifest;
 
 /**

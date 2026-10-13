@@ -221,6 +221,8 @@ export function createAiQueue(
     new Promise<void>((resolve) => {
       wakeResolve = resolve;
       pollTimer = setTimeout(wake, pollMs);
+      // A held lane's re-check must not hold a process open (Node/Jest only).
+      (pollTimer as { unref?: () => void }).unref?.();
     });
   const setPaused = (reason: PauseReason | null) => {
     if (reason === paused) return;
@@ -331,6 +333,10 @@ export function createAiQueue(
         const th = throttle(p);
         if (th.pause) {
           setPaused(th.pause);
+          // A listener reacting to the hold (createLaneJudge cancels its
+          // queued work) may have just dropped this job: re-pick rather than
+          // sleep — with a poll timer pending — on work that's gone.
+          if (best() !== job) continue;
           await waitForWake();
           continue;
         }

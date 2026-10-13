@@ -13,7 +13,7 @@ export interface FlairChip {
 }
 
 /** Distinct post flairs by frequency (then alphabetical), capped. */
-export function topFlairs(posts: ReadonlyArray<Post>, max = 12): FlairChip[] {
+export function topFlairs(posts: readonly Post[], max = 12): FlairChip[] {
   const counts = new Map<string, number>();
   for (const p of posts) {
     const text = p.flair?.text?.trim();
@@ -28,7 +28,7 @@ export function topFlairs(posts: ReadonlyArray<Post>, max = 12): FlairChip[] {
 
 /** Posts wearing the active flair (null = no filter). */
 export function filterByFlair(
-  posts: ReadonlyArray<Post>,
+  posts: readonly Post[],
   flair: string | null,
 ): Post[] {
   if (!flair) return [...posts];

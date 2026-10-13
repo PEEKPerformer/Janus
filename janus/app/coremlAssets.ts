@@ -7,9 +7,9 @@ import type { PangramFs } from "./pangramFs";
  * MLProgram carries no Pangram IP; weights are built on-device).
  */
 
-export const COREML_MODEL_MODULE:
-  | number
-  | null = require("../../assets/models/pangram_coreml.mlmodel");
+export const COREML_MODEL_MODULE: number | null =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../assets/models/pangram_coreml.mlmodel");
 export const COREML_MANIFEST: CoreMlManifest | null =
   require("../../assets/models/pangram_coreml_manifest.json") as CoreMlManifest;
 

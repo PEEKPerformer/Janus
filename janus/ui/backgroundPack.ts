@@ -23,8 +23,10 @@ import { shouldExpirePack } from "../app/packPlanner";
 import {
   beginPacking,
   endPacking,
+  getPackState,
   reportPackProgress,
   isPackingNow,
+  waitForPackIdle,
 } from "../app/packLock";
 import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
 import { aiLensStatus } from "../app/aiLensService";
@@ -167,6 +169,41 @@ export interface AutoPackDeps extends PackContext {
   shouldStop?: () => boolean;
 }
 
+/** A stop was asked of the running automatic refresh (Stop, or a manual pack). */
+let autoStopRequested = false;
+
+/**
+ * Stop the running AUTOMATIC refresh (no-op for a manual pack). What it packed
+ * so far is kept; the run records reason "stopped", which holds further
+ * automatic refreshes off for one staleness window (packAutoRefresh.ts) so the
+ * next check doesn't just start it again. Returns whether one was running.
+ */
+export function stopAutoPack(): boolean {
+  const s = getPackState();
+  if (!s.packing || s.source !== "background") return false;
+  autoStopRequested = true;
+  return true;
+}
+
+/** How long a manual pack waits for a stopping automatic refresh to let go. */
+const HANDOFF_TIMEOUT_MS = 20_000;
+
+/**
+ * Make room for a pack the user asked for: stop a running automatic refresh
+ * and wait for it to release the slot (it stops at the next thread or image).
+ * Resolves true when the slot is free, false if a MANUAL pack holds it or the
+ * refresh didn't let go in time.
+ */
+export async function preemptAutoPack(
+  timeoutMs: number = HANDOFF_TIMEOUT_MS,
+): Promise<boolean> {
+  const s = getPackState();
+  if (!s.packing) return true;
+  if (s.source !== "background") return false;
+  stopAutoPack();
+  return waitForPackIdle(timeoutMs);
+}
+
 /**
  * Run an AUTOMATIC pack refresh — the shared path for both triggers that aren't
  * the manual button (the on-open staleness check and the while-you-browse
@@ -189,6 +226,8 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
   )
     return;
   if (!beginPacking("background")) return;
+  autoStopRequested = false;
+  const appStop = deps.shouldStop ?? (() => AppState.currentState !== "active");
   try {
     const prefs = getPackPrefs();
     // Communities resolve fresh (manual picks + current favorites), so an
@@ -197,14 +236,16 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
       await resolvePackScope(prefs, aiLensStatus() === "ready"),
       buildPackDeps(deps, prefs, {
         resume: !!openPackSession(),
-        shouldStop:
-          deps.shouldStop ?? (() => AppState.currentState !== "active"),
-        stopReason: "background",
+        shouldStop: () => autoStopRequested || appStop(),
+        // The user's Stop (or a manual pack taking over) is "stopped";
+        // leaving the app is "background" (continued on return).
+        stopReason: () => (autoStopRequested ? "stopped" : "background"),
       }),
     );
   } catch {
     /* best-effort: a failed background refresh just tries again later */
   } finally {
+    autoStopRequested = false;
     endPacking();
   }
 }

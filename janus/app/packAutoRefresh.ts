@@ -8,6 +8,11 @@ import type { PackAutoRefresh } from "./packPrefs";
  */
 export const PACK_STALE_MS = 6 * 60 * 60 * 1000; // 6h
 
+/**
+ * Age of the last COMPLETED pack. Infinity when there's none — including an
+ * interrupted first pack (packedAt 0), so it's stale and gets continued
+ * rather than reading as fresh for 6h.
+ */
 export function packAgeMs(manifest: PackManifest | null, now: number): number {
   if (!manifest || !manifest.packedAt) return Infinity;
   return now - manifest.packedAt;
@@ -25,6 +30,9 @@ export function isPackStale(
  * Whether to silently kick off an auto re-pack right now. Deliberately
  * conservative: only refreshes an EXISTING pack (never conjures one unprompted),
  * never while offline or already packing, and only once it's actually stale.
+ * An interrupted first pack counts as existing (it has rows) and as stale.
+ * A run the USER stopped is respected for one staleness window — Stop on an
+ * automatic refresh would otherwise be undone by the next check.
  */
 export function shouldAutoRefresh(args: {
   mode: PackAutoRefresh;
@@ -38,7 +46,14 @@ export function shouldAutoRefresh(args: {
   if (mode === "off") return false;
   if (!online || packing) return false;
   // Only refresh a pack that exists and has content — don't auto-build from nothing.
-  if (!manifest || !manifest.packedAt || manifest.items.length === 0)
+  if (!manifest || manifest.items.length === 0) return false;
+  const s = manifest.session;
+  if (
+    s &&
+    !s.complete &&
+    s.reason === "stopped" &&
+    now - (s.endedAt ?? s.startedAt) < (staleMs ?? PACK_STALE_MS)
+  )
     return false;
   return isPackStale(manifest, now, staleMs);
 }

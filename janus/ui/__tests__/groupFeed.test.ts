@@ -39,12 +39,12 @@ describe("createGroupFeed", () => {
   ];
 
   it("resolves each member on its own instance and merges round-robin", async () => {
-    const redditFeed = jest.fn(async (q: { communityId: string }) => {
+    const redditFeed = jest.fn(async (_q: { communityId: string }) => {
       // Reddit routing id is built offline from the subreddit name.
       expect(buildId).toBeDefined();
       return { items: [post("r1")], nextCursor: undefined };
     });
-    const mlResolve = jest.fn(async (url: string) => ({
+    const mlResolve = jest.fn(async (_url: string) => ({
       kind: "community" as const,
       id: buildId({
         source: "lemmy",

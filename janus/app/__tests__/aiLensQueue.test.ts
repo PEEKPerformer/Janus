@@ -463,6 +463,10 @@ describe("createLaneJudge (the Plane Mode packer's AI scan)", () => {
     await blocker;
     await expect(pending).resolves.toBeNull();
     expect(q.size()).toBe(0);
+    // …and the lane doesn't sit "held" on an empty queue (with a poll timer
+    // pending) until the next poll.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(q.status()).toMatchObject({ paused: null, running: false });
   });
 
   it("engine failures still reject (only 'cancelled' is swallowed)", async () => {

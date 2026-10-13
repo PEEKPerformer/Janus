@@ -74,6 +74,11 @@ export interface PackedItem {
   imagesFailed?: number;
   /** A text-only pack: images were deliberately not fetched. */
   imagesSkipped?: boolean;
+  /**
+   * Some of the post's images were left out because the pack hit its size
+   * budget mid-gallery (the row is `partial`).
+   */
+  imagesBudgetCut?: boolean;
   /** Post snapshot + comment page JSON, measured. */
   textBytes?: number;
   /** Image bytes (measured from the disk cache where possible, else estimated). */
@@ -95,7 +100,11 @@ export interface PackSession {
 
 export interface PackManifest {
   version?: number;
-  /** When the pack last COMPLETED (an interrupted refresh keeps the old time). */
+  /**
+   * When the pack last COMPLETED (an interrupted refresh keeps the old time).
+   * 0 = it never has: an interrupted FIRST pack. That pack is not "fresh" —
+   * see {@link packContentAt} for when its rows are from.
+   */
   packedAt: number;
   items: PackedItem[];
   session?: PackSession;
@@ -123,7 +132,7 @@ export function migrateManifest(raw: unknown): PackManifest | null {
   return { version: MANIFEST_VERSION, packedAt: m.packedAt, items, session };
 }
 
-function readManifest(): PackManifest | null {
+function readStoredManifest(): PackManifest | null {
   try {
     const raw = store.getString(MANIFEST_KEY);
     if (!raw) return null;
@@ -138,17 +147,87 @@ let packedIds: Set<string> | null = null;
 const listeners = new Set<() => void>();
 let snapshotVersion = 0;
 
-function writeManifest(m: PackManifest): void {
-  packedIds = null;
+/**
+ * Write coalescing for a pack run. Every packed thread used to read (parse)
+ * and rewrite (stringify) the WHOLE manifest — several times per thread —
+ * so a pack cost O(n²) in manifest bytes as it grew. Inside a batch the
+ * manifest lives in memory (reads are free), and it's persisted at most every
+ * {@link FLUSH_ROWS} writes or {@link FLUSH_MS}, plus once at the end. A run
+ * killed mid-batch loses at most the last few rows' manifest entries (their
+ * snapshots and comment pages are already on disk; the next run re-packs them).
+ */
+interface ManifestBatch {
+  m: PackManifest | null;
+  /** Writes since the last flush. */
+  dirty: number;
+  lastFlush: number;
+  depth: number;
+}
+let batch: ManifestBatch | null = null;
+const FLUSH_ROWS = 50;
+const FLUSH_MS = 15_000;
+
+function readManifest(): PackManifest | null {
+  return batch ? batch.m : readStoredManifest();
+}
+
+function persistManifest(m: PackManifest | null): void {
   try {
-    store.set(
-      MANIFEST_KEY,
-      JSON.stringify({ ...m, version: MANIFEST_VERSION }),
-    );
+    if (m)
+      store.set(
+        MANIFEST_KEY,
+        JSON.stringify({ ...m, version: MANIFEST_VERSION }),
+      );
+    else store.remove(MANIFEST_KEY);
   } catch {
     /* best-effort */
   }
+}
+
+function writeManifest(m: PackManifest): void {
+  packedIds = null;
+  if (batch) {
+    batch.m = { ...m, version: MANIFEST_VERSION };
+    batch.dirty++;
+    if (batch.dirty >= FLUSH_ROWS || Date.now() - batch.lastFlush >= FLUSH_MS)
+      flushBatch();
+    return;
+  }
+  persistManifest(m);
   changed();
+}
+
+function flushBatch(): void {
+  if (!batch || batch.dirty === 0) return;
+  persistManifest(batch.m);
+  batch.dirty = 0;
+  batch.lastFlush = Date.now();
+  changed();
+}
+
+/**
+ * Start coalescing manifest writes (a pack run). Nests; pair every call with
+ * {@link endManifestBatch} (in a `finally`).
+ */
+export function beginManifestBatch(): void {
+  if (batch) {
+    batch.depth++;
+    return;
+  }
+  batch = {
+    m: readStoredManifest(),
+    dirty: 0,
+    lastFlush: Date.now(),
+    depth: 1,
+  };
+}
+
+/** Persist the batched manifest and go back to write-through. */
+export function endManifestBatch(): void {
+  if (!batch) return;
+  if (--batch.depth > 0) return;
+  flushBatch();
+  batch = null;
 }
 
 function changed(): void {
@@ -210,7 +289,10 @@ export function beginPackSession(
   const resumable = opts.resume && m?.session && !m.session.complete;
   const startedAt = resumable ? m!.session!.startedAt : now;
   writeManifest({
-    packedAt: m?.packedAt || now,
+    // Only a COMPLETED run stamps packedAt: a first pack stays at 0 until it
+    // finishes, so an interrupted one never reads as fresh (or skips the
+    // auto-refresh that would continue it).
+    packedAt: m?.packedAt ?? 0,
     items: m?.items ?? [],
     session: { startedAt, complete: false },
   });
@@ -416,8 +498,24 @@ export function clearPack(): void {
   const m = readManifest();
   if (m) for (const i of m.items) store.remove(`post:${i.id}`);
   clearPackImages();
+  if (batch) {
+    batch.m = null;
+    batch.dirty = 0;
+  }
   store.remove(MANIFEST_KEY);
   changed();
+}
+
+/**
+ * When the pack's content is from: the last completed pack, or — for a first
+ * pack that never finished — its newest row (then the run's start).
+ */
+export function packContentAt(m: PackManifest | null): number {
+  if (!m) return 0;
+  if (m.packedAt) return m.packedAt;
+  let newest = 0;
+  for (const i of m.items) newest = Math.max(newest, i.packedAt ?? 0);
+  return newest || m.session?.startedAt || 0;
 }
 
 // ---------------------------------------------------------------------------

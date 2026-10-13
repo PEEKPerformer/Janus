@@ -56,6 +56,8 @@ export function freshnessLabel(f: PackFreshness): string {
       return "Getting stale";
     case "old":
       return "Over a week old";
+    case "incomplete":
+      return "Not finished";
   }
 }
 

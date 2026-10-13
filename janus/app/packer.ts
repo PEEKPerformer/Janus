@@ -14,7 +14,9 @@ import { resolveSeriesEdition } from "./seriesResolve";
 import { COMMENTS_CACHE, commentsCacheKey } from "./contentCaches";
 import { communityFeedCacheKey, seedCommunityFeedPage } from "./feedCache";
 import {
+  beginManifestBatch,
   beginPackSession,
+  endManifestBatch,
   finishPackSession,
   getPackedItem,
   isPackedSince,
@@ -113,6 +115,17 @@ export interface PackProgress {
   title: string;
   /** Bytes packed so far this run. */
   bytes?: number;
+  /**
+   * The measured pack rate (drives the live ETA): threads actually fetched
+   * this run — not ones skipped on Continue — and the wall time they took,
+   * excluding gathering and time paused in the background.
+   */
+  fetched?: number;
+  workMs?: number;
+  /** Threads still to fetch (the ones a resume will skip don't count). */
+  toFetch?: number;
+  /** Clock time this progress was reported (the packer's `now`). */
+  at?: number;
 }
 
 export interface PackSummary {
@@ -158,8 +171,12 @@ export interface PackDeps {
   now?: () => number;
   onProgress?: (p: PackProgress) => void;
   shouldStop?: () => boolean;
-  /** Why `shouldStop` fires (recorded on the session). Default "stopped". */
-  stopReason?: PackStopReason;
+  /**
+   * Why `shouldStop` fires (recorded on the session). Default "stopped". A
+   * function is asked when the stop lands (one run can stop for different
+   * reasons — the automatic refresh: backgrounded vs. the user's Stop).
+   */
+  stopReason?: PackStopReason | (() => PackStopReason);
   /** Connectivity probe: going offline mid-pack ends the run cleanly. */
   isOffline?: () => boolean;
   /** Awaited before each thread — e.g. wait while the app is backgrounded. */
@@ -502,8 +519,31 @@ export async function runPack(
     feedLimit: deps.feedLimit ?? 50,
   };
   const stopped = () => deps.shouldStop?.() === true;
+  const stopWhy = (): PackStopReason =>
+    (typeof deps.stopReason === "function"
+      ? deps.stopReason()
+      : deps.stopReason) ?? "stopped";
 
   const sessionStart = beginPackSession(now(), { resume: deps.resume });
+  // From here the manifest is written per thread: coalesce (offlinePack).
+  beginManifestBatch();
+  try {
+    return await packTargets(scope, deps, full, sessionStart, stopped, stopWhy);
+  } finally {
+    endManifestBatch();
+  }
+}
+
+async function packTargets(
+  scope: PackScope,
+  deps: PackDeps,
+  full: Required<Pick<PackDeps, "sleep" | "paceMs" | "feedLimit" | "now">> &
+    PackDeps,
+  sessionStart: number,
+  stopped: () => boolean,
+  stopWhy: () => PackStopReason,
+): Promise<PackSummary> {
+  const { now, sleep } = full;
   const { targets, unreachable, keepStale } = await collectTargets(scope, full);
   // A stop during gathering cuts the target list short: the run is
   // interrupted, never "complete" — a complete run prunes every row it
@@ -521,15 +561,34 @@ export async function runPack(
     bytes: 0,
     budgetReached: false,
   };
-  let reason: PackStopReason | undefined = gatherCut
-    ? (deps.stopReason ?? "stopped")
-    : undefined;
+  let reason: PackStopReason | undefined = gatherCut ? stopWhy() : undefined;
+
+  // The live ETA's rate: only threads actually fetched, timed from the first
+  // one (gathering excluded), minus time parked at the gate (backgrounded).
+  const willSkip = (id: string) =>
+    !!deps.resume && isPackedSince(id, sessionStart);
+  let toFetch = gatherCut
+    ? 0
+    : targets.filter((t) => !willSkip(t.post.id)).length;
+  let fetched = 0;
+  let workStart: number | null = null;
+  let pausedMs = 0;
+  const rate = () => ({
+    fetched,
+    workMs: workStart === null ? 0 : Math.max(0, now() - workStart - pausedMs),
+    toFetch,
+    at: now(),
+  });
 
   let done = 0;
   for (const target of gatherCut ? [] : targets) {
-    await deps.gate?.();
+    if (deps.gate) {
+      const parked = now();
+      await deps.gate();
+      if (workStart !== null) pausedMs += now() - parked;
+    }
     if (stopped()) {
-      reason = deps.stopReason ?? "stopped";
+      reason = stopWhy();
       break;
     }
     if (deps.isOffline?.()) {
@@ -543,19 +602,21 @@ export async function runPack(
       break;
     }
     const { post, origin, account } = target;
-    if (deps.resume && isPackedSince(post.id, sessionStart)) {
+    if (willSkip(post.id)) {
       // Landed before the interruption — don't fetch it twice.
       summary.skipped++;
       summary.bytes += rowBytes(getPackedItem(post.id)!);
       done++;
       continue;
     }
+    if (workStart === null) workStart = now();
     deps.onProgress?.({
       phase: "pack",
       done,
       total: targets.length,
       title: post.title,
       bytes: summary.bytes,
+      ...rate(),
     });
 
     const parts = parseId(post.id as JanusId);
@@ -620,10 +681,21 @@ export async function runPack(
     let imageBytes = 0;
     const stored: string[] = [];
     let imagesInterrupted = false;
+    let imagesBudgetCut = false;
     if (scope.includeImages !== false) {
       for (const url of imageUrlsFor(post, full.galleryCap ?? 10)) {
         if (stopped()) {
           imagesInterrupted = true;
+          break;
+        }
+        // Checked before EVERY image, not just per thread: one big gallery
+        // used to blow straight through the budget. The overshoot is now at
+        // most the one image in flight.
+        if (
+          scope.budgetBytes &&
+          summary.bytes + textBytes + imageBytes >= scope.budgetBytes
+        ) {
+          imagesBudgetCut = true;
           break;
         }
         try {
@@ -656,6 +728,11 @@ export async function runPack(
       settlePackImages(post.id, stored);
     // Cut off mid-images: not fully packed, so "Continue" re-packs it.
     if (imagesInterrupted && status === "packed") status = "partial";
+    // Out of room mid-gallery: what landed is kept, the row says it's partial.
+    if (imagesBudgetCut) {
+      if (status === "packed") status = "partial";
+      summary.budgetReached = true;
+    }
 
     upsertPackedItem({
       id: post.id,
@@ -672,6 +749,7 @@ export async function runPack(
       imagesPacked,
       imagesFailed,
       imagesSkipped: scope.includeImages === false,
+      ...(imagesBudgetCut ? { imagesBudgetCut: true } : {}),
       textBytes,
       imageBytes,
       ...(account ? { account } : {}),
@@ -681,19 +759,24 @@ export async function runPack(
     else summary.partial++;
 
     done++;
+    fetched++;
+    toFetch = Math.max(0, toFetch - 1);
     deps.onProgress?.({
       phase: "pack",
       done,
       total: targets.length,
       title: post.title,
       bytes: summary.bytes,
+      ...rate(),
     });
     if (imagesInterrupted) {
       // The stop landed inside this thread's images: the run is interrupted
       // (even on the last thread), never a "complete" run that prunes.
-      reason = deps.stopReason ?? "stopped";
+      reason = stopWhy();
       break;
     }
+    // The budget ran out inside this thread's images: the pack is full.
+    if (imagesBudgetCut) break;
     if (done < targets.length) await sleep(full.paceMs);
   }
 

@@ -173,6 +173,8 @@ describe("PlaneModeScreen", () => {
       card.getByText("Your pack");
       card.getByText(/2 threads · 4 images · ~/);
       card.getByText(/Packed 2 hours ago/);
+      // A first pack that never finished isn't "Fresh".
+      card.getByText("Not finished");
       card.getByTestId("pack-continue");
       screen.getByText("Packed threads (2)");
       // The per-community breakdown.

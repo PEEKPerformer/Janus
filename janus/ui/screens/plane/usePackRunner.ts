@@ -4,7 +4,11 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useAdapters } from "../../AdapterContext";
 import { useSettings } from "../../SettingsContext";
 import { showToast } from "../../components/Toast";
-import { buildPackDeps, whenForeground } from "../../backgroundPack";
+import {
+  buildPackDeps,
+  preemptAutoPack,
+  whenForeground,
+} from "../../backgroundPack";
 import { packSummaryMessage } from "../../planeCopy";
 import { buildPackScope, runPack, type PackSummary } from "../../../app/packer";
 import {
@@ -27,12 +31,15 @@ let stopRequested = false;
  * The manual pack: claims the shared slot as "manual" (the full progress
  * takeover), holds the screen awake, PAUSES while the app is backgrounded
  * (iOS would otherwise kill in-flight requests and mark threads partial) and
- * resumes on return, and reports the result as a toast + `summary`.
+ * resumes on return, and reports the result as a toast + `summary`. A running
+ * AUTOMATIC refresh never blocks it: it's stopped (keeping what it packed) and
+ * the manual pack takes the slot — `starting` covers that handoff.
  */
 export function usePackRunner() {
   const { adapters, adapterForEntity, manager } = useAdapters();
   const { settings } = useSettings();
   const [summary, setSummary] = useState<PackSummary | null>(null);
+  const [starting, setStarting] = useState(false);
 
   const start = useCallback(
     async (
@@ -47,8 +54,23 @@ export function usePackRunner() {
       } = {},
     ) => {
       if (isOffline()) return;
-      // Claim the shared slot; a background refresh mid-flight wins.
-      if (!beginPacking("manual")) return;
+      // An automatic refresh holding the slot is stopped and hands it over.
+      setStarting(true);
+      let claimed = false;
+      try {
+        claimed = (await preemptAutoPack()) && beginPacking("manual");
+      } finally {
+        setStarting(false);
+      }
+      if (!claimed) {
+        showToast({
+          message:
+            "Still finishing the automatic refresh — try again in a moment.",
+          icon: "time-outline",
+          tone: "warning",
+        });
+        return;
+      }
       stopRequested = false;
       setSummary(null);
       try {
@@ -108,5 +130,5 @@ export function usePackRunner() {
     stopRequested = true;
   }, []);
 
-  return { start, stop, summary };
+  return { start, stop, summary, starting };
 }

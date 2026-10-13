@@ -1,5 +1,9 @@
 import { COMMUNITY_CAP, type PackCommunity, type PackPrefs } from "./packPrefs";
-import type { PackedItem, PackManifest } from "./offlinePack";
+import {
+  packContentAt,
+  type PackedItem,
+  type PackManifest,
+} from "./offlinePack";
 import { PACK_STALE_MS } from "./packAutoRefresh";
 
 /**
@@ -176,17 +180,26 @@ export function planSmartPack<C extends PackCommunity>(
   };
 }
 
-/** Milliseconds left, from the rate so far (null until there's a rate). */
-export function packEtaMs(args: {
-  startedAt: number;
-  now: number;
-  done: number;
-  total: number;
-}): number | null {
-  const { startedAt, now, done, total } = args;
-  if (done <= 0 || total <= 0 || now <= startedAt) return null;
-  const perItem = (now - startedAt) / done;
-  return Math.max(0, Math.round(perItem * (total - done)));
+/**
+ * Milliseconds left, from the MEASURED per-thread rate (null until a thread
+ * has been fetched). The rate counts only threads actually fetched and the
+ * time they took — gathering the list, threads a Continue skips, and time
+ * paused in the background don't skew it (they used to: a resumed pack that
+ * skipped 80 threads in a second read as nearly done at a blistering rate).
+ * `now` past the last report (`at`) counts toward the thread in flight.
+ */
+export function packEtaMs(
+  rate: { fetched?: number; workMs?: number; toFetch?: number; at?: number },
+  now?: number,
+): number | null {
+  const { fetched = 0, workMs = 0, toFetch } = rate;
+  if (fetched <= 0 || workMs <= 0 || toFetch === undefined) return null;
+  const perThread = workMs / fetched;
+  const inFlight =
+    now !== undefined && rate.at !== undefined
+      ? Math.min(perThread, Math.max(0, now - rate.at))
+      : 0;
+  return Math.max(0, Math.round(perThread * toFetch - inFlight));
 }
 
 /** "about 4 minutes left" / "less than a minute left" (spoken-friendly). */
@@ -215,7 +228,7 @@ export function formatBytes(n: number): string {
  *    lean on iOS's image cache (SDWebImage, 7-day max age), which may start
  *    clearing their images.
  */
-export type PackFreshness = "fresh" | "aging" | "stale" | "old";
+export type PackFreshness = "fresh" | "aging" | "stale" | "old" | "incomplete";
 
 export function packFreshness(packedAt: number, now: number): PackFreshness {
   const age = now - packedAt;
@@ -223,6 +236,20 @@ export function packFreshness(packedAt: number, now: number): PackFreshness {
   if (age < 2 * DAY) return "aging";
   if (age < 6 * DAY) return "stale";
   return "old";
+}
+
+/**
+ * A manifest's freshness. A first pack that never finished is "incomplete",
+ * never "fresh" — its run started recently, but it's missing most of what
+ * was asked for. (An interrupted REFRESH keeps the previous completed pack's
+ * age, so it already reads as old as it is.)
+ */
+export function manifestFreshness(
+  manifest: PackManifest,
+  now: number,
+): PackFreshness {
+  if (!manifest.packedAt) return "incomplete";
+  return packFreshness(manifest.packedAt, now);
 }
 
 /**
@@ -238,7 +265,8 @@ export function shouldExpirePack(args: {
 }): boolean {
   const { manifest, expireDays, now, online, packing } = args;
   if (!expireDays || !online || packing) return false;
-  if (!manifest || !manifest.packedAt || manifest.items.length === 0)
-    return false;
-  return now - manifest.packedAt > expireDays * DAY;
+  if (!manifest || manifest.items.length === 0) return false;
+  const at = packContentAt(manifest);
+  if (!at) return false;
+  return now - at > expireDays * DAY;
 }

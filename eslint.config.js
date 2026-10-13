@@ -12,6 +12,8 @@ export default tseslint.config([
             '**/node_modules/**',
             '**/dist/**',
             '/.expo/**',
+            // Vendored upstream checkouts (Hydra/Voyager) for reference only — gitignored.
+            '.reference/**',
             '**/external/**',
             'app.config.ts',
             'babel.config.js',

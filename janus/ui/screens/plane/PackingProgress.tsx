@@ -16,11 +16,9 @@ import { etaLabel, formatBytes, packEtaMs } from "../../../app/packPlanner";
  */
 export function PackingProgress({
   progress,
-  startedAt,
   onStop,
 }: {
   progress: PackProgress | null;
-  startedAt: number | null;
   onStop: () => void;
 }) {
   const t = useTheme();
@@ -34,17 +32,11 @@ export function PackingProgress({
   const packing = progress?.phase === "pack";
   const pct =
     packing && progress.total > 0 ? progress.done / progress.total : 0;
-  const eta =
-    packing && startedAt
-      ? etaLabel(
-          packEtaMs({
-            startedAt,
-            now: Math.max(now, Date.now()),
-            done: progress.done,
-            total: progress.total,
-          }),
-        )
-      : null;
+  // From the packer's measured per-thread rate (fetched threads only — not
+  // gathering, skipped or paused time), counting down between reports.
+  const eta = packing
+    ? etaLabel(packEtaMs(progress, Math.max(now, Date.now())))
+    : null;
   const bytes = progress?.bytes
     ? `${formatBytes(progress.bytes)} so far`
     : null;

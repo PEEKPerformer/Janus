@@ -140,6 +140,9 @@ function schedulePersist(): void {
     persistTimer = null;
     void flushThreadVisits();
   }, 1500);
+  // A debounce must never hold a process open on its own (Node/Jest only —
+  // RN timers are plain numbers).
+  (persistTimer as { unref?: () => void }).unref?.();
 }
 
 /** Persist now (also used by tests to assert the written value). */

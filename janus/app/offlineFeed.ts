@@ -1,6 +1,6 @@
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
-import { getPackManifest, packedFeedPage } from "./offlinePack";
+import { getPackManifest, packContentAt, packedFeedPage } from "./offlinePack";
 import { readFeedFallback, type CachedFeedPage } from "./feedCache";
 
 /**
@@ -66,7 +66,7 @@ export function resolveOfflineFeed(args: {
     packHasFeed,
     cacheHit: !!fallback,
   });
-  if (source === "pack") return { source, at: manifest!.packedAt };
+  if (source === "pack") return { source, at: packContentAt(manifest) };
   if (source === "cache")
     return { source, at: args.now - fallback!.ageMs, page: fallback!.page };
   return { source };

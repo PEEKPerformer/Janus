@@ -29,7 +29,11 @@ import {
   type ChoiceOption,
 } from "../components/SettingRows";
 import { CommunityPicker } from "../components/CommunityPicker";
-import { maybeAutoPack, maybeExpirePack } from "../backgroundPack";
+import {
+  maybeAutoPack,
+  maybeExpirePack,
+  stopAutoPack,
+} from "../backgroundPack";
 import { packSummaryMessage } from "../planeCopy";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
@@ -58,7 +62,7 @@ import {
   bytesPerThread,
   estimatePack,
   formatBytes,
-  packFreshness,
+  manifestFreshness,
   planSmartPack,
   MB,
 } from "../../app/packPlanner";
@@ -66,6 +70,7 @@ import {
   clearPack,
   getPackedPost,
   packBreakdown,
+  packContentAt,
   packImagesOnCache,
   packStats,
   removePackedItem,
@@ -413,6 +418,9 @@ export function PlaneModeScreen({ navigation }: Props) {
     ? packSummaryMessage(runner.summary)
     : null;
   const manualPacking = packing && packSource === "manual";
+  // What blocks the pack buttons: a manual pack (or one being handed the
+  // slot). An automatic refresh doesn't — pressing Pack takes over from it.
+  const packBusy = manualPacking || runner.starting;
   const pct =
     progress && progress.phase === "pack" && progress.total > 0
       ? progress.done / progress.total
@@ -448,11 +456,7 @@ export function PlaneModeScreen({ navigation }: Props) {
   )} · ~${customEstimate.minutes} min`;
 
   const header = manualPacking ? (
-    <PackingProgress
-      progress={progress}
-      startedAt={packState.startedAt}
-      onStop={runner.stop}
-    />
+    <PackingProgress progress={progress} onStop={runner.stop} />
   ) : (
     <View style={{ paddingTop: t.spacing.sm }}>
       {packing && packSource === "background" ? (
@@ -464,6 +468,7 @@ export function PlaneModeScreen({ navigation }: Props) {
               ? `Refreshing your pack… ${progress.done} of ${progress.total}`
               : "Refreshing your pack…"
           }
+          secondaryAction={{ label: "Stop", onPress: () => stopAutoPack() }}
           style={styles.banner}
           testID="pack-refreshing"
         />
@@ -490,13 +495,13 @@ export function PlaneModeScreen({ navigation }: Props) {
 
       {manifest && (items.length > 0 || openSession) ? (
         <PackSummaryCard
-          packedAt={manifest.packedAt}
+          packedAt={packContentAt(manifest)}
           stats={stats}
-          freshness={packFreshness(manifest.packedAt, now)}
+          freshness={manifestFreshness(manifest, now)}
           imagesOnCache={packImagesOnCache(items)}
           openSession={openSession}
           offline={offline}
-          busy={packing}
+          busy={packBusy}
           onContinue={() => void runner.start(prefs, { resume: true })}
           onRefresh={() => void runner.start(prefs)}
         />
@@ -509,7 +514,7 @@ export function PlaneModeScreen({ navigation }: Props) {
         contents={contents}
         includeImages={planPrefs.includeImages}
         offline={offline}
-        busy={packing}
+        busy={packBusy}
         onPack={() => void packSmart()}
       />
 
@@ -728,21 +733,15 @@ export function PlaneModeScreen({ navigation }: Props) {
         title={
           offline
             ? "Connect to pack"
-            : packing
-              ? "Refreshing your pack…"
-              : `Pack with these settings · ${customSummary}`
+            : `Pack with these settings · ${customSummary}`
         }
         variant="secondary"
         icon="airplane-outline"
-        loading={packing}
-        disabled={offline || packing || customEstimate.threads === 0}
+        loading={packBusy}
+        disabled={offline || packBusy || customEstimate.threads === 0}
         fullWidth
         haptic="medium"
-        accessibilityLabel={
-          packing
-            ? "Refreshing the pack"
-            : `Pack with these settings, ${customSummary.replace(/~/g, "about ")}`
-        }
+        accessibilityLabel={`Pack with these settings, ${customSummary.replace(/~/g, "about ")}`}
         onPress={() => void runner.start(prefs)}
         style={styles.packBtn}
         testID="pack-start"

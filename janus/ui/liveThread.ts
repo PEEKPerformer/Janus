@@ -11,7 +11,7 @@ export const LIVE_REFRESH_MS = 20_000;
 /** Ids present in `incoming` that aren't in `known` — the fresh arrivals. */
 export function diffNewIds(
   known: ReadonlySet<string>,
-  incoming: ReadonlyArray<{ id: string }>,
+  incoming: readonly { id: string }[],
 ): string[] {
   const out: string[] = [];
   const dup = new Set<string>();

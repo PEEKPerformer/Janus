@@ -11,6 +11,7 @@ import {
   accountId,
   type StoredAccount,
 } from "../accountStore";
+import * as SecureStore from "expo-secure-store";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -68,7 +69,6 @@ describe("accountStore", () => {
   });
 
   it("ignores corrupt stored entries", async () => {
-    const SecureStore = require("expo-secure-store");
     await SecureStore.setItemAsync(
       "janus.accounts.v1",
       JSON.stringify([{ junk: true }, acct("lemmy.ml", "real")]),
@@ -80,7 +80,6 @@ describe("accountStore", () => {
 
   describe("legacy migration", () => {
     it("imports a single legacy lemmySession + instance once", async () => {
-      const SecureStore = require("expo-secure-store");
       await SecureStore.setItemAsync("lemmyInstance", "hexbear.net");
       await SecureStore.setItemAsync(
         "lemmySession",
@@ -101,7 +100,6 @@ describe("accountStore", () => {
     });
 
     it("is idempotent — a second run doesn't clobber multi-account data", async () => {
-      const SecureStore = require("expo-secure-store");
       await SecureStore.setItemAsync(
         "lemmySession",
         JSON.stringify({
@@ -123,7 +121,6 @@ describe("accountStore", () => {
 
     it("marks migration done even with no legacy session", async () => {
       await migrateLegacyIfNeeded();
-      const SecureStore = require("expo-secure-store");
       expect(await SecureStore.getItemAsync("janus.accounts.v1")).toBe("[]");
     });
   });

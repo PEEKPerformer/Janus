@@ -15,9 +15,17 @@ import {
   openPackSession,
   beginPackSession,
   finishPackSession,
+  packContentAt,
   type PackedItem,
 } from "../offlinePack";
-import { runPack, fetchPostsUpTo, EST_BYTES_PER_IMAGE } from "../packer";
+import {
+  runPack,
+  fetchPostsUpTo,
+  EST_BYTES_PER_IMAGE,
+  type PackProgress,
+} from "../packer";
+import { manifestFreshness, packEtaMs } from "../packPlanner";
+import { PACK_STALE_MS, shouldAutoRefresh } from "../packAutoRefresh";
 import {
   COMMENTS_CACHE,
   COMMUNITY_ABOUT_CACHE,
@@ -868,5 +876,256 @@ describe("logging an account out", () => {
       ),
     ).not.toBeNull();
     expect(COMMUNITY_ABOUT_CACHE.read("community:x", 2, 1)).toBeNull();
+  });
+});
+
+describe("review leftovers: budget, ETA rate, write coalescing, first-pack freshness", () => {
+  const galleryPost = (n: string, images: number) =>
+    rPost(n, {
+      media: Array.from({ length: images }, (_v, i) => ({
+        kind: "gallery",
+        url: `https://g/${n}/${i}`,
+        isNSFW: false,
+      })),
+    } as Partial<Post>);
+
+  it("checks the budget before every image: one big gallery stops at the limit, partial", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({
+        items: [galleryPost("big", 8), rPost("next")],
+      })),
+    });
+    const storeImage = jest.fn(async () => 100_000);
+    const summary = await runPack(
+      { ...feedOnly, budgetBytes: 350_000 },
+      deps(reddit, adapter("lemmy"), { storeImage }),
+    );
+    // 4 × 100 KB crosses 350 KB; the 5th image is never fetched.
+    expect(storeImage).toHaveBeenCalledTimes(4);
+    const row = listPackedItems().find((i) => i.id === rPost("big").id)!;
+    expect(row).toMatchObject({
+      status: "partial",
+      imagesPacked: 4,
+      imagesBudgetCut: true,
+      imageBytes: 400_000,
+    });
+    expect(summary.budgetReached).toBe(true);
+    expect(summary.partial).toBe(1);
+    // Out of room: the next thread isn't packed, and the run is complete.
+    expect(listPackedItems().some((i) => i.id === rPost("next").id)).toBe(
+      false,
+    );
+    expect(summary.cancelled).toBe(false);
+    expect(openPackSession()).toBeNull();
+  });
+
+  it("a gallery that fits isn't marked as cut", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [galleryPost("small", 2)] })),
+    });
+    await runPack(
+      { ...feedOnly, budgetBytes: 10_000_000 },
+      deps(reddit, adapter("lemmy"), { storeImage: async () => 100_000 }),
+    );
+    const row = listPackedItems()[0];
+    expect(row.status).toBe("packed");
+    expect(row.imagesBudgetCut).toBeUndefined();
+  });
+
+  it("reports a per-thread rate that excludes gather time and skipped threads", async () => {
+    // A fake clock: gathering is slow (50 s), each thread's comments take 2 s,
+    // and the pace between threads is 1 s.
+    let t = 0;
+    const posts = [rPost("a"), rPost("b"), rPost("c")];
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => {
+        t += 50_000;
+        return { items: posts };
+      }),
+      getComments: jest.fn(async () => {
+        t += 2_000;
+        return { items: [{ id: "c1" }] };
+      }),
+    });
+    const clock = {
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+      },
+      paceMs: 1_000,
+    };
+
+    // First run: stopped after thread "a" lands → "a" is skipped on Continue.
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        ...clock,
+        shouldStop: () => listPackedItems().some((i) => i.id === posts[0].id),
+      }),
+    );
+
+    const seen: PackProgress[] = [];
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        ...clock,
+        resume: true,
+        onProgress: (p: PackProgress) => {
+          if (p.phase === "pack") seen.push(p);
+        },
+      }),
+    );
+    expect(summary.skipped).toBe(1);
+    // Before anything was fetched: no rate yet, and the skip isn't "to fetch".
+    expect(seen[0]).toMatchObject({ fetched: 0, workMs: 0, toFetch: 2 });
+    expect(packEtaMs(seen[0])).toBeNull();
+    const last = seen.at(-1)!;
+    expect(last).toMatchObject({ fetched: 2, toFetch: 0 });
+    // Two threads: 2 s + 1 s pace + 2 s — none of the 50 s of gathering.
+    expect(last.workMs).toBe(5_000);
+    // Mid-run (after "b"): 2 s for one thread, one left → ~2 s.
+    const afterB = seen.find((p) => p.fetched === 1)!;
+    expect(packEtaMs(afterB)).toBe(2_000);
+  });
+
+  it("time parked at the gate (backgrounded) doesn't count as work", async () => {
+    let t = 0;
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("a"), rPost("b")] })),
+      getComments: jest.fn(async () => {
+        t += 1_000;
+        return { items: [] };
+      }),
+    });
+    const seen: PackProgress[] = [];
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        now: () => t,
+        sleep: async () => {},
+        // The app sits in the background for 10 minutes before each thread.
+        gate: async () => {
+          t += 600_000;
+        },
+        onProgress: (p: PackProgress) => seen.push(p),
+      }),
+    );
+    expect(seen.at(-1)).toMatchObject({ fetched: 2, workMs: 2_000 });
+  });
+
+  it("coalesces manifest writes instead of rewriting it per thread", async () => {
+    const posts = Array.from({ length: 120 }, (_v, i) => rPost(`n${i}`));
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: posts })),
+    });
+    const raw = store().get("janus.offlinePack.v1")!;
+    const setSpy = jest.spyOn(raw, "set");
+    try {
+      await runPack(
+        feedOnly,
+        deps(reddit, adapter("lemmy"), { feedLimit: 120 }),
+      );
+      const manifestWrites = setSpy.mock.calls.filter(
+        ([k]) => k === "manifest",
+      ).length;
+      // Was one (or more) per thread: 120+. Now: open, a few flushes, close.
+      expect(manifestWrites).toBeLessThanOrEqual(6);
+    } finally {
+      setSpy.mockRestore();
+    }
+    // Everything still made it to disk, readable outside the run.
+    const stored = JSON.parse(raw.get("manifest")!);
+    expect(stored.items).toHaveLength(120);
+    expect(stored.session.complete).toBe(true);
+    expect(listPackedItems()).toHaveLength(120);
+  });
+
+  it("a removal from the UI mid-run lands in the batched manifest (no lost write)", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("a"), rPost("b")] })),
+    });
+    let removed = false;
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        shouldStop: () => {
+          if (!removed && listPackedItems().length === 1) {
+            removePackedItem(rPost("a").id);
+            removed = true;
+          }
+          return false;
+        },
+      }),
+    );
+    // The completed run prunes nothing it packed — but "a" was removed by
+    // hand after it landed and stays removed.
+    expect(listPackedItems().map((i) => i.id)).toEqual([rPost("b").id]);
+  });
+
+  it("an interrupted FIRST pack isn't fresh: packedAt stays 0 until it completes", async () => {
+    const posts = [rPost("a"), rPost("b")];
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: posts })),
+    });
+    let t = 5_000;
+    const now = () => t;
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        now,
+        shouldStop: () => listPackedItems().length >= 1,
+        stopReason: "background",
+      }),
+    );
+    const m = getPackManifest()!;
+    expect(m.packedAt).toBe(0);
+    expect(manifestFreshness(m, t)).toBe("incomplete");
+    // When its rows are from (offline strips, "Packed … ago").
+    expect(packContentAt(m)).toBe(5_000);
+    // Backgrounded (not the user's Stop): the auto-refresh continues it
+    // right away instead of waiting out a 6 h "fresh" window.
+    expect(
+      shouldAutoRefresh({
+        mode: "onOpen",
+        manifest: m,
+        now: t + 60_000,
+        online: true,
+        packing: false,
+      }),
+    ).toBe(true);
+
+    t = 9_000;
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), { now, resume: true }),
+    );
+    expect(getPackManifest()!.packedAt).toBe(9_000);
+    expect(manifestFreshness(getPackManifest()!, 9_000)).toBe("fresh");
+  });
+
+  it("a pack the user stopped isn't restarted by the auto-refresh for one stale window", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({ items: [rPost("a"), rPost("b")] })),
+    });
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        now: () => 1_000,
+        shouldStop: () => listPackedItems().length >= 1,
+        stopReason: () => "stopped",
+      }),
+    );
+    const m = getPackManifest()!;
+    expect(m.session).toMatchObject({ complete: false, reason: "stopped" });
+    const ask = (now: number) =>
+      shouldAutoRefresh({
+        mode: "background",
+        manifest: m,
+        now,
+        online: true,
+        packing: false,
+      });
+    expect(ask(1_000 + 60_000)).toBe(false);
+    expect(ask(1_000 + PACK_STALE_MS + 1)).toBe(true);
   });
 });

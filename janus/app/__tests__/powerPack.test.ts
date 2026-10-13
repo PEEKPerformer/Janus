@@ -125,7 +125,10 @@ describe("userTags", () => {
   it("tags reddit and lemmy handles, case-insensitively", async () => {
     await initUserTags();
     setUserTag("u/SomeUser", { label: "GPU expert", color: "#8b7cff" });
-    setUserTag("someone@lemmy.world", { label: "mod friend", color: "#18d6a6" });
+    setUserTag("someone@lemmy.world", {
+      label: "mod friend",
+      color: "#18d6a6",
+    });
     expect(getUserTag("u/someuser")?.label).toBe("GPU expert");
     expect(getUserTag("Someone@Lemmy.World")?.label).toBe("mod friend");
   });

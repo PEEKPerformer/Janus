@@ -53,9 +53,9 @@ describe("seriesKeyForTitle", () => {
   });
 
   it("keeps distinct series distinct", () => {
-    expect(
-      seriesKeyForTitle("Daily Question Thread - June 09, 2026"),
-    ).not.toBe(seriesKeyForTitle("Daily Discussion Thread - June 09, 2026"));
+    expect(seriesKeyForTitle("Daily Question Thread - June 09, 2026")).not.toBe(
+      seriesKeyForTitle("Daily Discussion Thread - June 09, 2026"),
+    );
   });
 
   it("matches across a drifting trailing qualifier (nba Finals→Playoffs), the one real false negative", () => {
@@ -83,15 +83,17 @@ describe("seriesKeyForTitle", () => {
     ];
     for (let i = 0; i < distinct.length; i++) {
       for (let j = i + 1; j < distinct.length; j++) {
-        expect(titleMatchesSeries(distinct[j], seriesKeyForTitle(distinct[i]))).toBe(
-          false,
-        );
+        expect(
+          titleMatchesSeries(distinct[j], seriesKeyForTitle(distinct[i])),
+        ).toBe(false);
       }
     }
   });
 
   it("different matchups/events never collapse (the critical false-positive guard)", () => {
-    const k = seriesKeyForTitle("Game Thread: San Antonio Spurs vs New York Knicks");
+    const k = seriesKeyForTitle(
+      "Game Thread: San Antonio Spurs vs New York Knicks",
+    );
     expect(
       titleMatchesSeries("Game Thread: Boston Celtics vs Miami Heat", k),
     ).toBe(false);
@@ -112,7 +114,9 @@ describe("seriesKeyForTitle", () => {
     // …weeklies collapse across weeks…
     expect(
       seriesKeyForTitle("Bank Bonus Weekly Thread - Week of June 09, 2026"),
-    ).toBe(seriesKeyForTitle("Bank Bonus Weekly Thread - Week of May 26, 2026"));
+    ).toBe(
+      seriesKeyForTitle("Bank Bonus Weekly Thread - Week of May 26, 2026"),
+    );
     expect(
       seriesKeyForTitle(
         "Trip Report and Churning Success Story Weekly Thread - Week of June 07, 2026",
@@ -155,12 +159,18 @@ describe("followed series store", () => {
   const post = {
     title: "Daily Question Thread - June 09, 2026",
     source: "reddit",
-    community: { id: "reddit:www.reddit.com:community:churning", handle: "r/churning" },
+    community: {
+      id: "reddit:www.reddit.com:community:churning",
+      handle: "r/churning",
+    },
   };
   const lemmyPost = {
     title: "Daily Chat Thread for June 9, 2026",
     source: "lemmy",
-    community: { id: "lemmy:lemmy.world:community:casual", handle: "casual@lemmy.world" },
+    community: {
+      id: "lemmy:lemmy.world:community:casual",
+      handle: "casual@lemmy.world",
+    },
   };
 
   it("follows, matches a later edition, and unfollows — both networks", async () => {
@@ -169,10 +179,16 @@ describe("followed series store", () => {
     expect(followSeries(lemmyPost, 2000)).not.toBeNull();
     // A future edition of the same series counts as followed.
     expect(
-      isFollowedSeries(post.community.id, "Daily Question Thread - July 01, 2026"),
+      isFollowedSeries(
+        post.community.id,
+        "Daily Question Thread - July 01, 2026",
+      ),
     ).toBe(true);
     expect(
-      isFollowedSeries(lemmyPost.community.id, "Daily Chat Thread for July 1, 2026"),
+      isFollowedSeries(
+        lemmyPost.community.id,
+        "Daily Chat Thread for July 1, 2026",
+      ),
     ).toBe(true);
     expect(seriesForCommunity(post.community.id)).toHaveLength(1);
     expect(listAllSeries()).toHaveLength(2);

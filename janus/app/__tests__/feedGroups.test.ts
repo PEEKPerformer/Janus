@@ -108,7 +108,6 @@ describe("group persistence", () => {
   });
 
   it("filters out corrupt stored groups", async () => {
-    const SecureStore = require("expo-secure-store");
     await SecureStore.setItemAsync(
       "janus.feedGroups.v1",
       JSON.stringify([{ bogus: true }, group]),

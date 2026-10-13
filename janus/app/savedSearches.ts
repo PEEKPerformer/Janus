@@ -167,7 +167,13 @@ export function removeSearch(id: string): void {
 
 /** Toggle a watch for a query+scope; returns true if it now exists. */
 export function toggleSearch(w: NewWatch, now: number = Date.now()): boolean {
-  const id = watchId(w.query, w.source, w.communityId, w.kind ?? "posts", w.seriesKey);
+  const id = watchId(
+    w.query,
+    w.source,
+    w.communityId,
+    w.kind ?? "posts",
+    w.seriesKey,
+  );
   if (cache?.has(id)) {
     removeSearch(id);
     return false;
@@ -187,7 +193,10 @@ export function markChecked(
 ): void {
   const entry = cache?.get(id);
   if (!entry) return;
-  const merged = [...entry.seenIds, ...resultIds.filter((r) => !entry.seenIds.includes(r))];
+  const merged = [
+    ...entry.seenIds,
+    ...resultIds.filter((r) => !entry.seenIds.includes(r)),
+  ];
   entry.seenIds =
     merged.length > SEEN_CAP ? merged.slice(merged.length - SEEN_CAP) : merged;
   entry.lastCheckedAt = now;
@@ -200,6 +209,9 @@ function schedulePersist(): void {
     persistTimer = null;
     void flushSavedSearches();
   }, 1500);
+  // A debounce must never hold a process open on its own (Node/Jest only —
+  // RN timers are plain numbers).
+  (persistTimer as { unref?: () => void }).unref?.();
 }
 
 /** Persist now (also used by tests to assert the written value). */

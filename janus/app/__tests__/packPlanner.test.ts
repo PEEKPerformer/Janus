@@ -6,12 +6,13 @@ import {
   etaLabel,
   formatBytes,
   packFreshness,
+  manifestFreshness,
   shouldExpirePack,
   DEFAULT_IMAGE_BYTES_PER_THREAD,
   DEFAULT_TEXT_BYTES_PER_THREAD,
   MB,
 } from "../packPlanner";
-import type { PackedItem } from "../offlinePack";
+import type { PackedItem, PackManifest } from "../offlinePack";
 import { getPackPrefs, setPackPrefs, DEFAULT_PACK_PREFS } from "../packPrefs";
 
 const HOUR = 3600_000;
@@ -153,13 +154,27 @@ describe("planSmartPack", () => {
 });
 
 describe("ETA, sizes, freshness", () => {
-  it("projects time left from the rate so far", () => {
-    expect(packEtaMs({ startedAt: 0, now: 10_000, done: 10, total: 40 })).toBe(
+  it("projects time left from the measured per-thread rate", () => {
+    // 10 fetched threads in 10 s → 1 s each; 30 still to fetch.
+    expect(packEtaMs({ fetched: 10, workMs: 10_000, toFetch: 30 })).toBe(
       30_000,
     );
+    // No thread fetched yet: no rate, no guess.
+    expect(packEtaMs({ fetched: 0, workMs: 0, toFetch: 40 })).toBeNull();
+    expect(packEtaMs({})).toBeNull();
+    // Counts down between reports, by at most one thread's worth.
     expect(
-      packEtaMs({ startedAt: 0, now: 10_000, done: 0, total: 40 }),
-    ).toBeNull();
+      packEtaMs(
+        { fetched: 10, workMs: 10_000, toFetch: 30, at: 50_000 },
+        50_400,
+      ),
+    ).toBe(29_600);
+    expect(
+      packEtaMs(
+        { fetched: 10, workMs: 10_000, toFetch: 30, at: 50_000 },
+        90_000,
+      ),
+    ).toBe(29_000);
     expect(etaLabel(30_000)).toBe("less than a minute left");
     expect(etaLabel(4 * 60_000)).toBe("about 4 minutes left");
     expect(etaLabel(60_000)).toBe("about 1 minute left");
@@ -179,6 +194,24 @@ describe("ETA, sizes, freshness", () => {
     expect(packFreshness(0, 12 * HOUR)).toBe("aging");
     expect(packFreshness(0, 3 * DAY)).toBe("stale");
     expect(packFreshness(0, 6 * DAY + 1)).toBe("old");
+  });
+
+  it("an interrupted first pack is incomplete, never fresh", () => {
+    const rows = [{ id: "a", packedAt: HOUR } as PackedItem];
+    const session = { startedAt: HOUR, complete: false, reason: "stopped" };
+    expect(
+      manifestFreshness(
+        { packedAt: 0, items: rows, session } as PackManifest,
+        2 * HOUR,
+      ),
+    ).toBe("incomplete");
+    // An interrupted REFRESH keeps the last completed pack's age.
+    expect(
+      manifestFreshness(
+        { packedAt: HOUR, items: rows, session } as PackManifest,
+        2 * HOUR,
+      ),
+    ).toBe("fresh");
   });
 });
 
