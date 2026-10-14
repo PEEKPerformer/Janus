@@ -142,8 +142,9 @@ breakdown with the on-device/non-accusatory framing.
 
 ## When judging runs (cost in the user's hands)
 
-A 355M forward pass per window means no silent feed-wide scanning. Three
-explicit tiers, all feeding the same persistent verdict cache:
+A 355M forward pass per window is expensive on a CPU engine, so CPU-only
+devices get three explicit tiers (Neural Engine devices default to
+"Everywhere", below). All of them feed the same persistent verdict cache:
 
 1. **Manual** — the "AI?" button on any comment or post body.
 2. **Scan this thread** (`threadAiScan.ts`) — one tap on the scan pill in the
@@ -183,6 +184,26 @@ state from `AppState`; a held queue also re-polls every 30 s. Inference runs
 on a private serial utility queue in Swift (not Expo's shared async queue),
 long posts cross the bridge once via `classifyBatch`, and leaving a screen
 cancels its queued work.
+
+## Auto-mute and stats (v0.7.x)
+
+- **Auto-mute** (`aiLensAutoMute.ts`, Settings → AI Lens → Auto-mute) is
+  opt-in and off by default, behind a fair-warning confirmation. An author
+  whose two separate texts are judged "fully AI-generated" at ≥ 0.9
+  confidence and ≥ 120 tokens joins Janus's *local* mute list — never a
+  Reddit/Lemmy block. Your own accounts, AutoModerator/bots, mod/admin
+  notices, non-English text and allowlisted authors never count; strikes are
+  deduped per text and expire after 90 days; at most 10 auto-mutes per 24 h
+  (beyond that, authors are only suggested). A toast offers Undo (unmute +
+  allowlist) and Review; the review page lists each auto-mute with its
+  evidence, and chips show "Strike 1 of 2". Muted authors' comments fold
+  behind a tappable stub, like every other AI Lens veil.
+- **Your AI Lens** — an all-time stats card in Settings → AI Lens: judged
+  all-time and % likely AI, a per-level breakdown, posts vs comments, Reddit
+  vs Lemmy, a 30-day trend, the most AI-heavy communities (min 20 judged),
+  and confidently-AI / too-short / auto-muted counts. Only real model runs
+  count (no cache hits or speed tests), each text once by a model-independent
+  hash; it stores hashes and counts only, never text.
 
 ## Status — LIVE (graph bundled + validated, 2026-06-11)
 

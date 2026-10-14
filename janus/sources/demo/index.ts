@@ -306,7 +306,7 @@ function demoComments(post: Post): Comment[] {
     permalinkRoute: post.permalinkRoute,
     ext: post.ext,
   });
-  return [
+  const base = [
     mk(
       1,
       post.author.username,
@@ -315,7 +315,45 @@ function demoComments(post: Post): Comment[] {
     ),
     mk(2, "thread_regular", "Came here to say exactly this.", 87),
   ];
+  if (post.id !== DEMO_LEMMY_POSTS[0].id) return base;
+  // The megathread carries longer comments with seeded AI Lens verdicts, so
+  // a demo thread shows the chips (see seedDemoState).
+  return [
+    ...base,
+    ...MEGATHREAD_COMMENTS.map((c, i) => mk(3 + i, c.author, c.body, c.score)),
+  ];
 }
+
+/** Long enough to judge (48+ tokens); `level` is the seeded verdict. */
+const MEGATHREAD_COMMENTS: {
+  author: string;
+  body: string;
+  score: number;
+  level: number;
+  confidence: number;
+}[] = [
+  {
+    author: "night_owl_dev",
+    body: "Timeline update from the overnight thread: the summit session ran three hours over, the joint statement got pushed to this afternoon, and the press pool was told to expect questions only after lunch. If you're posting a headline about the statement before then, it's speculation, so please flair it that way.",
+    score: 204,
+    level: 0,
+    confidence: 0.92,
+  },
+  {
+    author: "markdown_maven",
+    body: "In today's rapidly evolving geopolitical landscape, it is important to remember that summits like this one represent a multifaceted opportunity for dialogue. Ultimately, the path forward will depend on a delicate balance of cooperation, compromise, and mutual understanding among all stakeholders involved in these crucial discussions.",
+    score: 12,
+    level: 3,
+    confidence: 0.97,
+  },
+  {
+    author: "openweb_enjoyer",
+    body: "Reminder that the stickied comment has the running timeline, and the mods asked everyone to add a one-line summary when they drop a link. It makes the thread so much easier to skim on a phone, and it means people on the other network can follow along without opening twenty tabs.",
+    score: 58,
+    level: 1,
+    confidence: 0.71,
+  },
+];
 
 // ---------------------------------------------------------------------------
 // Writes (composer QA): replies, edits, posts, uploads, DMs, reports.
@@ -1050,6 +1088,12 @@ export function createDemoLemmyAdapter(instance: string): SourceAdapter {
 }
 
 const DEMO_SHA = "demo0000rev";
+const DEMO_LABELS = [
+  "Human-written",
+  "Lightly AI-edited",
+  "Moderately AI-edited",
+  "Fully AI-generated",
+];
 
 /**
  * Stage the stateful feed features. Idempotent; runs before the tree mounts.
@@ -1061,12 +1105,7 @@ export async function seedDemoState(): Promise<void> {
     phase: "ready",
     sha: DEMO_SHA,
     numLabels: 4,
-    labels: [
-      "Human-written",
-      "Lightly AI-edited",
-      "Moderately AI-edited",
-      "Fully AI-generated",
-    ],
+    labels: DEMO_LABELS,
     dataBytes: MANIFEST?.dataTotalBytes,
   });
   // The opt-in human chip is the visible half of the verdict — show it.
@@ -1074,18 +1113,38 @@ export async function seedDemoState(): Promise<void> {
   const cache = createMMKV({ id: "janus.aiLens.v1" });
   cache.set(
     textKey(MEGATHREAD_BODY, DEMO_SHA),
+    // Must be a complete AiVerdict: the post screen's chip summary reads
+    // `label` (a partial verdict crashed opening the megathread).
     JSON.stringify({
       index: 0,
+      label: "Human-written",
       confidence: 0.94,
       probs: [0.94, 0.04, 0.01, 0.01],
-      labels: [
-        "Human-written",
-        "Lightly AI-edited",
-        "Moderately AI-edited",
-        "Fully AI-generated",
-      ],
+      peakIndex: 0,
+      windows: 1,
+      tokens: 72,
+      truncated: false,
     }),
   );
+
+  for (const c of MEGATHREAD_COMMENTS) {
+    const probs = [0, 1, 2, 3].map((i) =>
+      i === c.level ? c.confidence : (1 - c.confidence) / 3,
+    );
+    cache.set(
+      textKey(c.body, DEMO_SHA),
+      JSON.stringify({
+        index: c.level,
+        label: DEMO_LABELS[c.level],
+        confidence: c.confidence,
+        probs,
+        peakIndex: c.level,
+        windows: 1,
+        tokens: 64,
+        truncated: false,
+      }),
+    );
+  }
 
   // "+N new comments": record past visits with lower counts than the fixtures
   // carry now (+11 on the megathread, +164 on ProgrammerHumor, +54 on asklemmy).
