@@ -128,7 +128,7 @@
         {"shot": "drawer"},
         {"desc": "focus jump field", "tap": {"any": "^(drawer-jump-input|Jump to community)$", "type": "TextField"}},
         {"sleep": 1.0},
-        {"desc": "type linux in ONE burst (regression: only 'l' used to land; a retry note = rare load race, see SMOKE.md)", "input": "linux", "into": {"any": "^(drawer-jump-input|Jump to community)$", "type": "TextField"}, "clearWith": {"id": "^drawer-jump-clear$"}, "retries": 1},
+        {"desc": "type linux in ONE burst (regression: only 'l' used to land; a retry note = the RN Fabric TextInput state-echo race under load, see SMOKE.md)", "input": "linux", "into": {"any": "^(drawer-jump-input|Jump to community)$", "type": "TextField"}, "clearWith": {"id": "^drawer-jump-clear$"}, "retries": 1},
         {"desc": "community results", "wait": {"any": "^drawer-result-linux@", "type": "Button"}, "timeout": 25},
         {"shot": "jump-results", "delay": 1.0},
         {"desc": "clear query", "tap": {"any": "^(drawer-jump-clear|Clear search)$", "type": "Button"}},

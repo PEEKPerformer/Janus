@@ -221,16 +221,37 @@ partly covered.
   first burst typed into them; that's fixed (`singleLineInputType` in
   `janus/ui/theme.tsx`) and `drawer-jump` types its query in one burst to
   guard it (the jest suite asserts the style too, so the deterministic bug
-  can't come back silently). One residual remains: while the main thread is
-  busy (feed images still loading behind the drawer, remote results arriving
-  mid-burst), a machine-speed burst can occasionally lose or reorder a
-  keystroke (`l`, `lnux`, `linu`, `liuxn`). It isn't app code: a build whose
-  field had no `value` and no `onChangeText` at all (nothing in JS reacts to
-  a keystroke) dropped keys the same way. So `drawer-jump` waits for a post
-  card, pauses 1s after focusing, and allows one retry. A "passed on attempt
-  2" note on that step means the race happened, not that the lineHeight bug
-  is back. `"charDelay": s` on an `input` step still types one
-  character at a time when a field needs it.
+  can't come back silently).
+
+  Controlled fields (`value={state}`) lost the tail of a burst too: the
+  first keystroke's render echoed a stale `value` back over keys UIKit had
+  already inserted (`linux` of `linuxgaming`, `lemmy.` of `lemmy.world`,
+  `l`/`linu` of `linux`). The search-style fields are now uncontrolled
+  (`useSearchField` in `janus/ui/useSearchField.ts`: `defaultValue` + ref,
+  settled text in a transition, cleared through the ref): the drawer's jump
+  field (which also waits 150 ms of quiet before re-filtering), Muted &
+  Filtered's keyword field, History search, the onboarding Lemmy-home search
+  and Find in thread. In interleaved fresh-install runs the old build dropped
+  keys in 4 of 6 bursts into the keyword, Lemmy-home and jump fields; the
+  new one dropped none in 10 bursts across all five fields.
+
+  One residual remains, below app code: React Native's iOS Fabric
+  `TextInput` mounts its own native state update back into the view
+  (`updateState:` -> `_setAttributedString:`, with `_comingFromJS` set).
+  If that lands while the rest of a HID burst is still queued, UIKit inserts
+  the queued keys inside that call, RN ignores them (no `onChange`, the event
+  count doesn't move), and the next state echo writes the stale text back.
+  The simulator log shows all five `Keyboard inserts text` for `linux` while
+  JS gets a single `onChange("l")`; the field then holds `l` with the caret
+  parked. It needs a machine-speed burst and a busy main thread (the drawer's
+  first keystroke also swaps the software keyboard out for the HID one), so
+  real typing doesn't hit it; a fix belongs in an RN patch. On the
+  uncontrolled jump field it showed up in about 1 of 13 fresh-install runs
+  (down from about 2 in 5), so `drawer-jump` still waits for a post card,
+  pauses 1s after focusing, and allows one retry. A "passed on attempt 2"
+  note on that step means this race happened, not that the lineHeight bug or
+  the controlled-field echo is back. `"charDelay": s` on an `input` step
+  still types one character at a time when a field needs it.
 - **Keychain survives uninstall.** Janus counts stored accounts and the
   legacy Keychain settings key as evidence of an existing install, and then
   never shows first-run onboarding. `simctl uninstall` keeps the simulator's

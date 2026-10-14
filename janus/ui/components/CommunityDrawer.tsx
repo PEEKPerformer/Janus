@@ -51,6 +51,7 @@ import {
 import { useSubscriptions } from "../useSubscriptions";
 import { useSettings } from "../SettingsContext";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import { useSearchField } from "../useSearchField";
 import { resolveCommunityRef } from "../communityNav";
 import {
   backfillCommunityNsfw,
@@ -99,6 +100,14 @@ import {
 import type { JanusId, SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
+
+/**
+ * Typing must pause this long before the jump field's text re-renders the
+ * drawer (local filter; the remote search debounces further), so the keys of
+ * a fast burst don't each swap the whole list, and the first key's heavy
+ * render doesn't compete with UIKit still inserting the rest.
+ */
+export const JUMP_SETTLE_MS = 150;
 
 /** Width of the left-edge grab strip (the feed's swipe-to-vote must start right of it). */
 export const DRAWER_EDGE_WIDTH = 20;
@@ -410,11 +419,16 @@ function CommunityDrawerImpl({
     items: ActionItem[];
   } | null>(null);
   const [origin, setOrigin] = useState("all");
-  const [query, setQuery] = useState("");
+  // The jump field is UNCONTROLLED (useSearchField): `query` is its settled
+  // text, updated in a transition, so a keystroke never re-renders this
+  // drawer synchronously or echoes a stale `value` back over keys UIKit has
+  // already accepted (a fast burst kept only "l" of "linux").
+  const jump = useSearchField({ debounceMs: JUMP_SETTLE_MS });
+  const query = jump.query;
   const [frequentCollapsed, setFrequentCollapsed] = useState(
     () => prefs.getString(FREQUENT_COLLAPSED) === "1",
   );
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = jump.inputRef;
   const accountRef = useRef<View>(null);
   const listRef = useRef<FlashListRef<Item>>(null);
 
@@ -447,7 +461,7 @@ function CommunityDrawerImpl({
       setEverOpened(true);
     } else if (wasOpen) {
       Keyboard.dismiss();
-      setQuery("");
+      jump.clear();
     }
     if (gestureDriven.current) {
       gestureDriven.current = false;
@@ -1428,7 +1442,15 @@ function CommunityDrawerImpl({
     return remote.error ?? `No communities match ${q}`;
   }, [q, items, remote.loading, remote.resultsQuery, remote.error]);
   useAnnounce(searchSummary, { delayMs: 500 });
+  // Return can beat the transition that settles the typed text: settle it
+  // now and submit once the list for THAT text has rendered.
+  const pendingSubmit = useRef(false);
   const onSubmitSearch = () => {
+    if (jump.draft.current.trim() !== q) {
+      pendingSubmit.current = true;
+      jump.flush();
+      return;
+    }
     // Return opens the single local match; otherwise the remote section is
     // already running, so just get the keyboard out of the way.
     if (localJumpTargets.length === 1) {
@@ -1453,6 +1475,12 @@ function CommunityDrawerImpl({
     }
     Keyboard.dismiss();
   };
+
+  useEffect(() => {
+    if (!pendingSubmit.current) return;
+    pendingSubmit.current = false;
+    onSubmitSearch();
+  }, [q]);
 
   const jumpToLetter = useCallback(
     (letter: string) => {
@@ -1985,9 +2013,8 @@ function CommunityDrawerImpl({
         {/* A28: decorative — not an empty VoiceOver stop. */}
         <Icon name="search" size={t.iconSize.sm} color={c.textTertiary} />
         <TextInput
-          ref={inputRef}
-          value={query}
-          onChangeText={setQuery}
+          // Uncontrolled: no `value` (see `jump` above).
+          {...jump.inputProps}
           placeholder="Jump to community…"
           placeholderTextColor={c.textTertiary}
           autoCapitalize="none"
@@ -2006,13 +2033,13 @@ function CommunityDrawerImpl({
             { color: c.text, marginLeft: t.spacing.sm },
           ]}
         />
-        {query ? (
+        {jump.hasText ? (
           <IconButton
             icon="close-circle"
             label="Clear search"
             size="sm"
             tone="tertiary"
-            onPress={() => setQuery("")}
+            onPress={jump.clear}
             testID="drawer-jump-clear"
             style={styles.clear}
           />

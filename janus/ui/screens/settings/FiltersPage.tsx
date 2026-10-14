@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { useSettings } from "../../SettingsContext";
+import { useSearchField } from "../../useSearchField";
 import { singleLineInputType, useTheme } from "../../theme";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
@@ -36,7 +37,9 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
   const { settings, set } = useSettings();
   const f = settings.filters;
-  const [draft, setDraft] = useState("");
+  // Uncontrolled (useSearchField): a controlled `value` lost the tail of a
+  // fast typing burst on iOS (the field kept "linux" of "linuxgaming").
+  const keyword = useSearchField();
   // Re-render when the auto-mute ledger changes (labels, review count).
   const autoMute = useAutoMuteSnapshot();
   const { unmute: unmuteAuto } = useAutoMuteActions();
@@ -45,15 +48,15 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
     set((s) => ({ filters: { ...s.filters, ...fn(s.filters) } }));
 
   const addKeyword = () => {
-    const word = draft.trim();
+    const word = keyword.draft.current.trim();
     if (!word) return;
     if (f.keywords.some((k) => k.toLowerCase() === word.toLowerCase())) {
       showToast({ message: `"${word}" is already filtered`, tone: "warning" });
-      setDraft("");
+      keyword.clear();
       return;
     }
     patchFilters((cur) => ({ keywords: [...cur.keywords, word] }));
-    setDraft("");
+    keyword.clear();
   };
 
   const removeKeyword = (word: string) => {
@@ -157,8 +160,7 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
         <SettingRowShell>
           <View style={styles.addRow}>
             <TextInput
-              value={draft}
-              onChangeText={setDraft}
+              {...keyword.inputProps}
               onSubmitEditing={addKeyword}
               placeholder="Add keyword…"
               placeholderTextColor={t.colors.textTertiary}
@@ -179,7 +181,7 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
               title="Add"
               size="sm"
               variant="ghost"
-              disabled={!draft.trim()}
+              disabled={!keyword.query.trim()}
               onPress={addKeyword}
               accessibilityLabel="Add keyword"
               testID="keyword-add"

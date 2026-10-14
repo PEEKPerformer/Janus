@@ -15,6 +15,7 @@ import {
 import {
   AlphabetScrubber,
   CommunityDrawer,
+  JUMP_SETTLE_MS,
 } from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters, settle } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
@@ -40,6 +41,27 @@ import type { SourceAdapter } from "../../core/adapter";
 
 const spoken = () =>
   (globalThis as { __announcements?: string[] }).__announcements ?? [];
+
+/** Let the jump field's typing settle (a pause after the last key). */
+async function settleJump() {
+  await act(() => new Promise<void>((r) => setTimeout(r, JUMP_SETTLE_MS + 10)));
+}
+
+/** Type into the jump field, then pause long enough for it to settle. */
+async function typeJump(
+  input: Parameters<typeof fireEvent.changeText>[0],
+  text: string,
+) {
+  fireEvent.changeText(input, text);
+  await settleJump();
+}
+
+/** The TextInput mock's instance (its focus/clear spies) behind a testID. */
+function hostInstance(testID: string): Record<string, unknown> {
+  let n: any = screen.getByTestId(testID);
+  while (n && !n.instance?.focus) n = n.parent;
+  return n.instance;
+}
 
 const groups: FeedGroup[] = [
   {
@@ -134,32 +156,85 @@ function signedInLemmy(subs: Community[] | (() => Promise<Community[]>)) {
 
 describe("CommunityDrawer", () => {
   it("keeps every keystroke of a fast burst in the jump field", async () => {
+    const lemmySearch = jest.fn(async () => ({ items: [] }));
     const adapters = makeAdapters({
       lemmy: {
         account: lemmyUser,
         getSubscriptions: async () => [lemmyCom("linux"), lemmyCom("privacy")],
-        searchCommunities: async () => ({ items: [] }),
+        searchCommunities: lemmySearch,
       },
       reddit: { searchCommunities: async () => ({ items: [] }) },
     });
     renderDrawer({}, { adapters });
     await screen.findByLabelText("privacy on lemmy.world");
     const input = screen.getByTestId("drawer-jump-input");
+    // Uncontrolled: JS never pushes text back to the native field. A
+    // controlled `value` echoed after the first keystroke's heavy render
+    // overwrote the keys UIKit had accepted meanwhile (only "l" survived).
+    expect(input.props.value).toBeUndefined();
+    expect(input.props.defaultValue).toBe("");
     // One change event per keystroke, back to back (a hardware-keyboard burst).
-    for (const v of ["l", "li", "lin", "linu", "linux"])
+    for (const v of ["l", "li", "lin", "linu", "linux"]) {
       fireEvent.changeText(input, v);
+      expect(input.props.value).toBeUndefined();
+    }
+    // Nothing re-renders the drawer mid-burst: the list (and the clear
+    // button) only follow once typing pauses for JUMP_SETTLE_MS.
+    expect(screen.queryByTestId("drawer-jump-clear")).toBeNull();
+    expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+    expect(screen.queryByTestId("drawer-result-linux@lemmy.world")).toBeNull();
+    await settleJump();
     expect(input).toHaveDisplayValue("linux");
     expect(screen.getByTestId("drawer-jump-clear")).toBeTruthy();
     expect(screen.getByTestId("drawer-result-linux@lemmy.world")).toBeTruthy();
     expect(
       screen.queryByTestId("drawer-result-privacy@lemmy.world"),
     ).toBeNull();
+    // The remote search is debounced: one request, for the whole burst.
+    await waitFor(() => expect(lemmySearch).toHaveBeenCalled());
+    expect(lemmySearch).toHaveBeenCalledTimes(1);
+    expect(lemmySearch).toHaveBeenCalledWith("linux", expect.anything());
     // The iOS cause: a lineHeight on this single-line field made UIKit drop
     // the rest of the burst after the first character. Keep it off.
     expect(StyleSheet.flatten(input.props.style).lineHeight).toBeUndefined();
+  });
+
+  it("Clear empties the native field and restores the full list", async () => {
+    renderDrawer({}, { adapters: signedInLemmy([lemmyCom("linux")]) });
+    await screen.findByLabelText("linux on lemmy.world");
+    const input = screen.getByTestId("drawer-jump-input");
+    await typeJump(input, "lin");
+    expect(screen.getByTestId("drawer-result-linux@lemmy.world")).toBeTruthy();
+    const clear = hostInstance("drawer-jump-input").clear as jest.Mock;
+    clear.mockClear();
     fireEvent.press(screen.getByTestId("drawer-jump-clear"));
-    expect(input).toHaveDisplayValue("");
+    // Cleared through the ref (the field is uncontrolled)…
+    expect(clear).toHaveBeenCalledTimes(1);
+    // …and the query with it: no clear button, the browse list is back.
     expect(screen.queryByTestId("drawer-jump-clear")).toBeNull();
+    expect(screen.queryByTestId("drawer-result-linux@lemmy.world")).toBeNull();
+    expect(screen.getByLabelText("All feed")).toBeTruthy();
+    await settle();
+  });
+
+  it("Return before the typed text settles still opens the lone match", async () => {
+    const { props } = renderDrawer(
+      {},
+      { adapters: signedInLemmy([lemmyCom("linux"), lemmyCom("privacy")]) },
+    );
+    await screen.findByLabelText("privacy on lemmy.world");
+    const input = screen.getByTestId("drawer-jump-input");
+    // Typing and Return in one tick: the transition that settles "linu"
+    // hasn't rendered when the submit handler runs.
+    act(() => {
+      input.props.onChangeText("linu");
+      input.props.onSubmitEditing();
+    });
+    expect(props.onSelectCommunity).toHaveBeenCalledTimes(1);
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "linux" }),
+    );
+    await settle();
   });
 
   it("leads with FEEDS (+ source scope), then custom feeds, with a jump field", async () => {
@@ -246,7 +321,7 @@ describe("CommunityDrawer", () => {
     );
     await screen.findByLabelText("privacy on lemmy.world");
     expect(screen.getByLabelText("technology on lemmy.world")).toBeTruthy();
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "priv");
+    await typeJump(screen.getByLabelText("Jump to community"), "priv");
     await waitFor(() =>
       expect(
         screen.queryByLabelText("technology on lemmy.world"),
@@ -264,7 +339,7 @@ describe("CommunityDrawer", () => {
     );
     await screen.findByLabelText("privacy on lemmy.world");
     const input = screen.getByLabelText("Jump to community");
-    fireEvent.changeText(input, "tech");
+    await typeJump(input, "tech");
     fireEvent(input, "submitEditing");
     expect(props.onSelectCommunity).toHaveBeenCalledWith(
       expect.objectContaining({ name: "technology" }),
@@ -284,10 +359,10 @@ describe("CommunityDrawer", () => {
     const { props } = renderDrawer({}, { adapters });
     await screen.findByLabelText("privacy on lemmy.world");
     const input = screen.getByLabelText("Jump to community");
-    fireEvent.changeText(input, "li");
+    await typeJump(input, "li");
     await screen.findByLabelText(/^linux@lemmy\.ml on lemmy\.ml/);
     // A new query: "li"'s lone result is still on screen while it debounces.
-    fireEvent.changeText(input, "lix");
+    await typeJump(input, "lix");
     fireEvent(input, "submitEditing");
     expect(props.onSelectCommunity).not.toHaveBeenCalled();
     // Once THIS query has answered, Return opens its single result.
@@ -311,7 +386,7 @@ describe("CommunityDrawer", () => {
     const onOpenSearchScreen = jest.fn();
     const { props } = renderDrawer({ onOpenSearchScreen }, { adapters });
     await screen.findByLabelText("privacy on lemmy.world");
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "li");
+    await typeJump(screen.getByLabelText("Jump to community"), "li");
     expect(screen.getByText("Everywhere")).toBeTruthy();
     const row = await screen.findByLabelText(/^linux@lemmy\.ml on lemmy\.ml/);
     fireEvent.press(screen.getByText("Search posts for “li”"));
@@ -336,7 +411,7 @@ describe("CommunityDrawer", () => {
     });
     renderDrawer({}, { adapters });
     await screen.findByLabelText("privacy on lemmy.world");
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "zz");
+    await typeJump(screen.getByLabelText("Jump to community"), "zz");
     expect(
       await screen.findByText("No other communities match “zz”."),
     ).toBeTruthy();
@@ -361,7 +436,7 @@ describe("CommunityDrawer", () => {
     fireEvent.press(screen.getByLabelText("Filter to lemmy.ml, 1"));
     expect(screen.queryByLabelText("r/pics on reddit")).toBeNull();
     // Typing ignores the origin filter (the chips are hidden while searching).
-    fireEvent.changeText(screen.getByLabelText("Jump to community"), "p");
+    await typeJump(screen.getByLabelText("Jump to community"), "p");
     expect(screen.getByLabelText("r/pics on reddit")).toBeTruthy();
     expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
   });
@@ -773,6 +848,43 @@ describe("CommunityDrawer remounts (review-wave34 #2/#3)", () => {
     await settle();
   });
 
+  it("closing the overlay drawer resets the jump field", async () => {
+    const { rerender, props } = mount({ open: true });
+    const input = screen.getByTestId("drawer-jump-input");
+    await typeJump(input, "pri");
+    expect(screen.getByTestId("drawer-jump-clear")).toBeTruthy();
+    expect(screen.queryByLabelText("All feed")).toBeNull();
+    const clear = hostInstance("drawer-jump-input").clear as jest.Mock;
+    clear.mockClear();
+    rerender(<CommunityDrawer {...props} open={false} />);
+    // The native field is emptied through its ref, and the query with it.
+    expect(clear).toHaveBeenCalledTimes(1);
+    rerender(<CommunityDrawer {...props} open />);
+    expect(screen.queryByTestId("drawer-jump-clear")).toBeNull();
+    expect(screen.getByLabelText("All feed")).toBeTruthy();
+    await settle();
+  });
+
+  it("the title tap focuses the jump field once the panel is in", async () => {
+    jest.useFakeTimers();
+    try {
+      // Opened once (the panel mounts its content lazily), then closed.
+      const { rerender, props } = mount({ open: true });
+      // (The mock's spies are shared by every instance.)
+      const focus = hostInstance("drawer-jump-input").focus as jest.Mock;
+      rerender(<CommunityDrawer {...props} open={false} />);
+      focus.mockClear();
+      rerender(<CommunityDrawer {...props} open focusSearch />);
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(focus).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+    await settle();
+  });
+
   it("a remounted sidebar doesn't refocus search for an old title-tap nonce", async () => {
     const focusOf = () => {
       let n: any = screen.getByTestId("drawer-jump-input");
@@ -823,9 +935,13 @@ describe("CommunityDrawer variant=sidebar (I17)", () => {
 
   it("keeps its jump query across selections", async () => {
     renderDrawer({ variant: "sidebar", open: false });
-    fireEvent.changeText(screen.getByTestId("drawer-jump-input"), "pri");
+    await typeJump(screen.getByTestId("drawer-jump-input"), "pri");
+    const clear = hostInstance("drawer-jump-input").clear as jest.Mock;
+    clear.mockClear();
     fireEvent.press(screen.getByLabelText("Privacy group"));
-    expect(screen.getByTestId("drawer-jump-input").props.value).toBe("pri");
+    expect(screen.getByTestId("drawer-jump-input")).toHaveDisplayValue("pri");
+    expect(screen.getByTestId("drawer-jump-clear")).toBeTruthy();
+    expect(clear).not.toHaveBeenCalled();
     await settle();
   });
 });

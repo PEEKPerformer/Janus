@@ -15,6 +15,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
+import { useSearchField } from "../useSearchField";
 import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import {
   relativeTime,
@@ -47,7 +48,10 @@ export function HistoryScreen({ navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapterForEntity } = useAdapters();
-  const [query, setQuery] = useState("");
+  // Uncontrolled (useSearchField): a controlled `value` lost the tail of a
+  // fast typing burst on iOS. `query` is the settled text.
+  const search = useSearchField();
+  const query = search.query;
   const [version, setVersion] = useState(0);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
@@ -142,9 +146,9 @@ export function HistoryScreen({ navigation }: Props) {
           accessible={false}
         />
         <TextInput
-          value={query}
-          onChangeText={setQuery}
+          {...search.inputProps}
           placeholder="Search history…"
+          autoCapitalize="none"
           placeholderTextColor={t.colors.textTertiary}
           autoCorrect={false}
           accessibilityLabel="Search history"
@@ -155,14 +159,14 @@ export function HistoryScreen({ navigation }: Props) {
             { color: t.colors.text },
           ]}
         />
-        {query ? (
+        {search.hasText ? (
           // A34: a 44pt target, not a 16pt glyph with hitSlop.
           <IconButton
             icon="close-circle"
             label="Clear search"
             size="sm"
             tone="tertiary"
-            onPress={() => setQuery("")}
+            onPress={search.clear}
           />
         ) : null}
       </View>

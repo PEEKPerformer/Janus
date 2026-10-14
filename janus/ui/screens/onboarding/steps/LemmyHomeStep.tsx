@@ -4,6 +4,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { singleLineInputType, useTheme } from "../../../theme";
 import { useAdapters } from "../../../AdapterContext";
 import { useOffline } from "../../../hooks";
+import { useSearchField } from "../../../useSearchField";
 import { JText } from "../../../components/JText";
 import { Icon } from "../../../components/Icon";
 import { useAnnounce } from "../../../a11y";
@@ -65,7 +66,11 @@ export function LemmyHomeStep({ state, next }: StepProps) {
       currentHome: manager.defaultLemmy,
     }),
   );
-  const [query, setQuery] = useState("");
+  // Uncontrolled (useSearchField): a controlled `value` lost the tail of a
+  // fast typing burst on iOS ("lemmy." of "lemmy.world"). `query` is the
+  // settled text.
+  const search = useSearchField();
+  const query = search.query;
   const [busy, setBusy] = useState<"continue" | "signin" | null>(null);
   const [error, setError] = useState<string | undefined>();
   // iOS ignores the live region below; speak the error (A2).
@@ -347,8 +352,7 @@ export function LemmyHomeStep({ state, next }: StepProps) {
             color={t.colors.textTertiary}
           />
           <TextInput
-            value={query}
-            onChangeText={setQuery}
+            {...search.inputProps}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { startTransition, useCallback } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { singleLineInputType, useTheme } from "../../theme";
@@ -35,6 +35,13 @@ export function ThreadSearchBar({
   onClose: () => void;
 }) {
   const t = useTheme();
+  // Uncontrolled: the field seeds from `query` when the bar opens and never
+  // gets a `value` back (a controlled field lost the tail of a fast typing
+  // burst on iOS); the thread re-searches in a transition, not per key.
+  const onChangeText = useCallback(
+    (q: string) => startTransition(() => onChangeQuery(q)),
+    [onChangeQuery],
+  );
   const canWatch = query.trim().length >= 2;
   // iOS ignores live regions: speak the status once typing pauses (A2).
   useAnnounce(query.trim() ? status : null, { delayMs: 600 });
@@ -56,12 +63,13 @@ export function ThreadSearchBar({
           color={t.colors.textTertiary}
         />
         <TextInput
-          value={query}
-          onChangeText={onChangeQuery}
+          defaultValue={query}
+          onChangeText={onChangeText}
           placeholder="Find in thread…"
           placeholderTextColor={t.colors.textTertiary}
           autoFocus
           autoCorrect={false}
+          autoCapitalize="none"
           returnKeyType="search"
           onSubmitEditing={onNext}
           accessibilityLabel="Find in thread"

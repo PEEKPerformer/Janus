@@ -334,6 +334,37 @@ describe("Muted & Filtered", () => {
     expect(current.filters.keywords).toEqual(["Art"]);
   });
 
+  it("keeps a fast keyword burst: uncontrolled field, cleared through its ref", async () => {
+    await renderPage(<FiltersPage navigation={nav} />, {
+      settings: { filters },
+    });
+    const input = screen.getByTestId("keyword-input");
+    // No `value` echoed back to the native field (it lost a burst's tail).
+    expect(input.props.value).toBeUndefined();
+    for (const v of [
+      "l",
+      "li",
+      "lin",
+      "linu",
+      "linux",
+      "linuxg",
+      "linuxgaming",
+    ])
+      fireEvent.changeText(input, v);
+    expect(input.props.value).toBeUndefined();
+    expect(input).toHaveDisplayValue("linuxgaming");
+    expect(screen.getByTestId("keyword-add").props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: false }),
+    );
+    let host: any = input;
+    while (host && !host.instance?.clear) host = host.parent;
+    const clear = host.instance.clear as jest.Mock;
+    clear.mockClear();
+    fireEvent.press(screen.getByTestId("keyword-add"));
+    expect(current.filters.keywords).toEqual(["spoilers", "linuxgaming"]);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
   it("toggles whole-word matching", async () => {
     await renderPage(<FiltersPage navigation={nav} />, {
       settings: { filters },
