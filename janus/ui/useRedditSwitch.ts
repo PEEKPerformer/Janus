@@ -36,8 +36,9 @@ export function useRedditSwitch(): {
           return true;
         }
         showToast({
+          // Short enough for the toast's two lines; "Sign in" carries the fix.
           message: r.active
-            ? `${r.message} Still browsing as u/${r.active.username}.`
+            ? `${switchFailure(r.reason, username)} Still browsing as u/${r.active.username}.`
             : r.message,
           icon: "alert-circle-outline",
           tone: "warning",
@@ -57,4 +58,18 @@ export function useRedditSwitch(): {
   );
 
   return { switchTo, busy };
+}
+
+/** The toast's lead-in when a switch fails but another account stays active. */
+function switchFailure(reason: string, username: string): string {
+  switch (reason) {
+    case "expired":
+      return `u/${username}'s session expired.`;
+    case "network":
+      return "Couldn't reach Reddit.";
+    case "busy":
+      return "Reddit is busy — try again.";
+    default:
+      return `u/${username} isn't signed in here.`;
+  }
 }

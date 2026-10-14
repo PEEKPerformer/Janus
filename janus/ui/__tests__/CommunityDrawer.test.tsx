@@ -441,6 +441,19 @@ describe("CommunityDrawer", () => {
     expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
   });
 
+  it("leads the account header with the Reddit account being browsed as", async () => {
+    const adapters = makeAdapters({
+      reddit: { account: redditUser, getSubscriptions: async () => [] },
+      lemmy: { account: lemmyUser, getSubscriptions: async () => [] },
+    });
+    renderDrawer({}, { adapters });
+    expect(await screen.findByText("u/bob")).toBeTruthy();
+    expect(screen.queryByText("2 accounts")).toBeNull();
+    expect(
+      screen.getByLabelText("Browsing as u/bob, plus 1 more. Switch account"),
+    ).toBeTruthy();
+  });
+
   it("keeps a failed account's cached rows and offers a retry (D1/D18)", async () => {
     const getReddit = jest
       .fn<Promise<Community[]>, []>()

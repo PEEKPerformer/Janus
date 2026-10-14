@@ -1856,12 +1856,21 @@ function CommunityDrawerImpl({
     }
   };
 
+  // With several accounts signed in, lead with the Reddit one being browsed
+  // as (it changes on a switch); the pills below show the rest.
+  const activeReddit = accounts.find((a) => a.source === "reddit");
   const accountLine =
     accounts.length === 0
       ? "Browsing as guest"
       : accounts.length === 1
         ? accounts[0].username
-        : `${accounts.length} accounts`;
+        : activeReddit
+          ? `u/${activeReddit.username}`
+          : `${accounts.length} accounts`;
+  const accountLabel =
+    accounts.length > 1 && activeReddit
+      ? `Browsing as u/${activeReddit.username}, plus ${accounts.length - 1} more`
+      : accountLine;
   const showContent = everOpened || live;
 
   const tiles: {
@@ -1935,7 +1944,7 @@ function CommunityDrawerImpl({
           ref={accountRef}
           onPress={() => setSwitchOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={`${accountLine}. Switch account`}
+          accessibilityLabel={`${accountLabel}. Switch account`}
           style={({ pressed }) => [
             styles.account,
             {

@@ -131,7 +131,7 @@ describe("account switcher (QuickSwitchSheet)", () => {
     fireEvent.press(screen.getByTestId("reddit-account-old_throwaway"));
     expect(
       await screen.findByText(
-        /session has expired.*Still browsing as u\/demo_reader/,
+        /old_throwaway.s session expired\. Still browsing as u\/demo_reader\./,
       ),
     ).toBeTruthy();
     expect(manager.reddit().account.username).toBe("demo_reader");
