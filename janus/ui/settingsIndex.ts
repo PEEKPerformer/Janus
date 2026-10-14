@@ -377,6 +377,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["video", "autoplay", "gif", "muted"],
   },
   {
+    id: "media.reelMuted",
+    label: "Reel starts muted",
+    page: "media",
+    keywords: ["reel", "tiktok", "sound", "audio", "mute", "silent", "volume"],
+  },
+  {
     id: "media.openLinks",
     label: "Open links in",
     page: "media",

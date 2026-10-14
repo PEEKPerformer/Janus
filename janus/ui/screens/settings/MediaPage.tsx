@@ -8,6 +8,7 @@ import {
   ToggleRow,
 } from "../../components/SettingRows";
 import { isBrowserInstalled } from "../../links";
+import { resetReelMuted } from "../../mediaAudio";
 import type { ExternalBrowser } from "../../../app/settingsStore";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { BROWSERS, LINK_HANDLING } from "./options";
@@ -42,9 +43,19 @@ export function MediaPage({ navigation }: SettingsPageProps) {
       <SettingsGroup first header="Media">
         <ToggleRow
           label="Autoplay videos"
-          hint="Play feed videos automatically, muted."
+          hint="Play feed videos and gallery video previews automatically, muted."
           value={settings.autoplayVideo}
           onChange={(v) => set({ autoplayVideo: v })}
+        />
+        <ToggleRow
+          label="Reel starts muted"
+          hint="Off: Reel videos play with sound, even in Silent mode."
+          value={settings.reelStartsMuted}
+          onChange={(v) => {
+            // A new default replaces this session's speaker-button choice.
+            resetReelMuted();
+            set({ reelStartsMuted: v });
+          }}
         />
       </SettingsGroup>
       <SettingsGroup

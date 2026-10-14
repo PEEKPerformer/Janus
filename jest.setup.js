@@ -129,18 +129,46 @@ jest.mock("expo-image", () => {
   return { Image };
 });
 
-// expo-video -> VideoView is a View; useVideoPlayer returns a stub player.
+// expo-video -> VideoView is a View; useVideoPlayer returns a stub player,
+// one per hook instance and source (like the real hook), with the setup
+// callback applied and release() spied on unmount. `__players` lists every
+// player created (newest last) so tests can assert mute/mixing/release;
+// `__resetPlayers()` clears it.
 jest.mock("expo-video", () => {
+  const React = require("react");
   const { View } = require("react-native");
+  const players = [];
+  const makePlayer = (source) => ({
+    source,
+    play: jest.fn(),
+    pause: jest.fn(),
+    replace: jest.fn(),
+    release: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+    muted: false,
+    loop: false,
+    volume: 1,
+    audioMixingMode: "auto",
+    currentTime: 0,
+    duration: 0,
+  });
   return {
-    VideoView: (props) => require("react").createElement(View, props),
-    useVideoPlayer: () => ({
-      play: jest.fn(),
-      pause: jest.fn(),
-      replace: jest.fn(),
-      muted: false,
-      loop: false,
-    }),
+    VideoView: (props) => React.createElement(View, props),
+    useVideoPlayer: (source, setup) => {
+      const key = JSON.stringify(source ?? null);
+      const player = React.useMemo(() => {
+        const p = makePlayer(source);
+        if (setup) setup(p);
+        players.push(p);
+        return p;
+      }, [key]);
+      React.useEffect(() => () => player.release(), [player]);
+      return player;
+    },
+    __players: players,
+    __resetPlayers: () => {
+      players.length = 0;
+    },
   };
 });
 

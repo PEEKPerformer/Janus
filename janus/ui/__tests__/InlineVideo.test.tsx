@@ -46,3 +46,72 @@ describe("InlineVideo (A6/A16: autoplay gated on Reduce Motion)", () => {
     expect(await screen.findByLabelText("Play video")).toBeTruthy();
   });
 });
+
+describe("InlineVideo audio (feed clips never fight the user's music)", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const expoVideo = require("expo-video") as {
+    __players: {
+      muted: boolean;
+      audioMixingMode: string;
+      play: jest.Mock;
+      pause: jest.Mock;
+    }[];
+    __resetPlayers: () => void;
+  };
+  const audio = require("../mediaAudio") as typeof import("../mediaAudio");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const last = () => expoVideo.__players[expoVideo.__players.length - 1];
+
+  beforeEach(() => {
+    audio.__resetMediaAudio();
+    expoVideo.__resetPlayers();
+  });
+
+  it("autoplay stays muted and mixes with other audio (no session hold)", async () => {
+    render(<InlineVideo uri="https://v/clip.mp4" autoplay />);
+    await act(async () => {});
+    expect(last().muted).toBe(true);
+    expect(last().audioMixingMode).toBe("mixWithOthers");
+    expect(audio.audioSessionHistory()).toEqual([]);
+  });
+
+  it("GIF loops are muted and mix too", async () => {
+    render(<InlineVideo uri="https://v/clip.mp4" gif />);
+    await act(async () => {});
+    expect(last().muted).toBe(true);
+    expect(last().audioMixingMode).toBe("mixWithOthers");
+  });
+
+  it("tap-to-play has sound and holds the playback session", async () => {
+    render(<InlineVideo uri="https://v/clip.mp4" />);
+    fireEvent.press(screen.getByLabelText("Play video"));
+    await act(async () => {});
+    expect(last().muted).toBe(false);
+    expect(last().audioMixingMode).toBe("auto");
+    expect(audio.audioSessionHistory()).toEqual([
+      { call: "preparePlayback", tag: "inline" },
+    ]);
+  });
+
+  it("pauses while the Reel covers it and resumes afterwards", async () => {
+    jest.useFakeTimers();
+    try {
+      render(<InlineVideo uri="https://v/clip.mp4" autoplay />);
+      await act(async () => {});
+      const p = last();
+      let leave: () => void = () => {};
+      act(() => {
+        leave = audio.enterReelAudio();
+      });
+      expect(p.pause).toHaveBeenCalled();
+      p.play.mockClear();
+      act(() => leave());
+      await act(async () => {
+        jest.advanceTimersByTime(audio.RELEASE_DELAY_MS);
+      });
+      expect(p.play).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

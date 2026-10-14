@@ -41,6 +41,7 @@ import type {
   DirectMessage,
   RichText,
   Route,
+  MediaItem,
   AuthorRef,
   CommunityRule,
   PostFlairChoice,
@@ -92,6 +93,8 @@ interface Fix {
   thumbSeed?: string;
   externalLink?: string;
   stickied?: boolean;
+  /** Explicit media (GIFs/videos) instead of a picsum still. */
+  media?: MediaItem[];
 }
 
 function demoPost(f: Fix): Post {
@@ -108,19 +111,21 @@ function demoPost(f: Fix): Post {
     nativeId: f.community,
   });
   const isReddit = f.source === "reddit";
-  const media = f.thumbSeed
-    ? [
-        {
-          kind: "image" as const,
-          url: pic(f.thumbSeed, 1200, 900),
-          thumbnailUrl: pic(f.thumbSeed),
-          width: 1200,
-          height: 900,
-          aspectRatio: 4 / 3,
-          isNSFW: false,
-        },
-      ]
-    : [];
+  const media: MediaItem[] = f.media
+    ? f.media
+    : f.thumbSeed
+      ? [
+          {
+            kind: "image" as const,
+            url: pic(f.thumbSeed, 1200, 900),
+            thumbnailUrl: pic(f.thumbSeed),
+            width: 1200,
+            height: 900,
+            aspectRatio: 4 / 3,
+            isNSFW: false,
+          },
+        ]
+      : [];
   return {
     id,
     dedupKey: dedupKey(
@@ -184,6 +189,45 @@ const MEGATHREAD_BODY = [
 
 const JANUS_WIKI = "https://en.wikipedia.org/wiki/Janus";
 
+/**
+ * Animated demo media — every file is public domain or an openly licensed
+ * (CC BY) open movie, credited in its post title, so demo screenshots of the
+ * gallery and the Reel stay publishable. Posters are picsum stills.
+ *  - Big Buck Bunny / Sintel: Blender Foundation open movies, CC BY 3.0
+ *    (HLS: Mux's public test stream; mp4 clips: test-videos.co.uk).
+ *  - JWST segment alignment, Antarctic iceberg: NASA, public domain
+ *    (Wikimedia Commons).
+ */
+const DEMO_MEDIA = {
+  bunnyHls: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+  bunnyMp4:
+    "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+  sintelMp4:
+    "https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4",
+  jwstGif:
+    "https://upload.wikimedia.org/wikipedia/commons/8/86/JWST_Segment_Alignment.gif",
+  jwstGifSmall:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/JWST_Segment_Alignment.gif/330px-JWST_Segment_Alignment.gif",
+  icebergGif:
+    "https://upload.wikimedia.org/wikipedia/commons/d/d0/Animation_of_Antarctica_iceberg_crash.gif",
+};
+
+const demoVideo = (
+  url: string,
+  poster: string,
+  opts: { hls?: boolean; gif?: boolean } = {},
+): MediaItem => ({
+  kind: "video",
+  url,
+  hlsUrl: opts.hls ? url : undefined,
+  thumbnailUrl: pic(poster, 640, 360),
+  width: 640,
+  height: 360,
+  aspectRatio: 16 / 9,
+  isGif: opts.gif || undefined,
+  isNSFW: false,
+});
+
 export const DEMO_REDDIT_POSTS: Post[] = [
   demoPost({
     source: "reddit",
@@ -223,6 +267,56 @@ export const DEMO_REDDIT_POSTS: Post[] = [
     score: 32_000,
     comments: 89,
     thumbSeed: "meadow",
+  }),
+  // Animated media for the gallery grid and the Reel (see DEMO_MEDIA).
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo4",
+    title:
+      "Big Buck Bunny still holds up as a test reel (CC BY 3.0, Blender Foundation)",
+    community: "blender",
+    author: "night_owl_dev",
+    ageMs: 3 * HOUR,
+    score: 5_400,
+    comments: 120,
+    media: [demoVideo(DEMO_MEDIA.bunnyHls, "bunnyhill", { hls: true })],
+  }),
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo5",
+    title:
+      "JWST lining up its 18 mirror segments, one at a time (NASA, public domain)",
+    community: "space",
+    author: "curious_penguin",
+    ageMs: 4 * HOUR,
+    score: 12_300,
+    comments: 310,
+    media: [
+      {
+        kind: "image",
+        url: DEMO_MEDIA.jwstGif,
+        thumbnailUrl: DEMO_MEDIA.jwstGifSmall,
+        width: 690,
+        height: 388,
+        aspectRatio: 690 / 388,
+        isGif: true,
+        isNSFW: false,
+      },
+    ],
+  }),
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo6",
+    title: "Me when the CI goes green on the first try (Big Buck Bunny, CC BY)",
+    community: "gifs",
+    author: "git_blame_me",
+    ageMs: 5 * HOUR,
+    score: 2_100,
+    comments: 45,
+    media: [demoVideo(DEMO_MEDIA.bunnyMp4, "greenbuild", { gif: true })],
   }),
 ];
 
@@ -267,6 +361,43 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     ageMs: 1 * HOUR,
     score: 642,
     comments: 1_300,
+  }),
+  demoPost({
+    source: "lemmy",
+    instance: "lemmy.world",
+    native: "9004",
+    title:
+      "Sintel is fifteen years old and still gorgeous (CC BY 3.0 open movie, Blender Foundation)",
+    community: "movies",
+    author: "markdown_maven",
+    ageMs: 6 * HOUR,
+    score: 388,
+    comments: 64,
+    media: [demoVideo(DEMO_MEDIA.sintelMp4, "dragonsky")],
+  }),
+  demoPost({
+    source: "lemmy",
+    instance: "lemmy.world",
+    native: "9005",
+    title:
+      "Two Antarctic icebergs colliding, seen from orbit (NASA, public domain)",
+    community: "science",
+    author: "daily_lurker",
+    ageMs: 7 * HOUR,
+    score: 917,
+    comments: 88,
+    media: [
+      {
+        kind: "image",
+        url: DEMO_MEDIA.icebergGif,
+        thumbnailUrl: DEMO_MEDIA.icebergGif,
+        width: 300,
+        height: 203,
+        aspectRatio: 300 / 203,
+        isGif: true,
+        isNSFW: false,
+      },
+    ],
   }),
 ];
 

@@ -8,6 +8,12 @@ import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
 import { useReduceMotion, isReduceMotionOn } from "../motion";
 import { noteUsage } from "../../app/usageStats";
+import {
+  AUDIBLE_MIXING,
+  holdPlaybackSession,
+  SILENT_MIXING,
+  useReelOpen,
+} from "../mediaAudio";
 
 /**
  * Lazy inline video. Until the user taps play we render only a lightweight
@@ -18,6 +24,11 @@ import { noteUsage } from "../../app/usageStats";
  *
  * Reduce Motion: nothing starts on its own — autoplay clips and GIF loops
  * wait for a tap on the play badge (WCAG 2.2.2), like any other video.
+ *
+ * Audio (ui/mediaAudio.ts): autoplayed clips and GIFs are muted and mix with
+ * the user's music (never interrupt it). A tapped-to-play video has sound,
+ * pauses other audio while it plays and hands it back when it unmounts.
+ * While the Reel covers the feed, a playing clip pauses and resumes after.
  */
 export function InlineVideo({
   uri,
@@ -137,13 +148,38 @@ function ActiveVideo({
   muted?: boolean;
   gif?: boolean;
 }) {
+  const silent = muted || gif;
   const player = useVideoPlayer(uri, (p) => {
-    p.loop = muted || gif; // autoplayed (muted) clips and gifs loop
-    p.muted = muted || gif;
+    p.loop = silent; // autoplayed (muted) clips and gifs loop
+    p.muted = silent;
+    // A muted clip must never stop the user's music.
+    p.audioMixingMode = silent ? SILENT_MIXING : AUDIBLE_MIXING;
     p.play();
   });
   const [paused, setPaused] = useState(false);
   const t = useTheme();
+  // A video with sound holds the playback session (Silent switch ignored)
+  // and gives audio back when it goes away.
+  useEffect(
+    () => (silent ? undefined : holdPlaybackSession("inline")),
+    [silent],
+  );
+  // The Reel covers the feed: stand down, then pick up where it was.
+  const reelOpen = useReelOpen();
+  const resumeAfterReel = useRef(false);
+  useEffect(() => {
+    try {
+      if (reelOpen) {
+        resumeAfterReel.current = player.playing !== false;
+        player.pause();
+      } else if (resumeAfterReel.current) {
+        resumeAfterReel.current = false;
+        player.play();
+      }
+    } catch {
+      /* released */
+    }
+  }, [reelOpen, player]);
 
   const video = (
     <VideoView

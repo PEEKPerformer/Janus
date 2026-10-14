@@ -12,8 +12,18 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { Image } from "expo-image";
+import { useVideoPlayer, VideoView } from "expo-video";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import {
+  FlashList,
+  type FlashListRef,
+  type ViewToken,
+} from "@shopify/flash-list";
 import type { Post, MediaItem } from "../../core/model";
 import { radius, useTheme } from "../theme";
 import { useSettings } from "../SettingsContext";
@@ -37,6 +47,17 @@ import {
   targetPixels,
 } from "../mediaSize";
 import { subscribeReelActive } from "../reelSession";
+import { DURATION, useReduceMotion } from "../motion";
+import { SILENT_MIXING, useReelOpen } from "../mediaAudio";
+import { useLowPowerMode } from "../useLowPowerMode";
+import {
+  autoPreviewAllowed,
+  maxPlayingFor,
+  pickPlaying,
+  previewSource,
+  type PlaybackCandidate,
+  type PreviewSource,
+} from "../galleryPlayback";
 import { PressableScale } from "./PressableScale";
 import { JText } from "./JText";
 import { EmptyView, ListSkeleton } from "./StateViews";
@@ -122,6 +143,15 @@ const MAX_PUMPS = 3;
  * window), and cell heights are deterministic from that width × the media
  * aspect ratio, so there's no relayout jank waiting on image loads.
  *
+ * Live previews (ui/galleryPlayback.ts): of the GIF/video cells on screen,
+ * the 2–3 nearest the viewport's centre animate — a GIF via expo-image, a
+ * video as a muted loop — fading in over the poster once the first frame is
+ * up; a cell that leaves that set (or is recycled for another post) unmounts
+ * its player. GIFs loop like they do in the feed; video previews follow
+ * Settings → Autoplay videos. Reduce Motion, Low Power Mode and an open Reel
+ * keep every cell a still; offline, only packed GIFs move. VoiceOver gets a
+ * Play/Pause preview action on each animatable cell.
+ *
  * Every prop beyond the original set is optional with a safe default.
  */
 export function GalleryGrid({
@@ -195,6 +225,8 @@ export function GalleryGrid({
     (c) => c.post.id,
     (c) => notePostsSeen(c.post.source),
   );
+  const countSeenRef = useRef(countSeen);
+  countSeenRef.current = countSeen;
   // Heights stay deterministic: each cell's ratio (post data, else one
   // measured on an earlier load) is decided once per mount and never changes
   // under a laid-out cell when a measurement lands.
@@ -291,6 +323,111 @@ export function GalleryGrid({
 
   const blurNsfw = settings.blurNsfw && !settings.revealNsfwInReel;
   const blurSpoilers = settings.blurSpoilers;
+  const isObscured = (c: GalleryCell) =>
+    (c.post.isNSFW && blurNsfw) || (c.post.isSpoiler && blurSpoilers);
+
+  // --- Live previews: which on-screen cells animate.
+  const reduceMotion = useReduceMotion();
+  const lowPower = useLowPowerMode();
+  const reelOpen = useReelOpen();
+  const gate = {
+    reduceMotion,
+    lowPower,
+    reelOpen,
+    autoplayVideo: settings.autoplayVideo,
+  };
+  const maxPlaying = maxPlayingFor(columns);
+  const [playing, setPlaying] = useState<readonly string[]>(NONE);
+  // VoiceOver's Play/Pause preview: the user's word beats the automatic pick.
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const viewableRef = useRef<ViewToken<GalleryCell>[]>([]);
+  const pickRef = useRef<() => void>(() => {});
+  pickRef.current = () => {
+    const list = listRef.current;
+    let viewTop = 0;
+    let viewH = 0;
+    try {
+      viewTop =
+        (list?.getAbsoluteLastScrollOffset?.() ?? 0) -
+        (list?.getFirstItemOffset?.() ?? 0);
+      viewH = list?.getWindowSize?.().height ?? 0;
+    } catch {
+      /* not laid out yet */
+    }
+    const candidates: PlaybackCandidate[] = [];
+    for (const v of viewableRef.current) {
+      const c = v.item;
+      if (!c || v.index == null || isObscured(c)) continue;
+      const src = previewSource(c.media, {
+        offline,
+        packed: offline && isPackedPost(c.post.id),
+      });
+      if (!src || !autoPreviewAllowed(src.kind, gate)) continue;
+      let layout: { y: number; height: number } | undefined;
+      try {
+        layout = list?.getLayout?.(v.index);
+      } catch {
+        layout = undefined;
+      }
+      // No layout (tests, first pass): list order stands in for position.
+      candidates.push(
+        layout && viewH > 0
+          ? { key: c.key, top: layout.y, height: layout.height }
+          : { key: c.key, top: v.index, height: 0 },
+      );
+    }
+    const usesLayout = viewH > 0 && candidates.some((c) => c.height > 0);
+    // Without layouts, the middle of the visible run is the centre.
+    const tops = candidates.map((c) => c.top).sort((a, b) => a - b);
+    const next = usesLayout
+      ? pickPlaying(candidates, viewTop, viewH, maxPlaying)
+      : pickPlaying(
+          candidates,
+          tops[Math.floor((tops.length - 1) / 2)] ?? 0,
+          0,
+          maxPlaying,
+        );
+    setPlaying((prev) => (sameKeys(prev, next) ? prev : next));
+  };
+  // Gates changing (Reduce Motion, Low Power, the Reel, Settings, offline,
+  // blur) re-pick from what's on screen now.
+  useEffect(() => {
+    pickRef.current();
+  }, [
+    reduceMotion,
+    lowPower,
+    reelOpen,
+    settings.autoplayVideo,
+    offline,
+    blurNsfw,
+    blurSpoilers,
+    maxPlaying,
+  ]);
+  const viewabilityPairs = useRef([
+    {
+      viewabilityConfig: SEEN_VIEWABILITY,
+      onViewableItemsChanged: ({
+        viewableItems,
+      }: {
+        viewableItems: ViewToken<GalleryCell>[];
+      }) => countSeenRef.current(viewableItems),
+    },
+    {
+      viewabilityConfig: PLAY_VIEWABILITY,
+      onViewableItemsChanged: ({
+        viewableItems,
+      }: {
+        viewableItems: ViewToken<GalleryCell>[];
+      }) => {
+        viewableRef.current = viewableItems;
+        pickRef.current();
+      },
+    },
+  ]).current;
+  const togglePreview = useCallback((key: string, play: boolean) => {
+    setOverrides((o) => ({ ...o, [key]: play }));
+  }, []);
+  const playingSet = useMemo(() => new Set(playing), [playing]);
 
   const empty =
     loadingMore || refreshing ? (
@@ -322,9 +459,10 @@ export function GalleryGrid({
           c.media.kind === "video" && !c.media.thumbnailUrl ? "tile" : "img"
         }
         renderItem={({ item }) => {
-          const obscured =
-            (item.post.isNSFW && blurNsfw) ||
-            (item.post.isSpoiler && blurSpoilers);
+          const obscured = isObscured(item);
+          const override = overrides[item.key];
+          // The Reel covering the grid trumps even a VoiceOver "play".
+          const animate = !reelOpen && (override ?? playingSet.has(item.key));
           return (
             <GalleryCellView
               cell={item}
@@ -338,15 +476,18 @@ export function GalleryGrid({
               onLongPress={longPress}
               onOpenPost={onPressPost}
               onMore={onLongPressPost}
+              animate={animate}
+              onTogglePreview={togglePreview}
             />
           );
         }}
+        extraData={`${playing.join(",")}|${JSON.stringify(overrides)}|${reelOpen}`}
         onEndReached={onEndReached}
         onEndReachedThreshold={1.5}
         onScroll={odometer.onScroll}
         scrollEventThrottle={odometer.scrollEventThrottle}
-        viewabilityConfig={SEEN_VIEWABILITY}
-        onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
+        viewabilityConfigCallbackPairs={viewabilityPairs}
+        onMomentumScrollEnd={() => pickRef.current()}
         refreshing={refreshing}
         onRefresh={onRefresh}
         maintainVisibleContentPosition={{ disabled: true }}
@@ -364,8 +505,17 @@ export function GalleryGrid({
 }
 
 function kindWord(media: MediaItem): string {
-  if (media.kind === "video") return media.isGif ? "gif" : "video";
-  return isGifMedia(media) ? "gif" : "image";
+  // "GIF", not "gif": VoiceOver spells the capitalised form out.
+  if (media.kind === "video") return media.isGif ? "GIF" : "video";
+  return isGifMedia(media) ? "GIF" : "image";
+}
+
+const NONE: readonly string[] = [];
+
+function sameKeys(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((k) => set.has(k));
 }
 
 const GalleryCellView = React.memo(function GalleryCellView({
@@ -380,6 +530,8 @@ const GalleryCellView = React.memo(function GalleryCellView({
   onLongPress,
   onOpenPost,
   onMore,
+  animate = false,
+  onTogglePreview,
 }: {
   cell: GalleryCell;
   width: number;
@@ -394,6 +546,10 @@ const GalleryCellView = React.memo(function GalleryCellView({
   onOpenPost?: (post: Post) => void;
   /** VoiceOver "More actions": the post menu (no haptic). */
   onMore?: (post: Post) => void;
+  /** This cell is one of the few animating right now. */
+  animate?: boolean;
+  /** VoiceOver Play/Pause preview. */
+  onTogglePreview?: (key: string, play: boolean) => void;
 }) {
   const t = useTheme();
   const { post, media, count } = cell;
@@ -404,7 +560,14 @@ const GalleryCellView = React.memo(function GalleryCellView({
   // Offline: the pack's files, then the image cache, then "Not in your pack".
   const packImg = usePackImage(src?.uri, src?.placeholder);
   const kind = kindWord(media);
-  const animated = kind === "gif" || kind === "video";
+  const animated = kind === "GIF" || kind === "video";
+  const preview = obscured
+    ? undefined
+    : previewSource(media, {
+        offline,
+        packed: offline && isPackedPost(post.id),
+      });
+  const showPreview = !!preview && animate && !packImg.missing;
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
 
   const label =
@@ -424,6 +587,13 @@ const GalleryCellView = React.memo(function GalleryCellView({
     }` +
     (packImg.missing ? `. ${NOT_IN_PACK_LABEL}` : "");
   const actions = [
+    ...(preview && onTogglePreview && !packImg.missing
+      ? [
+          animate
+            ? { name: "pausePreview", label: "Pause preview" }
+            : { name: "playPreview", label: "Play preview" },
+        ]
+      : []),
     ...(onOpenPost ? [{ name: "openPost", label: "Open comments" }] : []),
     ...(onMore ? [{ name: "more", label: "More actions" }] : []),
   ];
@@ -440,6 +610,8 @@ const GalleryCellView = React.memo(function GalleryCellView({
       {...a11yActionProps(actions, (name) => {
         if (name === "openPost") onOpenPost?.(post);
         else if (name === "more") onMore?.(post);
+        else if (name === "playPreview") onTogglePreview?.(cell.key, true);
+        else if (name === "pausePreview") onTogglePreview?.(cell.key, false);
       })}
       style={styles.cell}
     >
@@ -475,6 +647,9 @@ const GalleryCellView = React.memo(function GalleryCellView({
           blurRadius={obscured ? 50 : 0}
           cachePolicy="memory-disk"
           transition={120}
+          // The poster is a still even when its file animates: motion is
+          // the preview layer's job, capped and gated.
+          autoplay={false}
         />
       ) : (
         // A video with no poster: a dark play tile with its title.
@@ -506,6 +681,18 @@ const GalleryCellView = React.memo(function GalleryCellView({
           </JText>
         </View>
       )}
+
+      {showPreview && preview ? (
+        <CellPreview
+          // Keyed by post: a recycled cell never shows (or keeps alive) the
+          // previous post's player.
+          key={`${cell.key}|${preview.uri}`}
+          preview={preview}
+          width={width}
+          height={height}
+          radius={t.radius.sm}
+        />
+      ) : null}
 
       {obscured && !packImg.missing ? (
         <View style={styles.center} pointerEvents="none">
@@ -551,7 +738,7 @@ const GalleryCellView = React.memo(function GalleryCellView({
           ]}
           pointerEvents="none"
         >
-          {kind === "gif" ? (
+          {kind === "GIF" ? (
             <JText variant="micro" tone="onMedia" style={styles.gifText}>
               GIF
             </JText>
@@ -579,6 +766,90 @@ const GalleryCellView = React.memo(function GalleryCellView({
   );
 });
 
+/**
+ * The animated layer over a cell's poster: transparent until the first frame
+ * is on screen, then a short fade (motion.ts DURATION.fade), so a slow GIF or
+ * buffering clip never flashes black or shifts the layout.
+ */
+function CellPreview({
+  preview,
+  width,
+  height,
+  radius: r,
+}: {
+  preview: PreviewSource;
+  width: number;
+  height: number;
+  radius: number;
+}) {
+  const opacity = useSharedValue(0);
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const onReady = useCallback(() => {
+    opacity.value = withTiming(1, { duration: DURATION.fade });
+  }, [opacity]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.preview, { width, height, borderRadius: r }, fade]}
+      testID={`gallery-preview-${preview.kind}`}
+    >
+      {preview.kind === "gif" ? (
+        <Image
+          source={{ uri: preview.uri }}
+          autoplay
+          style={{ width, height }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          onDisplay={onReady}
+          accessible={false}
+        />
+      ) : (
+        <PreviewVideo
+          uri={preview.uri}
+          width={width}
+          height={height}
+          onReady={onReady}
+        />
+      )}
+    </Animated.View>
+  );
+}
+
+/** A muted, looping, chrome-less clip; released when it unmounts. */
+function PreviewVideo({
+  uri,
+  width,
+  height,
+  onReady,
+}: {
+  uri: string;
+  width: number;
+  height: number;
+  onReady: () => void;
+}) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.muted = true;
+    p.loop = true;
+    // Never interrupts the user's music, never keeps the screen awake.
+    p.audioMixingMode = SILENT_MIXING;
+    p.keepScreenOnWhilePlaying = false;
+    // A preview needn't buffer far ahead (data + memory).
+    p.bufferOptions = { preferredForwardBufferDuration: 3 };
+    p.play();
+  });
+  return (
+    <VideoView
+      player={player}
+      style={{ width, height }}
+      contentFit="cover"
+      nativeControls={false}
+      fullscreenOptions={{ enable: false }}
+      allowsPictureInPicture={false}
+      onFirstFrameRender={onReady}
+    />
+  );
+}
+
 const INSET = CELL_PAD + 6;
 
 /** A cell counts as seen once half of it has been on screen for 250 ms. */
@@ -587,9 +858,24 @@ const SEEN_VIEWABILITY = {
   minimumViewTime: 250,
 };
 
+/**
+ * A cell may preview once 60% of it has been on screen for 150 ms: a fling
+ * past it never starts a player.
+ */
+const PLAY_VIEWABILITY = {
+  itemVisiblePercentThreshold: 60,
+  minimumViewTime: 150,
+};
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   cell: { padding: CELL_PAD },
+  preview: {
+    position: "absolute",
+    top: CELL_PAD,
+    left: CELL_PAD,
+    overflow: "hidden",
+  },
   tile: {
     alignItems: "center",
     justifyContent: "center",

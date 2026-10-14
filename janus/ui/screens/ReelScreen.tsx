@@ -33,6 +33,13 @@ import {
   spokenRelativeTime,
 } from "../format";
 import { useReduceMotion } from "../motion";
+import {
+  enterReelAudio,
+  REEL_MIXING,
+  SILENT_MIXING,
+  setReelMuted,
+  useReelMuted,
+} from "../mediaAudio";
 import { announce, useFocusWhen, useScreenReader } from "../a11y";
 import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
@@ -176,6 +183,13 @@ type VoteState = ReelVoteState;
  * FlatList (windowSize), which releases their video players. Under Reduce
  * Motion nothing autoplays: a video/GIF waits behind a play button.
  *
+ * Sound (ui/mediaAudio.ts): videos play WITH sound by default, through the
+ * Ring/Silent switch (playback category, prepared on open). The rail's
+ * speaker button mutes/unmutes for the rest of the app session; Settings →
+ * Media & Links → "Reel starts muted" sets the default. An audible clip
+ * pauses the user's music; closing the Reel hands audio back so it resumes.
+ * Tapping play always plays with sound. GIF clips stay silent.
+ *
  * VoiceOver: landing on a post moves focus to its caption (title, community,
  * author, time); paging a gallery announces "image 2 of 5"; the escape (Z)
  * gesture closes. Rotation re-anchors both pagers on the current page (I9).
@@ -186,6 +200,9 @@ export function ReelScreen({ route, navigation }: Props) {
   const { height: winH } = useWindowDimensions();
   const { adapterForEntity } = useAdapters();
   const { settings, set } = useSettings();
+  // Playback session for the Reel's lifetime; leaving hands audio back.
+  useEffect(() => enterReelAudio(), []);
+  const muted = useReelMuted(settings.reelStartsMuted);
 
   const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
   // Bound to the session that opened us; a stale/foreign one is ignored.
@@ -400,11 +417,12 @@ export function ReelScreen({ route, navigation }: Props) {
               onOpenPost={() => navigation.navigate("Post", { post: item })}
               onZoomChange={setZoomed}
               bottomInset={insets.bottom}
+              muted={muted}
             />
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ overlay, activeIndex }}
+        extraData={{ overlay, activeIndex, muted }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
@@ -478,6 +496,7 @@ function ReelPage({
   onOpenPost,
   onZoomChange,
   bottomInset,
+  muted,
 }: {
   post: Post;
   vote: VoteState;
@@ -492,6 +511,8 @@ function ReelPage({
   onOpenPost: () => void;
   onZoomChange: (zoomed: boolean) => void;
   bottomInset: number;
+  /** Reel sound is off (session choice, else the Settings default). */
+  muted: boolean;
 }) {
   const t = useTheme();
   const ink = t.colors.onMedia;
@@ -611,6 +632,7 @@ function ReelPage({
       active={active && i === mediaIndex}
       label={`${post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
+      muted={muted}
     />
   );
 
@@ -731,6 +753,16 @@ function ReelPage({
             a11y={saveState === "saved" ? "Saved to Photos" : "Save to Photos"}
           />
         ) : null}
+        {current?.type === "video" && !current.isGif ? (
+          <RailButton
+            icon={muted ? "volume-mute" : "volume-high"}
+            tint={ink}
+            onPress={() => setReelMuted(!muted)}
+            a11y={muted ? "Unmute" : "Mute"}
+            hint="Applies to every video in the Reel"
+            testID="reel-mute"
+          />
+        ) : null}
         <RailButton
           icon="share-outline"
           tint={ink}
@@ -833,6 +865,7 @@ function ReelMedia({
   active,
   label,
   onZoomChange,
+  muted,
 }: {
   slide: ReelSlide;
   width: number;
@@ -840,6 +873,7 @@ function ReelMedia({
   active: boolean;
   label: string;
   onZoomChange: (zoomed: boolean) => void;
+  muted: boolean;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
@@ -861,6 +895,7 @@ function ReelMedia({
             isGif={slide.isGif}
             width={width}
             height={height}
+            muted={muted}
           />
         ) : (
           // expo-image animates GIFs natively, so a .gif image "just works".
@@ -920,6 +955,10 @@ function ReelMedia({
  * or right to scrub through the loop (full width = full duration, wrapping
  * past the ends), release to resume. A thin progress sliver shows only while
  * a finger is down. HLS or progressive mp4 both work.
+ *
+ * Real videos play with sound unless the Reel is muted (`muted`); AVKit's own
+ * mute button feeds back into the same session-wide choice. Tapping play
+ * (Reduce Motion) always plays with sound.
  */
 function ReelVideo({
   uri,
@@ -927,19 +966,42 @@ function ReelVideo({
   isGif,
   width,
   height,
+  muted,
 }: {
   uri: string;
   active: boolean;
   isGif?: boolean;
   width: number;
   height: number;
+  muted: boolean;
 }) {
   const t = useTheme();
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.
-    p.muted = !!isGif;
+    p.muted = !!isGif || muted;
+    p.volume = 1;
+    // Audible clips pause other apps' audio; GIF loops mix with it.
+    p.audioMixingMode = isGif ? SILENT_MIXING : REEL_MIXING;
   });
+  // The rail's (session-wide) mute applies to every live page.
+  useEffect(() => {
+    if (isGif) return;
+    try {
+      player.muted = muted;
+    } catch {
+      /* released */
+    }
+  }, [muted, player, isGif]);
+  // AVKit's transport bar has its own speaker button: the active clip's
+  // choice becomes the Reel's, so the rail never disagrees with it.
+  useEffect(() => {
+    if (isGif || !active) return undefined;
+    const sub = player.addListener?.("mutedChange", (e: { muted: boolean }) =>
+      setReelMuted(e.muted),
+    );
+    return () => sub?.remove();
+  }, [player, isGif, active]);
   const startedRef = useRef(false);
   // Scrub progress (0..1) while a finger is down; null hides the sliver.
   const [scrub, setScrub] = useState<number | null>(null);
@@ -1021,7 +1083,11 @@ function ReelVideo({
             tone="onMedia"
             backdrop
             glyphSize={34}
-            onPress={() => setUserPlay(true)}
+            onPress={() => {
+              // A deliberate tap means "I want to hear this".
+              if (!isGif) setReelMuted(false);
+              setUserPlay(true);
+            }}
             testID="reel-play"
           />
         </View>
@@ -1056,6 +1122,8 @@ function RailButton({
   selected,
   disabled,
   busy,
+  hint,
+  testID,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   tint: string;
@@ -1067,6 +1135,8 @@ function RailButton({
   selected?: boolean;
   disabled?: boolean;
   busy?: boolean;
+  hint?: string;
+  testID?: string;
 }) {
   const t = useTheme();
   return (
@@ -1076,6 +1146,8 @@ function RailButton({
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={a11y}
+      accessibilityHint={hint}
+      testID={testID}
       accessibilityState={{
         selected: !!selected,
         disabled: !!disabled,

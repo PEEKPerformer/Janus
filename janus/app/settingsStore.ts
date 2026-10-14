@@ -108,6 +108,12 @@ export interface JanusSettings {
   titleMaxLines: number;
   /** Autoplay feed videos (muted) instead of tap-to-play. */
   autoplayVideo: boolean;
+  /**
+   * The Reel (TikTok mode) opens muted. Off by default: Reel videos play
+   * with sound, like TikTok. The rail's mute button overrides it for the
+   * rest of the app session (ui/mediaAudio.ts).
+   */
+  reelStartsMuted: boolean;
   /** Global default for list vs gallery (a community's own choice wins). */
   defaultFeedView: FeedView;
   // Feed behaviour
@@ -209,6 +215,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   blurSpoilers: true,
   titleMaxLines: 3,
   autoplayVideo: false,
+  reelStartsMuted: false,
   defaultFeedView: "list",
   defaultFeed: "subscribed",
   feedMix: "balanced",
@@ -362,6 +369,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
         : 3,
     autoplayVideo:
       typeof o.autoplayVideo === "boolean" ? o.autoplayVideo : false,
+    reelStartsMuted:
+      typeof o.reelStartsMuted === "boolean" ? o.reelStartsMuted : false,
     defaultFeedView: oneOf(
       o.defaultFeedView,
       ["list", "gallery"] as const,

@@ -362,3 +362,165 @@ describe("ReelScreen VoiceOver / Reduce Motion", () => {
     expect(screen.queryByLabelText("Play video")).toBeNull();
   });
 });
+
+describe("ReelScreen sound (TikTok mode plays with sound)", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const expoVideo = require("expo-video") as {
+    __players: {
+      source: unknown;
+      muted: boolean;
+      volume: number;
+      audioMixingMode: string;
+      addListener: jest.Mock;
+    }[];
+    __resetPlayers: () => void;
+  };
+  const audio = require("../mediaAudio") as typeof import("../mediaAudio");
+  const { SettingsProvider } =
+    require("../SettingsContext") as typeof import("../SettingsContext");
+  const { DEFAULT_SETTINGS } =
+    require("../../app/settingsStore") as typeof import("../../app/settingsStore");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const { AccessibilityInfo } = jest.requireActual("react-native");
+
+  const clip = (n: number, isGif?: boolean): Post => ({
+    ...imagePost,
+    id: `${imagePost.id}-clip${n}` as Post["id"],
+    title: `Clip ${n}`,
+    media: [
+      {
+        kind: "video" as const,
+        url: `https://v.redd.it/c${n}/DASH_720.mp4`,
+        hlsUrl: `https://v.redd.it/c${n}/HLSPlaylist.m3u8`,
+        thumbnailUrl: `https://preview.redd.it/c${n}.jpg`,
+        isGif,
+        isNSFW: false,
+      },
+    ],
+  });
+  const native = {
+    preparePlayback: jest.fn(async () => ({})),
+    deactivate: jest.fn(async () => ({})),
+    snapshot: jest.fn(() => ({})),
+  };
+  const lastPlayer = () =>
+    expoVideo.__players[expoVideo.__players.length - 1];
+
+  function renderSoundReel(posts: Post[], reelStartsMuted = false) {
+    return renderWithAdapters(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, reelStartsMuted }}>
+        <ReelScreen
+          navigation={navigation as never}
+          route={
+            {
+              key: "r",
+              name: "Reel",
+              params: { posts, postId: posts[0].id },
+            } as never
+          }
+        />
+      </SettingsProvider>,
+    );
+  }
+
+  let info: jest.SpyInstance;
+  beforeEach(() => {
+    audio.__resetMediaAudio();
+    audio.__setNativeAudio(native);
+    expoVideo.__resetPlayers();
+    info = jest.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    audio.__setNativeAudio(undefined);
+    info.mockRestore();
+  });
+
+  it("plays unmuted at full volume, interrupting other audio only while audible", async () => {
+    renderSoundReel([clip(1)]);
+    await settle();
+    const p = lastPlayer();
+    expect(p.source).toBe("https://v.redd.it/c1/HLSPlaylist.m3u8");
+    expect(p.muted).toBe(false);
+    expect(p.volume).toBe(1);
+    expect(p.audioMixingMode).toBe("auto");
+  });
+
+  it("prepares the playback session on open and hands audio back on close", async () => {
+    jest.useFakeTimers();
+    try {
+      const view = renderSoundReel([clip(1)]);
+      expect(native.preparePlayback).toHaveBeenCalledTimes(1);
+      expect(audio.isReelOpen()).toBe(true);
+      view.unmount();
+      expect(native.deactivate).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(audio.RELEASE_DELAY_MS);
+      });
+      expect(native.deactivate).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await audio.__flushAudioRelease();
+      });
+      expect(audio.isReelOpen()).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the rail's speaker button mutes and unmutes, and holds for the session", async () => {
+    const view = renderSoundReel([clip(1)]);
+    await settle();
+    const p = lastPlayer();
+    fireEvent.press(screen.getByLabelText("Mute"));
+    expect(p.muted).toBe(true);
+    expect(screen.getByLabelText("Unmute")).toBeTruthy();
+    view.unmount();
+    // Reopened later in the same app session: still muted.
+    renderSoundReel([clip(2)]);
+    await settle();
+    expect(lastPlayer().muted).toBe(true);
+    fireEvent.press(screen.getByLabelText("Unmute"));
+    expect(lastPlayer().muted).toBe(false);
+  });
+
+  it("'Reel starts muted' opens muted; the button still unmutes", async () => {
+    renderSoundReel([clip(1)], true);
+    await settle();
+    expect(lastPlayer().muted).toBe(true);
+    fireEvent.press(screen.getByLabelText("Unmute"));
+    expect(lastPlayer().muted).toBe(false);
+  });
+
+  it("AVKit's own mute button feeds the session choice", async () => {
+    renderSoundReel([clip(1)]);
+    await settle();
+    const p = lastPlayer();
+    const [event, listener] = p.addListener.mock.calls[0];
+    expect(event).toBe("mutedChange");
+    act(() => listener({ muted: true }));
+    expect(screen.getByLabelText("Unmute")).toBeTruthy();
+  });
+
+  it("GIF clips stay silent and mix with other audio; no speaker button", async () => {
+    renderSoundReel([clip(3, true)]);
+    await settle();
+    const p = lastPlayer();
+    expect(p.muted).toBe(true);
+    expect(p.audioMixingMode).toBe("mixWithOthers");
+    expect(screen.queryByTestId("reel-mute")).toBeNull();
+  });
+
+  it("under Reduce Motion, tapping play always plays with sound", async () => {
+    const spy = jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(true);
+    try {
+      renderSoundReel([clip(1)], true);
+      const play = await screen.findByLabelText("Play video");
+      expect(lastPlayer().muted).toBe(true);
+      fireEvent.press(play);
+      expect(lastPlayer().muted).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

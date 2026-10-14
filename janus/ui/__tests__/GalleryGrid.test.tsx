@@ -120,7 +120,7 @@ describe("GalleryGrid", () => {
 
   it("renders gif posts with a GIF badge and gif-labelled cell", () => {
     renderGrid({ posts: [gifPost] });
-    expect(screen.getByLabelText(/gif post: A gif post/)).toBeTruthy();
+    expect(screen.getByLabelText(/GIF post: A gif post/)).toBeTruthy();
     expect(screen.getByText("GIF")).toBeTruthy();
   });
 
