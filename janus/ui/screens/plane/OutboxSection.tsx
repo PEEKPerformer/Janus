@@ -6,7 +6,12 @@ import { ListRow } from "../../components/ListRow";
 import { IconButton } from "../../components/IconButton";
 import { outboxSubtitle, outboxTitle } from "../../planeCopy";
 import { getPackedPost } from "../../../app/offlinePack";
-import { removeOutboxEntry, type OutboxEntry } from "../../../app/outbox";
+import {
+  outboxEntryHeld,
+  removeOutboxEntry,
+  type OutboxEntry,
+} from "../../../app/outbox";
+import { useOptionalAdapters } from "../../AdapterContext";
 
 /**
  * Votes and replies made offline, waiting to send. Each row says what it is
@@ -23,8 +28,10 @@ export function OutboxSection({
   onSendNow: () => void;
 }) {
   const t = useTheme();
+  const activeIds = (useOptionalAdapters()?.accounts ?? []).map((a) => a.id);
   if (entries.length === 0) return null;
   const failed = entries.filter((e) => e.status === "failed").length;
+  const held = entries.filter((e) => outboxEntryHeld(e, activeIds)).length;
   return (
     <SettingsGroup
       header={`Waiting to send (${entries.length})`}
@@ -36,7 +43,9 @@ export function OutboxSection({
           ? "Sends automatically when you're back online."
           : failed > 0
             ? "Some didn't send. They retry each time you're online — or discard them."
-            : undefined
+            : held > 0
+              ? "Actions queued as another account only send as that account — switch to it to send them, or discard them."
+              : undefined
       }
       testID="pack-outbox"
     >
@@ -50,7 +59,11 @@ export function OutboxSection({
               : undefined,
           )}
           titleLines={2}
-          subtitle={outboxSubtitle(entry)}
+          subtitle={outboxSubtitle(
+            entry,
+            Date.now(),
+            outboxEntryHeld(entry, activeIds),
+          )}
           icon={
             entry.action.kind === "vote"
               ? entry.action.vote < 0

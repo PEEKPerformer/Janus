@@ -1,4 +1,10 @@
-import type { SourceAdapter, AccountRef, SecretBundle } from "../core/adapter";
+import type {
+  SourceAdapter,
+  AccountRef,
+  SecretBundle,
+  LoginInput,
+} from "../core/adapter";
+import type { RequestLease } from "../core/requestBudget";
 import type { SourceKind } from "../core/ids";
 import {
   ForbiddenError,
@@ -14,6 +20,10 @@ import {
   saveHomeInstance,
   hadAccountStoreBeforeLaunch,
   migrateLegacyIfNeeded,
+  migrateRedditAccountsIfNeeded,
+  redditAccountsOf,
+  saveActiveRedditId,
+  updateAccount,
   upsertAccount,
   removeAccount,
   addBrowseInstance,
@@ -21,7 +31,11 @@ import {
   accountId,
   type StoredAccount,
 } from "./accountStore";
-import { invalidateAccountCaches } from "./contentCaches";
+import {
+  invalidateAccountCaches,
+  invalidateViewerCaches,
+} from "./contentCaches";
+import { dropOutboxForAccount } from "./outbox";
 
 /**
  * AccountManager — the unification keystone.
@@ -36,9 +50,12 @@ import { invalidateAccountCaches } from "./contentCaches";
  * vote on a hexbear post goes through the hexbear account, a vote on a lemmy.ml
  * post through lemmy.ml — without any global "active source" deciding it.
  *
- * Boundary: at most one account per `source:instance` (two accounts on the SAME
- * instance is out of scope; everything else — many instances, Reddit + many
- * Lemmies — is supported).
+ * Boundary: at most one SIGNED-IN account per `source:instance`. Lemmy: two
+ * accounts on the same instance is out of scope. Reddit: any number of
+ * accounts are STORED, but exactly one is active at a time — iOS has one
+ * shared cookie jar, so the Reddit adapter's session is swapped serially by
+ * {@link AccountManager.switchReddit} (user-driven, Apollo-style; never a
+ * rotation — every account shares the device's one Reddit request budget).
  *
  * Framework-free and factory-injected so the whole thing unit-tests in node.
  */
@@ -61,6 +78,58 @@ export interface AdapterFactories {
   createReddit: () => SourceAdapter;
   createLemmy: (instance: string, jwt?: string) => SourceAdapter;
 }
+
+/**
+ * The shared cookie jar as the Reddit account switch needs it. The RN shell
+ * injects one over RedditCookies (CookieManager + the Keychain); tests inject
+ * a fake. Every method may throw.
+ */
+export interface RedditSessionJar {
+  /**
+   * Store the jar's CURRENT Reddit session as `username`'s (Reddit refreshes
+   * the cookie, so this runs before every swap-out). Returns the serialized
+   * cookie, or null when the jar holds none.
+   */
+  save(username: string): Promise<string | null>;
+  /** Empty the jar of Reddit's session (native store and WebKit's). */
+  clear(): Promise<void>;
+  /** Put `username`'s stored session into the jar; false when none is stored. */
+  install(username: string): Promise<boolean>;
+  /** Delete `username`'s stored session. */
+  forget(username: string): Promise<void>;
+}
+
+/** A stored Reddit account, as the switcher lists it. */
+export interface RedditAccountEntry {
+  id: string;
+  username: string;
+  addedAt: number;
+  /** The live, signed-in session is this account's. */
+  active: boolean;
+  /** Its stored session was refused — sign in again to use it. */
+  needsSignIn: boolean;
+}
+
+export type RedditSwitchResult =
+  | { ok: true; account: AccountRef }
+  | {
+      ok: false;
+      /**
+       * expired: Reddit refused the stored session (marked needs-sign-in);
+       * network: couldn't confirm it (offline, rate-limited);
+       * busy: earlier Reddit requests didn't settle in time;
+       * unknown: no such stored account.
+       */
+      reason: "expired" | "network" | "busy" | "unknown";
+      message: string;
+      /** Who the app browses Reddit as afterwards (the previous account, or null). */
+      active: AccountRef | null;
+    };
+
+/** A lease that holds nothing — when no request budget lock is injected. */
+const NO_LEASE: RequestLease = { run: (fn) => fn(), release: () => {} };
+
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export interface AccountManagerOptions {
   factories: AdapterFactories;
@@ -88,6 +157,22 @@ export interface AccountManagerOptions {
    * real instances into the fixtures). Nothing is persisted.
    */
   ephemeral?: boolean;
+  /**
+   * The shared cookie jar, for switching / adding / removing Reddit
+   * accounts. Absent (tests, fromAdapters): the swap only re-validates.
+   */
+  redditJar?: RedditSessionJar;
+  /**
+   * Take Reddit's request budget exclusively for a session swap (see
+   * RequestBudget.acquireExclusive): queued requests are refused, in-flight
+   * ones finish, and only the swap's own validation goes out until release.
+   */
+  lockReddit?: () => Promise<RequestLease>;
+  /**
+   * Demo mode only (`ephemeral`): Reddit accounts to list in the switcher,
+   * held in memory. The first is the one the demo adapter starts as.
+   */
+  seedRedditAccounts?: StoredAccount[];
 }
 
 /**
@@ -119,6 +204,18 @@ export class AccountManager {
    */
   private transient = new Set<AdapterKey>();
 
+  // --- Reddit accounts (many stored, one active) -----------------------------
+  /** Stored Reddit accounts (with their secrets), in switcher order. */
+  private redditStored: StoredAccount[] = [];
+  private redditJar?: RedditSessionJar;
+  private lockReddit?: () => Promise<RequestLease>;
+  private seedReddit?: StoredAccount[];
+  /** Serializes every Reddit session operation (switch, login, removal). */
+  private redditOp: Promise<unknown> = Promise.resolve();
+  private redditSwapping = 0;
+  /** The account to put back if an "add account" login is cancelled. */
+  private loginReturnTo: string | null = null;
+
   constructor(opts: AccountManagerOptions) {
     this.factories = opts.factories;
     this.defaultLemmyInstance = opts.defaultLemmyInstance.toLowerCase();
@@ -127,6 +224,9 @@ export class AccountManager {
     ).toLowerCase();
     this.onBeforeRestore = opts.onBeforeRestore;
     this.ephemeral = !!opts.ephemeral;
+    this.redditJar = opts.redditJar;
+    this.lockReddit = opts.lockReddit;
+    this.seedReddit = opts.seedRedditAccounts;
   }
   private ephemeral: boolean;
 
@@ -204,6 +304,7 @@ export class AccountManager {
     if (this.ephemeral) {
       // Demo: exactly the default home, no stored state (see `ephemeral`).
       this.ensureLemmy(this.defaultLemmyInstance);
+      this.redditStored = [...(this.seedReddit ?? [])];
       return;
     }
 
@@ -214,10 +315,21 @@ export class AccountManager {
     // error) must not abort init — that would register Reddit but never any
     // Lemmy adapter, silently halving the app.
     await migrateLegacyIfNeeded().catch(() => {});
-    const [stored, browse] = await Promise.all([
-      loadAccounts(),
+    const [migrated, browse] = await Promise.all([
+      // A Keychain error: run as before multi-account — the most recently
+      // stored Reddit account is the one in the jar.
+      migrateRedditAccountsIfNeeded().catch(async () => {
+        const accounts = await loadAccounts();
+        const reddit = accounts.filter((a) => a.ref.source === "reddit");
+        return {
+          accounts,
+          activeId: reddit.length ? reddit[reddit.length - 1].ref.id : null,
+        };
+      }),
       loadBrowseInstances(),
     ]);
+    const stored = migrated.accounts;
+    this.redditStored = redditAccountsOf(stored);
 
     const lemmyInstances = new Set<string>([
       this.defaultLemmyInstance,
@@ -228,7 +340,51 @@ export class AccountManager {
     ]);
     for (const inst of lemmyInstances) this.ensureLemmy(inst);
 
-    await Promise.all(stored.map((acc) => this.restoreStored(acc)));
+    // Reddit: only the ACTIVE account is restored — the jar holds one
+    // session. The others stay listed for the switcher, untouched.
+    const activeReddit = this.redditStored.find(
+      (a) =>
+        !a.needsSignIn &&
+        migrated.activeId !== null &&
+        sameId(a.ref.id, migrated.activeId),
+    );
+    await Promise.all([
+      ...stored
+        .filter((acc) => acc.ref.source !== "reddit")
+        .map((acc) => this.restoreStored(acc)),
+      activeReddit ? this.restoreActiveReddit(activeReddit) : null,
+    ]);
+  }
+
+  /**
+   * Cold-launch restore of the active Reddit account. Unlike a Lemmy
+   * account, a refused session isn't forgotten: it's marked needs-sign-in
+   * (the user may have several Reddit accounts and should see which one
+   * lapsed), its caches are dropped, and Reddit runs as a guest.
+   */
+  private async restoreActiveReddit(acc: StoredAccount): Promise<void> {
+    const adapter = this.reddit();
+    try {
+      if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
+      const account = await adapter.restore(acc.secret);
+      if (!account.isGuest && sameId(account.username, acc.ref.username))
+        return;
+      await adapter.logout().catch(() => {});
+      await this.markRedditNeedsSignIn(acc.ref.id);
+    } catch (e) {
+      if (isAuthRejection(e)) {
+        await adapter.logout().catch(() => {});
+        await this.markRedditNeedsSignIn(acc.ref.id);
+        return;
+      }
+      // Couldn't ask (offline cold start): keep it signed in from the stored
+      // identity, exactly like a Lemmy account (see restoreStored).
+      try {
+        adapter.restoreOffline?.(acc.secret, acc.ref);
+      } catch {
+        /* stays guest this session */
+      }
+    }
   }
 
   private async restoreStored(acc: StoredAccount): Promise<void> {
@@ -435,13 +591,25 @@ export class AccountManager {
     account: AccountRef,
     secret: SecretBundle,
   ): Promise<void> {
-    if (account.source === "lemmy") this.ensureLemmy(account.instance);
+    if (account.source === "reddit") {
+      await this.rememberReddit(account, secret);
+      return;
+    }
+    this.ensureLemmy(account.instance);
     await upsertAccount({ ref: account, secret });
-    if (account.source === "lemmy") await addBrowseInstance(account.instance);
+    await addBrowseInstance(account.instance);
   }
 
-  /** Log out a single account; its adapter reverts to guest for that origin. */
+  /**
+   * Log out a single account; its adapter reverts to guest for that origin.
+   * A Reddit account is removed from the device entirely (its stored
+   * session, caches and queued actions) — see {@link removeReddit}.
+   */
   async logout(account: AccountRef): Promise<void> {
+    if (account.source === "reddit") {
+      await this.removeReddit(account.id);
+      return;
+    }
     const adapter = this.registry.get(
       adapterKey(account.source, account.instance),
     );
@@ -455,6 +623,362 @@ export class AccountManager {
     await removeAccount(account.id);
     // Its feeds, profile/Saved and inbox must never paint for anyone else.
     invalidateAccountCaches(account.id);
+    dropOutboxForAccount(account.id);
+  }
+
+  // --- Reddit: many accounts, one active ---------------------------------------
+
+  /**
+   * Every stored Reddit account in switcher order, with which one is live.
+   * The live adapter's account is included even when it isn't stored (test
+   * managers built with {@link fromAdapters}).
+   */
+  redditAccounts(): RedditAccountEntry[] {
+    const live = this.registry.get(this.redditKeyCache ?? "")?.account;
+    const liveId = live && !live.isGuest ? live.id : null;
+    const list: RedditAccountEntry[] = this.redditStored.map((a) => ({
+      id: a.ref.id,
+      username: a.ref.username,
+      addedAt: a.addedAt ?? 0,
+      active: liveId !== null && sameId(a.ref.id, liveId),
+      needsSignIn: !!a.needsSignIn,
+    }));
+    if (live && liveId && !list.some((e) => e.active))
+      list.push({
+        id: live.id,
+        username: live.username,
+        addedAt: Number.MAX_SAFE_INTEGER,
+        active: true,
+        needsSignIn: false,
+      });
+    return list;
+  }
+
+  /** A Reddit session swap (switch / add / remove) is underway. */
+  isSwitchingReddit(): boolean {
+    return this.redditSwapping > 0;
+  }
+
+  private findReddit(idOrUsername: string): StoredAccount | undefined {
+    const key = idOrUsername.toLowerCase();
+    return this.redditStored.find(
+      (a) =>
+        a.ref.id.toLowerCase() === key || a.ref.username.toLowerCase() === key,
+    );
+  }
+
+  /** Run `fn` after every earlier Reddit session operation has finished. */
+  private withRedditLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.redditOp.then(fn, fn);
+    this.redditOp = run.catch(() => {});
+    return run;
+  }
+
+  private async takeRedditLease(): Promise<RequestLease> {
+    return this.lockReddit ? this.lockReddit() : NO_LEASE;
+  }
+
+  /** Run `fn` with {@link isSwitchingReddit} raised. */
+  private async swapping<T>(fn: () => Promise<T>): Promise<T> {
+    this.redditSwapping++;
+    try {
+      return await fn();
+    } finally {
+      this.redditSwapping--;
+    }
+  }
+
+  private async persistActiveReddit(id: string | null): Promise<void> {
+    if (this.ephemeral) return;
+    await saveActiveRedditId(id).catch(() => {});
+  }
+
+  /** Store (or refresh) a signed-in Reddit account and make it the active one. */
+  private async rememberReddit(
+    account: AccountRef,
+    secret: SecretBundle,
+  ): Promise<void> {
+    const i = this.redditStored.findIndex((a) => sameId(a.ref.id, account.id));
+    const entry: StoredAccount = {
+      ref: account,
+      secret,
+      addedAt: i >= 0 ? this.redditStored[i].addedAt : Date.now(),
+    };
+    if (i >= 0) this.redditStored[i] = entry;
+    else this.redditStored.push(entry);
+    if (!this.ephemeral) await upsertAccount(entry);
+    await this.persistActiveReddit(account.id);
+  }
+
+  private async markRedditNeedsSignIn(id: string): Promise<void> {
+    const entry = this.findReddit(id);
+    if (entry) entry.needsSignIn = true;
+    // Its feeds, inbox and Saved were fetched with a session that's dead.
+    invalidateAccountCaches(id);
+    if (!this.ephemeral) {
+      await updateAccount(id, { needsSignIn: true }).catch(() => {});
+      await this.persistActiveReddit(null);
+    }
+  }
+
+  /**
+   * Put a previously-active account back (a failed switch, a cancelled
+   * login): install its session and re-validate; if Reddit can't be reached,
+   * sign in from the stored identity like an offline cold start. Must run
+   * inside a lease (the jar is being changed). Returns who it ended up as.
+   */
+  private async reinstateReddit(
+    prev: StoredAccount,
+    lease: RequestLease,
+  ): Promise<AccountRef | null> {
+    const adapter = this.reddit();
+    const jar = this.redditJar;
+    try {
+      if (jar && !(await jar.install(prev.ref.username))) return null;
+      const back = await lease.run(() => adapter.restore(prev.secret));
+      if (!back.isGuest && sameId(back.username, prev.ref.username))
+        return back;
+    } catch (e) {
+      if (!isAuthRejection(e)) {
+        try {
+          const back = adapter.restoreOffline?.(prev.secret, prev.ref);
+          if (back && !back.isGuest) return back;
+        } catch {
+          /* fall through: guest */
+        }
+      }
+    }
+    if (jar) await jar.clear().catch(() => {});
+    await adapter.logout().catch(() => {});
+    return null;
+  }
+
+  /**
+   * Switch the app's Reddit session to `idOrUsername` — the serial swap:
+   *  1. take Reddit's request budget exclusively (queued requests refused,
+   *     in-flight ones drained — none can go out with a half-swapped jar);
+   *  2. save the outgoing account's (refreshed) session cookie;
+   *  3. clear the jar, drop the adapter to guest;
+   *  4. install the target's stored session and validate it (`/user/me`,
+   *     the only request allowed through) AS the target;
+   *  5. release. Screens refetch on the accountVersion bump that follows;
+   *     every per-account cache is keyed by the active account's id.
+   * An expired session marks the target needs-sign-in and puts the previous
+   * account back; so does an unreachable Reddit (without the mark). Serialized
+   * with every other Reddit session operation. Foreground only — background
+   * work (the inbox poller, background fetch) never swaps sessions.
+   */
+  switchReddit(idOrUsername: string): Promise<RedditSwitchResult> {
+    return this.withRedditLock(() =>
+      this.swapping(() => this.doSwitchReddit(idOrUsername)),
+    );
+  }
+
+  private async doSwitchReddit(
+    idOrUsername: string,
+  ): Promise<RedditSwitchResult> {
+    const adapter = this.reddit();
+    const current = adapter.account.isGuest ? null : adapter.account;
+    const target = this.findReddit(idOrUsername);
+    if (!target)
+      return {
+        ok: false,
+        reason: "unknown",
+        message: `${idOrUsername} isn't signed in on this device.`,
+        active: current,
+      };
+    if (current && sameId(current.id, target.ref.id))
+      return { ok: true, account: current };
+    const prev = current ? this.findReddit(current.id) : undefined;
+
+    let lease: RequestLease;
+    try {
+      lease = await this.takeRedditLease();
+    } catch {
+      return {
+        ok: false,
+        reason: "busy",
+        message: "Reddit is still answering earlier requests. Try again.",
+        active: current,
+      };
+    }
+    const jar = this.redditJar;
+    try {
+      // The outgoing session's latest cookie (Reddit refreshes it).
+      if (prev && jar) await jar.save(prev.ref.username).catch(() => null);
+      if (jar) await jar.clear();
+      await adapter.logout().catch(() => {});
+
+      let outcome: "ok" | "expired" | "network" = "ok";
+      if (jar && !(await jar.install(target.ref.username))) outcome = "expired";
+      else {
+        try {
+          const now = await lease.run(() => adapter.restore(target.secret));
+          if (now.isGuest || !sameId(now.username, target.ref.username))
+            outcome = "expired";
+        } catch (e) {
+          outcome = isAuthRejection(e) ? "expired" : "network";
+        }
+      }
+
+      if (outcome === "ok") {
+        if (jar) await jar.save(target.ref.username).catch(() => null);
+        if (target.needsSignIn) {
+          delete target.needsSignIn;
+          if (!this.ephemeral)
+            await updateAccount(target.ref.id, { needsSignIn: false }).catch(
+              () => {},
+            );
+        }
+        await this.persistActiveReddit(target.ref.id);
+        // Comment pages and community About pages aren't keyed by account
+        // but carry the viewer's votes / subscriptions.
+        invalidateViewerCaches();
+        return { ok: true, account: adapter.account };
+      }
+
+      // Failed: undo — back to the previous account (or guest).
+      if (outcome === "expired")
+        await this.markRedditNeedsSignIn(target.ref.id);
+      if (jar) await jar.clear().catch(() => {});
+      await adapter.logout().catch(() => {});
+      const back = prev ? await this.reinstateReddit(prev, lease) : null;
+      await this.persistActiveReddit(back ? back.id : null);
+      return {
+        ok: false,
+        reason: outcome,
+        message:
+          outcome === "expired"
+            ? `u/${target.ref.username}'s session has expired. Sign in to it again.`
+            : `Couldn't reach Reddit to switch to u/${target.ref.username}.`,
+        active: back,
+      };
+    } finally {
+      lease.release();
+    }
+  }
+
+  /**
+   * Before the Reddit login WebView opens ("Add account"): save the active
+   * account's session, then empty the jar so the WebView starts signed out
+   * (otherwise Reddit's /login redirects straight back in as the current
+   * account). The adapter browses as a guest until the login completes or
+   * {@link cancelRedditLogin} puts the previous account back.
+   */
+  prepareRedditLogin(): Promise<void> {
+    return this.withRedditLock(() =>
+      this.swapping(async () => {
+        const adapter = this.reddit();
+        const current = adapter.account.isGuest ? null : adapter.account;
+        const lease = await this.takeRedditLease();
+        try {
+          if (current && this.redditJar)
+            await this.redditJar.save(current.username).catch(() => null);
+          this.loginReturnTo = current?.id ?? null;
+          if (this.redditJar) await this.redditJar.clear();
+          await adapter.logout().catch(() => {});
+        } finally {
+          lease.release();
+        }
+      }),
+    );
+  }
+
+  /**
+   * The login WebView has put a new `reddit_session` in the jar: validate it
+   * (inside a lease, so nothing else rides the fresh cookie mid-check), store
+   * it, and make the new account the active one.
+   */
+  completeRedditLogin(input: LoginInput): Promise<AccountRef> {
+    return this.withRedditLock(() =>
+      this.swapping(async () => {
+        const adapter = this.reddit();
+        const lease = await this.takeRedditLease().catch(() => NO_LEASE);
+        try {
+          const { account, secret } = await lease.run(() =>
+            adapter.completeLogin(input),
+          );
+          const saved = this.redditJar
+            ? await this.redditJar.save(account.username).catch(() => null)
+            : null;
+          const stored: SecretBundle =
+            secret.source === "reddit" && saved
+              ? { ...secret, sessionCookie: saved }
+              : secret;
+          this.loginReturnTo = null;
+          await this.rememberReddit(account, stored);
+          invalidateViewerCaches();
+          return account;
+        } finally {
+          lease.release();
+        }
+      }),
+    );
+  }
+
+  /**
+   * The login was closed without signing in: put back the account that was
+   * active before {@link prepareRedditLogin}. Returns who Reddit browses as.
+   */
+  cancelRedditLogin(): Promise<AccountRef | null> {
+    return this.withRedditLock(() =>
+      this.swapping(async () => {
+        const adapter = this.reddit();
+        const backId = this.loginReturnTo;
+        this.loginReturnTo = null;
+        if (!adapter.account.isGuest) return adapter.account;
+        const prev = backId ? this.findReddit(backId) : undefined;
+        if (!prev) return null;
+        const lease = await this.takeRedditLease().catch(() => NO_LEASE);
+        try {
+          if (this.redditJar) await this.redditJar.clear().catch(() => {});
+          const back = await this.reinstateReddit(prev, lease);
+          await this.persistActiveReddit(back ? back.id : null);
+          return back;
+        } finally {
+          lease.release();
+        }
+      }),
+    );
+  }
+
+  /**
+   * Remove a Reddit account from this device: sign the adapter out if it's
+   * the active one (jar emptied under a lease), delete its stored session,
+   * its caches and its queued (outbox) actions. Doesn't switch to another
+   * account — the caller decides (and says so).
+   */
+  removeReddit(id: string): Promise<{ wasActive: boolean }> {
+    return this.withRedditLock(() =>
+      this.swapping(async () => {
+        const adapter = this.reddit();
+        const entry = this.findReddit(id);
+        const username =
+          entry?.ref.username ??
+          (sameId(adapter.account.id, id) ? adapter.account.username : null);
+        const wasActive =
+          !adapter.account.isGuest && sameId(adapter.account.id, id);
+        if (wasActive) {
+          const lease = await this.takeRedditLease().catch(() => NO_LEASE);
+          try {
+            if (this.redditJar) await this.redditJar.clear().catch(() => {});
+            await adapter.logout().catch(() => {});
+          } finally {
+            lease.release();
+          }
+          await this.persistActiveReddit(null);
+        }
+        if (username && this.redditJar)
+          await this.redditJar.forget(username).catch(() => {});
+        this.redditStored = this.redditStored.filter(
+          (a) => !sameId(a.ref.id, id),
+        );
+        if (!this.ephemeral) await removeAccount(id);
+        invalidateAccountCaches(id);
+        dropOutboxForAccount(id);
+        return { wasActive };
+      }),
+    );
   }
 }
 

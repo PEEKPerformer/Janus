@@ -3,9 +3,11 @@ import type { AccountRef, SecretBundle } from "../core/adapter";
 import { buildId, type JanusId, type SourceKind } from "../core/ids";
 
 /**
- * Multi-account persistence. Janus can hold several identities at once — one
- * Reddit and any number of Lemmy instances (hexbear.net, lemmy.ml, …) — so the
- * device Keychain stores an ARRAY of accounts, not a single session.
+ * Multi-account persistence. Janus can hold several identities at once — any
+ * number of Reddit accounts (one ACTIVE at a time: iOS has one shared cookie
+ * jar, so switching is a serial swap — see AccountManager.switchReddit) and
+ * one account per Lemmy instance (hexbear.net, lemmy.ml, …) — so the device
+ * Keychain stores an ARRAY of accounts, not a single session.
  *
  * Each account pairs a public-ish {@link AccountRef} (who/where) with its
  * opaque {@link SecretBundle} (the JWT or session cookie). The whole list lives
@@ -19,6 +21,16 @@ import { buildId, type JanusId, type SourceKind } from "../core/ids";
 export interface StoredAccount {
   ref: AccountRef;
   secret: SecretBundle;
+  /**
+   * When the account was first added (ms) — orders the Reddit switcher.
+   * Backfilled with small ordinals for entries from before multi-account.
+   */
+  addedAt?: number;
+  /**
+   * Reddit: its stored session was refused (expired, or signed out on the
+   * web). Kept in the list so the user can sign in again; never activated.
+   */
+  needsSignIn?: boolean;
 }
 
 const ACCOUNTS_KEY = "janus.accounts.v1";
@@ -29,6 +41,12 @@ const INSTANCES_KEY = "janus.lemmyInstances.v1";
  * before it existed (AccountManager.init migrates those to lemmy.ml).
  */
 const HOME_KEY = "janus.lemmyHome.v1";
+/**
+ * Which stored Reddit account the app browses as: `{"id": <account id> | null}`.
+ * Absent on installs from before multi-account Reddit (see
+ * {@link migrateRedditAccountsIfNeeded}).
+ */
+const REDDIT_ACTIVE_KEY = "janus.redditActive.v1";
 
 // Legacy single-session keys (pre-multi-account). Migrated once, then left
 // alone — clearing them is unnecessary because migration is guarded on the new
@@ -84,11 +102,90 @@ async function writeAccounts(list: StoredAccount[]): Promise<void> {
   await SecureStore.setItemAsync(ACCOUNTS_KEY, JSON.stringify(list));
 }
 
-/** Add or replace an account (keyed by ref.id), then persist. */
-export async function upsertAccount(account: StoredAccount): Promise<void> {
+/**
+ * Add or replace an account (keyed by ref.id), then persist. A replaced entry
+ * keeps its place and `addedAt`; a fresh sign-in clears `needsSignIn` unless
+ * the caller sets it.
+ */
+export async function upsertAccount(
+  account: StoredAccount,
+  now: number = Date.now(),
+): Promise<void> {
   const list = await loadAccounts();
-  const next = [...list.filter((a) => a.ref.id !== account.ref.id), account];
+  const i = list.findIndex((a) => a.ref.id === account.ref.id);
+  const merged: StoredAccount = {
+    ...account,
+    addedAt: account.addedAt ?? (i >= 0 ? list[i].addedAt : undefined) ?? now,
+  };
+  const next = [...list];
+  if (i >= 0) next[i] = merged;
+  else next.push(merged);
   await writeAccounts(next);
+}
+
+/** Patch a stored account in place (no-op when it's gone). */
+export async function updateAccount(
+  id: string,
+  patch: Partial<Pick<StoredAccount, "secret" | "needsSignIn">>,
+): Promise<void> {
+  const list = await loadAccounts();
+  const i = list.findIndex((a) => a.ref.id === id);
+  if (i < 0) return;
+  const next = [...list];
+  next[i] = { ...next[i], ...patch };
+  if (!next[i].needsSignIn) delete next[i].needsSignIn;
+  await writeAccounts(next);
+}
+
+/** The stored Reddit accounts in switcher order (oldest added first). */
+export function redditAccountsOf(list: StoredAccount[]): StoredAccount[] {
+  return list
+    .map((a, i) => ({ a, i }))
+    .filter(({ a }) => a.ref.source === "reddit")
+    .sort((x, y) => (x.a.addedAt ?? 0) - (y.a.addedAt ?? 0) || x.i - y.i)
+    .map(({ a }) => a);
+}
+
+/**
+ * The active Reddit account id: a string, null (stored: none active), or
+ * undefined (never stored — a pre-multi-account install). Never throws.
+ */
+export async function loadActiveRedditId(): Promise<string | null | undefined> {
+  const parsed = await readJson<unknown>(REDDIT_ACTIVE_KEY, undefined);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const id = (parsed as { id?: unknown }).id;
+  return typeof id === "string" ? id : null;
+}
+
+export async function saveActiveRedditId(id: string | null): Promise<void> {
+  await SecureStore.setItemAsync(REDDIT_ACTIVE_KEY, JSON.stringify({ id }));
+}
+
+/**
+ * One-time move to multi-account Reddit. Before it, the store held at most
+ * one Reddit account in practice — but signing in as someone else appended a
+ * second entry (keyed by a different id) without removing the first, and the
+ * jar held the LAST one's session. So, when no active id was ever stored:
+ *  - entries without `addedAt` get ordinals (their stored order), and
+ *  - the most recently stored Reddit entry becomes active.
+ * Idempotent: guarded on the active key existing. Returns the result.
+ */
+export async function migrateRedditAccountsIfNeeded(): Promise<{
+  accounts: StoredAccount[];
+  activeId: string | null;
+}> {
+  const list = await loadAccounts();
+  const stored = await loadActiveRedditId();
+  if (stored !== undefined) return { accounts: list, activeId: stored };
+  let ordinal = 0;
+  const next = list.map((a) =>
+    a.addedAt === undefined ? { ...a, addedAt: ordinal++ } : a,
+  );
+  const reddit = next.filter((a) => a.ref.source === "reddit");
+  const activeId = reddit.length ? reddit[reddit.length - 1].ref.id : null;
+  if (ordinal > 0) await writeAccounts(next);
+  await saveActiveRedditId(activeId);
+  return { accounts: next, activeId };
 }
 
 export async function removeAccount(id: string): Promise<void> {

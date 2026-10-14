@@ -18,6 +18,12 @@ import { isConnectivityError } from "../core/errors";
  *
  * Cross-network like everything else: each entry replays through whichever
  * adapter owns its JanusId. MMKV-backed, synchronous reads.
+ *
+ * Each entry also records WHO queued it ({@link OutboxEntry.account}) and only
+ * ever sends as that account. With several Reddit accounts one is active at a
+ * time, so an action queued as u/alice waits ("held") while the app browses
+ * as u/bob, and goes out on the first drain after switching back — it never
+ * triggers a session swap of its own.
  */
 
 const store = createMMKV({ id: "janus.outbox.v1" });
@@ -41,9 +47,23 @@ export type OutboxAction =
       postTitle: string;
     };
 
+/** The account an action was queued as. */
+export interface OutboxAccount {
+  /** AccountRef id ("reddit:www.reddit.com:user:alice"). */
+  id: string;
+  /** For the outbox list: "u/alice" / "alice@lemmy.world". */
+  label: string;
+}
+
 export interface OutboxEntry {
   id: string;
   action: OutboxAction;
+  /**
+   * Who queued it; it sends only as this account. Absent on entries from
+   * before accounts were recorded (and when nobody was signed in) — those
+   * send as whoever owns the target's origin.
+   */
+  account?: OutboxAccount;
   queuedAt: number;
   status: "queued" | "failed";
   error?: string;
@@ -118,6 +138,8 @@ export interface DrainResult {
   failed: number;
   /** Of `failed`, entries that hadn't failed before this drain. */
   newlyFailed?: number;
+  /** Entries left waiting for another account (not attempted). */
+  held?: number;
   /** "auto" = a reconnect/focus drain; "manual" = the user tapped Send now. */
   trigger: "auto" | "manual";
 }
@@ -208,6 +230,54 @@ export function outboxCount(): number {
   return load().length;
 }
 
+/**
+ * Who would act on `routeId` (a post/comment id) right now — injected by the
+ * UI shell, which knows the live accounts. Null: nobody signed in there.
+ */
+let accountResolver: ((routeId: string) => OutboxAccount | null) | null = null;
+
+export function setOutboxAccountResolver(
+  fn: ((routeId: string) => OutboxAccount | null) | null,
+): void {
+  accountResolver = fn;
+}
+
+function accountFor(routeId: string): OutboxAccount | undefined {
+  try {
+    return accountResolver?.(routeId) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Is this entry waiting for an account the app isn't signed in as (another
+ * Reddit account than the active one)? `activeIds` = every live account id.
+ */
+export function outboxEntryHeld(
+  entry: OutboxEntry,
+  activeIds: readonly string[],
+): boolean {
+  if (!entry.account) return false;
+  const id = entry.account.id.toLowerCase();
+  return !activeIds.some((a) => a.toLowerCase() === id);
+}
+
+/** Forget every action queued as `accountId` (the account was removed). */
+export function dropOutboxForAccount(accountId: string): number {
+  const id = accountId.toLowerCase();
+  const entries = load();
+  const keep = entries.filter((e) => e.account?.id.toLowerCase() !== id);
+  if (keep.length !== entries.length) save(keep);
+  return entries.length - keep.length;
+}
+
+/** How many actions are queued as `accountId`. */
+export function outboxCountFor(accountId: string): number {
+  const id = accountId.toLowerCase();
+  return load().filter((e) => e.account?.id.toLowerCase() === id).length;
+}
+
 /** Queue a vote; re-voting the same target replaces the queued entry. */
 export function enqueueVote(
   target: string,
@@ -217,9 +287,11 @@ export function enqueueVote(
 ): void {
   const id = `vote:${target}`;
   const entries = load().filter((e) => e.id !== id);
+  const account = accountFor(target);
   entries.push({
     id,
     action: { kind: "vote", target, vote, ...(title ? { title } : {}) },
+    ...(account ? { account } : {}),
     queuedAt: now,
     status: "queued",
   });
@@ -238,9 +310,11 @@ export function enqueueComment(
   now: number = Date.now(),
 ): void {
   const entries = load();
+  const account = accountFor(input.postId);
   entries.push({
     id: `comment:${now}:${commentSeq++}`,
     action: { kind: "comment", ...input },
+    ...(account ? { account } : {}),
     queuedAt: now,
     status: "queued",
   });
@@ -264,7 +338,8 @@ let draining = false;
  * up after {@link MAX_AUTO_ATTEMPTS} server-side failures (it stays in the
  * outbox for the user); a MANUAL drain retries everything now. Connectivity
  * failures neither back off nor use up attempts. Re-entrant calls no-op so
- * a flappy connection can't double-send.
+ * a flappy connection can't double-send. An entry queued as an account the
+ * owning adapter isn't signed in as right now is skipped (held), untouched.
  */
 export async function drainOutbox(
   adapterForEntity: (e: {
@@ -273,13 +348,14 @@ export async function drainOutbox(
   }) => SourceAdapter,
   trigger: DrainResult["trigger"] = "auto",
   now: number = Date.now(),
-): Promise<{ sent: number; failed: number }> {
-  if (draining) return { sent: 0, failed: 0 };
+): Promise<{ sent: number; failed: number; held: number }> {
+  if (draining) return { sent: 0, failed: 0, held: 0 };
   draining = true;
   try {
     let sent = 0;
     let failed = 0;
     let newlyFailed = 0;
+    let held = 0;
     for (const entry of listOutbox()) {
       if (trigger === "auto" && !autoRetryDue(entry, now)) continue;
       const routeId =
@@ -292,6 +368,14 @@ export async function drainOutbox(
           source: parts.source as SourceKind,
           instance: parts.instance,
         });
+        if (
+          entry.account &&
+          (adapter.account.isGuest ||
+            adapter.account.id.toLowerCase() !== entry.account.id.toLowerCase())
+        ) {
+          held++; // waits for its own account (never sent as another)
+          continue;
+        }
         if (entry.action.kind === "vote") {
           await adapter.vote(entry.action.target as JanusId, entry.action.vote);
         } else {
@@ -339,12 +423,12 @@ export async function drainOutbox(
     if (news || (trigger === "manual" && failed > 0))
       for (const l of [...drainListeners]) {
         try {
-          l({ sent, failed, newlyFailed, trigger });
+          l({ sent, failed, newlyFailed, held, trigger });
         } catch {
           /* a listener's problem, not the drain's */
         }
       }
-    return { sent, failed };
+    return { sent, failed, held };
   } finally {
     draining = false;
   }

@@ -80,6 +80,18 @@ export function invalidateAccountCaches(accountKey: string): void {
   SUBSCRIPTIONS_CACHE.removeWhere((k) =>
     k.toLowerCase().split("|").includes(id),
   );
+  invalidateViewerCaches();
+}
+
+/**
+ * Drop the stores that AREN'T keyed by account but carry the viewer's state:
+ * comment pages (votes, saves) and community About pages (the subscribed
+ * flag). Run when the viewer changes without anyone being forgotten — a
+ * Reddit account switch — so the incoming account is never painted the
+ * outgoing one's votes. The account-keyed caches stay: switching back paints
+ * that account's own feeds instantly. Packed comment pages are kept.
+ */
+export function invalidateViewerCaches(): void {
   const keep = commentPageKeeper();
   COMMENTS_CACHE.removeWhere((k) => !keep(k));
   COMMUNITY_ABOUT_CACHE.removeWhere(() => true);

@@ -269,7 +269,7 @@ describe("outbox", () => {
       2,
     );
     const result = await drainOutbox(adapterForEntity);
-    expect(result).toEqual({ sent: 2, failed: 0 });
+    expect(result).toEqual({ sent: 2, failed: 0, held: 0 });
     expect(reddit.vote).toHaveBeenCalledWith(
       "reddit:www.reddit.com:post:a",
       Vote.Up,
@@ -293,7 +293,7 @@ describe("outbox", () => {
     enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
 
     const first = await drainOutbox(adapterForEntity, "auto", 1_000);
-    expect(first).toEqual({ sent: 0, failed: 1 });
+    expect(first).toEqual({ sent: 0, failed: 1, held: 0 });
     expect(listOutbox()[0].status).toBe("failed");
     expect(listOutbox()[0].error).toBe("503");
 
@@ -301,6 +301,7 @@ describe("outbox", () => {
     expect(await drainOutbox(adapterForEntity, "auto", 2_000)).toEqual({
       sent: 0,
       failed: 0,
+      held: 0,
     });
     // …and retries once the backoff has passed.
     const second = await drainOutbox(
@@ -308,7 +309,7 @@ describe("outbox", () => {
       "auto",
       1_000 + outboxBackoffMs(1),
     );
-    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(second).toEqual({ sent: 1, failed: 0, held: 0 });
     expect(outboxCount()).toBe(0);
   });
 

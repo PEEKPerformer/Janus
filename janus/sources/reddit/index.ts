@@ -10,7 +10,7 @@ import {
   REDDIT_BUDGET,
   type LowLevelFetch,
 } from "./transport";
-import { budgetFor } from "../../core/requestBudget";
+import { budgetFor, type RequestBudget } from "../../core/requestBudget";
 import { RedditAdapter } from "./reddit-adapter";
 import type { RateLimitInfo } from "../../core/errors";
 
@@ -26,6 +26,15 @@ export interface CreateRedditOptions {
   onRateLimited?: (info: RateLimitInfo) => void;
 }
 
+/**
+ * THE Reddit request budget — one for all of Reddit, whichever account is
+ * active (every account shares the device's IP, so they share one limit).
+ * The account switch takes it exclusively while it swaps the cookie jar.
+ */
+export function redditBudget(): RequestBudget {
+  return budgetFor("reddit", { label: "Reddit", ...REDDIT_BUDGET });
+}
+
 export function createRedditAdapter(
   opts: CreateRedditOptions = {},
 ): RedditAdapter {
@@ -33,7 +42,7 @@ export function createRedditAdapter(
     fetchImpl: safeFetchLowLevel,
     onRateLimited: opts.onRateLimited,
     // ONE budget for all of Reddit, however many adapters get created.
-    budget: budgetFor("reddit", { label: "Reddit", ...REDDIT_BUDGET }),
+    budget: redditBudget(),
   });
   return new RedditAdapter({ transport });
 }

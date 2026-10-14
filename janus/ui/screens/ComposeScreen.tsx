@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Keyboard,
   Pressable,
   ScrollView,
@@ -28,6 +29,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
+import { useRedditSwitch } from "../useRedditSwitch";
 import { singleLineInputType, useTheme, withAlpha } from "../theme";
 import { CommunityPicker } from "../components/CommunityPicker";
 import { useMarkdownEditor } from "../components/MarkdownInput";
@@ -204,7 +206,9 @@ export function ComposeScreen({ route, navigation }: Props) {
     accountVersion,
     feedScope,
     requestLogin,
+    redditAccounts,
   } = useAdapters();
+  const { switchTo: switchRedditTo } = useRedditSwitch();
   const inNavigator = useContext(NavigationContext) != null;
   /** W33: edit mode — the post being edited (no drafts, no community switch). */
   const editPost = route.params?.editPost ?? null;
@@ -358,6 +362,26 @@ export function ComposeScreen({ route, navigation }: Props) {
   const target: Community | null = writer?.community ?? community;
   const limits = active?.capabilities.limits;
   const noAccount = !!community && eligible.length === 0;
+  /**
+   * Posting to Reddit as ANOTHER of your Reddit accounts. Only the active
+   * one can post (one shared cookie jar), so these are offered as an explicit
+   * "Switch to u/x" — a global switch, confirmed first — rather than a
+   * per-post identity that would need a hidden session swap mid-submit.
+   */
+  const otherReddit =
+    community?.source === "reddit" && !editing
+      ? redditAccounts.filter((r) => !r.active && !r.needsSignIn)
+      : [];
+  const canChooseAccount = eligible.length > 1 || otherReddit.length > 0;
+  const confirmRedditSwitch = (username: string) =>
+    Alert.alert(
+      `Post as u/${username}?`,
+      `Janus will switch to u/${username} everywhere — feeds, inbox and votes — not just for this post. Your draft stays.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Switch", onPress: () => void switchRedditTo(username) },
+      ],
+    );
   // iOS ignores role="alert": speak each error / upload state as it appears (A2).
   useAnnounce(error?.message);
   useAnnounce(resolveError);
@@ -1084,15 +1108,13 @@ export function ComposeScreen({ route, navigation }: Props) {
                 title="Posting as"
                 accessory={<IdentityPill account={writer.adapter.account} />}
                 onPress={
-                  eligible.length > 1 ? () => setAccountSheet(true) : undefined
+                  canChooseAccount ? () => setAccountSheet(true) : undefined
                 }
                 accessibilityLabel={`Posting as ${identityLabel(
                   writer.adapter.account,
                 )}`}
                 hint={
-                  eligible.length > 1
-                    ? "Choose which account to use"
-                    : undefined
+                  canChooseAccount ? "Choose which account to use" : undefined
                 }
                 testID="posting-as"
               />
@@ -1474,12 +1496,25 @@ export function ComposeScreen({ route, navigation }: Props) {
       <ActionSheet
         visible={accountSheet}
         title="Post as"
-        items={eligible.map((a) => ({
-          label: identityLabel(a.account),
-          icon: a.source === "reddit" ? "logo-reddit" : "person-circle-outline",
-          selected: writer?.adapter === a,
-          onPress: () => community && void chooseWriter(a, community),
-        }))}
+        items={[
+          ...eligible.map(
+            (a): ActionItem => ({
+              label: identityLabel(a.account),
+              icon:
+                a.source === "reddit" ? "logo-reddit" : "person-circle-outline",
+              selected: writer?.adapter === a,
+              onPress: () => community && void chooseWriter(a, community),
+            }),
+          ),
+          ...otherReddit.map(
+            (r): ActionItem => ({
+              label: `Switch to u/${r.username}…`,
+              icon: "swap-horizontal",
+              subtitle: "Switches the whole app to this account",
+              onPress: () => confirmRedditSwitch(r.username),
+            }),
+          ),
+        ]}
         onClose={() => setAccountSheet(false)}
       />
       <ActionSheet

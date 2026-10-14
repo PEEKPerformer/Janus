@@ -640,7 +640,8 @@ let writeSeq = 0;
 class DemoAdapter implements SourceAdapter {
   readonly source: "reddit" | "lemmy";
   readonly instance: string;
-  readonly account: AccountRef;
+  /** Mutable: the demo Reddit adapter switches between the seeded accounts. */
+  account: AccountRef;
   readonly capabilities;
   private posts: Post[];
   /** Posts written by demo_reader (seeded + composed); profile only. */
@@ -716,10 +717,36 @@ class DemoAdapter implements SourceAdapter {
   }> {
     throw new Error("Demo mode has no login");
   }
-  async restore(_secret: SecretBundle): Promise<AccountRef> {
+  /**
+   * Demo Reddit secrets carry the username (see demoRedditAccounts): an
+   * account switch "restores" as that user, after a beat.
+   */
+  async restore(secret: SecretBundle): Promise<AccountRef> {
+    if (secret.source === "reddit" && secret.sessionCookie) {
+      await new Promise((r) => setTimeout(r, 250));
+      this.account = {
+        id: this.userId(secret.sessionCookie),
+        source: this.source,
+        instance: this.instance,
+        username: secret.sessionCookie,
+        isGuest: false,
+      };
+    }
     return this.account;
   }
-  async logout(): Promise<void> {}
+  restoreOffline(_secret: SecretBundle, account: AccountRef): AccountRef {
+    this.account = account;
+    return account;
+  }
+  async logout(): Promise<void> {
+    this.account = {
+      id: this.userId("__guest__"),
+      source: this.source,
+      instance: this.instance,
+      username: "guest",
+      isGuest: true,
+    };
+  }
 
   async getFeed(_query: FeedQuery, _page: PageRequest): Promise<Page<Post>> {
     // Behave like a network. Instantly-resolved fixtures land in the same
@@ -1199,6 +1226,46 @@ class DemoAdapter implements SourceAdapter {
     throw new Error("Demo mode cannot resolve URLs");
   }
 }
+
+/**
+ * Demo mode's Reddit accounts for the switcher (held in memory): the one the
+ * fixtures are written as, a second healthy one, and one whose session the
+ * demo jar "lost" — switching to it exercises the expired-session fallback.
+ */
+const DEMO_REDDIT_USERNAMES = ["demo_reader", "night_owl_dev", "old_throwaway"];
+const DEMO_EXPIRED_REDDIT = new Set(["old_throwaway"]);
+
+export function demoRedditAccounts(): {
+  ref: AccountRef;
+  secret: SecretBundle;
+  addedAt: number;
+}[] {
+  return DEMO_REDDIT_USERNAMES.map((username, i) => ({
+    ref: {
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "user",
+        nativeId: username,
+      }),
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+      username,
+      isGuest: false,
+    },
+    secret: { source: "reddit" as const, sessionCookie: username },
+    addedAt: i,
+  }));
+}
+
+/** A cookie jar for demo mode: nothing to swap, one session "expired". */
+export const demoRedditJar = {
+  save: async (username: string): Promise<string | null> => username,
+  clear: async (): Promise<void> => {},
+  install: async (username: string): Promise<boolean> =>
+    !DEMO_EXPIRED_REDDIT.has(username),
+  forget: async (_username: string): Promise<void> => {},
+};
 
 export function createDemoRedditAdapter(): SourceAdapter {
   return new DemoAdapter("reddit", "www.reddit.com", DEMO_REDDIT_POSTS);

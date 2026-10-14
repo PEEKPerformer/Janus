@@ -8,11 +8,13 @@ import { SourcePill } from "./SourcePill";
 import { JText } from "./JText";
 import { useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
+import { useRedditSwitch } from "../useRedditSwitch";
 
 /**
- * Account switcher — opened from the drawer's account header. Janus runs one
- * Reddit account alongside any number of Lemmy accounts at once, so this lists
- * every signed-in identity, lets you pick the **default Lemmy instance for
+ * Account switcher — opened from the drawer's account header. Lists every
+ * Reddit account on the device (one is ACTIVE — iOS has one shared cookie
+ * jar, so tapping another swaps the session: haptic + "Now browsing as
+ * u/x"), every Lemmy account, lets you pick the **default Lemmy instance for
  * posting** (the "focused" adapter new posts/searches go through), and adds
  * accounts (Reddit or Lemmy — chosen in a follow-up sheet).
  *
@@ -36,13 +38,13 @@ export function QuickSwitchSheet({
   onOpenSettings?: () => void;
 }) {
   const t = useTheme();
-  const { manager, lemmyAdapters, lemmyInstance, changeLemmyInstance } =
+  const { redditAccounts, lemmyAdapters, lemmyInstance, changeLemmyInstance } =
     useAdapters();
+  const { switchTo } = useRedditSwitch();
   const [chooserOpen, setChooserOpen] = useState(false);
   // Work to run once this sheet has fully slid away (a second sheet / screen).
   const after = useRef<(() => void) | null>(null);
 
-  const reddit = manager.reddit().account;
   const lemmyAccounts = lemmyAdapters.filter((a) => !a.account.isGuest);
 
   const closeThen = (fn: () => void) => {
@@ -64,8 +66,8 @@ export function QuickSwitchSheet({
           run?.();
         }}
       >
-        <SectionHeader title="Signed in" first />
-        {reddit.isGuest ? (
+        <SectionHeader title="Reddit" first />
+        {redditAccounts.length === 0 ? (
           <ListRow
             surface="none"
             icon="logo-reddit"
@@ -76,17 +78,58 @@ export function QuickSwitchSheet({
             onPress={() => closeThen(() => onAddAccount("reddit"))}
           />
         ) : (
-          <ListRow
-            surface="none"
-            icon="logo-reddit"
-            iconTint={t.colors.redditText}
-            title={reddit.username}
-            accessibilityLabel={`${reddit.username}, Reddit`}
-            accessory={
-              <SourcePill source="reddit" instance={reddit.instance} />
-            }
-          />
+          redditAccounts.map((r) => (
+            <ListRow
+              key={r.id}
+              surface="none"
+              role="radio"
+              icon="logo-reddit"
+              iconTint={t.colors.redditText}
+              title={`u/${r.username}`}
+              subtitle={
+                r.needsSignIn
+                  ? "Session expired — tap to sign in again"
+                  : r.active
+                    ? "Browsing as"
+                    : undefined
+              }
+              accessory="check"
+              selected={r.active}
+              haptic={false}
+              accessibilityLabel={`u/${r.username}, Reddit${
+                r.needsSignIn ? ", session expired" : ""
+              }`}
+              hint={
+                r.active
+                  ? undefined
+                  : r.needsSignIn
+                    ? "Opens Reddit sign-in"
+                    : "Switches Janus to this account"
+              }
+              onPress={
+                r.active
+                  ? undefined
+                  : () =>
+                      closeThen(() =>
+                        r.needsSignIn
+                          ? onAddAccount("reddit")
+                          : void switchTo(r.username),
+                      )
+              }
+              testID={`reddit-account-${r.username}`}
+            />
+          ))
         )}
+        {redditAccounts.length > 1 ? (
+          <View style={{ paddingHorizontal: t.spacing.lg }}>
+            <JText variant="small" tone="tertiary">
+              Janus uses one Reddit account at a time. Notifications and queued
+              actions follow the one you&apos;re browsing as.
+            </JText>
+          </View>
+        ) : null}
+
+        <SectionHeader title="Lemmy" />
         {lemmyAccounts.map((a) => (
           <ListRow
             key={a.account.id}
@@ -175,9 +218,10 @@ export function QuickSwitchSheet({
           {
             label: "Reddit",
             icon: "logo-reddit",
-            subtitle: reddit.isGuest
-              ? "Sign in with your Reddit account"
-              : "Replaces the signed-in Reddit account",
+            subtitle:
+              redditAccounts.length === 0
+                ? "Sign in with your Reddit account"
+                : "Add another account — switch between them any time",
             onPress: () => onAddAccount("reddit"),
           },
           {

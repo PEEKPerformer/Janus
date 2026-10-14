@@ -120,7 +120,8 @@ conversation across both networks at once.
   a native wiki viewer.
 
 **Full participation**
-- Multi-account: one Reddit account alongside several Lemmy instances at once.
+- Multi-account: several Reddit accounts (switch between them from the
+  account sheet — one is active at a time) alongside several Lemmy instances.
   Every write goes through the account that owns the post — and the composer
   says who you're posting as.
 - **Composer** — reply/edit/DM drafts autosave (cancel asks Discard / Save

@@ -93,7 +93,12 @@ function ago(at: number): string {
  */
 export function NotificationsPage({ navigation }: SettingsPageProps) {
   const prefs = useNotifyPrefs();
-  const accounts = useOptionalAdapters()?.manager.signedInAdapters() ?? [];
+  const ctx = useOptionalAdapters();
+  const accounts = ctx?.manager.signedInAdapters() ?? [];
+  // Other Reddit accounts on the device aren't checked: only the active one
+  // has a live session (checking another would mean a cookie-jar swap in
+  // the background — Janus never does that).
+  const idleReddit = (ctx?.redditAccounts ?? []).filter((r) => !r.active);
   const [permission, setPermission] = useState<PermissionState | null>(null);
   const [env, setEnv] = useState<NotifyEnvironment | null>(null);
   const [sending, setSending] = useState(false);
@@ -241,7 +246,19 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
           const p = accountPrefs(prefs, a.account.id);
           const id = a.account.id;
           return (
-            <SettingsGroup key={id} header={accountLabel(a)}>
+            <SettingsGroup
+              key={id}
+              header={accountLabel(a)}
+              footer={
+                a.source === "reddit" && idleReddit.length > 0
+                  ? `Only the Reddit account you're browsing as is checked. ${idleReddit
+                      .map((r) => `u/${r.username}`)
+                      .join(
+                        ", ",
+                      )} won't notify until you switch to ${idleReddit.length === 1 ? "it" : "one of them"}.`
+                  : undefined
+              }
+            >
               <ToggleRow
                 label="Replies"
                 value={p.replies}

@@ -4,7 +4,7 @@ import { WebView } from "react-native-webview";
 import CookieManager from "@preeternal/react-native-cookie-manager";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import type { SourceAdapter, AccountRef } from "../../core/adapter";
+import type { AccountRef, LoginInput } from "../../core/adapter";
 import { useTheme } from "../theme";
 import { announce, focusOn, useAnnounce } from "../a11y";
 import { Button } from "./Button";
@@ -27,21 +27,45 @@ const ALLOWED_URLS = [
  * cookie jar, which the adapter's transport then sends automatically. We detect
  * completion two ways (per Hydra): a navigation away from the login/policy
  * pages, and a 500ms poll for the session cookie.
+ *
+ * Adding a SECOND Reddit account: `prepare` runs first and must empty the jar
+ * (saving the current account's session) — otherwise Reddit's /login sees
+ * the current session and redirects straight back in as that account, and
+ * the cookie poll fires at once. The WebView only mounts once it's done.
  */
 export function RedditLoginModal({
-  adapter,
+  prepare,
+  complete,
   onSuccess,
   onClose,
 }: {
-  adapter: SourceAdapter;
+  /** Empty the jar before the WebView opens (see above). */
+  prepare?: () => Promise<void>;
+  /** Validate + store the session the WebView left in the jar. */
+  complete: (input: LoginInput) => Promise<AccountRef>;
   onSuccess: (account: AccountRef) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [ready, setReady] = useState(!prepare);
   const finished = useRef(false);
   const titleRef = useRef<View | Text>(null);
+
+  useEffect(() => {
+    if (!prepare) return;
+    let live = true;
+    prepare().then(
+      () => live && setReady(true),
+      () =>
+        live &&
+        setError("Janus couldn't get Reddit ready to sign in. Try again."),
+    );
+    return () => {
+      live = false;
+    };
+  }, []); // once per opening
 
   // VoiceOver: land on the title when the overlay opens (A3) and speak a
   // failure — iOS ignores role="alert" (A2).
@@ -56,12 +80,10 @@ export function RedditLoginModal({
     try {
       const cookies = await CookieManager.get("https://www.reddit.com");
       const sessionCookie = cookies?.reddit_session?.value ?? "";
-      const { account, secret } = await adapter.completeLogin({
+      const account = await complete({
         mode: "webview",
         capturedCookie: sessionCookie,
       });
-      if (secret.source === "reddit")
-        await RedditCookies.saveSessionCookies(account.username);
       onSuccess(account);
     } catch (e) {
       finished.current = false;
@@ -73,11 +95,12 @@ export function RedditLoginModal({
   };
 
   useEffect(() => {
+    if (!ready) return;
     const id = setInterval(async () => {
       if (await RedditCookies.hasSessionCookieBeenSet()) finish();
     }, 500);
     return () => clearInterval(id);
-  }, []);
+  }, [ready]);
 
   return (
     // A full-screen overlay (not an RN Modal): trap VoiceOver inside it and
@@ -118,6 +141,10 @@ export function RedditLoginModal({
                 onPress={onClose}
                 style={{ marginTop: t.spacing.xl }}
               />
+            </View>
+          ) : !ready ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={t.colors.accentText} />
             </View>
           ) : (
             <WebView

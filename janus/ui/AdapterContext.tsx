@@ -22,7 +22,14 @@ import React, {
 } from "react";
 import type { SourceAdapter } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
-import { AccountManager } from "../app/AccountManager";
+import {
+  AccountManager,
+  adapterKey,
+  type RedditAccountEntry,
+  type RedditSwitchResult,
+} from "../app/AccountManager";
+import { setOutboxAccountResolver } from "../app/outbox";
+import { parseId, type JanusId } from "../core/ids";
 import { loadGroupsStrict, type FeedGroup } from "../app/feedGroups";
 import { getFirstRun, updateFirstRun } from "../app/firstRun";
 import { reconcileStarterPicks } from "../app/firstRunFeed";
@@ -49,8 +56,15 @@ interface AdapterContextValue {
     source: SourceKind;
     instance: string;
   }) => SourceAdapter;
-  /** Every signed-in identity (Reddit + each Lemmy instance). */
+  /** Every signed-in identity (the ACTIVE Reddit account + each Lemmy instance). */
   accounts: ReturnType<AccountManager["accounts"]>;
+  /** Every stored Reddit account (one active), in switcher order. */
+  redditAccounts: RedditAccountEntry[];
+  /**
+   * Make another stored Reddit account the active one (a serial cookie-jar
+   * swap — AccountManager.switchReddit), then refresh every screen.
+   */
+  switchReddit: (idOrUsername: string) => Promise<RedditSwitchResult>;
   /** All Lemmy adapters (one per known instance), signed-in or guest. */
   lemmyAdapters: SourceAdapter[];
   /** "all" = unified feed; otherwise scoped to one source. */
@@ -161,6 +175,35 @@ export function AdapterProvider({
     [manager, focusedLemmy],
   );
 
+  // Queued (offline) actions record who queued them, so one queued as
+  // u/alice never sends while the app browses as u/bob.
+  useEffect(() => {
+    setOutboxAccountResolver((routeId) => {
+      const p = parseId(routeId as JanusId);
+      const a = manager.get(adapterKey(p.source, p.instance));
+      if (!a || a.account.isGuest) return null;
+      const { source, username, instance } = a.account;
+      return {
+        id: a.account.id,
+        label:
+          source === "reddit" ? `u/${username}` : `${username}@${instance}`,
+      };
+    });
+    return () => setOutboxAccountResolver(null);
+  }, [manager]);
+
+  const switchReddit = useCallback(
+    async (idOrUsername: string) => {
+      try {
+        return await manager.switchReddit(idOrUsername);
+      } finally {
+        // Success or not, who Reddit browses as may have changed.
+        setAccountVersion((v) => v + 1);
+      }
+    },
+    [manager],
+  );
+
   const value = useMemo<AdapterContextValue>(() => {
     const reddit = manager.reddit();
     const lemmy = manager.primaryLemmy(focusedLemmy);
@@ -172,6 +215,8 @@ export function AdapterProvider({
       adapter: activeSource === "reddit" ? reddit : lemmy,
       adapterForEntity: (e) => manager.adapterForEntity(e),
       accounts: manager.accounts(),
+      redditAccounts: manager.redditAccounts(),
+      switchReddit,
       lemmyAdapters: manager.lemmyAdapters(),
       feedScope,
       setFeedScope,
@@ -200,6 +245,7 @@ export function AdapterProvider({
     groups,
     groupsLoaded,
     reloadGroups,
+    switchReddit,
   ]);
 
   return (

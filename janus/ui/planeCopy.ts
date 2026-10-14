@@ -114,11 +114,18 @@ export function outboxTitle(
   return `Reply on “${entry.action.postTitle}”`;
 }
 
-/** Outbox row subtitle: age, or why it didn't send. */
+/**
+ * Outbox row subtitle: age, or why it didn't send. `held`: it was queued as
+ * an account the app isn't browsing as (another Reddit account) — it waits
+ * for that account rather than sending as someone else.
+ */
 export function outboxSubtitle(
   entry: OutboxEntry,
   now: number = Date.now(),
+  held = false,
 ): string {
+  if (held && entry.account)
+    return `Waiting for ${entry.account.label} — sends after you switch to it`;
   if (entry.status === "failed")
     return `Didn't send${entry.error ? ` (${entry.error})` : ""} — retries when you're online`;
   return `Queued ${spokenRelativeTime(entry.queuedAt, now)}`;

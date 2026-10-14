@@ -2,16 +2,17 @@ import CookieManager from "@preeternal/react-native-cookie-manager";
 import * as SecureStore from "expo-secure-store";
 
 export default class RedditCookies {
-  static async restoreSessionCookies(username: string) {
+  /** Put `username`'s stored session into the jar; false when none is stored. */
+  static async restoreSessionCookies(username: string): Promise<boolean> {
     const redditSession = await SecureStore.getItemAsync(
       `redditSession-${username}`,
     );
-    if (redditSession) {
-      await CookieManager.set(
-        "https://www.reddit.com",
-        JSON.parse(redditSession),
-      );
-    }
+    if (!redditSession) return false;
+    await CookieManager.set(
+      "https://www.reddit.com",
+      JSON.parse(redditSession),
+    );
+    return true;
   }
 
   static async getSessionCookies(username: string) {
@@ -23,14 +24,13 @@ export default class RedditCookies {
     return cookies?.reddit_session !== undefined;
   }
 
-  static async saveSessionCookies(username: string) {
+  /** Store the jar's current session as `username`'s; returns it (or null). */
+  static async saveSessionCookies(username: string): Promise<string | null> {
     const cookies = await CookieManager.get("https://www.reddit.com");
-    if (cookies?.reddit_session) {
-      await SecureStore.setItemAsync(
-        `redditSession-${username}`,
-        JSON.stringify(cookies.reddit_session),
-      );
-    }
+    if (!cookies?.reddit_session?.value) return null;
+    const raw = JSON.stringify(cookies.reddit_session);
+    await SecureStore.setItemAsync(`redditSession-${username}`, raw);
+    return raw;
   }
 
   static async deleteSessionCookies(username: string) {

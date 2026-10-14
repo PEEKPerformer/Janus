@@ -85,6 +85,11 @@ function humanError(
           title: "Access blocked",
           detail: `${sourceLabel ?? "This source"} refused the request. Try again in a moment.`,
         };
+      case "SESSION_SWITCH":
+        return {
+          title: "Switching accounts",
+          detail: "Janus was changing Reddit accounts. Try again.",
+        };
       case "NETWORK":
         return {
           title: "Connection problem",

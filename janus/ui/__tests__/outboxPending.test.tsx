@@ -334,6 +334,7 @@ describe("PostScreen: queued replies and votes", () => {
       await drainOutbox(
         () =>
           ({
+            account: me, // queued as `me`, so it sends only as `me`
             submitComment,
             vote: jest.fn(),
           }) as unknown as SourceAdapter,

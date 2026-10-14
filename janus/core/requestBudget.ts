@@ -39,7 +39,7 @@
  * Pure: clock and timers are injectable; no React Native.
  */
 
-import { RateLimitError } from "./errors";
+import { RateLimitError, SessionSwitchError } from "./errors";
 
 export type RequestPriority = "interactive" | "visible" | "background";
 
@@ -167,6 +167,35 @@ export function atPriority<A extends object>(
     .withPriority;
   return typeof w === "function" ? w.call(adapter, priority) : adapter;
 }
+
+// --- Exclusive hold (Reddit account switch) -------------------------------------
+
+/**
+ * An exclusive hold on one budget — what a Reddit account switch takes while
+ * it swaps the shared cookie jar, so no request goes out with a half-swapped
+ * jar. See {@link RequestBudget.acquireExclusive}.
+ */
+export interface RequestLease {
+  /**
+   * Run `fn`; requests it issues SYNCHRONOUSLY (before its first `await`)
+   * pass the hold — the switch's own `/user/me` validation. Anything else is
+   * refused until {@link release}.
+   */
+  run<T>(fn: () => T): T;
+  /** Reopen the budget. Idempotent. */
+  release(): void;
+}
+
+/** In-flight requests didn't settle in time; the hold was not taken. */
+export class ExclusiveTimeoutError extends Error {
+  constructor() {
+    super("Requests are still in flight.");
+    this.name = "ExclusiveTimeoutError";
+  }
+}
+
+/** The lease whose `run` is on the stack (requests issued now pass it). */
+let ambientLease: object | null = null;
 
 // --- The budget --------------------------------------------------------------------
 
@@ -343,6 +372,10 @@ export class RequestBudget {
 
   private readonly listeners = new Set<() => void>();
 
+  // Exclusive hold (see acquireExclusive).
+  private lease: object | null = null;
+  private readonly idleWaiters = new Set<() => void>();
+
   constructor(opts: RequestBudgetOptions) {
     this.label = opts.label;
     const defined = Object.fromEntries(
@@ -369,6 +402,10 @@ export class RequestBudget {
     run: (ctx: DispatchContext) => Promise<T>,
     opts: ScheduleOptions<T> = {},
   ): Promise<T> {
+    // Held for an account switch: anything not issued by the holder was
+    // asked for under the identity being swapped out.
+    if (this.lease && ambientLease !== this.lease)
+      return Promise.reject(new SessionSwitchError());
     const rank = RANKS[opts.priority ?? "interactive"];
     if (opts.signal?.aborted) return Promise.reject(abortError());
     if (opts.key) {
@@ -414,6 +451,74 @@ export class RequestBudget {
       this.sortQueue();
       this.pump();
     });
+  }
+
+  /**
+   * Take the budget exclusively — the Reddit account switch's lock:
+   *  1. every QUEUED request is refused with {@link SessionSwitchError} (it
+   *     was asked for as the old account and would land under its cache keys
+   *     with the new account's data), and so is every new one until release —
+   *     except those issued inside `lease.run`;
+   *  2. resolves once nothing is in flight (an in-flight request already
+   *     carries the old cookie, and its Set-Cookie must land BEFORE the swap).
+   * If in-flight work doesn't settle within `timeoutMs` the hold is dropped
+   * and this rejects with {@link ExclusiveTimeoutError} — nothing changed.
+   * One holder at a time (a second call rejects).
+   */
+  async acquireExclusive(timeoutMs = 15_000): Promise<RequestLease> {
+    if (this.lease) throw new Error("The request budget is already held.");
+    const token = {};
+    this.lease = token;
+    for (const job of this.queue.splice(0))
+      this.settle(job, false, new SessionSwitchError());
+    if (this.timer !== null) {
+      this.clearTimer(this.timer);
+      this.timer = null;
+      this.timerAt = Infinity;
+    }
+    this.emit();
+    let released = false;
+    const lease: RequestLease = {
+      run: <T>(fn: () => T): T => {
+        const prev = ambientLease;
+        ambientLease = token;
+        try {
+          return fn();
+        } finally {
+          ambientLease = prev;
+        }
+      },
+      release: () => {
+        if (released) return;
+        released = true;
+        if (this.lease === token) this.lease = null;
+        this.pump();
+      },
+    };
+    if (this.inFlight > 0) {
+      const drained = await new Promise<boolean>((resolve) => {
+        const done = () => {
+          this.clearTimer(handle);
+          this.idleWaiters.delete(done);
+          resolve(true);
+        };
+        const handle = this.setTimer(() => {
+          this.idleWaiters.delete(done);
+          resolve(false);
+        }, timeoutMs);
+        this.idleWaiters.add(done);
+      });
+      if (!drained) {
+        lease.release();
+        throw new ExclusiveTimeoutError();
+      }
+    }
+    return lease;
+  }
+
+  /** Held exclusively right now (an account switch is swapping the jar). */
+  isHeld(): boolean {
+    return this.lease !== null;
   }
 
   /** Background work may run right now (not paused, above the floor). */
@@ -720,6 +825,7 @@ export class RequestBudget {
       this.inFlight--;
       if (probe) this.probing = false;
       this.settle(job, ok, v);
+      if (this.inFlight === 0) for (const w of [...this.idleWaiters]) w();
       this.pump();
     };
     p.then(

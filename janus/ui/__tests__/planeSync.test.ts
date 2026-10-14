@@ -72,6 +72,7 @@ describe("outbox: live updates and the reconnect sync summary", () => {
       sent: 1,
       failed: 1,
       newlyFailed: 1,
+      held: 0,
       trigger: "auto",
     });
     heard.mockClear();
@@ -83,6 +84,7 @@ describe("outbox: live updates and the reconnect sync summary", () => {
       sent: 1,
       failed: 0,
       newlyFailed: 0,
+      held: 0,
       trigger: "manual",
     });
     heard.mockClear();

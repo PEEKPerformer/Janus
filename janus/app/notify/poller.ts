@@ -9,7 +9,10 @@ import { accountPrefs, getNotifyPrefs } from "./prefs";
 import { notifyKindOf, type FreshItem, type NotifyPrefs } from "./types";
 
 /**
- * The shared inbox poller: one pass over every signed-in account.
+ * The shared inbox poller: one pass over every signed-in account. For Reddit
+ * that is only the ACTIVE account: the other stored Reddit accounts would
+ * need a cookie-jar swap, which only ever happens in the foreground at the
+ * user's request (AccountManager.switchReddit) — never from here.
  *
  * Per account it reads the unread counts first (one cheap call), and reads
  * inbox page 1 only when there is something unread AND a count moved, the
@@ -128,12 +131,17 @@ async function pollAccount(
     items: null,
     fresh: [],
   };
+  // A Reddit account switch mid-pass changes who the adapter is: anything
+  // read after it belongs to the new account and must not land in this
+  // account's ledger (the switch itself refuses requests while it swaps).
+  const switched = () => account.account.id !== accountId;
   let counts: UnreadCounts;
   try {
     counts = await withTimeout(readCounts(a), budgetMs, signal);
   } catch (e) {
     return { ...base, error: classify(e) };
   }
+  if (switched()) return { ...base, error: "auth" };
   const total = counts.inbox + counts.messages;
   const moved =
     !ledger.counts ||
@@ -159,6 +167,7 @@ async function pollAccount(
       budgetMs,
       signal,
     );
+    if (switched()) return { ...base, error: "auth" };
     const { fresh, ledger: next } = diffNew(
       page.items,
       ledger,

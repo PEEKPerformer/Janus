@@ -10,12 +10,14 @@ import React from "react";
 
 import { JanusRoot } from "./ui/JanusApp";
 import { AccountManager } from "./app/AccountManager";
-import { createRedditAdapter } from "./sources/reddit";
+import { createRedditAdapter, redditBudget } from "./sources/reddit";
 import { createLemmyAdapter, DEFAULT_LEMMY_INSTANCE } from "./sources/lemmy";
 import RedditCookies from "./sources/reddit/RedditCookies";
 import {
   createDemoRedditAdapter,
   createDemoLemmyAdapter,
+  demoRedditAccounts,
+  demoRedditJar,
   seedDemoState,
   DEMO_LEMMY_INSTANCE,
 } from "./sources/demo";
@@ -91,6 +93,18 @@ const manager = new AccountManager({
     if (account.source === "reddit")
       await RedditCookies.restoreSessionCookies(account.username);
   },
+  // Several Reddit accounts, one active: switching swaps the shared cookie
+  // jar while Reddit's (single) request budget is held exclusively.
+  redditJar: DEMO
+    ? demoRedditJar
+    : {
+        save: (username) => RedditCookies.saveSessionCookies(username),
+        clear: () => RedditCookies.clearSessionCookies(),
+        install: (username) => RedditCookies.restoreSessionCookies(username),
+        forget: (username) => RedditCookies.deleteSessionCookies(username),
+      },
+  lockReddit: DEMO ? undefined : () => redditBudget().acquireExclusive(),
+  seedRedditAccounts: DEMO ? demoRedditAccounts() : undefined,
 });
 
 // The background inbox check reads accounts through the same manager.

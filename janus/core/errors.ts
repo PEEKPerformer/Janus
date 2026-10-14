@@ -14,7 +14,8 @@ export type JanusErrorCode =
   | "NETWORK"
   | "PARSE"
   | "NOT_FOUND"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  | "SESSION_SWITCH";
 
 export class JanusError extends Error {
   readonly code: JanusErrorCode;
@@ -117,6 +118,19 @@ export class NotFoundError extends JanusError {
 export class ForbiddenError extends JanusError {
   constructor(message = "Forbidden.") {
     super("FORBIDDEN", message);
+  }
+}
+
+/**
+ * The request never went out: the app was switching which Reddit account it
+ * browses as (a serial cookie-jar swap — see AccountManager.switchReddit), and
+ * a request started under the old identity must not land under the new one.
+ * Not a connectivity failure — nothing should be queued or marked offline;
+ * the screen refetches once the switch settles.
+ */
+export class SessionSwitchError extends JanusError {
+  constructor(message = "Switching accounts — try again in a moment.") {
+    super("SESSION_SWITCH", message);
   }
 }
 

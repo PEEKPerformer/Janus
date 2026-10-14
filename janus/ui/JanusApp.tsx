@@ -57,11 +57,10 @@ import { HistoryAffinityService } from "./HistoryAffinityService";
 import { UsageStatsService } from "./UsageStatsService";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
-import RedditCookies from "../sources/reddit/RedditCookies";
 import type { AccountManager } from "../app/AccountManager";
 import type { RootStackParamList } from "./types";
 import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
-import { ToastProvider } from "./components/Toast";
+import { ToastProvider, showToast } from "./components/Toast";
 import { ReportSheetHost } from "./components/ReportSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
 import { setImageViewerOpener } from "./imageViewer";
@@ -144,18 +143,27 @@ function LoginHost() {
   } = useAdapters();
 
   if (loginSource === "reddit") {
+    // Adding a Reddit account (first or another): the manager empties the
+    // jar first, stores the new session and makes it the active account; a
+    // cancelled login puts the previous account back.
     return (
       <RedditLoginModal
-        adapter={adapters.reddit}
-        onClose={clearLogin}
-        onSuccess={async (account) => {
-          const raw = await RedditCookies.getSessionCookies(account.username);
-          await manager.onLoginSuccess(account, {
-            source: "reddit",
-            sessionCookie: raw ?? "",
-          });
+        prepare={() => manager.prepareRedditLogin()}
+        complete={(input) => manager.completeRedditLogin(input)}
+        onClose={async () => {
+          clearLogin();
+          await manager.cancelRedditLogin().catch(() => null);
+          bumpAccountVersion();
+        }}
+        onSuccess={(account) => {
           clearLogin();
           bumpAccountVersion();
+          showToast({
+            message: `Now browsing as u/${account.username}`,
+            icon: "checkmark-circle",
+            tone: "success",
+            haptic: "success",
+          });
         }}
       />
     );

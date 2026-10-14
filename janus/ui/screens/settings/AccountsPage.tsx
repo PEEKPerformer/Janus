@@ -10,8 +10,12 @@ import { ActionRow } from "../../components/SettingRows";
 import { ActionSheet, type ActionItem } from "../../components/ActionSheet";
 import { showToast } from "../../components/Toast";
 import { normalizeInstance } from "../../../sources/lemmy/LemmyInstance";
-import RedditCookies from "../../../sources/reddit/RedditCookies";
-import { validateLemmyInstance } from "../../../app/AccountManager";
+import {
+  validateLemmyInstance,
+  type RedditAccountEntry,
+} from "../../../app/AccountManager";
+import { outboxCountFor } from "../../../app/outbox";
+import { useRedditSwitch } from "../../useRedditSwitch";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 
 /** "u/alice" (Reddit) or "alice@lemmy.world" (Lemmy). */
@@ -27,24 +31,24 @@ interface Menu {
 }
 
 /**
- * Accounts & Instances (S10) — one merged list: the Reddit identity, then one
- * row per Lemmy instance you browse (signed in or guest). Tapping a row opens
- * its actions (sign in / log out / remove instance); "Add Lemmy instance…"
- * validates the server before saving it (S9).
+ * Accounts & Instances (S10) — one merged list: every Reddit account on the
+ * device (one active; switch / sign in again / remove), then one row per
+ * Lemmy instance you browse (signed in or guest). Tapping a row opens its
+ * actions; "Add Lemmy instance…" validates the server before saving it (S9).
  */
 export function AccountsPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
   const {
     manager,
-    adapters,
+    redditAccounts,
     lemmyAdapters,
     requestLogin,
     bumpAccountVersion,
     changeLemmyInstance,
   } = useAdapters();
+  const { switchTo, busy: switching } = useRedditSwitch();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [adding, setAdding] = useState(false);
-  const reddit = adapters.reddit;
 
   const logout = (account: AccountRef) => {
     Alert.alert("Log out", `Sign out of ${accountHandle(account)}?`, [
@@ -55,8 +59,6 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         onPress: async () => {
           try {
             await manager.logout(account);
-            if (account.source === "reddit")
-              await RedditCookies.clearSessionCookies();
             showToast({ message: `Signed out of ${accountHandle(account)}` });
           } catch {
             Alert.alert("Couldn't log out", "Please try again.");
@@ -144,22 +146,65 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
       "url",
     );
 
-  const openReddit = () => {
-    if (reddit.account.isGuest) {
-      requestLogin("reddit");
-      return;
-    }
-    setMenu({
-      title: accountHandle(reddit.account),
-      items: [
-        {
-          label: "Log out",
-          icon: "log-out-outline",
-          destructive: true,
-          onPress: () => logout(reddit.account),
+  /**
+   * Remove a Reddit account from this device. Removing the active one
+   * switches to the next healthy account (if any) — say so.
+   */
+  const removeReddit = (r: RedditAccountEntry) => {
+    const queued = outboxCountFor(r.id);
+    const next = redditAccounts.find((o) => o.id !== r.id && !o.needsSignIn);
+    const lines = [
+      `Janus forgets u/${r.username}'s session and cached feeds on this device.`,
+    ];
+    if (queued > 0)
+      lines.push(
+        `${queued} queued ${queued === 1 ? "action" : "actions"} for it will be discarded.`,
+      );
+    if (r.active && next) lines.push(`You'll switch to u/${next.username}.`);
+    Alert.alert(`Remove u/${r.username}?`, lines.join(" "), [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const { wasActive } = await manager.removeReddit(r.id);
+            bumpAccountVersion();
+            showToast({ message: `Removed u/${r.username}` });
+            if (wasActive && next) await switchTo(next.username);
+          } catch {
+            Alert.alert("Couldn't remove the account", "Please try again.");
+            bumpAccountVersion();
+          }
         },
-      ],
+      },
+    ]);
+  };
+
+  const openReddit = (r: RedditAccountEntry) => {
+    const items: ActionItem[] = [];
+    if (r.needsSignIn)
+      items.push({
+        label: "Sign in again",
+        icon: "log-in-outline",
+        subtitle: "Its session expired",
+        onPress: () => requestLogin("reddit"),
+      });
+    else if (!r.active)
+      items.push({
+        label: `Switch to u/${r.username}`,
+        icon: "swap-horizontal",
+        subtitle: "Browse, vote and post as this account",
+        disabled: switching,
+        onPress: () => void switchTo(r.username),
+      });
+    items.push({
+      label: "Remove from this device",
+      icon: "trash-outline",
+      destructive: true,
+      onPress: () => removeReddit(r),
     });
+    setMenu({ title: `u/${r.username}`, items });
   };
 
   const makeHome = async (a: SourceAdapter) => {
@@ -223,24 +268,60 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
       navigation={navigation}
       testID="settings-accounts-page"
     >
-      <SettingsGroup header="Reddit" first>
-        <ListRow
-          icon="logo-reddit"
-          iconTint={t.colors.reddit}
-          title={
-            reddit.account.isGuest ? "Reddit" : `u/${reddit.account.username}`
-          }
-          value={reddit.account.isGuest ? "Sign in" : undefined}
-          accessory={reddit.account.isGuest ? "chevron" : undefined}
-          accessibilityLabel={
-            reddit.account.isGuest
-              ? "Add a Reddit account"
-              : `Reddit, signed in as ${reddit.account.username}`
-          }
-          hint={reddit.account.isGuest ? undefined : "Opens account actions"}
-          onPress={openReddit}
-          testID="account-reddit"
-        />
+      <SettingsGroup
+        header="Reddit"
+        first
+        footer={
+          redditAccounts.length > 1
+            ? "Janus browses Reddit as one account at a time — the checked one. Switching changes it everywhere: feeds, inbox, voting and posting. Notifications and queued actions only go through the active account."
+            : undefined
+        }
+      >
+        {redditAccounts.length === 0 ? (
+          <ListRow
+            icon="logo-reddit"
+            iconTint={t.colors.reddit}
+            title="Reddit"
+            value="Sign in"
+            accessory="chevron"
+            accessibilityLabel="Add a Reddit account"
+            onPress={() => requestLogin("reddit")}
+            testID="account-reddit"
+          />
+        ) : (
+          redditAccounts.map((r) => (
+            <ListRow
+              key={r.id}
+              icon="logo-reddit"
+              iconTint={t.colors.reddit}
+              title={`u/${r.username}`}
+              subtitle={
+                r.needsSignIn
+                  ? "Session expired — sign in again"
+                  : r.active
+                    ? "Active"
+                    : undefined
+              }
+              accessory={r.active ? "check" : undefined}
+              selected={r.active}
+              accessibilityLabel={`Reddit, u/${r.username}${
+                r.active ? ", active" : ""
+              }${r.needsSignIn ? ", session expired" : ""}`}
+              hint="Opens account actions"
+              onPress={() => openReddit(r)}
+              testID={`account-reddit-${r.username}`}
+            />
+          ))
+        )}
+        {redditAccounts.length > 0 ? (
+          <ActionRow
+            title="Add Reddit account…"
+            icon="person-add-outline"
+            accessibilityLabel="Add another Reddit account"
+            onPress={() => requestLogin("reddit")}
+            testID="add-reddit-account"
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup
