@@ -21,6 +21,7 @@ import {
   reportConnectivitySuccess,
 } from "../app/offline";
 import { JanusError } from "../core/errors";
+import { runAtPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
 import { seedCommunityIcons } from "../app/communityIcons";
@@ -144,6 +145,13 @@ export interface CachedAsyncOptions {
    * Default false = classic stale-while-revalidate (always refetches on mount).
    */
   cacheFirst?: boolean;
+  /**
+   * Softer than `cacheFirst`: a cached value younger than this is used as is
+   * (no background refetch); older but within the TTL still revalidates.
+   * For data that should stay current but not cost a request on every mount
+   * (subscriptions, a profile you just looked at). Default 0.
+   */
+  revalidateAfterMs?: number;
 }
 
 export function useCachedAsync<T>(
@@ -224,9 +232,21 @@ export function useCachedAsync<T>(
       setRevalidating(false);
       return;
     }
+    // Fetched moments ago (another mount, a quick back-and-forth): reuse it.
+    if (
+      cached &&
+      !wasForced &&
+      cached.ageMs >= 0 &&
+      cached.ageMs < (opts.revalidateAfterMs ?? 0)
+    ) {
+      setRevalidating(false);
+      return;
+    }
     setRevalidating(true);
     setError(undefined);
-    fetcher()
+    // Behind cached data it's a revalidation: the `visible` request tier.
+    // (Only requests issued synchronously are tagged — see runAtPriority.)
+    (cached && !wasForced ? runAtPriority("visible", fetcher) : fetcher())
       .then((res) => {
         reportOutcome();
         if (cancelled) return;
@@ -320,6 +340,12 @@ export interface FeedPageCacheOptions<T> {
    * (swapping would cut the list back to page 1 under them).
    */
   canSwap?: () => boolean;
+  /**
+   * A painted page younger than this is NOT revalidated: re-entering a feed
+   * (popping back to it, re-opening a community) within a few minutes costs
+   * no request. Default 0 = always revalidate.
+   */
+  revalidateAfterMs?: number;
 }
 
 interface CachedPage<T> {
@@ -329,7 +355,7 @@ interface CachedPage<T> {
 
 function readCachedPage<T>(
   opts: FeedPageCacheOptions<T> | undefined,
-): { page: CachedPage<T>; paint: boolean } | null {
+): { page: CachedPage<T>; paint: boolean; ageMs: number } | null {
   if (!opts?.key) return null;
   const hit = opts.cache.read<CachedPage<T>>(
     opts.key,
@@ -338,8 +364,24 @@ function readCachedPage<T>(
   );
   if (!hit || !Array.isArray(hit.value?.items) || hit.value.items.length === 0)
     return null;
-  return { page: hit.value, paint: hit.fresh || !!opts.paintStale };
+  return {
+    page: hit.value,
+    paint: hit.fresh || !!opts.paintStale,
+    ageMs: hit.ageMs,
+  };
 }
+
+/**
+ * Runaway auto-pagination guard. A load-more that starts within
+ * {@link AUTO_CHAIN_GAP_MS} of the previous one finishing wasn't asked for by
+ * a reader (25 posts can't be read that fast) — it's a list re-firing
+ * onEndReached because a page added little (a sparse-media gallery or Reel,
+ * heavy filters). The 2026-10-14 Reddit 429s followed ~35 such pages in
+ * ~35 s. After {@link MAX_AUTO_CHAIN} back-to-back loads the chain stops until
+ * the user scrolls again (the next onEndReached after a pause).
+ */
+export const AUTO_CHAIN_GAP_MS = 1000;
+export const MAX_AUTO_CHAIN = 3;
 
 /** What to persist as page 1: the page's own cache cursor when it has one
  * (aggregate feeds: a failed source is cached as "retry", not exhausted). */
@@ -420,10 +462,11 @@ export function useFeed<T>(
   const cacheRef = useRef(cache);
   cacheRef.current = cache;
   // Read the disk cache synchronously so the FIRST render already has posts.
-  const [boot] = useState(() => {
+  const [bootHit] = useState(() => {
     const hit = readCachedPage(cache);
-    return hit?.paint ? hit.page : null;
+    return hit?.paint ? hit : null;
   });
+  const boot = bootHit?.page ?? null;
   const bootPending = useRef(true);
   const [items, setItems] = useState<T[]>(() => boot?.items ?? []);
   const [loading, setLoading] = useState(!boot);
@@ -464,6 +507,9 @@ export function useFeed<T>(
   const moreQueued = useRef(false);
   // Pages appended past page 1 since the list was (re)built.
   const extraPages = useRef(0);
+  // Runaway auto-pagination guard (see AUTO_CHAIN_GAP_MS).
+  const lastMoreEnd = useRef(-Infinity);
+  const moreChain = useRef(0);
 
   /**
    * Make `page` THE page 1: a new generation (any in-flight load-more from
@@ -508,6 +554,15 @@ export function useFeed<T>(
           if (waited && !inFlight.current) setLoadingMore(false);
           return;
         }
+        const startAt = Date.now();
+        moreChain.current =
+          startAt - lastMoreEnd.current < AUTO_CHAIN_GAP_MS
+            ? moreChain.current + 1
+            : 0;
+        if (moreChain.current >= MAX_AUTO_CHAIN) {
+          if (waited) setLoadingMore(false);
+          return; // a runaway chain: wait for the reader to scroll again
+        }
       }
       const gen = genRef.current;
       const key = mode === "more" ? null : keyRef.current;
@@ -544,7 +599,11 @@ export function useFeed<T>(
         revalidation.current = done;
         setRevalidating(true);
         try {
-          const page = await fetchRef.current({ limit: 25 });
+          // Refreshing what's on screen behind a painted cache: `visible`
+          // tier of the request budget (behind the reader's own requests).
+          const page = await runAtPriority("visible", () =>
+            fetchRef.current({ limit: 25 }),
+          );
           reportOutcome();
           report(page);
           seedCommunityIcons(page.items);
@@ -646,6 +705,7 @@ export function useFeed<T>(
           setFromCache(true);
         }
       } finally {
+        if (mode === "more") lastMoreEnd.current = Date.now();
         if (gen === genRef.current) {
           inFlight.current = false;
           setLoading(false);
@@ -662,6 +722,8 @@ export function useFeed<T>(
       genRef.current++;
       inFlight.current = false;
       extraPages.current = 0;
+      moreChain.current = 0;
+      lastMoreEnd.current = -Infinity;
       revalidation.current = null; // a waiting load-more re-checks the new list
       cursorRef.current = undefined;
       atEndRef.current = false;
@@ -674,9 +736,7 @@ export function useFeed<T>(
         const first = bootPending.current;
         bootPending.current = false;
         const hit =
-          first && boot
-            ? { page: boot, paint: true }
-            : readCachedPage(cacheRef.current);
+          first && bootHit ? bootHit : readCachedPage(cacheRef.current);
         if (hit?.paint) {
           // Paint page 1 from disk now; refetch it behind the scenes.
           cursorRef.current = hit.page.nextCursor;
@@ -692,6 +752,12 @@ export function useFeed<T>(
           setFromCache(true);
           // Another feed's list may be on screen: start this one at the top.
           if (!first) setListGen((g) => g + 1);
+          // Fetched moments ago (popping back to this feed): no request.
+          const young = cacheRef.current?.revalidateAfterMs ?? 0;
+          if (hit.ageMs >= 0 && hit.ageMs < young) {
+            setFromCache(false);
+            return;
+          }
           run("revalidate");
           return;
         }
@@ -824,12 +890,17 @@ export function useAggregateFeed<T>(
       }
 
       const active = sourcesRef.current.filter((s) => !done.current.has(s.key));
-      const settled = await Promise.allSettled(
-        active.map((s) =>
-          s
-            .fetch({ cursor: cursors.current.get(s.key), limit: 25 })
-            .then((page) => ({ key: s.key, page })),
-        ),
+      // A revalidation behind a painted cache runs at the `visible` tier.
+      const settled = await runAtPriority(
+        mode === "revalidate" ? "visible" : "interactive",
+        () =>
+          Promise.allSettled(
+            active.map((s) =>
+              s
+                .fetch({ cursor: cursors.current.get(s.key), limit: 25 })
+                .then((page) => ({ key: s.key, page })),
+            ),
+          ),
       );
       if (gen !== genRef.current) return;
 

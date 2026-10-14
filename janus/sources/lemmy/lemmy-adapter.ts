@@ -9,6 +9,7 @@
  * `threadiverse` client later (for Lemmy v0/v1/PieFed) with no UI changes.
  */
 
+import { priorityView, type RequestPriority } from "../../core/requestBudget";
 import type {
   SourceAdapter,
   AccountRef,
@@ -98,6 +99,8 @@ export interface FetchJsonInit {
   headers?: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
+  /** Request-budget tier (default: ambient, else interactive). */
+  priority?: RequestPriority;
 }
 export type FetchJson = (url: string, init?: FetchJsonInit) => Promise<any>;
 
@@ -226,6 +229,17 @@ export class LemmyAdapter implements SourceAdapter {
     this.jwt = deps.jwt;
     this.account = deps.account ?? guestAccount(deps.instance);
     this.base = `https://${deps.instance}/api/v3`;
+  }
+
+  /**
+   * This adapter with every request tagged `priority` (the instance's request
+   * budget tier). A live view sharing all state, for background callers.
+   */
+  withPriority(priority: RequestPriority): this {
+    const base = this.fetchJson;
+    const bound: FetchJson = (url, init) =>
+      base(url, { ...init, priority: init?.priority ?? priority });
+    return priorityView(this, "fetchJson", bound);
   }
 
   private url(

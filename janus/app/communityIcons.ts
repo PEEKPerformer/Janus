@@ -1,6 +1,7 @@
 import { createSwrCache, type SwrCache } from "./swrCache";
 import { parseId, type JanusId } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
+import { atPriority } from "../core/requestBudget";
 
 /**
  * Community-icon resolver: a disk cache of community id → icon URL, so a row
@@ -16,8 +17,10 @@ import type { SourceAdapter } from "../core/adapter";
  *      optional `getCommunityIcons` ({@link requestCommunityIcon}): requests
  *      made in the same tick are coalesced per adapter, an id already queued or
  *      in flight is never fetched twice, at most {@link MAX_CONCURRENT_BATCHES}
- *      batches run at once, and a batch nobody is waiting for any more (every
- *      row unmounted) is aborted.
+ *      batches run at once, one origin flushes at most every
+ *      {@link MIN_BATCH_INTERVAL_MS} (at background priority in its request
+ *      budget), and a batch nobody is waiting for any more (every row
+ *      unmounted) is aborted.
  *
  * Entries carry their own TTL: a known icon lives a week, "has no icon" a
  * day, and a failed/unknown lookup only {@link FAILURE_TTL_MS} so a flaky
@@ -35,6 +38,12 @@ export const FAILURE_TTL_MS = 10 * 60_000;
 export const BATCH_DELAY_MS = 30;
 export const MAX_BATCH = 100;
 export const MAX_CONCURRENT_BATCHES = 2;
+/**
+ * At most one batch per origin this often: scrolling a profile mounts rows
+ * a few at a time, and each render pass used to cost its own /api/info call.
+ * Misses arriving in between pile into the next batch instead.
+ */
+export const MIN_BATCH_INTERVAL_MS = 3_000;
 
 interface IconEntry {
   /** URL; null = no icon (known, or lookup failed — see `ttl`). */
@@ -159,6 +168,8 @@ interface Lane {
   adapter: IconAdapter;
   queued: Map<string, Pending>;
   timer?: ReturnType<typeof setTimeout>;
+  /** When this lane last flushed a batch (rate-limits the next one). */
+  lastFlushAt?: number;
 }
 
 /** Every key queued or in flight, across adapters (the de-dupe table). */
@@ -198,9 +209,11 @@ async function runBatch(adapter: IconAdapter, batch: Batch) {
   const ids = live.map((k) => pending.get(k)!.id);
   const now = Date.now;
   try {
-    const result = await adapter.getCommunityIcons!(ids, {
-      signal: batch.controller.signal,
-    });
+    // Cosmetic and deferrable: background tier of the origin's budget.
+    const result = await atPriority(adapter, "background").getCommunityIcons!(
+      ids,
+      { signal: batch.controller.signal },
+    );
     const byKey = new Map<string, string | null>();
     for (const [id, icon] of Object.entries(result ?? {}))
       byKey.set(communityIconKey(id), icon);
@@ -236,6 +249,7 @@ async function runBatch(adapter: IconAdapter, batch: Batch) {
 
 function flush(lane: Lane) {
   lane.timer = undefined;
+  lane.lastFlushAt = Date.now();
   const keys = [...lane.queued.keys()];
   lane.queued.clear();
   for (let i = 0; i < keys.length; i += MAX_BATCH) {
@@ -285,7 +299,12 @@ export function requestCommunityIcon(
     lane.queued.set(key, p);
     if (!lane.timer) {
       const l = lane;
-      l.timer = setTimeout(() => flush(l), BATCH_DELAY_MS);
+      const sinceLast =
+        l.lastFlushAt === undefined ? Infinity : Date.now() - l.lastFlushAt;
+      l.timer = setTimeout(
+        () => flush(l),
+        Math.max(BATCH_DELAY_MS, MIN_BATCH_INTERVAL_MS - sinceLast),
+      );
     }
   }
   // Wrap so the same callback can wait on two keys and cancel independently.

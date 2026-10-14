@@ -53,6 +53,7 @@ import {
   GatedContentError,
 } from "../../core/errors";
 import { RedditTransport, type RedditAuth } from "./transport";
+import { priorityView, type RequestPriority } from "../../core/requestBudget";
 import { REDDIT_CAPABILITIES } from "./capabilities";
 import {
   REDDIT_INSTANCE,
@@ -219,6 +220,14 @@ export class RedditAdapter implements SourceAdapter {
           status: number;
           json(): Promise<unknown>;
         }>);
+  }
+
+  /**
+   * This adapter with every request tagged `priority` (the request budget's
+   * tier). A live view — same session, same state — for background callers.
+   */
+  withPriority(priority: RequestPriority): this {
+    return priorityView(this, "transport", this.transport.at(priority));
   }
 
   // --- Feeds ----------------------------------------------------------------

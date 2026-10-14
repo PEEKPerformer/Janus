@@ -59,6 +59,14 @@ export function mmkvTrim(store: unknown): void {
   }
 }
 
+/**
+ * The shortest gap between two background revalidations of the same SWR
+ * entry (see useCachedAsync's `revalidateAfterMs`): data fetched less than
+ * this long ago is shown as is instead of costing another request on every
+ * mount. Explicit reloads (pull-to-refresh, a change event) always fetch.
+ */
+export const SWR_REVALIDATE_FLOOR_MS = 2 * 60_000;
+
 export function createSwrCache(id: string): ListableSwrCache {
   const store = createMMKV({ id });
   return {

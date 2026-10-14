@@ -11,6 +11,7 @@
  * use different hosts/transports.
  */
 
+import type { RequestPriority } from "./requestBudget";
 import type {
   Post,
   Comment,
@@ -232,6 +233,14 @@ export interface SourceAdapter {
 
   /** Instance custom emoji for the composer picker (Lemmy/Hexbear). Optional. */
   getCustomEmojis?(): Promise<CustomEmoji[]>;
+
+  /**
+   * A live view of this adapter whose requests all go out at `priority` in
+   * the origin's request budget (core/requestBudget.ts). Background callers
+   * (prefetch, icons, history, poller, packs) use it via `atPriority`.
+   * Optional — fakes without it just run at the default tier.
+   */
+  withPriority?(priority: RequestPriority): this;
 
   // --- Auth -----------------------------------------------------------------
   beginLogin(opts: { instance: string }): Promise<LoginChallenge>;

@@ -1,5 +1,6 @@
 import {
   BATCH_DELAY_MS,
+  MIN_BATCH_INTERVAL_MS,
   FAILURE_TTL_MS,
   ICON_TTL_MS,
   NO_ICON_TTL_MS,
@@ -225,6 +226,44 @@ describe("community icon resolver", () => {
     releases.forEach((r) => r());
     await flushBatch();
     expect(peak).toBe(2);
+  });
+
+  it("one origin flushes at most every MIN_BATCH_INTERVAL_MS", async () => {
+    const adapter = fakeAdapter(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, ICON(id.split(":")[3])])),
+    );
+    requestCommunityIcon(adapter, rid("a"), jest.fn());
+    await flushBatch();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(1);
+    // Rows mounting right after: held, then sent together in ONE batch.
+    requestCommunityIcon(adapter, rid("b"), jest.fn());
+    await flushBatch();
+    requestCommunityIcon(adapter, rid("c"), jest.fn());
+    await flushBatch();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(MIN_BATCH_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(2);
+    expect(adapter.getCommunityIcons.mock.calls[1][0]).toEqual([
+      rid("b"),
+      rid("c"),
+    ]);
+  });
+
+  it("asks a background-priority view of the adapter", async () => {
+    const tiers: string[] = [];
+    const base = fakeAdapter(async () => ({}));
+    const adapter = {
+      ...base,
+      withPriority(p: string) {
+        tiers.push(p);
+        return base;
+      },
+    };
+    requestCommunityIcon(adapter, rid("a"), jest.fn());
+    await flushBatch();
+    expect(tiers).toEqual(["background"]);
+    expect(base.getCommunityIcons).toHaveBeenCalledTimes(1);
   });
 
   it("an adapter without getCommunityIcons resolves to nothing", async () => {

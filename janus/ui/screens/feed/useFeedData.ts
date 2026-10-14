@@ -3,6 +3,7 @@ import { useFeed, type FeedState } from "../../hooks";
 import {
   FEED_CACHE,
   FEED_FRESH_MS,
+  FEED_REVALIDATE_MIN_MS,
   communityFeedCacheKey,
   feedCacheKey,
 } from "../../../app/feedCache";
@@ -243,6 +244,7 @@ export function useFeedData({
       cache: FEED_CACHE,
       key: cacheKey,
       freshMs: FEED_FRESH_MS,
+      revalidateAfterMs: FEED_REVALIDATE_MIN_MS,
       keyOf: postKey,
       canSwap,
     },

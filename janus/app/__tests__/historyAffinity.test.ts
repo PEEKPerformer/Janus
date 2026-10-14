@@ -21,6 +21,7 @@ import {
   type RefreshConditions,
 } from "../historyAffinity";
 import { invalidateAccountCaches } from "../contentCaches";
+import { budgetFor } from "../../core/requestBudget";
 import type { AccountRef, SourceAdapter } from "../../core/adapter";
 import type { Comment, CommunityRef, Post } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
@@ -398,6 +399,19 @@ describe("historyRefreshDue", () => {
     ).toEqual({ run: false, reason: "background" });
   });
 
+  it("never spends a strained request budget (sign-in or weekly)", () => {
+    const record = { computedAt: NOW - HISTORY_REFRESH_MS - 1 };
+    const low = { ...idle, budgetLow: true };
+    expect(historyRefreshDue({ ...base, conditions: low })).toEqual({
+      run: false,
+      reason: "busy",
+    });
+    expect(historyRefreshDue({ ...base, record, conditions: low })).toEqual({
+      run: false,
+      reason: "busy",
+    });
+  });
+
   it("waits after a failed attempt, and never runs when off or as a guest", () => {
     expect(
       historyRefreshDue({ ...base, lastAttemptAt: NOW - HISTORY_RETRY_MS + 1 }),
@@ -461,6 +475,35 @@ describe("stored history", () => {
       }),
     ).toBe(0);
     expect(bad.raw.getUserContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshDueHistories holds an account whose origin's budget is paused", async () => {
+    const reddit = fakeAdapter("reddit", [post(ref("rust"), NOW)]);
+    const lemmy = fakeAdapter("lemmy", [
+      post(ref("memes", { source: "lemmy" }), NOW),
+    ]);
+    budgetFor("reddit", { label: "Reddit" }).noteRateLimited(60_000);
+    expect(
+      await refreshDueHistories([reddit.adapter, lemmy.adapter], {
+        enabled: true,
+        now: NOW,
+        conditions: () => idle,
+      }),
+    ).toBe(1); // Lemmy's budget is separate
+    expect(reddit.raw.getUserContent).not.toHaveBeenCalled();
+  });
+
+  it("reads history through a background-priority view", async () => {
+    const { adapter, raw } = fakeAdapter("reddit", [post(ref("rust"), NOW)]);
+    const tiers: string[] = [];
+    (raw as unknown as { withPriority: (p: string) => unknown }).withPriority =
+      (p: string) => {
+        tiers.push(p);
+        return raw;
+      };
+    await refreshAccountHistory(adapter, NOW);
+    expect(tiers).toEqual(["background"]);
+    expect(raw.getUserContent).toHaveBeenCalled();
   });
 
   it("refreshDueHistories learns new accounts and skips fresh ones", async () => {

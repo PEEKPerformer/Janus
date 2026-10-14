@@ -50,6 +50,14 @@ afterEach(async () => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // Per-origin request budgets (module registry): a test's 429 pause or
+  // spent window must not carry into the next test.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/core/requestBudget").__resetBudgets();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
   // In-memory mirrors / in-flight maps over MMKV stores cleared above.
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -46,6 +46,7 @@ import {
 import { onOutboxDrained, type DrainResult } from "../app/outbox";
 import type { AiLensResult } from "../app/aiLens";
 import { storePackImage } from "../app/packImages";
+import { atPriority, type RequestPriority } from "../core/requestBudget";
 
 // How often we re-check staleness while you're using the app. The 6h staleness
 // gate means almost every check is a cheap no-op (read a timestamp, compare) —
@@ -102,13 +103,21 @@ export function buildPackDeps(
   ctx: PackContext,
   prefs: PackPrefs,
   extra: Partial<PackDeps> = {},
+  /**
+   * Request-budget tier for every fetch the pack makes: `visible` for the
+   * user's Pack button (they're watching it), `background` for automatic
+   * refreshes (paced, and shed when the budget runs low — the refresh just
+   * tries again later).
+   */
+  priority: RequestPriority = "visible",
 ): PackDeps {
   const aiReady = aiLensStatus() === "ready";
   const { settings } = ctx;
+  const tier = <A extends object>(a: A): A => atPriority(a, priority);
   return {
-    reddit: ctx.adapters.reddit,
-    lemmy: ctx.adapters.lemmy,
-    adapterForEntity: ctx.adapterForEntity,
+    reddit: tier(ctx.adapters.reddit),
+    lemmy: tier(ctx.adapters.lemmy),
+    adapterForEntity: (e) => tier(ctx.adapterForEntity(e)),
     resolveSort: (adapter, communityId) =>
       resolveCommentSort({
         sorts: adapter.capabilities.sorts.comment,
@@ -132,7 +141,7 @@ export function buildPackDeps(
     // anything older than 7 days, which used to empty week-old packs.
     storeImage: storePackImage,
     isOffline,
-    savedSources: ctx.signedIn ?? [],
+    savedSources: (ctx.signedIn ?? []).map(tier),
     accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),
     // Through the shared lane (speculative tier), never beside it: Low Power,
     // thermal and background holds apply, twins dedupe with the feed's
@@ -241,13 +250,18 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
     // auto-refresh follows your reading habits like a manual pack does.
     const summary = await runPack(
       await resolvePackScope(prefs, aiLensStatus() === "ready"),
-      buildPackDeps(deps, prefs, {
-        resume: !!openPackSession(),
-        shouldStop: () => autoStopRequested || appStop(),
-        // The user's Stop (or a manual pack taking over) is "stopped";
-        // leaving the app is "background" (continued on return).
-        stopReason: () => (autoStopRequested ? "stopped" : "background"),
-      }),
+      buildPackDeps(
+        deps,
+        prefs,
+        {
+          resume: !!openPackSession(),
+          shouldStop: () => autoStopRequested || appStop(),
+          // The user's Stop (or a manual pack taking over) is "stopped";
+          // leaving the app is "background" (continued on return).
+          stopReason: () => (autoStopRequested ? "stopped" : "background"),
+        },
+        "background",
+      ),
     );
     trackPackRun(summary, Date.now() - startedAt, true);
   } catch (e) {

@@ -17,6 +17,13 @@ import {
   type RateLimitInfo,
 } from "../../core/errors";
 import { RECOMMENDED_LEMMY_INSTANCE } from "./instanceDirectory";
+import {
+  ambientPriority,
+  budgetFor,
+  cloneJson,
+  type RequestBudget,
+  type RequestBudgetOptions,
+} from "../../core/requestBudget";
 
 const LEMMY_LOGIN_ERRORS = /not_logged_in|incorrect_login|missing_totp/;
 
@@ -34,79 +41,125 @@ function retryAfterSeconds(header: string | null): number | undefined {
 /** At most one rate-limit report per adapter per this long (no 429 storms). */
 const RATE_LIMIT_REPORT_GAP_MS = 60_000;
 
+/**
+ * A Lemmy instance's request budget. Lemmy sends no rate-limit headers, so the
+ * window is an estimate under its default "message" bucket (180/min). Its
+ * buckets are per action type — a 429 on a comment/post write mustn't stall
+ * reading — so only GET 429s pause the budget, the pause is shorter than
+ * Reddit's, and interactive reads probe straight away.
+ */
+export const LEMMY_BUDGET: Omit<RequestBudgetOptions, "label"> = {
+  assumedLimit: 120,
+  assumedWindowMs: 60_000,
+  minSpacingMs: 50,
+  visibleSpacingMs: 150,
+  backgroundSpacingMs: 750,
+  defaultPauseMs: 30_000,
+  probeAfterMs: 0,
+};
+
 export interface CreateLemmyOptions {
   /**
-   * Telemetry hook: fired on a 429 (throttled). Lemmy has no cooldown gate —
-   * the request just fails as RateLimitError — so `cooldownSeconds` is 0.
+   * Telemetry hook: fired on a 429 (throttled). `cooldownSeconds` is how long
+   * the instance's low-priority requests are held (0 for a write's 429).
    */
   onRateLimited?: (info: RateLimitInfo) => void;
+  /** The budget for a host (default: the shared per-instance registry). */
+  budgetFor?: (host: string) => RequestBudget;
 }
 
-/** The adapter's fetch: typed-error mapping + the 429 telemetry hook. */
+const sharedLemmyBudget = (host: string): RequestBudget =>
+  budgetFor(`lemmy:${host}`, { label: host, ...LEMMY_BUDGET });
+
+/**
+ * The adapter's fetch: every request goes through the instance's request
+ * budget (priorities, pacing, coalesced GETs, the 429 pause), with typed-error
+ * mapping + the 429 telemetry hook.
+ */
 export const makeLemmyFetchJson = (
   opts: CreateLemmyOptions = {},
 ): FetchJson => {
   let lastReport = -Infinity;
-  return async (url, init) => {
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: init?.method ?? "GET",
-        headers: {
-          "User-Agent": LEMMY_USER_AGENT,
-          Accept: "application/json",
-          ...init?.headers,
-        },
-        body: init?.body,
-        signal: init?.signal,
-      });
-    } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") throw e;
-      throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
-    }
-    if (!res.ok) {
-      // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
-      // Carry that code into the thrown message so callers (e.g. login) can map
-      // it to a friendly, specific message instead of a bare status.
-      let detail = "";
-      try {
-        const body = await res.clone().json();
-        if (body?.error) detail = String(body.error);
-      } catch {
-        /* non-JSON body — ignore */
-      }
-      if (res.status === 401)
-        throw new NotAuthenticatedError(detail || undefined);
-      if (res.status === 403)
-        throw LEMMY_LOGIN_ERRORS.test(detail)
-          ? new NotAuthenticatedError(detail)
-          : new ForbiddenError(detail ? `Lemmy: ${detail}` : undefined);
-      if (res.status === 404) throw new NotFoundError();
-      if (res.status === 429) {
-        const retryAfter = retryAfterSeconds(res.headers.get("Retry-After"));
-        const now = Date.now();
-        if (
-          opts.onRateLimited &&
-          now - lastReport >= RATE_LIMIT_REPORT_GAP_MS
-        ) {
-          lastReport = now;
-          try {
-            opts.onRateLimited({
-              retryAfterSeconds: retryAfter,
-              cooldownSeconds: 0,
-            });
-          } catch {
-            /* telemetry never changes the error */
-          }
+  const budgetOf = opts.budgetFor ?? sharedLemmyBudget;
+  return (url, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const priority = init?.priority ?? ambientPriority() ?? "interactive";
+    // The same GET as the same user shares one request.
+    const key =
+      method === "GET" && !init?.signal
+        ? `${url}|${init?.headers?.Authorization ?? ""}`
+        : undefined;
+    return budgetOf(hostOf(url).toLowerCase()).schedule(
+      async (ctx) => {
+        let res: Response;
+        try {
+          res = await fetch(url, {
+            method,
+            headers: {
+              "User-Agent": LEMMY_USER_AGENT,
+              Accept: "application/json",
+              ...init?.headers,
+            },
+            body: init?.body,
+            signal: init?.signal,
+          });
+        } catch (e) {
+          if (e instanceof Error && e.name === "AbortError") throw e;
+          throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
         }
-        throw new RateLimitError(retryAfter);
-      }
-      throw new NetworkError(
-        detail ? `Lemmy: ${detail}` : `Lemmy HTTP ${res.status}`,
-        res.status,
-      );
-    }
-    return res.json();
+        const seen = ctx.report(
+          res.status,
+          (n) => res.headers?.get?.(n) ?? null,
+          { pauseOn429: method === "GET" },
+        );
+        if (!res.ok) {
+          // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
+          // Carry that code into the thrown message so callers (e.g. login) can map
+          // it to a friendly, specific message instead of a bare status.
+          let detail = "";
+          try {
+            const body = await res.clone().json();
+            if (body?.error) detail = String(body.error);
+          } catch {
+            /* non-JSON body — ignore */
+          }
+          if (res.status === 401)
+            throw new NotAuthenticatedError(detail || undefined);
+          if (res.status === 403)
+            throw LEMMY_LOGIN_ERRORS.test(detail)
+              ? new NotAuthenticatedError(detail)
+              : new ForbiddenError(detail ? `Lemmy: ${detail}` : undefined);
+          if (res.status === 404) throw new NotFoundError();
+          if (res.status === 429) {
+            const retryAfter = retryAfterSeconds(
+              res.headers.get("Retry-After"),
+            );
+            const now = Date.now();
+            if (
+              opts.onRateLimited &&
+              now - lastReport >= RATE_LIMIT_REPORT_GAP_MS
+            ) {
+              lastReport = now;
+              try {
+                opts.onRateLimited({
+                  retryAfterSeconds: retryAfter,
+                  cooldownSeconds: seen.pauseSeconds,
+                });
+              } catch {
+                /* telemetry never changes the error */
+              }
+            }
+            throw new RateLimitError(retryAfter);
+          }
+          throw new NetworkError(
+            detail ? `Lemmy: ${detail}` : `Lemmy HTTP ${res.status}`,
+            res.status,
+          );
+        }
+        return res.json();
+      },
+      { priority, key, signal: init?.signal, clone: cloneJson },
+    );
   };
 };
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, AppState } from "react-native";
 import type { Comment } from "../../../core/model";
 import { diffNewIds, LIVE_REFRESH_MS } from "../../liveThread";
+import { runAtPriority } from "../../../core/requestBudget";
 
 /** The navigation surface this hook needs (works with the jest mock too). */
 export interface FocusSource {
@@ -82,7 +83,8 @@ export function useLiveThread({
     let alive = true;
     const tick = async () => {
       try {
-        const page = await fetchRef.current();
+        // Refreshing what's on screen: the `visible` request tier.
+        const page = await runAtPriority("visible", () => fetchRef.current());
         if (!alive) return;
         const fresh = diffNewIds(knownRef.current, page.items);
         setLiveComments(page.items);

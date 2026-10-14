@@ -26,6 +26,7 @@ import {
   SUBSCRIPTIONS_CACHE,
   subscriptionsCacheKey,
 } from "../../app/contentCaches";
+import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import {
   pinCommunity,
   recordCommunityVisit,
@@ -379,7 +380,8 @@ describe("CommunityDrawer", () => {
     SUBSCRIPTIONS_CACHE.write(
       subscriptionsCacheKey([redditUser.id, lemmyUser.id]),
       [redditCom("pics"), lemmyCom("oldsub")],
-      Date.now(),
+      // Older than the revalidation floor: this mount refetches.
+      Date.now() - SWR_REVALIDATE_FLOOR_MS - 1,
     );
     renderDrawer({}, { adapters });
     await screen.findByLabelText("privacy on lemmy.world");
@@ -395,6 +397,20 @@ describe("CommunityDrawer", () => {
     );
   });
 
+  it("a list fetched moments ago isn't re-paged on the next mount", async () => {
+    const getSubscriptions = jest.fn(async () => [lemmyCom("privacy")]);
+    const adapters = signedInLemmy(getSubscriptions);
+    SUBSCRIPTIONS_CACHE.write(
+      subscriptionsCacheKey([lemmyUser.id]),
+      [lemmyCom("privacy")],
+      Date.now() - 30_000,
+    );
+    renderDrawer({}, { adapters });
+    expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();
+    await settle();
+    expect(getSubscriptions).not.toHaveBeenCalled();
+  });
+
   it("an all-failed refresh never wipes the cached list (D1)", async () => {
     const adapters = signedInLemmy(async () => {
       throw new Error("offline-ish");
@@ -402,7 +418,8 @@ describe("CommunityDrawer", () => {
     SUBSCRIPTIONS_CACHE.write(
       subscriptionsCacheKey([lemmyUser.id]),
       [lemmyCom("privacy")],
-      Date.now(),
+      // Older than the revalidation floor: this mount refetches.
+      Date.now() - SWR_REVALIDATE_FLOOR_MS - 1,
     );
     renderDrawer({}, { adapters });
     expect(screen.getByLabelText("privacy on lemmy.world")).toBeTruthy();

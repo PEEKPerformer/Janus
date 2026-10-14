@@ -6,6 +6,8 @@ import type { SwrCache, CacheRead } from "../../app/swrCache";
 import { configureAnalytics } from "../../app/analytics";
 import { RateLimitError } from "../../core/errors";
 import { settle } from "./testUtils";
+import { ambientPriority } from "../../core/requestBudget";
+import { MAX_AUTO_CHAIN, AUTO_CHAIN_GAP_MS } from "../hooks";
 
 /** In-memory SwrCache double. */
 function memCache(): SwrCache {
@@ -86,6 +88,38 @@ describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
     );
     await waitFor(() => expect(second.result.current.data).toBe(2));
     expect(calls).toBe(2);
+  });
+
+  it("revalidateAfterMs: a value fetched moments ago isn't refetched; an older one is (at the visible tier)", async () => {
+    const cache = memCache();
+    let calls = 0;
+    const tiers: (string | undefined)[] = [];
+    const fetcher = async () => {
+      calls++;
+      return calls;
+    };
+    const tagged = () => {
+      tiers.push(ambientPriority());
+      return fetcher();
+    };
+    const opts = { revalidateAfterMs: 120_000 };
+    cache.write("k", 0, Date.now() - 30_000); // 30 s old
+    const young = renderHook(() =>
+      useCachedAsync(cache, "k", 300_000, tagged, [], opts),
+    );
+    await settle();
+    expect(young.result.current.data).toBe(0);
+    expect(calls).toBe(0);
+    cache.write("k", 0, Date.now() - 150_000); // 2.5 min old, still in TTL
+    const older = renderHook(() =>
+      useCachedAsync(cache, "k", 300_000, tagged, [], opts),
+    );
+    await waitFor(() => expect(older.result.current.data).toBe(1));
+    expect(tiers).toEqual(["visible"]);
+    // An explicit reload always fetches (and isn't a background revalidation).
+    act(() => young.result.current.reload());
+    await waitFor(() => expect(young.result.current.data).toBe(2));
+    expect(tiers).toEqual(["visible", undefined]);
   });
 
   it("reload() forces a refetch past the cache-first short-circuit", async () => {
@@ -244,6 +278,32 @@ describe("useFeed", () => {
       await result.current.loadMore();
     });
     expect(getCalls()).toBe(2); // initial + one loadMore only
+  });
+
+  it("a runaway onEndReached chain stops after MAX_AUTO_CHAIN back-to-back loads", async () => {
+    let calls = 0;
+    // An endless listing whose pages add little (a sparse-media Reel).
+    const fetchPage = async (req: PageRequest): Promise<Page<number>> => {
+      calls++;
+      const n = req.cursor ? Number(req.cursor) : 0;
+      return { items: [n], nextCursor: String(n + 1) };
+    };
+    const { result } = renderHook(() => useFeed(fetchPage, ["k"]));
+    await waitFor(() => expect(result.current.items).toEqual([0]));
+    for (let i = 0; i < 10; i++)
+      await act(async () => {
+        await result.current.loadMore();
+      });
+    // 1 initial + MAX_AUTO_CHAIN back-to-back pages, then it waits.
+    expect(calls).toBe(1 + MAX_AUTO_CHAIN);
+    // The reader scrolls again a moment later: paging resumes.
+    const later = Date.now() + AUTO_CHAIN_GAP_MS + 1;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    expect(calls).toBe(2 + MAX_AUTO_CHAIN);
+    jest.restoreAllMocks();
   });
 
   it("surfaces errors from the first page", async () => {

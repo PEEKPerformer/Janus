@@ -19,6 +19,12 @@ import { accountScopedKey, createIndexedCache } from "./accountCaches";
  * the Plane-mode pack is the feed and this cache is neither read nor written.
  */
 export const FEED_FRESH_MS = 30 * 60_000;
+/**
+ * A page 1 fetched less than this long ago is painted WITHOUT a background
+ * revalidation: popping back to a feed, or re-opening a community you just
+ * left, costs no request (pull-to-refresh still fetches).
+ */
+export const FEED_REVALIDATE_MIN_MS = 3 * 60_000;
 export const FEED_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 export const FEED_CACHE_MAX_ENTRIES = 40;
 

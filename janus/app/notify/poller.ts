@@ -2,6 +2,7 @@ import type { SourceAdapter, UnreadCounts } from "../../core/adapter";
 import { NotAuthenticatedError, RateLimitError } from "../../core/errors";
 import type { Notification } from "../../core/model";
 import { isOffline } from "../offline";
+import { atPriority, type RequestPriority } from "../../core/requestBudget";
 import { diffNew } from "./diff";
 import { getAccountLedger, putAccountLedger } from "./ledger";
 import { accountPrefs, getNotifyPrefs } from "./prefs";
@@ -19,6 +20,10 @@ import { notifyKindOf, type FreshItem, type NotifyPrefs } from "./types";
  *
  * Single-flight: a call while a pass is running joins it, so the foreground
  * loop, the Inbox button and the background task never double the requests.
+ *
+ * Request budget: a routine pass runs at BACKGROUND priority (paced, and
+ * dropped — reported as `rateLimited` — when the origin's budget is low); a
+ * forced one (Inbox focus, pull-to-refresh) at `visible`.
  */
 
 export const PAGE_STALE_MS = 10 * 60_000;
@@ -56,6 +61,8 @@ export interface PollOptions {
   /** Read page 1 whenever anything is unread (Inbox focus, manual refresh). */
   force?: boolean;
   prefs?: NotifyPrefs;
+  /** Request-budget tier (default: background; `visible` when forced). */
+  priority?: RequestPriority;
 }
 
 /** "u/alice" (Reddit) / "alice@lemmy.world" (Lemmy). */
@@ -102,13 +109,15 @@ function withTimeout<T>(
 }
 
 async function pollAccount(
-  a: SourceAdapter,
+  account: SourceAdapter,
   prefs: NotifyPrefs,
   now: number,
   budgetMs: number,
   force: boolean,
   signal: AbortSignal,
+  priority: RequestPriority,
 ): Promise<AccountPoll> {
+  const a = atPriority(account, priority);
   const accountId = a.account.id;
   const label = accountLabel(a);
   const ledger = getAccountLedger(accountId);
@@ -200,7 +209,15 @@ export function pollInbox(
     try {
       const accounts = await Promise.all(
         signedIn.map((a) =>
-          pollAccount(a, prefs, now, budgetMs, !!opts.force, controller.signal),
+          pollAccount(
+            a,
+            prefs,
+            now,
+            budgetMs,
+            !!opts.force,
+            controller.signal,
+            opts.priority ?? (opts.force ? "visible" : "background"),
+          ),
         ),
       );
       const unread = { inbox: 0, messages: 0 };

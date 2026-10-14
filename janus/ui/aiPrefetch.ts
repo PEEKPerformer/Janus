@@ -14,6 +14,7 @@ import {
   unjudgeableReason,
 } from "../app/aiLens";
 import { isPrefetchShed, type AiQueue } from "../app/aiLensQueue";
+import { atPriority, budgetHealthy, budgetOrigin } from "../core/requestBudget";
 import {
   noteAiVerdict,
   subjectFromComment,
@@ -36,6 +37,11 @@ import {
  *
  * Depth is engine-aware: on the Neural Engine (`fast()`), more threads and
  * EVERY fetched root; on the CPU fallbacks the old 4-thread × 6-root budget.
+ * Network-aware too: tier-2 fetches go out at BACKGROUND priority in the
+ * origin's request budget (paced; dropped first when it runs low), Reddit
+ * gets at most {@link SOURCE_THREAD_CAP} threads per page (its rate limit is
+ * the scarce one), and nothing is fetched while that origin's budget is
+ * strained — a guess is never worth a 429 on what the user actually opens.
  * The queue's guardrails hold all of it in Low Power Mode, when the phone
  * runs hot, and in the background — and `isHeld` stops tier 2's comment
  * fetches then too (the queue only gates inference, not network). Taps and the open thread always jump
@@ -72,7 +78,26 @@ export interface PrefetchDeps {
    * exactly the work Low Power asked us not to do.
    */
   isHeld?: () => boolean;
+  /**
+   * Per-source cap on tier-2 threads per page (default
+   * {@link SOURCE_THREAD_CAP}; `{}` = only the depth cap applies).
+   */
+  sourceThreadCap?: Partial<Record<SourceKind, number>>;
+  /**
+   * May a speculative fetch spend this origin's request budget now?
+   * Defaults to the shared budget registry's health check.
+   */
+  budgetOk?: (source: SourceKind, instance: string) => boolean;
 }
+
+/**
+ * Reddit's rate limit is what the 2026-10 429s burned (a sparse-media feed
+ * paged ~35 times in 35 s, each page queueing 6 comment fetches): it gets two
+ * speculative threads per page. Lemmy instances keep the engine depth.
+ */
+export const SOURCE_THREAD_CAP: Partial<Record<SourceKind, number>> = {
+  reddit: 2,
+};
 
 /** Per-page prefetch depth: CPU engines keep the conservative budget. */
 export const PREFETCH_DEPTH = {
@@ -138,18 +163,33 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
 
     // Tier 2: comments for the threads most likely to be opened.
     if (deps.isOffline?.() || deps.isHeld?.()) return;
-    const candidates = posts
+    const cap = deps.threadCap ?? depth.threads;
+    const sourceCaps = deps.sourceThreadCap ?? SOURCE_THREAD_CAP;
+    const budgetOk =
+      deps.budgetOk ??
+      ((source: SourceKind, instance: string) =>
+        budgetHealthy(budgetOrigin(source, instance)));
+    const perSource = new Map<string, number>();
+    const candidates: Post[] = [];
+    for (const p of posts
       .filter((p) => !seenThreads.has(p.id) && (p.commentCount ?? 0) > 0)
-      .sort((a, b) => (b.commentCount ?? 0) - (a.commentCount ?? 0))
-      .slice(0, deps.threadCap ?? depth.threads);
+      .sort((a, b) => (b.commentCount ?? 0) - (a.commentCount ?? 0))) {
+      if (candidates.length >= cap) break;
+      const n = perSource.get(p.source) ?? 0;
+      const sourceCap = sourceCaps[p.source];
+      if (sourceCap !== undefined && n >= sourceCap) continue;
+      perSource.set(p.source, n + 1);
+      candidates.push(p);
+    }
     for (const post of candidates) {
       // Conditions can change mid-page (Low Power switched on): stop fetching.
       if (deps.isHeld?.() || deps.isOffline?.()) return;
       seenThreads.add(post.id);
       try {
         const parts = parseId(post.id as JanusId);
+        const source = parts.source as SourceKind;
         const adapter = deps.adapterForEntity({
-          source: parts.source as SourceKind,
+          source,
           instance: parts.instance,
         });
         const sort = await deps.resolveSort(adapter, post.community.id);
@@ -164,10 +204,15 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
         );
         let items = hit?.value.items;
         if (!items) {
-          const page = await adapter.getComments(post.id as JanusId, {
-            sort: sort || undefined,
-            limit: 100,
-          });
+          // A strained budget: skip, un-seen — a later page retries it.
+          if (!budgetOk(source, parts.instance)) {
+            seenThreads.delete(post.id);
+            continue;
+          }
+          const page = await atPriority(adapter, "background").getComments(
+            post.id as JanusId,
+            { sort: sort || undefined, limit: 100 },
+          );
           COMMENTS_CACHE.write(key, page, now);
           items = page.items;
         }

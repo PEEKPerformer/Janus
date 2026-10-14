@@ -10,6 +10,7 @@ import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
+import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import { track } from "../../app/analytics";
 import { loadCommunityRules } from "../../app/communityExtras";
 import { compactNumber, spokenCount } from "../format";
@@ -63,6 +64,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     COMMUNITY_TTL_MS,
     () => adapter.getCommunity(seed.id),
     [seed.id],
+    { revalidateAfterMs: SWR_REVALIDATE_FLOOR_MS },
   );
   const community = full ?? seed;
 

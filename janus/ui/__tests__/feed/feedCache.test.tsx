@@ -28,6 +28,7 @@ import { AccountManager } from "../../../app/AccountManager";
 import {
   FEED_CACHE,
   FEED_FRESH_MS,
+  FEED_REVALIDATE_MIN_MS,
   communityFeedCacheKey,
 } from "../../../app/feedCache";
 import { savePackedPost, upsertPackedItem } from "../../../app/offlinePack";
@@ -573,11 +574,25 @@ describe("FeedScreen with a cached page 1", () => {
     updateFirstRun({ status: "legacy" });
   });
 
-  async function warmCache() {
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Load the feed once; then let `ageMs` pass (default: past the floor). */
+  async function warmCache(ageMs = FEED_REVALIDATE_MIN_MS + 1) {
     const first = renderFeed(async () => ({ items: posts, nextCursor: "c2" }));
     await screen.findByText("A local image post");
     first.unmount();
+    const realNow = Date.now.bind(Date);
+    jest.spyOn(Date, "now").mockImplementation(() => realNow() + ageMs);
   }
+
+  it("re-entering a feed fetched moments ago paints it without a request", async () => {
+    await warmCache(30_000);
+    const getFeed = jest.fn(() => new Promise<Page<Post>>(() => {}));
+    renderFeed(getFeed);
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    await settle();
+    expect(getFeed).not.toHaveBeenCalled();
+  });
 
   it("paints cached posts with no skeleton, mutes applied", async () => {
     await warmCache();

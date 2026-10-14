@@ -12,6 +12,7 @@ import {
 } from "../app/subscriptionEvents";
 import { dedupeCommunities, mergeSubscriptionResults } from "./drawerData";
 import { seedCommunityIcons } from "../app/communityIcons";
+import { SWR_REVALIDATE_FLOOR_MS } from "../app/swrCache";
 import type { Community } from "../core/model";
 import type { SourceKind } from "../core/ids";
 
@@ -118,6 +119,8 @@ export function useSubscriptions({
       return merged;
     },
     [],
+    // Every drawer/picker mount used to page the whole subscription list.
+    { revalidateAfterMs: SWR_REVALIDATE_FLOOR_MS },
   );
   const { reload } = state;
 

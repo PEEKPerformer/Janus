@@ -7,6 +7,7 @@ import {
 } from "../../app/aiLensQueue";
 import type { Post } from "../../core/model";
 import { unjudgeableReason } from "../../app/aiLens";
+import { budgetFor } from "../../core/requestBudget";
 
 const LONG = "x".repeat(400);
 
@@ -54,6 +55,10 @@ function makeDeps(over: Partial<PrefetchDeps> = {}) {
     resolveSort: jest.fn(async () => "top"),
     queue,
     now: () => 1_000,
+    // Depth tests opt out of the per-source cap and the budget gate (both
+    // tested on their own below).
+    sourceThreadCap: {},
+    budgetOk: () => true,
     ...over,
   };
   return { deps, ran, getComments };
@@ -218,5 +223,86 @@ describe("createAiPrefetcher", () => {
     await blocker;
     await new Promise((r) => setTimeout(r, 0));
     expect(judged).toEqual(["blocker", LONG]);
+  });
+
+  describe("request budget", () => {
+    const busyPage = (prefix: string, source = "reddit") =>
+      Array.from({ length: 8 }, (_, i) =>
+        post(`${prefix}${i}`, {
+          commentCount: 10 + i,
+          ...(source === "lemmy"
+            ? {
+                id: `lemmy:lemmy.world:post:${prefix}${i}`,
+                source: "lemmy",
+                instance: "lemmy.world",
+              }
+            : {}),
+        } as Partial<Post>),
+      );
+
+    it("Reddit gets at most SOURCE_THREAD_CAP (2) threads per page by default", async () => {
+      const { deps, getComments } = makeDeps({
+        fast: () => true,
+        sourceThreadCap: undefined,
+      });
+      await createAiPrefetcher(deps)(busyPage("r"));
+      expect(getComments).toHaveBeenCalledTimes(2);
+    });
+
+    it("Lemmy keeps the engine depth", async () => {
+      const { deps, getComments } = makeDeps({
+        fast: () => true,
+        sourceThreadCap: undefined,
+      });
+      await createAiPrefetcher(deps)(busyPage("l", "lemmy"));
+      expect(getComments).toHaveBeenCalledTimes(6);
+    });
+
+    it("fetches through a BACKGROUND-priority view of the adapter", async () => {
+      const seen: string[] = [];
+      const getComments = jest.fn(async () => ({
+        items: [],
+        nextCursor: undefined,
+      }));
+      const adapter = {
+        getComments,
+        withPriority: (p: string) => {
+          seen.push(p);
+          return adapter;
+        },
+      };
+      const { deps } = makeDeps({
+        threadCap: 1,
+        adapterForEntity: jest.fn(() => adapter as never),
+      });
+      await createAiPrefetcher(deps)(busyPage("p"));
+      expect(seen).toEqual(["background"]);
+      expect(getComments).toHaveBeenCalledTimes(1);
+    });
+
+    it("a strained budget skips the fetch, and a later page retries the thread", async () => {
+      let healthy = false;
+      const { deps, getComments } = makeDeps({
+        threadCap: 1,
+        budgetOk: () => healthy,
+      });
+      const prefetch = createAiPrefetcher(deps);
+      const page = busyPage("s");
+      await prefetch(page);
+      expect(getComments).not.toHaveBeenCalled();
+      healthy = true;
+      await prefetch(page);
+      expect(getComments).toHaveBeenCalledTimes(1);
+    });
+
+    it("the default gate reads the shared Reddit budget", async () => {
+      budgetFor("reddit", { label: "Reddit" }).noteRateLimited(60_000);
+      const { deps, getComments } = makeDeps({
+        threadCap: 2,
+        budgetOk: undefined,
+      });
+      await createAiPrefetcher(deps)(busyPage("g"));
+      expect(getComments).not.toHaveBeenCalled();
+    });
   });
 });

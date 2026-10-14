@@ -4,11 +4,16 @@
  * Hydra hits Reddit's web `.json` endpoints with ZERO rate-limit / 429 /
  * backoff / concurrency handling. Janus keeps that web approach but wraps it in
  * this transport, which adds:
- *   - a concurrency cap (so a feed render can't fire 50 parallel requests),
+ *   - the per-origin request budget (core/requestBudget.ts): priorities
+ *     (interactive > visible > background), pacing from Reddit's
+ *     `x-ratelimit-remaining/-used/-reset` headers, coalesced duplicate GETs,
+ *     low-priority work dropped when the budget runs low, a concurrency cap
+ *     and a minimum gap between request starts,
  *   - retry with exponential backoff on 429 / 5xx, honoring Retry-After
- *     (capped — see maxRetryAfterMs),
- *   - a rate-limit cooldown: once Reddit hard-429s us, requests fail fast as
- *     RateLimitError until the window passes instead of piling onto the ban,
+ *     (capped — see maxRetryAfterMs; only interactive requests wait a 429 out),
+ *   - a rate-limit pause: once Reddit 429s us, low-priority requests hold (or
+ *     drop) until the window passes and interactive ones fail fast, then go
+ *     out one probe at a time, instead of piling onto the ban,
  *   - typed errors instead of UI side effects (no Alert.alert in the data layer).
  *
  * It is deliberately PURE: the low-level fetch, the delay timer, and the
@@ -26,8 +31,15 @@ import {
   NotFoundError,
   JanusError,
 } from "../../core/errors";
+import {
+  RequestBudget,
+  ambientPriority,
+  cloneJson,
+  type DispatchContext,
+  type RequestBudgetOptions,
+  type RequestPriority,
+} from "../../core/requestBudget";
 import { REDDIT_USER_AGENT } from "./userAgent";
-
 /** Minimal response contract; Hydra's SafeFetchResponse satisfies it. */
 export interface HttpResponse {
   ok: boolean;
@@ -65,6 +77,12 @@ export interface RedditTransportDeps {
   now?: () => number;
   /** Fired once each time a 429 puts the transport into cooldown (telemetry). */
   onRateLimited?: (info: RateLimitInfo) => void;
+  /**
+   * The per-origin request budget (scheduler) every request goes through.
+   * Production shares one per origin (see createRedditAdapter); tests get a
+   * private one built from the options below.
+   */
+  budget?: RequestBudget;
 }
 
 export interface RedditTransportOptions {
@@ -82,6 +100,10 @@ export interface RedditTransportOptions {
   maxRetryAfterMs?: number;
   /** Cooldown length when a terminal 429 carries no usable Retry-After. */
   defaultCooldownMs?: number;
+  /** Minimum gap between request starts (the private budget only). */
+  minSpacingMs?: number;
+  /** Further budget tuning (the private budget only). */
+  budget?: Partial<RequestBudgetOptions>;
 }
 
 export interface RequestOptions {
@@ -92,15 +114,37 @@ export interface RequestOptions {
   requireAuth?: boolean;
   parse?: "json" | "text";
   signal?: AbortSignal;
+  /**
+   * Scheduling tier (default: the ambient priority, else "interactive").
+   * Background requests are paced, and dropped when the budget runs low.
+   */
+  priority?: RequestPriority;
 }
 
-const DEFAULTS: Required<RedditTransportOptions> = {
+const DEFAULTS = {
   maxConcurrency: 6,
   maxRetries: 3,
   baseBackoffMs: 500,
   maxBackoffMs: 8000,
   maxRetryAfterMs: 15_000,
   defaultCooldownMs: 60_000,
+  /**
+   * 0 for a private (test) budget; the shared production budget spaces
+   * request starts by REDDIT_BUDGET.minSpacingMs.
+   */
+  minSpacingMs: 0,
+};
+
+/**
+ * Reddit's budget defaults. The logged-in web JSON reports its real window in
+ * `x-ratelimit-*` headers; until the first response, assume 100 per minute.
+ */
+export const REDDIT_BUDGET: Omit<RequestBudgetOptions, "label"> = {
+  assumedLimit: 100,
+  assumedWindowMs: 60_000,
+  minSpacingMs: 100,
+  visibleSpacingMs: 250,
+  backgroundSpacingMs: 1500,
 };
 
 const realDelay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -141,72 +185,86 @@ export class RedditTransport {
   private readonly fetchImpl: LowLevelFetch;
   private readonly delay: (ms: number) => Promise<void>;
   private readonly userAgent: string;
-  private readonly now: () => number;
   private readonly onRateLimited?: (info: RateLimitInfo) => void;
-  private readonly opts: Required<RedditTransportOptions>;
-
-  private inFlight = 0;
-  private readonly waiters: (() => void)[] = [];
+  private readonly opts: typeof DEFAULTS;
   /**
-   * Cooldown gate: while set (epoch ms), every request fails fast as
-   * RateLimitError. Without it, each request queued behind the semaphore
-   * independently burns its retries against the same hard per-IP limit —
-   * prolonging the ban and making the app look hung instead of rate-limited.
+   * The scheduler: priorities, header-driven pacing, coalescing, the 429
+   * pause (requests fail fast / low tiers hold until the window passes —
+   * without it, each queued request independently burns its retries against
+   * the same hard limit, prolonging the ban), and the concurrency cap.
    */
-  private limitedUntil = 0;
+  readonly budget: RequestBudget;
 
   constructor(deps: RedditTransportDeps, options: RedditTransportOptions = {}) {
     this.fetchImpl = deps.fetchImpl;
     this.delay = deps.delay ?? realDelay;
     this.userAgent = deps.userAgent ?? REDDIT_USER_AGENT;
-    this.now = deps.now ?? Date.now;
     this.onRateLimited = deps.onRateLimited;
-    this.opts = { ...DEFAULTS, ...options };
+    const defined = Object.fromEntries(
+      Object.entries(options).filter(([, v]) => v !== undefined),
+    );
+    this.opts = { ...DEFAULTS, ...defined } as typeof DEFAULTS;
+    this.budget =
+      deps.budget ??
+      new RequestBudget({
+        label: "Reddit",
+        ...REDDIT_BUDGET,
+        maxConcurrency: this.opts.maxConcurrency,
+        minSpacingMs: this.opts.minSpacingMs,
+        defaultPauseMs: this.opts.defaultCooldownMs,
+        now: deps.now,
+        ...options.budget,
+      });
   }
 
   /** Seconds until the cooldown lifts; 0 when not rate-limited. */
   rateLimitedForSeconds(): number {
-    return Math.max(0, Math.ceil((this.limitedUntil - this.now()) / 1000));
+    return this.budget.pausedForSeconds();
   }
 
-  async request<T = unknown>(
-    url: string,
-    options: RequestOptions = {},
-  ): Promise<T> {
-    if (options.requireAuth && !options.auth?.modhash) {
-      throw new NotAuthenticatedError();
-    }
-    const limited = this.rateLimitedForSeconds();
-    if (limited > 0) throw new RateLimitError(limited);
-    await this.acquire();
-    try {
-      return await this.attempt<T>(url, options, 0);
-    } finally {
-      this.release();
-    }
-  }
-
-  private enterCooldown(retryAfterSec?: number): RateLimitError {
-    const ms =
-      retryAfterSec !== undefined
-        ? retryAfterSec * 1000
-        : this.opts.defaultCooldownMs;
-    const until = this.now() + ms;
-    if (until > this.limitedUntil) {
-      this.limitedUntil = until;
-      this.onRateLimited?.({
-        retryAfterSeconds: retryAfterSec,
-        cooldownSeconds: Math.ceil(ms / 1000),
+  /**
+   * This transport with every request tagged `priority` (unless the call
+   * names its own). Shares all state — it's the same transport.
+   */
+  at(priority: RequestPriority): RedditTransport {
+    const view = Object.create(this) as RedditTransport;
+    view.request = <T = unknown>(url: string, options: RequestOptions = {}) =>
+      this.request<T>(url, {
+        ...options,
+        priority: options.priority ?? priority,
       });
+    return view;
+  }
+
+  request<T = unknown>(url: string, options: RequestOptions = {}): Promise<T> {
+    if (options.requireAuth && !options.auth?.modhash) {
+      return Promise.reject(new NotAuthenticatedError());
     }
-    return new RateLimitError(retryAfterSec ?? Math.ceil(ms / 1000));
+    const priority = options.priority ?? ambientPriority() ?? "interactive";
+    const method = (options.method ?? "GET").toUpperCase();
+    // Identical GETs share one request (a signal is per-caller: never shared).
+    const key =
+      method === "GET" && !options.signal
+        ? `${options.parse ?? "json"} ${url}`
+        : undefined;
+    return this.budget.schedule<T>(
+      (ctx) => this.attempt<T>(url, options, 0, ctx),
+      {
+        priority,
+        key,
+        signal: options.signal,
+        clone: options.parse === "text" ? undefined : cloneJson,
+      },
+    );
   }
 
   private async attempt<T>(
     url: string,
     options: RequestOptions,
     attemptNo: number,
+    ctx: DispatchContext,
   ): Promise<T> {
+    if (attemptNo > 0) ctx.noteRetry();
     const req = this.buildRequest(options);
 
     let res: HttpResponse;
@@ -217,12 +275,16 @@ export class RedditTransport {
       if (e instanceof Error && e.name === "AbortError") throw e;
       if (attemptNo < this.opts.maxRetries) {
         await this.backoff(attemptNo);
-        return this.attempt<T>(url, options, attemptNo + 1);
+        return this.attempt<T>(url, options, attemptNo + 1, ctx);
       }
       throw new NetworkError(
         e instanceof Error ? e.message : "Network request failed",
       );
     }
+
+    // Every response (any status) feeds the budget its x-ratelimit-* headers;
+    // a 429 pauses it (Retry-After, else the window's reset, else a default).
+    const seen = ctx.report(res.status, (n) => res.headers.get(n));
 
     if (res.ok) {
       return options.parse === "text"
@@ -232,20 +294,35 @@ export class RedditTransport {
 
     const retryAfter = parseRetryAfter(res.headers.get("Retry-After"));
     if (res.status === 429) {
-      // A Retry-After too long to wait out inline, or retries exhausted:
-      // enter cooldown and fail fast rather than hanging the caller.
+      if (seen.pausedNow) {
+        try {
+          this.onRateLimited?.({
+            retryAfterSeconds: retryAfter,
+            cooldownSeconds: seen.pauseSeconds,
+          });
+        } catch {
+          /* telemetry never changes the outcome */
+        }
+      }
+      // Only an interactive request (not a probe) waits a SHORT Retry-After
+      // out inline; deferrable work just fails — it'll be asked for again.
       const waitMs = retryAfter !== undefined ? retryAfter * 1000 : undefined;
       const tooLong =
         waitMs !== undefined && waitMs > this.opts.maxRetryAfterMs;
-      if (tooLong || attemptNo >= this.opts.maxRetries) {
-        throw this.enterCooldown(retryAfter);
+      if (
+        ctx.priority !== "interactive" ||
+        ctx.probe ||
+        tooLong ||
+        attemptNo >= this.opts.maxRetries
+      ) {
+        throw new RateLimitError(retryAfter ?? seen.pauseSeconds);
       }
       await this.backoff(attemptNo, retryAfter);
-      return this.attempt<T>(url, options, attemptNo + 1);
+      return this.attempt<T>(url, options, attemptNo + 1, ctx);
     }
     if (isRetryableStatus(res.status) && attemptNo < this.opts.maxRetries) {
       await this.backoff(attemptNo, retryAfter);
-      return this.attempt<T>(url, options, attemptNo + 1);
+      return this.attempt<T>(url, options, attemptNo + 1, ctx);
     }
     throw errorForStatus(res.status, retryAfter);
   }
@@ -280,21 +357,5 @@ export class RedditTransport {
       body,
       signal: options.signal,
     };
-  }
-
-  // Concurrency semaphore. A released slot is handed directly to the next
-  // waiter (inFlight unchanged) so the cap is never exceeded.
-  private acquire(): Promise<void> {
-    if (this.inFlight < this.opts.maxConcurrency) {
-      this.inFlight++;
-      return Promise.resolve();
-    }
-    return new Promise<void>((res) => this.waiters.push(res));
-  }
-
-  private release(): void {
-    const next = this.waiters.shift();
-    if (next) next();
-    else this.inFlight--;
   }
 }

@@ -47,6 +47,7 @@ import type { Post, Comment, User } from "../../core/model";
 import { JanusError } from "../../core/errors";
 import { parseId } from "../../core/ids";
 import { draftKeys } from "../../app/drafts";
+import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import { writeErrorInfo } from "../writeErrors";
 import type { UserContentKind } from "../../core/adapter";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
@@ -188,6 +189,7 @@ export function ProfileScreen({ route, navigation }: Props) {
     PROFILE_FRESH_MS,
     () => adapter.getUser(userId),
     [userId],
+    { revalidateAfterMs: SWR_REVALIDATE_FLOOR_MS },
   );
   const customEmojis = useAsync(
     () =>

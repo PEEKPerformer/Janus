@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef } from "react";
+import React, { useCallback, useContext, useEffect, useRef } from "react";
 import { AppState, View } from "react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { useTheme } from "../theme";
@@ -7,12 +7,17 @@ import { useCachedAsync } from "../hooks";
 import { INBOX_CACHE, UNREAD_FRESH_MS, unreadKey } from "../../app/userCaches";
 import { IconButton } from "./IconButton";
 import { useLiveUnread } from "../inboxLive";
+import { atPriority } from "../../core/requestBudget";
 
 /**
  * Header bell with an unread badge. Sums unread counts across signed-in sources.
  * Refetches after login (accountVersion), whenever the hosting screen regains
  * focus (e.g. back from the inbox after "Mark all read") and when the app
- * returns to the foreground. Navigation is injected via `onPress` so it works
+ * returns to the foreground — but only once the count is older than
+ * UNREAD_FRESH_MS (its own disk cache, shared by every mounted bell, or the
+ * inbox poller's last read): every pushed screen has a bell, and closing a
+ * thread used to cost one unread request per account. Fetches go out at
+ * `visible` priority in each origin's request budget. Navigation is injected via `onPress` so it works
  * inside any header; it reads NavigationContext directly so it also renders
  * outside a navigator.
  *
@@ -39,30 +44,49 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
     UNREAD_FRESH_MS,
     async () => {
       const counts = await Promise.all(
-        signedIn.map((a) => a.getUnreadCount().catch(() => 0)),
+        signedIn.map((a) =>
+          atPriority(a, "visible")
+            .getUnreadCount()
+            .catch(() => 0),
+        ),
       );
       fetchedAt.current = Date.now();
       return counts.reduce((a, b) => a + b, 0);
     },
     [accountVersion],
+    // A fresh cached count (another bell's fetch, < UNREAD_FRESH_MS) is used
+    // as is: a pushed screen's bell costs no request.
+    { cacheFirst: true },
   );
   // The inbox poller (InboxPollerService) checks every couple of minutes;
   // its count wins when it's newer than this button's own fetch.
   const live = useLiveUnread(key);
+  const latest = useRef({ key, live });
+  latest.current = { key, live };
+
+  /** Refetch unless a count younger than UNREAD_FRESH_MS is in hand. */
+  const reloadIfStale = useCallback(() => {
+    const { key: k, live: l } = latest.current;
+    if (!k) return;
+    const now = Date.now();
+    if (l && now - l.at < UNREAD_FRESH_MS) return;
+    if (INBOX_CACHE.read(k, now, UNREAD_FRESH_MS)?.fresh) return;
+    reload();
+  }, [reload]);
 
   // Refresh when the hosting screen is focused again.
   useEffect(() => {
     if (!navigation?.addListener) return;
-    return navigation.addListener("focus", reload);
-  }, [navigation, reload]);
+    return navigation.addListener("focus", reloadIfStale);
+  }, [navigation, reloadIfStale]);
 
   // Refresh when the app comes back to the foreground.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") reload();
+      if (state === "active") reloadIfStale();
     });
     return () => sub.remove();
-  }, [reload]);
+  }, [reloadIfStale]);
 
   if (signedIn.length === 0)
     return (

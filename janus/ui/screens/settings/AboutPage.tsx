@@ -1,6 +1,16 @@
-import React from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import * as Clipboard from "expo-clipboard";
 
+import {
+  budgetsVersion,
+  listBudgets,
+  subscribeBudgets,
+} from "../../../core/requestBudget";
+import {
+  budgetDetailLabel,
+  budgetDiagnostics,
+  budgetValueLabel,
+} from "../../requestBudgetStatus";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ActionRow, NavRow } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
@@ -30,6 +40,7 @@ export function AboutPage({ navigation }: SettingsPageProps) {
           testID="about-version"
         />
       </SettingsGroup>
+      <NetworkBudgetGroup />
       <SettingsGroup>
         <NavRow
           title="Source code on GitHub"
@@ -43,5 +54,48 @@ export function AboutPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
     </SettingsPageLayout>
+  );
+}
+
+/**
+ * Advanced: each server's request budget this rate-limit window — what's been
+ * spent, when it resets, and whether background work is being held. Hidden
+ * until something has talked to a server.
+ */
+function NetworkBudgetGroup() {
+  useSyncExternalStore(subscribeBudgets, budgetsVersion, budgetsVersion);
+  // The reset countdown moves on its own.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const budgets = listBudgets();
+  if (budgets.length === 0) return null;
+  return (
+    <SettingsGroup
+      header="Network"
+      footer="Requests sent to each server in its current rate-limit window (≈ = estimated until the server reports it). Background work — AI prefetch, icons, history, inbox checks — waits when a window runs low. Tap to copy."
+    >
+      {budgets.map(({ origin, budget }) => {
+        const s = budget.status();
+        return (
+          <ActionRow
+            key={origin}
+            title={`${s.label} requests`}
+            value={budgetValueLabel(s)}
+            subtitle={budgetDetailLabel(s)}
+            icon="speedometer-outline"
+            hint="Copies the request budget details"
+            onPress={() => {
+              void Clipboard.setStringAsync(budgetDiagnostics(origin, s)).then(
+                () => showToast({ message: "Copied", icon: "copy-outline" }),
+              );
+            }}
+            testID={`about-budget-${origin}`}
+          />
+        );
+      })}
+    </SettingsGroup>
   );
 }

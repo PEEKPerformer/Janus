@@ -2,6 +2,7 @@ import { createSwrCache, type SwrCache } from "./swrCache";
 import { communityIconKey } from "./communityIcons";
 import { registerAccountCache } from "./accountCaches";
 import type { SourceAdapter } from "../core/adapter";
+import { runAtPriority } from "../core/requestBudget";
 import type {
   Community,
   CommunityRule,
@@ -151,7 +152,8 @@ export async function loadExtras<T>(
   const hit = peekExtras(spec);
   if (hit && !opts.force) {
     if (!hit.fresh) {
-      fetchInto(spec, fetch).then(
+      // Behind a cached value: the request budget's background tier.
+      fetchInto(spec, () => runAtPriority("background", fetch)).then(
         (v) => opts.onRefresh?.(v),
         () => {},
       );

@@ -315,6 +315,37 @@ describe("pollInbox", () => {
     expect(next.unread).toEqual({ inbox: 4, messages: 1 });
   });
 
+  it("routine passes poll at background priority; forced ones at visible", async () => {
+    const tiers: string[] = [];
+    const lemmy = fakeAdapter("lemmy", "you", { items: [note(5, "mention")] });
+    (
+      lemmy as unknown as { withPriority: (p: string) => unknown }
+    ).withPriority = (p: string) => {
+      tiers.push(p);
+      return lemmy;
+    };
+    await pollInbox([lemmy], { now: () => NOW });
+    await pollInbox([lemmy], { now: () => NOW + MIN, force: true });
+    expect(tiers).toEqual(["background", "visible"]);
+  });
+
+  it("a page is read only when the cheap unread count moved (or it's stale)", async () => {
+    const inbox: FakeInbox = { items: [note(5, "commentReply")] };
+    const reddit = fakeAdapter("reddit", "me", inbox);
+    await pollInbox([reddit], { now: () => NOW }); // seeds: count + page
+    expect(reddit.getUnreadCounts).toHaveBeenCalledTimes(1);
+    expect(reddit.getInbox).toHaveBeenCalledTimes(1);
+    // Quiet passes inside PAGE_STALE_MS: a count call each, no page reads.
+    for (let i = 1; i <= 4; i++)
+      await pollInbox([reddit], { now: () => NOW + i * 2 * MIN });
+    expect(reddit.getUnreadCounts).toHaveBeenCalledTimes(5);
+    expect(reddit.getInbox).toHaveBeenCalledTimes(1);
+    // Nothing unread at all: never a page read, stale or not.
+    inbox.items = inbox.items.map((i) => ({ ...i, read: true }));
+    await pollInbox([reddit], { now: () => NOW + 60 * MIN });
+    expect(reddit.getInbox).toHaveBeenCalledTimes(1);
+  });
+
   it("is single-flight and skips guests / offline", async () => {
     const lemmy = fakeAdapter("lemmy", "you", { items: [] });
     const [x, y] = [pollInbox([lemmy]), pollInbox([lemmy])];

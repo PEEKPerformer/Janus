@@ -243,7 +243,8 @@ describe("Lemmy rate-limit telemetry", () => {
     await expect(
       fetchJson("https://lemmy.test/api/v3/post/list"),
     ).rejects.toBeInstanceOf(RateLimitError);
-    expect(infos).toEqual([{ retryAfterSeconds: 30, cooldownSeconds: 0 }]);
+    // The instance's low-priority requests are held for the Retry-After.
+    expect(infos).toEqual([{ retryAfterSeconds: 30, cooldownSeconds: 30 }]);
   });
 
   it("no Retry-After header → has none", async () => {
@@ -254,8 +255,9 @@ describe("Lemmy rate-limit telemetry", () => {
         "https://lemmy.test/api/v3/site",
       ),
     ).rejects.toBeInstanceOf(RateLimitError);
+    // No Retry-After: the Lemmy default pause (30 s).
     expect(infos).toEqual([
-      { retryAfterSeconds: undefined, cooldownSeconds: 0 },
+      { retryAfterSeconds: undefined, cooldownSeconds: 30 },
     ]);
   });
 

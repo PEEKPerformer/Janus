@@ -5,7 +5,12 @@
  * mappers stay unit-testable in node.
  */
 import safeFetch from "./safeFetch";
-import { RedditTransport, type LowLevelFetch } from "./transport";
+import {
+  RedditTransport,
+  REDDIT_BUDGET,
+  type LowLevelFetch,
+} from "./transport";
+import { budgetFor } from "../../core/requestBudget";
 import { RedditAdapter } from "./reddit-adapter";
 import type { RateLimitInfo } from "../../core/errors";
 
@@ -27,6 +32,8 @@ export function createRedditAdapter(
   const transport = new RedditTransport({
     fetchImpl: safeFetchLowLevel,
     onRateLimited: opts.onRateLimited,
+    // ONE budget for all of Reddit, however many adapters get created.
+    budget: budgetFor("reddit", { label: "Reddit", ...REDDIT_BUDGET }),
   });
   return new RedditAdapter({ transport });
 }

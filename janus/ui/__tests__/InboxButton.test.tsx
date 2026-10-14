@@ -89,11 +89,33 @@ describe("InboxButton", () => {
     expect(await screen.findByText("3")).toBeTruthy();
     expect(nav.addListener).toHaveBeenCalledWith("focus", expect.any(Function));
 
-    // e.g. back from the inbox after "Mark all read".
+    // Straight back (closing a thread): the count is fresh — no request.
+    await act(async () => nav.fireFocus());
+    expect(getUnreadCount).toHaveBeenCalledTimes(1);
+
+    // A minute later, e.g. back from reading the inbox elsewhere.
     unread = 0;
+    const later = Date.now() + 61_000;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
     await act(async () => nav.fireFocus());
     expect(getUnreadCount).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("3")).toBeNull();
+  });
+
+  it("a second bell mounting within the fresh window reuses the cached count", async () => {
+    const getUnreadCount = jest.fn(async () => 4);
+    const adapters = makeAdapters({
+      lemmy: { ...lemmyAccount, getUnreadCount },
+    });
+    const first = renderWithAdapters(<InboxButton onPress={() => {}} />, {
+      adapters,
+    });
+    expect(await screen.findByText("4")).toBeTruthy();
+    first.unmount();
+    renderWithAdapters(<InboxButton onPress={() => {}} />, { adapters });
+    expect(await screen.findByText("4")).toBeTruthy();
+    await settle();
+    expect(getUnreadCount).toHaveBeenCalledTimes(1);
   });
 
   it("refetches the count when the app returns to the foreground", async () => {
@@ -108,6 +130,9 @@ describe("InboxButton", () => {
     unread = 7;
     await act(async () => appStateHandlers.forEach((h) => h("background")));
     expect(getUnreadCount).toHaveBeenCalledTimes(1);
+    // Back after a while (a quick app switch reuses the fresh count).
+    const later = Date.now() + 61_000;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
     await act(async () => appStateHandlers.forEach((h) => h("active")));
     expect(getUnreadCount).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("7")).toBeTruthy();

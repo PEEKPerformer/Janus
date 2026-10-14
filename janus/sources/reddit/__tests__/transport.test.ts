@@ -213,19 +213,59 @@ describe("RedditTransport", () => {
     await expect(t.request("/x.json")).rejects.toBeInstanceOf(RateLimitError);
     expect(limited).toEqual([120]); // telemetry fired once
 
-    // 60s in: still limited — fails fast WITHOUT touching the network.
-    clock = 60_000;
+    // 5s in: still limited — fails fast WITHOUT touching the network.
+    clock = 5_000;
     await expect(t.request("/x.json")).rejects.toMatchObject({
       code: "RATE_LIMITED",
-      retryAfterSeconds: 60,
+      retryAfterSeconds: 115,
     });
+    // Deferrable work waits for the window, never probes: dropped outright.
+    await expect(
+      t.request("/bg.json", { priority: "background" }),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED", deferred: true });
     expect(calls).toHaveLength(1);
-    expect(t.rateLimitedForSeconds()).toBe(60);
+    expect(t.rateLimitedForSeconds()).toBe(115);
 
-    // window passed: requests flow again.
-    clock = 121_000;
+    // 60s in: one interactive PROBE goes out; it succeeds, lifting the pause.
+    clock = 60_000;
     expect(await t.request("/x.json")).toEqual({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(t.rateLimitedForSeconds()).toBe(0);
     expect(limited).toEqual([120]); // no duplicate telemetry
+  });
+
+  it("a probe that's 429'd again re-arms the pause (no inline retries)", async () => {
+    let clock = 0;
+    const { fn, calls } = scripted([
+      res(429, {}, { "Retry-After": "120" }),
+      res(429, {}, { "Retry-After": "120" }),
+      res(200, { ok: true }),
+    ]);
+    const { delays, delay } = recordingDelay();
+    const t = new RedditTransport(
+      { fetchImpl: fn, delay, userAgent: "test-ua", now: () => clock },
+      { maxRetryAfterMs: 15_000 },
+    );
+    await expect(t.request("/x.json")).rejects.toBeInstanceOf(RateLimitError);
+    clock = 20_000;
+    await expect(t.request("/x.json")).rejects.toBeInstanceOf(RateLimitError);
+    expect(calls).toHaveLength(2); // the probe: one request, no retry
+    expect(delays).toEqual([]);
+    expect(t.rateLimitedForSeconds()).toBe(120); // re-armed from the probe
+    clock = 25_000; // within the next probe interval: fail fast again
+    await expect(t.request("/x.json")).rejects.toBeInstanceOf(RateLimitError);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a background request never waits a 429 out inline", async () => {
+    const { fn, calls } = scripted([res(429, {}, { "Retry-After": "2" })]);
+    const { delays, delay } = recordingDelay();
+    const t = new RedditTransport({ fetchImpl: fn, delay, userAgent: "u" });
+    await expect(
+      t.request("/x.json", { priority: "background" }),
+    ).rejects.toBeInstanceOf(RateLimitError);
+    expect(calls).toHaveLength(1);
+    expect(delays).toEqual([]);
   });
 
   it("enters a default cooldown when exhausted 429s carry no Retry-After", async () => {
@@ -288,7 +328,8 @@ describe("RedditTransport", () => {
       { maxConcurrency: 2 },
     );
 
-    const all = [0, 1, 2, 3].map(() => t.request("/x.json"));
+    // Distinct URLs (identical GETs would coalesce into one request).
+    const all = [0, 1, 2, 3].map((i) => t.request(`/x${i}.json`));
     await tick();
     await tick();
     expect(maxObserved).toBe(2); // only 2 reached fetch
@@ -301,5 +342,108 @@ describe("RedditTransport", () => {
     gates.slice(2).forEach((g) => g());
     await Promise.all(all);
     expect(maxObserved).toBe(2); // cap never exceeded
+  });
+
+  it("coalesces identical in-flight GETs into one request (each caller gets its own copy)", async () => {
+    const gates: (() => void)[] = [];
+    const urls: string[] = [];
+    const fn: LowLevelFetch = async (url) => {
+      urls.push(url);
+      await new Promise<void>((r) => gates.push(r));
+      return res(200, { list: [1, 2] });
+    };
+    const t = new RedditTransport({ fetchImpl: fn, userAgent: "u" });
+    const a = t.request<{ list: number[] }>("/same.json");
+    const b = t.request<{ list: number[] }>("/same.json", {
+      priority: "background",
+    });
+    const c = t.request("/other.json");
+    await tick();
+    gates.forEach((g) => g());
+    const [ra, rb] = await Promise.all([a, b, c]);
+    expect(urls).toEqual(["/same.json", "/other.json"]);
+    expect(ra).toEqual(rb);
+    ra.list.push(3); // the owner mutating its body…
+    expect(rb.list).toEqual([1, 2]); // …never reaches the joiner
+    expect(t.budget.status().coalesced).toBe(1);
+  });
+
+  it("never coalesces writes or requests carrying their own abort signal", async () => {
+    const { fn, calls } = scripted([res(200, { ok: 1 })]);
+    const t = new RedditTransport({ fetchImpl: fn, userAgent: "u" });
+    const ctl = new AbortController();
+    await Promise.all([
+      t.request("/api/vote", { method: "POST", body: { id: "t3_a" } }),
+      t.request("/api/vote", { method: "POST", body: { id: "t3_a" } }),
+      t.request("/x.json", { signal: ctl.signal }),
+      t.request("/x.json", { signal: ctl.signal }),
+    ]);
+    expect(calls).toHaveLength(4);
+  });
+
+  it("reads x-ratelimit-* headers into the budget", async () => {
+    const clock = 0;
+    const { fn } = scripted([
+      res(
+        200,
+        { ok: 1 },
+        {
+          "x-ratelimit-used": "58",
+          "x-ratelimit-remaining": "542.0",
+          "x-ratelimit-reset": "300",
+        },
+      ),
+    ]);
+    const t = new RedditTransport({
+      fetchImpl: fn,
+      userAgent: "u",
+      now: () => clock,
+    });
+    await t.request("/x.json");
+    const s = t.budget.status();
+    expect(s).toMatchObject({
+      limit: 600,
+      remaining: 542,
+      used: 58,
+      resetInSeconds: 300,
+      fromHeaders: true,
+    });
+  });
+
+  it("a 429's x-ratelimit-reset sets the pause when there's no Retry-After", async () => {
+    const clock = 0;
+    const infos: RateLimitInfo[] = [];
+    const { fn } = scripted([
+      res(429, {}, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "42" }),
+    ]);
+    const t = new RedditTransport(
+      {
+        fetchImpl: fn,
+        userAgent: "u",
+        now: () => clock,
+        onRateLimited: (i) => infos.push(i),
+        delay: async () => {},
+      },
+      { maxRetries: 0 },
+    );
+    await expect(t.request("/x.json")).rejects.toBeInstanceOf(RateLimitError);
+    expect(t.rateLimitedForSeconds()).toBe(42);
+    expect(infos).toEqual([
+      { retryAfterSeconds: undefined, cooldownSeconds: 42 },
+    ]);
+  });
+
+  it("at(priority) tags every request from the view", async () => {
+    const { fn, calls } = scripted([res(200, { ok: 1 })]);
+    const t = new RedditTransport({ fetchImpl: fn, userAgent: "u" });
+    // Drain the budget below the background floor: background is refused,
+    // interactive still goes.
+    t.budget.observe({ remaining: 5, used: 95, resetSeconds: 60 });
+    await expect(t.at("background").request("/a.json")).rejects.toMatchObject({
+      deferred: true,
+    });
+    expect(calls).toHaveLength(0);
+    expect(await t.at("interactive").request("/a.json")).toEqual({ ok: 1 });
+    expect(calls).toHaveLength(1);
   });
 });

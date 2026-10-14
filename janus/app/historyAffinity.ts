@@ -4,6 +4,7 @@ import type { SourceAdapter } from "../core/adapter";
 import type { Comment, CommunityRef, Post } from "../core/model";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { PageCursor } from "../core/pagination";
+import { atPriority, budgetHealthy, budgetOrigin } from "../core/requestBudget";
 import { registerAccountCache } from "./accountCaches";
 import { federatedAddress } from "./federatedAddress";
 
@@ -468,6 +469,11 @@ export interface RefreshConditions {
   hot: boolean;
   /** A Plane Mode pack is running (don't compete for the network). */
   packing: boolean;
+  /**
+   * The account's origin is short on request budget (or 429-paused). Unset:
+   * {@link historyDecisionFor} reads the shared budget registry.
+   */
+  budgetLow?: boolean;
 }
 
 export type RefreshDecision =
@@ -512,6 +518,8 @@ export function historyRefreshDue(args: {
   )
     return { run: false, reason: "retryLater" };
   if (!c.active) return { run: false, reason: "background" };
+  // ~10–16 requests: only out of a healthy budget, never into a strained one.
+  if (c.budgetLow) return { run: false, reason: "busy" };
   if (!record) return { run: true, reason: "signIn" };
   if (c.lowPower || c.hot || c.packing) return { run: false, reason: "busy" };
   return { run: true, reason: "weekly" };
@@ -536,7 +544,12 @@ export function refreshAccountHistory(
   const run = (async () => {
     markAttempt(accountId, now);
     try {
-      const activities = await collectAccountActivity(adapter, opts);
+      // Deferrable: the background tier of the origin's request budget
+      // (paced, and dropped rather than queued when the budget runs low).
+      const activities = await collectAccountActivity(
+        atPriority(adapter, "background"),
+        opts,
+      );
       // Signed out while we were reading: don't resurrect its record.
       if (adapter.account.isGuest || norm(adapter.account.id) !== key)
         return null;
@@ -572,7 +585,12 @@ export function historyDecisionFor(
       ? 0
       : lastAttemptAt(adapter.account.id),
     now,
-    conditions,
+    conditions: {
+      ...conditions,
+      budgetLow:
+        conditions.budgetLow ??
+        !budgetHealthy(budgetOrigin(adapter.source, adapter.instance)),
+    },
   });
 }
 
