@@ -46,6 +46,7 @@ import {
   PACK_BUDGETS_MB,
   PACK_FREQUENT_LIMITS,
   PACK_REFRESH_LABELS,
+  PACK_SORT_LABELS,
   type PackPrefs,
 } from "../../app/packPrefs";
 import {
@@ -107,6 +108,16 @@ const FREQUENT_LIMITS: readonly ChoiceOption<string>[] =
 const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = (
   ["off", "onOpen", "background"] as const
 ).map((id) => ({ id, label: PACK_REFRESH_LABELS[id] }));
+const PACK_SORTS: readonly ChoiceOption<PackPrefs["packSort"]>[] = (
+  ["mix", "hot", "topDay", "topWeek"] as const
+).map((id) => ({ id, label: PACK_SORT_LABELS[id] }));
+const PACK_SORT_FOOTER: Record<PackPrefs["packSort"], string> = {
+  mix: "Half Top this week, half Hot: the week's best threads plus what's live now.",
+  hot: "What's live right now. Newer threads, often with fewer comments yet.",
+  topDay: "Today's best threads, with their discussions already filled in.",
+  topWeek:
+    "The week's best threads: settled discussions, made for reading offline.",
+};
 const SIZE_LIMITS: readonly ChoiceOption<string>[] = [
   { id: "0", label: "No limit" },
   ...PACK_BUDGETS_MB.map((mb) => ({ id: String(mb), label: budgetLabel(mb) })),
@@ -571,7 +582,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
         )}
         {toggle(
           "Feed snapshot",
-          "Top posts from each network's home feed",
+          "Posts from each network's home feed",
           "feedSnapshot",
         )}
         {prefs.feedSnapshot ? (
@@ -704,6 +715,22 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           />
         ) : null}
       </SettingsGroup>
+
+      {prefs.feedSnapshot || resolved.length > 0 ? (
+        <SettingsGroup
+          header="Which posts"
+          footer={`${PACK_SORT_FOOTER[prefs.packSort]} Used for your feed and every community, over their own sorts.`}
+        >
+          <SegmentedRow
+            label="Sort"
+            value={prefs.packSort}
+            options={PACK_SORTS}
+            onChange={(v) => patch({ packSort: v })}
+            disabled={packing}
+            testID="pack-sort"
+          />
+        </SettingsGroup>
+      ) : null}
 
       <SettingsGroup
         header="Options"

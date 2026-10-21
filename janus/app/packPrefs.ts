@@ -47,6 +47,24 @@ export const PACK_REFRESH_LABELS: Record<PackAutoRefresh, string> = {
   background: "While browsing",
 };
 
+/**
+ * Which listing the feed snapshot and every packed community fetch. A pack is
+ * a frozen snapshot read with no way to load more comments, so settled threads
+ * (Top) beat live ones (Hot, often hours old with a handful of comments).
+ * "mix" = half Top this week, half Hot. Overrides each community's own sort.
+ */
+export type PackSort = "mix" | "hot" | "topDay" | "topWeek";
+
+/** Short labels for the pack sorts (a segmented row). */
+export const PACK_SORT_LABELS: Record<PackSort, string> = {
+  mix: "Mix",
+  hot: "Hot",
+  topDay: "Top day",
+  topWeek: "Top week",
+};
+
+const PACK_SORTS = Object.keys(PACK_SORT_LABELS) as PackSort[];
+
 /** Size budgets offered for a pack (MB; 0 = no limit). */
 export const PACK_BUDGETS_MB = [100, 300, 1000] as const;
 /** Auto-delete choices (days; 0 = never). */
@@ -64,6 +82,8 @@ export interface PackPrefs {
   communities: PackCommunity[];
   /** Posts packed per chosen community. */
   communityLimit: number;
+  /** The listing the feed snapshot and communities pack from. */
+  packSort: PackSort;
   /**
    * Also pack your favorites — pinned communities, then the drawer's Frequent
    * list — resolved fresh at every pack (packCommunities.ts), so the pack
@@ -93,6 +113,7 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
   feedLimit: 50,
   communities: [],
   communityLimit: 25,
+  packSort: "mix",
   includeFrequent: true,
   frequentLimit: 6,
   excludedFrequent: [],
@@ -136,6 +157,9 @@ export function getPackPrefs(): PackPrefs {
             (x): x is string => typeof x === "string",
           )
         : [],
+      packSort: PACK_SORTS.includes(parsed.packSort as PackSort)
+        ? (parsed.packSort as PackSort)
+        : DEFAULT_PACK_PREFS.packSort,
       autoRefresh:
         parsed.autoRefresh === "off" ||
         parsed.autoRefresh === "onOpen" ||

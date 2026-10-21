@@ -91,6 +91,14 @@ describe("packPrefs (extent & contexts persistence)", () => {
     expect(getPackPrefs().saved).toBe(true);
   });
 
+  it("packs Mix by default and drops an unknown stored sort", () => {
+    expect(getPackPrefs().packSort).toBe("mix");
+    setPackPrefs({ packSort: "topWeek" });
+    expect(getPackPrefs().packSort).toBe("topWeek");
+    setPackPrefs({ packSort: "bogus" as never });
+    expect(getPackPrefs().packSort).toBe("mix");
+  });
+
   it("togglePackCommunity adds then removes", () => {
     const c = {
       id: "reddit:www.reddit.com:community:churning",

@@ -6,7 +6,7 @@ import {
 } from "./aiLensAutoMute";
 import type { FeedQuery, SourceAdapter } from "../core/adapter";
 import type { TimeWindow } from "../core/capabilities";
-import type { PackPrefs } from "./packPrefs";
+import type { PackPrefs, PackSort } from "./packPrefs";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { listReadLater } from "./readLater";
 import { listAllSeries } from "./threadSeries";
@@ -71,6 +71,12 @@ export interface PackScope {
   communities?: { id: string; handle: string }[];
   /** Posts packed per chosen community. */
   communityLimit?: number;
+  /**
+   * The listing the feed snapshot and communities pack from (see PackSort).
+   * Unset = each feed's own sort: the home feed's default, a community's
+   * remembered sort.
+   */
+  sort?: PackSort;
   /** False = text-only pack (no image prefetch). */
   includeImages?: boolean;
   /**
@@ -103,6 +109,7 @@ export function buildPackScope(
     feedSnapshot: prefs.feedSnapshot,
     communities,
     communityLimit: prefs.communityLimit,
+    sort: prefs.packSort,
     includeImages: prefs.includeImages,
     aiScan: aiReady && prefs.aiScan,
     budgetBytes: prefs.budgetMB > 0 ? prefs.budgetMB * MB : undefined,
@@ -313,6 +320,79 @@ export async function fetchPostsUpTo(
   return { items: items.slice(0, limit), nextCursor: cursor };
 }
 
+/** One listing a pack fetches: a feed sort plus its window, if it takes one. */
+export interface PackListing {
+  sort: string;
+  timeWindow?: TimeWindow;
+}
+
+/** The listings a pack sort fetches, in order (Mix: Top this week, then Hot). */
+export function packListings(sort: PackSort): PackListing[] {
+  switch (sort) {
+    case "hot":
+      return [{ sort: "hot" }];
+    case "topDay":
+      return [{ sort: "top", timeWindow: "day" }];
+    case "topWeek":
+      return [{ sort: "top", timeWindow: "week" }];
+    case "mix":
+      return [{ sort: "top", timeWindow: "week" }, { sort: "hot" }];
+  }
+}
+
+/**
+ * Up to `limit` posts across `listings`, split evenly (the first takes any
+ * remainder), one page result per listing.
+ */
+async function fetchListings(
+  adapter: SourceAdapter,
+  query: FeedQuery,
+  listings: PackListing[],
+  limit: number,
+  pace: () => Promise<void>,
+): Promise<{ items: Post[]; nextCursor?: string | number }[]> {
+  const each = Math.floor(limit / listings.length);
+  const pages: { items: Post[]; nextCursor?: string | number }[] = [];
+  for (const [i, l] of listings.entries()) {
+    const n = i === 0 ? limit - each * (listings.length - 1) : each;
+    if (n <= 0) continue;
+    if (i > 0) await pace();
+    pages.push(
+      await fetchPostsUpTo(
+        adapter,
+        {
+          ...query,
+          sort: l.sort,
+          ...(l.timeWindow ? { timeWindow: l.timeWindow } : {}),
+        },
+        n,
+        pace,
+      ),
+    );
+  }
+  return pages;
+}
+
+/**
+ * Round-robin the listings' posts (so neither half of a Mix crowds the top
+ * of the offline feed), keeping the first copy of a post in more than one.
+ */
+export function interleavePosts(lists: Post[][]): Post[] {
+  const out: Post[] = [];
+  const seen = new Set<string>();
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i++)
+    for (const list of lists) {
+      const post = list[i];
+      if (!post) continue;
+      const k = post.dedupKey ?? post.id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(post);
+    }
+  return out;
+}
+
 interface PackTarget {
   post: Post;
   origin: PackOrigin;
@@ -451,6 +531,7 @@ async function collectTargets(
           source: parts.source as SourceKind,
           instance: parts.instance,
         });
+        // The sort the community screen opens with.
         const sort =
           (await deps.feedSortFor?.(adapter, c.id).catch(() => "")) ||
           adapter.capabilities.sorts.feed[0]?.id;
@@ -462,21 +543,28 @@ async function collectTargets(
         )?.needsTimeWindow
           ? (deps.topTimeWindow ?? "day")
           : undefined;
-        const page = await fetchPostsUpTo(
+        const listings = scope.sort
+          ? packListings(scope.sort)
+          : [{ sort, timeWindow }];
+        const pages = await fetchListings(
           adapter,
-          {
-            communityId: c.id as JanusId,
-            sort,
-            ...(timeWindow ? { timeWindow } : {}),
-          },
+          { communityId: c.id as JanusId },
+          listings,
           scope.communityLimit ?? 25,
           () => deps.sleep(deps.paceMs),
         );
-        for (const post of page.items)
+        for (const post of interleavePosts(pages.map((p) => p.items)))
           targets.push({ post, origin: "community" });
         // Seed the page-1 feed cache under the key the community screen
-        // reads, so it opens instantly after landing (and offline).
-        if (deps.accountIds && sort)
+        // reads, so it opens instantly after landing (and offline) — only
+        // when what was fetched IS that page (one listing, the screen's sort).
+        if (
+          deps.accountIds &&
+          sort &&
+          listings.length === 1 &&
+          listings[0].sort === sort &&
+          listings[0].timeWindow === timeWindow
+        )
           seedCommunityFeedPage(
             communityFeedCacheKey({
               accountIds: deps.accountIds,
@@ -484,7 +572,7 @@ async function collectTargets(
               sort,
               timeWindow,
             }),
-            page,
+            pages[0],
             deps.now(),
           );
       } catch {
@@ -504,13 +592,18 @@ async function collectTargets(
       try {
         // Mirrors feedSources' "subscribed" mode per source.
         const listingType = adapter.source === "reddit" ? "home" : "Subscribed";
-        const page = await fetchPostsUpTo(
+        const listings = scope.sort
+          ? packListings(scope.sort)
+          : [{ sort: adapter.capabilities.sorts.feed[0]?.id ?? "hot" }];
+        const pages = await fetchListings(
           adapter,
-          { listingType, sort: adapter.capabilities.sorts.feed[0]?.id },
+          { listingType },
+          listings,
           deps.feedLimit,
           () => deps.sleep(deps.paceMs),
         );
-        for (const post of page.items) targets.push({ post, origin: "feed" });
+        for (const post of interleavePosts(pages.map((p) => p.items)))
+          targets.push({ post, origin: "feed" });
       } catch {
         unreachable++;
         keepStale.push(

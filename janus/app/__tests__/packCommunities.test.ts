@@ -419,6 +419,7 @@ describe("loadPackCommunities / resolvePackScope (fresh from favorites)", () => 
         series: false,
         feedSnapshot: false,
         budgetMB: 0,
+        packSort: "hot", // one listing per community
       }),
       false,
       NOW,

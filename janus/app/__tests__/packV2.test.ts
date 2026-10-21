@@ -610,6 +610,83 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     ).toMatchObject({ items: [{ id: rPost("c1").id }] });
   });
 
+  it("Mix packs Top this week and Hot, interleaved and de-duplicated", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async (q: { sort: string }) => ({
+        items:
+          q.sort === "top"
+            ? [rPost("t1"), rPost("both"), rPost("t2")]
+            : [rPost("h1"), rPost("both")],
+      })),
+    });
+    await runPack(
+      {
+        readLater: false,
+        series: false,
+        feedSnapshot: false,
+        communities: [
+          { id: "reddit:www.reddit.com:community:pics", handle: "r/pics" },
+        ],
+        communityLimit: 5,
+        sort: "mix",
+      },
+      deps(reddit, adapter("lemmy"), {
+        accountIds: ["reddit:x:user:me"],
+        feedSortFor: async () => "hot",
+      }),
+    );
+    // Overrides the community's own sort; the first listing takes the odd post.
+    expect(reddit.getFeed.mock.calls.map((c: any[]) => [c[0], c[1]])).toEqual([
+      [
+        {
+          communityId: "reddit:www.reddit.com:community:pics",
+          sort: "top",
+          timeWindow: "week",
+        },
+        { limit: 3 },
+      ],
+      [
+        { communityId: "reddit:www.reddit.com:community:pics", sort: "hot" },
+        { limit: 2 },
+      ],
+    ]);
+    expect(listPackedItems().map((r) => r.id.split(":").pop())).toEqual([
+      "t1",
+      "h1",
+      "both",
+      "t2",
+    ]);
+    // A mixed page isn't the screen's page 1: nothing seeded under "hot".
+    const key = communityFeedCacheKey({
+      accountIds: ["reddit:x:user:me"],
+      communityId: "reddit:www.reddit.com:community:pics",
+      sort: "hot",
+    });
+    expect(FEED_CACHE.read(key, 1_000, 1)).toBeNull();
+  });
+
+  it("a single pack sort fetches the home feed under it", async () => {
+    const reddit = adapter("reddit");
+    const lemmy = adapter("lemmy");
+    await runPack(
+      {
+        readLater: false,
+        series: false,
+        feedSnapshot: true,
+        sort: "topDay",
+      },
+      deps(reddit, lemmy, { feedLimit: 10 }),
+    );
+    expect(reddit.getFeed).toHaveBeenCalledWith(
+      { listingType: "home", sort: "top", timeWindow: "day" },
+      { limit: 10 },
+    );
+    expect(lemmy.getFeed).toHaveBeenCalledWith(
+      { listingType: "Subscribed", sort: "top", timeWindow: "day" },
+      { limit: 10 },
+    );
+  });
+
   it("Top/Controversial community sorts fetch and seed under the screen's time window", async () => {
     const reddit = adapter("reddit", {
       capabilities: {
