@@ -214,6 +214,34 @@ describe("packedFeedPage (first-class offline feed)", () => {
     ).toEqual([]);
   });
 
+  it("leaves out Read Later and Saved rows (your lists, not your feed)", () => {
+    seed(1);
+    for (const [n, origin, inFeed] of [
+      ["rl", "readLater", false],
+      ["sv", "saved", false],
+      ["svFeed", "saved", true],
+      ["sr", "series", false],
+    ] as const) {
+      const p = rPost(n);
+      savePackedPost(p);
+      upsertPackedItem({
+        id: p.id,
+        title: p.title,
+        community: p.community.handle,
+        source: "reddit",
+        commentCount: 1,
+        origin,
+        status: "packed",
+        ...(inFeed ? { inFeed } : {}),
+      });
+    }
+    expect(packedFeedPage({ limit: 25 }).items.map((p) => p.id)).toEqual([
+      "reddit:www.reddit.com:post:p0",
+      "reddit:www.reddit.com:post:svFeed",
+      "reddit:www.reddit.com:post:sr",
+    ]);
+  });
+
   it("getPackedPost round-trips what the feed will open", () => {
     seed(1);
     expect(getPackedPost("reddit:www.reddit.com:post:p0")?.title).toBe(

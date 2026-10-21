@@ -86,6 +86,25 @@ export interface PackedItem {
   imageBytes?: number;
   /** For `saved` rows: the account whose Saved list it came from. */
   account?: string;
+  /**
+   * A Read Later / Saved row whose post was ALSO in a packed feed (de-duped
+   * under the more intentional origin) — it still belongs in the offline feed.
+   */
+  inFeed?: boolean;
+}
+
+/** Origins gathered from a feed: what the offline feed is made of. */
+export function isFeedOrigin(origin: PackOrigin): boolean {
+  return origin === "feed" || origin === "community" || origin === "series";
+}
+
+/**
+ * Whether a row shows in the offline home/community feed. Read Later and
+ * Saved rows are your own lists, not your feed — they open from Read Later,
+ * the Plane Mode list, and Saved — unless the post was in the feed too.
+ */
+export function isFeedRow(item: PackedItem): boolean {
+  return isFeedOrigin(item.origin) || item.inFeed === true;
 }
 
 /** Why a pack run ended without finishing its list. */
@@ -656,16 +675,17 @@ export function removePackedGroup(key: string): number {
 /**
  * The pack served as a normal cursor-paginated feed, so offline browsing is
  * first-class: the SAME FeedScreen, PostCards, gallery mode and repost
- * collapse — just fed from disk. Pack order is preserved (read-later first,
- * then saved, series, communities, feed snapshot); `communityId` scopes it
- * when a community is pinned. The cursor is simply the next offset.
+ * collapse — just fed from disk. Only feed rows ({@link isFeedRow}): Read
+ * Later and Saved are your lists, not your feed. Pack order is preserved
+ * (series, communities, feed snapshot); `communityId` scopes it when a
+ * community is pinned. The cursor is simply the next offset.
  */
 export function packedFeedPage(
   req: PageRequest,
   communityId?: string,
 ): Page<Post> {
   const posts = listPackedItems()
-    .filter((i) => i.status !== "failed")
+    .filter((i) => i.status !== "failed" && isFeedRow(i))
     .map((i) => getPackedPost(i.id))
     .filter((p): p is Post => !!p)
     .filter((p) => !communityId || p.community.id === communityId);

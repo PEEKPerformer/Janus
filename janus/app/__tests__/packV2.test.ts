@@ -16,6 +16,7 @@ import {
   beginPackSession,
   finishPackSession,
   packContentAt,
+  packedFeedPage,
   type PackedItem,
 } from "../offlinePack";
 import {
@@ -516,6 +517,35 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     );
     expect(summary.packed).toBe(1);
     expect(listPackedItems()[0]).toMatchObject({ origin: "saved" });
+  });
+
+  it("keeps Saved and Read Later out of the offline feed unless the feed had them too", async () => {
+    addReadLater(rPost("rl"));
+    const reddit = adapter("reddit", {
+      getUserContent: jest.fn(async () => ({
+        items: [rPost("s1"), rPost("both")],
+      })),
+      getFeed: jest.fn(async () => ({
+        items: [rPost("f1"), rPost("both")],
+      })),
+    });
+    await runPack(
+      { readLater: true, saved: true, series: false, feedSnapshot: true },
+      deps(reddit, adapter("lemmy"), { savedSources: [reddit] }),
+    );
+    const rows = listPackedItems();
+    expect(rows.map((r) => [r.id.split(":").pop(), r.origin])).toEqual([
+      ["rl", "readLater"],
+      ["s1", "saved"],
+      ["both", "saved"],
+      ["f1", "feed"],
+    ]);
+    expect(rows.find((r) => r.id.endsWith(":both"))?.inFeed).toBe(true);
+    // Every row is still packed and openable — just not in the feed.
+    expect(getPackedPost(rPost("s1").id)).not.toBeNull();
+    expect(
+      packedFeedPage({ limit: 25 }).items.map((p) => p.id.split(":").pop()),
+    ).toEqual(["both", "f1"]);
   });
 
   it("fetchPostsUpTo pages Lemmy at 50 (it rejects limit 100)", async () => {

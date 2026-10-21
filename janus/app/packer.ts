@@ -19,6 +19,7 @@ import {
   endManifestBatch,
   finishPackSession,
   getPackedItem,
+  isFeedOrigin,
   isPackedSince,
   rowBytes,
   upsertPackedItem,
@@ -317,6 +318,8 @@ interface PackTarget {
   origin: PackOrigin;
   /** Saved posts: whose Saved list (logout removes them). */
   account?: string;
+  /** Also gathered from a feed (see PackedItem.inFeed). */
+  inFeed?: boolean;
 }
 
 const isPost = (x: Post | Comment): x is Post =>
@@ -520,11 +523,17 @@ async function collectTargets(
 
   // De-dupe: a read-later thread also in the feed packs once (under the
   // earlier, more intentional origin). dedupKey folds federated echoes too.
-  const seen = new Set<string>();
+  // The kept copy remembers it was ALSO gathered from a feed, so the offline
+  // home feed still shows it (packedFeedPage skips Saved/Read Later rows).
+  const seen = new Map<string, PackTarget>();
   const deduped = targets.filter((t) => {
     const k = t.post.dedupKey ?? t.post.id;
-    if (seen.has(k)) return false;
-    seen.add(k);
+    const kept = seen.get(k);
+    if (kept) {
+      if (isFeedOrigin(t.origin)) kept.inFeed = true;
+      return false;
+    }
+    seen.set(k, t);
     return true;
   });
   return { targets: deduped, unreachable, keepStale };
@@ -628,7 +637,7 @@ async function packTargets(
       summary.budgetReached = true;
       break;
     }
-    const { post, origin, account } = target;
+    const { post, origin, account, inFeed } = target;
     if (willSkip(post.id)) {
       // Landed before the interruption — don't fetch it twice.
       summary.skipped++;
@@ -780,6 +789,7 @@ async function packTargets(
       textBytes,
       imageBytes,
       ...(account ? { account } : {}),
+      ...(inFeed ? { inFeed: true } : {}),
     });
     summary.bytes += textBytes + imageBytes;
     summary.images = (summary.images ?? 0) + imagesPacked;
