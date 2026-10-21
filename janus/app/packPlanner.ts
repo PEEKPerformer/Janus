@@ -116,7 +116,10 @@ export interface SmartPlanInput<C extends PackCommunity = PackCommunity> {
   current: C[];
   readLaterCount: number;
   seriesCount: number;
-  /** Signed-in accounts (each contributes its Saved posts). */
+  /**
+   * Accounts whose Saved posts pack (each contributes its Saved list): the
+   * signed-in accounts when the Saved toggle is on, else 0.
+   */
   savedSources: number;
   savedLimit?: number;
   perThread: PerThreadBytes;
@@ -124,10 +127,12 @@ export interface SmartPlanInput<C extends PackCommunity = PackCommunity> {
 
 /**
  * The one-tap "Get ready for a flight" plan: everything you deliberately set
- * aside (Read Later, Saved, followed series) always comes, then the budget is
- * split between your home feed and your favorite communities. Images come
- * along unless the budget can't fit a modest pack with them. Returns a prefs
- * patch — the budget itself is enforced again by the packer at run time.
+ * aside (Read Later, followed series) always comes, then the budget is split
+ * between your home feed and your favorite communities. Saved posts are your
+ * reference shelf, not flight reading: they come only when you switched them
+ * on, and the plan leaves that toggle alone. Images come along unless the
+ * budget can't fit a modest pack with them. Returns a prefs patch — the
+ * budget itself is enforced again by the packer at run time.
  */
 export function planSmartPack<C extends PackCommunity>(
   input: SmartPlanInput<C>,
@@ -169,7 +174,6 @@ export function planSmartPack<C extends PackCommunity>(
 
   return {
     readLater: true,
-    saved: input.savedSources > 0,
     series: true,
     feedSnapshot: true,
     feedLimit,

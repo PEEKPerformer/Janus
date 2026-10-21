@@ -489,18 +489,10 @@ export function removePackedWhere(pred: (i: PackedItem) => boolean): number {
 }
 
 // Logging an account out (or dropping it) takes ITS Saved posts out of the
-// pack — they're that account's private list, not the next user's. Rows
-// packed before rows recorded their account fall back to the source.
+// pack — they're that account's private list, not the next user's.
 registerAccountCache({
-  removeForAccount: (accountId: string) => {
-    const id = accountId.toLowerCase();
-    const source = id.split(":")[0];
-    return removePackedWhere(
-      (i) =>
-        i.origin === "saved" &&
-        (i.account ? i.account.toLowerCase() === id : i.source === source),
-    );
-  },
+  removeForAccount: (accountId: string) =>
+    removePackedWhere((i) => savedBy(i, accountId)),
 });
 
 // …while the account sweep's comments-cache wipe keeps packed threads' pages.
@@ -684,11 +676,54 @@ export function packedFeedPage(
   req: PageRequest,
   communityId?: string,
 ): Page<Post> {
+  return pageOfRows(
+    (i) => isFeedRow(i),
+    req,
+    (p) => !communityId || p.community.id === communityId,
+  );
+}
+
+/**
+ * Whether a `saved` row came from this account's Saved list. Rows packed
+ * before rows recorded their account fall back to the source.
+ */
+function savedBy(i: PackedItem, accountId: string): boolean {
+  const id = accountId.toLowerCase();
+  return (
+    i.origin === "saved" &&
+    (i.account ? i.account.toLowerCase() === id : i.source === id.split(":")[0])
+  );
+}
+
+/** Whether the pack holds any readable Saved posts of this account. */
+export function hasPackedSaved(accountId: string): boolean {
+  return listPackedItems().some(
+    (i) => i.status !== "failed" && savedBy(i, accountId),
+  );
+}
+
+/**
+ * One account's packed Saved posts, paged like {@link packedFeedPage} — what
+ * your profile's Saved tab shows offline. Saved posts that were also in the
+ * feed count: they're still on your Saved list.
+ */
+export function packedSavedPage(
+  accountId: string,
+  req: PageRequest,
+): Page<Post> {
+  return pageOfRows((i) => savedBy(i, accountId), req);
+}
+
+/** Offset-paged packed posts of the readable rows `rowOk` keeps. */
+function pageOfRows(
+  rowOk: (i: PackedItem) => boolean,
+  req: PageRequest,
+  postOk: (p: Post) => boolean = () => true,
+): Page<Post> {
   const posts = listPackedItems()
-    .filter((i) => i.status !== "failed" && isFeedRow(i))
+    .filter((i) => i.status !== "failed" && rowOk(i))
     .map((i) => getPackedPost(i.id))
-    .filter((p): p is Post => !!p)
-    .filter((p) => !communityId || p.community.id === communityId);
+    .filter((p): p is Post => !!p && postOk(p));
   const start =
     typeof req.cursor === "number" ? req.cursor : Number(req.cursor ?? 0);
   const limit = req.limit ?? 25;

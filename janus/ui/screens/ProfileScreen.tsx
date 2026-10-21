@@ -16,13 +16,14 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
-import { useAsync, useCachedAsync, useFeed } from "../hooks";
+import { useAsync, useCachedAsync, useFeed, useOffline } from "../hooks";
 import {
   PROFILE_CACHE,
   PROFILE_FRESH_MS,
   profileTabKey,
   profileUserKey,
 } from "../../app/userCaches";
+import { hasPackedSaved, packedSavedPage } from "../../app/offlinePack";
 import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
 import { radius, spacing, useTheme } from "../theme";
@@ -196,14 +197,26 @@ export function ProfileScreen({ route, navigation }: Props) {
       adapter.getCustomEmojis ? adapter.getCustomEmojis() : Promise.resolve([]),
     [source],
   );
+  // Offline, your Saved tab reads the Plane-mode pack when it packed your
+  // Saved list (fuller than a cached page 1, and every thread opens). No
+  // cache key: the pack's subset never overwrites the online page.
+  const offline = useOffline();
+  const savedFromPack =
+    offline &&
+    ownProfile &&
+    tab === "saved" &&
+    hasPackedSaved(adapter.account.id);
   const content = useFeed<Post | Comment>(
-    (page) => adapter.getUserContent(userId, tab, page),
-    [userId, tab],
+    (page) =>
+      savedFromPack
+        ? Promise.resolve(packedSavedPage(adapter.account.id, page))
+        : adapter.getUserContent(userId, tab, page),
+    [userId, tab, savedFromPack],
     undefined,
     {
       cache: PROFILE_CACHE,
       key:
-        tab === "saved" && !ownProfile
+        savedFromPack || (tab === "saved" && !ownProfile)
           ? null
           : profileTabKey(viewerIds, userId, tab),
       freshMs: PROFILE_FRESH_MS,

@@ -2,6 +2,8 @@ import type { Post } from "../../core/model";
 import { runPack, estimatePackTotal } from "../packer";
 import {
   packedFeedPage,
+  packedSavedPage,
+  hasPackedSaved,
   getPackedPost,
   listPackedItems,
   clearPack,
@@ -75,6 +77,18 @@ describe("packPrefs (extent & contexts persistence)", () => {
     expect(getPackPrefs().feedLimit).toBe(100);
     expect(getPackPrefs().includeImages).toBe(false);
     expect(getPackPrefs().readLater).toBe(true); // untouched keys keep defaults
+  });
+
+  it("resets a Saved toggle stored before the reset once, then keeps your choice", () => {
+    const store = (
+      globalThis as unknown as { __mmkvById: Map<string, Map<string, string>> }
+    ).__mmkvById.get("janus.packPrefs.v1")!;
+    // Stored by the old one-tap plan, which forced Saved on.
+    store.set("prefs", JSON.stringify({ saved: true, feedLimit: 100 }));
+    expect(getPackPrefs()).toMatchObject({ saved: false, feedLimit: 100 });
+    setPackPrefs({ saved: true });
+    expect(getPackPrefs().saved).toBe(true);
+    expect(getPackPrefs().saved).toBe(true);
   });
 
   it("togglePackCommunity adds then removes", () => {
@@ -240,6 +254,36 @@ describe("packedFeedPage (first-class offline feed)", () => {
       "reddit:www.reddit.com:post:svFeed",
       "reddit:www.reddit.com:post:sr",
     ]);
+  });
+
+  it("serves one account's packed Saved posts for the offline Saved tab", () => {
+    beginPack(1);
+    for (const [n, origin, account, status] of [
+      ["mine", "saved", "reddit:www.reddit.com:user:me", "packed"],
+      ["theirs", "saved", "reddit:www.reddit.com:user:alt", "packed"],
+      ["broken", "saved", "reddit:www.reddit.com:user:me", "failed"],
+      ["feed", "feed", undefined, "packed"],
+    ] as const) {
+      const p = rPost(n);
+      savePackedPost(p);
+      upsertPackedItem({
+        id: p.id,
+        title: p.title,
+        community: p.community.handle,
+        source: "reddit",
+        commentCount: 1,
+        origin,
+        status,
+        ...(account ? { account } : {}),
+      });
+    }
+    expect(hasPackedSaved("reddit:www.reddit.com:user:ME")).toBe(true);
+    expect(hasPackedSaved("reddit:www.reddit.com:user:nobody")).toBe(false);
+    expect(
+      packedSavedPage("reddit:www.reddit.com:user:me", { limit: 25 }).items.map(
+        (p) => p.id,
+      ),
+    ).toEqual(["reddit:www.reddit.com:post:mine"]);
   });
 
   it("getPackedPost round-trips what the feed will open", () => {

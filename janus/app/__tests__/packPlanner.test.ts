@@ -107,7 +107,6 @@ describe("planSmartPack", () => {
     const plan = planSmartPack({ ...base, budgetMB: 300, favorites: fav(6) });
     expect(plan).toMatchObject({
       readLater: true,
-      saved: true,
       series: true,
       feedSnapshot: true,
       includeImages: true,
@@ -133,8 +132,21 @@ describe("planSmartPack", () => {
       favorites: [],
     });
     expect(plan.includeImages).toBe(false);
-    expect(plan.saved).toBe(false);
     expect(plan.communities).toEqual([]);
+  });
+
+  it("leaves the Saved toggle alone (Saved is opt-in, not flight reading)", () => {
+    const off = planSmartPack({
+      ...base,
+      savedSources: 0,
+      budgetMB: 300,
+      favorites: [],
+    });
+    const on = planSmartPack({ ...base, budgetMB: 300, favorites: [] });
+    expect("saved" in off).toBe(false);
+    expect("saved" in on).toBe(false);
+    // Switched on, its posts come out of the budget first.
+    expect(on.feedLimit).toBeLessThanOrEqual(off.feedLimit!);
   });
 
   it("keeps hand-picked communities first, de-duplicated", () => {

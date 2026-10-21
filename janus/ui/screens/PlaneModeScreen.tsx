@@ -241,10 +241,17 @@ export function PlaneModeScreen({ navigation, route }: Props) {
         current: list.filter((c) => c.origin === "manual"),
         readLaterCount,
         seriesCount,
-        savedSources: signedIn.length,
+        savedSources: prefs.saved ? signedIn.length : 0,
         perThread,
       }),
-    [smartBudgetMB, readLaterCount, seriesCount, signedIn.length, perThread],
+    [
+      smartBudgetMB,
+      readLaterCount,
+      seriesCount,
+      prefs.saved,
+      signedIn.length,
+      perThread,
+    ],
   );
   const plan = useMemo(() => planFor(resolved), [planFor, resolved]);
   const planPrefs: PackPrefs = { ...prefs, ...plan };
@@ -264,7 +271,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
   const contents = contentsLine(
     [
       readLaterCount > 0 ? "Read Later" : "",
-      planPrefs.saved ? "Saved" : "",
+      planPrefs.saved && signedIn.length > 0 ? "Saved" : "",
       seriesCount > 0 ? "followed series" : "",
       "your feed",
       planPrefs.communities.length > 0

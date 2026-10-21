@@ -12,6 +12,13 @@ import { createMMKV } from "react-native-mmkv";
 
 const store = createMMKV({ id: "janus.packPrefs.v1" });
 const KEY = "prefs";
+/**
+ * Set once stored prefs have had Saved reset. The one-tap plan used to switch
+ * Saved packing on for any signed-in user (and persist it), so a stored
+ * `saved: true` from before this marker wasn't a choice — it reads as off
+ * once, then whatever you toggle sticks.
+ */
+const SAVED_RESET_KEY = "savedReset.v1";
 /** Most communities one pack visits (manual picks + auto-included favorites). */
 export const COMMUNITY_CAP = 12;
 /** How many of your favorites (pins, then Frequent) Plane Mode adds on its own. */
@@ -104,6 +111,11 @@ export function getPackPrefs(): PackPrefs {
     const raw = store.getString(KEY);
     if (!raw) return { ...DEFAULT_PACK_PREFS };
     const parsed = JSON.parse(raw) as Partial<PackPrefs>;
+    if (store.getString(SAVED_RESET_KEY) !== "1") {
+      parsed.saved = false;
+      store.set(KEY, JSON.stringify(parsed));
+      store.set(SAVED_RESET_KEY, "1");
+    }
     return {
       ...DEFAULT_PACK_PREFS,
       ...parsed,
@@ -147,6 +159,7 @@ export function setPackPrefs(patch: Partial<PackPrefs>): PackPrefs {
   );
   try {
     store.set(KEY, JSON.stringify(next));
+    store.set(SAVED_RESET_KEY, "1");
   } catch {
     /* best-effort */
   }
