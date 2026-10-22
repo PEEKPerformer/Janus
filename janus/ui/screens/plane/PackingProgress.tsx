@@ -8,6 +8,7 @@ import { Wormhole } from "../../components/Wormhole";
 import { progressBarA11y } from "../../progressA11y";
 import type { PackProgress } from "../../../app/packer";
 import { etaLabel, formatBytes, packEtaMs } from "../../../app/packPlanner";
+import { packWaitMessage } from "../../planeCopy";
 
 /**
  * The manual pack's takeover: where it is, how long is left (from the rate
@@ -40,16 +41,20 @@ export function PackingProgress({
   const bytes = progress?.bytes
     ? `${formatBytes(progress.bytes)} so far`
     : null;
-  const status = packing
-    ? [
-        eta
-          ? eta[0].toUpperCase() + eta.slice(1)
-          : "Working out the time left…",
-        bytes,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "Getting your list ready…";
+  // Waiting out a rate limit: the countdown replaces the ETA.
+  const waitUntil = progress?.waitUntil;
+  const status = waitUntil
+    ? packWaitMessage(progress.waitingOn, waitUntil, Math.max(now, Date.now()))
+    : packing
+      ? [
+          eta
+            ? eta[0].toUpperCase() + eta.slice(1)
+            : "Working out the time left…",
+          bytes,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "Getting your list ready…";
   const current = progress
     ? progress.phase === "gather"
       ? `Gathering ${progress.title}`

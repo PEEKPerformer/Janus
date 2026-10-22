@@ -17,6 +17,7 @@ import {
   packGapsLine,
   packStatsLine,
   packSummaryMessage,
+  packWaitMessage,
 } from "../planeCopy";
 import { packedRowNote } from "../screens/plane/PackedRow";
 import { preflightChecks } from "../screens/plane/PreflightChecklist";
@@ -210,6 +211,28 @@ describe("plane copy", () => {
     expect(
       packSummaryMessage({ ...base, cancelled: true, interrupted: "stopped" }),
     ).toMatch(/You can continue later/);
+    expect(
+      packSummaryMessage({
+        ...base,
+        cancelled: true,
+        interrupted: "rateLimited",
+        rateLimitedBy: "Reddit",
+      }),
+    ).toBe(
+      "Reddit is limiting requests — 8 packed so far. Continue in a few minutes.",
+    );
+  });
+
+  it("the rate-limit wait counts down in minutes", () => {
+    expect(packWaitMessage("Reddit", 1_000 + 150_000, 1_000)).toBe(
+      "Reddit asked Janus to slow down · resuming in 3 minutes",
+    );
+    expect(packWaitMessage("lemmy.world", 1_000 + 60_000, 1_000)).toBe(
+      "lemmy.world asked Janus to slow down · resuming in 1 minute",
+    );
+    expect(packWaitMessage(undefined, 1_000 + 20_000, 1_000)).toBe(
+      "The server asked Janus to slow down · resuming in under a minute",
+    );
   });
 
   it("outbox rows name what will be sent", () => {

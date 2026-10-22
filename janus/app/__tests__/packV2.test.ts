@@ -23,10 +23,17 @@ import {
   runPack,
   fetchPostsUpTo,
   EST_BYTES_PER_IMAGE,
+  MAX_RATE_LIMIT_WAITS,
   type PackProgress,
 } from "../packer";
 import { manifestFreshness, packEtaMs } from "../packPlanner";
-import { PACK_STALE_MS, shouldAutoRefresh } from "../packAutoRefresh";
+import {
+  PACK_RATE_LIMIT_COOLDOWN_MS,
+  PACK_STALE_MS,
+  shouldAutoRefresh,
+} from "../packAutoRefresh";
+import { RateLimitError } from "../../core/errors";
+import { RequestDeferredError } from "../../core/requestBudget";
 import {
   COMMENTS_CACHE,
   COMMUNITY_ABOUT_CACHE,
@@ -1234,5 +1241,152 @@ describe("review leftovers: budget, ETA rate, write coalescing, first-pack fresh
       });
     expect(ask(1_000 + 60_000)).toBe(false);
     expect(ask(1_000 + PACK_STALE_MS + 1)).toBe(true);
+  });
+});
+
+describe("rate limits: wait them out, never mark threads missing", () => {
+  const limited = (times: number, err: () => Error) => {
+    let n = 0;
+    return jest.fn(async () => {
+      if (n++ < times) throw err();
+      return { items: [{ id: "c1" }] };
+    });
+  };
+  const twoThreads = () =>
+    jest.fn(async () => ({ items: [rPost("a"), rPost("b")] }));
+
+  it("waits out a 429 with a countdown, then packs every thread with comments", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: limited(1, () => new RateLimitError(120)),
+    });
+    const sleep = jest.fn(async () => {});
+    const progress: PackProgress[] = [];
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        sleep,
+        onProgress: (p: PackProgress) => progress.push(p),
+      }),
+    );
+    expect(summary).toMatchObject({ packed: 2, partial: 0, cancelled: false });
+    expect(listPackedItems().every((r) => r.status === "packed")).toBe(true);
+    expect(reddit.getComments).toHaveBeenCalledTimes(3);
+    const wait = progress.find((p) => p.waitUntil !== undefined);
+    expect(wait).toMatchObject({
+      waitUntil: 1_000 + 120_000,
+      waitingOn: "Reddit",
+    });
+    // The countdown clears once the wait is over.
+    expect(progress[progress.length - 1].waitUntil).toBeUndefined();
+    const waited = sleep.mock.calls
+      .map((c: unknown[]) => c[0] as number)
+      .reduce((a, b) => a + b, 0);
+    expect(waited).toBe(120_000);
+  });
+
+  it("a request the budget deferred during gathering is asked again", async () => {
+    let n = 0;
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => {
+        if (n++ === 0) throw new RequestDeferredError(30);
+        return { items: [rPost("a")] };
+      }),
+    });
+    const summary = await runPack(feedOnly, deps(reddit, adapter("lemmy")));
+    expect(summary).toMatchObject({ packed: 1, failed: 0, cancelled: false });
+  });
+
+  it("an automatic refresh stops interrupted instead, and Continue picks up the thread", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: jest
+        .fn()
+        .mockResolvedValueOnce({ items: [{ id: "c1" }] })
+        .mockRejectedValueOnce(new RateLimitError(60))
+        .mockResolvedValue({ items: [{ id: "c1" }] }),
+    });
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), { onRateLimit: "stop" }),
+    );
+    expect(summary).toMatchObject({
+      cancelled: true,
+      interrupted: "rateLimited",
+      rateLimitedBy: "Reddit",
+      packed: 1,
+      partial: 0,
+    });
+    // The limited thread wasn't written as a comment-less row.
+    expect(listPackedItems().map((r) => r.id)).toEqual([rPost("a").id]);
+    expect(openPackSession()).toMatchObject({ reason: "rateLimited" });
+
+    const resumed = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), { resume: true }),
+    );
+    expect(resumed).toMatchObject({ skipped: 1, packed: 1, cancelled: false });
+  });
+
+  it("ends interrupted when the server asks for longer than it waits", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: limited(1, () => new RateLimitError(3600)),
+    });
+    const summary = await runPack(feedOnly, deps(reddit, adapter("lemmy")));
+    expect(summary).toMatchObject({ interrupted: "rateLimited", packed: 0 });
+    expect(listPackedItems()).toEqual([]);
+  });
+
+  it("gives up after repeated limits on one request", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: limited(99, () => new RateLimitError(5)),
+    });
+    const summary = await runPack(feedOnly, deps(reddit, adapter("lemmy")));
+    expect(summary.interrupted).toBe("rateLimited");
+    expect(reddit.getComments).toHaveBeenCalledTimes(MAX_RATE_LIMIT_WAITS + 1);
+  });
+
+  it("Stop during the wait lands as a normal stop", async () => {
+    let stop = false;
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: limited(1, () => new RateLimitError(600)),
+    });
+    const summary = await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), {
+        sleep: async () => {
+          stop = true;
+        },
+        shouldStop: () => stop,
+        stopReason: "stopped",
+      }),
+    );
+    expect(summary).toMatchObject({ interrupted: "stopped", partial: 0 });
+  });
+
+  it("a rate-limited refresh waits out a cooldown before the next check continues it", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: twoThreads(),
+      getComments: limited(99, () => new RateLimitError(60)),
+    });
+    await runPack(
+      feedOnly,
+      deps(reddit, adapter("lemmy"), { onRateLimit: "stop" }),
+    );
+    upsertPackedItem(row(rPost("old").id, { packedAt: 1 }));
+    const m = getPackManifest()!;
+    const ask = (now: number) =>
+      shouldAutoRefresh({
+        mode: "background",
+        manifest: m,
+        now,
+        online: true,
+        packing: false,
+      });
+    expect(ask(1_000 + 60_000)).toBe(false);
+    expect(ask(1_000 + PACK_RATE_LIMIT_COOLDOWN_MS + 1)).toBe(true);
   });
 });

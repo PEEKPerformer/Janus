@@ -108,7 +108,12 @@ export function isFeedRow(item: PackedItem): boolean {
 }
 
 /** Why a pack run ended without finishing its list. */
-export type PackStopReason = "stopped" | "offline" | "background";
+export type PackStopReason =
+  | "stopped"
+  | "offline"
+  | "background"
+  /** A server rate-limited the run past what it waits out (packer.ts). */
+  | "rateLimited";
 
 export interface PackSession {
   startedAt: number;

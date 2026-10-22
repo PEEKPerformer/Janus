@@ -82,12 +82,32 @@ export function packGapsLine(s: PackStats): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+/**
+ * The manual pack's status line while it waits out a rate limit:
+ * "Reddit asked Janus to slow down · resuming in 2 minutes".
+ */
+export function packWaitMessage(
+  waitingOn: string | undefined,
+  waitUntil: number,
+  now: number = Date.now(),
+): string {
+  const left = Math.max(0, waitUntil - now);
+  const mins = Math.ceil(left / 60_000);
+  const when =
+    left < 60_000
+      ? "resuming in under a minute"
+      : `resuming in ${mins} minute${mins === 1 ? "" : "s"}`;
+  return `${waitingOn ?? "The server"} asked Janus to slow down · ${when}`;
+}
+
 /** One-line result of a pack run (also announced to VoiceOver). */
 export function packSummaryMessage(s: PackSummary): string {
   const packed = s.packed + s.skipped;
   const size = s.bytes > 0 ? ` · ~${formatBytes(s.bytes)}` : "";
   if (s.interrupted === "offline")
     return `Lost connection — ${packed} packed so far. Continue when you're back online.`;
+  if (s.interrupted === "rateLimited")
+    return `${s.rateLimitedBy ?? "The server"} is limiting requests — ${packed} packed so far. Continue in a few minutes.`;
   if (s.interrupted)
     return `Stopped — ${packed} packed so far${size}. You can continue later.`;
   const extras = [

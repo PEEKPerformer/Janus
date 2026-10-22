@@ -52,9 +52,11 @@ export function PackSummaryCard({
   const interrupted =
     openSession?.reason === "offline"
       ? "Packing lost its connection before it finished."
-      : openSession
-        ? "Packing stopped before it finished."
-        : null;
+      : openSession?.reason === "rateLimited"
+        ? "Packing paused: the server asked Janus to slow down. Continue in a few minutes."
+        : openSession
+          ? "Packing stopped before it finished."
+          : null;
   return (
     <View
       style={[

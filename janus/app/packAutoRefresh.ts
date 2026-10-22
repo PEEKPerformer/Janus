@@ -9,6 +9,13 @@ import type { PackAutoRefresh } from "./packPrefs";
 export const PACK_STALE_MS = 6 * 60 * 60 * 1000; // 6h
 
 /**
+ * How long an automatic refresh that a server rate-limited stays down before
+ * the next check continues it — at least one Reddit window, so the retry
+ * doesn't land straight back in the limit.
+ */
+export const PACK_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
+
+/**
  * Age of the last COMPLETED pack. Infinity when there's none — including an
  * interrupted first pack (packedAt 0), so it's stale and gets continued
  * rather than reading as fresh for 6h.
@@ -32,7 +39,8 @@ export function isPackStale(
  * never while offline or already packing, and only once it's actually stale.
  * An interrupted first pack counts as existing (it has rows) and as stale.
  * A run the USER stopped is respected for one staleness window — Stop on an
- * automatic refresh would otherwise be undone by the next check.
+ * automatic refresh would otherwise be undone by the next check. A run a
+ * server rate-limited waits out {@link PACK_RATE_LIMIT_COOLDOWN_MS}.
  */
 export function shouldAutoRefresh(args: {
   mode: PackAutoRefresh;
@@ -53,6 +61,13 @@ export function shouldAutoRefresh(args: {
     !s.complete &&
     s.reason === "stopped" &&
     now - (s.endedAt ?? s.startedAt) < (staleMs ?? PACK_STALE_MS)
+  )
+    return false;
+  if (
+    s &&
+    !s.complete &&
+    s.reason === "rateLimited" &&
+    now - (s.endedAt ?? s.startedAt) < PACK_RATE_LIMIT_COOLDOWN_MS
   )
     return false;
   return isPackStale(manifest, now, staleMs);

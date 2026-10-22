@@ -259,6 +259,9 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
           // The user's Stop (or a manual pack taking over) is "stopped";
           // leaving the app is "background" (continued on return).
           stopReason: () => (autoStopRequested ? "stopped" : "background"),
+          // Nobody's watching a refresh: rather than sit on a rate limit, it
+          // ends interrupted and a later check continues it.
+          onRateLimit: "stop",
         },
         "background",
       ),

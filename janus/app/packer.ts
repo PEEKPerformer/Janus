@@ -6,6 +6,7 @@ import {
 } from "./aiLensAutoMute";
 import type { FeedQuery, SourceAdapter } from "../core/adapter";
 import type { TimeWindow } from "../core/capabilities";
+import { RateLimitError } from "../core/errors";
 import type { PackPrefs, PackSort } from "./packPrefs";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { listReadLater } from "./readLater";
@@ -135,6 +136,12 @@ export interface PackProgress {
   toFetch?: number;
   /** Clock time this progress was reported (the packer's `now`). */
   at?: number;
+  /**
+   * Set while the run waits out a rate limit: when it resumes (the packer's
+   * clock) and who asked it to slow down ("Reddit", a Lemmy host).
+   */
+  waitUntil?: number;
+  waitingOn?: string;
 }
 
 export interface PackSummary {
@@ -146,6 +153,8 @@ export interface PackSummary {
   cancelled: boolean;
   /** Why the run ended early (unset when it finished). */
   interrupted?: PackStopReason;
+  /** `interrupted === "rateLimited"`: who limited it ("Reddit", a Lemmy host). */
+  rateLimitedBy?: string;
   /** Threads already packed earlier in a resumed session (not re-fetched). */
   skipped: number;
   /** Bytes packed this run (text measured; images measured or estimated). */
@@ -217,6 +226,13 @@ export interface PackDeps {
   gate?: () => Promise<void>;
   /** Continue the open (interrupted) session instead of starting a new one. */
   resume?: boolean;
+  /**
+   * On a rate limit: "wait" it out — paused with a countdown, then the same
+   * request again (the manual pack: you're watching it) — or "stop" the run
+   * as interrupted (the automatic refresh: a later check continues it).
+   * Either way nothing is marked missing for it. Default "wait".
+   */
+  onRateLimit?: "wait" | "stop";
   /** Signed-in adapters whose Saved posts pack when `scope.saved`. */
   savedSources?: SourceAdapter[];
   /** Saved posts per account. */
@@ -320,6 +336,103 @@ export async function fetchPostsUpTo(
   return { items: items.slice(0, limit), nextCursor: cursor };
 }
 
+/**
+ * The longest single rate-limit wait a pack sits through (Reddit's window is
+ * 10 minutes); a server asking for longer ends the run as interrupted.
+ */
+export const MAX_RATE_LIMIT_WAIT_MS = 10 * 60_000;
+/** Waits in a row on one request before the run ends as rate-limited. */
+export const MAX_RATE_LIMIT_WAITS = 3;
+/** The wait when a rate limit doesn't say how long. */
+const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
+
+/**
+ * The run ends mid-request: a rate limit it won't wait out, or a stop / lost
+ * signal during the wait. Never counted as a missing thread.
+ */
+class PackCut extends Error {
+  constructor(
+    readonly reason: PackStopReason,
+    readonly by?: string,
+  ) {
+    super(reason);
+  }
+}
+
+/** Who a rate limit came from, in the words the UI shows. */
+const serverName = (adapter: SourceAdapter): string =>
+  adapter.source === "reddit" ? "Reddit" : adapter.instance;
+
+/** Runs one request, waiting out (or ending the run on) a rate limit. */
+type RateLimitGuard = <T>(
+  adapter: SourceAdapter,
+  fetch: () => Promise<T>,
+) => Promise<T>;
+
+/** Everything a run's steps share: the deps with defaults filled in. */
+type PackRun = PackDeps &
+  Required<
+    Pick<PackDeps, "sleep" | "paceMs" | "feedLimit" | "now" | "onProgress">
+  > & { guard: RateLimitGuard };
+
+/**
+ * The run's rate-limit guard. A RateLimitError — a real 429, or the request
+ * budget declining to send (RequestDeferredError: nothing hit the network) —
+ * used to fail the thread as "partial", so a pack that ran into the limit
+ * raced through the rest of its list leaving comment-less rows and still
+ * called itself complete. Now it waits for the window (the error's
+ * retryAfterSeconds), reporting a countdown, and asks again; Stop and lost
+ * signal still land within a second. `waitedMs` totals the time spent waiting
+ * (kept out of the ETA's rate).
+ */
+function rateLimitGuard(
+  full: Omit<PackRun, "guard">,
+  stopped: () => boolean,
+  stopWhy: () => PackStopReason,
+  lastProgress: () => PackProgress | null,
+): { guard: RateLimitGuard; waitedMs: () => number } {
+  let waitedMs = 0;
+  const guard: RateLimitGuard = async (adapter, fetch) => {
+    for (let waits = 0; ; waits++) {
+      try {
+        return await fetch();
+      } catch (e) {
+        if (!(e instanceof RateLimitError)) throw e;
+        const by = serverName(adapter);
+        const ms =
+          e.retryAfterSeconds !== undefined
+            ? Math.max(1000, e.retryAfterSeconds * 1000)
+            : DEFAULT_RATE_LIMIT_WAIT_MS;
+        if (
+          full.onRateLimit === "stop" ||
+          waits >= MAX_RATE_LIMIT_WAITS ||
+          ms > MAX_RATE_LIMIT_WAIT_MS
+        )
+          throw new PackCut("rateLimited", by);
+        const base = lastProgress() ?? {
+          phase: "gather" as const,
+          done: 0,
+          total: 0,
+          title: "",
+        };
+        full.onProgress({
+          ...base,
+          waitUntil: full.now() + ms,
+          waitingOn: by,
+        });
+        for (let left = ms; left > 0; left -= 1000) {
+          if (stopped()) throw new PackCut(stopWhy());
+          if (full.isOffline?.()) throw new PackCut("offline");
+          await full.sleep(Math.min(1000, left));
+        }
+        waitedMs += ms;
+        full.onProgress(base);
+      }
+    }
+  };
+  return { guard, waitedMs: () => waitedMs };
+}
+
 /** One listing a pack fetches: a feed sort plus its window, if it takes one. */
 export interface PackListing {
   sort: string;
@@ -350,6 +463,7 @@ async function fetchListings(
   listings: PackListing[],
   limit: number,
   pace: () => Promise<void>,
+  guard: RateLimitGuard,
 ): Promise<{ items: Post[]; nextCursor?: string | number }[]> {
   const each = Math.floor(limit / listings.length);
   const pages: { items: Post[]; nextCursor?: string | number }[] = [];
@@ -358,15 +472,17 @@ async function fetchListings(
     if (n <= 0) continue;
     if (i > 0) await pace();
     pages.push(
-      await fetchPostsUpTo(
-        adapter,
-        {
-          ...query,
-          sort: l.sort,
-          ...(l.timeWindow ? { timeWindow: l.timeWindow } : {}),
-        },
-        n,
-        pace,
+      await guard(adapter, () =>
+        fetchPostsUpTo(
+          adapter,
+          {
+            ...query,
+            sort: l.sort,
+            ...(l.timeWindow ? { timeWindow: l.timeWindow } : {}),
+          },
+          n,
+          pace,
+        ),
       ),
     );
   }
@@ -410,8 +526,7 @@ type FailedGather = (row: PackedItem) => boolean;
 
 async function collectTargets(
   scope: PackScope,
-  deps: Required<Pick<PackDeps, "sleep" | "paceMs" | "feedLimit" | "now">> &
-    PackDeps,
+  deps: PackRun,
 ): Promise<{
   targets: PackTarget[];
   unreachable: number;
@@ -440,10 +555,13 @@ async function collectTargets(
           instance: parts.instance,
         });
         targets.push({
-          post: await adapter.getPost(entry.id as JanusId),
+          post: await deps.guard(adapter, () =>
+            adapter.getPost(entry.id as JanusId),
+          ),
           origin: "readLater",
         });
-      } catch {
+      } catch (e) {
+        if (e instanceof PackCut) throw e;
         unreachable++;
         const prior = getPackedItem(entry.id);
         if (prior && prior.status !== "failed") {
@@ -472,9 +590,11 @@ async function collectTargets(
       if (stopped()) break;
       gather("your saved posts");
       try {
-        const page = await adapter.getUserContent(adapter.account.id, "saved", {
-          limit: deps.savedLimit ?? 50,
-        });
+        const page = await deps.guard(adapter, () =>
+          adapter.getUserContent(adapter.account.id, "saved", {
+            limit: deps.savedLimit ?? 50,
+          }),
+        );
         for (const item of page.items)
           if (isPost(item))
             targets.push({
@@ -482,7 +602,8 @@ async function collectTargets(
               origin: "saved",
               account: adapter.account.id,
             });
-      } catch {
+      } catch (e) {
+        if (e instanceof PackCut) throw e;
         unreachable++;
         keepStale.push(
           (r) => r.origin === "saved" && r.source === adapter.source,
@@ -504,14 +625,17 @@ async function collectTargets(
         });
         // Same resolution as comment watches: newest post in the community
         // whose title normalizes into this series.
-        const newest = await resolveSeriesEdition(
-          adapter,
-          series.communityId,
-          series.label,
-          series.seriesKey,
+        const newest = await deps.guard(adapter, () =>
+          resolveSeriesEdition(
+            adapter,
+            series.communityId,
+            series.label,
+            series.seriesKey,
+          ),
         );
         if (newest) targets.push({ post: newest, origin: "series" });
-      } catch {
+      } catch (e) {
+        if (e instanceof PackCut) throw e;
         unreachable++;
         keepStale.push(
           (r) => r.origin === "series" && r.communityId === series.communityId,
@@ -552,6 +676,7 @@ async function collectTargets(
           listings,
           scope.communityLimit ?? 25,
           () => deps.sleep(deps.paceMs),
+          deps.guard,
         );
         for (const post of interleavePosts(pages.map((p) => p.items)))
           targets.push({ post, origin: "community" });
@@ -575,7 +700,8 @@ async function collectTargets(
             pages[0],
             deps.now(),
           );
-      } catch {
+      } catch (e) {
+        if (e instanceof PackCut) throw e;
         unreachable++;
         keepStale.push(
           (r) => r.origin === "community" && r.communityId === c.id,
@@ -601,10 +727,12 @@ async function collectTargets(
           listings,
           deps.feedLimit,
           () => deps.sleep(deps.paceMs),
+          deps.guard,
         );
         for (const post of interleavePosts(pages.map((p) => p.items)))
           targets.push({ post, origin: "feed" });
-      } catch {
+      } catch (e) {
+        if (e instanceof PackCut) throw e;
         unreachable++;
         keepStale.push(
           (r) => r.origin === "feed" && r.source === adapter.source,
@@ -639,24 +767,46 @@ export async function runPack(
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = deps.now ?? Date.now;
-  const full = {
+  // The latest progress, so a rate-limit wait can re-report it with its
+  // countdown.
+  let last: PackProgress | null = null;
+  const base = {
     ...deps,
     sleep,
     now,
     paceMs: deps.paceMs ?? 600,
     feedLimit: deps.feedLimit ?? 50,
+    onProgress: (p: PackProgress) => {
+      if (p.waitUntil === undefined) last = p;
+      deps.onProgress?.(p);
+    },
   };
   const stopped = () => deps.shouldStop?.() === true;
   const stopWhy = (): PackStopReason =>
     (typeof deps.stopReason === "function"
       ? deps.stopReason()
       : deps.stopReason) ?? "stopped";
+  const { guard, waitedMs } = rateLimitGuard(
+    base,
+    stopped,
+    stopWhy,
+    () => last,
+  );
+  const full: PackRun = { ...base, guard };
 
   const sessionStart = beginPackSession(now(), { resume: deps.resume });
   // From here the manifest is written per thread: coalesce (offlinePack).
   beginManifestBatch();
   try {
-    return await packTargets(scope, deps, full, sessionStart, stopped, stopWhy);
+    return await packTargets(
+      scope,
+      deps,
+      full,
+      sessionStart,
+      stopped,
+      stopWhy,
+      waitedMs,
+    );
   } finally {
     endManifestBatch();
   }
@@ -665,19 +815,27 @@ export async function runPack(
 async function packTargets(
   scope: PackScope,
   deps: PackDeps,
-  full: Required<Pick<PackDeps, "sleep" | "paceMs" | "feedLimit" | "now">> &
-    PackDeps,
+  full: PackRun,
   sessionStart: number,
   stopped: () => boolean,
   stopWhy: () => PackStopReason,
+  waitedMs: () => number,
 ): Promise<PackSummary> {
   const { now, sleep } = full;
-  const { targets, unreachable, keepStale } = await collectTargets(scope, full);
+  // A rate limit the run won't wait out (or a stop during the wait) ends
+  // gathering early.
+  let cut: PackCut | undefined;
+  const collected = await collectTargets(scope, full).catch((e: unknown) => {
+    if (!(e instanceof PackCut)) throw e;
+    cut = e;
+    return { targets: [], unreachable: 0, keepStale: [] };
+  });
+  const { targets, unreachable, keepStale } = collected;
   // A stop during gathering cuts the target list short: the run is
   // interrupted, never "complete" — a complete run prunes every row it
   // didn't touch, which would wipe the pack (an early Stop, or backgrounding
   // a background refresh, before the first thread was gathered).
-  const gatherCut = stopped();
+  const gatherCut = !!cut || stopped();
 
   const summary: PackSummary = {
     total: targets.length,
@@ -690,7 +848,9 @@ async function packTargets(
     images: 0,
     budgetReached: false,
   };
-  let reason: PackStopReason | undefined = gatherCut ? stopWhy() : undefined;
+  let reason: PackStopReason | undefined = gatherCut
+    ? (cut?.reason ?? stopWhy())
+    : undefined;
 
   // The live ETA's rate: only threads actually fetched, timed from the first
   // one (gathering excluded), minus time parked at the gate (backgrounded).
@@ -702,9 +862,17 @@ async function packTargets(
   let fetched = 0;
   let workStart: number | null = null;
   let pausedMs = 0;
+  // Rate-limit waits before the first thread (gathering) aren't work time.
+  let waitedBeforeWork = 0;
   const rate = () => ({
     fetched,
-    workMs: workStart === null ? 0 : Math.max(0, now() - workStart - pausedMs),
+    workMs:
+      workStart === null
+        ? 0
+        : Math.max(
+            0,
+            now() - workStart - pausedMs - (waitedMs() - waitedBeforeWork),
+          ),
     toFetch,
     at: now(),
   });
@@ -738,8 +906,11 @@ async function packTargets(
       done++;
       continue;
     }
-    if (workStart === null) workStart = now();
-    deps.onProgress?.({
+    if (workStart === null) {
+      workStart = now();
+      waitedBeforeWork = waitedMs();
+    }
+    full.onProgress({
       phase: "pack",
       done,
       total: targets.length,
@@ -771,12 +942,15 @@ async function packTargets(
       }
     };
     await judge(post.body?.text, subjectFromPost(post));
+    let cutHere: PackCut | undefined;
     try {
       const sort = await deps.resolveSort(adapter, post.community.id);
-      const page = await adapter.getComments(post.id as JanusId, {
-        sort: sort || undefined,
-        limit: 100,
-      });
+      const page = await full.guard(adapter, () =>
+        adapter.getComments(post.id as JanusId, {
+          sort: sort || undefined,
+          limit: 100,
+        }),
+      );
       COMMENTS_CACHE.write(
         commentsCacheKey(post.source, post.id, sort),
         page,
@@ -794,16 +968,26 @@ async function packTargets(
           .slice(0, deps.aiRootsCap ?? 10);
         for (const c of roots) await judge(c.body?.text, subjectFromComment(c));
       }
-    } catch {
-      status = "partial";
-      // The fetch failed, but an earlier pack's page may still be in the
-      // comments cache: keep pointing at it rather than losing the row's
-      // sort hint (and with it, the offline thread).
-      const prior = getPackedItem(post.id);
-      if (prior?.sort !== undefined) {
-        packedSort = prior.sort;
-        commentsPacked = prior.commentsPacked;
+    } catch (e) {
+      if (e instanceof PackCut) cutHere = e;
+      else {
+        status = "partial";
+        // The fetch failed, but an earlier pack's page may still be in the
+        // comments cache: keep pointing at it rather than losing the row's
+        // sort hint (and with it, the offline thread).
+        const prior = getPackedItem(post.id);
+        if (prior?.sort !== undefined) {
+          packedSort = prior.sort;
+          commentsPacked = prior.commentsPacked;
+        }
       }
+    }
+    if (cutHere) {
+      // Rate-limited (or stopped mid-wait): end the run interrupted before
+      // this row is written, so Continue fetches this thread again.
+      cut = cutHere;
+      reason = cutHere.reason;
+      break;
     }
     let imagesPacked = 0;
     let imagesFailed = 0;
@@ -892,7 +1076,7 @@ async function packTargets(
     done++;
     fetched++;
     toFetch = Math.max(0, toFetch - 1);
-    deps.onProgress?.({
+    full.onProgress({
       phase: "pack",
       done,
       total: targets.length,
@@ -914,6 +1098,7 @@ async function packTargets(
   if (reason) {
     summary.cancelled = true;
     summary.interrupted = reason;
+    if (reason === "rateLimited" && cut?.by) summary.rateLimitedBy = cut.by;
   }
   finishPackSession(now(), {
     complete: !reason,
