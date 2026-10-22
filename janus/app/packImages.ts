@@ -16,6 +16,10 @@ import { setExcludedFromBackup } from "./coremlEngine";
  *  - `f:<url>` → `{ name, bytes, owners }`: the file and the packed posts that
  *    reference it. A file is deleted when its last owner is released.
  *  - `p:<postId>` → the URLs that post owns.
+ *  - `a:<original>` → the packed URL that stands in for a full-size original
+ *    (stills pack screen-sized, see packImageTargets): renders keep asking for
+ *    the original and get the smaller file. Listed on the entry (`aliases`) so
+ *    they go when its file does.
  *
  * Migration is lazy: packs made before this module have no files, so
  * {@link packImageFileUri} answers undefined and the render keeps asking for
@@ -120,6 +124,8 @@ interface FileEntry {
   name: string;
   bytes: number;
   owners: string[];
+  /** Originals this file stands in for (`a:` keys). */
+  aliases?: string[];
 }
 
 function readEntry(url: string): FileEntry | null {
@@ -212,18 +218,25 @@ export function packImageHeaders(url: string): Record<string, string> {
  */
 export function packImageFileUri(url?: string | null): string | undefined {
   if (!url || !/^https?:/i.test(url)) return undefined;
-  const e = readEntry(url);
+  let e = readEntry(url);
+  if (!e) {
+    const stand = store.getString(`a:${url}`);
+    e = stand ? readEntry(stand) : null;
+  }
   return e ? getFs().uri(e.name) : undefined;
 }
 
 /**
  * Pack one image for `postId`: reuse the file if it's already on disk (a
  * refresh doesn't re-download), else download it with the right headers.
- * Resolves with the file's bytes; rejects when the download fails.
+ * `original`: the full-size URL this is a smaller copy of — offline, asking
+ * for it serves this file. Resolves with the file's bytes; rejects when the
+ * download fails.
  */
 export async function storePackImage(
   url: string,
   postId: string,
+  original?: string,
 ): Promise<number> {
   const io = getFs();
   const prior = readEntry(url);
@@ -238,7 +251,21 @@ export async function storePackImage(
   const now = readEntry(url);
   const owners = new Set(now?.owners ?? prior?.owners ?? []);
   owners.add(postId);
-  writeEntry(url, { name, bytes, owners: [...owners] });
+  const aliases = new Set(now?.aliases ?? prior?.aliases ?? []);
+  if (original && original !== url) {
+    aliases.add(original);
+    try {
+      store.set(`a:${original}`, url);
+    } catch {
+      /* best-effort */
+    }
+  }
+  writeEntry(url, {
+    name,
+    bytes,
+    owners: [...owners],
+    ...(aliases.size ? { aliases: [...aliases] } : {}),
+  });
   const urls = readPostUrls(postId);
   if (!urls.includes(url)) writePostUrls(postId, [...urls, url]);
   return bytes;
@@ -254,6 +281,8 @@ function release(url: string, postId: string): void {
   }
   getFs().remove(e.name);
   store.remove(`f:${url}`);
+  for (const a of e.aliases ?? [])
+    if (store.getString(`a:${a}`) === url) store.remove(`a:${a}`);
 }
 
 /**

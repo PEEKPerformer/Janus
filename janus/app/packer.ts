@@ -1,4 +1,4 @@
-import type { Comment, Post } from "../core/model";
+import type { Comment, MediaItem, Post } from "../core/model";
 import {
   subjectFromComment,
   subjectFromPost,
@@ -7,6 +7,7 @@ import {
 import type { FeedQuery, SourceAdapter } from "../core/adapter";
 import type { TimeWindow } from "../core/capabilities";
 import { RateLimitError } from "../core/errors";
+import { packRenditionUrl } from "../core/mediaRenditions";
 import type { PackPrefs, PackSort } from "./packPrefs";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { listReadLater } from "./readLater";
@@ -209,7 +210,12 @@ export interface PackDeps {
    * packImages.ts — expo-image's cache evicts after 7 days), resolving with
    * its bytes; rejects on failure. When set, it replaces `prefetchImage`.
    */
-  storeImage?: (url: string, postId: string) => Promise<number>;
+  storeImage?: (
+    url: string,
+    postId: string,
+    /** The full-size URL `url` is a smaller copy of (see packImageTargets). */
+    original?: string,
+  ) => Promise<number>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   onProgress?: (p: PackProgress) => void;
@@ -271,27 +277,55 @@ export interface PackDeps {
   aiRootsCap?: number;
 }
 
+/** One image a pack downloads. */
+export interface PackImageTarget {
+  url: string;
+  /**
+   * The original this is a smaller copy of ({@link packRenditionUrl}):
+   * offline, a render asking for the original gets this file.
+   */
+  original?: string;
+}
+
 /**
- * Image URLs worth packing for a post: its thumbnail, every media thumbnail,
- * full-size stills, and gallery images up to the cap. Videos pack only their
- * poster frame — an HLS stream can't be cached as a file.
+ * Images worth packing for a post: its thumbnail, every media thumbnail,
+ * stills, and gallery images up to the cap. Stills pack screen-sized
+ * (`original` names the full-size URL they stand in for). Videos pack only
+ * their poster frame — an HLS stream can't be cached as a file.
  */
-export function imageUrlsFor(post: Post, galleryCap = 10): string[] {
-  const urls: string[] = [];
+export function packImageTargets(
+  post: Post,
+  galleryCap = 10,
+): PackImageTarget[] {
+  const out: PackImageTarget[] = [];
+  const http = (u?: string): u is string => !!u && /^https?:/i.test(u);
   const push = (u?: string) => {
-    if (u && /^https?:/i.test(u) && !urls.includes(u)) urls.push(u);
+    if (http(u) && !out.some((t) => t.url === u)) out.push({ url: u });
+  };
+  const pushStill = (m: MediaItem) => {
+    if (!http(m.url)) return;
+    const url = packRenditionUrl(m);
+    if (url === m.url || !http(url)) return push(m.url);
+    const seen = out.find((t) => t.url === url);
+    if (!seen) out.push({ url, original: m.url });
+    else seen.original ??= m.url;
   };
   push(post.thumbnail?.thumbnailUrl ?? post.thumbnail?.url);
   let galleryUsed = 0;
   for (const m of post.media) {
     push(m.thumbnailUrl);
-    if (m.kind === "image") push(m.url);
+    if (m.kind === "image") pushStill(m);
     else if (m.kind === "gallery" && galleryUsed < galleryCap) {
-      push(m.url);
+      pushStill(m);
       galleryUsed++;
     }
   }
-  return urls;
+  return out;
+}
+
+/** The URLs {@link packImageTargets} downloads. */
+export function imageUrlsFor(post: Post, galleryCap = 10): string[] {
+  return packImageTargets(post, galleryCap).map((t) => t.url);
 }
 
 /** Rough item count for the scope (drives the "~N items · ~M min" estimate). */
@@ -996,7 +1030,7 @@ async function packTargets(
     let imagesInterrupted = false;
     let imagesBudgetCut = false;
     if (scope.includeImages !== false) {
-      for (const url of imageUrlsFor(post, full.galleryCap ?? 10)) {
+      for (const img of packImageTargets(post, full.galleryCap ?? 10)) {
         if (stopped()) {
           imagesInterrupted = true;
           break;
@@ -1014,9 +1048,12 @@ async function packTargets(
         try {
           let measured: number | null;
           if (deps.storeImage) {
-            measured = await deps.storeImage(url, post.id);
-            stored.push(url);
+            measured = await deps.storeImage(img.url, post.id, img.original);
+            stored.push(img.url);
           } else {
+            // expo-image's cache is keyed by URL and renders ask for the
+            // original, so this fallback still prefetches the original.
+            const url = img.original ?? img.url;
             if ((await deps.prefetchImage(url)) === false)
               throw new Error("prefetch failed");
             measured = deps.imageBytes

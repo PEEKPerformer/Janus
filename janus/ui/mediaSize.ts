@@ -1,5 +1,12 @@
 import { PixelRatio } from "react-native";
-import type { MediaItem, MediaVariant, Post } from "../core/model";
+import type { MediaItem, Post } from "../core/model";
+import {
+  imgurSized,
+  isGifMedia,
+  isPictrsUrl,
+  pickVariant,
+  pictrsSized,
+} from "../core/mediaRenditions";
 import { isHttpUrl } from "./links";
 import { peekImageAspect, rememberImageAspect } from "./imageAspectCache";
 
@@ -26,10 +33,18 @@ import { peekImageAspect, rememberImageAspect } from "./imageAspectCache";
  *
  * Offline, a post that's in the Plane-mode pack draws exactly what the packer
  * cached (`thumbnailUrl`, plus `url` for stills — see app/packer.ts
- * imageUrlsFor). Any other post keeps its online choice: that's the URL an
+ * packImageTargets; a still is stored screen-sized and served for `url`). Any other post keeps its online choice: that's the URL an
  * earlier online render put in the disk cache, so an already-sharp image isn't
  * swapped for an original that was never fetched.
  */
+
+export {
+  imgurSized,
+  isGifMedia,
+  isPictrsUrl,
+  pickVariant,
+  pictrsSized,
+} from "../core/mediaRenditions";
 
 /** Never ask for more than this many pixels across for an in-feed rendition. */
 export const MAX_SIZED_PX = 1080;
@@ -44,56 +59,6 @@ export function targetPixels(
 ): number {
   if (!Number.isFinite(widthPt) || widthPt <= 0) return MAX_SIZED_PX;
   return Math.min(MAX_SIZED_PX, Math.ceil(widthPt * (scale || 1)));
-}
-
-export function isPictrsUrl(url?: string): boolean {
-  return !!url && /\/pictrs\/image\//i.test(url);
-}
-
-/** True for media that animates as an image (Reddit gallery gifs, `.gif` links). */
-export function isGifMedia(media: MediaItem): boolean {
-  return !!media.isGif || /\.gif(\?|$)/i.test(media.url ?? "");
-}
-
-/** Lemmy pictrs: ask the server for a `px`-wide webp rendition. */
-export function pictrsSized(url: string, px: number): string {
-  const base = url
-    .replace(/([?&])(thumbnail|format)=[^&]*/gi, "$1")
-    .replace(/[?&]+$/, "")
-    .replace(/\?&+/, "?");
-  return `${base}${base.includes("?") ? "&" : "?"}thumbnail=${px}&format=webp`;
-}
-
-/**
- * imgur direct images accept a size suffix on the id: `l` = 640px, `h` = 1024px.
- * Only applied to bare 5/7-char ids so an already-suffixed URL is left alone.
- */
-export function imgurSized(url: string, px: number): string | undefined {
-  const m =
-    /^(https?:\/\/i\.imgur\.com\/)([A-Za-z0-9]{5}|[A-Za-z0-9]{7})\.(jpe?g|png)(\?.*)?$/i.exec(
-      url,
-    );
-  if (!m) return undefined;
-  const suffix = px <= 320 ? "m" : px <= 640 ? "l" : "h";
-  return `${m[1]}${m[2]}${suffix}.${m[3]}`;
-}
-
-/**
- * Smallest variant at least `px` wide. When none is wide enough, the largest
- * one (a slight upscale beats a multi-MB original). Variants without a width
- * are ignored unless they're all that exists.
- */
-export function pickVariant(
-  variants: MediaVariant[] | undefined,
-  px: number,
-): MediaVariant | undefined {
-  const usable = (variants ?? []).filter((v) => isHttpUrl(v.uri));
-  if (!usable.length) return undefined;
-  const sized = usable
-    .filter((v) => typeof v.width === "number" && v.width > 0)
-    .sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
-  if (!sized.length) return usable[usable.length - 1];
-  return sized.find((v) => (v.width ?? 0) >= px) ?? sized[sized.length - 1];
 }
 
 export interface SizedSource {

@@ -316,3 +316,91 @@ describe("the packer stores durable files", () => {
     expect(packImageFileUri(B)).toBeDefined();
   });
 });
+
+describe("screen-sized stills stand in for their originals", () => {
+  const SMALL = "https://preview.redd.it/aaa.jpg?width=1080&s=x";
+
+  it("serves the smaller file when a render asks for the original", async () => {
+    await storePackImage(SMALL, "p1", A);
+    expect(env.downloads.map((d) => d.url)).toEqual([SMALL]);
+    expect(packImageFileUri(A)).toBe(packImageFileUri(SMALL));
+    expect(packImageFileUri(A)).toMatch(/^file:\/\/\/docs\/pack-images\//);
+  });
+
+  it("drops the stand-in with the file", async () => {
+    await storePackImage(SMALL, "p1", A);
+    releasePackImages("p1");
+    expect(packImageFileUri(A)).toBeUndefined();
+    expect(packImageFileUri(SMALL)).toBeUndefined();
+  });
+
+  it("a re-pack replaces an old full-size file with the small one", async () => {
+    await storePackImage(A, "p1"); // packed before stills were resized
+    await storePackImage(SMALL, "p1", A);
+    settlePackImages("p1", [SMALL]);
+    expect(env.fs.remove).toHaveBeenCalledWith(packImageFileName(A));
+    expect(packImageFileUri(A)).toBe(packImageFileUri(SMALL));
+  });
+
+  it("the packer hands storeImage the small copy and its original", async () => {
+    const post = {
+      id: "reddit:www.reddit.com:post:img",
+      dedupKey: "reddit:img",
+      source: "reddit",
+      instance: "www.reddit.com",
+      title: "Big photo",
+      community: {
+        id: "reddit:www.reddit.com:community:pics",
+        handle: "r/pics",
+      },
+      commentCount: 0,
+      createdAt: 1,
+      media: [
+        {
+          kind: "image",
+          url: A,
+          width: 4032,
+          thumbnailUrl: "https://preview.redd.it/aaa.jpg?width=108&s=t",
+          variants: [
+            {
+              uri: "https://preview.redd.it/aaa.jpg?width=108&s=t",
+              width: 108,
+            },
+            { uri: SMALL, width: 1080 },
+          ],
+          isNSFW: false,
+        },
+      ],
+    } as unknown as Post;
+    const storeImage = jest.fn(async () => 100);
+    const reddit = {
+      source: "reddit",
+      instance: "www.reddit.com",
+      capabilities: {
+        sorts: { feed: [{ id: "hot" }], comment: [{ id: "top" }] },
+      },
+      getFeed: jest.fn(async () => ({ items: [post] })),
+      getComments: jest.fn(async () => ({ items: [] })),
+    } as any;
+    const lemmy = {
+      ...reddit,
+      source: "lemmy",
+      getFeed: async () => ({ items: [] }),
+    };
+    await runPack({ readLater: false, series: false, feedSnapshot: true }, {
+      reddit,
+      lemmy,
+      adapterForEntity: () => reddit,
+      resolveSort: async () => "top",
+      prefetchImage: async () => true,
+      storeImage,
+      sleep: async () => {},
+      now: () => 1_000,
+      paceMs: 0,
+    } as any);
+    expect(storeImage.mock.calls).toEqual([
+      ["https://preview.redd.it/aaa.jpg?width=108&s=t", post.id, undefined],
+      [SMALL, post.id, A],
+    ]);
+  });
+});
