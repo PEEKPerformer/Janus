@@ -19,6 +19,13 @@ const KEY = "prefs";
  * once, then whatever you toggle sticks.
  */
 const SAVED_RESET_KEY = "savedReset.v1";
+/**
+ * Set once stored prefs have had auto-refresh moved to "background". It used
+ * to default to "onOpen", which only continued a cut-off pack when you went
+ * back to Plane Mode; a stored "onOpen" from before this marker was that
+ * default, not a choice.
+ */
+const REFRESH_BUMP_KEY = "refreshBump.v1";
 /** Most communities one pack visits (manual picks + auto-included favorites). */
 export const COMMUNITY_CAP = 12;
 /** How many of your favorites (pins, then Frequent) Plane Mode adds on its own. */
@@ -33,10 +40,11 @@ export interface PackCommunity {
 }
 
 /**
- * When Janus re-packs on its own (always gated on staleness). "off" = only the
+ * When Janus re-packs on its own (see shouldAutoRefresh). "off" = only the
  * manual button. "onOpen" = silently re-pack when you open Plane Mode and the
- * pack has gone stale. "background" = also keep it fresh in the background while
- * you browse the app (a superset of onOpen).
+ * pack has gone stale (or got cut off). "background" (the default) = also, while
+ * you browse the app: a stale pack refreshes and a cut-off one finishes itself
+ * as soon as you're back online (a superset of onOpen).
  */
 export type PackAutoRefresh = "off" | "onOpen" | "background";
 
@@ -99,6 +107,11 @@ export interface PackPrefs {
   aiScan: boolean;
   /** Auto re-pack policy when the pack goes stale. */
   autoRefresh: PackAutoRefresh;
+  /**
+   * Routine automatic refreshes may use cellular data (else they wait for
+   * Wi-Fi). Finishing a cut-off pack always goes ahead.
+   */
+  autoOnCellular: boolean;
   /** Stop adding threads once the pack reaches this size (MB; 0 = no limit). */
   budgetMB: number;
   /** Delete the pack this many days after it was packed (0 = never; online only). */
@@ -119,7 +132,8 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
   excludedFrequent: [],
   includeImages: true,
   aiScan: false,
-  autoRefresh: "onOpen",
+  autoRefresh: "background",
+  autoOnCellular: false,
   budgetMB: 0,
   expireDays: 0,
 };
@@ -136,6 +150,11 @@ export function getPackPrefs(): PackPrefs {
       parsed.saved = false;
       store.set(KEY, JSON.stringify(parsed));
       store.set(SAVED_RESET_KEY, "1");
+    }
+    if (store.getString(REFRESH_BUMP_KEY) !== "1") {
+      if (parsed.autoRefresh === "onOpen") parsed.autoRefresh = "background";
+      store.set(KEY, JSON.stringify(parsed));
+      store.set(REFRESH_BUMP_KEY, "1");
     }
     return {
       ...DEFAULT_PACK_PREFS,
@@ -166,6 +185,7 @@ export function getPackPrefs(): PackPrefs {
         parsed.autoRefresh === "background"
           ? parsed.autoRefresh
           : DEFAULT_PACK_PREFS.autoRefresh,
+      autoOnCellular: parsed.autoOnCellular === true,
       budgetMB: nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
       expireDays: nonNegative(parsed.expireDays, DEFAULT_PACK_PREFS.expireDays),
     };
@@ -184,6 +204,7 @@ export function setPackPrefs(patch: Partial<PackPrefs>): PackPrefs {
   try {
     store.set(KEY, JSON.stringify(next));
     store.set(SAVED_RESET_KEY, "1");
+    store.set(REFRESH_BUMP_KEY, "1");
   } catch {
     /* best-effort */
   }

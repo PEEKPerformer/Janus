@@ -1,10 +1,11 @@
 import {
+  PACK_RATE_LIMIT_COOLDOWN_MS,
   PACK_STALE_MS,
   isPackStale,
   packAgeMs,
   shouldAutoRefresh,
 } from "../packAutoRefresh";
-import type { PackManifest } from "../offlinePack";
+import type { PackManifest, PackStopReason } from "../offlinePack";
 
 const NOW = 1_000_000_000_000;
 const manifest = (ageMs: number, items = 1): PackManifest => ({
@@ -65,5 +66,53 @@ describe("shouldAutoRefresh", () => {
     expect(
       shouldAutoRefresh({ ...base, manifest: manifest(PACK_STALE_MS - 1000) }),
     ).toBe(false);
+  });
+});
+
+describe("shouldAutoRefresh: a cut-off pack finishes itself", () => {
+  const open = (
+    reason: PackStopReason | undefined,
+    ageMs = 60_000,
+  ): PackManifest => ({
+    ...manifest(1000), // the last finished pack is fresh
+    session: {
+      startedAt: NOW - ageMs - 1,
+      complete: false,
+      endedAt: NOW - ageMs,
+      reason,
+    },
+  });
+  const ask = (m: PackManifest, over: object = {}) =>
+    shouldAutoRefresh({
+      mode: "background",
+      manifest: m,
+      now: NOW,
+      online: true,
+      packing: false,
+      ...over,
+    });
+
+  it("continues one that lost signal, was backgrounded or killed, however fresh", () => {
+    expect(ask(open("offline"))).toBe(true);
+    expect(ask(open("background"))).toBe(true);
+    expect(ask(open(undefined))).toBe(true);
+  });
+
+  it("finishes it on cellular too, but routine refreshes wait for Wi-Fi", () => {
+    expect(ask(open("offline"), { cellular: true })).toBe(true);
+    const stale = manifest(PACK_STALE_MS + 1000);
+    expect(ask(stale, { cellular: true })).toBe(false);
+    expect(ask(stale, { cellular: true, allowCellular: true })).toBe(true);
+    expect(ask(stale)).toBe(true);
+  });
+
+  it("still respects Stop, the rate-limit cooldown, offline and off", () => {
+    expect(ask(open("stopped"))).toBe(false);
+    expect(ask(open("rateLimited"))).toBe(false);
+    expect(ask(open("rateLimited", PACK_RATE_LIMIT_COOLDOWN_MS + 1))).toBe(
+      true,
+    );
+    expect(ask(open("offline"), { online: false })).toBe(false);
+    expect(ask(open("offline"), { mode: "off" })).toBe(false);
   });
 });

@@ -70,7 +70,7 @@ describe("SettingsScreen (root)", () => {
     ).toBe("Not set up");
     expect(
       screen.getByLabelText("Plane Mode").props.accessibilityValue.text,
-    ).toBe("Auto: On open");
+    ).toBe("Auto: While browsing");
   });
 
   it("toggles haptics inline", async () => {

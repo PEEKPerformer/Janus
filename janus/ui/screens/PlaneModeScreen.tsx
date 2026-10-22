@@ -126,11 +126,11 @@ const SIZE_LIMITS: readonly ChoiceOption<string>[] = [
 const DEFAULT_SMART_BUDGET_MB = 300;
 
 const AUTO_REFRESH_FOOTER: Record<PackPrefs["autoRefresh"], string> = {
-  off: "Janus only packs when you tap Pack.",
+  off: "Janus only packs when you tap Pack. A pack that gets cut off waits for you to tap Continue.",
   onOpen:
-    "When your pack is over 6 hours old, opening Plane Mode refreshes it.",
+    "Opening Plane Mode finishes a pack that got cut off, and refreshes one over 6 hours old.",
   background:
-    "While you're using Janus, a pack over 6 hours old refreshes quietly. Nothing runs while Janus is closed.",
+    "While you're using Janus, a pack that got cut off finishes itself once you're back online, and one over 6 hours old refreshes quietly. Nothing runs while Janus is closed.",
 };
 
 function freeDiskBytes(): number | null {
@@ -470,7 +470,8 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       | "series"
       | "feedSnapshot"
       | "includeImages"
-      | "aiScan",
+      | "aiScan"
+      | "autoOnCellular",
   ) => (
     <ToggleRow
       label={label}
@@ -533,6 +534,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           openSession={openSession}
           offline={offline}
           busy={packBusy}
+          autoContinues={prefs.autoRefresh === "background"}
           onContinue={() => void runner.start(prefs, { resume: true })}
           onRefresh={() => void runner.start(prefs)}
         />
@@ -774,6 +776,13 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           disabled={packing}
           testID="pack-auto-refresh"
         />
+        {prefs.autoRefresh !== "off"
+          ? toggle(
+              "Refresh on cellular",
+              "Off = routine refreshes wait for Wi-Fi. Finishing a cut-off pack always goes ahead.",
+              "autoOnCellular",
+            )
+          : null}
       </SettingsGroup>
 
       <Button

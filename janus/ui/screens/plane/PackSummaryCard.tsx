@@ -24,6 +24,7 @@ export function PackSummaryCard({
   onContinue,
   onRefresh,
   imagesOnCache = false,
+  autoContinues = false,
 }: {
   packedAt: number;
   stats: PackStats;
@@ -33,6 +34,8 @@ export function PackSummaryCard({
   offline: boolean;
   /** Something is packing (buttons disabled). */
   busy: boolean;
+  /** Auto-refresh is on: a cut-off pack finishes itself (see shouldAutoRefresh). */
+  autoContinues?: boolean;
   onContinue: () => void;
   onRefresh: () => void;
   /**
@@ -97,7 +100,10 @@ export function PackSummaryCard({
       {interrupted ? (
         <>
           <JText variant="small" tone="warning" style={styles.line}>
-            {interrupted} Everything packed so far is kept.
+            {interrupted} Everything packed so far is kept
+            {autoContinues && openSession?.reason !== "stopped"
+              ? ", and it finishes on its own once you're online in Janus."
+              : "."}
           </JText>
           <Button
             title={offline ? "Continue when you're online" : "Continue packing"}

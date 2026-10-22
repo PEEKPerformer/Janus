@@ -91,6 +91,20 @@ describe("packPrefs (extent & contexts persistence)", () => {
     expect(getPackPrefs().saved).toBe(true);
   });
 
+  it("moves a stored On-open auto-refresh to While browsing once, then keeps your choice", () => {
+    const store = (
+      globalThis as unknown as { __mmkvById: Map<string, Map<string, string>> }
+    ).__mmkvById.get("janus.packPrefs.v1")!;
+    expect(getPackPrefs()).toMatchObject({
+      autoRefresh: "background",
+      autoOnCellular: false,
+    });
+    store.set("prefs", JSON.stringify({ autoRefresh: "onOpen" }));
+    expect(getPackPrefs().autoRefresh).toBe("background");
+    setPackPrefs({ autoRefresh: "onOpen" });
+    expect(getPackPrefs().autoRefresh).toBe("onOpen");
+  });
+
   it("packs Mix by default and drops an unknown stored sort", () => {
     expect(getPackPrefs().packSort).toBe("mix");
     setPackPrefs({ packSort: "topWeek" });

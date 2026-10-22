@@ -34,13 +34,19 @@ export function isPackStale(
 }
 
 /**
- * Whether to silently kick off an auto re-pack right now. Deliberately
- * conservative: only refreshes an EXISTING pack (never conjures one unprompted),
- * never while offline or already packing, and only once it's actually stale.
- * An interrupted first pack counts as existing (it has rows) and as stale.
- * A run the USER stopped is respected for one staleness window — Stop on an
- * automatic refresh would otherwise be undone by the next check. A run a
- * server rate-limited waits out {@link PACK_RATE_LIMIT_COOLDOWN_MS}.
+ * Whether to silently kick off an auto re-pack right now. Only refreshes an
+ * EXISTING pack (never conjures one unprompted), never while offline or
+ * already packing.
+ *
+ *  - A pack that got CUT OFF (lost signal, left the app, the app was killed,
+ *    a server's rate limit) is continued at the next chance, however fresh
+ *    the last finished pack is: finishing it shouldn't need a trip back to
+ *    Plane Mode. On cellular too — it's the pack you asked for. A rate-limited
+ *    one first waits out {@link PACK_RATE_LIMIT_COOLDOWN_MS}.
+ *  - A run the USER stopped is respected for one staleness window — Stop on
+ *    an automatic refresh would otherwise be undone by the next check.
+ *  - Otherwise it's a routine refresh: only once the pack is stale, and on
+ *    cellular only when `allowCellular` (a refresh can be 100+ MB).
  */
 export function shouldAutoRefresh(args: {
   mode: PackAutoRefresh;
@@ -49,6 +55,9 @@ export function shouldAutoRefresh(args: {
   online: boolean;
   packing: boolean;
   staleMs?: number;
+  /** The connection is cellular (routine refreshes wait for Wi-Fi). */
+  cellular?: boolean;
+  allowCellular?: boolean;
 }): boolean {
   const { mode, manifest, now, online, packing, staleMs } = args;
   if (mode === "off") return false;
@@ -56,19 +65,14 @@ export function shouldAutoRefresh(args: {
   // Only refresh a pack that exists and has content — don't auto-build from nothing.
   if (!manifest || manifest.items.length === 0) return false;
   const s = manifest.session;
-  if (
-    s &&
-    !s.complete &&
-    s.reason === "stopped" &&
-    now - (s.endedAt ?? s.startedAt) < (staleMs ?? PACK_STALE_MS)
-  )
-    return false;
-  if (
-    s &&
-    !s.complete &&
-    s.reason === "rateLimited" &&
-    now - (s.endedAt ?? s.startedAt) < PACK_RATE_LIMIT_COOLDOWN_MS
-  )
-    return false;
+  if (s && !s.complete) {
+    const since = now - (s.endedAt ?? s.startedAt);
+    if (s.reason === "stopped") {
+      if (since < (staleMs ?? PACK_STALE_MS)) return false;
+    } else if (s.reason === "rateLimited") {
+      return since >= PACK_RATE_LIMIT_COOLDOWN_MS;
+    } else return true;
+  }
+  if (args.cellular && !args.allowCellular) return false;
   return isPackStale(manifest, now, staleMs);
 }

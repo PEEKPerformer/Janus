@@ -22,6 +22,7 @@ import NetInfo from "@react-native-community/netinfo";
 const FAIL_STREAK_THRESHOLD = 2;
 
 let netOffline = false; // what NetInfo says
+let cellular = false; // NetInfo's connection type is cellular
 let inferred = false; // what request failures say
 let failStreak = 0;
 let effective = false;
@@ -35,6 +36,7 @@ export function initOffline(): void {
   NetInfo.addEventListener((state) => {
     netOffline =
       state.isConnected === false || state.isInternetReachable === false;
+    cellular = state.type === "cellular";
     if (!netOffline) {
       // The OS says we're back — drop any failure-inferred verdict too.
       inferred = false;
@@ -78,12 +80,25 @@ export function isOffline(): boolean {
   return effective;
 }
 
+/**
+ * On cellular data (NetInfo's connection type) — automatic pack refreshes
+ * wait for Wi-Fi unless the user allowed cellular.
+ */
+export function isOnCellular(): boolean {
+  return cellular;
+}
+
 /** Notify on every offline/online flip. Returns an unsubscribe. */
 export function subscribeOffline(fn: (offline: boolean) => void): () => void {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
   };
+}
+
+/** Test-only: force the connection type. */
+export function __setCellular(next: boolean): void {
+  cellular = next;
 }
 
 /** Test-only: force the NetInfo-level flag (and fire listeners). */
@@ -99,6 +114,7 @@ export function __setOffline(next: boolean): void {
 /** Test-only: drop all state so each test starts clean. */
 export function __resetOffline(): void {
   netOffline = false;
+  cellular = false;
   inferred = false;
   failStreak = 0;
   effective = false;

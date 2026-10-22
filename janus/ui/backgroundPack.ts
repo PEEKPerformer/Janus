@@ -9,7 +9,7 @@ import { showToast } from "./components/Toast";
 import type { SourceAdapter } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
 import type { JanusSettings } from "../app/settingsStore";
-import { isOffline } from "../app/offline";
+import { isOffline, isOnCellular, subscribeOffline } from "../app/offline";
 import { getPackPrefs, type PackPrefs } from "../app/packPrefs";
 import {
   clearPack,
@@ -230,13 +230,16 @@ export async function preemptAutoPack(
  */
 export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
   if (isOffline()) return;
+  const prefsNow = getPackPrefs();
   if (
     !shouldAutoRefresh({
-      mode: getPackPrefs().autoRefresh,
+      mode: prefsNow.autoRefresh,
       manifest: getPackManifest(),
       now: Date.now(),
       online: true,
       packing: isPackingNow(),
+      cellular: isOnCellular(),
+      allowCellular: prefsNow.autoOnCellular,
     })
   )
     return;
@@ -303,7 +306,8 @@ export function drainToastMessage(r: DrainResult): string {
 
 /**
  * Keeps the Plane Mode pack fresh in the background WHILE YOU BROWSE (the in-app
- * refresher, not an iOS background task). The timer + foreground triggers only
+ * refresher, not an iOS background task), and finishes a cut-off pack the
+ * moment you're back online. The timer, foreground and reconnect triggers only
  * fire in "background" mode; "onOpen" refreshes are driven by the Plane Mode
  * screen's focus instead. Also applies auto-delete, and toasts the outbox sync
  * summary when queued actions go out. Mount once, near the app root, inside the
@@ -339,11 +343,17 @@ export function useBackgroundPack(onReviewOutbox?: () => void): void {
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") tick();
     });
+    // Signal's back (landed, out of the garage): a pack that lost its
+    // connection picks up without a trip to Plane Mode.
+    const unsubOnline = subscribeOffline((offline) => {
+      if (!offline) tick();
+    });
     return () => {
       cancelled = true;
       clearTimeout(kick);
       clearInterval(timer);
       sub.remove();
+      unsubOnline();
     };
   }, []);
 
