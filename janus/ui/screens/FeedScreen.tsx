@@ -6,6 +6,7 @@ import { useAdapters } from "../AdapterContext";
 import { useOffline } from "../hooks";
 import { useTheme } from "../theme";
 import { Banner } from "../components/Banner";
+import { PackingStrip } from "./feed/PackingStrip";
 import { ActionSheet } from "../components/ActionSheet";
 import { LemmyInstanceModal } from "../components/LemmyInstanceModal";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
@@ -545,7 +546,9 @@ export function FeedScreen({ navigation, route }: FeedProps) {
                 onPress={() => navigation.navigate("PlaneMode")}
                 testID="feed-offline"
               />
-            ) : null}
+            ) : (
+              <PackingStrip onPress={() => navigation.navigate("PlaneMode")} />
+            )}
             {/* A27: VoiceOver reaches Compose before the endless list. */}
             {canCompose ? <ComposeA11yButton onPress={openCompose} /> : null}
             <FeedEdgePan

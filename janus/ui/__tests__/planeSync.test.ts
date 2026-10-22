@@ -18,6 +18,7 @@ import {
   packStatsLine,
   packSummaryMessage,
   packWaitMessage,
+  packingStripMessage,
 } from "../planeCopy";
 import { packedRowNote } from "../screens/plane/PackedRow";
 import { preflightChecks } from "../screens/plane/PreflightChecklist";
@@ -221,6 +222,15 @@ describe("plane copy", () => {
     ).toBe(
       "Reddit is limiting requests — 8 packed so far. Continue in a few minutes.",
     );
+  });
+
+  it("the feed's packing strip counts threads and says to keep browsing", () => {
+    expect(packingStripMessage(null)).toBe(
+      "Packing for your flight — keep browsing",
+    );
+    expect(
+      packingStripMessage({ phase: "pack", done: 120, total: 424, title: "x" }),
+    ).toBe("Packing for your flight · 120 of 424 — keep browsing");
   });
 
   it("the rate-limit wait counts down in minutes", () => {

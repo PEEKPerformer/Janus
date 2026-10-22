@@ -18,9 +18,12 @@ import { packWaitMessage } from "../../planeCopy";
 export function PackingProgress({
   progress,
   onStop,
+  onBrowse,
 }: {
   progress: PackProgress | null;
   onStop: () => void;
+  /** Leave Plane Mode: the pack keeps running behind the feed. */
+  onBrowse?: () => void;
 }) {
   const t = useTheme();
   // Re-derive the ETA every few seconds even between items.
@@ -112,16 +115,28 @@ export function PackingProgress({
         tone="tertiary"
         style={[styles.center, { marginTop: t.spacing.lg }]}
       >
-        Keep Janus open. If you switch away, packing pauses and picks up when
+        No need to wait here: it packs in the background while you browse. Keep
+        Janus open. If you leave the app, packing pauses and picks up when
         you’re back.
       </JText>
+      {onBrowse ? (
+        <Button
+          title="Browse while it packs"
+          icon="newspaper-outline"
+          hint="Go back to your feed. Packing keeps going."
+          onPress={onBrowse}
+          fullWidth
+          style={{ marginTop: t.spacing.lg }}
+          testID="pack-browse"
+        />
+      ) : null}
       <Button
         title="Stop"
         variant="secondary"
         accessibilityLabel="Stop packing"
         hint="Keeps everything packed so far. You can continue later."
         onPress={onStop}
-        style={{ marginTop: t.spacing.lg }}
+        style={{ marginTop: onBrowse ? t.spacing.sm : t.spacing.lg }}
         testID="pack-stop"
       />
     </View>

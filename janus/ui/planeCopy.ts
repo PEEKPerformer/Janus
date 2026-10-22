@@ -4,7 +4,7 @@
  * screen, the feed and the thread can't drift into three dialects.
  */
 import type { OfflineFeed } from "../app/offlineFeed";
-import type { PackSummary } from "../app/packer";
+import type { PackProgress, PackSummary } from "../app/packer";
 import type { PackStats } from "../app/offlinePack";
 import type { OutboxEntry } from "../app/outbox";
 import { formatBytes, type PackFreshness } from "../app/packPlanner";
@@ -98,6 +98,20 @@ export function packWaitMessage(
       ? "resuming in under a minute"
       : `resuming in ${mins} minute${mins === 1 ? "" : "s"}`;
   return `${waitingOn ?? "The server"} asked Janus to slow down · ${when}`;
+}
+
+/**
+ * The feed's strip while a pack you started runs behind it:
+ * "Packing for your flight · 120 of 424 — keep browsing".
+ */
+export function packingStripMessage(progress: PackProgress | null): string {
+  if (progress?.waitUntil)
+    return packWaitMessage(progress.waitingOn, progress.waitUntil);
+  const count =
+    progress?.phase === "pack" && progress.total > 0
+      ? ` · ${progress.done} of ${progress.total}`
+      : "";
+  return `Packing for your flight${count} — keep browsing`;
 }
 
 /** One-line result of a pack run (also announced to VoiceOver). */

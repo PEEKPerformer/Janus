@@ -93,6 +93,7 @@ export const settle = () => act(async () => {});
 export const mockNavigation = {
   navigate: jest.fn(),
   goBack: jest.fn(),
+  canGoBack: jest.fn(() => true),
   push: jest.fn(),
   replace: jest.fn(),
   addListener: jest.fn(() => () => {}),

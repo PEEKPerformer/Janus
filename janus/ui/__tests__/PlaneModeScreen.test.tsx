@@ -121,6 +121,19 @@ describe("PlaneModeScreen", () => {
     }
   });
 
+  it("says the pack keeps going while you browse, and lets you leave", async () => {
+    try {
+      beginPacking("manual");
+      reportPackProgress({ phase: "pack", done: 3, total: 40, title: "a" });
+      await renderScreen();
+      screen.getByText(/packs in the background while you browse/);
+      fireEvent.press(screen.getByTestId("pack-browse"));
+      expect(mockNavigation.goBack).toHaveBeenCalled();
+    } finally {
+      __resetPackLock();
+    }
+  });
+
   describe("v2: flight card, summary, outbox, storage", () => {
     const row = (id: string, over: Partial<PackedItem> = {}): PackedItem => ({
       id,

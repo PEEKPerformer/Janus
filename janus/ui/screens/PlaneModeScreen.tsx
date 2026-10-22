@@ -488,7 +488,15 @@ export function PlaneModeScreen({ navigation, route }: Props) {
   )} · ~${customEstimate.minutes} min`;
 
   const header = manualPacking ? (
-    <PackingProgress progress={progress} onStop={runner.stop} />
+    <PackingProgress
+      progress={progress}
+      onStop={runner.stop}
+      onBrowse={() =>
+        navigation.canGoBack()
+          ? navigation.goBack()
+          : navigation.navigate("Feed")
+      }
+    />
   ) : (
     <View style={{ paddingTop: t.spacing.sm }}>
       {packing && packSource === "background" ? (

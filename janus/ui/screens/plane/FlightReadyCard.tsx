@@ -97,6 +97,13 @@ export function FlightReadyCard({
         style={{ marginTop: t.spacing.md }}
         testID="pack-smart"
       />
+      <JText
+        variant="small"
+        tone="tertiary"
+        style={{ marginTop: t.spacing.sm, textAlign: "center" }}
+      >
+        Packs in the background while you browse. Keep Janus open.
+      </JText>
     </View>
   );
 }
