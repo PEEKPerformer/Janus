@@ -34,9 +34,11 @@ export function isPackStale(
 }
 
 /**
- * Whether to silently kick off an auto re-pack right now. Only refreshes an
- * EXISTING pack (never conjures one unprompted), never while offline or
- * already packing.
+ * Whether to silently kick off an auto re-pack right now. Never while offline
+ * or already packing. With no pack yet, only builds one when you asked Janus
+ * to keep a pack (`keepPack`, offered in onboarding) — on Wi-Fi like any
+ * routine refresh, and not again for a staleness window after a run that
+ * came up empty or that you stopped.
  *
  *  - A pack that got CUT OFF (lost signal, left the app, the app was killed,
  *    a server's rate limit) is continued at the next chance, however fresh
@@ -58,12 +60,27 @@ export function shouldAutoRefresh(args: {
   /** The connection is cellular (routine refreshes wait for Wi-Fi). */
   cellular?: boolean;
   allowCellular?: boolean;
+  /** Keep a pack: build the first one when there's none. */
+  keepPack?: boolean;
 }): boolean {
   const { mode, manifest, now, online, packing, staleMs } = args;
   if (mode === "off") return false;
   if (!online || packing) return false;
-  // Only refresh a pack that exists and has content — don't auto-build from nothing.
-  if (!manifest || manifest.items.length === 0) return false;
+  const wifiOk = !args.cellular || !!args.allowCellular;
+  if (!manifest || manifest.items.length === 0) {
+    // Nothing packed: only on request, and a Stop on that first build (or a
+    // run that found nothing) holds for a staleness window.
+    if (!args.keepPack || !wifiOk) return false;
+    const s = manifest?.session;
+    if (
+      s &&
+      !s.complete &&
+      s.reason === "stopped" &&
+      now - (s.endedAt ?? s.startedAt) < (staleMs ?? PACK_STALE_MS)
+    )
+      return false;
+    return isPackStale(manifest, now, staleMs);
+  }
   const s = manifest.session;
   if (s && !s.complete) {
     const since = now - (s.endedAt ?? s.startedAt);
@@ -73,6 +90,6 @@ export function shouldAutoRefresh(args: {
       return since >= PACK_RATE_LIMIT_COOLDOWN_MS;
     } else return true;
   }
-  if (args.cellular && !args.allowCellular) return false;
+  if (!wifiOk) return false;
   return isPackStale(manifest, now, staleMs);
 }

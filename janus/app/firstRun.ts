@@ -31,6 +31,7 @@ export type OnboardingStepId =
   | "reddit"
   | "lemmyHome"
   | "picks"
+  | "offline"
   | "aiLens"
   | "privacy";
 
@@ -43,6 +44,8 @@ export interface FirstRunChoices {
   /** Guest picks (the starter feed); signed-in picks become real follows. */
   picks: CommunityAddress[];
   aiLens?: AiLensChoice;
+  /** Keep a Plane Mode pack on the phone (PackPrefs.keepPack). */
+  offlinePack?: boolean;
   analytics?: boolean;
 }
 
@@ -104,6 +107,7 @@ const STEP_IDS: readonly OnboardingStepId[] = [
   "reddit",
   "lemmyHome",
   "picks",
+  "offline",
   "aiLens",
   "privacy",
 ];
@@ -158,6 +162,7 @@ function coerce(raw: unknown): FirstRunState | null {
     )
       ? (c.aiLens as AiLensChoice)
       : undefined,
+    offlinePack: typeof c.offlinePack === "boolean" ? c.offlinePack : undefined,
     analytics: typeof c.analytics === "boolean" ? c.analytics : undefined,
   };
   return {
@@ -430,6 +435,7 @@ export function onboardingSteps(
   if (reddit) steps.push("reddit");
   if (lemmy) steps.push("lemmyHome");
   if (lemmy || (reddit && caps.redditSignedIn)) steps.push("picks");
+  steps.push("offline");
   if (caps.aiLensCapable) steps.push("aiLens");
   steps.push("privacy");
   return steps;

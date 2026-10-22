@@ -116,3 +116,47 @@ describe("shouldAutoRefresh: a cut-off pack finishes itself", () => {
     expect(ask(open("offline"), { mode: "off" })).toBe(false);
   });
 });
+
+describe("shouldAutoRefresh: Keep a pack builds the first one", () => {
+  const ask = (manifest: PackManifest | null, over: object = {}) =>
+    shouldAutoRefresh({
+      mode: "background",
+      manifest,
+      now: NOW,
+      online: true,
+      packing: false,
+      keepPack: true,
+      ...over,
+    });
+
+  it("builds one from nothing, on Wi-Fi, only when asked", () => {
+    expect(ask(null)).toBe(true);
+    expect(ask(null, { keepPack: false })).toBe(false);
+    expect(ask(null, { cellular: true })).toBe(false);
+    expect(ask(null, { cellular: true, allowCellular: true })).toBe(true);
+    expect(ask(null, { mode: "off" })).toBe(false);
+  });
+
+  it("an empty run or a Stop on the first build holds for a staleness window", () => {
+    expect(ask(manifest(60_000, 0))).toBe(false);
+    expect(ask(manifest(PACK_STALE_MS + 1, 0))).toBe(true);
+    const stopped: PackManifest = {
+      packedAt: 0,
+      items: [],
+      session: {
+        startedAt: NOW - 2000,
+        complete: false,
+        endedAt: NOW - 1000,
+        reason: "stopped",
+      },
+    };
+    expect(ask(stopped)).toBe(false);
+    // Cut off before anything landed (left the app): picked up again.
+    expect(
+      ask({
+        ...stopped,
+        session: { ...stopped.session!, reason: "background" },
+      }),
+    ).toBe(true);
+  });
+});

@@ -224,8 +224,9 @@ export async function preemptAutoPack(
  * the manual button (the on-open staleness check and the while-you-browse
  * timer). Always claims the slot as "background" so the UI shows the quiet
  * banner, never the full takeover (that's reserved for a pack the user
- * explicitly asked for). No-ops unless the user opted in, the pack is stale, the
- * device is online, and nothing else is packing. An earlier refresh that was
+ * explicitly asked for). No-ops unless the user opted in, the pack is stale (or
+ * missing, with "Keep a pack" on), the device is online, and nothing else is
+ * packing. An earlier refresh that was
  * cut short (app backgrounded, signal lost) is CONTINUED, not restarted.
  */
 export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
@@ -240,6 +241,7 @@ export async function maybeAutoPack(deps: AutoPackDeps): Promise<void> {
       packing: isPackingNow(),
       cellular: isOnCellular(),
       allowCellular: prefsNow.autoOnCellular,
+      keepPack: prefsNow.keepPack,
     })
   )
     return;

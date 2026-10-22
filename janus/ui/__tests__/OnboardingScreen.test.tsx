@@ -24,6 +24,7 @@ import {
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { loadGroups } from "../../app/feedGroups";
 import { hasSeenHint } from "../../app/hints";
+import { getPackPrefs } from "../../app/packPrefs";
 import { configureAnalytics } from "../../app/analytics";
 import { __setOffline } from "../../app/offline";
 import type { Community, Post } from "../../core/model";
@@ -241,10 +242,13 @@ describe("OnboardingScreen — flows", () => {
     await flush();
     expect(title("Start with a few communities")).toBeTruthy();
     fireEvent.press(screen.getByTestId("onboarding-picks-skip"));
+    expect(title("Something to read offline")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("onboarding-offline-keep"));
     expect(title("Know what's AI before you tap")).toBeTruthy();
     fireEvent.press(screen.getByTestId("onboarding-ailens-later"));
     expect(title("Help improve Janus?")).toBeTruthy();
     fireEvent.press(screen.getByTestId("onboarding-analytics-decline"));
+    expect(getPackPrefs().keepPack).toBe(true);
 
     expect(navigation.reset).toHaveBeenCalledWith({
       index: 0,
@@ -279,6 +283,17 @@ describe("OnboardingScreen — flows", () => {
     expect(settings.shareUsageData).toBe(false);
     expect(settings.defaultScope).toBe("all");
     expect(fetchMock).not.toHaveBeenCalled();
+    // Offline reading is on by default.
+    expect(getPackPrefs().keepPack).toBe(true);
+  });
+
+  it("'Not now' on offline reading leaves Janus to pack only on request", async () => {
+    await renderAt("offline");
+    fireEvent.press(screen.getByTestId("onboarding-offline-no"));
+    expect(title("Know what's AI before you tap")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("onboarding-ailens-later"));
+    fireEvent.press(screen.getByTestId("onboarding-analytics-decline"));
+    expect(getPackPrefs().keepPack).toBe(false);
   });
 
   it("Lemmy only skips Reddit and sets the Lemmy scope", async () => {
@@ -460,7 +475,7 @@ describe("OnboardingScreen — picks", () => {
       },
     ]);
     expect(getFirstRun().choices.picks).toHaveLength(1);
-    expect(title("Know what's AI before you tap")).toBeTruthy();
+    expect(title("Something to read offline")).toBeTruthy();
   });
 
   it("signed-in picks are real follows", async () => {
@@ -559,6 +574,7 @@ describe("OnboardingScreen — AI Lens, privacy, accessibility", () => {
     mockCanRunAiLens.mockReturnValue(false);
     await renderAt("picks", { sources: "lemmy" });
     fireEvent.press(screen.getByTestId("onboarding-picks-skip"));
+    fireEvent.press(screen.getByTestId("onboarding-offline-keep"));
     expect(title("Help improve Janus?")).toBeTruthy();
   });
 
@@ -606,10 +622,10 @@ describe("OnboardingScreen — AI Lens, privacy, accessibility", () => {
     await renderAt("sources");
     const progress = screen.getByTestId("onboarding-progress");
     expect(progress.props.accessibilityRole).toBe("progressbar");
-    expect(progress.props.accessibilityValue.text).toBe("Step 2 of 7");
+    expect(progress.props.accessibilityValue.text).toBe("Step 2 of 8");
     // The title VoiceOver lands on carries it too, as its value (A35).
     expect(title("Where do you read?").props.accessibilityValue).toEqual({
-      text: "Step 2 of 7",
+      text: "Step 2 of 8",
     });
   });
 

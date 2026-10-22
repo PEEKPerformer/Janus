@@ -37,6 +37,7 @@ import {
   type OnboardingStepId,
 } from "../../../app/firstRun";
 import { setAnalyticsEnabled, track } from "../../../app/analytics";
+import { setPackPrefs } from "../../../app/packPrefs";
 import { RECOMMENDED_LEMMY_INSTANCE } from "../../../sources/lemmy/instanceDirectory";
 import { deviceCanRunAiLens } from "./caps";
 import {
@@ -53,6 +54,7 @@ import { RedditStep } from "./steps/RedditStep";
 import { LemmyHomeStep } from "./steps/LemmyHomeStep";
 import { PicksStep } from "./steps/PicksStep";
 import { AiLensStep } from "./steps/AiLensStep";
+import { OfflineStep } from "./steps/OfflineStep";
 import { PrivacyStep } from "./steps/PrivacyStep";
 import { StepProgressContext } from "./StepScaffold";
 
@@ -67,6 +69,7 @@ const STEP_COMPONENTS: Record<
   reddit: RedditStep,
   lemmyHome: LemmyHomeStep,
   picks: PicksStep,
+  offline: OfflineStep,
   aiLens: AiLensStep,
   privacy: PrivacyStep,
 };
@@ -163,14 +166,18 @@ export function OnboardingScreen({ navigation }: Props) {
       const cur = getFirstRun();
       const redditIn = !manager.reddit().account.isGuest;
       const aiLensAt = steps.indexOf("aiLens");
-      const { sources, aiLens, scope, openAiLens } = finishPlan({
+      const offlineAt = steps.indexOf("offline");
+      const { sources, aiLens, scope, openAiLens, keepPack } = finishPlan({
         status,
         reentry: cur.reentry,
         sources: cur.choices.sources,
         redditSignedIn: redditIn,
         aiLens: cur.choices.aiLens,
         aiLensAnswered: aiLensAt >= 0 && index > aiLensAt,
+        offlinePack: cur.choices.offlinePack,
+        offlineAnswered: offlineAt >= 0 && index > offlineAt,
       });
+      if (keepPack !== null) setPackPrefs({ keepPack });
       set({
         ...(scope ? { defaultScope: scope } : {}),
         ...(opts?.analytics !== undefined

@@ -129,6 +129,12 @@ export interface PackPrefs {
    * Wi-Fi). Finishing a cut-off pack always goes ahead.
    */
   autoOnCellular: boolean;
+  /**
+   * Keep a pack on the phone: with none yet, the automatic refresh builds
+   * the first one (else it only refreshes a pack you made). Offered on in
+   * onboarding; deleting the pack turns it off.
+   */
+  keepPack: boolean;
   /** Stop adding threads once the pack reaches this size (MB; 0 = no limit). */
   budgetMB: number;
   /** Delete the pack this many days after it was packed (0 = never; online only). */
@@ -151,6 +157,7 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
   aiScan: false,
   autoRefresh: "background",
   autoOnCellular: false,
+  keepPack: false,
   budgetMB: 0,
   expireDays: 0,
 };
@@ -203,6 +210,7 @@ export function getPackPrefs(): PackPrefs {
           ? parsed.autoRefresh
           : DEFAULT_PACK_PREFS.autoRefresh,
       autoOnCellular: parsed.autoOnCellular === true,
+      keepPack: parsed.keepPack === true,
       budgetMB: snapBudgetMB(
         nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
       ),

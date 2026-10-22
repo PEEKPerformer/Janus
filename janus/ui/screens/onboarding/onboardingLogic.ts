@@ -70,6 +70,9 @@ export function scopeForSources(sources: SourcesChoice): DefaultScope {
  *  - `openAiLens`: push AI Lens over the Feed only for a "Set it up" answered
  *    in THIS run. A re-entry keeps the previous answer in the store, so a
  *    re-entry that never reached the AI Lens step must not act on it.
+ *  - `keepPack`: keep an offline pack. ON unless this run said "Not now" —
+ *    a fresh install that skipped past the step gets one; a re-entry that
+ *    never answered leaves the Plane Mode setting alone (null).
  */
 export function finishPlan(args: {
   status: "done" | "skipped";
@@ -79,11 +82,15 @@ export function finishPlan(args: {
   aiLens?: FirstRunChoices["aiLens"];
   /** This run got past the AI Lens step (so `aiLens` is this run's answer). */
   aiLensAnswered: boolean;
+  offlinePack?: boolean;
+  /** This run got past the offline step (so `offlinePack` is its answer). */
+  offlineAnswered?: boolean;
 }): {
   sources: SourcesChoice;
   aiLens: NonNullable<FirstRunChoices["aiLens"]>;
   scope: DefaultScope | null;
   openAiLens: boolean;
+  keepPack: boolean | null;
 } {
   const sources = finalizeSources(args.sources, args.redditSignedIn);
   const aiLens = args.aiLens ?? "later";
@@ -93,6 +100,11 @@ export function finishPlan(args: {
     aiLens,
     scope: keepScope ? null : scopeForSources(sources),
     openAiLens: aiLens === "setup" && (!args.reentry || args.aiLensAnswered),
+    keepPack: args.offlineAnswered
+      ? args.offlinePack !== false
+      : args.reentry
+        ? null
+        : true,
   };
 }
 

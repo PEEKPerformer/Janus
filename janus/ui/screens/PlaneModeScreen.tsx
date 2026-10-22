@@ -393,7 +393,11 @@ export function PlaneModeScreen({ navigation, route }: Props) {
   const confirmDeletePack = () =>
     Alert.alert(
       "Delete pack?",
-      `Removes ${stats.threads} packed thread${stats.threads === 1 ? "" : "s"} and their saved images. Your recent browsing isn't affected.`,
+      `Removes ${stats.threads} packed thread${stats.threads === 1 ? "" : "s"} and their saved images. Your recent browsing isn't affected.${
+        prefs.keepPack
+          ? " Janus also stops keeping a pack on its own (turn it back on under Staying current)."
+          : ""
+      }`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -401,6 +405,8 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           style: "destructive",
           onPress: () => {
             clearPack();
+            // Deleting means you don't want one now: don't quietly rebuild it.
+            if (prefs.keepPack) patch({ keepPack: false });
             setStorageTick((n) => n + 1);
           },
         },
@@ -471,7 +477,8 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       | "feedSnapshot"
       | "includeImages"
       | "aiScan"
-      | "autoOnCellular",
+      | "autoOnCellular"
+      | "keepPack",
   ) => (
     <ToggleRow
       label={label}
@@ -784,6 +791,13 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           disabled={packing}
           testID="pack-auto-refresh"
         />
+        {prefs.autoRefresh !== "off"
+          ? toggle(
+              "Keep a pack on my phone",
+              "With no pack, Janus builds one on Wi-Fi while you browse",
+              "keepPack",
+            )
+          : null}
         {prefs.autoRefresh !== "off"
           ? toggle(
               "Refresh on cellular",

@@ -228,13 +228,14 @@ describe("onboardingSteps", () => {
   const capable = { aiLensCapable: true };
   const incapable = { aiLensCapable: false };
 
-  it("both sources on a capable device: all 7", () => {
+  it("both sources on a capable device: all 8", () => {
     expect(onboardingSteps({ sources: "both" }, capable)).toEqual([
       "welcome",
       "sources",
       "reddit",
       "lemmyHome",
       "picks",
+      "offline",
       "aiLens",
       "privacy",
     ]);
@@ -246,6 +247,7 @@ describe("onboardingSteps", () => {
       "sources",
       "lemmyHome",
       "picks",
+      "offline",
       "privacy",
     ]);
   });
@@ -255,6 +257,7 @@ describe("onboardingSteps", () => {
       "welcome",
       "sources",
       "reddit",
+      "offline",
       "aiLens",
       "privacy",
     ]);
