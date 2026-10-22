@@ -73,8 +73,25 @@ export const PACK_SORT_LABELS: Record<PackSort, string> = {
 
 const PACK_SORTS = Object.keys(PACK_SORT_LABELS) as PackSort[];
 
-/** Size budgets offered for a pack (MB; 0 = no limit). */
-export const PACK_BUDGETS_MB = [100, 300, 1000] as const;
+/**
+ * Max sizes offered for a pack (MB; 0 = no limit). A ceiling, not a target:
+ * with screen-sized images a thread is ~0.2 MB, so even the biggest plan
+ * (200 feed posts per network, 12 communities x 100) lands near 350 MB. The
+ * old 300 MB / 1 GB choices promised sizes no pack reached; stored values
+ * snap to these on read.
+ */
+export const PACK_BUDGETS_MB = [100, 250, 500] as const;
+/** Home-feed posts per network a pack can take. */
+export const PACK_FEED_LIMITS = [25, 50, 100, 200] as const;
+/** Posts per community a pack can take. */
+export const PACK_COMMUNITY_LIMITS = [10, 25, 50, 100] as const;
+
+/** A stored budget as one of {@link PACK_BUDGETS_MB}: the largest not above it. */
+export function snapBudgetMB(mb: number): number {
+  if (mb <= 0) return 0;
+  const fit = PACK_BUDGETS_MB.filter((o) => o <= mb);
+  return fit.length ? fit[fit.length - 1] : PACK_BUDGETS_MB[0];
+}
 /** Auto-delete choices (days; 0 = never). */
 export const PACK_EXPIRE_DAYS = [0, 3, 7, 14] as const;
 
@@ -186,7 +203,9 @@ export function getPackPrefs(): PackPrefs {
           ? parsed.autoRefresh
           : DEFAULT_PACK_PREFS.autoRefresh,
       autoOnCellular: parsed.autoOnCellular === true,
-      budgetMB: nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
+      budgetMB: snapBudgetMB(
+        nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
+      ),
       expireDays: nonNegative(parsed.expireDays, DEFAULT_PACK_PREFS.expireDays),
     };
   } catch {

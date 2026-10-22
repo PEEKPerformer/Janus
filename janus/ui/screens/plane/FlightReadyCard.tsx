@@ -43,9 +43,10 @@ export function FlightReadyCard({
   onPack: () => void;
 }) {
   const t = useTheme();
+  // What the pack will actually be — the max size is only a ceiling.
   const summary = [
-    `~${estimate.threads} threads`,
-    `~${formatBytes(estimate.bytes)}`,
+    `About ${formatBytes(estimate.bytes)}`,
+    `${estimate.threads} threads`,
     `~${estimate.minutes} min`,
   ].join(" · ");
   return (
@@ -64,7 +65,7 @@ export function FlightReadyCard({
         read with zero signal.
       </JText>
       <SegmentedControl
-        label="Pack size"
+        label="Pack up to"
         value={String(budgetMB)}
         options={BUDGET_OPTIONS}
         onChange={(v) => onBudget(Number(v))}

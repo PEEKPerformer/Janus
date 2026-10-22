@@ -162,8 +162,8 @@ describe("PlaneModeScreen", () => {
       expect(
         screen.getByTestId("pack-smart-estimate").props.children.join(""),
       ).toMatch(/your feed/);
-      fireEvent.press(screen.getByLabelText("Pack size: 1 GB"));
-      expect(getPackPrefs().budgetMB).toBe(1000);
+      fireEvent.press(screen.getByLabelText("Pack up to: 500 MB"));
+      expect(getPackPrefs().budgetMB).toBe(500);
     });
 
     it("summarizes what's onboard, and offers Continue for an interrupted pack", async () => {

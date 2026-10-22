@@ -1,4 +1,10 @@
-import { COMMUNITY_CAP, type PackCommunity, type PackPrefs } from "./packPrefs";
+import {
+  COMMUNITY_CAP,
+  PACK_COMMUNITY_LIMITS,
+  PACK_FEED_LIMITS,
+  type PackCommunity,
+  type PackPrefs,
+} from "./packPrefs";
 import {
   packContentAt,
   type PackedItem,
@@ -20,12 +26,16 @@ export const DEFAULT_TEXT_BYTES_PER_THREAD = 45_000;
 export const DEFAULT_IMAGE_BYTES_PER_THREAD = 300_000;
 /** Below this many measured rows, keep the defaults (one gallery skews it). */
 const MIN_SAMPLE = 10;
-/** Wall-clock per thread (pace + comments call + images). */
-export const MS_PER_THREAD_IMAGES = 1500;
-export const MS_PER_THREAD_TEXT = 1000;
+/**
+ * Wall-clock per thread (pace + comments call + images), from real packs:
+ * the first full pack took 1717 s for 424 threads with images (~4 s each,
+ * the request budget's pacing included).
+ */
+export const MS_PER_THREAD_IMAGES = 4000;
+export const MS_PER_THREAD_TEXT = 2500;
 
-const FEED_LIMIT_OPTIONS = [25, 50, 100] as const;
-const COMMUNITY_LIMIT_OPTIONS = [10, 25, 50] as const;
+const FEED_LIMIT_OPTIONS = PACK_FEED_LIMITS;
+const COMMUNITY_LIMIT_OPTIONS = PACK_COMMUNITY_LIMITS;
 
 export interface PerThreadBytes {
   text: number;

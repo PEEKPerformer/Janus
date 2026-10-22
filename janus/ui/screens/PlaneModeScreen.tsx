@@ -44,6 +44,8 @@ import {
   setPackPrefs,
   togglePackCommunity,
   PACK_BUDGETS_MB,
+  PACK_COMMUNITY_LIMITS,
+  PACK_FEED_LIMITS,
   PACK_FREQUENT_LIMITS,
   PACK_REFRESH_LABELS,
   PACK_SORT_LABELS,
@@ -96,13 +98,11 @@ import { PackedRow } from "./plane/PackedRow";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PlaneMode">;
 
-const FEED_LIMITS: readonly ChoiceOption<string>[] = [25, 50, 100].map((n) => ({
-  id: String(n),
-  label: String(n),
-}));
-const COMMUNITY_LIMITS: readonly ChoiceOption<string>[] = [10, 25, 50].map(
+const FEED_LIMITS: readonly ChoiceOption<string>[] = PACK_FEED_LIMITS.map(
   (n) => ({ id: String(n), label: String(n) }),
 );
+const COMMUNITY_LIMITS: readonly ChoiceOption<string>[] =
+  PACK_COMMUNITY_LIMITS.map((n) => ({ id: String(n), label: String(n) }));
 const FREQUENT_LIMITS: readonly ChoiceOption<string>[] =
   PACK_FREQUENT_LIMITS.map((n) => ({ id: String(n), label: String(n) }));
 const AUTO_REFRESH: readonly ChoiceOption<PackPrefs["autoRefresh"]>[] = (
@@ -123,7 +123,7 @@ const SIZE_LIMITS: readonly ChoiceOption<string>[] = [
   ...PACK_BUDGETS_MB.map((mb) => ({ id: String(mb), label: budgetLabel(mb) })),
 ];
 /** The flight card's budget when the user hasn't picked one. */
-const DEFAULT_SMART_BUDGET_MB = 300;
+const DEFAULT_SMART_BUDGET_MB = 250;
 
 const AUTO_REFRESH_FOOTER: Record<PackPrefs["autoRefresh"], string> = {
   off: "Janus only packs when you tap Pack. A pack that gets cut off waits for you to tap Continue.",
@@ -738,7 +738,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
         header="Options"
         footer={
           prefs.budgetMB
-            ? `Packing stops once the pack reaches ${budgetLabel(prefs.budgetMB)} — Read Later and Saved come first.`
+            ? `A ceiling, not a target: packing stops if the pack reaches ${budgetLabel(prefs.budgetMB)} (Read Later and Saved come first). These settings come to about ${formatBytes(customEstimate.bytes)}.`
             : undefined
         }
       >
@@ -755,7 +755,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
             )
           : null}
         <SegmentedRow
-          label="Size limit"
+          label="Max size"
           value={String(prefs.budgetMB)}
           options={SIZE_LIMITS}
           onChange={(v) => patch({ budgetMB: Number(v) })}

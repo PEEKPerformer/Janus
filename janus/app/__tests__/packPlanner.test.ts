@@ -65,7 +65,7 @@ describe("estimatePack", () => {
   it("sizes threads with or without images", () => {
     expect(
       estimatePack({ threads: 100, includeImages: true, perThread }),
-    ).toEqual({ threads: 100, bytes: 25_000_000, minutes: 3, capped: false });
+    ).toEqual({ threads: 100, bytes: 25_000_000, minutes: 7, capped: false });
     expect(
       estimatePack({ threads: 100, includeImages: false, perThread }).bytes,
     ).toBe(5_000_000);
@@ -103,18 +103,23 @@ describe("planSmartPack", () => {
     perThread: defaults,
   };
 
-  it("300 MB: everything deliberate, a full feed, and favorites with images", () => {
-    const plan = planSmartPack({ ...base, budgetMB: 300, favorites: fav(6) });
+  it("250 MB: everything deliberate, a full feed, and favorites with images", () => {
+    const plan = planSmartPack({ ...base, budgetMB: 250, favorites: fav(6) });
     expect(plan).toMatchObject({
       readLater: true,
       series: true,
       feedSnapshot: true,
       includeImages: true,
-      budgetMB: 300,
+      budgetMB: 250,
       feedLimit: 100,
       communityLimit: 50,
     });
     expect(plan.communities).toHaveLength(6);
+  });
+
+  it("500 MB: the top size raises the caps so the room gets used", () => {
+    const plan = planSmartPack({ ...base, budgetMB: 500, favorites: fav(6) });
+    expect(plan).toMatchObject({ feedLimit: 200, communityLimit: 100 });
   });
 
   it("100 MB: smaller limits that still fit", () => {

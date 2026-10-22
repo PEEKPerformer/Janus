@@ -105,6 +105,22 @@ describe("packPrefs (extent & contexts persistence)", () => {
     expect(getPackPrefs().autoRefresh).toBe("onOpen");
   });
 
+  it("snaps a stored max size to the sizes a pack can reach", () => {
+    const store = (
+      globalThis as unknown as { __mmkvById: Map<string, Map<string, string>> }
+    ).__mmkvById.get("janus.packPrefs.v1")!;
+    for (const [stored, read] of [
+      [1000, 500],
+      [300, 250],
+      [100, 100],
+      [50, 100],
+      [0, 0],
+    ]) {
+      store.set("prefs", JSON.stringify({ budgetMB: stored }));
+      expect(getPackPrefs().budgetMB).toBe(read);
+    }
+  });
+
   it("packs Mix by default and drops an unknown stored sort", () => {
     expect(getPackPrefs().packSort).toBe("mix");
     setPackPrefs({ packSort: "topWeek" });
