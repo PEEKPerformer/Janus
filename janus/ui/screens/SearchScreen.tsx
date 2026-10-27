@@ -24,6 +24,12 @@ import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { interleave } from "../unifiedFeed";
 import { track } from "../../app/analytics";
+import { Banner } from "../components/Banner";
+import {
+  describePartialFailures,
+  failureCode,
+  type SourceFailure,
+} from "../feedFailures";
 import { compactNumber, spokenCount } from "../format";
 import { announce, visuallyHidden } from "../a11y";
 import { isHttpUrl } from "../links";
@@ -132,6 +138,9 @@ export function SearchScreen({ navigation, route }: Props) {
   const [error, setError] = useState<Error>();
   // Bumped by ErrorView's "Try again" to re-run the current search.
   const [retryNonce, setRetryNonce] = useState(0);
+  // Sources that failed while another answered: a mixed search used to drop
+  // them silently, so a Reddit failure read as "Reddit has no results".
+  const [failures, setFailures] = useState<SourceFailure[]>([]);
   const [trending, setTrending] = useState<Community[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const reqId = useRef(0);
@@ -220,6 +229,7 @@ export function SearchScreen({ navigation, route }: Props) {
     const id = ++reqId.current;
     setLoading(true);
     setError(undefined);
+    setFailures([]);
     // The typing debounce already happened (onChangeText); this just keeps
     // the network kick-off out of the render/commit that set `query`.
     const timer = setTimeout(async () => {
@@ -242,6 +252,23 @@ export function SearchScreen({ navigation, route }: Props) {
         const lists = settled.map((r) =>
           r.status === "fulfilled" ? r.value.items : [],
         );
+        const failed: SourceFailure[] = settled.flatMap((r, i) =>
+          r.status === "rejected"
+            ? [
+                {
+                  key: sources[i],
+                  source: sources[i],
+                  instance: adapters[sources[i]].instance,
+                  guest: adapters[sources[i]].account.isGuest,
+                  error:
+                    r.reason instanceof Error
+                      ? r.reason
+                      : new Error(String(r.reason)),
+                },
+              ]
+            : [],
+        );
+        if (failed.length < sources.length) setFailures(failed);
         const merged =
           lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0];
         startTransition(() =>
@@ -262,6 +289,10 @@ export function SearchScreen({ navigation, route }: Props) {
           sources: sources.length,
           result_count: merged.length,
           zero_results: merged.length === 0,
+          failed_sources: failed.length,
+          failed_codes: failed
+            .map((f) => `${f.source}:${failureCode(f.error)}`)
+            .join(","),
         });
         if (
           merged.length === 0 &&
@@ -712,6 +743,21 @@ export function SearchScreen({ navigation, route }: Props) {
           ListHeaderComponent={
             showTrending && trending.length > 0 ? (
               <SectionHeader title="Trending communities" first />
+            ) : !showTrending && failures.length > 0 ? (
+              <Banner
+                compact
+                tone="warning"
+                icon="cloud-offline-outline"
+                message={describePartialFailures(
+                  failures,
+                  sources.filter((s) => !failures.some((f) => f.source === s)),
+                )}
+                secondaryAction={{
+                  label: "Retry",
+                  onPress: () => setRetryNonce((n) => n + 1),
+                }}
+                testID="search-partial-failure"
+              />
             ) : null
           }
           ListEmptyComponent={

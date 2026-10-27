@@ -42,7 +42,8 @@
  *   reel_opened              source
  *   feed_layout              layout, density
  *   vote                     source, target, dir
- *   search_performed         scope, unified, sources, result_count, zero_results
+ *   search_performed         scope, unified, sources, result_count, zero_results,
+ *                            failed_sources, failed_codes
  *   comment_submitted        source, top_level
  *   post_created             source, kind, nsfw
  *   post_edited              source
@@ -139,6 +140,10 @@ export const EVENT_SCHEMA = {
     sources: N,
     result_count: N,
     zero_results: B,
+    /** Sources that failed while others answered (or all did). */
+    failed_sources: N,
+    /** Their error codes, e.g. "reddit:RATE_LIMITED" (no query text). */
+    failed_codes: S,
   },
   comment_submitted: { source: S, top_level: B },
   post_created: { source: S, kind: S, nsfw: B },

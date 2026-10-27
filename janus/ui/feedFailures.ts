@@ -92,6 +92,11 @@ function codeOf(e: Error): string | undefined {
   return e instanceof JanusError ? e.code : undefined;
 }
 
+/** A failure's error code for telemetry ("RATE_LIMITED", "NETWORK", …; "OTHER"). */
+export function failureCode(e: Error): string {
+  return codeOf(e) ?? "OTHER";
+}
+
 /** A guest's Reddit was refused: the expected anonymous-API block. */
 export function isGuestRedditBlock(f: SourceFailure): boolean {
   return (

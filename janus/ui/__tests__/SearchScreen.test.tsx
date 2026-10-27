@@ -1,6 +1,7 @@
 import React from "react";
 import { screen, fireEvent, waitFor } from "@testing-library/react-native";
 import { SearchScreen } from "../screens/SearchScreen";
+import { RateLimitError } from "../../core/errors";
 import {
   renderWithAdapters,
   makeAdapters,
@@ -128,6 +129,40 @@ describe("SearchScreen", () => {
     expect(await screen.findByText("A reddit hit")).toBeTruthy();
     await waitFor(() => expect(lemmySearch).toHaveBeenCalled());
     expect(redditSearch).toHaveBeenCalled();
+  });
+
+  it("says when Reddit failed in an All search instead of dropping it silently", async () => {
+    let fail = true;
+    const redditPost = {
+      ...posts[0],
+      id: "reddit:www.reddit.com:post:z",
+      source: "reddit" as const,
+      title: "A reddit hit",
+    };
+    const redditSearch = jest.fn(async () => {
+      if (fail) throw new RateLimitError(30);
+      return { items: [redditPost] };
+    });
+    const adapters = makeAdapters({
+      reddit: { search: redditSearch },
+      lemmy: { search: jest.fn(async () => ({ items: [posts[0]] })) },
+    });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "all",
+    });
+
+    fireEvent.changeText(screen.getByLabelText("Search"), "killshot 2");
+    expect(
+      await screen.findByText(
+        "Reddit isn't loading (rate-limited). Showing Lemmy only.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    fail = false;
+    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("A reddit hit")).toBeTruthy();
+    expect(screen.queryByTestId("search-partial-failure")).toBeNull();
   });
 
   it("Top sort exposes the labeled time-window sheet and re-searches", async () => {
