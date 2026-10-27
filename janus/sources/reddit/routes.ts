@@ -1,0 +1,385 @@
+import { createMMKV } from "react-native-mmkv";
+
+import {
+  ForbiddenError,
+  NotAuthenticatedError,
+  ParseError,
+} from "../../core/errors";
+import type { RedditTransport, RequestOptions } from "./transport";
+
+/**
+ * Which Reddit host serves each kind of read, and what to do when Reddit
+ * blocks one.
+ *
+ * Reddit is closing third-party paths one endpoint at a time, without
+ * notice. Since Oct 2026 www.reddit.com 403s `/search.json` and
+ * `/api/info.json` for a logged-in session ("blocked by network
+ * security") while listings and threads still work. oauth.reddit.com serves
+ * the same JSON to the same session cookie when there is no bearer
+ * (Apollo-Reborn #1557). old.reddit.com does too, but only for accounts that
+ * used Old Reddit lately, and it is being retired. The next block will land
+ * somewhere else.
+ *
+ * So every JSON GET the adapter makes to www goes through a route table:
+ *  - Each op (search, listing, comments, …; {@link classifyPath}) has an
+ *    ordered list of hosts. A request tries them in order and falls through
+ *    on a BLOCK (403, an HTML page where JSON was expected, a login wall), so
+ *    the user gets an answer even while a host goes dark.
+ *  - Blocks count per account + op + host. Three in a row cool the host down
+ *    for that op for 1 h, doubling up to 8 h, so a dead host stops costing a
+ *    wasted request on every call. A success resets it. Persisted.
+ *  - A rate limit, lost signal, a cancel or a real 404 never fall through:
+ *    another host wouldn't fix them and would only spend more of the budget.
+ *  - Writes are never routed or resent.
+ *  - Order can be changed without a release: {@link setRouteOverrides}
+ *    takes a validated list per op (fetched by app/redditRoutesRemote.ts).
+ *    An override can only reorder or drop known hosts, never add a URL.
+ *
+ * Same JSON, same session, same User-Agent on every host. Nothing here
+ * impersonates another client. It just asks the hosts Reddit itself serves.
+ */
+
+export type RedditRoute = "www" | "oauth" | "old";
+/** Search's last resort: Reddit's own search page (searchPage.ts). */
+export type SearchRoute = RedditRoute | "page";
+
+export type RouteOp =
+  | "search"
+  | "info"
+  | "listing"
+  | "comments"
+  | "user"
+  | "inbox"
+  | "subreddits"
+  | "multi"
+  | "community"
+  | "other";
+
+export const ROUTE_OPS: readonly RouteOp[] = [
+  "search",
+  "info",
+  "listing",
+  "comments",
+  "user",
+  "inbox",
+  "subreddits",
+  "multi",
+  "community",
+  "other",
+];
+
+const HOSTS: Record<RedditRoute, string> = {
+  www: "https://www.reddit.com",
+  oauth: "https://oauth.reddit.com",
+  old: "https://old.reddit.com",
+};
+
+/**
+ * Built-in order. www first where it still works, oauth (cookie, no
+ * bearer) next, old last (being retired). Search and info lead with oauth:
+ * www blocks both.
+ */
+export const DEFAULT_ROUTES: Record<RouteOp, readonly SearchRoute[]> = {
+  search: ["oauth", "old", "page"],
+  info: ["oauth", "old", "www"],
+  listing: ["www", "oauth", "old"],
+  comments: ["www", "oauth", "old"],
+  user: ["www", "oauth", "old"],
+  inbox: ["www", "oauth", "old"],
+  subreddits: ["www", "oauth", "old"],
+  multi: ["www", "oauth", "old"],
+  community: ["www", "oauth", "old"],
+  other: ["www", "oauth", "old"],
+};
+
+/** What a www JSON path is, for routing. Pure. */
+export function classifyPath(path: string): RouteOp {
+  const p = path.split("?")[0].replace(/\.json$/, "");
+  if (/^\/(r\/[^/]+\/|user\/[^/]+\/m\/[^/]+\/)?search\/?$/.test(p))
+    return "search";
+  if (/^\/api\/info\/?$/.test(p) || /^\/by_id\//.test(p)) return "info";
+  if (/^\/(r\/[^/]+\/)?comments\//.test(p)) return "comments";
+  if (/^\/message\//.test(p)) return "inbox";
+  if (/^\/subreddits\//.test(p)) return "subreddits";
+  if (/^\/api\/multi\//.test(p)) return "multi";
+  if (/^\/r\/[^/]+\/(about|wiki|api\/link_flair)/.test(p)) return "community";
+  if (/^\/(users?)\//.test(p) && !/\/m\//.test(p)) return "user";
+  if (
+    /^\/(best|hot|new|top|rising|controversial)?\/?$/.test(p) ||
+    /^\/r\/[^/]+(\/(best|hot|new|top|rising|controversial))?\/?$/.test(p) ||
+    /^\/user\/[^/]+\/m\/[^/]+(\/[a-z]+)?\/?$/.test(p)
+  )
+    return "listing";
+  return "other";
+}
+
+/** A failure that means "this host refused", worth trying the next one. */
+export function isRouteBlock(e: unknown): boolean {
+  return (
+    e instanceof ForbiddenError ||
+    e instanceof ParseError ||
+    e instanceof NotAuthenticatedError
+  );
+}
+
+// --- Health ------------------------------------------------------------------
+
+/** Blocks in a row before a host cools down for an op. */
+export const BLOCKS_TO_COOL = 3;
+export const COOLDOWN_BASE_MS = 60 * 60 * 1000;
+export const COOLDOWN_MAX_MS = 8 * 60 * 60 * 1000;
+
+interface Health {
+  /** Consecutive blocks. */
+  blocks: number;
+  /** Skip this host until then. */
+  until?: number;
+  /** The last cooldown's length (the next one doubles it). */
+  lastMs?: number;
+}
+
+export interface RouteStore {
+  get(key: string): string | undefined;
+  set(key: string, value: string): void;
+  clear(): void;
+}
+
+function mmkvStore(): RouteStore {
+  const s = createMMKV({ id: "janus.redditRoutes.v1" });
+  return {
+    get: (k) => s.getString(k),
+    set: (k, v) => s.set(k, v),
+    clear: () => s.clearAll(),
+  };
+}
+
+/** A route event worth reporting: a host blocked, a fallback that answered. */
+export interface RouteEvent {
+  op: RouteOp;
+  route: SearchRoute;
+  outcome: "blocked" | "cooled" | "fallback_ok";
+  /** The error code for blocked/cooled ("FORBIDDEN", "PARSE", …). */
+  code?: string;
+}
+
+let store: RouteStore | null = null;
+const getStore = () => (store ??= mmkvStore());
+let overrides: Partial<Record<RouteOp, SearchRoute[]>> = {};
+let onEvent: ((e: RouteEvent) => void) | undefined;
+let now: () => number = Date.now;
+/** Each event reported once per process per op + route + outcome. */
+const reported = new Set<string>();
+
+function report(e: RouteEvent): void {
+  const k = `${e.op}|${e.route}|${e.outcome}`;
+  if (reported.has(k)) return;
+  reported.add(k);
+  try {
+    onEvent?.(e);
+  } catch {
+    /* telemetry must never break a request */
+  }
+}
+
+const healthKey = (account: string, op: RouteOp, route: SearchRoute) =>
+  `${account.toLowerCase()}|${op}|${route}`;
+
+function readHealth(key: string): Health {
+  try {
+    const raw = getStore().get(key);
+    const h = raw ? (JSON.parse(raw) as Health) : null;
+    return h && typeof h.blocks === "number" ? h : { blocks: 0 };
+  } catch {
+    return { blocks: 0 };
+  }
+}
+
+function writeHealth(key: string, h: Health): void {
+  try {
+    getStore().set(key, JSON.stringify(h));
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** A host answered for this op: forget its blocks. */
+export function noteRouteOk(
+  account: string,
+  op: RouteOp,
+  route: SearchRoute,
+): void {
+  const key = healthKey(account, op, route);
+  const h = readHealth(key);
+  if (h.blocks || h.until || h.lastMs) writeHealth(key, { blocks: 0 });
+}
+
+/** A host refused this op. The third block in a row starts a cooldown. */
+export function noteRouteBlocked(
+  account: string,
+  op: RouteOp,
+  route: SearchRoute,
+  code?: string,
+): void {
+  const key = healthKey(account, op, route);
+  const h = readHealth(key);
+  const blocks = h.blocks + 1;
+  report({ op, route, outcome: "blocked", code });
+  if (blocks < BLOCKS_TO_COOL) {
+    writeHealth(key, { ...h, blocks });
+    return;
+  }
+  const ms = h.lastMs
+    ? Math.min(COOLDOWN_MAX_MS, h.lastMs * 2)
+    : COOLDOWN_BASE_MS;
+  writeHealth(key, { blocks: 0, until: now() + ms, lastMs: ms });
+  report({ op, route, outcome: "cooled", code });
+}
+
+/** Whether a host is cooling down for this op. */
+export function isRouteCooling(
+  account: string,
+  op: RouteOp,
+  route: SearchRoute,
+): boolean {
+  const until = readHealth(healthKey(account, op, route)).until;
+  return until !== undefined && until > now();
+}
+
+/** The configured order for an op (override, else the built-in one). */
+export function routeOrder(op: RouteOp): readonly SearchRoute[] {
+  return overrides[op] ?? DEFAULT_ROUTES[op];
+}
+
+/**
+ * The hosts to try now for an op: its order minus hosts cooling down. When
+ * every one is cooling, the order's first (a dead path still gets probed,
+ * so a reopened host is noticed).
+ */
+export function routesToTry(account: string, op: RouteOp): SearchRoute[] {
+  const order = routeOrder(op);
+  const live = order.filter((r) => !isRouteCooling(account, op, r));
+  return live.length ? live : order.slice(0, 1);
+}
+
+/**
+ * Install remotely fetched orders. Validates: known ops only, known routes
+ * only, `page` only for search, no duplicates, at least one route. Invalid
+ * entries are dropped. `{}` restores the built-in order.
+ */
+export function setRouteOverrides(raw: unknown): void {
+  const next: Partial<Record<RouteOp, SearchRoute[]>> = {};
+  const ops =
+    raw && typeof raw === "object"
+      ? ((raw as { ops?: unknown }).ops as Record<string, unknown> | undefined)
+      : undefined;
+  if (ops && typeof ops === "object") {
+    for (const [op, routes] of Object.entries(ops)) {
+      if (!(ROUTE_OPS as readonly string[]).includes(op)) continue;
+      if (!Array.isArray(routes)) continue;
+      const ok = routes.filter(
+        (r): r is SearchRoute =>
+          r === "www" ||
+          r === "oauth" ||
+          r === "old" ||
+          (r === "page" && op === "search"),
+      );
+      const unique = [...new Set(ok)];
+      if (unique.length) next[op as RouteOp] = unique;
+    }
+  }
+  overrides = next;
+}
+
+/** Report route events (blocked / cooled / fallback that answered). */
+export function setRouteEventHandler(fn?: (e: RouteEvent) => void): void {
+  onEvent = fn;
+}
+
+/** Test seam: a store, a clock, and a clean slate. */
+export function __resetRoutesForTests(
+  opts: {
+    store?: RouteStore;
+    now?: () => number;
+  } = {},
+): void {
+  store = opts.store ?? null;
+  now = opts.now ?? Date.now;
+  overrides = {};
+  onEvent = undefined;
+  reported.clear();
+  try {
+    getStore().clear();
+  } catch {
+    /* ignore */
+  }
+}
+
+// --- The routed transport ----------------------------------------------------
+
+const WWW_PREFIX = `${HOSTS.www}/`;
+
+/** `url` with its www host swapped for `route`'s. */
+export function rehost(url: string, route: RedditRoute): string {
+  return url.startsWith(WWW_PREFIX)
+    ? `${HOSTS[route]}${url.slice(HOSTS.www.length)}`
+    : url;
+}
+
+/**
+ * `inner` with every routable request (a JSON GET to www.reddit.com) sent
+ * through the route table for `account()`'s session. Everything else passes
+ * straight through.
+ */
+export function routedTransport(
+  inner: RedditTransport,
+  account: () => string,
+): RedditTransport {
+  const view = Object.create(inner) as RedditTransport;
+  view.request = async <T = unknown>(
+    url: string,
+    options: RequestOptions = {},
+  ): Promise<T> => {
+    const method = (options.method ?? "GET").toUpperCase();
+    if (
+      method !== "GET" ||
+      options.parse === "text" ||
+      !url.startsWith(WWW_PREFIX)
+    )
+      return inner.request<T>(url, options);
+    const path = url.slice(HOSTS.www.length);
+    const op = classifyPath(path);
+    const who = account();
+    const json = (rs: readonly SearchRoute[]) =>
+      rs.filter((r): r is RedditRoute => r !== "page");
+    let routes = json(routesToTry(who, op));
+    // Every JSON host is cooling: still probe the first one.
+    if (!routes.length) routes = json(routeOrder(op)).slice(0, 1);
+    if (!routes.length) return inner.request<T>(url, options);
+    let first: unknown;
+    for (const [i, route] of routes.entries()) {
+      try {
+        const res = await inner.request<T>(rehost(url, route), options);
+        noteRouteOk(who, op, route);
+        if (i > 0) report({ op, route, outcome: "fallback_ok" });
+        return res;
+      } catch (e) {
+        if (!isRouteBlock(e) || options.signal?.aborted) throw e;
+        first ??= e;
+        noteRouteBlocked(
+          who,
+          op,
+          route,
+          (e as { code?: string }).code ?? "BLOCKED",
+        );
+      }
+    }
+    // Every host refused: the first host's error (its wording, e.g. a
+    // guest's "Reddit needs sign-in", is the one the UI knows).
+    throw first;
+  };
+  view.at = (priority) =>
+    typeof inner.at === "function"
+      ? routedTransport(inner.at(priority), account)
+      : view;
+  return view;
+}

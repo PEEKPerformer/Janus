@@ -30,6 +30,11 @@ import type { RateLimitInfo } from "./core/errors";
 import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
 import { onForeground } from "./app/foregroundClock";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
+import {
+  applyStoredRedditRoutes,
+  refreshRedditRoutes,
+} from "./app/redditRoutesRemote";
+import { setRouteEventHandler } from "./sources/reddit/routes";
 // Defines the background inbox-check task at module scope: a background
 // fetch launch must find it before the root component mounts.
 import "./app/notify/background";
@@ -61,6 +66,23 @@ const reportRateLimit =
       cooldown_s: i.cooldownSeconds,
       has_retry_after: i.retryAfterSeconds !== undefined,
     });
+
+// Reddit route table (sources/reddit/routes.ts): the last fetched order now,
+// a fresh copy when it's due, and an event whenever Reddit refuses a host
+// for a kind of read — the early warning for its next block.
+if (!DEMO) {
+  applyStoredRedditRoutes();
+  void refreshRedditRoutes();
+  onForeground(() => void refreshRedditRoutes());
+  setRouteEventHandler((e) =>
+    track("reddit_route", {
+      op: e.op,
+      route: e.route,
+      outcome: e.outcome,
+      code: e.code ?? "",
+    }),
+  );
+}
 
 // One-time: turn on flagging of human/too-short verdicts for existing installs.
 if (!DEMO) migrateAiLensPolicy();

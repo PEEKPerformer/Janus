@@ -31,6 +31,9 @@
  *                            (foreground time only), backgrounded, count,
  *                            source (reddit|lemmy|mixed), sources_failed
  *   rate_limited             source, retry_after_s, cooldown_s, has_retry_after
+ *   reddit_route             op, route, outcome (blocked|cooled|fallback_ok),
+ *                            code — Reddit refusing a host for a kind of read
+ *                            (once per process per op+route+outcome)
  *   ai_lens_ready            backend, coreml_skip, coreml_crashes, sha (model)
  *   ai_verdict               index, confidence_bucket, trigger, surface
  *   ai_lens_judged (≤1/day)  posts, comments, judged, ai_share, too_short
@@ -103,6 +106,7 @@ export const EVENT_SCHEMA = {
     cooldown_s: N,
     has_retry_after: B,
   },
+  reddit_route: { op: S, route: S, outcome: S, code: S },
   ai_lens_ready: { backend: S, coreml_skip: S, coreml_crashes: N, sha: S },
   ai_verdict: { index: N, confidence_bucket: S, trigger: S, surface: S },
   ai_lens_judged: {

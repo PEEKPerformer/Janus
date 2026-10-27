@@ -5,6 +5,7 @@ import CookieManager from "@preeternal/react-native-cookie-manager";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { AccountRef, LoginInput } from "../../core/adapter";
+import { REDDIT_USER_AGENT } from "../../sources/reddit/userAgent";
 import { useTheme } from "../theme";
 import { announce, focusOn, useAnnounce } from "../a11y";
 import { Button } from "./Button";
@@ -153,6 +154,9 @@ export function RedditLoginModal({
               }}
               sharedCookiesEnabled
               thirdPartyCookiesEnabled
+              // The same Safari UA the app's Reddit requests send, so the
+              // session is issued to the "browser" that will use it.
+              userAgent={REDDIT_USER_AGENT}
               onLoadStart={(e) => {
                 const url = e.nativeEvent.url;
                 if (!ALLOWED_URLS.some((u) => url.includes(u))) finish();

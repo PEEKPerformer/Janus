@@ -1,7 +1,8 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { RedditAdapter, __resetOldRedditForTests } from "../reddit-adapter";
+import { RedditAdapter } from "../reddit-adapter";
+import { __resetRoutesForTests } from "../routes";
 import type { RedditTransport } from "../transport";
 import { rid } from "../mappers/shared";
 import {
@@ -42,7 +43,7 @@ describe("RedditAdapter.search posts", () => {
   });
 });
 
-describe("RedditAdapter.search: old.reddit.com JSON, then Reddit's search page", () => {
+describe("RedditAdapter.search: oauth, then old.reddit.com JSON, then Reddit's search page", () => {
   const listing = {
     data: {
       children: [{ kind: "t3", data: { name: "t3_p1" } }],
@@ -65,49 +66,64 @@ describe("RedditAdapter.search: old.reddit.com JSON, then Reddit's search page",
     } as unknown as RedditTransport;
     return { adapter: new RedditAdapter({ transport }), urls };
   };
-  beforeEach(() => __resetOldRedditForTests());
+  beforeEach(() => __resetRoutesForTests());
 
-  it("asks old.reddit.com's JSON first, and pages on it", async () => {
+  it("asks oauth.reddit.com's JSON first (www blocks search), and pages on it", async () => {
     const { adapter, urls } = adapterWith(() => listing);
     const page = await adapter.search("killshot 2", "posts", {});
-    expect(urls[0]).toMatch(/^https:\/\/old\.reddit\.com\/search\.json\?/);
+    expect(urls[0]).toMatch(/^https:\/\/oauth\.reddit\.com\/search\.json\?/);
     expect(page.nextCursor).toBe("j:t3_p1");
     await adapter.search("killshot 2", "posts", { cursor: page.nextCursor });
     expect(urls[1]).toContain("after=t3_p1");
   });
 
-  it("falls back to Reddit's search page, and skips old.reddit.com after that", async () => {
+  it("falls back host by host to Reddit's search page", async () => {
     const { adapter, urls } = adapterWith((u) =>
-      u.includes("old.reddit.com") ? new ForbiddenError() : partialHtml,
+      u.includes(".json") ? new ForbiddenError() : partialHtml,
     );
     const page = await adapter.search("killshot 2", "posts", { sort: "new" });
-    expect(urls[1]).toBe(
+    expect(urls[0]).toMatch(/^https:\/\/oauth\.reddit\.com\/search\.json/);
+    expect(urls[1]).toMatch(/^https:\/\/old\.reddit\.com\/search\.json/);
+    expect(urls[2]).toBe(
       "https://www.reddit.com/svc/shreddit/search/?q=killshot+2&type=posts&sort=new",
     );
     expect(page.items).toHaveLength(3);
     expect(page.nextCursor).toMatch(/^p:eyJ/);
-    // The next page stays on the search page; old.reddit.com isn't retried.
+    // The next page stays on the search page.
     await adapter.search("killshot 2", "posts", { cursor: page.nextCursor });
-    await adapter.search("other", "posts", {});
-    expect(urls.slice(2).every((u) => u.includes("/svc/shreddit/"))).toBe(true);
-    expect(urls[2]).toContain("cursor=eyJ");
+    expect(urls[3]).toContain("/svc/shreddit/");
+    expect(urls[3]).toContain("cursor=eyJ");
+  });
+
+  it("stops paying for dead hosts once they've cooled down", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? new ForbiddenError() : partialHtml,
+    );
+    for (let i = 0; i < 3; i++) await adapter.search("x y", "posts", {});
+    const before = urls.length;
+    await adapter.search("x y", "posts", {});
+    // Both JSON hosts are cooling: one probe of the first, then the page.
+    expect(urls.slice(before).map((u) => new URL(u).host)).toEqual([
+      "oauth.reddit.com",
+      "www.reddit.com",
+    ]);
   });
 
   it("searches a community on its own search page", async () => {
     const { adapter, urls } = adapterWith((u) =>
-      u.includes("old.reddit.com") ? new ForbiddenError() : partialHtml,
+      u.includes(".json") ? new ForbiddenError() : partialHtml,
     );
     await adapter.search("killshot", "posts", {
       communityId: rid("community", "Sneakers"),
     });
-    expect(urls[1]).toMatch(
+    expect(urls[2]).toMatch(
       /^https:\/\/www\.reddit\.com\/svc\/shreddit\/r\/Sneakers\/search\/\?q=killshot/,
     );
   });
 
   it("a blocked search page is a FORBIDDEN, not an empty result", async () => {
     const { adapter } = adapterWith((u) =>
-      u.includes("old.reddit.com")
+      u.includes(".json")
         ? new ForbiddenError()
         : "<html>You've been blocked by network security.</html>",
     );

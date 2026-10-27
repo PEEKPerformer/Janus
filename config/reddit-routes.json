@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "note": "Which Reddit host serves each kind of read (janus/sources/reddit/routes.ts). Installs fetch this every few hours; edit it to reroute without a release. Routes: www, oauth, old (and page, search only). {} = built-in order.",
+  "ops": {
+    "search": ["oauth", "old", "page"],
+    "info": ["oauth", "old", "www"]
+  }
+}
