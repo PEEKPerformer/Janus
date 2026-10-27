@@ -197,6 +197,12 @@ export interface RedditExt {
    * as provenance so an archived item is never mistaken for live data.
    */
   archived?: ArchiveProvenance;
+  /**
+   * Built from Reddit's search page rather than the API (sources/reddit/
+   * searchPage.ts): title, counts and a small thumbnail, but no body or
+   * media. Open it through `getPost` for the full post.
+   */
+  partial?: boolean;
 }
 
 /** Why an item is archive-sourced, and where it came from. */

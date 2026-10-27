@@ -43,7 +43,12 @@ export async function resolveSeriesEdition(
       communityId: communityId as JanusId,
     });
     const hit = newestOf(page.items as Post[], seriesKey);
-    if (hit) return hit;
+    // Reddit's search page gives a partial post (no body): packs and watches
+    // need the whole one.
+    if (hit)
+      return hit.ext?.source === "reddit" && hit.ext.partial
+        ? await adapter.getPost(hit.id).catch(() => hit)
+        : hit;
   } catch (e) {
     searchFailed = e;
   }

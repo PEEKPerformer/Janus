@@ -67,6 +67,7 @@ import {
 } from "./mappers/shared";
 import { decode as decodeEntities } from "html-entities";
 import { mapPost } from "./mappers/post";
+import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import { mapRedditCommunity } from "./mappers/community";
 import { mapRedditUser } from "./mappers/user";
 import { mapRedditNotification } from "./mappers/notification";
@@ -98,6 +99,34 @@ const BASE = "https://www.reddit.com";
  * calls go there first and fall back to www. See jackwener/OpenCLI#2720.
  */
 const OLD_BASE = "https://old.reddit.com";
+
+/**
+ * old.reddit.com refused (login wall, blocked, gone): skip it for a while
+ * instead of paying a failed request before every search. Process-wide.
+ */
+const OLD_JSON_RETRY_MS = 6 * 60 * 60 * 1000;
+let oldJsonDeadUntil = 0;
+const oldJsonAlive = () => Date.now() >= oldJsonDeadUntil;
+const markOldJsonDead = () => {
+  oldJsonDeadUntil = Date.now() + OLD_JSON_RETRY_MS;
+};
+/** Test seam: forget that old.reddit.com refused. */
+export function __resetOldRedditForTests(): void {
+  oldJsonDeadUntil = 0;
+}
+
+/**
+ * Failures a second route wouldn't fix (a rate limit, lost signal, a
+ * cancel): rethrow rather than spend more of the budget.
+ */
+function noFallback(e: unknown, signal?: AbortSignal): boolean {
+  return (
+    e instanceof RateLimitError ||
+    isConnectivityError(e) ||
+    (e as Error)?.name === "AbortError" ||
+    !!signal?.aborted
+  );
+}
 
 function guestAccount(): AccountRef {
   return {
@@ -1434,24 +1463,60 @@ export class RedditAdapter implements SourceAdapter {
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId
       : undefined;
-    const res = await this.oldFirst<any>(
-      sub ? `/r/${sub}/search` : "/search",
-      {
+    // A page cursor names the route that made it ("j:" JSON, "p:" the
+    // search page), so load-more stays on that route.
+    const cursor = typeof opts.cursor === "string" ? opts.cursor : undefined;
+    if (!cursor?.startsWith("p:") && oldJsonAlive()) {
+      // old.reddit.com's JSON while it lasts: full posts, 25 a page.
+      try {
+        const res = await this.transport.request<any>(
+          withParams(
+            sub ? `/r/${sub}/search` : "/search",
+            {
+              q,
+              sort: opts.sort ?? "relevance",
+              t: opts.timeWindow,
+              limit: opts.limit ?? 25,
+              after: cursor?.startsWith("j:") ? cursor.slice(2) : undefined,
+              type: "link",
+              sr_detail: "true",
+              restrict_sr: sub ? "on" : undefined,
+            },
+            OLD_BASE,
+          ),
+          { auth: this.auth, signal: opts.signal },
+        );
+        const children: any[] = res?.data?.children ?? [];
+        const after: string | undefined = res?.data?.after ?? undefined;
+        return {
+          items: children.filter((c) => c.kind === "t3").map(mapPost),
+          nextCursor: after ? `j:${after}` : undefined,
+        };
+      } catch (e) {
+        if (noFallback(e, opts.signal)) throw e;
+        markOldJsonDead();
+        // Mid-pagination a JSON cursor means nothing to the search page.
+        if (cursor?.startsWith("j:")) throw e;
+      }
+    }
+    // Reddit's own search page (searchPage.ts): signed in or not.
+    const html = await this.transport.request<string>(
+      searchPartialUrl({
         q,
-        sort: opts.sort ?? "relevance",
-        t: opts.timeWindow,
-        limit: opts.limit ?? 25,
-        after: typeof opts.cursor === "string" ? opts.cursor : undefined,
-        type: "link",
-        sr_detail: "true",
-        restrict_sr: sub ? "on" : undefined,
-      },
-      opts.signal,
+        sort: opts.sort,
+        timeWindow: opts.timeWindow,
+        subreddit: sub,
+        cursor: cursor?.startsWith("p:") ? cursor.slice(2) : undefined,
+      }),
+      { auth: this.auth, signal: opts.signal, parse: "text" },
     );
-    const children: any[] = res?.data?.children ?? [];
+    const page = parseSearchPartial(html);
+    if (!page.items.length && /blocked by network security/i.test(html))
+      throw new ForbiddenError("Reddit blocked the search.");
     return {
-      items: children.filter((c) => c.kind === "t3").map(mapPost),
-      nextCursor: res?.data?.after ?? undefined,
+      items: page.items,
+      nextCursor:
+        page.cursor && page.items.length ? `p:${page.cursor}` : undefined,
     };
   }
   /**
@@ -1464,24 +1529,21 @@ export class RedditAdapter implements SourceAdapter {
     params: Record<string, string | number | undefined>,
     signal?: AbortSignal,
   ): Promise<T> {
-    try {
-      return await this.transport.request<T>(
-        withParams(path, params, OLD_BASE),
-        { auth: this.auth, signal },
-      );
-    } catch (e) {
-      if (
-        e instanceof RateLimitError ||
-        isConnectivityError(e) ||
-        (e as Error)?.name === "AbortError" ||
-        signal?.aborted
-      )
-        throw e;
-      return this.transport.request<T>(withParams(path, params), {
-        auth: this.auth,
-        signal,
-      });
+    if (oldJsonAlive()) {
+      try {
+        return await this.transport.request<T>(
+          withParams(path, params, OLD_BASE),
+          { auth: this.auth, signal },
+        );
+      } catch (e) {
+        if (noFallback(e, signal)) throw e;
+        markOldJsonDead();
+      }
     }
+    return this.transport.request<T>(withParams(path, params), {
+      auth: this.auth,
+      signal,
+    });
   }
 
   resolveRemoteUrl(_url: string): Promise<ResolvedRemote> {

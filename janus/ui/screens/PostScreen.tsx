@@ -125,12 +125,30 @@ export function PostScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const {
-    post,
+    post: routePost,
     focusCommentId,
     embedded = false,
     companions = NO_COMPANIONS,
   } = route.params;
   const { adapters, adapterForEntity, requestLogin } = useAdapters();
+  // A post from Reddit's search page is only a title, counts and a thumbnail
+  // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
+  // show it in place. Offline or on failure the partial stays.
+  const [completed, setCompleted] = useState<Post | null>(null);
+  useEffect(() => {
+    if (routePost.ext?.source !== "reddit" || !routePost.ext.partial) return;
+    let alive = true;
+    adapterForEntity(routePost)
+      .getPost(routePost.id)
+      .then((full) => {
+        if (alive) setCompleted(full);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [routePost.id]);
+  const post = completed?.id === routePost.id ? completed : routePost;
   const pushCommunity = usePushCommunity(navigation, adapterForEntity);
   const { settings, set } = useSettings();
   const focused = useScreenFocused(navigation);

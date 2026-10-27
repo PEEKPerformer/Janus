@@ -483,7 +483,7 @@ describe("RedditAdapter writes", () => {
     expect(calls[0].url).toContain("/search.json");
     expect(calls[0].url).toContain("q=cats");
     expect(page.items[0].title).toBe("cats");
-    expect(page.nextCursor).toBe("t3_next");
+    expect(page.nextCursor).toBe("j:t3_next");
   });
 
   it("uploadImage leases an S3 slot then multipart-uploads, returning the public URL", async () => {
