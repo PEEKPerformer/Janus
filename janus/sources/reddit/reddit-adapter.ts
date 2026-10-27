@@ -51,6 +51,8 @@ import {
   NotFoundError,
   NotAuthenticatedError,
   GatedContentError,
+  RateLimitError,
+  isConnectivityError,
 } from "../../core/errors";
 import { RedditTransport, type RedditAuth } from "./transport";
 import { priorityView, type RequestPriority } from "../../core/requestBudget";
@@ -87,6 +89,15 @@ import {
 } from "./mappers/archive";
 
 const BASE = "https://www.reddit.com";
+/**
+ * Since ~Oct 13-20 2026 www.reddit.com answers `/search.json`,
+ * `/r/<sub>/search.json` and `/api/info.json` with 403 "blocked by network
+ * security" even for a logged-in session, while listings, `/comments/` and
+ * `about.json` still work. old.reddit.com still serves the same endpoints to
+ * the same session (the reddit_session cookie is set for .reddit.com). Those
+ * calls go there first and fall back to www. See jackwener/OpenCLI#2720.
+ */
+const OLD_BASE = "https://old.reddit.com";
 
 function guestAccount(): AccountRef {
   return {
@@ -156,13 +167,14 @@ function removalReasonOf(
 function withParams(
   path: string,
   params: Record<string, string | number | undefined>,
+  base: string = BASE,
 ): string {
   const qs = new URLSearchParams();
   qs.set("raw_json", "1");
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== "") qs.set(k, String(v));
   }
-  return `${BASE}${path}.json?${qs.toString()}`;
+  return `${base}${path}.json?${qs.toString()}`;
 }
 
 /** Multipart-capable fetch for the S3 media upload (injectable for tests). */
@@ -493,9 +505,10 @@ export class RedditAdapter implements SourceAdapter {
     const out: Record<string, string | null> = {};
     for (let i = 0; i < names.length; i += 100) {
       const chunk = names.slice(i, i + 100);
-      const res = await this.transport.request<any>(
-        withParams("/api/info", { sr_name: chunk.join(",") }),
-        { auth: this.auth, signal: opts?.signal },
+      const res = await this.oldFirst<any>(
+        "/api/info",
+        { sr_name: chunk.join(",") },
+        opts?.signal,
       );
       for (const child of res?.data?.children ?? []) {
         if (child?.kind !== "t5") continue;
@@ -1421,26 +1434,56 @@ export class RedditAdapter implements SourceAdapter {
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId
       : undefined;
-    const url = withParams(sub ? `/r/${sub}/search` : "/search", {
-      q,
-      sort: opts.sort ?? "relevance",
-      t: opts.timeWindow,
-      limit: opts.limit ?? 25,
-      after: typeof opts.cursor === "string" ? opts.cursor : undefined,
-      type: "link",
-      sr_detail: "true",
-      restrict_sr: sub ? "on" : undefined,
-    });
-    const res = await this.transport.request<any>(url, {
-      auth: this.auth,
-      signal: opts.signal,
-    });
+    const res = await this.oldFirst<any>(
+      sub ? `/r/${sub}/search` : "/search",
+      {
+        q,
+        sort: opts.sort ?? "relevance",
+        t: opts.timeWindow,
+        limit: opts.limit ?? 25,
+        after: typeof opts.cursor === "string" ? opts.cursor : undefined,
+        type: "link",
+        sr_detail: "true",
+        restrict_sr: sub ? "on" : undefined,
+      },
+      opts.signal,
+    );
     const children: any[] = res?.data?.children ?? [];
     return {
       items: children.filter((c) => c.kind === "t3").map(mapPost),
       nextCursor: res?.data?.after ?? undefined,
     };
   }
+  /**
+   * A GET www.reddit.com now blocks (see {@link OLD_BASE}): old.reddit.com
+   * first, then www. A rate limit, lost signal or a cancel doesn't fall back
+   * (a second try would only cost more of the budget).
+   */
+  private async oldFirst<T>(
+    path: string,
+    params: Record<string, string | number | undefined>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    try {
+      return await this.transport.request<T>(
+        withParams(path, params, OLD_BASE),
+        { auth: this.auth, signal },
+      );
+    } catch (e) {
+      if (
+        e instanceof RateLimitError ||
+        isConnectivityError(e) ||
+        (e as Error)?.name === "AbortError" ||
+        signal?.aborted
+      )
+        throw e;
+      return this.transport.request<T>(withParams(path, params), {
+        auth: this.auth,
+        signal,
+      });
+    }
+  }
+
   resolveRemoteUrl(_url: string): Promise<ResolvedRemote> {
     // Reddit has no federation.
     return Promise.reject(new CapabilityError("resolveRemoteUrl"));
