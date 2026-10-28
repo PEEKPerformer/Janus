@@ -1,0 +1,42 @@
+{
+ "data": {
+  "redditorInfoByName": {
+   "__typename": "Redditor",
+   "id": "t2_3n71t",
+   "name": "Unidan",
+   "prefixedName": "u/Unidan",
+   "isFriend": false,
+   "isEmployee": false,
+   "isAcceptingChats": false,
+   "isAcceptingFollowers": true,
+   "isAcceptingPMs": false,
+   "isBlocked": false,
+   "accountType": "USER",
+   "profile": null,
+   "profileInfo": null,
+   "profileExemptedExperiments": [],
+   "isProfileContentFiltered": false,
+   "karma": {
+    "total": 2503307.0,
+    "fromPosts": 164836,
+    "fromComments": 2338471.0
+   },
+   "contributionStats": {
+    "postCount": 1149,
+    "commentCount": 53837
+   },
+   "snoovatarIcon": null,
+   "trophyCase": {
+    "name": "Trophies",
+    "totalUnlocked": 8
+   },
+   "contributorPublicProfile": {
+    "tier": "NON_CONTRIBUTOR"
+   },
+   "isGilded": true
+  }
+ },
+ "extensions": {
+  "traceID": "2cb6d667f7a09ecccb59930ef666f4cf"
+ }
+}
