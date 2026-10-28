@@ -19,6 +19,7 @@ import {
   __resetGqlRegistryForTests,
   gqlOperation,
   gqlRegistryStatus,
+  markHashDead,
   setGqlOverrides,
 } from "../operations";
 import { GqlRateWindow } from "../rateWindow";
@@ -174,7 +175,10 @@ describe("GqlClient.run", () => {
 
   it("sends the backup's wire name and its own hash", async () => {
     const r = fakeReddit({});
-    setGqlOverrides({ off: ["SubredditInfoByName"] });
+    markHashDead(
+      "SubredditInfoByName",
+      gqlOperation("SubredditInfoByName").hash,
+    );
     await r.client.run(r.t, "SubredditInfoByName", pics);
     expect(r.gqlCalls()[0]).toMatchObject({
       operationName: "SubredditInfoByName",
@@ -426,6 +430,21 @@ describe("GqlClient.run", () => {
         .deadOps.map((d) => d.op)
         .sort(),
     ).toEqual(["SubredditInfoByName", "SubredditInfoByNameAmqx"]);
+  });
+
+  it("an op switched off doesn't hand over to its backup: off means off", async () => {
+    const r = fakeReddit({});
+    setGqlOverrides({ off: ["SubredditInfoByName"] });
+    const e = await r.client
+      .run(r.t, "SubredditInfoByName", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlHashError);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(0);
+    expect(r.events).toEqual([]);
+    // The backup itself is still usable when asked for by name.
+    await r.client.run(r.t, "SubredditInfoByNameAmqx", pics);
+    expect(r.gqlCalls()).toHaveLength(1);
   });
 
   it("an op switched off sends nothing; noBackup keeps its backup out of it", async () => {

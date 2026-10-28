@@ -21,8 +21,9 @@ import { WRITE_OPS } from "./ops/writes";
  *  - Ops with a `backup` (another app version's document for the same
  *    variables) try that once instead.
  *  - The remote routes file (config/reddit-routes.json `gql`) can swap a
- *    known op's hash, switch an op off, or reorder the two hosts. It can
- *    never add an op, a variable or query text.
+ *    known op's hash, switch an op off (a kill switch: its backup stays
+ *    off too), or reorder the two hosts. It can never add an op, a variable
+ *    or query text.
  */
 
 type Merged<T extends readonly object[]> = T extends readonly [
@@ -136,6 +137,15 @@ function isDead(hash: string): boolean {
 /** Whether the app API can serve this op now: not switched off, hash alive. */
 export function gqlOpUsable(name: GqlOpName): boolean {
   return !overrides.off.has(name) && !isDead(gqlOperation(name).hash);
+}
+
+/**
+ * Whether the remote file switched this op off. Off means off: its backup
+ * document doesn't run in its place either (only a retired hash hands over
+ * to the backup).
+ */
+export function gqlOpOff(name: GqlOpName): boolean {
+  return overrides.off.has(name);
 }
 
 /** Host order: the remote file's, else cf then fastly. The client uses [0]. */

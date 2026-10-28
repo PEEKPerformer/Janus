@@ -12,6 +12,7 @@ import {
   GQL_HOST_URLS,
   gqlHosts,
   gqlOperation,
+  gqlOpOff,
   gqlOpUsable,
   markHashDead,
   type GqlOpName,
@@ -29,9 +30,9 @@ import {
  * Sends one persisted query to Reddit's app API and says what came back
  * (after Hydra's api/gql/GqlApi.ts).
  *
- * Before anything goes out it checks, in order: the op is usable (not
- * switched off, its hash not known dead; else its backup document, else
- * nothing is sent), the app API's own rate window has room at this
+ * Before anything goes out it checks, in order: the op is usable (its hash
+ * not known dead, else its backup document; switched off by the remote
+ * file, nothing at all, not even the backup), the app API's own rate window has room at this
  * priority, and a guest isn't asking for a signed-in op. Each of those
  * refusals is a preflight, so the route runner moves on and counts no
  * block.
@@ -146,10 +147,14 @@ export class GqlClient {
     }
   }
 
-  /** The op itself, else its usable backup, else a preflight. */
+  /**
+   * The op itself, else its usable backup, else a preflight. An op switched
+   * off has no backup: the kill switch is for a document that misbehaves,
+   * and its backup is the same request in another app version's words.
+   */
   private pick(op: GqlOpName, opts: GqlCallOptions): GqlOpName {
     if (gqlOpUsable(op)) return op;
-    const backup = this.backupOf(op, opts);
+    const backup = gqlOpOff(op) ? undefined : this.backupOf(op, opts);
     if (!backup) throw preflight(new GqlHashError(op, gqlOperation(op).hash));
     this.report(
       { kind: "op", op, outcome: "backup_used", code: backup },

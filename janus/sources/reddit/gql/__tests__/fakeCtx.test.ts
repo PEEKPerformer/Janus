@@ -60,6 +60,18 @@ describe("fakeGqlCtx", () => {
     ]);
   });
 
+  it("an op switched off runs neither itself nor its backup", async () => {
+    setGqlOverrides({ off: ["AllFeedSdui"] });
+    const ctx = fakeGqlCtx({
+      responses: { AllFeedSduiAmqx: { body: { data: { allV3: {} } } } },
+    });
+    const e = await ctx.run("AllFeedSdui", {}).catch((x) => x);
+    expect(e).toBeInstanceOf(GqlHashError);
+    expect(isPreflight(e)).toBe(true);
+    expect(ctx.calls).toEqual([]);
+    expect(ctx.events).toEqual([]);
+  });
+
   it("preflights a dead op with no usable backup", async () => {
     const ctx = fakeGqlCtx({ responses: {}, usable: { GetRules: false } });
     const e = await ctx.run("GetRules", {}).catch((x) => x);

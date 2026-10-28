@@ -17,7 +17,12 @@ import {
   type GqlRunOptions,
 } from "../context";
 import { GqlAuthError, GqlHashError } from "../errors";
-import { gqlOperation, gqlOpUsable, type GqlOpName } from "../operations";
+import {
+  gqlOperation,
+  gqlOpOff,
+  gqlOpUsable,
+  type GqlOpName,
+} from "../operations";
 import { loadGqlFixture } from "./fixtures";
 
 /**
@@ -136,7 +141,8 @@ export function fakeGqlCtx(opts: {
   ): Promise<GqlResult<T>> {
     let name = op;
     if (!usable(op)) {
-      const backup = backupOf(op, o);
+      // Switched off by the remote file: off, backup included (client.ts).
+      const backup = gqlOpOff(op) ? undefined : backupOf(op, o);
       if (!backup) throw preflight(new GqlHashError(op, gqlOperation(op).hash));
       events.push({ kind: "op", op, outcome: "backup_used", code: backup });
       name = backup;
