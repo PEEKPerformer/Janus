@@ -1,0 +1,63 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture).",
+ "data": {
+  "batchCreateMediaUploadLease": {
+   "ok": true,
+   "errors": null,
+   "leases": [
+    {
+     "lease": {
+      "uploadUrl": "https://reddit-uploaded-media.s3-accelerate.amazonaws.com",
+      "uploadHeaders": [
+       {
+        "name": "acl",
+        "value": "private"
+       },
+       {
+        "name": "key",
+        "value": "rte_images/abc123def456"
+       },
+       {
+        "name": "X-Amz-Credential",
+        "value": "EXAMPLE/20261028/us-east-1/s3/aws4_request"
+       },
+       {
+        "name": "X-Amz-Algorithm",
+        "value": "AWS4-HMAC-SHA256"
+       },
+       {
+        "name": "X-Amz-Date",
+        "value": "20261028T120000Z"
+       },
+       {
+        "name": "success_action_status",
+        "value": "201"
+       },
+       {
+        "name": "content-type",
+        "value": "image/jpeg"
+       },
+       {
+        "name": "x-amz-storage-class",
+        "value": "STANDARD"
+       },
+       {
+        "name": "x-amz-meta-ext",
+        "value": "jpg"
+       },
+       {
+        "name": "policy",
+        "value": "eyJleGFtcGxlIjp0cnVlfQ=="
+       },
+       {
+        "name": "X-Amz-Signature",
+        "value": "0000"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "_s3_reply_example": "<PostResponse><Location>https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images%2Fabc123def456</Location><Bucket>reddit-uploaded-media</Bucket><Key>rte_images/abc123def456</Key><ETag>\"x\"</ETag></PostResponse>"
+}

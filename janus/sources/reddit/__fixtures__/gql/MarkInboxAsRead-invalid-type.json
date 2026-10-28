@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Invalid input",
+   "path": [
+    "variable",
+    "input",
+    "types",
+    0
+   ],
+   "extensions": {
+    "code": "INVALID_INPUT"
+   }
+  }
+ ],
+ "extensions": {
+  "traceID": "365ecfbb957ee67eb942efe7bcb3654a"
+ }
+}

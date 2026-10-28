@@ -1,0 +1,46 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture). commentInfo is commentFragment-shaped (Amqx CommentData).",
+ "data": {
+  "createComment": {
+   "ok": true,
+   "errors": null,
+   "fieldErrors": null,
+   "commentInfo": {
+    "__typename": "Comment",
+    "id": "t1_newc0mm",
+    "createdAt": "2026-10-28T12:34:56.000000+0000",
+    "editedAt": null,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isStickied": false,
+    "removedByCategory": null,
+    "score": 1,
+    "voteState": "UP",
+    "authorInfo": {
+     "__typename": "Redditor",
+     "id": "t2_me",
+     "name": "me"
+    },
+    "authorFlair": null,
+    "content": {
+     "markdown": "hello **world**",
+     "html": "<div class=\"md\"><p>hello <strong>world</strong></p></div>",
+     "richtext": "{\"document\":[{\"e\":\"par\",\"c\":[{\"e\":\"text\",\"t\":\"hello world\",\"f\":[[1,6,5]]}]}]}"
+    },
+    "parent": {
+     "id": "t3_1abcde"
+    },
+    "permalink": "/r/pics/comments/1abcde/sunset_over_the_bay/newc0mm/",
+    "postInfo": {
+     "id": "t3_1abcde",
+     "title": "Sunset over the bay",
+     "permalink": "/r/pics/comments/1abcde/sunset_over_the_bay/",
+     "subreddit": {
+      "name": "pics"
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Not authorized to use this feature.",
+   "path": [
+    "optInToGatedSubreddit"
+   ],
+   "extensions": {
+    "code": "NOT_AUTHENTICATED"
+   }
+  }
+ ],
+ "data": {
+  "optInToGatedSubreddit": null
+ },
+ "extensions": {
+  "traceID": "5c4cdde4c9693c1e1dde73f644ba7019"
+ }
+}

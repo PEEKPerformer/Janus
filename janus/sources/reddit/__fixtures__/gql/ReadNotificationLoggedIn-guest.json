@@ -1,0 +1,15 @@
+{
+ "data": {
+  "readNotificationLoggedIn": {
+   "errors": [
+    {
+     "message": "user not logged in"
+    }
+   ],
+   "ok": false
+  }
+ },
+ "extensions": {
+  "traceID": "cbb50ef0be16afc24d321d11c1d9d2bd"
+ }
+}

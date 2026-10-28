@@ -1,0 +1,18 @@
+{
+ "errors": [
+  {
+   "message": "Invalid input",
+   "path": [
+    "variable",
+    "input",
+    "subredditRule"
+   ],
+   "extensions": {
+    "code": "INVALID_INPUT"
+   }
+  }
+ ],
+ "extensions": {
+  "traceID": "e2e5af265892b96599db97514c32c872"
+ }
+}

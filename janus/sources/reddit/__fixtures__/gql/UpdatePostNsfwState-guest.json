@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Authentication required",
+   "path": [
+    "updatePostNsfwState"
+   ],
+   "extensions": {
+    "code": "NOT_AUTHENTICATED"
+   }
+  }
+ ],
+ "data": {
+  "updatePostNsfwState": null
+ },
+ "extensions": {
+  "traceID": "227a98879ee515d3b48c0d3ca6d888a3"
+ }
+}

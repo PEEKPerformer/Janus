@@ -1,0 +1,20 @@
+{
+ "errors": [
+  {
+   "message": "Authentication required",
+   "path": [
+    "createComment"
+   ],
+   "extensions": {
+    "code": "NOT_AUTHENTICATED",
+    "service": "graphql-go"
+   }
+  }
+ ],
+ "data": {
+  "createComment": null
+ },
+ "extensions": {
+  "traceID": "a3f707ae3f13f25ecba21fcb4e7ebd3c"
+ }
+}

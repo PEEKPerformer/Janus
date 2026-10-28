@@ -1,0 +1,21 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture). Note: payloads[].subreddit is the PRE-change subreddit (Hydra); state is the new state.",
+ "data": {
+  "updateSubredditSubscriptions": {
+   "ok": true,
+   "errors": null,
+   "payloads": [
+    {
+     "__typename": "UpdateSubredditSubscriptionPayload",
+     "subreddit": {
+      "id": "t5_2qh0u",
+      "name": "pics",
+      "isSubscribed": false
+     },
+     "state": "SUBSCRIBED",
+     "ok": true
+    }
+   ]
+  }
+ }
+}

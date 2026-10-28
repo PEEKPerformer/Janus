@@ -1,0 +1,20 @@
+{
+ "errors": [
+  {
+   "message": "Invalid input",
+   "path": [
+    "variable",
+    "input",
+    "fileInputs",
+    0,
+    "mimeType"
+   ],
+   "extensions": {
+    "code": "INVALID_INPUT"
+   }
+  }
+ ],
+ "extensions": {
+  "traceID": "415c5b3c8704f479d6f805d4c7505887"
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "data": {
+  "updateSubredditQuarantineOptInState": {
+   "errors": [
+    {
+     "message": "User ID not found"
+    }
+   ],
+   "ok": false
+  }
+ },
+ "extensions": {
+  "traceID": "6ae64c41c0e0a9bda790c78ba230996a"
+ }
+}
