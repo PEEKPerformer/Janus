@@ -26,7 +26,7 @@ import {
   installGlobalErrorCapture,
   track,
 } from "./app/analytics";
-import type { RateLimitInfo } from "./core/errors";
+import { NotAuthenticatedError, type RateLimitInfo } from "./core/errors";
 import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
 import { onForeground } from "./app/foregroundClock";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
@@ -35,6 +35,12 @@ import {
   refreshRedditRoutes,
 } from "./app/redditRoutesRemote";
 import { setRouteEventHandler } from "./sources/reddit/routes";
+import {
+  browserCsrfToken,
+  browserFetch,
+  resetBrowser,
+} from "./app/redditBrowser";
+import type { RedditBrowserBridge } from "./sources/reddit/reddit-adapter";
 // Defines the background inbox-check task at module scope: a background
 // fetch launch must find it before the root component mounts.
 import "./app/notify/background";
@@ -87,6 +93,27 @@ if (!DEMO) {
 // One-time: turn on flagging of human/too-short verdicts for existing installs.
 if (!DEMO) migrateAiLensPolicy();
 
+/**
+ * The adapter's way to reddit.com itself (app/redditBrowser.ts). The hidden
+ * browser keeps its own cookie store, so it follows the active Reddit
+ * account: a switch reloads it (the new session's cookies are copied in on
+ * load), and signed out it isn't used at all, since an old session could
+ * linger in its store.
+ */
+let browserSession: string | undefined;
+const redditBrowserBridge: RedditBrowserBridge = {
+  fetch: (url, init) => {
+    const account = manager.reddit().account;
+    if (account.isGuest)
+      return Promise.reject(new NotAuthenticatedError("Signed out."));
+    if (browserSession !== undefined && browserSession !== account.id)
+      resetBrowser();
+    browserSession = account.id;
+    return browserFetch(url, init);
+  },
+  csrfToken: () => browserCsrfToken(),
+};
+
 // One manager owns every adapter: the single Reddit adapter plus one per Lemmy
 // instance the user logs into or browses. init() (run inside JanusRoot) restores
 // all stored accounts on launch.
@@ -98,7 +125,11 @@ const manager = new AccountManager({
       }
     : {
         createReddit: () =>
-          createRedditAdapter({ onRateLimited: reportRateLimit("reddit") }),
+          createRedditAdapter({
+            onRateLimited: reportRateLimit("reddit"),
+            // reddit.com itself, for when Reddit turns the app away.
+            browser: redditBrowserBridge,
+          }),
         createLemmy: (instance, jwt) =>
           createLemmyAdapter(instance, jwt, {
             onRateLimited: reportRateLimit("lemmy"),

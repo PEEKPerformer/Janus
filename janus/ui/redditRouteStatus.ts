@@ -21,6 +21,7 @@ const OP_LABEL: Record<RouteOp, string> = {
   multi: "custom feeds",
   community: "community pages",
   other: "other",
+  write: "actions",
 };
 
 const HOST_LABEL: Record<SearchRoute, string> = {

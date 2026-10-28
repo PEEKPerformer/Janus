@@ -47,7 +47,13 @@ export type RedditRoute = "www" | "oauth" | "old";
 export type SearchRoute = RedditRoute | "page";
 
 /** Ops that have a "page" route. */
-const PAGE_OPS: readonly RouteOp[] = ["search", "listing", "comments", "user"];
+const PAGE_OPS: readonly RouteOp[] = [
+  "search",
+  "listing",
+  "comments",
+  "user",
+  "write",
+];
 
 export type RouteOp =
   | "search"
@@ -59,7 +65,9 @@ export type RouteOp =
   | "subreddits"
   | "multi"
   | "community"
-  | "other";
+  | "other"
+  /** Writes (POST /api/*): www = classic, oauth = token_v2 bearer, page = web app. */
+  | "write";
 
 export const ROUTE_OPS: readonly RouteOp[] = [
   "search",
@@ -72,6 +80,7 @@ export const ROUTE_OPS: readonly RouteOp[] = [
   "multi",
   "community",
   "other",
+  "write",
 ];
 
 const HOSTS: Record<RedditRoute, string> = {
@@ -96,6 +105,9 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly SearchRoute[]> = {
   multi: ["www", "oauth", "old"],
   community: ["www", "oauth", "old"],
   other: ["www", "oauth", "old"],
+  // Classic /api/* with the cookie, then oauth.reddit.com with the session's
+  // own token_v2 as bearer, then the web app's GraphQL / forms (adapter).
+  write: ["www", "oauth", "page"],
 };
 
 /** What a www JSON path is, for routing. Pure. */
@@ -264,7 +276,7 @@ export function isRouteCooling(
 /** The configured order for an op (override, else the built-in one). */
 export function routeOrder(op: RouteOp): readonly SearchRoute[] {
   const order = overrides[op] ?? DEFAULT_ROUTES[op];
-  return pagesFirst() && order.includes("page")
+  return pagesFirst() && op !== "write" && order.includes("page")
     ? ["page", ...order.filter((r) => r !== "page")]
     : order;
 }
@@ -401,6 +413,7 @@ export function rehost(url: string, route: RedditRoute): string {
 export function routedTransport(
   inner: RedditTransport,
   account: () => string,
+  opts: RoutedOptions = {},
 ): RedditTransport {
   const view = Object.create(inner) as RedditTransport;
   view.request = async <T = unknown>(
@@ -408,6 +421,8 @@ export function routedTransport(
     options: RequestOptions = {},
   ): Promise<T> => {
     const method = (options.method ?? "GET").toUpperCase();
+    if (method === "POST" && url.startsWith(`${WWW_PREFIX}api/`))
+      return routedWrite<T>(inner, url, options, account(), opts);
     if (
       method !== "GET" ||
       options.parse === "text" ||
@@ -447,7 +462,86 @@ export function routedTransport(
   };
   view.at = (priority) =>
     typeof inner.at === "function"
-      ? routedTransport(inner.at(priority), account)
+      ? routedTransport(inner.at(priority), account, opts)
       : view;
   return view;
+}
+
+export interface RoutedOptions {
+  /** A cookie of the web session (the oauth write route needs token_v2). */
+  cookie?: (name: string) => Promise<string | undefined>;
+}
+
+/**
+ * What reddit.com's own requests carry. Apollo-Reborn added these to its
+ * classic writes after block pages started following writes without them.
+ */
+const SAME_ORIGIN_HEADERS = {
+  Origin: "https://www.reddit.com",
+  Referer: "https://www.reddit.com/",
+  "Sec-Fetch-Site": "same-origin",
+  "Sec-Fetch-Mode": "cors",
+  "Sec-Fetch-Dest": "empty",
+};
+
+/**
+ * A classic write (POST www /api/<x>): www with the cookie + modhash, then
+ * oauth.reddit.com with the same form and the session's own `token_v2` as
+ * bearer (no modhash). Reports say it takes classic writes that www turns
+ * away (Apollo-Reborn #1298/#1311). Health is kept per endpoint
+ * ("write:vote", "write:compose", …): /api/compose 401ing for cookies
+ * (reported Oct 2026) mustn't send votes elsewhere. Only a clear refusal
+ * falls through. A timeout, lost signal or rate limit never resends a
+ * write that may have landed. The web app's own GraphQL / forms, the
+ * third route, are the adapter's (they need to know what the write means).
+ */
+async function routedWrite<T>(
+  inner: RedditTransport,
+  url: string,
+  options: RequestOptions,
+  who: string,
+  opts: RoutedOptions,
+): Promise<T> {
+  const endpoint = url
+    .slice(`${WWW_PREFIX}api/`.length)
+    .split("?")[0]
+    .replace(/\.json$/, "");
+  // Signed out there's nothing to route: the transport's own refusal.
+  if (options.requireAuth && !options.auth?.modhash)
+    return inner.request<T>(url, options);
+  const key = `write:${endpoint}` as RouteOp;
+  const order = routeOrder("write").filter(
+    (r): r is RedditRoute => r === "www" || r === "oauth",
+  );
+  const live = order.filter((r) => !isRouteCooling(who, key, r));
+  const routes = live.length ? live : order.slice(0, 1);
+  let first: unknown;
+  for (const [i, route] of routes.entries()) {
+    try {
+      let res: T;
+      if (route === "www") {
+        res = await inner.request<T>(url, {
+          ...options,
+          headers: { ...SAME_ORIGIN_HEADERS, ...options.headers },
+        });
+      } else {
+        const token = await opts.cookie?.("token_v2");
+        if (!token) throw new NotAuthenticatedError("No web token.");
+        res = await inner.request<T>(rehost(url, "oauth"), {
+          ...options,
+          requireAuth: false,
+          auth: {},
+          headers: { ...options.headers, Authorization: `Bearer ${token}` },
+        });
+      }
+      noteRouteOk(who, key, route);
+      if (i > 0) report({ op: key, route, outcome: "fallback_ok" });
+      return res;
+    } catch (e) {
+      if (!isRouteBlock(e) || options.signal?.aborted) throw e;
+      first ??= e;
+      noteRouteBlocked(who, key, route, (e as { code?: string }).code);
+    }
+  }
+  throw first;
 }

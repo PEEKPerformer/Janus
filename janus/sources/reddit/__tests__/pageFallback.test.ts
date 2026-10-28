@@ -282,7 +282,7 @@ describe("more replies and more comments, the way reddit.com asks", () => {
     } as unknown as RedditTransport;
     const adapter = new RedditAdapter({
       transport,
-      csrfToken: async () => "tok123",
+      webCookie: async (name) => (name === "csrf_token" ? "tok123" : undefined),
     });
     return { adapter, calls };
   }

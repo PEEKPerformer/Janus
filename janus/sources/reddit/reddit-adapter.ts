@@ -169,6 +169,47 @@ export function parseUserMe(res: any): {
   };
 }
 
+/**
+ * The result of a reddit.com GraphQL operation (webGql), or the error it
+ * means. Reddit names the result field after the operation, mostly
+ * (CreatePost → createSubredditPost), so the first data field is taken when
+ * the camel-cased name isn't there.
+ */
+export function webGqlResult(
+  operation: string,
+  text: string,
+): Record<string, unknown> {
+  let j: any;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    // Not JSON: a block or "prove your humanity" page.
+    throw new ForbiddenError(`Reddit refused ${operation}.`);
+  }
+  if (j?.error?.code === "CHALLENGE_REQUIRED")
+    throw new ForbiddenError(
+      "Reddit wants a human check for this. Try it on reddit.com once.",
+    );
+  const key = operation[0].toLowerCase() + operation.slice(1);
+  const data = j?.data ?? {};
+  const out = data[key] ?? Object.values(data)[0];
+  const code = j?.errors?.[0]?.extensions?.code;
+  if (code === "NOT_AUTHENTICATED") throw new NotAuthenticatedError();
+  if (code === "FORBIDDEN")
+    throw new ForbiddenError(`Reddit didn't allow ${operation}.`);
+  const problem =
+    (Array.isArray(j?.errors) && j.errors.length) ||
+    !out ||
+    out.ok !== true ||
+    (Array.isArray(j?.extensions?.warnings) && j.extensions.warnings.length);
+  if (problem) {
+    const msg =
+      out?.errors?.[0]?.message ?? j?.errors?.[0]?.message ?? "rejected";
+    throw new NotFoundError(`Reddit rejected ${operation}: ${msg}`);
+  }
+  return out as Record<string, unknown>;
+}
+
 function base36(postFullname: string): string {
   return postFullname.replace(/^t3_/, "");
 }
@@ -207,13 +248,33 @@ export type RedditUploadFetch = (
   init: { method: string; body: FormData },
 ) => Promise<{ ok: boolean; status: number }>;
 
+/** What the adapter needs from the hidden browser engine. */
+export interface RedditBrowserBridge {
+  fetch(
+    url: string,
+    init?: {
+      method?: "GET" | "POST";
+      body?: string;
+      headers?: Record<string, string>;
+    },
+  ): Promise<{ status: number; text: string }>;
+  csrfToken(): Promise<string | undefined>;
+}
+
 export interface RedditAdapterDeps {
   transport: RedditTransport;
   /**
-   * The web session's `csrf_token` cookie (Reddit's web forms send it, e.g.
-   * the "more replies" POST). Defaults to none.
+   * A cookie of the web session: `csrf_token` (Reddit's web forms and its
+   * GraphQL send it), `token_v2` (the oauth write route's bearer). Defaults
+   * to none.
    */
-  csrfToken?: () => Promise<string | undefined>;
+  webCookie?: (name: string) => Promise<string | undefined>;
+  /**
+   * The hidden browser engine (app/redditBrowser.ts): reddit.com itself,
+   * for when Reddit turns away the app's own requests. Absent in tests and
+   * the demo.
+   */
+  browser?: RedditBrowserBridge;
   account?: AccountRef;
   auth?: RedditAuth;
   /** Multipart upload fetch (defaults to global fetch); injectable for tests. */
@@ -239,7 +300,9 @@ export class RedditAdapter implements SourceAdapter {
   account: AccountRef;
 
   private readonly transport: RedditTransport;
-  private readonly csrfToken: () => Promise<string | undefined>;
+  private readonly webCookie: (name: string) => Promise<string | undefined>;
+  private readonly browser?: RedditBrowserBridge;
+  private readonly csrfToken = () => this.webCookie("csrf_token");
   private auth: RedditAuth;
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
@@ -250,8 +313,11 @@ export class RedditAdapter implements SourceAdapter {
       deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     // Every JSON read goes through the route table (routes.ts): when Reddit
     // blocks a host for one kind of read, the next host answers.
-    this.transport = routedTransport(deps.transport, () => this.account.id);
-    this.csrfToken = deps.csrfToken ?? (async () => undefined);
+    this.webCookie = deps.webCookie ?? (async () => undefined);
+    this.browser = deps.browser;
+    this.transport = routedTransport(deps.transport, () => this.account.id, {
+      cookie: (name) => this.webCookie(name),
+    });
     this.account = deps.account ?? guestAccount();
     this.auth = deps.auth ?? {};
     this.uploadFetch =
@@ -522,12 +588,34 @@ export class RedditAdapter implements SourceAdapter {
         parse: "text",
       });
     const url = path.startsWith("http") ? path : `${BASE}${path}`;
-    let html = await get(url);
-    if (isChallengePage(html)) {
-      const answer = challengeAnswer(html, url);
-      if (answer) html = await get(answer);
+    const refused = (h: string) =>
+      isChallengePage(h) || /blocked by network security/i.test(h);
+    let html: string | undefined;
+    try {
+      html = await get(url);
+      if (isChallengePage(html)) {
+        const answer = challengeAnswer(html, url);
+        if (answer) html = await get(answer);
+      }
+    } catch (e) {
+      if (!this.browser || !isRouteBlock(e) || noFallback(e, signal)) throw e;
+      html = undefined;
     }
-    if (isChallengePage(html) || /blocked by network security/i.test(html)) {
+    if ((html === undefined || refused(html)) && this.browser) {
+      // Turned away as an app: ask as reddit.com itself (the hidden browser,
+      // which answers Reddit's checks the way Safari does).
+      try {
+        const res = await this.browser.fetch(url, {
+          headers: url.includes("/svc/shreddit/")
+            ? { Accept: "text/vnd.reddit.partial+html, text/html;q=0.9" }
+            : undefined,
+        });
+        if (res.status < 400 && !refused(res.text)) html = res.text;
+      } catch {
+        /* the browser's own failure: report the original refusal */
+      }
+    }
+    if (html === undefined || refused(html)) {
       noteRouteBlocked(who, op, "page", "FORBIDDEN");
       throw new ForbiddenError("Reddit wouldn't show this page.");
     }
@@ -612,6 +700,168 @@ export class RedditAdapter implements SourceAdapter {
       items: parsed.items,
       nextCursor:
         parsed.next && parsed.items.length ? `w:${parsed.next}` : undefined,
+    };
+  }
+
+  /**
+   * A write, then, if every classic route refused it (routes.ts "write"),
+   * the same action the way reddit.com's own app does it. Never after a
+   * timeout, lost signal or rate limit.
+   */
+  private async orWebApp<T>(
+    classic: () => Promise<T>,
+    web: () => Promise<unknown>,
+  ): Promise<T | undefined> {
+    try {
+      return await classic();
+    } catch (e) {
+      if (!this.webAppOk(e)) throw e;
+      await web();
+      return undefined;
+    }
+  }
+
+  private webAppOk(e: unknown): boolean {
+    // Signed out, a write is a NotAuthenticatedError to show, not a route.
+    return (
+      !!this.auth.modhash &&
+      isRouteBlock(e) &&
+      !noFallback(e) &&
+      routeOrder("write").includes("page")
+    );
+  }
+
+  /**
+   * One reddit.com GraphQL operation, as its own client sends it: POST
+   * /svc/shreddit/graphql with {operation, variables, csrf_token} (the
+   * token must match the cookie). If Reddit turns the app's request away,
+   * the hidden browser sends it from reddit.com itself. Success means
+   * `data.<op>.ok`, no errors, no warnings (a warning is a silent
+   * rejection).
+   */
+  private async webGql(
+    operation: string,
+    variables: object,
+  ): Promise<Record<string, unknown>> {
+    const url = `${BASE}/svc/shreddit/graphql`;
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Origin: "https://www.reddit.com",
+      Referer: "https://www.reddit.com/",
+    };
+    const body = (csrf?: string) =>
+      JSON.stringify({ operation, variables, csrf_token: csrf ?? "" });
+    let text: string;
+    try {
+      text = await this.transport.request<string>(url, {
+        method: "POST",
+        rawBody: body(await this.csrfToken()),
+        headers,
+        parse: "text",
+        auth: this.auth,
+      });
+    } catch (e) {
+      if (!this.browser || !isRouteBlock(e) || noFallback(e)) throw e;
+      const res = await this.browser.fetch(url, {
+        method: "POST",
+        body: body(await this.browser.csrfToken()),
+        headers,
+      });
+      if (res.status === 401) throw new NotAuthenticatedError();
+      if (res.status >= 400)
+        throw new ForbiddenError(`Reddit refused ${operation}.`);
+      text = res.text;
+    }
+    return webGqlResult(operation, text);
+  }
+
+  /**
+   * An image upload the way reddit.com's composer does it: a
+   * CreateMediaUploadLease, then a multipart POST of the lease's fields +
+   * the file to S3. The image's URL is the bucket URL + its key.
+   */
+  private async webUploadImage(file: JanusFile): Promise<{ url: string }> {
+    const out = await this.webGql("CreateMediaUploadLease", {
+      input: { mimetype: file.mimeType },
+    });
+    const lease = out.uploadLease as
+      | {
+          uploadLeaseUrl?: string;
+          uploadLeaseHeaders?: { header: string; value: string }[];
+        }
+      | undefined;
+    const action = lease?.uploadLeaseUrl;
+    const fields = lease?.uploadLeaseHeaders ?? [];
+    if (!action || !fields.length)
+      throw new NetworkError("Reddit didn't grant an upload lease.");
+    const uploadUrl = action.startsWith("http") ? action : `https:${action}`;
+    const form = new FormData();
+    for (const f of fields) form.append(f.header, f.value);
+    form.append("file", {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType,
+    } as unknown as Blob);
+    const res = await this.uploadFetch(uploadUrl, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok)
+      throw new NetworkError(`Image upload failed (HTTP ${res.status}).`);
+    const key = fields.find((f) => f.header === "key")?.value;
+    if (!key)
+      throw new NetworkError("Reddit upload response was missing a key.");
+    return { url: `${uploadUrl.replace(/\/$/, "")}/${key}` };
+  }
+
+  /** A comment or reply through reddit.com's own comment form. */
+  private async webComment(input: {
+    parentId: JanusId;
+    postId: JanusId;
+    markdown: string;
+  }): Promise<Comment> {
+    const post = parseId(input.postId).nativeId;
+    const parent = parseId(input.parentId).nativeId;
+    const fields: Record<string, string> = {
+      csrf_token: (await this.csrfToken()) ?? "",
+      content: input.markdown,
+      mode: "markdown",
+      recaptchaToken: "",
+    };
+    if (parent.startsWith("t1_")) fields.parentId = parent;
+    const sub = this.subOf.get(input.postId);
+    const html = await this.transport.request<string>(
+      `${BASE}/svc/shreddit/${post}/create-comment`,
+      {
+        method: "POST",
+        rawBody: new URLSearchParams(fields).toString(),
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/vnd.reddit.partial+html, application/json",
+          Origin: "https://www.reddit.com",
+          Referer: sub
+            ? `https://www.reddit.com/r/${sub}/comments/${base36(post)}/`
+            : "https://www.reddit.com/",
+        },
+        parse: "text",
+        auth: this.auth,
+      },
+    );
+    const failed =
+      /data-create-comment-error-category/.test(html) ||
+      /message="Unable to create comment"/.test(html);
+    const created = parseCommentsPartial(html, input.postId).items[0];
+    if (failed || !created) {
+      const reason = /data-action-info-reason="([^"]*)"/.exec(html)?.[1];
+      if (/NOT_AUTHENTICATED/.test(html)) throw new NotAuthenticatedError();
+      throw new NotFoundError(
+        `Reddit rejected the comment${reason ? `: ${reason}` : "."}`,
+      );
+    }
+    return {
+      ...created,
+      parentId: parent.startsWith("t1_") ? input.parentId : undefined,
     };
   }
 
@@ -741,24 +991,51 @@ export class RedditAdapter implements SourceAdapter {
   // --- Write / interactions -------------------------------------------------
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
-    await this.transport.request(`${BASE}/api/vote`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { id: parseId(target).nativeId, dir: vote },
-      parse: "json",
-    });
+    const id = parseId(target).nativeId;
+    await this.orWebApp(
+      () =>
+        this.transport.request(`${BASE}/api/vote`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { id, dir: vote },
+          parse: "json",
+        }),
+      () => {
+        const state = vote > 0 ? "UP" : vote < 0 ? "DOWN" : "NONE";
+        return id.startsWith("t1_")
+          ? this.webGql("UpdateCommentVoteState", {
+              input: { commentId: id, voteState: state },
+            })
+          : this.webGql("UpdatePostVoteState", {
+              input: { postId: id, voteState: state },
+            });
+      },
+    );
     return { score: 0, userVote: vote };
   }
 
   async save(target: JanusId, saved: boolean): Promise<void> {
-    await this.transport.request(`${BASE}/api/${saved ? "save" : "unsave"}`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { id: parseId(target).nativeId },
-      parse: "json",
-    });
+    const id = parseId(target).nativeId;
+    const saveState = saved ? "SAVED" : "NONE";
+    await this.orWebApp(
+      () =>
+        this.transport.request(`${BASE}/api/${saved ? "save" : "unsave"}`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { id },
+          parse: "json",
+        }),
+      () =>
+        id.startsWith("t1_")
+          ? this.webGql("UpdateCommentSaveState", {
+              input: { commentId: id, saveState },
+            })
+          : this.webGql("UpdatePostSaveState", {
+              input: { postId: id, saveState },
+            }),
+    );
   }
 
   async reportContent(
@@ -1082,13 +1359,36 @@ export class RedditAdapter implements SourceAdapter {
 
   async setSubscription(id: JanusId, subscribed: boolean): Promise<Community> {
     const name = parseId(id).nativeId;
-    await this.transport.request(`${BASE}/api/subscribe`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { action: subscribed ? "sub" : "unsub", sr_name: name },
-      parse: "json",
-    });
+    await this.orWebApp(
+      () =>
+        this.transport.request(`${BASE}/api/subscribe`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { action: subscribed ? "sub" : "unsub", sr_name: name },
+          parse: "json",
+        }),
+      async () => {
+        // The web app subscribes by t5_ id, not name.
+        const about = await this.transport.request<any>(
+          withParams(`/r/${name}/about`, {}),
+          { auth: this.auth },
+        );
+        const subredditId: string | undefined = about?.data?.name;
+        if (!subredditId?.startsWith("t5_"))
+          throw new NotFoundError("Couldn't find that community's id.");
+        return this.webGql("UpdateSubredditSubscriptions", {
+          input: {
+            inputs: [
+              {
+                subredditId,
+                subscribeState: subscribed ? "SUBSCRIBED" : "NONE",
+              },
+            ],
+          },
+        });
+      },
+    );
     return this.getCommunity(id);
   }
   async searchCommunities(
@@ -1171,24 +1471,48 @@ export class RedditAdapter implements SourceAdapter {
     // already there, so an earlier same-title post can't be mistaken for it.
     const before =
       kind === "image" ? await this.recentSubmissionNames() : undefined;
-    const res = await this.transport.request<any>(`${BASE}/api/submit`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: {
-        api_type: "json",
-        sr,
-        kind,
-        title: input.title,
-        text: kind === "self" ? (input.markdown ?? "") : undefined,
-        url: kind === "self" ? undefined : (input.url ?? input.imageRef),
-        nsfw: input.nsfw ? "true" : "false",
-        spoiler: input.spoiler ? "true" : undefined,
-        flair_id: input.flairId || undefined,
-        resubmit: "true",
-      },
-      parse: "json",
-    });
+    let res: any;
+    try {
+      res = await this.transport.request<any>(`${BASE}/api/submit`, {
+        method: "POST",
+        requireAuth: true,
+        auth: this.auth,
+        body: {
+          api_type: "json",
+          sr,
+          kind,
+          title: input.title,
+          text: kind === "self" ? (input.markdown ?? "") : undefined,
+          url: kind === "self" ? undefined : (input.url ?? input.imageRef),
+          nsfw: input.nsfw ? "true" : "false",
+          spoiler: input.spoiler ? "true" : undefined,
+          flair_id: input.flairId || undefined,
+          resubmit: "true",
+        },
+        parse: "json",
+      });
+    } catch (e) {
+      // A text post can go through reddit.com's own composer (CreatePost);
+      // link and image posts have no verified web shape yet.
+      if (kind !== "self" || !this.webAppOk(e)) throw e;
+      const out = await this.webGql("CreatePost", {
+        input: {
+          subredditName: sr,
+          title: input.title,
+          content: { markdown: input.markdown ?? "" },
+          isNsfw: !!input.nsfw,
+          isSpoiler: !!input.spoiler,
+          isCommercialCommunication: false,
+          targetLanguage: "",
+          correlationId: "",
+          ...(input.flairId ? { flair: { id: input.flairId } } : {}),
+        },
+      });
+      const postId = (out.post as { id?: string } | undefined)?.id;
+      if (!postId)
+        throw new NotFoundError("Reddit didn't return the new post.");
+      return this.getPost(rid("post", postId));
+    }
     const errs = res?.json?.errors;
     if (Array.isArray(errs) && errs.length) {
       throw new NotFoundError(
@@ -1277,17 +1601,25 @@ export class RedditAdapter implements SourceAdapter {
     postId: JanusId;
     markdown: string;
   }): Promise<Comment> {
-    const res = await this.transport.request<any>(`${BASE}/api/comment`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: {
-        api_type: "json",
-        thing_id: parseId(input.parentId).nativeId,
-        text: input.markdown,
-      },
-      parse: "json",
-    });
+    let res: any;
+    try {
+      res = await this.transport.request<any>(`${BASE}/api/comment`, {
+        method: "POST",
+        requireAuth: true,
+        auth: this.auth,
+        body: {
+          api_type: "json",
+          thing_id: parseId(input.parentId).nativeId,
+          text: input.markdown,
+        },
+        parse: "json",
+      });
+    } catch (e) {
+      // Only a clear refusal reaches the web form: a comment that timed out
+      // may have landed.
+      if (!this.webAppOk(e)) throw e;
+      return this.webComment(input);
+    }
     const errs = res?.json?.errors;
     if (Array.isArray(errs) && errs.length) {
       throw new NotFoundError(
@@ -1363,13 +1695,21 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async deleteContent(id: JanusId): Promise<void> {
-    await this.transport.request(`${BASE}/api/del`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { id: parseId(id).nativeId },
-      parse: "json",
-    });
+    const native = parseId(id).nativeId;
+    await this.orWebApp(
+      () =>
+        this.transport.request(`${BASE}/api/del`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { id: native },
+          parse: "json",
+        }),
+      () =>
+        native.startsWith("t1_")
+          ? this.webGql("DeleteComment", { input: { commentId: native } })
+          : this.webGql("DeletePost", { input: { postId: native } }),
+    );
   }
   /**
    * Reddit's two-step media upload: lease an S3 slot via `/api/media/asset.json`
@@ -1381,16 +1721,24 @@ export class RedditAdapter implements SourceAdapter {
     file: JanusFile,
   ): Promise<{ url: string; deleteToken?: string }> {
     if (!this.auth.modhash) throw new NotAuthenticatedError();
-    const lease = await this.transport.request<any>(
-      `${BASE}/api/media/asset.json`,
-      {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: { filepath: file.name, mimetype: file.mimeType },
-        parse: "json",
-      },
-    );
+    let lease: any;
+    try {
+      lease = await this.transport.request<any>(
+        `${BASE}/api/media/asset.json`,
+        {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { filepath: file.name, mimetype: file.mimeType },
+          parse: "json",
+        },
+      );
+    } catch (e) {
+      // Reported 403 for cookie sessions (Oct 2026): lease the upload the way
+      // reddit.com's composer does.
+      if (!this.webAppOk(e)) throw e;
+      return this.webUploadImage(file);
+    }
     const action: string | undefined = lease?.args?.action;
     const fields: { name: string; value: string }[] = lease?.args?.fields ?? [];
     if (!action || fields.length === 0) {
@@ -1739,12 +2087,19 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async markAllRead(): Promise<void> {
-    await this.transport.request(`${BASE}/api/read_all_messages`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      parse: "json",
-    });
+    await this.orWebApp(
+      () =>
+        this.transport.request(`${BASE}/api/read_all_messages`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          parse: "json",
+        }),
+      () =>
+        this.webGql("MarkInboxAsRead", {
+          input: { types: ["NOTIFICATIONS"] },
+        }),
+    );
   }
 
   async sendMessage(input: {

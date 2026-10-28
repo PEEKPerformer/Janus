@@ -12,7 +12,7 @@ import {
   type LowLevelFetch,
 } from "./transport";
 import { budgetFor, type RequestBudget } from "../../core/requestBudget";
-import { RedditAdapter } from "./reddit-adapter";
+import { RedditAdapter, type RedditBrowserBridge } from "./reddit-adapter";
 import type { RateLimitInfo } from "../../core/errors";
 
 const safeFetchLowLevel: LowLevelFetch = (url, req) =>
@@ -25,6 +25,8 @@ const safeFetchLowLevel: LowLevelFetch = (url, req) =>
 export interface CreateRedditOptions {
   /** Telemetry hook: fired once each time a 429 puts the transport into cooldown. */
   onRateLimited?: (info: RateLimitInfo) => void;
+  /** The hidden browser engine (app/redditBrowser.ts), wired by the app. */
+  browser?: RedditBrowserBridge;
 }
 
 /**
@@ -47,15 +49,17 @@ export function createRedditAdapter(
   });
   return new RedditAdapter({
     transport,
-    // Reddit's web forms (e.g. "more replies") send the session's CSRF cookie.
-    csrfToken: async () => {
+    // The web session's cookies: csrf_token for Reddit's web forms and
+    // GraphQL, token_v2 for the oauth write route.
+    webCookie: async (name) => {
       try {
         const jar = await CookieManager.get("https://www.reddit.com");
-        return jar?.csrf_token?.value || undefined;
+        return jar?.[name]?.value || undefined;
       } catch {
         return undefined;
       }
     },
+    browser: opts.browser,
   });
 }
 

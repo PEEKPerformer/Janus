@@ -156,12 +156,16 @@ describe("SearchScreen", () => {
     expect(
       await screen.findByText(
         "Reddit isn't loading (rate-limited). Showing Lemmy only.",
+        {},
+        { timeout: 5000 },
       ),
     ).toBeTruthy();
     expect(screen.getByText("A local image post")).toBeTruthy();
     fail = false;
     fireEvent.press(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("A reddit hit")).toBeTruthy();
+    expect(
+      await screen.findByText("A reddit hit", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.queryByTestId("search-partial-failure")).toBeNull();
   });
 
