@@ -55,6 +55,7 @@ import { markNotifyReady } from "../app/notify/runtime";
 import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
 import { HistoryAffinityService } from "./HistoryAffinityService";
 import { UsageStatsService } from "./UsageStatsService";
+import { RedditBrowserHost } from "./RedditBrowserHost";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import type { AccountManager } from "../app/AccountManager";
@@ -284,6 +285,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
         />
         <HistoryAffinityService />
         <UsageStatsService />
+        <RedditBrowserHost />
         <ToastProvider>
           {/* Inbox polling while open: toast, digest, badge (notify/). */}
           <InboxPollerService navRef={navRef}>
