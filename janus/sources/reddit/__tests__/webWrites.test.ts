@@ -1,11 +1,13 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 
+import type { AccountRef } from "../../../core/adapter";
 import type { JanusId } from "../../../core/ids";
 import {
   ForbiddenError,
   NetworkError,
   NotAuthenticatedError,
+  ParseError,
 } from "../../../core/errors";
 import { Vote } from "../../../core/vote";
 import {
@@ -14,6 +16,7 @@ import {
   type RedditBrowserBridge,
 } from "../reddit-adapter";
 import { rid } from "../mappers/shared";
+import { redirected } from "../routeMarks";
 import { __resetRoutesForTests } from "../routes";
 import type { RedditTransport } from "../transport";
 
@@ -23,7 +26,7 @@ type Call = { url: string; opts: any };
 
 function signedIn(
   respond: (url: string, opts: any) => unknown,
-  extra: { browser?: RedditBrowserBridge } = {},
+  extra: { browser?: RedditBrowserBridge; account?: AccountRef } = {},
 ) {
   const calls: Call[] = [];
   const transport = {
@@ -190,6 +193,90 @@ describe("the web app's own way, when every classic route refuses", () => {
         markdown: "x",
       }),
     ).rejects.toThrow(/Slow down/);
+  });
+
+  describe("a 200 web page where a write's answer was expected", () => {
+    const created = readFileSync(
+      join(__dirname, "../__fixtures__/shredditMoreNested.html"),
+      "utf8",
+    );
+    const comment = {
+      parentId: rid("post", "t3_post1") as JanusId,
+      postId: rid("post", "t3_post1") as JanusId,
+      markdown: "once",
+    };
+
+    it("stops a comment: it may have been posted", async () => {
+      const { adapter, calls } = signedIn((u) =>
+        u.includes("/api/")
+          ? new ParseError("Reddit sent a web page.", u)
+          : created,
+      );
+      await expect(adapter.submitComment(comment)).rejects.toBeInstanceOf(
+        ParseError,
+      );
+      expect(calls.map((c) => c.url)).toEqual([
+        "https://www.reddit.com/api/comment",
+      ]);
+      expect(calls[0].opts.idempotent).toBe(false);
+    });
+
+    it("lets a comment move on when the page came by redirect (a login wall)", async () => {
+      const { adapter, calls } = signedIn((u) =>
+        u.includes("/api/")
+          ? redirected(new ParseError("login wall"))
+          : created,
+      );
+      const c = await adapter.submitComment(comment);
+      expect(c.id).toMatch(/^reddit:www\.reddit\.com:comment:t1_/);
+      expect(
+        calls.map((x) => new URL(x.url).host + new URL(x.url).pathname),
+      ).toEqual([
+        "www.reddit.com/api/comment",
+        "oauth.reddit.com/api/comment",
+        "www.reddit.com/svc/shreddit/t3_post1/create-comment",
+      ]);
+    });
+
+    it("lets a vote move on: a second vote is harmless", async () => {
+      const { adapter, calls } = signedIn((u, o) =>
+        u.includes("/api/")
+          ? new ParseError("Reddit sent a web page.")
+          : gqlOk(JSON.parse(o.rawBody).operation),
+      );
+      await adapter.vote(rid("post", "t3_p") as JanusId, Vote.Up);
+      expect(
+        calls.map((c) => new URL(c.url).host + new URL(c.url).pathname),
+      ).toEqual([
+        "www.reddit.com/api/vote",
+        "oauth.reddit.com/api/vote",
+        "www.reddit.com/svc/shreddit/graphql",
+      ]);
+    });
+  });
+
+  it("signed out, the web app isn't asked: the classic refusal stands", async () => {
+    // A guest, even one with a stale modhash around.
+    const { adapter, calls } = signedIn(() => new ForbiddenError("nope"), {
+      account: {
+        id: rid("user", "__guest__"),
+        source: "reddit",
+        instance: "www.reddit.com",
+        username: "Guest",
+        isGuest: true,
+      },
+    });
+    await expect(
+      adapter.vote(rid("post", "t3_p") as JanusId, Vote.Up),
+    ).rejects.toThrow("nope");
+    await expect(
+      adapter.submitComment({
+        parentId: rid("post", "t3_p") as JanusId,
+        postId: rid("post", "t3_p") as JanusId,
+        markdown: "x",
+      }),
+    ).rejects.toThrow("nope");
+    expect(calls.some((c) => c.url.includes("/svc/shreddit/"))).toBe(false);
   });
 
   it("if Reddit turns the app's GraphQL away, reddit.com itself sends it", async () => {

@@ -13,7 +13,9 @@ import {
   __resetRoutesForTests,
   clearRouteHealth,
   pagesFirst,
+  readPreference,
   setPagesFirst,
+  setReadPreference,
   setRouteOverrides,
 } from "../routes";
 import { rid } from "../mappers/shared";
@@ -106,6 +108,41 @@ describe("community feeds: Reddit's feed page when every JSON host refuses", () 
       adapter.getFeed({ communityId: pics }, {}),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(urls).toHaveLength(1);
+  });
+
+  it("a feed JSON stops serving mid-scroll starts over on the feed page", async () => {
+    const { adapter, urls } = adapterWith(jsonBlocked(listingHtml));
+    const page = await adapter.getFeed(
+      { communityId: pics },
+      { cursor: "t3_seen" },
+    );
+    expect(urls.slice(0, 3).every((u) => u.includes("after=t3_seen"))).toBe(
+      true,
+    );
+    expect(urls[3]).toBe(
+      "https://www.reddit.com/svc/shreddit/community-more-posts/hot/?name=pics",
+    );
+    expect(page.nextCursor).toMatch(/^p:/);
+  });
+
+  it("the page route keeps its cooldowns: three blocked pages and it rests", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json")
+        ? new ForbiddenError()
+        : "<html>You've been blocked by network security.</html>",
+    );
+    for (let i = 0; i < 3; i++)
+      await expect(
+        adapter.getFeed({ communityId: pics }, {}),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    urls.length = 0;
+    await expect(
+      adapter.getFeed({ communityId: pics }, {}),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    // Every JSON host is cooling too: one probe of the first, no page.
+    expect(urls).toEqual([
+      "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
+    ]);
   });
 });
 
@@ -264,6 +301,13 @@ describe("'Read web pages first'", () => {
     setPagesFirst(false);
     expect(pagesFirst()).toBe(false);
   });
+
+  it("'App API' is remembered too, and Retry all hosts keeps it", () => {
+    setReadPreference("gql");
+    expect(pagesFirst()).toBe(false);
+    clearRouteHealth();
+    expect(readPreference()).toBe("gql");
+  });
 });
 
 describe("more replies and more comments, the way reddit.com asks", () => {
@@ -329,6 +373,45 @@ describe("more replies and more comments, the way reddit.com asks", () => {
       "https://www.reddit.com/r/AskReddit/comments/1xh2sk9/",
     );
     expect(replies.length).toBeGreaterThan(0);
+  });
+});
+
+describe("'Load N more replies' on a JSON thread", () => {
+  const ref = {
+    kind: "reddit" as const,
+    childIds: ["c1", "c2"],
+    depth: 1,
+  };
+  const reply = (id: string) => [
+    {},
+    {
+      data: {
+        children: [
+          {
+            kind: "t1",
+            data: { name: `t1_${id}`, id, body: "hi", author: "a", created: 1 },
+          },
+        ],
+      },
+    },
+  ];
+
+  it("a host refusing every reply is an error, not an empty answer", async () => {
+    const { adapter } = adapterWith(() => new ForbiddenError());
+    await expect(
+      adapter.loadMoreComments(rid("post", "t3_p") as JanusId, ref),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("returns the replies that loaded", async () => {
+    const { adapter } = adapterWith((u) =>
+      u.includes("/comment/c1") ? reply("c1") : new ForbiddenError(),
+    );
+    const replies = await adapter.loadMoreComments(
+      rid("post", "t3_p") as JanusId,
+      ref,
+    );
+    expect(replies.map((c) => c.dedupKey)).toEqual(["t1_c1"]);
   });
 });
 

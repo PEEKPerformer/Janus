@@ -5,6 +5,11 @@
  * but require login (which the prototype reaches anonymously, so they throw a
  * typed NotAuthenticatedError until accounts land). The rest are explicitly
  * marked not-yet-implemented rather than silently faked.
+ *
+ * Each read and write says what every route would do (the JSON request,
+ * Reddit's web page or web app) and runs over its op's routes
+ * (routeRunner.ts, routes.ts), so a route Reddit blocks hands over to the
+ * next one.
  */
 
 import type {
@@ -51,10 +56,12 @@ import {
   NotFoundError,
   NotAuthenticatedError,
   GatedContentError,
-  RateLimitError,
-  isConnectivityError,
 } from "../../core/errors";
-import { RedditTransport, type RedditAuth } from "./transport";
+import {
+  RedditTransport,
+  type RedditAuth,
+  type RequestOptions,
+} from "./transport";
 import { priorityView, type RequestPriority } from "../../core/requestBudget";
 import { REDDIT_CAPABILITIES } from "./capabilities";
 import {
@@ -70,14 +77,23 @@ import { mapPost } from "./mappers/post";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
   isRouteBlock,
+  noFallback,
   noteEmptyPage,
-  noteRouteBlocked,
-  noteRouteOk,
-  pageFirst,
   routedTransport,
-  routeOrder,
   type RouteOp,
+  type WriteEndpoint,
 } from "./routes";
+import {
+  finalAnswer,
+  preflight,
+  runRead,
+  runWrite,
+  type ReadPlan,
+  type RouteCall,
+  type RunnerEnv,
+  type WritePlan,
+} from "./routeRunner";
+import { jsonAfter, type ParsedCursor } from "./cursor";
 import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
   communityListingUrl,
@@ -111,18 +127,6 @@ import {
 } from "./mappers/archive";
 
 const BASE = "https://www.reddit.com";
-/**
- * Failures a second route wouldn't fix (a rate limit, lost signal, a
- * cancel): rethrow rather than spend more of the budget.
- */
-function noFallback(e: unknown, signal?: AbortSignal): boolean {
-  return (
-    e instanceof RateLimitError ||
-    isConnectivityError(e) ||
-    (e as Error)?.name === "AbortError" ||
-    !!signal?.aborted
-  );
-}
 
 function guestAccount(): AccountRef {
   return {
@@ -213,6 +217,19 @@ export function webGqlResult(
 function base36(postFullname: string): string {
   return postFullname.replace(/^t3_/, "");
 }
+
+/**
+ * A cursor the web pages can't continue (another route's) still lets them
+ * start the list over: the UI drops the items it already has.
+ */
+const restartable = (c: ParsedCursor) =>
+  c.route === "neutral" || c.route === "unknown";
+
+/**
+ * A real comment's fullname. The app API names the gaps it can't fill
+ * `t1_deleted_<n>`, which mean nothing anywhere else.
+ */
+const COMMENT_FULLNAME = /^t1_[a-z0-9]+$/;
 
 /**
  * Classify a live comment's missing body for archive recovery. Reddit replaces
@@ -341,6 +358,67 @@ export class RedditAdapter implements SourceAdapter {
     return priorityView(this, "transport", this.transport.at(priority));
   }
 
+  // --- Routes ---------------------------------------------------------------
+
+  /** Signed in: the account says so, whether or not there's a modhash. */
+  private get signedIn(): boolean {
+    return !this.account.isGuest;
+  }
+
+  private env(): RunnerEnv {
+    return { account: this.account.id, guest: this.account.isGuest };
+  }
+
+  /** A read over its op's routes (routeRunner.ts). */
+  private read<T>(plan: ReadPlan<T>, env: RunnerEnv = this.env()): Promise<T> {
+    return runRead(env, plan);
+  }
+
+  /** A write over its routes: never sent twice when it may have landed. */
+  private write<T>(plan: WritePlan<T>): Promise<T> {
+    return runWrite(this.env(), plan);
+  }
+
+  /**
+   * A classic write: POST www /api/<path>, which routedWrite sends to the
+   * runner's hosts under the write's own health key. A write that mustn't
+   * land twice is never resent by the transport either.
+   */
+  private apiPost<T = any>(
+    path: string,
+    w: { endpoint: WriteEndpoint; idempotent: boolean },
+    c: RouteCall,
+    body?: RequestOptions["body"],
+  ): Promise<T> {
+    return this.transport.request<T>(`${BASE}/api/${path}`, {
+      method: "POST",
+      requireAuth: true,
+      auth: this.auth,
+      body,
+      parse: "json",
+      routes: c.hosts,
+      onRoute: c.onRoute,
+      routeKey: `write:${w.endpoint}`,
+      idempotent: w.idempotent,
+    });
+  }
+
+  /** A JSON read's request, sent to the runner's hosts. */
+  private getJson(
+    path: string,
+    params: Record<string, string | number | undefined>,
+    c: RouteCall,
+    options: Pick<RequestOptions, "requireAuth"> = {},
+  ): Promise<any> {
+    return this.transport.request<any>(withParams(path, params), {
+      ...options,
+      auth: this.auth,
+      signal: c.signal,
+      routes: c.hosts,
+      onRoute: c.onRoute,
+    });
+  }
+
   // --- Feeds ----------------------------------------------------------------
 
   private feedPath(query: FeedQuery): string {
@@ -360,63 +438,48 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getFeed(query: FeedQuery, page: PageRequest): Promise<Page<Post>> {
-    const cursor = typeof page.cursor === "string" ? page.cursor : undefined;
-    // A single community's feed can come from Reddit's own feed page when
-    // every JSON host refuses (routes.ts "page"). Its cursor is "p:"-tagged
-    // so load-more stays on it. Home, r/all, multis have no such page.
-    const pageSub =
+    // A single community's feed can come from Reddit's own feed page, its
+    // cursor "p:"-tagged so load-more stays on it. Home, r/all, r/popular, a
+    // multi or a+b read the reddit.com page at the JSON's own path ("w:").
+    const sub =
       query.communityId && !query.multiId
         ? parseId(query.communityId).nativeId
         : undefined;
-    const pageOk =
-      !!pageSub &&
-      !/^(all|popular)$/i.test(pageSub) &&
-      !pageSub.includes("+") &&
-      routeOrder("listing").includes("page");
-    if (cursor?.startsWith("p:") && pageOk)
-      return this.feedFromPage(pageSub!, query, cursor.slice(2), page.signal);
-    if (cursor?.startsWith("w:"))
-      return this.listingFromWeb(cursor.slice(2), "listing", page.signal);
-    const fromWeb = () => {
-      if (pageOk)
-        return this.feedFromPage(pageSub!, query, undefined, page.signal);
-      // Home, r/all, r/popular, a multi: the reddit.com page at the same
-      // path the JSON lives at (/best.json ↔ /best/).
-      const t = query.timeWindow
-        ? `?t=${encodeURIComponent(query.timeWindow)}`
-        : "";
-      return this.listingFromWeb(
-        `${this.feedPath(query)}/${t}`,
-        "listing",
-        page.signal,
-      );
-    };
-    // "Web pages first" (routes.ts): the page, and the JSON only if it fails.
-    if (!cursor && pageFirst("listing")) {
-      try {
-        return await fromWeb();
-      } catch (e) {
-        if (noFallback(e, page.signal)) throw e;
-      }
-    }
-    let res: any;
-    try {
-      res = await this.transport.request<any>(
-        withParams(this.feedPath(query), {
-          limit: page.limit ?? 25,
-          after: cursor,
-          sr_detail: "true",
-          t: query.timeWindow,
-        }),
-        { auth: this.auth, signal: page.signal },
-      );
-    } catch (e) {
-      if (!this.webOk("listing", e, page.signal) || pageFirst("listing"))
-        throw e;
-      return fromWeb();
-    }
+    const communitySub =
+      sub && !/^(all|popular)$/i.test(sub) && !sub.includes("+")
+        ? sub
+        : undefined;
+    return this.read<Page<Post>>({
+      op: "listing",
+      cursor: typeof page.cursor === "string" ? page.cursor : undefined,
+      signal: page.signal,
+      json: (c) => this.feedFromJson(query, page.limit, c),
+      page: (c) => this.feedFromWeb(query, communitySub, c),
+      accepts: {
+        page: (c) =>
+          c.tag === "w" || (c.tag === "p" ? !!communitySub : restartable(c)),
+      },
+    });
+  }
+
+  private async feedFromJson(
+    query: FeedQuery,
+    limit: number | undefined,
+    c: RouteCall,
+  ): Promise<Page<Post>> {
+    const res = await this.getJson(
+      this.feedPath(query),
+      {
+        limit: limit ?? 25,
+        after: jsonAfter(c.cursor),
+        sr_detail: "true",
+        t: query.timeWindow,
+      },
+      c,
+    );
+    // An answer about the community, which every route would give.
     if (res?.reason === "private")
-      throw new ForbiddenError("This community is private.");
+      throw finalAnswer(new ForbiddenError("This community is private."));
     if (res?.reason === "banned")
       throw new NotFoundError("This community is banned.");
     // Quarantined / gated subs return the warning text in place of a listing.
@@ -440,6 +503,30 @@ export class RedditAdapter implements SourceAdapter {
     };
   }
 
+  /** A feed off Reddit's web pages: its own next page, else the first. */
+  private feedFromWeb(
+    query: FeedQuery,
+    communitySub: string | undefined,
+    c: RouteCall,
+  ): Promise<Page<Post>> {
+    if (c.cursor?.tag === "p" && communitySub)
+      return this.feedFromPage(communitySub, query, c.cursor.value, c.signal);
+    if (c.cursor?.tag === "w")
+      return this.listingFromWeb(c.cursor.value, "listing", c.signal);
+    if (communitySub)
+      return this.feedFromPage(communitySub, query, undefined, c.signal);
+    // Home, r/all, r/popular, a multi: the reddit.com page at the same path
+    // the JSON lives at (/best.json ↔ /best/).
+    const t = query.timeWindow
+      ? `?t=${encodeURIComponent(query.timeWindow)}`
+      : "";
+    return this.listingFromWeb(
+      `${this.feedPath(query)}/${t}`,
+      "listing",
+      c.signal,
+    );
+  }
+
   /** One page of a community's feed from Reddit's own feed page. */
   private async feedFromPage(
     subreddit: string,
@@ -447,7 +534,6 @@ export class RedditAdapter implements SourceAdapter {
     after: string | undefined,
     signal?: AbortSignal,
   ): Promise<Page<Post>> {
-    const who = this.account.id;
     const html = await this.transport.request<string>(
       communityListingUrl({
         subreddit,
@@ -458,11 +544,8 @@ export class RedditAdapter implements SourceAdapter {
       { auth: this.auth, signal, parse: "text" },
     );
     const parsed = parseListingPartial(html);
-    if (!parsed.items.length && /blocked by network security/i.test(html)) {
-      noteRouteBlocked(who, "listing", "page", "FORBIDDEN");
+    if (!parsed.items.length && /blocked by network security/i.test(html))
       throw new ForbiddenError("Reddit blocked this feed.");
-    }
-    noteRouteOk(who, "listing", "page");
     if (!parsed.items.length) noteEmptyPage("listing", html);
     return {
       items: this.remember(parsed.items),
@@ -472,47 +555,46 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /**
-   * Post → subreddit, for the thread page fallback: Reddit's comment partial
-   * needs the subreddit, and getComments only gets the post id. Filled from
-   * every post the adapter maps. Bounded; the oldest entries go first.
+   * Post → its subreddit and permalink. The thread page fallback needs the
+   * subreddit (Reddit's comment partial asks for it, and getComments only
+   * gets the post id). Filled from every post the adapter maps. Bounded; the
+   * oldest entries go first.
    */
-  private readonly subOf = new Map<string, string>();
+  private readonly postMeta = new Map<
+    JanusId,
+    { sub: string; permalink?: string }
+  >();
   private remember(posts: Post[]): Post[] {
     for (const p of posts) {
-      this.subOf.delete(p.id);
-      this.subOf.set(p.id, p.community.name);
+      this.postMeta.delete(p.id);
+      this.postMeta.set(p.id, {
+        sub: p.community.name,
+        permalink: p.permalinkRoute?.params?.permalink,
+      });
     }
-    while (this.subOf.size > 2000) {
-      const oldest = this.subOf.keys().next().value;
+    while (this.postMeta.size > 2000) {
+      const oldest = this.postMeta.keys().next().value;
       if (oldest === undefined) break;
-      this.subOf.delete(oldest);
+      this.postMeta.delete(oldest);
     }
     return posts;
   }
 
   async getPost(id: JanusId): Promise<Post> {
-    const native = base36(parseId(id).nativeId);
-    const url = withParams(`/comments/${native}`, {
-      sr_detail: "true",
-      limit: 1,
+    return this.read<Post>({
+      op: "comments",
+      json: async (c) => {
+        const res = await this.getJson(
+          `/comments/${base36(parseId(id).nativeId)}`,
+          { sr_detail: "true", limit: 1 },
+          c,
+        );
+        const child = res?.[0]?.data?.children?.[0];
+        if (!child) throw new NotFoundError("Post not found.");
+        return this.remember([mapPost(child)])[0];
+      },
+      page: () => this.postFromWeb(id),
     });
-    if (pageFirst("comments")) {
-      try {
-        return await this.postFromWeb(id);
-      } catch (e) {
-        if (noFallback(e)) throw e;
-      }
-    }
-    let res: any;
-    try {
-      res = await this.transport.request<any>(url, { auth: this.auth });
-    } catch (e) {
-      if (!this.webOk("comments", e) || pageFirst("comments")) throw e;
-      return this.postFromWeb(id);
-    }
-    const child = res?.[0]?.data?.children?.[0];
-    if (!child) throw new NotFoundError("Post not found.");
-    return this.remember([mapPost(child)])[0];
   }
 
   async getComments(
@@ -523,45 +605,21 @@ export class RedditAdapter implements SourceAdapter {
       sort?: string;
     } & PageRequest,
   ): Promise<Page<Comment>> {
-    const url = withParams(`/comments/${base36(parseId(postId).nativeId)}`, {
-      sort: opts.sort,
-      limit: opts.limit ?? 100,
+    return this.read<Page<Comment>>({
+      op: "comments",
+      signal: opts.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          `/comments/${base36(parseId(postId).nativeId)}`,
+          { sort: opts.sort, limit: opts.limit ?? 100 },
+          c,
+        );
+        const commentChildren: any[] = res?.[1]?.data?.children ?? [];
+        const { comments } = flattenRedditComments(commentChildren, postId);
+        return { items: comments }; // top-level "more" handled via loadMoreComments later
+      },
+      page: (c) => this.commentsFromWeb(postId, opts.sort, c.signal),
     });
-    if (pageFirst("comments")) {
-      try {
-        return await this.commentsFromWeb(postId, opts.sort, opts.signal);
-      } catch (e) {
-        if (noFallback(e, opts.signal)) throw e;
-      }
-    }
-    let res: any;
-    try {
-      res = await this.transport.request<any>(url, {
-        auth: this.auth,
-        signal: opts.signal,
-      });
-    } catch (e) {
-      // Every JSON host refused: Reddit's own thread page (routes.ts "page").
-      if (!this.webOk("comments", e, opts.signal) || pageFirst("comments"))
-        throw e;
-      return this.commentsFromWeb(postId, opts.sort, opts.signal);
-    }
-    const commentChildren: any[] = res?.[1]?.data?.children ?? [];
-    const { comments } = flattenRedditComments(commentChildren, postId);
-    return { items: comments }; // top-level "more" handled via loadMoreComments later
-  }
-
-  /**
-   * Whether a failed JSON read may go to Reddit's web pages: a block (not a
-   * rate limit, 404 or cancel), and the remote route file hasn't taken the
-   * page route away for this op.
-   */
-  private webOk(op: RouteOp, e: unknown, signal?: AbortSignal): boolean {
-    return (
-      routeOrder(op).includes("page") &&
-      isRouteBlock(e) &&
-      !noFallback(e, signal)
-    );
   }
 
   /** Comments read off a post's web page by getPost, for getComments. */
@@ -573,14 +631,9 @@ export class RedditAdapter implements SourceAdapter {
   /**
    * A reddit.com web page as HTML, answering Reddit's JS check on the way
    * (webChallenge.ts). A block page or a check we can't answer is a
-   * ForbiddenError, recorded against `op`'s page route.
+   * ForbiddenError (the runner records it against the page route).
    */
-  private async webPage(
-    path: string,
-    op: RouteOp,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    const who = this.account.id;
+  private async webPage(path: string, signal?: AbortSignal): Promise<string> {
     const get = (url: string) =>
       this.transport.request<string>(url, {
         auth: this.auth,
@@ -615,11 +668,8 @@ export class RedditAdapter implements SourceAdapter {
         /* the browser's own failure: report the original refusal */
       }
     }
-    if (html === undefined || refused(html)) {
-      noteRouteBlocked(who, op, "page", "FORBIDDEN");
+    if (html === undefined || refused(html))
       throw new ForbiddenError("Reddit wouldn't show this page.");
-    }
-    noteRouteOk(who, op, "page");
     return html;
   }
 
@@ -633,7 +683,7 @@ export class RedditAdapter implements SourceAdapter {
     op: RouteOp,
     signal?: AbortSignal,
   ): Promise<Page<Post>> {
-    const html = await this.webPage(path, op, signal);
+    const html = await this.webPage(path, signal);
     const parsed = parseListingPartial(html);
     if (!parsed.items.length) noteEmptyPage(op, html);
     return {
@@ -650,7 +700,7 @@ export class RedditAdapter implements SourceAdapter {
    */
   private async postFromWeb(id: JanusId): Promise<Post> {
     const native = base36(parseId(id).nativeId);
-    const html = await this.webPage(`/comments/${native}/`, "comments");
+    const html = await this.webPage(`/comments/${native}/`);
     const post = parseListingPartial(html).items[0];
     if (!post) throw new NotFoundError("Post not found.");
     const { items, topLevel } = parseCommentsPartial(html, id);
@@ -668,7 +718,7 @@ export class RedditAdapter implements SourceAdapter {
     sort: string | undefined,
     signal?: AbortSignal,
   ): Promise<Page<Comment>> {
-    const sub = this.subOf.get(postId);
+    const sub = this.postMeta.get(postId)?.sub;
     if (sub) return this.commentsFromPage(postId, sub, sort, signal);
     const kept = this.webComments.get(postId);
     if (kept) {
@@ -692,7 +742,7 @@ export class RedditAdapter implements SourceAdapter {
     path: string,
     signal?: AbortSignal,
   ): Promise<Page<Post | Comment>> {
-    let html = await this.webPage(path, "user", signal);
+    let html = await this.webPage(path, signal);
     let parsed = parseProfileListing(html);
     // Some profile pages arrive as an empty shell that the browser fills in
     // (Oct 2026: /user/<u>/overview/ does, /submitted/ and /comments/ don't).
@@ -702,7 +752,6 @@ export class RedditAdapter implements SourceAdapter {
       const section = tab[2] === "submitted" ? "posts" : tab[2];
       html = await this.webPage(
         `/svc/shreddit/profiles/profile_${section}-more-posts/new/?name=${tab[1]}`,
-        "user",
         signal,
       );
       parsed = parseProfileListing(html);
@@ -717,45 +766,19 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /**
-   * A write, then, if every classic route refused it (routes.ts "write"),
-   * the same action the way reddit.com's own app does it. Never after a
-   * timeout, lost signal or rate limit.
-   */
-  private async orWebApp<T>(
-    classic: () => Promise<T>,
-    web: () => Promise<unknown>,
-  ): Promise<T | undefined> {
-    try {
-      return await classic();
-    } catch (e) {
-      if (!this.webAppOk(e)) throw e;
-      await web();
-      return undefined;
-    }
-  }
-
-  private webAppOk(e: unknown): boolean {
-    // Signed out, a write is a NotAuthenticatedError to show, not a route.
-    return (
-      !!this.auth.modhash &&
-      isRouteBlock(e) &&
-      !noFallback(e) &&
-      routeOrder("write").includes("page")
-    );
-  }
-
-  /**
    * One reddit.com GraphQL operation, as its own client sends it: POST
    * /svc/shreddit/graphql with {operation, variables, csrf_token} (the
    * token must match the cookie). If Reddit turns the app's request away,
    * the hidden browser sends it from reddit.com itself. Success means
    * `data.<op>.ok`, no errors, no warnings (a warning is a silent
-   * rejection).
+   * rejection). Signed out there's nothing to send it as (so webUploadImage
+   * isn't sent either): the write's other routes say why.
    */
   private async webGql(
     operation: string,
     variables: object,
   ): Promise<Record<string, unknown>> {
+    if (!this.signedIn) throw preflight(new NotAuthenticatedError());
     const url = `${BASE}/svc/shreddit/graphql`;
     const headers = {
       "Content-Type": "application/json",
@@ -834,6 +857,7 @@ export class RedditAdapter implements SourceAdapter {
     postId: JanusId;
     markdown: string;
   }): Promise<Comment> {
+    if (!this.signedIn) throw preflight(new NotAuthenticatedError());
     const post = parseId(input.postId).nativeId;
     const parent = parseId(input.parentId).nativeId;
     const fields: Record<string, string> = {
@@ -843,7 +867,7 @@ export class RedditAdapter implements SourceAdapter {
       recaptchaToken: "",
     };
     if (parent.startsWith("t1_")) fields.parentId = parent;
-    const sub = this.subOf.get(input.postId);
+    const sub = this.postMeta.get(input.postId)?.sub;
     const html = await this.transport.request<string>(
       `${BASE}/svc/shreddit/${post}/create-comment`,
       {
@@ -884,7 +908,7 @@ export class RedditAdapter implements SourceAdapter {
    * "Capture Reddit pages" uses it to save signed-in samples for parser work.
    */
   async fetchWebPageForDiagnostics(path: string): Promise<string> {
-    return this.webPage(path, "other");
+    return this.webPage(path);
   }
 
   /** A thread's comments from Reddit's own thread page. */
@@ -894,7 +918,6 @@ export class RedditAdapter implements SourceAdapter {
     sort: string | undefined,
     signal?: AbortSignal,
   ): Promise<Page<Comment>> {
-    const who = this.account.id;
     const html = await this.transport.request<string>(
       postCommentsUrl({
         subreddit,
@@ -904,11 +927,8 @@ export class RedditAdapter implements SourceAdapter {
       { auth: this.auth, signal, parse: "text" },
     );
     const parsed = parseCommentsPartial(html, postId);
-    if (!parsed.items.length && /blocked by network security/i.test(html)) {
-      noteRouteBlocked(who, "comments", "page", "FORBIDDEN");
+    if (!parsed.items.length && /blocked by network security/i.test(html))
       throw new ForbiddenError("Reddit blocked this thread.");
-    }
-    noteRouteOk(who, "comments", "page");
     if (!parsed.items.length) noteEmptyPage("comments", html);
     return {
       items: await this.withTopLevelMore(
@@ -971,42 +991,72 @@ export class RedditAdapter implements SourceAdapter {
     postId: JanusId,
     more: LoadMoreRef,
   ): Promise<Comment[]> {
-    if (more.kind === "reddit-page") {
-      // A stub from a page-sourced thread: POST it like reddit.com does. If
-      // Reddit says there are still more of the same parent's replies, hang
-      // that stub on the last reply at the stub's level.
-      const { items, rest } = await this.postMoreComments(postId, more);
-      if (rest) {
-        const last = [...items]
-          .reverse()
-          .find((c) => c.depth === more.depth && !c.loadMore);
-        if (last) last.loadMore = rest;
-      }
-      return items;
+    switch (more.kind) {
+      case "reddit-page":
+        // A stub from a page-sourced thread means nothing to another route.
+        return this.read({
+          op: "comments",
+          pinned: "page",
+          page: (c) => this.pageMoreComments(postId, more, c.signal),
+        });
+      case "reddit":
+        return this.read({
+          op: "comments",
+          json: (c) => this.jsonMoreComments(postId, more, c),
+        });
+      default:
+        throw new CapabilityError(
+          "loadMoreComments expects a reddit LoadMoreRef",
+        );
     }
-    if (more.kind !== "reddit") {
-      throw new CapabilityError(
-        "loadMoreComments expects a reddit LoadMoreRef",
-      );
+  }
+
+  /**
+   * A stub from a page-sourced thread: POST it like reddit.com does. If
+   * Reddit says there are still more of the same parent's replies, hang
+   * that stub on the last reply at the stub's level.
+   */
+  private async pageMoreComments(
+    postId: JanusId,
+    more: Extract<LoadMoreRef, { kind: "reddit-page" }>,
+    signal?: AbortSignal,
+  ): Promise<Comment[]> {
+    const { items, rest } = await this.postMoreComments(postId, more, signal);
+    if (rest) {
+      const last = [...items]
+        .reverse()
+        .find((c) => c.depth === more.depth && !c.loadMore);
+      if (last) last.loadMore = rest;
     }
+    return items;
+  }
+
+  /**
+   * Each hidden reply by id. What loads is returned. When none does and a
+   * host refused, that refusal, so the next route gets the read rather than
+   * an empty answer.
+   */
+  private async jsonMoreComments(
+    postId: JanusId,
+    more: Extract<LoadMoreRef, { kind: "reddit" }>,
+    c: RouteCall,
+  ): Promise<Comment[]> {
     // Reddit's /comments/{id}/comment/{cid}.json resolves without the subreddit.
     const results = await Promise.all(
       more.childIds.map((cid) =>
-        this.transport
-          .request<any>(
-            withParams(
-              `/comments/${base36(parseId(postId).nativeId)}/comment/${cid}`,
-              {},
-            ),
-            {
-              auth: this.auth,
-            },
-          )
-          .then((r) => r?.[1]?.data?.children?.[0])
-          .catch(() => undefined),
+        this.getJson(
+          `/comments/${base36(parseId(postId).nativeId)}/comment/${cid}`,
+          {},
+          c,
+        ).then(
+          (r) => ({ child: r?.[1]?.data?.children?.[0] }),
+          (error: unknown) => ({ child: undefined, error }),
+        ),
       ),
     );
-    const valid = results.filter(Boolean);
+    const valid = results.map((r) => r.child).filter(Boolean);
+    const blocked = results.find((r) => "error" in r && isRouteBlock(r.error));
+    if (!valid.length && blocked && "error" in blocked) throw blocked.error;
     return flattenRedditComments(valid, postId).comments;
   }
 
@@ -1014,42 +1064,34 @@ export class RedditAdapter implements SourceAdapter {
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
     const id = parseId(target).nativeId;
-    await this.orWebApp(
-      () =>
-        this.transport.request(`${BASE}/api/vote`, {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          body: { id, dir: vote },
-          parse: "json",
-        }),
-      () => {
-        const state = vote > 0 ? "UP" : vote < 0 ? "DOWN" : "NONE";
-        return id.startsWith("t1_")
+    const state = vote > 0 ? "UP" : vote < 0 ? "DOWN" : "NONE";
+    const w = { endpoint: "vote", idempotent: true } as const;
+    await this.write({
+      ...w,
+      classic: (c) => this.apiPost("vote", w, c, { id, dir: vote }),
+      web: () =>
+        id.startsWith("t1_")
           ? this.webGql("UpdateCommentVoteState", {
               input: { commentId: id, voteState: state },
             })
           : this.webGql("UpdatePostVoteState", {
               input: { postId: id, voteState: state },
-            });
-      },
-    );
+            }),
+    });
     return { score: 0, userVote: vote };
   }
 
   async save(target: JanusId, saved: boolean): Promise<void> {
     const id = parseId(target).nativeId;
     const saveState = saved ? "SAVED" : "NONE";
-    await this.orWebApp(
-      () =>
-        this.transport.request(`${BASE}/api/${saved ? "save" : "unsave"}`, {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          body: { id },
-          parse: "json",
-        }),
-      () =>
+    const w = {
+      endpoint: saved ? "save" : "unsave",
+      idempotent: true,
+    } as const;
+    await this.write({
+      ...w,
+      classic: (c) => this.apiPost(w.endpoint, w, c, { id }),
+      web: () =>
         id.startsWith("t1_")
           ? this.webGql("UpdateCommentSaveState", {
               input: { commentId: id, saveState },
@@ -1057,7 +1099,7 @@ export class RedditAdapter implements SourceAdapter {
           : this.webGql("UpdatePostSaveState", {
               input: { postId: id, saveState },
             }),
-    );
+    });
   }
 
   async reportContent(
@@ -1069,17 +1111,17 @@ export class RedditAdapter implements SourceAdapter {
     // A cited subreddit rule goes in `rule_reason` (what the mod queue groups
     // by); `reason` mirrors readable text. Every field caps at 100 chars.
     const rule = opts?.ruleReason?.trim().slice(0, 100);
-    await this.transport.request(`${BASE}/api/report`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: {
-        api_type: "json",
-        thing_id: parseId(target).nativeId,
-        reason: (reason.trim() || rule || "other").slice(0, 100),
-        rule_reason: rule || undefined,
-      },
-      parse: "json",
+    // Two reports are two reports.
+    const w = { endpoint: "report", idempotent: false } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost("report", w, c, {
+          api_type: "json",
+          thing_id: parseId(target).nativeId,
+          reason: (reason.trim() || rule || "other").slice(0, 100),
+          rule_reason: rule || undefined,
+        }),
     });
   }
 
@@ -1103,11 +1145,7 @@ export class RedditAdapter implements SourceAdapter {
   async completeLogin(
     input: LoginInput,
   ): Promise<{ account: AccountRef; secret: SecretBundle }> {
-    const res = await this.transport.request<any>(
-      withParams("/user/me/about", {}),
-      { auth: this.auth },
-    );
-    const me = parseUserMe(res);
+    const me = await this.me();
     if (!me.isLoggedIn || !me.modhash) {
       throw new NotAuthenticatedError(
         "Reddit login didn't complete — please try again.",
@@ -1127,17 +1165,23 @@ export class RedditAdapter implements SourceAdapter {
     if (secret.source !== "reddit")
       throw new Error("restore() got a non-reddit secret");
     this.auth = { modhash: secret.modhash };
-    const res = await this.transport.request<any>(
-      withParams("/user/me/about", {}),
-      { auth: this.auth },
-    );
-    const me = parseUserMe(res);
+    const me = await this.me();
     if (!me.isLoggedIn)
       throw new NotAuthenticatedError("Your Reddit session expired.");
     if (me.modhash) this.auth = { modhash: me.modhash };
     this.account = redditUser(me.username);
     return this.account;
   }
+
+  /** Who the cookie jar's session is (restore, completeLogin). */
+  private me(): Promise<ReturnType<typeof parseUserMe>> {
+    return this.read({
+      op: "user",
+      json: async (c) =>
+        parseUserMe(await this.getJson("/user/me/about", {}, c)),
+    });
+  }
+
   /**
    * Sign in from a stored identity without the network (restore couldn't
    * reach Reddit — an offline cold start). The session cookie lives in the
@@ -1157,13 +1201,15 @@ export class RedditAdapter implements SourceAdapter {
   }
   async getCommunity(id: JanusId): Promise<Community> {
     const name = parseId(id).nativeId;
-    const res = await this.transport.request<any>(
-      withParams(`/r/${name}/about`, {}),
-      { auth: this.auth },
-    );
-    if (!res || res.kind !== "t5")
-      throw new NotFoundError("Community not found.");
-    return mapRedditCommunity(res);
+    return this.read({
+      op: "community",
+      json: async (c) => {
+        const res = await this.getJson(`/r/${name}/about`, {}, c);
+        if (!res || res.kind !== "t5")
+          throw new NotFoundError("Community not found.");
+        return mapRedditCommunity(res);
+      },
+    });
   }
 
   /**
@@ -1183,22 +1229,30 @@ export class RedditAdapter implements SourceAdapter {
       byName.set(name, [...(byName.get(name) ?? []), id]);
     }
     const names = [...byName.keys()];
-    const out: Record<string, string | null> = {};
-    for (let i = 0; i < names.length; i += 100) {
-      const chunk = names.slice(i, i + 100);
-      const res = await this.transport.request<any>(
-        withParams("/api/info", { sr_name: chunk.join(",") }),
-        { auth: this.auth, signal: opts?.signal },
-      );
-      for (const child of res?.data?.children ?? []) {
-        if (child?.kind !== "t5") continue;
-        const c = mapRedditCommunity(child);
-        for (const id of byName.get(c.name.toLowerCase()) ?? []) {
-          out[id] = c.icon ?? null;
+    if (!names.length) return {};
+    return this.read({
+      op: "info",
+      signal: opts?.signal,
+      json: async (c) => {
+        const out: Record<string, string | null> = {};
+        for (let i = 0; i < names.length; i += 100) {
+          const chunk = names.slice(i, i + 100);
+          const res = await this.getJson(
+            "/api/info",
+            { sr_name: chunk.join(",") },
+            c,
+          );
+          for (const child of res?.data?.children ?? []) {
+            if (child?.kind !== "t5") continue;
+            const community = mapRedditCommunity(child);
+            for (const id of byName.get(community.name.toLowerCase()) ?? []) {
+              out[id] = community.icon ?? null;
+            }
+          }
         }
-      }
-    }
-    return out;
+        return out;
+      },
+    });
   }
 
   async createMultireddit(name: string): Promise<Multireddit> {
@@ -1211,12 +1265,13 @@ export class RedditAdapter implements SourceAdapter {
         .replace(/^_+|_+$/g, "")
         .slice(0, 50) || "multi";
     const path = `user/${user}/m/${slug}`;
-    await this.transport.request(`${BASE}/api/multi/${path}`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { model: JSON.stringify({ display_name: name.trim() }) },
-      parse: "json",
+    const w = { endpoint: "multi", idempotent: true } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost(`multi/${path}`, w, c, {
+          model: JSON.stringify({ display_name: name.trim() }),
+        }),
     });
     return {
       id: rid("multireddit", path),
@@ -1235,24 +1290,13 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async deleteMultireddit(id: JanusId): Promise<void> {
-    const path = parseId(id).nativeId;
-    await this.transport.request(`${BASE}/api/multi/${path}`, {
-      method: "DELETE",
-      requireAuth: true,
-      auth: this.auth,
-      parse: "text",
-    });
+    await this.multiWrite("DELETE", parseId(id).nativeId);
   }
 
   async addToMultireddit(id: JanusId, communityId: JanusId): Promise<void> {
-    const path = parseId(id).nativeId;
     const sr = parseId(communityId).nativeId;
-    await this.transport.request(`${BASE}/api/multi/${path}/r/${sr}`, {
-      method: "PUT",
-      requireAuth: true,
-      auth: this.auth,
-      body: { model: JSON.stringify({ name: sr }) },
-      parse: "json",
+    await this.multiWrite("PUT", `${parseId(id).nativeId}/r/${sr}`, {
+      model: JSON.stringify({ name: sr }),
     });
   }
 
@@ -1260,13 +1304,31 @@ export class RedditAdapter implements SourceAdapter {
     id: JanusId,
     communityId: JanusId,
   ): Promise<void> {
-    const path = parseId(id).nativeId;
     const sr = parseId(communityId).nativeId;
-    await this.transport.request(`${BASE}/api/multi/${path}/r/${sr}`, {
-      method: "DELETE",
-      requireAuth: true,
-      auth: this.auth,
-      parse: "text",
+    await this.multiWrite("DELETE", `${parseId(id).nativeId}/r/${sr}`);
+  }
+
+  /**
+   * A PUT or DELETE on /api/multi/<path>. Not a POST, so www only: the
+   * oauth route takes classic POSTs.
+   */
+  private multiWrite(
+    method: "PUT" | "DELETE",
+    path: string,
+    body?: RequestOptions["body"],
+  ): Promise<unknown> {
+    return this.write({
+      endpoint: "multi",
+      idempotent: true,
+      classic: () =>
+        this.transport.request(`${BASE}/api/multi/${path}`, {
+          method,
+          requireAuth: true,
+          auth: this.auth,
+          body,
+          parse: body ? "json" : "text",
+          idempotent: true,
+        }),
     });
   }
 
@@ -1275,41 +1337,56 @@ export class RedditAdapter implements SourceAdapter {
     kind: "quarantine" | "gated",
   ): Promise<void> {
     const sr = parseId(id).nativeId;
-    await this.transport.request(`${BASE}/${kind}`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: { sr_name: sr, accept: "yes" },
-      parse: "text",
+    await this.write({
+      endpoint: kind,
+      idempotent: true,
+      // Not under /api/, so www only.
+      classic: () =>
+        this.transport.request(`${BASE}/${kind}`, {
+          method: "POST",
+          requireAuth: true,
+          auth: this.auth,
+          body: { sr_name: sr, accept: "yes" },
+          parse: "text",
+          idempotent: true,
+        }),
     });
   }
 
   async getCommunityRules(id: JanusId): Promise<CommunityRule[]> {
     const name = parseId(id).nativeId;
-    const res = await this.transport.request<any>(
-      withParams(`/r/${name}/about/rules`, {}),
-      { auth: this.auth },
-    );
-    const rules: any[] = Array.isArray(res?.rules) ? res.rules : [];
-    return rules.map((r) => ({
-      name: String(r?.short_name ?? r?.violation_reason ?? "Rule"),
-      description: richText(r?.description, r?.description_html),
-    }));
+    return this.read({
+      op: "community",
+      json: async (c) => {
+        const res = await this.getJson(`/r/${name}/about/rules`, {}, c);
+        const rules: any[] = Array.isArray(res?.rules) ? res.rules : [];
+        return rules.map((r) => ({
+          name: String(r?.short_name ?? r?.violation_reason ?? "Rule"),
+          description: richText(r?.description, r?.description_html),
+        }));
+      },
+    });
   }
 
   async getPostFlairs(id: JanusId): Promise<PostFlairChoice[]> {
     const name = parseId(id).nativeId;
-    let list: any[];
-    try {
-      const res = await this.transport.request<any>(
-        withParams(`/r/${name}/api/link_flair_v2`, {}),
-        { requireAuth: true, auth: this.auth },
-      );
-      list = Array.isArray(res) ? res : [];
-    } catch {
+    return this.read({
+      op: "community",
+      json: (c) => this.flairsFromJson(name, c),
+    }).catch(
       // Subs with flair disabled / no permission return 403 — treat as none.
-      return [];
-    }
+      () => [],
+    );
+  }
+
+  private async flairsFromJson(
+    name: string,
+    c: RouteCall,
+  ): Promise<PostFlairChoice[]> {
+    const res = await this.getJson(`/r/${name}/api/link_flair_v2`, {}, c, {
+      requireAuth: true,
+    });
+    const list: any[] = Array.isArray(res) ? res : [];
     return list
       .filter((f) => !f?.mod_only && String(f?.text ?? "").length > 0)
       .map((f) => ({
@@ -1360,20 +1437,28 @@ export class RedditAdapter implements SourceAdapter {
     // request silently truncates users with more subs (the "some show, some
     // don't" bug). Page through until exhausted (bounded so a misbehaving
     // cursor can't loop forever).
-    const all: Community[] = [];
-    let after: string | undefined;
-    for (let i = 0; i < 20; i++) {
-      const res = await this.transport.request<any>(
-        withParams("/subreddits/mine/subscriber", { limit: 100, after }),
-        { requireAuth: true, auth: this.auth },
-      );
-      const children: any[] = res?.data?.children ?? [];
-      for (const c of children) {
-        if (c.kind === "t5") all.push(mapRedditCommunity(c));
-      }
-      after = res?.data?.after ?? undefined;
-      if (!after || children.length === 0) break;
-    }
+    const all = await this.read({
+      op: "subreddits",
+      json: async (c) => {
+        const out: Community[] = [];
+        let after: string | undefined;
+        for (let i = 0; i < 20; i++) {
+          const res = await this.getJson(
+            "/subreddits/mine/subscriber",
+            { limit: 100, after },
+            c,
+            { requireAuth: true },
+          );
+          const children: any[] = res?.data?.children ?? [];
+          for (const child of children) {
+            if (child.kind === "t5") out.push(mapRedditCommunity(child));
+          }
+          after = res?.data?.after ?? undefined;
+          if (!after || children.length === 0) break;
+        }
+        return out;
+      },
+    });
     return all.sort((a, b) =>
       a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
     );
@@ -1381,103 +1466,126 @@ export class RedditAdapter implements SourceAdapter {
 
   async setSubscription(id: JanusId, subscribed: boolean): Promise<Community> {
     const name = parseId(id).nativeId;
-    await this.orWebApp(
-      () =>
-        this.transport.request(`${BASE}/api/subscribe`, {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          body: { action: subscribed ? "sub" : "unsub", sr_name: name },
-          parse: "json",
+    const w = { endpoint: "subscribe", idempotent: true } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost("subscribe", w, c, {
+          action: subscribed ? "sub" : "unsub",
+          sr_name: name,
         }),
-      async () => {
-        // The web app subscribes by t5_ id, not name.
-        const about = await this.transport.request<any>(
-          withParams(`/r/${name}/about`, {}),
-          { auth: this.auth },
-        );
-        const subredditId: string | undefined = about?.data?.name;
-        if (!subredditId?.startsWith("t5_"))
-          throw new NotFoundError("Couldn't find that community's id.");
-        return this.webGql("UpdateSubredditSubscriptions", {
+      web: async () =>
+        this.webGql("UpdateSubredditSubscriptions", {
           input: {
             inputs: [
               {
-                subredditId,
+                // The web app subscribes by t5_ id, not name.
+                subredditId: await this.subredditId(name),
                 subscribeState: subscribed ? "SUBSCRIBED" : "NONE",
               },
             ],
           },
-        });
-      },
-    );
+        }),
+    });
     return this.getCommunity(id);
   }
+
+  /** A community's t5_ id. */
+  private subredditId(name: string): Promise<string> {
+    return this.read({
+      op: "community",
+      json: async (c) => {
+        const about = await this.getJson(`/r/${name}/about`, {}, c);
+        const subredditId: string | undefined = about?.data?.name;
+        if (!subredditId?.startsWith("t5_"))
+          throw new NotFoundError("Couldn't find that community's id.");
+        return subredditId;
+      },
+    });
+  }
+
   async searchCommunities(
     q: string,
     page: PageRequest,
   ): Promise<Page<Community>> {
-    const url = withParams("/subreddits/search", {
-      q,
-      limit: page.limit ?? 25,
-      after: typeof page.cursor === "string" ? page.cursor : undefined,
-      include_over_18: "on",
-    });
-    const res = await this.transport.request<any>(url, {
-      auth: this.auth,
+    return this.read({
+      op: "subreddits",
+      cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          "/subreddits/search",
+          {
+            q,
+            limit: page.limit ?? 25,
+            after: jsonAfter(c.cursor),
+            include_over_18: "on",
+          },
+          c,
+        );
+        const children: any[] = res?.data?.children ?? [];
+        return {
+          items: children
+            .filter((child) => child.kind === "t5")
+            .map(mapRedditCommunity),
+          nextCursor: res?.data?.after ?? undefined,
+        };
+      },
     });
-    const children: any[] = res?.data?.children ?? [];
-    return {
-      items: children.filter((c) => c.kind === "t5").map(mapRedditCommunity),
-      nextCursor: res?.data?.after ?? undefined,
-    };
   }
   async getTrendingCommunities(): Promise<Community[]> {
-    const res = await this.transport.request<any>(
-      withParams("/subreddits/popular", { limit: 25 }),
-      { auth: this.auth },
-    );
-    const children: any[] = res?.data?.children ?? [];
-    return children.filter((c) => c.kind === "t5").map(mapRedditCommunity);
+    return this.read({
+      op: "subreddits",
+      json: async (c) => {
+        const res = await this.getJson("/subreddits/popular", { limit: 25 }, c);
+        const children: any[] = res?.data?.children ?? [];
+        return children
+          .filter((child) => child.kind === "t5")
+          .map(mapRedditCommunity);
+      },
+    });
   }
 
   /** The signed-in user's custom multireddits (curated subreddit collections). */
   async getMultireddits(): Promise<Multireddit[]> {
     if (!this.auth.modhash) return [];
-    const res = await this.transport.request<any>(
-      withParams("/api/multi/mine", {}),
-      { requireAuth: true, auth: this.auth },
-    );
-    const list: any[] = Array.isArray(res) ? res : [];
-    return list
-      .filter((m) => m?.kind === "LabeledMulti" || m?.data)
-      .map((m) => {
-        const d = m.data ?? m;
-        // path like "/user/alice/m/news/" -> "user/alice/m/news"
-        const path = String(d.path ?? "").replace(/^\/+|\/+$/g, "");
-        return {
-          id: rid("multireddit", path),
-          dedupKey: rkey(path),
-          source: "reddit" as const,
-          instance: REDDIT_INSTANCE,
-          name: d.display_name || d.name || "multireddit",
-          communities: (d.subreddits ?? []).map((s: any) => {
-            const name = s.name ?? s.display_name ?? "";
+    return this.read({
+      op: "multi",
+      json: async (c) => {
+        const res = await this.getJson("/api/multi/mine", {}, c, {
+          requireAuth: true,
+        });
+        const list: any[] = Array.isArray(res) ? res : [];
+        return list
+          .filter((m) => m?.kind === "LabeledMulti" || m?.data)
+          .map((m) => {
+            const d = m.data ?? m;
+            // path like "/user/alice/m/news/" -> "user/alice/m/news"
+            const path = String(d.path ?? "").replace(/^\/+|\/+$/g, "");
             return {
-              id: rid("community", name),
-              name,
-              handle: `r/${name}`,
+              id: rid("multireddit", path),
+              dedupKey: rkey(path),
+              source: "reddit" as const,
+              instance: REDDIT_INSTANCE,
+              name: d.display_name || d.name || "multireddit",
+              communities: (d.subreddits ?? []).map((s: any) => {
+                const name = s.name ?? s.display_name ?? "";
+                return {
+                  id: rid("community", name),
+                  name,
+                  handle: `r/${name}`,
+                };
+              }),
+              permalinkRoute: {
+                source: "reddit" as const,
+                instance: REDDIT_INSTANCE,
+                kind: "multireddit" as const,
+                params: { path },
+              },
             };
-          }),
-          permalinkRoute: {
-            source: "reddit" as const,
-            instance: REDDIT_INSTANCE,
-            kind: "multireddit" as const,
-            params: { path },
-          },
-        };
-      });
+          });
+      },
+    });
   }
   async submitPost(input: SubmitPostInput): Promise<Post> {
     const sr = parseId(input.communityId).nativeId;
@@ -1493,13 +1601,13 @@ export class RedditAdapter implements SourceAdapter {
     // already there, so an earlier same-title post can't be mistaken for it.
     const before =
       kind === "image" ? await this.recentSubmissionNames() : undefined;
-    let res: any;
-    try {
-      res = await this.transport.request<any>(`${BASE}/api/submit`, {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: {
+    const w = { endpoint: "submit", idempotent: false } as const;
+    // The new post's fullname, when Reddit says it. Read back only after the
+    // write is done: a failed read mustn't send the post down another route.
+    const fullname = await this.write<string | undefined>({
+      ...w,
+      classic: async (c) => {
+        const res = await this.apiPost("submit", w, c, {
           api_type: "json",
           sr,
           kind,
@@ -1510,38 +1618,40 @@ export class RedditAdapter implements SourceAdapter {
           spoiler: input.spoiler ? "true" : undefined,
           flair_id: input.flairId || undefined,
           resubmit: "true",
-        },
-        parse: "json",
-      });
-    } catch (e) {
+        });
+        const errs = res?.json?.errors;
+        if (Array.isArray(errs) && errs.length) {
+          throw new NotFoundError(
+            `Reddit rejected the post: ${errs[0]?.[1] ?? "unknown error"}`,
+          );
+        }
+        return res?.json?.data?.name;
+      },
       // A text post can go through reddit.com's own composer (CreatePost);
       // link and image posts have no verified web shape yet.
-      if (kind !== "self" || !this.webAppOk(e)) throw e;
-      const out = await this.webGql("CreatePost", {
-        input: {
-          subredditName: sr,
-          title: input.title,
-          content: { markdown: input.markdown ?? "" },
-          isNsfw: !!input.nsfw,
-          isSpoiler: !!input.spoiler,
-          isCommercialCommunication: false,
-          targetLanguage: "",
-          correlationId: "",
-          ...(input.flairId ? { flair: { id: input.flairId } } : {}),
-        },
-      });
-      const postId = (out.post as { id?: string } | undefined)?.id;
-      if (!postId)
-        throw new NotFoundError("Reddit didn't return the new post.");
-      return this.getPost(rid("post", postId));
-    }
-    const errs = res?.json?.errors;
-    if (Array.isArray(errs) && errs.length) {
-      throw new NotFoundError(
-        `Reddit rejected the post: ${errs[0]?.[1] ?? "unknown error"}`,
-      );
-    }
-    const fullname: string | undefined = res?.json?.data?.name;
+      web:
+        kind === "self"
+          ? async () => {
+              const out = await this.webGql("CreatePost", {
+                input: {
+                  subredditName: sr,
+                  title: input.title,
+                  content: { markdown: input.markdown ?? "" },
+                  isNsfw: !!input.nsfw,
+                  isSpoiler: !!input.spoiler,
+                  isCommercialCommunication: false,
+                  targetLanguage: "",
+                  correlationId: "",
+                  ...(input.flairId ? { flair: { id: input.flairId } } : {}),
+                },
+              });
+              const postId = (out.post as { id?: string } | undefined)?.id;
+              if (!postId)
+                throw new NotFoundError("Reddit didn't return the new post.");
+              return postId;
+            }
+          : undefined,
+    });
     if (fullname) return this.getPost(rid("post", fullname));
     if (kind === "image")
       return this.awaitImageSubmission(sr, input.title, before ?? null);
@@ -1623,50 +1733,44 @@ export class RedditAdapter implements SourceAdapter {
     postId: JanusId;
     markdown: string;
   }): Promise<Comment> {
-    let res: any;
-    try {
-      res = await this.transport.request<any>(`${BASE}/api/comment`, {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: {
+    // Only a clear refusal reaches the web form: a comment that timed out,
+    // or that Reddit answered with a page we can't read, may have landed.
+    const w = { endpoint: "comment", idempotent: false } as const;
+    return this.write({
+      ...w,
+      classic: async (c) => {
+        const res = await this.apiPost("comment", w, c, {
           api_type: "json",
           thing_id: parseId(input.parentId).nativeId,
           text: input.markdown,
-        },
-        parse: "json",
-      });
-    } catch (e) {
-      // Only a clear refusal reaches the web form: a comment that timed out
-      // may have landed.
-      if (!this.webAppOk(e)) throw e;
-      return this.webComment(input);
-    }
-    const errs = res?.json?.errors;
-    if (Array.isArray(errs) && errs.length) {
-      throw new NotFoundError(
-        `Reddit rejected the comment: ${errs[0]?.[1] ?? "unknown error"}`,
-      );
-    }
-    const thing = res?.json?.data?.things?.[0];
-    if (!thing || thing.kind !== "t1")
-      throw new NotFoundError("Reddit didn't return the new comment.");
-    const { comments } = flattenRedditComments([thing], input.postId);
-    if (!comments.length)
-      throw new NotFoundError("Could not map the new comment.");
-    return comments[0];
+        });
+        const errs = res?.json?.errors;
+        if (Array.isArray(errs) && errs.length) {
+          throw new NotFoundError(
+            `Reddit rejected the comment: ${errs[0]?.[1] ?? "unknown error"}`,
+          );
+        }
+        const thing = res?.json?.data?.things?.[0];
+        if (!thing || thing.kind !== "t1")
+          throw new NotFoundError("Reddit didn't return the new comment.");
+        const { comments } = flattenRedditComments([thing], input.postId);
+        if (!comments.length)
+          throw new NotFoundError("Could not map the new comment.");
+        return comments[0];
+      },
+      web: () => this.webComment(input),
+    });
   }
   async editContent(id: JanusId, markdown: string): Promise<Post | Comment> {
-    const res = await this.transport.request<any>(`${BASE}/api/editusertext`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: {
-        api_type: "json",
-        thing_id: parseId(id).nativeId,
-        text: markdown,
-      },
-      parse: "json",
+    const w = { endpoint: "editusertext", idempotent: true } as const;
+    const res = await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost("editusertext", w, c, {
+          api_type: "json",
+          thing_id: parseId(id).nativeId,
+          text: markdown,
+        }),
     });
     const errs = res?.json?.errors;
     if (Array.isArray(errs) && errs.length) {
@@ -1698,19 +1802,19 @@ export class RedditAdapter implements SourceAdapter {
       const r = await this.editContent(input.id, input.markdown);
       if ("title" in r) edited = r;
     }
-    const toggle = async (path: string) => {
-      await this.transport.request(`${BASE}${path}`, {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: { id: fullname },
-        parse: "json",
+    const toggle = async (
+      endpoint: "marknsfw" | "unmarknsfw" | "spoiler" | "unspoiler",
+    ) => {
+      const w = { endpoint, idempotent: true };
+      await this.write({
+        ...w,
+        classic: (c) => this.apiPost(endpoint, w, c, { id: fullname }),
       });
     };
     if (input.nsfw !== undefined)
-      await toggle(input.nsfw ? "/api/marknsfw" : "/api/unmarknsfw");
+      await toggle(input.nsfw ? "marknsfw" : "unmarknsfw");
     if (input.spoiler !== undefined)
-      await toggle(input.spoiler ? "/api/spoiler" : "/api/unspoiler");
+      await toggle(input.spoiler ? "spoiler" : "unspoiler");
     if (edited && input.nsfw === undefined && input.spoiler === undefined)
       return edited;
     return this.getPost(input.id);
@@ -1718,20 +1822,15 @@ export class RedditAdapter implements SourceAdapter {
 
   async deleteContent(id: JanusId): Promise<void> {
     const native = parseId(id).nativeId;
-    await this.orWebApp(
-      () =>
-        this.transport.request(`${BASE}/api/del`, {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          body: { id: native },
-          parse: "json",
-        }),
-      () =>
+    const w = { endpoint: "del", idempotent: true } as const;
+    await this.write({
+      ...w,
+      classic: (c) => this.apiPost("del", w, c, { id: native }),
+      web: () =>
         native.startsWith("t1_")
           ? this.webGql("DeleteComment", { input: { commentId: native } })
           : this.webGql("DeletePost", { input: { postId: native } }),
-    );
+    });
   }
   /**
    * Reddit's two-step media upload: lease an S3 slot via `/api/media/asset.json`
@@ -1743,24 +1842,29 @@ export class RedditAdapter implements SourceAdapter {
     file: JanusFile,
   ): Promise<{ url: string; deleteToken?: string }> {
     if (!this.auth.modhash) throw new NotAuthenticatedError();
-    let lease: any;
-    try {
-      lease = await this.transport.request<any>(
-        `${BASE}/api/media/asset.json`,
-        {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          body: { filepath: file.name, mimetype: file.mimeType },
-          parse: "json",
-        },
-      );
-    } catch (e) {
+    // A lease nobody uploads to is harmless, so it may be asked twice.
+    const w = { endpoint: "media/asset", idempotent: true } as const;
+    return this.write({
+      ...w,
+      classic: async (c) =>
+        this.uploadToLease(
+          await this.apiPost("media/asset.json", w, c, {
+            filepath: file.name,
+            mimetype: file.mimeType,
+          }),
+          file,
+        ),
       // Reported 403 for cookie sessions (Oct 2026): lease the upload the way
       // reddit.com's composer does.
-      if (!this.webAppOk(e)) throw e;
-      return this.webUploadImage(file);
-    }
+      web: () => this.webUploadImage(file),
+    });
+  }
+
+  /** The file, multipart-POSTed to the S3 slot a classic lease granted. */
+  private async uploadToLease(
+    lease: any,
+    file: JanusFile,
+  ): Promise<{ url: string }> {
     const action: string | undefined = lease?.args?.action;
     const fields: { name: string; value: string }[] = lease?.args?.fields ?? [];
     if (!action || fields.length === 0) {
@@ -1789,46 +1893,51 @@ export class RedditAdapter implements SourceAdapter {
   }
   async moderate(target: JanusId, action: ModAction): Promise<void> {
     const id = parseId(target).nativeId; // fullname (t3_/t1_)
-    const post = (path: string, body: Record<string, string | boolean>) =>
-      this.transport.request(`${BASE}${path}`, {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: { ...body, id },
-        parse: "json",
+    const post = (
+      endpoint: WriteEndpoint,
+      body: Record<string, string | boolean>,
+    ) => {
+      const w = { endpoint, idempotent: true };
+      return this.write({
+        ...w,
+        classic: (c) => this.apiPost(endpoint, w, c, { ...body, id }),
       });
+    };
     switch (action.kind) {
       case "remove":
-        await post("/api/remove", { spam: false });
+        await post("remove", { spam: false });
         return;
       case "approve":
-        await post("/api/approve", {});
+        await post("approve", {});
         return;
       case "lock":
-        await post(action.locked ? "/api/lock" : "/api/unlock", {});
+        await post(action.locked ? "lock" : "unlock", {});
         return;
       case "pin":
-        await post("/api/set_subreddit_sticky", { state: action.pinned });
+        await post("set_subreddit_sticky", { state: action.pinned });
         return;
       case "distinguish":
-        await post("/api/distinguish", {
+        await post("distinguish", {
           how: action.distinguished ? "yes" : "no",
         });
         return;
       case "markNsfw":
-        await post(action.nsfw ? "/api/marknsfw" : "/api/unmarknsfw", {});
+        await post(action.nsfw ? "marknsfw" : "unmarknsfw", {});
         return;
     }
   }
 
   async getUser(id: JanusId): Promise<User> {
     const name = parseId(id).nativeId;
-    const res = await this.transport.request<any>(
-      withParams(`/user/${name}/about`, {}),
-      { auth: this.auth },
-    );
-    if (!res || res.kind !== "t2") throw new NotFoundError("User not found.");
-    return mapRedditUser(res);
+    return this.read({
+      op: "user",
+      json: async (c) => {
+        const res = await this.getJson(`/user/${name}/about`, {}, c);
+        if (!res || res.kind !== "t2")
+          throw new NotFoundError("User not found.");
+        return mapRedditUser(res);
+      },
+    });
   }
 
   async getUserContent(
@@ -1845,35 +1954,32 @@ export class RedditAdapter implements SourceAdapter {
           : kind === "saved"
             ? "saved"
             : "overview";
-    const cursor = typeof page.cursor === "string" ? page.cursor : undefined;
-    if (cursor?.startsWith("w:"))
-      return this.profileFromWeb(cursor.slice(2), page.signal);
-    if (!cursor && pageFirst("user")) {
-      try {
-        return await this.profileFromWeb(
-          `/user/${name}/${section}/`,
-          page.signal,
-        );
-      } catch (e) {
-        if (noFallback(e, page.signal)) throw e;
-      }
-    }
-    const url = withParams(`/user/${name}/${section}`, {
-      limit: page.limit ?? 25,
-      after: cursor,
-      sr_detail: "true",
-    });
-    let res: any;
-    try {
-      res = await this.transport.request<any>(url, {
-        auth: this.auth,
-        signal: page.signal,
-      });
-    } catch (e) {
+    return this.read<Page<Post | Comment>>({
+      op: "user",
+      cursor: typeof page.cursor === "string" ? page.cursor : undefined,
+      signal: page.signal,
+      json: (c) => this.userContentFromJson(name, section, page.limit, c),
       // The profile's own web page: posts and comments, in order.
-      if (!this.webOk("user", e, page.signal) || pageFirst("user")) throw e;
-      return this.profileFromWeb(`/user/${name}/${section}/`, page.signal);
-    }
+      page: (c) =>
+        this.profileFromWeb(
+          c.cursor?.tag === "w" ? c.cursor.value : `/user/${name}/${section}/`,
+          c.signal,
+        ),
+      accepts: { page: (c) => c.tag === "w" || restartable(c) },
+    });
+  }
+
+  private async userContentFromJson(
+    name: string,
+    section: string,
+    limit: number | undefined,
+    c: RouteCall,
+  ): Promise<Page<Post | Comment>> {
+    const res = await this.getJson(
+      `/user/${name}/${section}`,
+      { limit: limit ?? 25, after: jsonAfter(c.cursor), sr_detail: "true" },
+      c,
+    );
     const children: any[] = res?.data?.children ?? [];
     const items: (Post | Comment)[] = [];
     for (const child of children) {
@@ -1916,33 +2022,47 @@ export class RedditAdapter implements SourceAdapter {
     const me = this.account.username;
     if (!me || this.account.isGuest)
       throw new NotAuthenticatedError("Sign in to Reddit to see your upvotes.");
-    const res = await this.transport.request<any>(
-      withParams(`/user/${me}/upvoted`, {
-        limit: page.limit ?? 25,
-        after: typeof page.cursor === "string" ? page.cursor : undefined,
-        sr_detail: "true",
-      }),
-      { auth: this.auth, signal: page.signal },
-    );
-    const children: any[] = res?.data?.children ?? [];
-    return {
-      items: children.filter((c) => c?.kind === "t3").map((c) => mapPost(c)),
-      nextCursor: res?.data?.after ?? undefined,
-    };
+    return this.read({
+      op: "user",
+      cursor: typeof page.cursor === "string" ? page.cursor : undefined,
+      signal: page.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          `/user/${me}/upvoted`,
+          {
+            limit: page.limit ?? 25,
+            after: jsonAfter(c.cursor),
+            sr_detail: "true",
+          },
+          c,
+        );
+        const children: any[] = res?.data?.children ?? [];
+        return {
+          items: children
+            .filter((child) => child?.kind === "t3")
+            .map((child) => mapPost(child)),
+          nextCursor: res?.data?.after ?? undefined,
+        };
+      },
+    });
   }
 
   async blockUser(id: JanusId, blocked: boolean): Promise<void> {
     const name = parseId(id).nativeId;
-    await this.transport.request(
-      `${BASE}/api/${blocked ? "block_user" : "unfriend"}`,
-      {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: blocked ? { name } : { name, type: "enemy" },
-        parse: "json",
-      },
-    );
+    const w = {
+      endpoint: blocked ? "block_user" : "unfriend",
+      idempotent: true,
+    } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost(
+          w.endpoint,
+          w,
+          c,
+          blocked ? { name } : { name, type: "enemy" },
+        ),
+    });
   }
 
   // --- Public-archive recovery ----------------------------------------------
@@ -2007,8 +2127,13 @@ export class RedditAdapter implements SourceAdapter {
     comments: Comment[],
   ): Promise<Map<JanusId, RecoveredComment>> {
     const out = new Map<JanusId, RecoveredComment>();
-    // Only spend a request when something is actually missing.
-    const gaps = comments.filter((c) => removalReasonOf(c) !== null);
+    // Only spend a request when something is actually missing, and only on
+    // comments the archives could know.
+    const gaps = comments.filter(
+      (c) =>
+        removalReasonOf(c) !== null &&
+        COMMENT_FULLNAME.test(parseId(c.id).nativeId),
+    );
     if (gaps.length === 0) return out;
 
     // Look the missing comments up by their exact ids — exact and complete,
@@ -2039,11 +2164,8 @@ export class RedditAdapter implements SourceAdapter {
   async getUnreadCount(): Promise<number> {
     if (!this.auth.modhash) return 0;
     try {
-      const res = await this.transport.request<any>(
-        withParams("/message/unread", { limit: 100 }),
-        { auth: this.auth },
-      );
-      return (res?.data?.children ?? []).length;
+      const { inbox, messages } = await this.unreadCounts();
+      return inbox + messages;
     } catch {
       return 0;
     }
@@ -2052,19 +2174,25 @@ export class RedditAdapter implements SourceAdapter {
   async getUnreadCounts(): Promise<UnreadCounts> {
     if (!this.auth.modhash) return { inbox: 0, messages: 0 };
     try {
-      const res = await this.transport.request<any>(
-        withParams("/message/unread", { limit: 100 }),
-        { auth: this.auth },
-      );
-      const children: any[] = res?.data?.children ?? [];
-      // t4 = private message; t1 = comment reply / username mention.
-      const messages = children.filter(
-        (c) => c?.kind === "t4" && !c?.data?.was_comment,
-      ).length;
-      return { inbox: children.length - messages, messages };
+      return await this.unreadCounts();
     } catch {
       return { inbox: 0, messages: 0 };
     }
+  }
+
+  private unreadCounts(): Promise<UnreadCounts> {
+    return this.read({
+      op: "inbox",
+      json: async (c) => {
+        const res = await this.getJson("/message/unread", { limit: 100 }, c);
+        const children: any[] = res?.data?.children ?? [];
+        // t4 = private message; t1 = comment reply / username mention.
+        const messages = children.filter(
+          (child) => child?.kind === "t4" && !child?.data?.was_comment,
+        ).length;
+        return { inbox: children.length - messages, messages };
+      },
+    });
   }
 
   async getInbox(
@@ -2079,49 +2207,48 @@ export class RedditAdapter implements SourceAdapter {
           : filter === "messages"
             ? "messages"
             : "inbox";
-    const url = withParams(`/message/${section}`, {
-      limit: page.limit ?? 25,
-      after: typeof page.cursor === "string" ? page.cursor : undefined,
-    });
-    const res = await this.transport.request<any>(url, {
-      requireAuth: true,
-      auth: this.auth,
+    return this.read({
+      op: "inbox",
+      cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          `/message/${section}`,
+          { limit: page.limit ?? 25, after: jsonAfter(c.cursor) },
+          c,
+          { requireAuth: true },
+        );
+        const children: any[] = res?.data?.children ?? [];
+        return {
+          items: children.map((child) => mapRedditNotification(child)),
+          nextCursor: res?.data?.after ?? undefined,
+        };
+      },
     });
-    const children: any[] = res?.data?.children ?? [];
-    return {
-      items: children.map((c) => mapRedditNotification(c)),
-      nextCursor: res?.data?.after ?? undefined,
-    };
   }
 
   async markRead(id: JanusId, read: boolean): Promise<void> {
-    await this.transport.request(
-      `${BASE}/api/${read ? "read_message" : "unread_message"}`,
-      {
-        method: "POST",
-        requireAuth: true,
-        auth: this.auth,
-        body: { id: parseId(id).nativeId },
-        parse: "json",
-      },
-    );
+    const w = {
+      endpoint: read ? "read_message" : "unread_message",
+      idempotent: true,
+    } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost(w.endpoint, w, c, { id: parseId(id).nativeId }),
+    });
   }
 
   async markAllRead(): Promise<void> {
-    await this.orWebApp(
-      () =>
-        this.transport.request(`${BASE}/api/read_all_messages`, {
-          method: "POST",
-          requireAuth: true,
-          auth: this.auth,
-          parse: "json",
-        }),
-      () =>
+    const w = { endpoint: "read_all_messages", idempotent: true } as const;
+    await this.write({
+      ...w,
+      classic: (c) => this.apiPost("read_all_messages", w, c),
+      web: () =>
         this.webGql("MarkInboxAsRead", {
           input: { types: ["NOTIFICATIONS"] },
         }),
-    );
+    });
   }
 
   async sendMessage(input: {
@@ -2129,17 +2256,17 @@ export class RedditAdapter implements SourceAdapter {
     markdown: string;
     subject?: string;
   }): Promise<void> {
-    await this.transport.request(`${BASE}/api/compose`, {
-      method: "POST",
-      requireAuth: true,
-      auth: this.auth,
-      body: {
-        api_type: "json",
-        to: parseId(input.to).nativeId,
-        subject: input.subject?.trim().slice(0, 100) || "message",
-        text: input.markdown,
-      },
-      parse: "json",
+    // Two messages are two messages.
+    const w = { endpoint: "compose", idempotent: false } as const;
+    await this.write({
+      ...w,
+      classic: (c) =>
+        this.apiPost("compose", w, c, {
+          api_type: "json",
+          to: parseId(input.to).nativeId,
+          subject: input.subject?.trim().slice(0, 100) || "message",
+          text: input.markdown,
+        }),
     });
   }
   /** Raw `/message/messages` thread listing → flat, mapped DirectMessage[]. */
@@ -2190,82 +2317,104 @@ export class RedditAdapter implements SourceAdapter {
     if (kind === "communities") {
       return this.searchCommunities(q, opts);
     }
+    const cursor = typeof opts.cursor === "string" ? opts.cursor : undefined;
     if (kind === "users") {
-      const url = withParams("/users/search", {
-        q,
-        limit: opts.limit ?? 25,
-        after: typeof opts.cursor === "string" ? opts.cursor : undefined,
-      });
-      const res = await this.transport.request<any>(url, {
-        auth: this.auth,
+      // /users/search is a "user" read to the route table.
+      return this.read({
+        op: "user",
+        cursor,
         signal: opts.signal,
+        json: async (c) => {
+          const res = await this.getJson(
+            "/users/search",
+            { q, limit: opts.limit ?? 25, after: jsonAfter(c.cursor) },
+            c,
+          );
+          const children: any[] = res?.data?.children ?? [];
+          return {
+            items: children
+              .filter((child) => child.kind === "t2")
+              .map((child) => mapRedditUser(child.data)),
+            nextCursor: res?.data?.after ?? undefined,
+          };
+        },
       });
-      const children: any[] = res?.data?.children ?? [];
-      return {
-        items: children
-          .filter((c) => c.kind === "t2")
-          .map((c) => mapRedditUser(c.data)),
-        nextCursor: res?.data?.after ?? undefined,
-      };
     }
     // In-community search restricts to one subreddit via /r/{sub}/search + restrict_sr.
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId
       : undefined;
-    // A page cursor names the route that made it ("j:" JSON, "p:" the
-    // search page), so load-more stays on that route.
-    const cursor = typeof opts.cursor === "string" ? opts.cursor : undefined;
-    const order = routeOrder("search");
-    const pageOk = order.includes("page");
-    if (!cursor?.startsWith("p:") && order[0] !== "page") {
-      // The JSON hosts (oauth, old — www blocks search; routes.ts): full
-      // posts, 25 a page.
-      try {
-        const res = await this.transport.request<any>(
-          withParams(sub ? `/r/${sub}/search` : "/search", {
-            q,
-            sort: opts.sort ?? "relevance",
-            t: opts.timeWindow,
-            limit: opts.limit ?? 25,
-            after: cursor?.startsWith("j:") ? cursor.slice(2) : undefined,
-            type: "link",
-            sr_detail: "true",
-            restrict_sr: sub ? "on" : undefined,
-          }),
-          { auth: this.auth, signal: opts.signal },
-        );
-        const children: any[] = res?.data?.children ?? [];
-        const after: string | undefined = res?.data?.after ?? undefined;
-        return {
-          items: this.remember(
-            children.filter((c) => c.kind === "t3").map(mapPost),
-          ),
-          nextCursor: after ? `j:${after}` : undefined,
-        };
-      } catch (e) {
-        // Mid-pagination a JSON cursor means nothing to the search page.
-        if (noFallback(e, opts.signal) || !pageOk || cursor?.startsWith("j:"))
-          throw e;
-      }
-    }
-    // Reddit's own search page (searchPage.ts): signed in or not.
-    const who = this.account.id;
+    return this.read<Page<Post>>({
+      op: "search",
+      cursor,
+      signal: opts.signal,
+      json: (c) => this.searchFromJson(q, sub, opts, c),
+      page: (c) => this.searchFromPage(q, sub, opts, c),
+      // A page cursor names the route that made it ("j:" JSON, "p:" the
+      // search page), so load-more stays on that route: mid-pagination a
+      // JSON cursor means nothing to the search page. An untagged one (an
+      // older build's) starts over on either.
+      accepts: {
+        json: (c) => c.tag === "j" || c.tag === "",
+        page: (c) => c.tag === "p" || c.tag === "",
+      },
+    });
+  }
+
+  /**
+   * Search on the JSON hosts (oauth, old: www blocks search; routes.ts):
+   * full posts, 25 a page.
+   */
+  private async searchFromJson(
+    q: string,
+    sub: string | undefined,
+    opts: { sort?: string; timeWindow?: string; limit?: number },
+    c: RouteCall,
+  ): Promise<Page<Post>> {
+    const res = await this.getJson(
+      sub ? `/r/${sub}/search` : "/search",
+      {
+        q,
+        sort: opts.sort ?? "relevance",
+        t: opts.timeWindow,
+        limit: opts.limit ?? 25,
+        after: c.cursor?.tag === "j" ? c.cursor.value : undefined,
+        type: "link",
+        sr_detail: "true",
+        restrict_sr: sub ? "on" : undefined,
+      },
+      c,
+    );
+    const children: any[] = res?.data?.children ?? [];
+    const after: string | undefined = res?.data?.after ?? undefined;
+    return {
+      items: this.remember(
+        children.filter((child) => child.kind === "t3").map(mapPost),
+      ),
+      nextCursor: after ? `j:${after}` : undefined,
+    };
+  }
+
+  /** Reddit's own search page (searchPage.ts): signed in or not. */
+  private async searchFromPage(
+    q: string,
+    sub: string | undefined,
+    opts: { sort?: string; timeWindow?: string },
+    c: RouteCall,
+  ): Promise<Page<Post>> {
     const html = await this.transport.request<string>(
       searchPartialUrl({
         q,
         sort: opts.sort,
         timeWindow: opts.timeWindow,
         subreddit: sub,
-        cursor: cursor?.startsWith("p:") ? cursor.slice(2) : undefined,
+        cursor: c.cursor?.tag === "p" ? c.cursor.value : undefined,
       }),
-      { auth: this.auth, signal: opts.signal, parse: "text" },
+      { auth: this.auth, signal: c.signal, parse: "text" },
     );
     const page = parseSearchPartial(html);
-    if (!page.items.length && /blocked by network security/i.test(html)) {
-      noteRouteBlocked(who, "search", "page", "FORBIDDEN");
+    if (!page.items.length && /blocked by network security/i.test(html))
       throw new ForbiddenError("Reddit blocked the search.");
-    }
-    noteRouteOk(who, "search", "page");
     if (!page.items.length) noteEmptyPage("search", html);
     return {
       items: this.remember(page.items),
