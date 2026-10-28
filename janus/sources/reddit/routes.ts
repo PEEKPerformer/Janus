@@ -295,6 +295,26 @@ export function setRouteEventHandler(fn?: (e: RouteEvent) => void): void {
   onEvent = fn;
 }
 
+/** Per op: the host a request would try first now, and the hosts cooling. */
+export function routeSnapshot(
+  account: string,
+): { op: RouteOp; first: SearchRoute; cooling: SearchRoute[] }[] {
+  return ROUTE_OPS.map((op) => ({
+    op,
+    first: routesToTry(account, op)[0],
+    cooling: routeOrder(op).filter((r) => isRouteCooling(account, op, r)),
+  }));
+}
+
+/** Forget every block and cooldown (Settings → About: "Retry all hosts"). */
+export function clearRouteHealth(): void {
+  try {
+    getStore().clear();
+  } catch {
+    /* best-effort */
+  }
+}
+
 /** Test seam: a store, a clock, and a clean slate. */
 export function __resetRoutesForTests(
   opts: {

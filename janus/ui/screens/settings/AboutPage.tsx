@@ -12,6 +12,16 @@ import {
   budgetValueLabel,
 } from "../../requestBudgetStatus";
 import { SettingsGroup } from "../../components/ListGroup";
+import { useAdapters } from "../../AdapterContext";
+import {
+  clearRouteHealth,
+  routeSnapshot,
+} from "../../../sources/reddit/routes";
+import {
+  routeDetailLabel,
+  routeDiagnostics,
+  routeValueLabel,
+} from "../../redditRouteStatus";
 import { ActionRow, NavRow } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { openExternal } from "../../links";
@@ -41,6 +51,7 @@ export function AboutPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
       <NetworkBudgetGroup />
+      <RedditRoutesGroup />
       <SettingsGroup>
         <NavRow
           title="Source code on GitHub"
@@ -54,6 +65,53 @@ export function AboutPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
     </SettingsPageLayout>
+  );
+}
+
+/**
+ * Advanced: which Reddit host serves each kind of read right now. Reddit
+ * blocks hosts one endpoint at a time; the app reroutes on its own
+ * (sources/reddit/routes.ts), and this says where things stand. Tap copies
+ * the details; "Retry all hosts" forgets the cooldowns.
+ */
+function RedditRoutesGroup() {
+  const { adapters } = useAdapters();
+  const [tick, setTick] = useState(0);
+  const account = adapters.reddit.account.id;
+  const snap = React.useMemo(() => routeSnapshot(account), [account, tick]);
+  return (
+    <SettingsGroup
+      header="Reddit hosts"
+      footer="Reddit blocks some kinds of request on some of its servers. Janus moves each one to a server that still answers and stops trying a blocked one for a while. Tap to copy."
+    >
+      <ActionRow
+        title="Reddit routing"
+        value={routeValueLabel(snap)}
+        subtitle={routeDetailLabel(snap)}
+        icon="git-network-outline"
+        hint="Copies which server each kind of request uses"
+        onPress={() => {
+          void Clipboard.setStringAsync(routeDiagnostics(snap)).then(() =>
+            showToast({ message: "Copied", icon: "copy-outline" }),
+          );
+        }}
+        testID="about-reddit-routes"
+      />
+      <ActionRow
+        title="Retry all hosts"
+        icon="refresh-outline"
+        hint="Forgets which servers refused, so each is tried again"
+        onPress={() => {
+          clearRouteHealth();
+          setTick((n) => n + 1);
+          showToast({
+            message: "Every host will be tried again",
+            icon: "refresh-outline",
+          });
+        }}
+        testID="about-reddit-routes-retry"
+      />
+    </SettingsGroup>
   );
 }
 
