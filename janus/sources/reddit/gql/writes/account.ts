@@ -1,8 +1,6 @@
 import { NotFoundError } from "../../../../core/errors";
-import { finalAnswer, preflight } from "../../routeMarks";
+import { finalAnswer } from "../../routeMarks";
 import type { GqlCtx } from "../context";
-import { GqlAuthError } from "../errors";
-import type { GqlOpName } from "../operations";
 import {
   dropSubredditInfo,
   gqlRedditorId,
@@ -17,17 +15,10 @@ import {
  *
  * Every write goes through ctx.mutate, which refuses before sending unless
  * the token is a signed-in one: a guest token answers a subscribe or a
- * block `ok: true` while doing nothing.
+ * block `ok: true` while doing nothing. A write that looks an id up first
+ * makes the same check before the lookup (ctx.assertSignedIn), so a lapsed
+ * session spends no request on it.
  */
-
-/**
- * The guest half of ctx.mutate's check, made before a write's id lookup:
- * the lookup is a request of its own, and the write would be refused
- * after it anyway.
- */
-function refuseGuest(ctx: GqlCtx, op: GqlOpName): void {
-  if (ctx.account().isGuest) throw preflight(new GqlAuthError(op));
-}
 
 type SubscriptionsPayload = {
   payloads?:
@@ -45,7 +36,7 @@ export async function gqlSubscribe(
   name: string,
   subscribed: boolean,
 ): Promise<{ subscribed: boolean }> {
-  refuseGuest(ctx, "UpdateSubredditSubscriptions");
+  await ctx.assertSignedIn("UpdateSubredditSubscriptions");
   const subredditId = await gqlSubredditId(ctx, name);
   const payload = await ctx.mutate<SubscriptionsPayload>(
     "UpdateSubredditSubscriptions",
@@ -83,7 +74,7 @@ export async function gqlBlock(
   username: string,
   blocked: boolean,
 ): Promise<void> {
-  refuseGuest(ctx, "UpdateRedditorBlockState");
+  await ctx.assertSignedIn("UpdateRedditorBlockState");
   const redditorId = await gqlRedditorId(ctx, username);
   // This document takes its fields at the top level, not under `input`.
   await ctx.mutate("UpdateRedditorBlockState", {
@@ -135,7 +126,7 @@ export async function gqlAddToMulti(
   multiPath: string,
   subredditName: string,
 ): Promise<void> {
-  refuseGuest(ctx, "AddSubredditsToMultireddit");
+  await ctx.assertSignedIn("AddSubredditsToMultireddit");
   const subredditId = await gqlSubredditId(ctx, subredditName);
   await ctx.mutate("AddSubredditsToMultireddit", {
     input: {
@@ -157,7 +148,7 @@ export async function gqlOptIn(
   kind: "quarantine" | "gated",
 ): Promise<void> {
   if (kind === "quarantine") {
-    refuseGuest(ctx, "UpdateOptInToQuarantinedSubreddit");
+    await ctx.assertSignedIn("UpdateOptInToQuarantinedSubreddit");
     const subredditId = await gqlSubredditId(ctx, name, {
       allowUnavailable: true,
     });

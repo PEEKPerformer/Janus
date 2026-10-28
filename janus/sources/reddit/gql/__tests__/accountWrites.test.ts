@@ -77,7 +77,7 @@ describe("a guest", () => {
     }
   });
 
-  it("sends no write on a signed-in account whose web session lapsed", async () => {
+  it("sends nothing on a signed-in account whose web session lapsed", async () => {
     for (const [name, write] of all) {
       const ctx = fakeGqlCtx({
         responses: wouldBe,
@@ -87,11 +87,8 @@ describe("a guest", () => {
       const e = await write(ctx).catch((x) => x);
       expect([name, e]).toEqual([name, expect.any(NotAuthenticatedError)]);
       expect([name, isPreflight(e)]).toEqual([name, true]);
-      // Only ctx.mutate sees the token, so a public id lookup may go first.
-      expect([name, ctx.calls.filter((c) => isWrite(c.op))]).toEqual([
-        name,
-        [],
-      ]);
+      // ctx.assertSignedIn comes before the id lookup a write starts with.
+      expect([name, ctx.calls]).toEqual([name, []]);
     }
   });
 

@@ -134,6 +134,12 @@ export function fakeGqlCtx(opts: {
     return res;
   }
 
+  /** What the runtime's check decides, from the account and token kind. */
+  async function assertSignedIn(op: GqlOpName): Promise<void> {
+    if (account.isGuest || tokenKind !== "user")
+      throw preflight(new GqlAuthError(op));
+  }
+
   async function run<T = any>(
     op: GqlOpName,
     variables: Record<string, unknown>,
@@ -173,11 +179,11 @@ export function fakeGqlCtx(opts: {
       op: GqlOpName,
       variables: Record<string, unknown>,
     ): Promise<T> {
-      if (account.isGuest || tokenKind !== "user")
-        throw preflight(new GqlAuthError(op));
+      await assertSignedIn(op);
       const result = await run(op, variables);
       return assertMutationOk(gqlOperation(op), result) as T;
     },
+    assertSignedIn,
     account: () => account,
     remember(posts: Post[]): Post[] {
       for (const p of posts) {

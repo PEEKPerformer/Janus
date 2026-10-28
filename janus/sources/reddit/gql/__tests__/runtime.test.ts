@@ -201,6 +201,32 @@ describe("ctx.mutate: the signed-in check", () => {
     expect(r.gqlCalls()).toHaveLength(0);
   });
 
+  it("assertSignedIn is the same check on its own, before any lookup", async () => {
+    const lapsed = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      client: clientHanding(jwt({ sub: "loid", lid: "t2_me" })),
+    });
+    const ctx = lapsed.runtime.ctx(lapsed.t, ctxOptions("write:subscribe"));
+    const e = await ctx
+      .assertSignedIn("UpdateSubredditSubscriptions")
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(lapsed.calls).toHaveLength(0);
+
+    const ok = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      client: clientHanding(USER_TOKEN),
+    });
+    const fine = ok.runtime.ctx(ok.t, ctxOptions("write:subscribe"));
+    await expect(
+      fine.assertSignedIn("UpdateSubredditSubscriptions"),
+    ).resolves.toBeUndefined();
+    expect(ok.calls).toHaveLength(0);
+  });
+
   it("an unreadable reddit_session can't be compared, so it doesn't block", async () => {
     const r = fakeRuntime({
       account: ME,

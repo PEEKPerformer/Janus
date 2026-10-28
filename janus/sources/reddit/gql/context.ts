@@ -70,6 +70,12 @@ export interface GqlCtx {
     op: GqlOpName,
     variables: Record<string, unknown>,
   ): Promise<T>;
+  /**
+   * mutate's signed-in check on its own, for a write that looks an id up
+   * first (a t5 or t2): made before the lookup, a lapsed session spends no
+   * request at all. Throws a preflight NotAuthenticatedError.
+   */
+  assertSignedIn(op: GqlOpName): Promise<void>;
   account(): AccountRef;
   readonly signal?: AbortSignal;
   /** Adapter memory (post → community + permalink). Every Post read goes through it. */

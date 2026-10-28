@@ -145,6 +145,7 @@ export function createGqlRuntime(deps: GqlRuntimeDeps): GqlRuntime {
           const result = await client.run(transport, op, variables, call);
           return assertMutationOk(gqlOperation(op), result) as T;
         },
+        assertSignedIn: (op) => assertSignedIn(transport, op, opts.signal),
         account: () => deps.account(),
         signal: opts.signal,
         remember: opts.remember,
