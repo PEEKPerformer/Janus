@@ -202,23 +202,40 @@ describe("gql fixtures", () => {
   const dir = join(__dirname, "../../__fixtures__/gql");
   const files = readdirSync(dir);
   // Place names the probes' location could leak through (geo-targeted
-  // feeds), kept as hashes so this test doesn't publish them either.
-  const PLACES = new Set([
-    "c76e1c8f366279da648fcc12a1bf99355a04257e23f22697ef13ec86c3994953",
-    "9a08498936078c81ec926fedbce5e7c98ddccd9ab86cca60b3f4b9ee7477f5e3",
-    "79757f55a28b64240191dcb0478d17a68c594b2040e3b56ad82a8af5e40bfb1c",
-    "f6eafacb6bcd76ff644d2f027d06a021bedff024c6d500ea89340ed049410973",
+  // feeds), kept as hashes so this test doesn't publish them either, with
+  // their lengths so they can be found inside longer words ("r/<Town>CT"),
+  // the way the plan's grep finds them.
+  const PLACES = new Map([
+    ["c76e1c8f366279da648fcc12a1bf99355a04257e23f22697ef13ec86c3994953", 11],
+    ["9a08498936078c81ec926fedbce5e7c98ddccd9ab86cca60b3f4b9ee7477f5e3", 5],
+    ["79757f55a28b64240191dcb0478d17a68c594b2040e3b56ad82a8af5e40bfb1c", 6],
+    ["f6eafacb6bcd76ff644d2f027d06a021bedff024c6d500ea89340ed049410973", 8],
   ]);
   const sha = (w: string) => createHash("sha256").update(w).digest("hex");
+  const placesIn = (text: string, places = PLACES) => {
+    const lengths = [...new Set(places.values())];
+    const hits = new Set<string>();
+    for (const word of new Set(text.toLowerCase().match(/[a-z]+/g) ?? []))
+      for (const n of lengths)
+        for (let i = 0; i + n <= word.length; i++)
+          if (places.has(sha(word.slice(i, i + n)))) hits.add(word);
+    return [...hits];
+  };
+
+  it("finds a name inside a longer word, as the grep would", () => {
+    const pics = new Map([[sha("pics"), 4]]);
+    expect(placesIn('{"name":"r/PicsCT","n":"t3_pi"}', pics)).toEqual([
+      "picsct",
+    ]);
+    expect(placesIn('{"name":"r/pic"}', pics)).toEqual([]);
+  });
 
   it("hold no live token, geo field or place name", () => {
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) {
       const text = readFileSync(join(dir, f), "utf8");
-      expect([f, /eyJhbGci|geo_subreddits/.test(text)]).toEqual([f, false]);
-      const words = new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
-      const hits = [...words].filter((w) => PLACES.has(sha(w)));
-      expect([f, hits]).toEqual([f, []]);
+      expect([f, /eyJhbGci|geo_subreddits/i.test(text)]).toEqual([f, false]);
+      expect([f, placesIn(text)]).toEqual([f, []]);
     }
   });
 });

@@ -89,8 +89,15 @@ const upstreamError = () =>
 /**
  * An error Reddit pinned to a result field that came back null: what it
  * means for that field. `op` names the error, `wire` goes in messages.
+ * `nested`: the field sits under a root that came back (a feed's
+ * `elements`), so an input error there is no verdict on the whole op.
  */
-function fieldFailure(op: string, wire: string, item: GqlErrorItem): Failure {
+function fieldFailure(
+  op: string,
+  wire: string,
+  item: GqlErrorItem,
+  nested = false,
+): Failure {
   const code = codeOf(item);
   if (code === "NOT_AUTHENTICATED")
     return { ok: false, error: refused(new GqlAuthError(op)), refresh: "auth" };
@@ -104,7 +111,7 @@ function fieldFailure(op: string, wire: string, item: GqlErrorItem): Failure {
     return { ok: false, error: upstreamError(), event: "upstream_error" };
   // An input Reddit checked while running the op (a sub that doesn't
   // exist, "Invalid ID(s)"): a real answer, the same on every route.
-  if (code === "INVALID_INPUT" || code === undefined)
+  if (!nested && (code === "INVALID_INPUT" || code === undefined))
     return {
       ok: false,
       error: finalAnswer(
@@ -266,7 +273,9 @@ export function classifyGqlResponse<T>(
 
 /**
  * The error a nested result field means when Reddit nulled it (an SDUI
- * feed's `elements`), or undefined when no error points at `path`.
+ * feed's `elements`), or undefined when no error points at `path`. Not
+ * found, not signed in, forbidden and a backend failure read as they do on
+ * a root; anything else is a schema error, so another route gets to try.
  */
 export function nestedFailure(
   op: string,
@@ -274,7 +283,7 @@ export function nestedFailure(
   path: readonly string[],
 ): Error | undefined {
   const item = errors.find((e) => path.every((p, i) => e.path?.[i] === p));
-  return item ? fieldFailure(op, op, item).error : undefined;
+  return item ? fieldFailure(op, op, item, true).error : undefined;
 }
 
 const hasEntries = (v: unknown) => Array.isArray(v) && v.some((x) => x != null);
@@ -301,6 +310,7 @@ export function assertMutationOk(
   const msg: string =
     payload?.fieldErrors?.find(Boolean)?.message ??
     payload?.errors?.find(Boolean)?.message ??
+    payload?.warnings?.find(Boolean)?.message ??
     onRoot[0]?.message ??
     "rejected";
   if (/not logged in|user id not found/i.test(msg))

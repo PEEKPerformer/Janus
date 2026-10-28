@@ -338,6 +338,44 @@ describe("other statuses and shapes", () => {
     );
   });
 
+  it("reads the router's and the backend's errors when no data came back", () => {
+    const noData = (error: object) =>
+      classify("PostsByIds", 200, body({ errors: [error], data: null }));
+    expectFailure(
+      noData({
+        message: "Authentication required",
+        extensions: { code: "NOT_AUTHENTICATED" },
+      }),
+      AUTH,
+    );
+    expectFailure(
+      noData({
+        message: "Invalid input",
+        path: ["variable", "ids"],
+        extensions: { code: "INVALID_INPUT" },
+      }),
+      BAD_VARIABLES,
+    );
+    expectFailure(
+      noData({
+        message: "missing variable `$ids`",
+        extensions: { code: "VALIDATION_INVALID_TYPE_VARIABLE" },
+      }),
+      BAD_VARIABLES,
+    );
+    expectFailure(
+      noData({ message: "Upstream timeout", extensions: { code: 0 } }),
+      UPSTREAM,
+    );
+    expectFailure(
+      noData({
+        message: "Upstream timeout",
+        extensions: { code: "UPSTREAM_TIMEOUT" },
+      }),
+      UPSTREAM,
+    );
+  });
+
   it("refuses FORBIDDEN with no data, and keeps unknown errors unrefused", () => {
     expectFailure(
       classify(
@@ -431,6 +469,34 @@ describe("nestedFailure", () => {
     ).toBeInstanceOf(NotFoundError);
   });
 
+  it("lets another route try when the nested error isn't a verdict", () => {
+    const at = (code: string | number | undefined, message: string) =>
+      nestedFailure(
+        "SubredditFeedSdui",
+        [{ message, path: ["subredditV3", "elements"], extensions: { code } }],
+        ["subredditV3", "elements"],
+      );
+    // Live: a raw fullname as the feed's `after`.
+    for (const e of [
+      at("UPSTREAM_TIMEOUT", "Upstream timeout"),
+      at(0, "internal error"),
+    ]) {
+      expect(e).toBeInstanceOf(NetworkError);
+      expect(isUpstream(e)).toBe(true);
+    }
+    for (const e of [
+      at("INVALID_INPUT", "Invalid input"),
+      at(undefined, "?"),
+    ]) {
+      expect(e).toBeInstanceOf(GqlSchemaError);
+      expect((e as GqlSchemaError).reason).toBe("no_data");
+      expect(isFinal(e)).toBe(false);
+    }
+    const auth = at("NOT_AUTHENTICATED", "Authentication required");
+    expect(auth).toBeInstanceOf(GqlAuthError);
+    expect(isRefused(auth)).toBe(true);
+  });
+
   it("finds nothing when no error points there", () => {
     expect(
       nestedFailure("SubredditFeedSdui", errors, ["profileFeed", "elements"]),
@@ -509,12 +575,14 @@ describe("assertMutationOk", () => {
       ),
     ).toBe("Reddit rejected UpdatePost: Title too long");
     // ok: true is not enough with errors, field errors or warnings beside it.
-    for (const extra of [
-      { errors: [{ message: "upstream error" }] },
-      { fieldErrors: [{ message: "bad" }] },
-      { warnings: [{ message: "ignored" }] },
-    ])
-      rejection(() => assertMutationOk(op(), result({ ok: true, ...extra })));
+    for (const [extra, reason] of [
+      [{ errors: [{ message: "upstream error" }] }, "upstream error"],
+      [{ fieldErrors: [{ message: "bad" }] }, "bad"],
+      [{ warnings: [{ message: "ignored" }] }, "ignored"],
+    ] as const)
+      expect(
+        rejection(() => assertMutationOk(op(), result({ ok: true, ...extra }))),
+      ).toBe(`Reddit rejected UpdatePost: ${reason}`);
     rejection(() => assertMutationOk(op(), result(null)));
     expect(
       rejection(() =>
