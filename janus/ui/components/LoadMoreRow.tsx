@@ -8,10 +8,14 @@ import { INDENT_STEP, MAX_INDENT, railColor } from "./CommentItem";
 
 /** Human label for how many replies are hidden behind a load-more ref. */
 export function moreLabel(ref: LoadMoreRef): string {
+  // Reddit's app API marks replies past its depth limit, as reddit.com does.
+  if (ref.kind === "reddit-gql" && ref.tooDeep) return "Continue this thread";
   const n =
     ref.kind === "reddit"
       ? ref.childIds.length
-      : ref.kind === "count-only" || ref.kind === "reddit-page"
+      : ref.kind === "count-only" ||
+          ref.kind === "reddit-page" ||
+          ref.kind === "reddit-gql"
         ? ref.missingCount
         : 0;
   if (n > 0) return `Load ${n} more ${n === 1 ? "reply" : "replies"}`;

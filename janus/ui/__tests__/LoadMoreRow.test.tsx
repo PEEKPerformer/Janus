@@ -31,4 +31,18 @@ describe("moreLabel", () => {
       "Load more replies",
     );
   });
+
+  it("counts an app API stub, and says where a too-deep one leads", () => {
+    const ref = {
+      kind: "reddit-gql" as const,
+      cursor: "commenttree:abc",
+      missingCount: 7,
+      depth: 3,
+    };
+    expect(moreLabel(ref)).toBe("Load 7 more replies");
+    expect(moreLabel({ ...ref, missingCount: 0, topLevel: true })).toBe(
+      "Load more replies",
+    );
+    expect(moreLabel({ ...ref, tooDeep: true })).toBe("Continue this thread");
+  });
 });

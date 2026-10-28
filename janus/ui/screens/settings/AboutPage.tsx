@@ -15,9 +15,10 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { useAdapters } from "../../AdapterContext";
 import {
   clearRouteHealth,
-  pagesFirst,
+  readPreference,
   routeSnapshot,
-  setPagesFirst,
+  setReadPreference,
+  type ReadPreference,
 } from "../../../sources/reddit/routes";
 import { captureAndShare } from "../../redditPageCapture";
 import {
@@ -25,13 +26,24 @@ import {
   routeDiagnostics,
   routeValueLabel,
 } from "../../redditRouteStatus";
-import { ActionRow, NavRow, ToggleRow } from "../../components/SettingRows";
+import {
+  ActionRow,
+  NavRow,
+  SegmentedRow,
+  type ChoiceOption,
+} from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { openExternal } from "../../links";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { versionLabel } from "./options";
 
 export const GITHUB_URL = "https://github.com/PEEKPerformer/Janus";
+
+const READ_THROUGH: readonly ChoiceOption<ReadPreference>[] = [
+  { id: "auto", label: "Automatic" },
+  { id: "gql", label: "App API" },
+  { id: "page", label: "Web pages" },
+];
 
 /** About — the build (so "is the fix on my phone yet?" is answerable) + source. */
 export function AboutPage({ navigation }: SettingsPageProps) {
@@ -80,7 +92,7 @@ export function AboutPage({ navigation }: SettingsPageProps) {
 function RedditRoutesGroup() {
   const { adapters } = useAdapters();
   const [tick, setTick] = useState(0);
-  const [pagesFirstOn, setPagesFirstOn] = useState(pagesFirst);
+  const [readThrough, setReadThrough] = useState(readPreference);
   const account = adapters.reddit.account.id;
   const snap = React.useMemo(() => routeSnapshot(account), [account, tick]);
   return (
@@ -101,17 +113,17 @@ function RedditRoutesGroup() {
         }}
         testID="about-reddit-routes"
       />
-      <ToggleRow
-        label="Read web pages first"
-        hint="Search, feeds, threads and profiles come from reddit.com's own pages before its data endpoints"
-        icon="globe-outline"
-        value={pagesFirstOn}
+      <SegmentedRow
+        label="Read Reddit through"
+        hint="Automatic uses the server that answers. App API asks the way Reddit's own app does. Web pages read reddit.com like a browser."
+        value={readThrough}
+        options={READ_THROUGH}
         onChange={(v) => {
-          setPagesFirst(v);
-          setPagesFirstOn(v);
+          setReadPreference(v);
+          setReadThrough(v);
           setTick((n) => n + 1);
         }}
-        testID="about-reddit-pages-first"
+        testID="about-reddit-read-first"
       />
       <ActionRow
         title="Capture Reddit pages"
