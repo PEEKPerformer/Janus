@@ -10,6 +10,7 @@ import {
   __resetRoutesForTests,
   classifyPath,
   isRouteCooling,
+  noteEmptyPage,
   noteRouteBlocked,
   noteRouteOk,
   routeOrder,
@@ -210,5 +211,18 @@ describe("routedTransport", () => {
       routed.request("https://i.redd.it/x.jpg"),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe("noteEmptyPage", () => {
+  it("reports a whole page that parsed to nothing, once; ignores small pages", () => {
+    const events: RouteEvent[] = [];
+    setRouteEventHandler((e) => events.push(e));
+    noteEmptyPage("listing", "x".repeat(10));
+    noteEmptyPage("listing", "x".repeat(60_000));
+    noteEmptyPage("listing", "x".repeat(60_000));
+    expect(events).toEqual([
+      { op: "listing", route: "page", outcome: "empty_page" },
+    ]);
   });
 });

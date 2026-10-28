@@ -163,7 +163,7 @@ function mmkvStore(): RouteStore {
 export interface RouteEvent {
   op: RouteOp;
   route: SearchRoute;
-  outcome: "blocked" | "cooled" | "fallback_ok";
+  outcome: "blocked" | "cooled" | "fallback_ok" | "empty_page";
   /** The error code for blocked/cooled ("FORBIDDEN", "PARSE", …). */
   code?: string;
 }
@@ -239,6 +239,16 @@ export function noteRouteBlocked(
     : COOLDOWN_BASE_MS;
   writeHealth(key, { blocks: 0, until: now() + ms, lastMs: ms });
   report({ op, route, outcome: "cooled", code });
+}
+
+/**
+ * A web page came back whole (not blocked, not tiny) but the parser found
+ * nothing in it: Reddit probably changed its markup. Reported once per
+ * process per op, so a parser that's gone stale shows up in analytics.
+ */
+export function noteEmptyPage(op: RouteOp, html: string): void {
+  if (html.length < 50_000) return;
+  report({ op, route: "page", outcome: "empty_page" });
 }
 
 /** Whether a host is cooling down for this op. */

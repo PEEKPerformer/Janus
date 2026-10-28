@@ -31,7 +31,7 @@
  *                            (foreground time only), backgrounded, count,
  *                            source (reddit|lemmy|mixed), sources_failed
  *   rate_limited             source, retry_after_s, cooldown_s, has_retry_after
- *   reddit_route             op, route, outcome (blocked|cooled|fallback_ok),
+ *   reddit_route             op, route, outcome (blocked|cooled|fallback_ok|empty_page),
  *                            code — Reddit refusing a host for a kind of read
  *                            (once per process per op+route+outcome)
  *   ai_lens_ready            backend, coreml_skip, coreml_crashes, sha (model)

@@ -70,6 +70,7 @@ import { mapPost } from "./mappers/post";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
   isRouteBlock,
+  noteEmptyPage,
   noteRouteBlocked,
   noteRouteOk,
   pageFirst,
@@ -386,6 +387,7 @@ export class RedditAdapter implements SourceAdapter {
       throw new ForbiddenError("Reddit blocked this feed.");
     }
     noteRouteOk(who, "listing", "page");
+    if (!parsed.items.length) noteEmptyPage("listing", html);
     return {
       items: this.remember(parsed.items),
       nextCursor:
@@ -532,6 +534,7 @@ export class RedditAdapter implements SourceAdapter {
   ): Promise<Page<Post>> {
     const html = await this.webPage(path, op, signal);
     const parsed = parseListingPartial(html);
+    if (!parsed.items.length) noteEmptyPage(op, html);
     return {
       items: this.remember(parsed.items),
       nextCursor:
@@ -601,6 +604,7 @@ export class RedditAdapter implements SourceAdapter {
       throw new ForbiddenError("Reddit blocked this thread.");
     }
     noteRouteOk(who, "comments", "page");
+    if (!parsed.items.length) noteEmptyPage("comments", html);
     return { items: parsed.items };
   }
 
@@ -1780,6 +1784,7 @@ export class RedditAdapter implements SourceAdapter {
       throw new ForbiddenError("Reddit blocked the search.");
     }
     noteRouteOk(who, "search", "page");
+    if (!page.items.length) noteEmptyPage("search", html);
     return {
       items: this.remember(page.items),
       nextCursor:
