@@ -69,11 +69,19 @@ import { decode as decodeEntities } from "html-entities";
 import { mapPost } from "./mappers/post";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
+  isRouteBlock,
   noteRouteBlocked,
   noteRouteOk,
   routedTransport,
   routeOrder,
 } from "./routes";
+import {
+  communityListingUrl,
+  parseCommentsPartial,
+  parseListingPartial,
+  postCommentsUrl,
+  type ShredditListingSort,
+} from "./shredditPage";
 import { mapRedditCommunity } from "./mappers/community";
 import { mapRedditUser } from "./mappers/user";
 import { mapRedditNotification } from "./mappers/notification";
@@ -272,16 +280,36 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getFeed(query: FeedQuery, page: PageRequest): Promise<Page<Post>> {
-    const url = withParams(this.feedPath(query), {
-      limit: page.limit ?? 25,
-      after: typeof page.cursor === "string" ? page.cursor : undefined,
-      sr_detail: "true",
-      t: query.timeWindow,
-    });
-    const res = await this.transport.request<any>(url, {
-      auth: this.auth,
-      signal: page.signal,
-    });
+    const cursor = typeof page.cursor === "string" ? page.cursor : undefined;
+    // A single community's feed can come from Reddit's own feed page when
+    // every JSON host refuses (routes.ts "page"). Its cursor is "p:"-tagged
+    // so load-more stays on it. Home, r/all, multis have no such page.
+    const pageSub =
+      query.communityId && !query.multiId
+        ? parseId(query.communityId).nativeId
+        : undefined;
+    const pageOk =
+      !!pageSub &&
+      !/^(all|popular)$/i.test(pageSub) &&
+      !pageSub.includes("+") &&
+      routeOrder("listing").includes("page");
+    if (cursor?.startsWith("p:") && pageOk)
+      return this.feedFromPage(pageSub!, query, cursor.slice(2), page.signal);
+    let res: any;
+    try {
+      res = await this.transport.request<any>(
+        withParams(this.feedPath(query), {
+          limit: page.limit ?? 25,
+          after: cursor,
+          sr_detail: "true",
+          t: query.timeWindow,
+        }),
+        { auth: this.auth, signal: page.signal },
+      );
+    } catch (e) {
+      if (!pageOk || noFallback(e, page.signal) || !isRouteBlock(e)) throw e;
+      return this.feedFromPage(pageSub!, query, undefined, page.signal);
+    }
     if (res?.reason === "private")
       throw new ForbiddenError("This community is private.");
     if (res?.reason === "banned")
@@ -300,9 +328,60 @@ export class RedditAdapter implements SourceAdapter {
     }
     const children: any[] = res?.data?.children ?? [];
     return {
-      items: children.filter((c) => c.kind === "t3").map(mapPost),
+      items: this.remember(
+        children.filter((c) => c.kind === "t3").map(mapPost),
+      ),
       nextCursor: res?.data?.after ?? undefined,
     };
+  }
+
+  /** One page of a community's feed from Reddit's own feed page. */
+  private async feedFromPage(
+    subreddit: string,
+    query: FeedQuery,
+    after: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Page<Post>> {
+    const who = this.account.id;
+    const html = await this.transport.request<string>(
+      communityListingUrl({
+        subreddit,
+        sort: (query.sort ?? "hot") as ShredditListingSort,
+        timeWindow: query.timeWindow,
+        after,
+      }),
+      { auth: this.auth, signal, parse: "text" },
+    );
+    const parsed = parseListingPartial(html);
+    if (!parsed.items.length && /blocked by network security/i.test(html)) {
+      noteRouteBlocked(who, "listing", "page", "FORBIDDEN");
+      throw new ForbiddenError("Reddit blocked this feed.");
+    }
+    noteRouteOk(who, "listing", "page");
+    return {
+      items: this.remember(parsed.items),
+      nextCursor:
+        parsed.after && parsed.items.length ? `p:${parsed.after}` : undefined,
+    };
+  }
+
+  /**
+   * Post → subreddit, for the thread page fallback: Reddit's comment partial
+   * needs the subreddit, and getComments only gets the post id. Filled from
+   * every post the adapter maps. Bounded; the oldest entries go first.
+   */
+  private readonly subOf = new Map<string, string>();
+  private remember(posts: Post[]): Post[] {
+    for (const p of posts) {
+      this.subOf.delete(p.id);
+      this.subOf.set(p.id, p.community.name);
+    }
+    while (this.subOf.size > 2000) {
+      const oldest = this.subOf.keys().next().value;
+      if (oldest === undefined) break;
+      this.subOf.delete(oldest);
+    }
+    return posts;
   }
 
   async getPost(id: JanusId): Promise<Post> {
@@ -313,7 +392,7 @@ export class RedditAdapter implements SourceAdapter {
     const res = await this.transport.request<any>(url, { auth: this.auth });
     const child = res?.[0]?.data?.children?.[0];
     if (!child) throw new NotFoundError("Post not found.");
-    return mapPost(child);
+    return this.remember([mapPost(child)])[0];
   }
 
   async getComments(
@@ -328,13 +407,53 @@ export class RedditAdapter implements SourceAdapter {
       sort: opts.sort,
       limit: opts.limit ?? 100,
     });
-    const res = await this.transport.request<any>(url, {
-      auth: this.auth,
-      signal: opts.signal,
-    });
+    let res: any;
+    try {
+      res = await this.transport.request<any>(url, {
+        auth: this.auth,
+        signal: opts.signal,
+      });
+    } catch (e) {
+      // Every JSON host refused: Reddit's own thread page, if we know the
+      // post's subreddit (routes.ts "page").
+      const sub = this.subOf.get(postId);
+      if (
+        !sub ||
+        !routeOrder("comments").includes("page") ||
+        noFallback(e, opts.signal) ||
+        !isRouteBlock(e)
+      )
+        throw e;
+      return this.commentsFromPage(postId, sub, opts.sort, opts.signal);
+    }
     const commentChildren: any[] = res?.[1]?.data?.children ?? [];
     const { comments } = flattenRedditComments(commentChildren, postId);
     return { items: comments }; // top-level "more" handled via loadMoreComments later
+  }
+
+  /** A thread's comments from Reddit's own thread page. */
+  private async commentsFromPage(
+    postId: JanusId,
+    subreddit: string,
+    sort: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Page<Comment>> {
+    const who = this.account.id;
+    const html = await this.transport.request<string>(
+      postCommentsUrl({
+        subreddit,
+        postFullname: base36(parseId(postId).nativeId),
+        sort,
+      }),
+      { auth: this.auth, signal, parse: "text" },
+    );
+    const parsed = parseCommentsPartial(html, postId);
+    if (!parsed.items.length && /blocked by network security/i.test(html)) {
+      noteRouteBlocked(who, "comments", "page", "FORBIDDEN");
+      throw new ForbiddenError("Reddit blocked this thread.");
+    }
+    noteRouteOk(who, "comments", "page");
+    return { items: parsed.items };
   }
 
   async loadMoreComments(
@@ -1469,7 +1588,9 @@ export class RedditAdapter implements SourceAdapter {
         const children: any[] = res?.data?.children ?? [];
         const after: string | undefined = res?.data?.after ?? undefined;
         return {
-          items: children.filter((c) => c.kind === "t3").map(mapPost),
+          items: this.remember(
+            children.filter((c) => c.kind === "t3").map(mapPost),
+          ),
           nextCursor: after ? `j:${after}` : undefined,
         };
       } catch (e) {
@@ -1497,7 +1618,7 @@ export class RedditAdapter implements SourceAdapter {
     }
     noteRouteOk(who, "search", "page");
     return {
-      items: page.items,
+      items: this.remember(page.items),
       nextCursor:
         page.cursor && page.items.length ? `p:${page.cursor}` : undefined,
     };

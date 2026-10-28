@@ -40,8 +40,14 @@ import type { RedditTransport, RequestOptions } from "./transport";
  */
 
 export type RedditRoute = "www" | "oauth" | "old";
-/** Search's last resort: Reddit's own search page (searchPage.ts). */
+/**
+ * The last resort for search, community feeds and threads: Reddit's own HTML
+ * partials (searchPage.ts, shredditPage.ts). They answer signed in or not.
+ */
 export type SearchRoute = RedditRoute | "page";
+
+/** Ops that have a "page" route. */
+const PAGE_OPS: readonly RouteOp[] = ["search", "listing", "comments"];
 
 export type RouteOp =
   | "search"
@@ -82,8 +88,8 @@ const HOSTS: Record<RedditRoute, string> = {
 export const DEFAULT_ROUTES: Record<RouteOp, readonly SearchRoute[]> = {
   search: ["oauth", "old", "page"],
   info: ["oauth", "old", "www"],
-  listing: ["www", "oauth", "old"],
-  comments: ["www", "oauth", "old"],
+  listing: ["www", "oauth", "old", "page"],
+  comments: ["www", "oauth", "old", "page"],
   user: ["www", "oauth", "old"],
   inbox: ["www", "oauth", "old"],
   subreddits: ["www", "oauth", "old"],
@@ -263,7 +269,8 @@ export function routesToTry(account: string, op: RouteOp): SearchRoute[] {
 
 /**
  * Install remotely fetched orders. Validates: known ops only, known routes
- * only, `page` only for search, no duplicates, at least one route. Invalid
+ * only, `page` only for search, listings and threads, no duplicates, at
+ * least one route. Invalid
  * entries are dropped. `{}` restores the built-in order.
  */
 export function setRouteOverrides(raw: unknown): void {
@@ -281,7 +288,7 @@ export function setRouteOverrides(raw: unknown): void {
           r === "www" ||
           r === "oauth" ||
           r === "old" ||
-          (r === "page" && op === "search"),
+          (r === "page" && PAGE_OPS.includes(op as RouteOp)),
       );
       const unique = [...new Set(ok)];
       if (unique.length) next[op as RouteOp] = unique;

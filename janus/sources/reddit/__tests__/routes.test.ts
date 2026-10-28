@@ -95,7 +95,7 @@ describe("route health", () => {
   });
 
   it("with every host cooling, the first is still probed", () => {
-    for (const r of ["www", "oauth", "old"] as const)
+    for (const r of ["www", "oauth", "old", "page"] as const)
       for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", r);
     expect(routesToTry(ME, "listing")).toEqual(["www"]);
   });
@@ -109,16 +109,19 @@ describe("setRouteOverrides", () => {
         listing: ["oauth", "www", "evil.example", "oauth"],
         search: ["page"],
         comments: ["page", "old"],
+        info: ["page", "old"],
         nonsense: ["www"],
-        info: [],
+        multi: [],
       },
     });
     expect(routeOrder("listing")).toEqual(["oauth", "www"]);
     expect(routeOrder("search")).toEqual(["page"]);
-    expect(routeOrder("comments")).toEqual(["old"]);
-    expect(routeOrder("info")).toEqual(["oauth", "old", "www"]);
+    expect(routeOrder("comments")).toEqual(["page", "old"]);
+    // The page route exists only for search, feeds and threads.
+    expect(routeOrder("info")).toEqual(["old"]);
+    expect(routeOrder("multi")).toEqual(["www", "oauth", "old"]);
     setRouteOverrides({});
-    expect(routeOrder("listing")).toEqual(["www", "oauth", "old"]);
+    expect(routeOrder("listing")).toEqual(["www", "oauth", "old", "page"]);
     setRouteOverrides("garbage");
     expect(routeOrder("search")).toEqual(["oauth", "old", "page"]);
   });
