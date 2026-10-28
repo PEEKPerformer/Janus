@@ -19,6 +19,7 @@ import {
   routeSnapshot,
   setPagesFirst,
 } from "../../../sources/reddit/routes";
+import { captureAndShare } from "../../redditPageCapture";
 import {
   routeDetailLabel,
   routeDiagnostics,
@@ -111,6 +112,45 @@ function RedditRoutesGroup() {
           setTick((n) => n + 1);
         }}
         testID="about-reddit-pages-first"
+      />
+      <ActionRow
+        title="Capture Reddit pages"
+        subtitle="Saves your signed-in reddit.com pages (home, inbox, saved) to one file and opens the share sheet. It holds your own feed and inbox: send it only to yourself."
+        icon="document-text-outline"
+        hint="Fetches several pages, then opens the share sheet"
+        onPress={() => {
+          const reddit = adapters.reddit as unknown as {
+            fetchWebPageForDiagnostics?: (p: string) => Promise<string>;
+          };
+          const me = adapters.reddit.account;
+          if (me.isGuest || !reddit.fetchWebPageForDiagnostics) {
+            showToast({
+              message: "Sign in to Reddit first",
+              icon: "person-outline",
+            });
+            return;
+          }
+          showToast({
+            message: "Capturing Reddit pages…",
+            icon: "hourglass-outline",
+          });
+          void captureAndShare(
+            (p) => reddit.fetchWebPageForDiagnostics!(p),
+            me.username ?? "",
+          ).then(
+            ({ ok, total }) =>
+              showToast({
+                message: `Captured ${ok} of ${total} pages`,
+                icon: "document-text-outline",
+              }),
+            () =>
+              showToast({
+                message: "Capture failed",
+                icon: "alert-circle-outline",
+              }),
+          );
+        }}
+        testID="about-reddit-capture"
       />
       <ActionRow
         title="Retry all hosts"

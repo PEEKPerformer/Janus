@@ -865,6 +865,15 @@ export class RedditAdapter implements SourceAdapter {
     };
   }
 
+  /**
+   * Diagnostics: a reddit.com page as the app gets it (JS check answered,
+   * the hidden browser if Reddit refuses the app). Settings → About →
+   * "Capture Reddit pages" uses it to save signed-in samples for parser work.
+   */
+  async fetchWebPageForDiagnostics(path: string): Promise<string> {
+    return this.webPage(path, "other");
+  }
+
   /** A thread's comments from Reddit's own thread page. */
   private async commentsFromPage(
     postId: JanusId,
