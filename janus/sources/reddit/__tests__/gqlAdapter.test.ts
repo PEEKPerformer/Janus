@@ -1,0 +1,730 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+
+import {
+  CapabilityError,
+  ForbiddenError,
+  NetworkError,
+  NotAuthenticatedError,
+  ParseError,
+} from "../../../core/errors";
+import type { JanusId } from "../../../core/ids";
+import { Vote } from "../../../core/vote";
+import { b64encode } from "../cursor";
+import { gqlRouteEvent } from "../gql";
+import {
+  __resetGqlRegistryForTests,
+  gqlOperation,
+  setGqlOverrides,
+} from "../gql/operations";
+import {
+  CRAFTED_FIRST_PAGE,
+  craftedChildrenCursor,
+} from "../gql/reads/comments";
+import { testJwt } from "../gql/testing/jwt";
+import { listingFixture } from "../__fixtures__/redditSamples";
+import { rid } from "../mappers/shared";
+import { RedditAdapter } from "../reddit-adapter";
+import {
+  __resetRoutesForTests,
+  noteRouteBlocked,
+  setReadPreference,
+} from "../routes";
+import {
+  gqlAdapter,
+  HARNESS_T2,
+  postsByIdsFor,
+  redditAccount,
+} from "../testing/gqlHarness";
+
+/**
+ * The adapter with Reddit's app API wired (deps.gql), through the real
+ * route runner, orders, token manager and client, over a fake network
+ * (testing/gqlHarness.ts). What each gql read maps is tested in gql/; here
+ * it's the routing: which route asks, with which cursor, and what a route
+ * failing hands to the next.
+ */
+
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, "../__fixtures__", name), "utf8");
+const listingHtml = fixture("shredditListing.html");
+
+const pics = rid("community", "pics") as JanusId;
+const PICS_1_LAST = "t3_1xhkoze";
+const PICS_2_LAST = "t3_1xgzldy";
+
+/** r/pics hot: page 1 without `after`, page 2 with it. */
+const picsFeed = (vars: { after?: string }) =>
+  vars.after
+    ? "SubredditFeedSdui-pics-hot-page2"
+    : "SubredditFeedSdui-pics-hot";
+
+const ok = (root: string, extra: object = {}) => ({
+  body: { data: { [root]: { ok: true, errors: null, ...extra } } },
+});
+
+beforeEach(() => {
+  __resetRoutesForTests();
+  __resetGqlRegistryForTests();
+});
+
+describe("1. a guest's feed", () => {
+  it("goes to the app API first and never asks JSON", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+    });
+    const page = await r.adapter.getFeed({ communityId: pics }, {});
+    // One mint, then the feed (a short page 1 brings page 2 along) and one
+    // PostsByIds for both.
+    expect(r.calls[0].url).toBe("https://www.reddit.com/svc/shreddit/token");
+    expect(r.gqlCalls().map((c) => [c.op, c.vars.after])).toEqual([
+      ["SubredditFeedSdui", undefined],
+      ["SubredditFeedSdui", b64encode(PICS_1_LAST)],
+      ["PostsByIds", undefined],
+    ]);
+    expect(r.jsonCalls()).toEqual([]);
+    expect(page.items.length).toBe(9);
+    // A neutral cursor: the last post's fullname.
+    expect(page.nextCursor).toBe(PICS_2_LAST);
+
+    await r.adapter.getFeed({ communityId: pics }, { cursor: page.nextCursor });
+    const next = r.gqlCalls().filter((c) => c.op === "SubredditFeedSdui")[2];
+    expect(next.vars.after).toBe(b64encode(PICS_2_LAST));
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("falls to the feed page when the app API refuses, still no JSON", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditFeedSdui: { status: 403, body: "<html>edge</html>" } },
+      page: () => listingHtml,
+    });
+    const page = await r.adapter.getFeed({ communityId: pics }, {});
+    expect(page.nextCursor).toMatch(/^p:/);
+    expect(r.jsonCalls()).toEqual([]);
+    const web = r.calls.filter((c) => c.url.includes("community-more-posts"));
+    expect(web).toHaveLength(1);
+  });
+});
+
+describe("2. a feed changes route mid-scroll, both ways", () => {
+  it("JSON's fullname cursor continues on the app API, and back", async () => {
+    let jsonUp = true;
+    const r = gqlAdapter({
+      account: "me",
+      json: () =>
+        jsonUp
+          ? { ...listingFixture, data: { ...listingFixture.data } }
+          : new ForbiddenError(),
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+    });
+    const first = await r.adapter.getFeed({ communityId: pics }, {});
+    expect(first.nextCursor).toBe("t3_abc300");
+    expect(r.gqlCalls()).toEqual([]);
+
+    jsonUp = false;
+    const second = await r.adapter.getFeed(
+      { communityId: pics },
+      { cursor: first.nextCursor },
+    );
+    // www and oauth refused, then the app API from the same post.
+    expect(r.gqlCalls()[0]).toMatchObject({
+      op: "SubredditFeedSdui",
+      vars: { after: b64encode("t3_abc300") },
+    });
+    expect(second.nextCursor).toBe(PICS_2_LAST);
+
+    jsonUp = true;
+    const before = r.jsonCalls().length;
+    await r.adapter.getFeed(
+      { communityId: pics },
+      { cursor: second.nextCursor },
+    );
+    const json = r.jsonCalls().slice(before);
+    expect(json).toHaveLength(1);
+    expect(json[0].url).toContain(`after=${PICS_2_LAST}`);
+  });
+});
+
+describe("3. a guest's search", () => {
+  it("runs on the app API with g: cursors, and only there", async () => {
+    let refuse = false;
+    const r = gqlAdapter({
+      gql: {
+        SearchPosts: () =>
+          refuse
+            ? {
+                status: 400,
+                body: {
+                  errors: [
+                    { message: "no", extensions: { code: "BAD_REQUEST" } },
+                  ],
+                },
+              }
+            : "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    const page = await r.adapter.search("killshot 2", "posts", {});
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.nextCursor).toBe("g:MjQ=");
+
+    await r.adapter.search("killshot 2", "posts", { cursor: page.nextCursor });
+    expect(r.gqlCalls()[1].vars.afterCursor).toBe("MjQ=");
+
+    // A g: cursor means nothing to the search page or JSON: the app API's
+    // refusal stands.
+    refuse = true;
+    const e = await r.adapter
+      .search("killshot 2", "posts", { cursor: page.nextCursor })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(ParseError);
+    expect(r.jsonCalls()).toEqual([]);
+    expect(r.calls.some((c) => c.url.includes("/svc/shreddit/search"))).toBe(
+      false,
+    );
+  });
+
+  it("people search too, under the profile reads' route op", async () => {
+    const r = gqlAdapter({ gql: { SearchPeople: "SearchPeople-spez" } });
+    const page = await r.adapter.search("spez", "users", {});
+    expect(page.items[0]).toMatchObject({ username: "spez" });
+    expect(r.jsonCalls()).toEqual([]);
+  });
+});
+
+describe("4. the silent-ok guard", () => {
+  it("a guest's save sends nothing at all, though Reddit would say ok", async () => {
+    const r = gqlAdapter({
+      gql: { UpdatePostSaveState: "UpdatePostSaveState-guest-silent-ok" },
+      web: () => new Error("the web app must not be asked"),
+    });
+    const e = await r.adapter.save(rid("post", "t3_abc"), true).catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(r.calls).toEqual([]);
+  });
+
+  it("a signed-in account whose session lapsed (a guest token) sends no write", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      token: "guest",
+      gql: { UpdatePostSaveState: "UpdatePostSaveState-guest-silent-ok" },
+      web: () => new ForbiddenError("web app refused"),
+    });
+    await expect(r.adapter.save(rid("post", "t3_abc"), true)).rejects.toThrow();
+    expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("5. a signed-in vote with the classic API blocked", () => {
+  it("goes to the app API, oauth having had a signed-in bearer", async () => {
+    const web: string[] = [];
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new ForbiddenError(),
+      gql: { UpdatePostVoteState: ok("updatePostVoteState") },
+      web: (op) => {
+        web.push(op);
+        return new ForbiddenError();
+      },
+    });
+    await r.adapter.vote(rid("post", "t3_abc"), Vote.Up);
+    expect(r.gqlCalls()).toEqual([
+      expect.objectContaining({
+        op: "UpdatePostVoteState",
+        vars: { input: { postId: "t3_abc", voteState: "UP" } },
+      }),
+    ]);
+    expect(web).toEqual([]);
+    const oauth = r.calls.find((c) => c.url.startsWith("https://oauth."));
+    expect(oauth?.headers?.Authorization).toBe(
+      `Bearer ${r.jar.get("token_v2")}`,
+    );
+  });
+});
+
+describe("6. a comment is never sent twice", () => {
+  it("a timeout on the app API stops there: no web form", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      json: () => new ForbiddenError(),
+      gql: {
+        CreateComment: () => {
+          throw new NetworkError("Request timed out.");
+        },
+      },
+      page: () => new Error("the comment form must not be asked"),
+    });
+    const e = await r.adapter
+      .submitComment({
+        parentId: rid("post", "t3_abc"),
+        postId: rid("post", "t3_abc"),
+        markdown: "hi",
+      })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(r.gqlCalls()).toHaveLength(1);
+    expect(r.calls.some((c) => c.url.includes("create-comment"))).toBe(false);
+  });
+});
+
+describe("7. mint guards", () => {
+  it("a signed-in session minted a guest token: the app API steps aside", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      token: "guest",
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+      page: () => listingHtml,
+    });
+    const page = await r.adapter.getFeed({ communityId: pics }, {});
+    expect(page.nextCursor).toMatch(/^p:/);
+    expect(r.gqlCalls()).toEqual([]);
+    expect(r.events).toContainEqual({
+      op: "token",
+      route: "gql",
+      outcome: "token_wrong_kind",
+      code: "guest",
+    });
+  });
+
+  it("restore through the app API: no modhash, so writes skip the classic API", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      gql: {
+        GetAccount: {
+          body: {
+            data: { identity: { redditor: { id: HARNESS_T2, name: "me" } } },
+          },
+        },
+        UpdatePostVoteState: ok("updatePostVoteState"),
+      },
+    });
+    expect(r.adapter.account.isGuest).toBe(true);
+    const account = await r.adapter.restore({
+      source: "reddit",
+      sessionCookie: "",
+      modhash: "",
+    });
+    expect(account).toEqual(redditAccount("me"));
+    // Asked as the guest it still was, for a signed-in token.
+    expect(r.gqlCalls()[0].op).toBe("GetAccount");
+    expect(r.gqlCalls()[0].headers?.Authorization).toBe(
+      `Bearer ${r.jar.get("token_v2")}`,
+    );
+
+    await r.adapter.vote(rid("post", "t3_abc"), Vote.Down);
+    expect(r.jsonCalls().filter((c) => c.method === "POST")).toEqual([]);
+    expect(r.gqlCalls()[1]).toMatchObject({
+      op: "UpdatePostVoteState",
+      vars: { input: { postId: "t3_abc", voteState: "DOWN" } },
+    });
+  });
+
+  it("completeLogin takes an app API identity without a modhash", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      gql: {
+        GetAccount: {
+          body: {
+            data: { identity: { redditor: { id: HARNESS_T2, name: "me" } } },
+          },
+        },
+      },
+    });
+    const { account, secret } = await r.adapter.completeLogin({
+      mode: "webview",
+      capturedCookie: "ck",
+    });
+    expect(account).toEqual(redditAccount("me"));
+    expect(secret).toEqual({
+      source: "reddit",
+      sessionCookie: "ck",
+      modhash: "",
+    });
+  });
+
+  it("when no route can say who the session is, JSON's refusal stands", async () => {
+    // The session behind the jar is over: the mint hands back a guest
+    // token, which a signed-in question never uses. AccountManager reads
+    // JSON's 403 as "can't reach Reddit" and restores offline.
+    const r = gqlAdapter({
+      token: "guest",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      gql: { GetAccount: "GetAccount-guest" },
+    });
+    const e = await r.adapter
+      .restore({ source: "reddit", sessionCookie: "", modhash: "" })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect(r.gqlCalls()).toEqual([]);
+    expect(r.adapter.account.isGuest).toBe(true);
+  });
+
+  it("JSON's own answer that the session is over says so", async () => {
+    const r = gqlAdapter({ json: () => ({ data: { name: "" } }) });
+    await expect(
+      r.adapter.restore({ source: "reddit", sessionCookie: "", modhash: "" }),
+    ).rejects.toThrow("Your Reddit session expired.");
+    expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("8. a retired document", () => {
+  it("hands over to the next route, then costs no request at all", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditFeedSdui: "GetSubredditRules-err-unknown-hash" },
+      page: () => listingHtml,
+    });
+    const page = await r.adapter.getFeed({ communityId: pics }, {});
+    expect(page.nextCursor).toMatch(/^p:/);
+    expect(r.gqlCalls()).toHaveLength(1);
+    const hash8 = gqlOperation("SubredditFeedSdui").hash.slice(0, 8);
+    expect(r.events).toContainEqual({
+      op: "listing",
+      route: "gql",
+      outcome: "hash_dead",
+      code: `SubredditFeedSdui:${hash8}`,
+    });
+    // A retired hash isn't held against the route: it isn't a block.
+    expect(r.events.some((e) => e.outcome === "blocked")).toBe(false);
+
+    await r.adapter.getFeed({ communityId: pics }, {});
+    expect(r.gqlCalls()).toHaveLength(1);
+  });
+
+  it("an op switched off runs neither itself nor its backup", async () => {
+    setGqlOverrides({ off: ["AllFeedSdui"] });
+    const r = gqlAdapter({
+      gql: {
+        AllFeedSduiAmqx: "AllFeedSdui-top-day",
+        PostsByIds: postsByIdsFor,
+      },
+      page: () => listingHtml,
+    });
+    await r.adapter.getFeed({ communityId: rid("community", "all") }, {});
+    expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("9. a background view", () => {
+  it("sends the app API's requests at its own priority", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+    });
+    await r.adapter
+      .withPriority("background")
+      .getFeed({ communityId: pics }, {});
+    expect(r.gqlCalls().length).toBeGreaterThan(0);
+    expect(r.calls.map((c) => c.priority)).toEqual(
+      r.calls.map(() => "background"),
+    );
+  });
+});
+
+describe("threads", () => {
+  it("a guest's thread is one crafted request, and no JSON", async () => {
+    const r = gqlAdapter({
+      gql: { PostComments: "PostComments-small-contest-crafted" },
+    });
+    const page = await r.adapter.getComments(rid("post", "t3_contest"), {});
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(r.gqlCalls()).toHaveLength(1);
+    expect(r.gqlCalls()[0].vars).toMatchObject({
+      id: "t3_contest",
+      after: CRAFTED_FIRST_PAGE,
+    });
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("an app API stub loads on the app API even while it cools down", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      gql: { PostComments: "PostComments-big-more-nested" },
+    });
+    for (let i = 0; i < 3; i++)
+      noteRouteBlocked(r.adapter.account.id, "comments", "gql");
+    const replies = await r.adapter.loadMoreComments(rid("post", "t3_big"), {
+      kind: "reddit-gql",
+      cursor: "commenttree:stored",
+      missingCount: 4,
+      depth: 1,
+      parentId: "t1_parent",
+    });
+    expect(replies.length).toBeGreaterThan(0);
+    expect(r.gqlCalls()[0].vars.after).toBe("commenttree:stored");
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("a JSON stub with its parent: every reply of it, when JSON refuses", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      gql: { PostComments: "PostComments-big-crafted-children" },
+    });
+    await r.adapter.loadMoreComments(rid("post", "t3_big"), {
+      kind: "reddit",
+      childIds: ["c1", "c2"],
+      depth: 2,
+      parentId: "t1_parent",
+    });
+    // Each reply on www, then oauth; old comes after the app API.
+    expect(r.jsonCalls().map((c) => new URL(c.url).host)).toEqual([
+      "www.reddit.com",
+      "www.reddit.com",
+      "oauth.reddit.com",
+      "oauth.reddit.com",
+    ]);
+    expect(r.gqlCalls()[0].vars.after).toBe(craftedChildrenCursor("t1_parent"));
+  });
+
+  it("a JSON stub without a parent has no app API route", async () => {
+    const r = gqlAdapter({ account: "me" });
+    await expect(
+      r.adapter.loadMoreComments(rid("post", "t3_big"), {
+        kind: "reddit",
+        childIds: ["c1"],
+        depth: 2,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("'App API' first", () => {
+  it("a signed-in feed asks the app API before any JSON host", async () => {
+    setReadPreference("gql");
+    const r = gqlAdapter({
+      account: "me",
+      json: () => new Error("JSON must not be asked"),
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+    });
+    const page = await r.adapter.getFeed({ communityId: pics }, {});
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(r.jsonCalls()).toEqual([]);
+  });
+});
+
+describe("every other read has an app API route", () => {
+  it("communities, rules, icons and trending, signed out", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SubredditInfoByName: "SubredditInfoByName-pics",
+        GetRules: "GetRules-pics",
+        ExploreFeedSdui: "ExploreFeedSdui-communities",
+      },
+    });
+    const community = await r.adapter.getCommunity(pics);
+    expect(community.name).toBe("pics");
+    expect((await r.adapter.getCommunityRules(pics)).length).toBeGreaterThan(0);
+    // The icons come back under the ids asked, whatever their case.
+    const Pics = rid("community", "Pics") as JanusId;
+    const icons = await r.adapter.getCommunityIcons([pics, Pics]);
+    expect(Object.keys(icons).sort()).toEqual([Pics, pics].sort());
+    expect(icons[pics]).toBe(community.icon ?? null);
+    expect((await r.adapter.getTrendingCommunities()).length).toBeGreaterThan(
+      0,
+    );
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("community search continues its own g: cursor", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SearchCommunities: (vars) =>
+          vars.afterCursor
+            ? "SearchCommunities-amqx-cats-page2"
+            : "SearchCommunities-amqx-nsfw",
+      },
+    });
+    const page = await r.adapter.searchCommunities("cats", {});
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.nextCursor).toBe("g:MjQ=");
+    const next = await r.adapter.searchCommunities("cats", {
+      cursor: page.nextCursor,
+    });
+    expect(r.gqlCalls()[1].vars.afterCursor).toBe("MjQ=");
+    expect(next.nextCursor).toBe("g:Mjk=");
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("a profile and its posts, signed out", async () => {
+    const r = gqlAdapter({
+      gql: {
+        UserProfile: "UserProfile-spez",
+        SubmittedPostsFeedSdui: "SubmittedPostsFeedSdui-spez-new",
+        PostsByIds: postsByIdsFor,
+      },
+    });
+    const spez = rid("user", "spez") as JanusId;
+    expect((await r.adapter.getUser(spez)).username).toBe("spez");
+    const posts = await r.adapter.getUserContent(spez, "posts", {});
+    expect(posts.items.length).toBeGreaterThan(0);
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  it("an overview cursor (gqo:) is the app API's alone", async () => {
+    const r = gqlAdapter({ account: "me", json: () => new ForbiddenError() });
+    const e = await r.adapter
+      .getUserContent(rid("user", "spez"), "overview", {
+        cursor: 'gqo:{"p":"t3_a","c":""}',
+      })
+      .catch((x) => x);
+    // Only the app API can continue it; it has no answer here.
+    expect(e).toBeInstanceOf(Error);
+    expect(r.jsonCalls()).toEqual([]);
+    expect(r.calls.some((c) => c.url.includes("/user/spez/"))).toBe(false);
+  });
+
+  it("the account's own lists, signed in", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      json: () => new ForbiddenError(),
+      gql: {
+        UserSubreddits: "UserSubreddits-synthetic",
+        MyAuthoredMultireddits: "MyAuthoredMultireddits-synthetic",
+        GetInboxNotificationFeedV2: "GetInboxNotificationFeedV2-synthetic",
+        LiveCommentsByIds: "LiveCommentsByIds-mixed",
+        PostsByIds: postsByIdsFor,
+      },
+      page: () => new ForbiddenError(),
+    });
+    expect((await r.adapter.getSubscriptions()).length).toBeGreaterThan(0);
+    expect((await r.adapter.getMultireddits()).length).toBeGreaterThan(0);
+    const inbox = await r.adapter.getInbox("all", {});
+    expect(inbox.items.length).toBeGreaterThan(0);
+    expect((await r.adapter.getUnreadCounts()).messages).toBe(0);
+  });
+
+  it("flairs come off the app API, and a failure is still 'none'", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SubredditInfoByName: "SubredditInfoByName-pics",
+        GetPostFlairSettings: "GetPostFlairSettings-pcmasterrace",
+        GetPostFlairs: "GetPostFlairs-pics",
+      },
+    });
+    expect((await r.adapter.getPostFlairs(pics)).length).toBeGreaterThan(0);
+    const none = gqlAdapter({});
+    await expect(none.adapter.getPostFlairs(pics)).resolves.toEqual([]);
+  });
+});
+
+describe("the app API's status and capture", () => {
+  it("status never carries the token; Retry all hosts forgets it", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditFeedSdui: picsFeed, PostsByIds: postsByIdsFor },
+    });
+    await r.adapter.getFeed({ communityId: pics }, {});
+    const status = r.adapter.gqlStatus()!;
+    expect(status.tokenKind).toBe("guest");
+    expect(JSON.stringify(status)).not.toContain(r.jar.get("token_v2")!);
+    r.adapter.resetGqlState();
+    expect(r.adapter.gqlStatus()!.tokenKind).toBeUndefined();
+  });
+
+  it("captures only the signed-in ops, signed in, without the token", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      gql: { GetAccount: "GetAccount-guest" },
+    });
+    const text = await r.adapter.fetchGqlForDiagnostics("GetAccount");
+    expect(JSON.parse(text)).toHaveProperty("data");
+    expect(text).not.toContain(r.jar.get("token_v2")!);
+    await expect(
+      r.adapter.fetchGqlForDiagnostics("SubredditFeedSdui"),
+    ).rejects.toBeInstanceOf(CapabilityError);
+    const guest = gqlAdapter({ gql: { GetAccount: "GetAccount-guest" } });
+    await expect(
+      guest.adapter.fetchGqlForDiagnostics("GetAccount"),
+    ).rejects.toBeInstanceOf(NotAuthenticatedError);
+    expect(guest.calls).toEqual([]);
+  });
+
+  it("an adapter without the app API has no status and no capture", async () => {
+    const adapter = new RedditAdapter({
+      transport: { request: async () => ({}) } as never,
+    });
+    expect(adapter.gqlStatus()).toBeUndefined();
+    await expect(
+      adapter.fetchGqlForDiagnostics("GetAccount"),
+    ).rejects.toBeInstanceOf(CapabilityError);
+  });
+});
+
+describe("gqlRouteEvent: the app API's telemetry", () => {
+  it("names the document, within analytics' 40 characters", () => {
+    expect(
+      gqlRouteEvent(
+        {
+          kind: "op",
+          op: "SearchPosts",
+          outcome: "hash_dead",
+          code: "c3d31b88",
+        },
+        "search",
+      ),
+    ).toEqual({
+      op: "search",
+      route: "gql",
+      outcome: "hash_dead",
+      code: "SearchPosts:c3d31b88",
+    });
+    // The op's name gives way, never the hash.
+    const long = gqlRouteEvent(
+      {
+        kind: "op",
+        op: "UpdateOptInToQuarantinedSubreddit",
+        outcome: "hash_dead",
+        code: "48f2a98b",
+      },
+      "write:quarantine",
+    );
+    expect(long.code).toBe("UpdateOptInToQuarantinedSubredd:48f2a98b");
+    expect(long.code!.length).toBeLessThanOrEqual(40);
+    // A backup names the document that answered.
+    expect(
+      gqlRouteEvent(
+        {
+          kind: "op",
+          op: "PostComments",
+          outcome: "backup_used",
+          code: "PostCommentsAmqx",
+        },
+        "comments",
+      ).code,
+    ).toBe("PostCommentsAmqx");
+    // An area's own code already names its op.
+    expect(
+      gqlRouteEvent(
+        {
+          kind: "op",
+          op: "PostComments",
+          outcome: "schema_error",
+          code: "PostComments:crafted",
+        },
+        "comments",
+      ).code,
+    ).toBe("PostComments:crafted");
+    expect(
+      gqlRouteEvent(
+        { kind: "op", op: "SearchPosts", outcome: "upstream_error" },
+        "search",
+      ).code,
+    ).toBe("SearchPosts");
+  });
+
+  it("reports token events under the op 'token'", () => {
+    expect(
+      gqlRouteEvent(
+        { kind: "token", outcome: "token_minted", code: "user" },
+        "token",
+      ),
+    ).toEqual({
+      op: "token",
+      route: "gql",
+      outcome: "token_minted",
+      code: "user",
+    });
+  });
+});

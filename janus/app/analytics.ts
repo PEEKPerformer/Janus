@@ -31,13 +31,16 @@
  *                            (foreground time only), backgrounded, count,
  *                            source (reddit|lemmy|mixed), sources_failed
  *   rate_limited             source, retry_after_s, cooldown_s, has_retry_after
- *   reddit_route             op (a kind of read, write:<endpoint>, or token),
- *                            route (www|oauth|old|gql|page), outcome
- *                            (blocked|cooled|fallback_ok|empty_page|hash_dead|
- *                            schema_error|upstream_error|partial_data|
- *                            backup_used|token_minted|token_failed|
+ *   reddit_route             op (a kind of read, write:<endpoint> with "/"
+ *                            as ".", or token), route (www|oauth|old|gql|
+ *                            page), outcome (blocked|cooled|fallback_ok|
+ *                            empty_page|hash_dead|schema_error|upstream_error|
+ *                            partial_data|backup_used|ua_block|edge_block|
+ *                            token_minted|token_refreshed|token_failed|
  *                            token_wrong_kind|cursor_lost), code (an error
- *                            code, app API op name or 8-char hash prefix) —
+ *                            code, or the app API op: <Op>:<hash8> for a
+ *                            retired one, the backup's name when a backup
+ *                            answered, <Op>:<reason> otherwise) —
  *                            Reddit refusing a route for a kind of read or
  *                            write (once per process per op+route+outcome,
  *                            and per code for the app API's outcomes)

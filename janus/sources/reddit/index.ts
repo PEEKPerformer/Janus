@@ -20,13 +20,42 @@ const safeFetchLowLevel: LowLevelFetch = (url, req) =>
     method: req.method,
     headers: req.headers,
     body: req.body ?? undefined,
+    // The app API's big threads and its token mint run longer than the
+    // default 10 s (gql/client.ts, gql/token.ts).
+    timeout: req.timeoutMs,
   });
+
+const WWW = "https://www.reddit.com";
+
+/**
+ * Drop a www.reddit.com cookie. A forced token mint needs the jar's
+ * token_v2 gone (Reddit hands a valid one back otherwise). Where the cookie
+ * manager can't clear by name, an expired copy on .reddit.com does it.
+ */
+function clearWebCookie(name: string): Promise<void> {
+  return CookieManager.clearByName(WWW, name)
+    .then(() => {})
+    .catch(() =>
+      CookieManager.set(WWW, {
+        name,
+        value: "",
+        domain: ".reddit.com",
+        path: "/",
+        expires: new Date(0).toISOString(),
+      }).then(() => {}),
+    );
+}
 
 export interface CreateRedditOptions {
   /** Telemetry hook: fired once each time a 429 puts the transport into cooldown. */
   onRateLimited?: (info: RateLimitInfo) => void;
   /** The hidden browser engine (app/redditBrowser.ts), wired by the app. */
   browser?: RedditBrowserBridge;
+  /**
+   * The hidden browser's POST /svc/shreddit/token, signed in only: the app
+   * API's last way to get a token (gql/token.ts).
+   */
+  browserMint?: () => Promise<string | undefined>;
 }
 
 /**
@@ -50,16 +79,19 @@ export function createRedditAdapter(
   return new RedditAdapter({
     transport,
     // The web session's cookies: csrf_token for Reddit's web forms and
-    // GraphQL, token_v2 for the oauth write route.
+    // GraphQL, token_v2 and reddit_session for the app API's token.
     webCookie: async (name) => {
       try {
-        const jar = await CookieManager.get("https://www.reddit.com");
+        const jar = await CookieManager.get(WWW);
         return jar?.[name]?.value || undefined;
       } catch {
         return undefined;
       }
     },
     browser: opts.browser,
+    // Reddit's app GraphQL (gql/): signed out it's the route that still
+    // answers, signed in a fallback behind the JSON hosts.
+    gql: { clearWebCookie, browserMint: opts.browserMint },
   });
 }
 

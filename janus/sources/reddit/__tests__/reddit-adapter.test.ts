@@ -8,7 +8,8 @@ import {
   listingFixture,
   postCommentsFixture,
 } from "../__fixtures__/redditSamples";
-import { rid } from "../mappers/shared";
+import { REDDIT_INSTANCE, rid } from "../mappers/shared";
+import type { AccountRef } from "../../../core/adapter";
 import { Vote } from "../../../core/vote";
 import type { Comment } from "../../../core/model";
 import {
@@ -28,8 +29,21 @@ function jsonRes(body: unknown): HttpResponse {
   };
 }
 
+/**
+ * Signed in: reads go to the JSON hosts first. Signed out they go to the app
+ * API and the web pages first (routes.ts GUEST_ROUTES), so the JSON mapping
+ * these tests check is a signed-in account's.
+ */
+const ME: AccountRef = {
+  id: rid("user", "me"),
+  source: "reddit",
+  instance: REDDIT_INSTANCE,
+  username: "me",
+  isGuest: false,
+};
+
 /** A transport whose fetch routes by URL to the right fixture, recording calls. */
-function fixtureAdapter() {
+function fixtureAdapter(opts: { guest?: boolean } = {}) {
   const urls: string[] = [];
   const fetchImpl: LowLevelFetch = async (url) => {
     urls.push(url);
@@ -38,12 +52,18 @@ function fixtureAdapter() {
     throw new Error(`unexpected url ${url}`);
   };
   const transport = new RedditTransport({ fetchImpl, userAgent: "test-ua" });
-  return { adapter: new RedditAdapter({ transport }), urls };
+  const account = opts.guest ? undefined : ME;
+  return { adapter: new RedditAdapter({ transport, account }), urls };
 }
 
 describe("RedditAdapter", () => {
   it("is a guest by default and advertises honest capabilities", () => {
-    const { adapter } = fixtureAdapter();
+    const adapter = new RedditAdapter({
+      transport: new RedditTransport({
+        fetchImpl: async () => jsonRes({}),
+        userAgent: "test-ua",
+      }),
+    });
     expect(adapter.source).toBe("reddit");
     expect(adapter.account.isGuest).toBe(true);
     expect(adapter.capabilities.supportsAwards).toBe(false);
@@ -85,7 +105,7 @@ describe("RedditAdapter", () => {
   });
 
   it("vote without auth throws a typed NotAuthenticatedError (no UI side effect)", async () => {
-    const { adapter } = fixtureAdapter();
+    const { adapter } = fixtureAdapter({ guest: true });
     await expect(
       adapter.vote(rid("post", "t3_abc100"), Vote.Up),
     ).rejects.toMatchObject({
@@ -174,7 +194,11 @@ function authedWriteAdapter(routes: Record<string, unknown>) {
   };
   const transport = new RedditTransport({ fetchImpl, userAgent: "test-ua" });
   return {
-    adapter: new RedditAdapter({ transport, auth: { modhash: "MH" } }),
+    adapter: new RedditAdapter({
+      transport,
+      account: ME,
+      auth: { modhash: "MH" },
+    }),
     calls,
   };
 }
@@ -503,6 +527,7 @@ describe("RedditAdapter writes", () => {
     const uploads: { url: string; method: string; hasBody: boolean }[] = [];
     const adapter = new RedditAdapter({
       transport,
+      account: ME,
       auth: { modhash: "MH" },
       uploadFetch: async (url, init) => {
         uploads.push({

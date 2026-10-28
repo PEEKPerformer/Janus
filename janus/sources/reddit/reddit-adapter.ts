@@ -7,9 +7,10 @@
  * marked not-yet-implemented rather than silently faked.
  *
  * Each read and write says what every route would do (the JSON request,
- * Reddit's web page or web app) and runs over its op's routes
- * (routeRunner.ts, routes.ts), so a route Reddit blocks hands over to the
- * next one.
+ * Reddit's app GraphQL, Reddit's web page or web app) and runs over its
+ * op's routes (routeRunner.ts, routes.ts), so a route Reddit blocks hands
+ * over to the next one. What the app API sends and how it maps lives in
+ * gql/; here each plan only names the gql read to call.
  */
 
 import type {
@@ -80,7 +81,9 @@ import {
   isRouteBlock,
   noFallback,
   noteEmptyPage,
+  reportRouteEvent,
   routedTransport,
+  type HealthOp,
   type RouteOp,
   type WriteEndpoint,
 } from "./routes";
@@ -91,10 +94,22 @@ import {
   runWrite,
   type ReadPlan,
   type RouteCall,
+  type RouteImpl,
   type RunnerEnv,
   type WritePlan,
 } from "./routeRunner";
 import { jsonAfter, type ParsedCursor } from "./cursor";
+import {
+  createGqlRoute,
+  GQL_CAPTURE_OPS,
+  gqlRouteEvent,
+  type GqlReads,
+  type GqlRoute,
+  type GqlRouteDeps,
+} from "./gql";
+import type { GqlCtx, GqlEvent, GqlStatus } from "./gql/context";
+import { clearDeadHashes, type GqlOpName } from "./gql/operations";
+import { craftedChildrenCursor } from "./gql/reads/comments";
 import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
   communityListingUrl,
@@ -143,6 +158,16 @@ function guestAccount(): AccountRef {
     isGuest: true,
   };
 }
+
+/**
+ * Who restore and completeLogin read as. The adapter is still the guest
+ * while they ask, but who the session is is a signed-in question: they take
+ * the signed-in order (JSON first) and keep their own route health.
+ */
+const RESTORING: RunnerEnv = {
+  account: rid("user", "__restoring__"),
+  guest: false,
+};
 
 function redditUser(username: string): AccountRef {
   return {
@@ -314,6 +339,12 @@ export interface RedditAdapterDeps {
   archiveFetch?: ArchiveFetch;
   /** Delay used while polling for an async image submission (tests: instant). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Reddit's app GraphQL (gql/): the pieces that need the app, which
+   * index.ts wires. Absent (most tests, the demo), no plan has an app API
+   * route.
+   */
+  gql?: GqlRouteDeps;
 }
 
 /** How long submitPost waits for Reddit to finish an image post (W4). */
@@ -334,16 +365,32 @@ export class RedditAdapter implements SourceAdapter {
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
   private readonly sleep: (ms: number) => Promise<void>;
+  /** Reddit's app GraphQL as a route (gql/index.ts); absent without deps.gql. */
+  private readonly gqlRoute?: GqlRoute;
 
   constructor(deps: RedditAdapterDeps) {
     this.sleep =
       deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    // Every JSON read goes through the route table (routes.ts): when Reddit
-    // blocks a host for one kind of read, the next host answers.
     this.webCookie = deps.webCookie ?? (async () => undefined);
     this.browser = deps.browser;
+    // The route reads the adapter's account at each call: a switch is seen
+    // at once, and reset() (login, restore, logout) drops what it kept.
+    const gql = deps.gql
+      ? createGqlRoute({
+          ...deps.gql,
+          webCookie: (name) => this.webCookie(name),
+          account: () => this.account,
+          onEvent: (e, routeOp) => this.reportGql(e, routeOp),
+        })
+      : undefined;
+    this.gqlRoute = gql;
+    // Every JSON read goes through the route table (routes.ts): when Reddit
+    // blocks a host for one kind of read, the next host answers.
     this.transport = routedTransport(deps.transport, () => this.account.id, {
       cookie: (name) => this.webCookie(name),
+      // The oauth write route's bearer: a signed-in token for this session,
+      // not whatever token_v2 the jar holds (a stale or a guest one).
+      bearer: gql && (() => gql.userBearer(deps.transport)),
     });
     this.account = deps.account ?? guestAccount();
     this.auth = deps.auth ?? {};
@@ -387,6 +434,67 @@ export class RedditAdapter implements SourceAdapter {
   /** A write over its routes: never sent twice when it may have landed. */
   private write<T>(plan: WritePlan<T>): Promise<T> {
     return runWrite(this.env(), plan);
+  }
+
+  // --- Reddit's app API (gql/) ----------------------------------------------
+
+  /**
+   * An app API ctx for one call. A method, not a closure kept from the
+   * constructor: on a withPriority() view `this.transport` is the view's,
+   * so the app API's own window judges a background read as background.
+   */
+  private gqlCtx(routeOp: HealthOp, signal?: AbortSignal): GqlCtx {
+    return this.gqlRoute!.ctx(this.transport, {
+      routeOp,
+      signal,
+      remember: (posts) => this.remember(posts),
+      postMeta: (id) => this.postMeta.get(id),
+    });
+  }
+
+  /** A plan's app API route: `read` with a ctx, or none without the route. */
+  private viaGql<T>(
+    routeOp: HealthOp,
+    read: (r: GqlReads, ctx: GqlCtx, c: RouteCall) => Promise<T>,
+  ): RouteImpl<T> | undefined {
+    const g = this.gqlRoute;
+    return g && ((c) => read(g.reads, this.gqlCtx(routeOp, c.signal), c));
+  }
+
+  /** The app API's telemetry, as the route events the JSON hosts report. */
+  private reportGql(e: GqlEvent, routeOp: string): void {
+    reportRouteEvent(gqlRouteEvent(e, routeOp));
+  }
+
+  /** Settings → About: the app API's token, window and retired queries. */
+  gqlStatus(): GqlStatus | undefined {
+    return this.gqlRoute?.status();
+  }
+
+  /**
+   * Settings → About → "Retry all hosts": forget the token, its mint
+   * cooldown, the session's lookups and every retired query.
+   */
+  resetGqlState(): void {
+    this.gqlRoute?.reset();
+    clearDeadHashes();
+  }
+
+  /**
+   * Settings → About's capture: one app API answer only a signed-in
+   * session sees (gql/index.ts GQL_CAPTURE_OPS), as Reddit sent it. The
+   * request isn't part of it, so the token never is.
+   */
+  async fetchGqlForDiagnostics(op: string): Promise<string> {
+    const g = this.gqlRoute;
+    const known = Object.prototype.hasOwnProperty.call(GQL_CAPTURE_OPS, op);
+    const vars = known ? GQL_CAPTURE_OPS[op as GqlOpName] : undefined;
+    if (!g || !vars) throw new CapabilityError(`capturing ${op}`);
+    if (!this.signedIn)
+      throw new NotAuthenticatedError(
+        "Sign in to Reddit to capture its app data.",
+      );
+    return g.diagnostics(this.transport, op as GqlOpName, vars());
   }
 
   /**
@@ -464,8 +572,14 @@ export class RedditAdapter implements SourceAdapter {
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
       json: (c) => this.feedFromJson(query, page.limit, c),
+      gql: this.viaGql("listing", (r, ctx, c) =>
+        r.feed(ctx, query, { cursor: c.cursor, limit: page.limit }),
+      ),
       page: (c) => this.feedFromWeb(query, communitySub, c),
       accepts: {
+        // A post's fullname is both JSON's `after` and, in base64, the app
+        // API's: a feed can change between them mid-scroll.
+        gql: (c) => c.route === "neutral" || c.tag === "g",
         page: (c) =>
           c.tag === "w" || (c.tag === "p" ? !!communitySub : restartable(c)),
       },
@@ -609,6 +723,7 @@ export class RedditAdapter implements SourceAdapter {
         if (!child) throw new NotFoundError("Post not found.");
         return this.remember([mapPost(child)])[0];
       },
+      gql: this.viaGql("comments", (r, ctx) => r.post(ctx, id)),
       page: () => this.postFromWeb(id),
     });
   }
@@ -634,6 +749,9 @@ export class RedditAdapter implements SourceAdapter {
         const { comments } = flattenRedditComments(commentChildren, postId);
         return { items: comments }; // top-level "more" handled via loadMoreComments later
       },
+      gql: this.viaGql("comments", (r, ctx) =>
+        r.comments(ctx, postId, { sort: opts.sort, limit: opts.limit }),
+      ),
       page: (c) => this.commentsFromWeb(postId, opts.sort, c.signal),
     });
   }
@@ -1036,11 +1154,37 @@ export class RedditAdapter implements SourceAdapter {
           pinned: "page",
           page: (c) => this.pageMoreComments(postId, more, c.signal),
         });
-      case "reddit":
+      case "reddit-gql": {
+        // A stub the app API made: only the app API can follow it, even
+        // while it's cooling down.
+        const gql = this.viaGql("comments", (r, ctx) =>
+          r.moreComments(ctx, postId, more),
+        );
+        if (!gql) throw new CapabilityError("loadMoreComments(reddit-gql)");
+        return this.read({ op: "comments", pinned: "gql", gql });
+      }
+      case "reddit": {
+        const parentId = more.parentId;
         return this.read({
           op: "comments",
           json: (c) => this.jsonMoreComments(postId, more, c),
+          // The app API can't fetch replies by id, but it can list every
+          // reply of their parent from a cursor built from the parent's id
+          // (a post as the parent means the thread's roots). The ones
+          // already shown come back too; the thread view drops them.
+          gql: parentId
+            ? this.viaGql("comments", (r, ctx) =>
+                r.moreComments(ctx, postId, {
+                  kind: "reddit-gql",
+                  cursor: craftedChildrenCursor(parentId),
+                  missingCount: more.childIds.length,
+                  depth: more.depth,
+                  parentId,
+                }),
+              )
+            : undefined,
         });
+      }
       default:
         throw new CapabilityError(
           "loadMoreComments expects a reddit LoadMoreRef",
@@ -1103,9 +1247,13 @@ export class RedditAdapter implements SourceAdapter {
     const id = parseId(target).nativeId;
     const state = vote > 0 ? "UP" : vote < 0 ? "DOWN" : "NONE";
     const w = { endpoint: "vote", idempotent: true } as const;
-    await this.write({
+    const g = this.gqlRoute;
+    await this.write<unknown>({
       ...w,
       classic: (c) => this.apiPost("vote", w, c, { id, dir: vote }),
+      gql:
+        g &&
+        ((c) => g.writes.vote(this.gqlCtx("write:vote", c.signal), id, vote)),
       web: () =>
         id.startsWith("t1_")
           ? this.webGql("UpdateCommentVoteState", {
@@ -1125,9 +1273,18 @@ export class RedditAdapter implements SourceAdapter {
       endpoint: saved ? "save" : "unsave",
       idempotent: true,
     } as const;
-    await this.write({
+    const g = this.gqlRoute;
+    await this.write<unknown>({
       ...w,
       classic: (c) => this.apiPost(w.endpoint, w, c, { id }),
+      gql:
+        g &&
+        ((c) =>
+          g.writes.save(
+            this.gqlCtx(`write:${w.endpoint}`, c.signal),
+            id,
+            saved,
+          )),
       web: () =>
         id.startsWith("t1_")
           ? this.webGql("UpdateCommentSaveState", {
@@ -1177,23 +1334,28 @@ export class RedditAdapter implements SourceAdapter {
   /**
    * Completes login AFTER the WebView has placed `reddit_session` in the shared
    * cookie jar. The transport's NSURLSession sends that cookie automatically, so
-   * we just confirm the session and grab the modhash (needed for write actions).
+   * we just confirm the session and grab the modhash (needed for classic
+   * writes). Answered by the app API there is no modhash: the classic writes
+   * then step aside for the app API's and the web app's until a JSON answer
+   * brings one.
    */
   async completeLogin(
     input: LoginInput,
   ): Promise<{ account: AccountRef; secret: SecretBundle }> {
+    // A new session: no token, lookup or cooldown of the last one carries over.
+    this.gqlRoute?.reset();
     const me = await this.me();
-    if (!me.isLoggedIn || !me.modhash) {
+    if (!me.isLoggedIn || !me.username) {
       throw new NotAuthenticatedError(
         "Reddit login didn't complete — please try again.",
       );
     }
-    this.auth = { modhash: me.modhash };
+    this.auth = me.modhash ? { modhash: me.modhash } : {};
     this.account = redditUser(me.username);
     const sessionCookie = input.mode === "webview" ? input.capturedCookie : "";
     return {
       account: this.account,
-      secret: { source: "reddit", sessionCookie, modhash: me.modhash },
+      secret: { source: "reddit", sessionCookie, modhash: me.modhash ?? "" },
     };
   }
 
@@ -1202,6 +1364,7 @@ export class RedditAdapter implements SourceAdapter {
     if (secret.source !== "reddit")
       throw new Error("restore() got a non-reddit secret");
     this.auth = { modhash: secret.modhash };
+    this.gqlRoute?.reset();
     const me = await this.me();
     if (!me.isLoggedIn)
       throw new NotAuthenticatedError("Your Reddit session expired.");
@@ -1210,13 +1373,22 @@ export class RedditAdapter implements SourceAdapter {
     return this.account;
   }
 
-  /** Who the cookie jar's session is (restore, completeLogin). */
+  /**
+   * Who the cookie jar's session is (restore, completeLogin), asked while
+   * the adapter is still the guest. The app API is told to expect a
+   * signed-in token: by the adapter's account it would mint a guest one,
+   * whose answer reads as "session expired".
+   */
   private me(): Promise<ReturnType<typeof parseUserMe>> {
-    return this.read({
-      op: "user",
-      json: async (c) =>
-        parseUserMe(await this.getJson("/user/me/about", {}, c)),
-    });
+    return this.read<ReturnType<typeof parseUserMe>>(
+      {
+        op: "user",
+        json: async (c) =>
+          parseUserMe(await this.getJson("/user/me/about", {}, c)),
+        gql: this.viaGql("user", (r, ctx) => r.account(ctx)),
+      },
+      RESTORING,
+    );
   }
 
   /**
@@ -1230,11 +1402,13 @@ export class RedditAdapter implements SourceAdapter {
     if (secret.source !== "reddit" || account.isGuest) return this.account;
     this.auth = { modhash: secret.modhash };
     this.account = account;
+    this.gqlRoute?.reset();
     return this.account;
   }
   async logout(): Promise<void> {
     this.auth = {};
     this.account = guestAccount();
+    this.gqlRoute?.reset();
   }
   async getCommunity(id: JanusId): Promise<Community> {
     const name = parseId(id).nativeId;
@@ -1246,6 +1420,7 @@ export class RedditAdapter implements SourceAdapter {
           throw new NotFoundError("Community not found.");
         return mapRedditCommunity(res);
       },
+      gql: this.viaGql("community", (r, ctx) => r.community(ctx, name)),
     });
   }
 
@@ -1289,6 +1464,15 @@ export class RedditAdapter implements SourceAdapter {
         }
         return out;
       },
+      // One name a request and at most 10 a call: the first ten here, the
+      // rest on the resolver's next batch.
+      gql: this.viaGql("info", async (r, ctx) => {
+        const icons = await r.communityIcons(ctx, names);
+        const out: Record<string, string | null> = {};
+        for (const [name, icon] of Object.entries(icons))
+          for (const id of byName.get(name) ?? []) out[id] = icon;
+        return out;
+      }),
     });
   }
 
@@ -1402,6 +1586,7 @@ export class RedditAdapter implements SourceAdapter {
           description: richText(r?.description, r?.description_html),
         }));
       },
+      gql: this.viaGql("community", (r, ctx) => r.rules(ctx, name)),
     });
   }
 
@@ -1410,6 +1595,7 @@ export class RedditAdapter implements SourceAdapter {
     return this.read({
       op: "community",
       json: (c) => this.flairsFromJson(name, c),
+      gql: this.viaGql("community", (r, ctx) => r.postFlairs(ctx, name)),
     }).catch(
       // Subs with flair disabled / no permission return 403 — treat as none.
       () => [],
@@ -1495,6 +1681,8 @@ export class RedditAdapter implements SourceAdapter {
         }
         return out;
       },
+      // Thinner rows (no subscriber counts) but the same communities.
+      gql: this.viaGql("subreddits", (r, ctx) => r.subscriptions(ctx)),
     });
     return all.sort((a, b) =>
       a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
@@ -1538,6 +1726,7 @@ export class RedditAdapter implements SourceAdapter {
           throw new NotFoundError("Couldn't find that community's id.");
         return subredditId;
       },
+      gql: this.viaGql("community", (r, ctx) => r.subredditId(ctx, name)),
     });
   }
 
@@ -1568,6 +1757,11 @@ export class RedditAdapter implements SourceAdapter {
           nextCursor: res?.data?.after ?? undefined,
         };
       },
+      gql: this.viaGql("subreddits", (r, ctx, c) =>
+        r.searchCommunities(ctx, q, { cursor: c.cursor, limit: page.limit }),
+      ),
+      // Search offsets: only the route that made one can continue it.
+      accepts: { gql: (c) => c.tag === "g" },
     });
   }
   async getTrendingCommunities(): Promise<Community[]> {
@@ -1580,12 +1774,13 @@ export class RedditAdapter implements SourceAdapter {
           .filter((child) => child.kind === "t5")
           .map(mapRedditCommunity);
       },
+      gql: this.viaGql("subreddits", (r, ctx) => r.trending(ctx)),
     });
   }
 
   /** The signed-in user's custom multireddits (curated subreddit collections). */
   async getMultireddits(): Promise<Multireddit[]> {
-    if (!this.auth.modhash) return [];
+    if (!this.signedIn) return [];
     return this.read({
       op: "multi",
       json: async (c) => {
@@ -1622,6 +1817,7 @@ export class RedditAdapter implements SourceAdapter {
             };
           });
       },
+      gql: this.viaGql("multi", (r, ctx) => r.multireddits(ctx)),
     });
   }
   async submitPost(input: SubmitPostInput): Promise<Post> {
@@ -1773,6 +1969,7 @@ export class RedditAdapter implements SourceAdapter {
     // Only a clear refusal reaches the web form: a comment that timed out,
     // or that Reddit answered with a page we can't read, may have landed.
     const w = { endpoint: "comment", idempotent: false } as const;
+    const g = this.gqlRoute;
     return this.write({
       ...w,
       classic: async (c) => {
@@ -1795,6 +1992,13 @@ export class RedditAdapter implements SourceAdapter {
           throw new NotFoundError("Could not map the new comment.");
         return comments[0];
       },
+      gql:
+        g &&
+        ((c) =>
+          g.writes.createComment(
+            this.gqlCtx("write:comment", c.signal),
+            input,
+          )),
       web: () => this.webComment(input),
     });
   }
@@ -1878,7 +2082,7 @@ export class RedditAdapter implements SourceAdapter {
   async uploadImage(
     file: JanusFile,
   ): Promise<{ url: string; deleteToken?: string }> {
-    if (!this.auth.modhash) throw new NotAuthenticatedError();
+    if (!this.signedIn) throw new NotAuthenticatedError();
     // A lease nobody uploads to is harmless, so it may be asked twice.
     const w = { endpoint: "media/asset", idempotent: true } as const;
     return this.write({
@@ -1974,6 +2178,7 @@ export class RedditAdapter implements SourceAdapter {
           throw new NotFoundError("User not found.");
         return mapRedditUser(res);
       },
+      gql: this.viaGql("user", (r, ctx) => r.user(ctx, name)),
     });
   }
 
@@ -1996,12 +2201,26 @@ export class RedditAdapter implements SourceAdapter {
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
       json: (c) => this.userContentFromJson(name, section, page.limit, c),
+      gql: this.viaGql("user", (r, ctx, c) =>
+        r.userContent(ctx, name, kind, { cursor: c.cursor, limit: page.limit }),
+      ),
       // The profile's own web page: posts and comments, in order.
       page: (c) =>
         c.cursor?.tag === "w"
           ? this.profileFromWeb(c.cursor.value, c.signal, true)
           : this.profileFromWeb(`/user/${name}/${section}/`, c.signal),
-      accepts: { page: (c) => c.tag === "w" || restartable(c) },
+      accepts: {
+        // Posts and comments page by fullname on JSON and the app API
+        // alike; the overview and saved lists merge two app API streams
+        // into cursors of their own.
+        gql:
+          kind === "overview"
+            ? (c) => c.tag === "gqo"
+            : kind === "saved"
+              ? (c) => c.tag === "gqs"
+              : (c) => c.route === "neutral" || c.tag === "g",
+        page: (c) => c.tag === "w" || restartable(c),
+      },
     });
   }
 
@@ -2080,6 +2299,12 @@ export class RedditAdapter implements SourceAdapter {
           nextCursor: res?.data?.after ?? undefined,
         };
       },
+      gql: this.viaGql("user", (r, ctx, c) =>
+        r.upvoted(ctx, { cursor: c.cursor, limit: page.limit }),
+      ),
+      // The app API's upvoted cursor may decode to a fullname, but whether
+      // JSON could continue it is unverified: it keeps its own.
+      accepts: { gql: (c) => c.tag === "g" },
     });
   }
 
@@ -2198,7 +2423,7 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getUnreadCount(): Promise<number> {
-    if (!this.auth.modhash) return 0;
+    if (!this.signedIn) return 0;
     try {
       const { inbox, messages } = await this.unreadCounts();
       return inbox + messages;
@@ -2208,7 +2433,7 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getUnreadCounts(): Promise<UnreadCounts> {
-    if (!this.auth.modhash) return { inbox: 0, messages: 0 };
+    if (!this.signedIn) return { inbox: 0, messages: 0 };
     try {
       return await this.unreadCounts();
     } catch {
@@ -2228,6 +2453,8 @@ export class RedditAdapter implements SourceAdapter {
         ).length;
         return { inbox: children.length - messages, messages };
       },
+      // It knows no private messages: replies and mentions only.
+      gql: this.viaGql("inbox", (r, ctx) => r.unreadCounts(ctx)),
     });
   }
 
@@ -2243,6 +2470,7 @@ export class RedditAdapter implements SourceAdapter {
           : filter === "messages"
             ? "messages"
             : "inbox";
+    const notifications = filter === "messages" ? undefined : filter;
     return this.read({
       op: "inbox",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
@@ -2260,6 +2488,17 @@ export class RedditAdapter implements SourceAdapter {
           nextCursor: res?.data?.after ?? undefined,
         };
       },
+      // Private messages are JSON's alone. The app API lists replies and
+      // mentions under notification ids, and continues only its own cursor.
+      gql: notifications
+        ? this.viaGql("inbox", (r, ctx, c) =>
+            r.inbox(ctx, notifications, {
+              cursor: c.cursor,
+              limit: page.limit,
+            }),
+          )
+        : undefined,
+      accepts: { gql: (c) => c.tag === "g" },
     });
   }
 
@@ -2374,6 +2613,10 @@ export class RedditAdapter implements SourceAdapter {
             nextCursor: res?.data?.after ?? undefined,
           };
         },
+        gql: this.viaGql("user", (r, ctx, c) =>
+          r.searchUsers(ctx, q, { cursor: c.cursor, limit: opts.limit }),
+        ),
+        accepts: { gql: (c) => c.tag === "g" },
       });
     }
     // In-community search restricts to one subreddit via /r/{sub}/search + restrict_sr.
@@ -2385,13 +2628,23 @@ export class RedditAdapter implements SourceAdapter {
       cursor,
       signal: opts.signal,
       json: (c) => this.searchFromJson(q, sub, opts, c),
+      gql: this.viaGql("search", (r, ctx, c) =>
+        r.searchPosts(ctx, q, {
+          sort: opts.sort,
+          timeWindow: opts.timeWindow,
+          communityName: sub,
+          cursor: c.cursor,
+          limit: opts.limit,
+        }),
+      ),
       page: (c) => this.searchFromPage(q, sub, opts, c),
-      // A page cursor names the route that made it ("j:" JSON, "p:" the
-      // search page), so load-more stays on that route: mid-pagination a
-      // JSON cursor means nothing to the search page. An untagged one (an
-      // older build's) starts over on either.
+      // A page cursor names the route that made it ("j:" JSON, "g:" the
+      // app API, "p:" the search page), so load-more stays on that route:
+      // mid-pagination one route's offset means nothing to another. An
+      // untagged one (an older build's) starts over on JSON or the page.
       accepts: {
         json: (c) => c.tag === "j" || c.tag === "",
+        gql: (c) => c.tag === "g",
         page: (c) => c.tag === "p" || c.tag === "",
       },
     });

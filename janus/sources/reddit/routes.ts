@@ -244,15 +244,13 @@ export const GUEST_ROUTES: Record<RouteOp, readonly RouteId[]> = {
 };
 
 /**
- * Whether the built-in orders above are live. They name the app API route,
- * which the adapter doesn't serve yet; without it the guest orders would
- * only put the web pages ahead of the JSON hosts. Until then every account
- * gets the order Janus has always had (DEFAULT_ROUTES without "gql"), and
- * the remote `ops` apply to every session, as before. A remote order may
- * still name "gql": a method with no app API read skips it. Tests turn the
- * orders on through {@link __resetRoutesForTests}.
+ * Whether the built-in orders above are live. Off, every account gets the
+ * order Janus had before the app API route (DEFAULT_ROUTES without "gql")
+ * and the remote `ops` apply to every session: the switch back, should the
+ * app API route have to come out of a build. Tests turn it either way
+ * through {@link __resetRoutesForTests}.
  */
-const GQL_ORDERS_ON = false;
+const GQL_ORDERS_ON = true;
 let gqlOrders = GQL_ORDERS_ON;
 
 /** DEFAULT_ROUTES without the app API: the order Janus has always had. */
@@ -391,12 +389,17 @@ export type RouteOutcome =
   | "schema_error"
   /** Reddit's backend failed behind the app API (code "<Op>"). */
   | "upstream_error"
-  /** Data came back with errors alongside it (code "<Op>"). */
+  /** Data came back with errors alongside it, or partly (code "<Op>[:<what>]"). */
   | "partial_data"
-  /** A retired document's backup answered (code "<Op>"). */
+  /** A retired document's backup answered (code: the backup's registry key). */
   | "backup_used"
-  /** The app API's token (op "token", route "gql"). */
+  /** Cloudflare turned the app API away for its User-Agent (code "<Op>"). */
+  | "ua_block"
+  /** The app API's edge refused a token minted under a minute ago (code "<Op>"). */
+  | "edge_block"
+  /** The app API's token (op "token", route "gql"; code its kind or why not). */
   | "token_minted"
+  | "token_refreshed"
   | "token_failed"
   | "token_wrong_kind"
   /** A list's cursor reached a method with no route for it (code: its tag). */
@@ -418,7 +421,10 @@ const PER_CODE: ReadonlySet<RouteOutcome> = new Set<RouteOutcome>([
   "upstream_error",
   "partial_data",
   "backup_used",
+  "ua_block",
+  "edge_block",
   "token_minted",
+  "token_refreshed",
   "token_failed",
   "token_wrong_kind",
 ]);
@@ -436,14 +442,20 @@ const reported = new Set<string>();
 
 /**
  * Report a route event, once per process per op + route + outcome (and per
- * code for the app API's own outcomes).
+ * code for the app API's own outcomes). Telemetry drops a value with a
+ * slash in it (analytics.ts), so a write like `write:media/asset` is
+ * reported as `write:media.asset`; its health key keeps the slash.
  */
 export function reportRouteEvent(e: RouteEvent): void {
   const k = `${e.op}|${e.route}|${e.outcome}${PER_CODE.has(e.outcome) ? `|${e.code ?? ""}` : ""}`;
   if (reported.has(k)) return;
   reported.add(k);
   try {
-    onEvent?.(e);
+    onEvent?.(
+      e.op.includes("/")
+        ? { ...e, op: e.op.replace(/\//g, ".") as HealthOp }
+        : e,
+    );
   } catch {
     /* telemetry must never break a request */
   }

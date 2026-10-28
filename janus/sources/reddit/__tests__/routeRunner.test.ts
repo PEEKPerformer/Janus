@@ -370,8 +370,8 @@ describe("runRead", () => {
     expect(r.tried()).toEqual(["old"]);
   });
 
-  it("until the app API orders are on, a guest reads in the order Janus always had", async () => {
-    __resetRoutesForTests();
+  it("with the app API orders switched off, a guest reads in the order Janus always had", async () => {
+    __resetRoutesForTests({ gqlOrders: false });
     const r = routes({ json: blocked, gql: blocked, page: blocked });
     await expect(
       runRead(GUEST, { op: "listing", json: r.json, gql: r.gql, page: r.page }),

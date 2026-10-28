@@ -4,12 +4,25 @@ import { join } from "path";
 import { RedditAdapter } from "../reddit-adapter";
 import { __resetRoutesForTests } from "../routes";
 import type { RedditTransport } from "../transport";
-import { rid } from "../mappers/shared";
+import { REDDIT_INSTANCE, rid } from "../mappers/shared";
+import type { AccountRef } from "../../../core/adapter";
 import {
   ForbiddenError,
   NetworkError,
   RateLimitError,
 } from "../../../core/errors";
+
+/**
+ * Signed in, search asks the JSON hosts (oauth first) before the app API
+ * and the search page. Signed out the app API leads (gqlAdapter.test.ts).
+ */
+const ME: AccountRef = {
+  id: rid("user", "me"),
+  source: "reddit",
+  instance: REDDIT_INSTANCE,
+  username: "me",
+  isGuest: false,
+};
 
 function searchAdapter() {
   const urls: string[] = [];
@@ -19,7 +32,7 @@ function searchAdapter() {
       return { data: { children: [], after: null } };
     },
   } as unknown as RedditTransport;
-  return { adapter: new RedditAdapter({ transport }), urls };
+  return { adapter: new RedditAdapter({ transport, account: ME }), urls };
 }
 
 describe("RedditAdapter.search posts", () => {
@@ -64,7 +77,7 @@ describe("RedditAdapter.search: oauth, then old.reddit.com JSON, then Reddit's s
         return r;
       },
     } as unknown as RedditTransport;
-    return { adapter: new RedditAdapter({ transport }), urls };
+    return { adapter: new RedditAdapter({ transport, account: ME }), urls };
   };
   beforeEach(() => __resetRoutesForTests());
 

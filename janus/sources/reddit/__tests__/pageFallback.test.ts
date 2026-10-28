@@ -19,7 +19,8 @@ import {
   setReadPreference,
   setRouteOverrides,
 } from "../routes";
-import { rid } from "../mappers/shared";
+import { REDDIT_INSTANCE, rid } from "../mappers/shared";
+import type { AccountRef } from "../../../core/adapter";
 import type { RedditTransport } from "../transport";
 
 const fixture = (name: string) =>
@@ -27,7 +28,23 @@ const fixture = (name: string) =>
 const listingHtml = fixture("shredditListing.html");
 const commentsHtml = fixture("shredditComments.html");
 
-function adapterWith(respond: (url: string) => unknown) {
+/**
+ * Signed in, the JSON hosts come first and the web pages last, which is
+ * what most of these tests walk through. Signed out the app API and the
+ * web pages lead (see "signed out" below).
+ */
+const ME: AccountRef = {
+  id: rid("user", "me"),
+  source: "reddit",
+  instance: REDDIT_INSTANCE,
+  username: "me",
+  isGuest: false,
+};
+
+function adapterWith(
+  respond: (url: string) => unknown,
+  opts: { guest?: boolean } = {},
+) {
   const urls: string[] = [];
   const transport = {
     request: async (url: string) => {
@@ -37,7 +54,8 @@ function adapterWith(respond: (url: string) => unknown) {
       return r;
     },
   } as unknown as RedditTransport;
-  return { adapter: new RedditAdapter({ transport }), urls };
+  const account = opts.guest ? undefined : ME;
+  return { adapter: new RedditAdapter({ transport, account }), urls };
 }
 
 const jsonBlocked = (page: string) => (u: string) =>
@@ -144,6 +162,23 @@ describe("community feeds: Reddit's feed page when every JSON host refuses", () 
     expect(urls).toEqual([
       "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
     ]);
+  });
+});
+
+describe("signed out: the web pages before the JSON hosts", () => {
+  const pics = rid("community", "pics") as JanusId;
+
+  it("a guest's feed reads the feed page first, and asks no JSON", async () => {
+    // The app API leads a guest's order; without it (no deps.gql) the feed
+    // page does, and the JSON hosts that refuse guests are never asked.
+    const { adapter, urls } = adapterWith(jsonBlocked(listingHtml), {
+      guest: true,
+    });
+    const page = await adapter.getFeed({ communityId: pics }, {});
+    expect(urls).toEqual([
+      "https://www.reddit.com/svc/shreddit/community-more-posts/hot/?name=pics",
+    ]);
+    expect(page.items.length).toBeGreaterThan(3);
   });
 });
 

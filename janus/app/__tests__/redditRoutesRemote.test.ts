@@ -87,8 +87,15 @@ describe("remote Reddit routes", () => {
 
   it("an offline launch routes the way the last online one did", async () => {
     await refreshRedditRoutes({ fetch: () => reply(200, file), force: true });
+    // The built-in order (signed in), the app API in it since the gql route.
     setRouteOverrides({});
-    expect(routeOrder("listing")).toEqual(["www", "oauth", "old", "page"]);
+    expect(routeOrder("listing")).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "old",
+      "page",
+    ]);
     applyStoredRedditRoutes();
     expect(routeOrder("listing")).toEqual(["oauth", "www"]);
   });

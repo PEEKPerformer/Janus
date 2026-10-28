@@ -79,7 +79,7 @@ describe("route health", () => {
     expect(isRouteCooling(ME, "search", "oauth")).toBe(false);
     noteRouteBlocked(ME, "search", "oauth");
     expect(isRouteCooling(ME, "search", "oauth")).toBe(true);
-    expect(routesToTry(ME, "search")).toEqual(["old", "page"]);
+    expect(routesToTry(ME, "search")).toEqual(["gql", "old", "page"]);
 
     const waits: number[] = [];
     for (let i = 0; i < 5; i++) {
@@ -108,7 +108,7 @@ describe("route health", () => {
   });
 
   it("with every host cooling, the first is still probed", () => {
-    for (const r of ["www", "oauth", "old", "page"] as const)
+    for (const r of ["www", "oauth", "gql", "old", "page"] as const)
       for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", r);
     expect(routesToTry(ME, "listing")).toEqual(["www"]);
   });
@@ -132,7 +132,8 @@ describe("setRouteOverrides", () => {
     expect(routeOrder("comments")).toEqual(["page", "old"]);
     // The page route exists only for search, feeds and threads.
     expect(routeOrder("info")).toEqual(["old"]);
-    expect(routeOrder("multi")).toEqual(["www", "oauth", "old"]);
+    // An empty order is dropped: the built-in one, app API included.
+    expect(routeOrder("multi")).toEqual(["www", "oauth", "gql", "old"]);
     setRouteOverrides({
       version: 1,
       ops: { listing: ["gql", "www"], other: ["gql", "www"] },
@@ -140,10 +141,17 @@ describe("setRouteOverrides", () => {
     // The app API may serve any op but `other`.
     expect(routeOrder("listing")).toEqual(["gql", "www"]);
     expect(routeOrder("other")).toEqual(["www"]);
+    // {} and anything unreadable: the built-in orders, the app API in them.
     setRouteOverrides({});
-    expect(routeOrder("listing")).toEqual(["www", "oauth", "old", "page"]);
+    expect(routeOrder("listing")).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "old",
+      "page",
+    ]);
     setRouteOverrides("garbage");
-    expect(routeOrder("search")).toEqual(["oauth", "old", "page"]);
+    expect(routeOrder("search")).toEqual(["oauth", "gql", "old", "page"]);
   });
 });
 
@@ -329,8 +337,30 @@ describe("orders with the app API", () => {
   });
 });
 
-describe("until the app API is wired, the built-in orders leave it out", () => {
-  it("for everyone, signed in or not", () => {
+describe("the built-in orders", () => {
+  it("name the app API: first signed out, after www and oauth signed in", () => {
+    expect(routeOrder("listing", ME)).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "old",
+      "page",
+    ]);
+    expect(routeOrder("listing", GUEST)).toEqual([
+      "gql",
+      "page",
+      "www",
+      "oauth",
+      "old",
+    ]);
+    expect(routeOrder("write")).toEqual(["www", "oauth", "gql", "page"]);
+    expect(routeSnapshot(GUEST).find((s) => s.op === "listing")?.usual).toBe(
+      "gql",
+    );
+  });
+
+  it("switched off, leave the app API out for everyone, signed in or not", () => {
+    __resetRoutesForTests({ now: () => t, gqlOrders: false });
     expect(routeOrder("listing", ME)).toEqual(["www", "oauth", "old", "page"]);
     expect(routeOrder("listing", GUEST)).toEqual([
       "www",
@@ -419,6 +449,20 @@ describe("reportRouteEvent", () => {
       "SearchPeople:db3607c1",
       "A",
     ]);
+  });
+
+  it("reports a write with a slash in its name with a dot, so analytics keeps it", () => {
+    const events: RouteEvent[] = [];
+    setRouteEventHandler((e) => events.push(e));
+    for (let i = 0; i < 3; i++)
+      noteRouteBlocked(ME, "write:media/asset", "www", "FORBIDDEN");
+    expect(events.map((e) => [e.op, e.outcome])).toEqual([
+      ["write:media.asset", "blocked"],
+      ["write:media.asset", "cooled"],
+    ]);
+    // Health is still kept under the write's own key.
+    expect(isRouteCooling(ME, "write:media/asset", "www")).toBe(true);
+    expect(isRouteCooling(ME, "write:media.asset" as never, "www")).toBe(false);
   });
 });
 
