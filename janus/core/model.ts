@@ -174,11 +174,21 @@ export interface Route {
 //  - Reddit "more" nodes carry a list of child fullname ids.
 //  - Lemmy continues a thread by re-fetching a parent_id subtree.
 //  - Reddit's own web pages carry a form to POST instead (see below).
+//  - Reddit's app GraphQL carries an opaque cursor (see below).
 //  - Either may only know a missing COUNT (child_count − present).
 // ---------------------------------------------------------------------------
 
 export type LoadMoreRef =
-  | { kind: "reddit"; childIds: string[]; depth: number }
+  | {
+      kind: "reddit";
+      childIds: string[];
+      depth: number;
+      /**
+       * The parent's fullname (`t1_…`/`t3_…`), so the app API route can load
+       * the same replies with a cursor it builds from it.
+       */
+      parentId?: string;
+    }
   | { kind: "lemmy-subtree"; parentId: number; depth: number }
   | { kind: "count-only"; missingCount: number; depth: number }
   /**
@@ -197,6 +207,23 @@ export type LoadMoreRef =
       missingCount: number;
       depth: number;
       topLevel?: boolean;
+    }
+  /**
+   * A "more" stub from Reddit's app GraphQL (PostComments): the thread is
+   * read again with `after: cursor` and `sortType: sort`, the sort the stub
+   * was made under. `parentId` is the parent's fullname, so a cursor Reddit
+   * no longer takes can be rebuilt from it. `topLevel` marks further root
+   * comments; `tooDeep` a "continue this thread" stub past the depth limit.
+   */
+  | {
+      kind: "reddit-gql";
+      cursor: string;
+      missingCount: number;
+      depth: number;
+      parentId?: string;
+      sort?: string;
+      topLevel?: boolean;
+      tooDeep?: boolean;
     };
 
 // ---------------------------------------------------------------------------

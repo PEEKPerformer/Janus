@@ -37,6 +37,7 @@ import {
   ambientPriority,
   cloneJson,
   type DispatchContext,
+  type RateLimitHeaders,
   type RequestBudgetOptions,
   type RequestPriority,
 } from "../../core/requestBudget";
@@ -57,6 +58,20 @@ export interface HttpRequest {
   headers: Record<string, string>;
   body?: string | null;
   signal?: AbortSignal;
+  /** Per-request timeout (the low-level fetch's own default otherwise). */
+  timeoutMs?: number;
+}
+
+/**
+ * What `parse: "raw"` resolves to: the status and body as they came, so
+ * the caller can read a 400/401/403's body itself, plus a snapshot of the
+ * headers with lower-cased names.
+ */
+export interface RawResponse {
+  status: number;
+  text: string;
+  url: string;
+  headers: Record<string, string>;
 }
 
 export type LowLevelFetch = (
@@ -113,7 +128,8 @@ export interface RequestOptions {
   body?: Record<string, string | number | boolean | undefined>;
   auth?: RedditAuth;
   requireAuth?: boolean;
-  parse?: "json" | "text";
+  /** "raw": resolve with a RawResponse instead of throwing on a 4xx. */
+  parse?: "json" | "text" | "raw";
   signal?: AbortSignal;
   /** Extra headers (after the defaults), e.g. a web form's Origin/Referer. */
   headers?: Record<string, string>;
@@ -124,6 +140,29 @@ export interface RequestOptions {
    * Background requests are paced, and dropped when the budget runs low.
    */
   priority?: RequestPriority;
+  /**
+   * The response's x-ratelimit-* headers describe another window than the
+   * shared budget's (gql-fed's own): they go here instead, except on a 429,
+   * whose reset the budget's pause needs.
+   */
+  rateLimitSink?: (h: RateLimitHeaders | null, status: number) => void;
+  /**
+   * false: never resend after a network error, a timeout or a 5xx, since the
+   * request may have landed (a 429 is still retried: it wasn't processed).
+   * Default true.
+   */
+  idempotent?: boolean;
+  /** Per-request timeout (safeFetch's default is 10 s). */
+  timeoutMs?: number;
+  /**
+   * routedTransport only, stripped before the request goes out: the exact
+   * JSON hosts to try, in order (no cooling filter).
+   */
+  routes?: readonly ("www" | "oauth" | "old")[];
+  /** routedTransport only: which host answered. */
+  onRoute?: (host: "www" | "oauth" | "old") => void;
+  /** routedTransport only: the health key of a write (`write:<endpoint>`). */
+  routeKey?: `write:${string}`;
 }
 
 const DEFAULTS = {

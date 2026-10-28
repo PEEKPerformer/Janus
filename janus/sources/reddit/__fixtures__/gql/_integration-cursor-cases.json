@@ -1,0 +1,274 @@
+{
+ "_about": "Integration-area test table (not a live response). endCursor values are copied from the live fixtures named in each row (probed 2026-10-28 by the other areas). expectedNextCursor = what the gql route hands the UI: the decoded fullname when the endCursor is base64 of one (route-neutral, JSON can continue it), else 'g:'+endCursor, or null at the end of the list. gqlAfter = the 'after'/'afterCursor' variable the gql route sends for a cursor the UI hands back.",
+ "nextCursorCases": [
+  {
+   "op": "listing",
+   "fixture": "HomeFeedSdui-best-guest.json",
+   "endCursor": "dDNfMXhmZmlhbw==",
+   "hasNextPage": null,
+   "decoded": "t3_1xffiao",
+   "expectedNextCursor": "t3_1xffiao"
+  },
+  {
+   "op": "listing",
+   "fixture": "HomeFeedSdui-best-guest-page2.json",
+   "endCursor": "dDNfMXhncjBocQ==",
+   "hasNextPage": null,
+   "decoded": "t3_1xgr0hq",
+   "expectedNextCursor": "t3_1xgr0hq"
+  },
+  {
+   "op": "listing",
+   "fixture": "PopularFeedSdui-hot.json",
+   "endCursor": "dDNfMXhoNnhlaw==",
+   "hasNextPage": null,
+   "decoded": "t3_1xh6xek",
+   "expectedNextCursor": "t3_1xh6xek"
+  },
+  {
+   "op": "listing",
+   "fixture": "AllFeedSdui-top-day.json",
+   "endCursor": "dDNfMXhoM3FjaA==",
+   "hasNextPage": null,
+   "decoded": "t3_1xh3qch",
+   "expectedNextCursor": "t3_1xh3qch"
+  },
+  {
+   "op": "listing",
+   "fixture": "SubredditFeedSdui-pics-hot.json",
+   "endCursor": "dDNfMXhoa296ZQ==",
+   "hasNextPage": null,
+   "decoded": "t3_1xhkoze",
+   "expectedNextCursor": "t3_1xhkoze"
+  },
+  {
+   "op": "listing",
+   "fixture": "SubredditFeedSdui-announcements-controversial-all.json",
+   "endCursor": "dDNfMjhoamdh",
+   "hasNextPage": null,
+   "decoded": "t3_28hjga",
+   "expectedNextCursor": "t3_28hjga"
+  },
+  {
+   "op": "listing",
+   "fixture": "SubredditFeedSdui-banned.json",
+   "endCursor": "c29ydGNlbGw=",
+   "hasNextPage": null,
+   "decoded": "sortcell",
+   "expectedNextCursor": "g:c29ydGNlbGw="
+  },
+  {
+   "op": "listing",
+   "fixture": "SubredditFeedSdui-quarantined.json",
+   "endCursor": null,
+   "hasNextPage": null,
+   "decoded": null,
+   "expectedNextCursor": null
+  },
+  {
+   "op": "listing",
+   "fixture": "CustomFeedSdui-new.json",
+   "endCursor": "dDNfMXhodGtpeQ==",
+   "hasNextPage": null,
+   "decoded": "t3_1xhtkiy",
+   "expectedNextCursor": "t3_1xhtkiy"
+  },
+  {
+   "op": "user",
+   "fixture": "SubmittedPostsFeedSdui-gallowboob-new.json",
+   "endCursor": "dDNfemdrdWJ4",
+   "hasNextPage": true,
+   "decoded": "t3_zgkubx",
+   "expectedNextCursor": "t3_zgkubx"
+  },
+  {
+   "op": "user",
+   "fixture": "SubmittedPostsFeedSdui-spez-new.json",
+   "endCursor": "",
+   "hasNextPage": false,
+   "decoded": null,
+   "expectedNextCursor": null
+  },
+  {
+   "op": "user",
+   "fixture": "SubmittedComments-spez-new.json",
+   "endCursor": "dDFfb3BtYjN2aw==",
+   "hasNextPage": true,
+   "decoded": "t1_opmb3vk",
+   "expectedNextCursor": "t1_opmb3vk"
+  },
+  {
+   "op": "search",
+   "fixture": "SearchPosts-cats-new-page2.json",
+   "endCursor": "MzQ=",
+   "hasNextPage": true,
+   "decoded": "34",
+   "expectedNextCursor": "g:MzQ="
+  },
+  {
+   "op": "search",
+   "fixture": "SearchPosts-killshot2-hot.json",
+   "endCursor": "Nw==",
+   "hasNextPage": true,
+   "decoded": "7",
+   "expectedNextCursor": "g:Nw=="
+  },
+  {
+   "op": "search",
+   "fixture": "SearchPeople-spez.json",
+   "endCursor": "MTM=",
+   "hasNextPage": false,
+   "decoded": "13",
+   "expectedNextCursor": null
+  },
+  {
+   "op": "subreddits",
+   "fixture": "SearchCommunities-amqx-nsfw.json",
+   "endCursor": "MjQ=",
+   "hasNextPage": true,
+   "decoded": "24",
+   "expectedNextCursor": "g:MjQ="
+  },
+  {
+   "op": "subreddits",
+   "fixture": "CommunityPickerSearchPaginated-cats.json",
+   "endCursor": "MjQ=",
+   "hasNextPage": true,
+   "decoded": "24",
+   "expectedNextCursor": "g:MjQ="
+  }
+ ],
+ "parseCases": [
+  {
+   "cursor": null,
+   "parsed": null
+  },
+  {
+   "cursor": "t3_1xhkoze",
+   "parsed": {
+    "route": "neutral",
+    "tag": "",
+    "value": "t3_1xhkoze"
+   }
+  },
+  {
+   "cursor": "t1_opmb3vk",
+   "parsed": {
+    "route": "neutral",
+    "tag": "",
+    "value": "t1_opmb3vk"
+   }
+  },
+  {
+   "cursor": "t5_2qh0u",
+   "parsed": {
+    "route": "neutral",
+    "tag": "",
+    "value": "t5_2qh0u"
+   }
+  },
+  {
+   "cursor": "j:t3_abc",
+   "parsed": {
+    "route": "json",
+    "tag": "j",
+    "value": "t3_abc"
+   }
+  },
+  {
+   "cursor": "p:dDNfMXhoa296ZQ==",
+   "parsed": {
+    "route": "page",
+    "tag": "p",
+    "value": "dDNfMXhoa296ZQ=="
+   }
+  },
+  {
+   "cursor": "w:/svc/shreddit/feeds/home-feed?after=dDNfMXhoa296ZQ%3D%3D",
+   "parsed": {
+    "route": "page",
+    "tag": "w",
+    "value": "/svc/shreddit/feeds/home-feed?after=dDNfMXhoa296ZQ%3D%3D"
+   }
+  },
+  {
+   "cursor": "g:MzQ=",
+   "parsed": {
+    "route": "gql",
+    "tag": "g",
+    "value": "MzQ="
+   }
+  },
+  {
+   "cursor": "gql:commenttree:6160e081,::0:exr:",
+   "parsed": {
+    "route": "gql",
+    "tag": "g",
+    "value": "commenttree:6160e081,::0:exr:"
+   },
+   "note": "comments.md legacy spelling; normalised to tag g"
+  },
+  {
+   "cursor": "gqo:{\"p\":\"t3_zgkubx\",\"c\":\"t1_opmb3vk\"}",
+   "parsed": {
+    "route": "gql",
+    "tag": "gqo",
+    "value": "{\"p\":\"t3_zgkubx\",\"c\":\"t1_opmb3vk\"}"
+   }
+  },
+  {
+   "cursor": "gqs:c:dDFfb3BtYjN2aw==",
+   "parsed": {
+    "route": "gql",
+    "tag": "gqs",
+    "value": "c:dDFfb3BtYjN2aw=="
+   }
+  },
+  {
+   "cursor": 42,
+   "parsed": {
+    "route": "unknown",
+    "tag": "",
+    "value": "42"
+   },
+   "note": "numeric cursors belong to recoverUserContent (archive), never routed"
+  },
+  {
+   "cursor": "abc",
+   "parsed": {
+    "route": "unknown",
+    "tag": "",
+    "value": "abc"
+   },
+   "note": "untagged non-fullname: JSON-only (legacy) - json accepts, gql/page do not"
+  }
+ ],
+ "gqlAfterCases": [
+  {
+   "cursor": "t3_1xhkoze",
+   "gqlAfter": "dDNfMXhoa296ZQ=="
+  },
+  {
+   "cursor": "t3_zgkubx",
+   "gqlAfter": "dDNfemdrdWJ4"
+  },
+  {
+   "cursor": "t1_opmb3vk",
+   "gqlAfter": "dDFfb3BtYjN2aw=="
+  },
+  {
+   "cursor": "g:MzQ=",
+   "gqlAfter": "MzQ="
+  },
+  {
+   "cursor": "j:t3_abc",
+   "gqlAfter": null,
+   "note": "json-only cursor: gql does not accept"
+  },
+  {
+   "cursor": "p:dDNfMXhoa296ZQ==",
+   "gqlAfter": null,
+   "note": "page-only cursor"
+  }
+ ]
+}
