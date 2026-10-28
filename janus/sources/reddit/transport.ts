@@ -114,6 +114,10 @@ export interface RequestOptions {
   requireAuth?: boolean;
   parse?: "json" | "text";
   signal?: AbortSignal;
+  /** Extra headers (after the defaults), e.g. a web form's Origin/Referer. */
+  headers?: Record<string, string>;
+  /** A body sent as-is (its Content-Type belongs in `headers`); wins over `body`. */
+  rawBody?: string;
   /**
    * Scheduling tier (default: the ambient priority, else "interactive").
    * Background requests are paced, and dropped when the budget runs low.
@@ -240,6 +244,16 @@ export class RedditTransport {
     if (options.requireAuth && !options.auth?.modhash) {
       return Promise.reject(new NotAuthenticatedError());
     }
+    // Reddit's page partials answer 406 to a request that doesn't ask for
+    // the partial format the way reddit.com's own loader does.
+    if (url.includes("/svc/shreddit/") && options.parse === "text")
+      options = {
+        ...options,
+        headers: {
+          Accept: "text/vnd.reddit.partial+html, text/html;q=0.9",
+          ...options.headers,
+        },
+      };
     const priority = options.priority ?? ambientPriority() ?? "interactive";
     const method = (options.method ?? "GET").toUpperCase();
     // Identical GETs share one request (a signal is per-caller: never shared).
@@ -340,9 +354,11 @@ export class RedditTransport {
       "Cache-Control": "no-cache",
     };
     if (options.auth?.modhash) headers["X-Modhash"] = options.auth.modhash;
+    Object.assign(headers, options.headers);
 
     let body: string | null = null;
-    if (options.body) {
+    if (options.rawBody !== undefined) body = options.rawBody;
+    else if (options.body) {
       const params = new URLSearchParams();
       for (const [k, v] of Object.entries(options.body)) {
         if (v !== undefined) params.append(k, String(v));

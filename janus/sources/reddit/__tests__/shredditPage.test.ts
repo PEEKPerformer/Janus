@@ -2,12 +2,21 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import type { JanusId } from "../../../core/ids";
-import type { Post, RedditExt } from "../../../core/model";
+import type {
+  Comment,
+  LoadMoreRef,
+  Post,
+  RedditExt,
+} from "../../../core/model";
 import {
   communityListingUrl,
   htmlToMarkdown,
+  moreCommentsRequest,
   parseCommentsPartial,
   parseListingPartial,
+  parseMoreCommentsPage,
+  parseMoreCommentsResponse,
+  parseProfileListing,
   postCommentsUrl,
 } from "../shredditPage";
 
@@ -19,6 +28,10 @@ const listing = fixture("shredditListing.html");
 const tifuComments = fixture("shredditComments.html");
 const picsComments = fixture("shredditCommentsPics.html");
 const moreComments = fixture("shredditMoreComments.html");
+const moreNested = fixture("shredditMoreNested.html");
+const moreTopLevel = fixture("shredditMoreTopLevel.html");
+const profileOverview = fixture("shredditProfileOverview.html");
+const profileComments = fixture("shredditProfileComments.html");
 
 const POST_ID = "reddit:www.reddit.com:post:t3_1xguawq" as JanusId;
 const postId = (fullname: string) => `reddit:www.reddit.com:post:${fullname}`;
@@ -324,13 +337,50 @@ describe("parseCommentsPartial (comment tree page)", () => {
       "Leftover_Stickers",
       "Leftover_Stickers",
     ]);
-    // "1 more reply" under the last comment.
+    // "1 more reply" under the last comment: the form to POST for it.
+    expect(items[6].loadMore).toEqual({
+      kind: "reddit-page",
+      src: "/svc/shreddit/more-comments/tifu/t3_1xguawq?sort=CONFIDENCE&startingDepth=2&commentParentPositions=5,0",
+      cursor: "Y29tbWVudHRyZWU6YWJjZDUxOGYsOjoyOmQxOnQxXzE5cnFwaHFlYnp6dms=",
+      missingCount: 1,
+      depth: 2,
+    });
+    expect(items.slice(0, 6).every((c) => !c.loadMore)).toBe(true);
+    expect(more).toBe(1);
+    expect(topLevelMore).toBe(true);
+  });
+
+  it("returns the top-level 'more comments' stub as a ref", () => {
+    const { topLevel } = parseCommentsPartial(tifuComments, POST_ID);
+    expect(topLevel).toMatchObject({
+      kind: "reddit-page",
+      src: "/svc/shreddit/more-comments/tifu/t3_1xguawq?top-level=1&comments-remaining=75&commentPositionOffset=11",
+      missingCount: 75,
+      depth: 0,
+      topLevel: true,
+    });
+    expect((topLevel as { cursor: string }).cursor).toMatch(/^Y29tbWVudHRy/);
+  });
+
+  it("a stub without its cursor stays count-only", () => {
+    const bare = tifuComments.replace(
+      /<input type="hidden" name="cursor"[^>]*>/g,
+      "",
+    );
+    const { items, topLevel, topLevelMore } = parseCommentsPartial(
+      bare,
+      POST_ID,
+    );
     expect(items[6].loadMore).toEqual({
       kind: "count-only",
       missingCount: 1,
       depth: 2,
     });
-    expect(more).toBe(1);
+    expect(topLevel).toEqual({
+      kind: "count-only",
+      missingCount: 75,
+      depth: 0,
+    });
     expect(topLevelMore).toBe(true);
   });
 
@@ -349,7 +399,11 @@ describe("parseCommentsPartial (comment tree page)", () => {
     expect(items.slice(1).every((c) => c.distinguished === null)).toBe(true);
     expect(items.map((c) => c.depth)).toEqual([0, 0, 1, 2, 1, 2, 0, 1]);
     expect(items[5].parentId).toBe(items[4].id);
-    expect(items[5].loadMore).toMatchObject({ missingCount: 35, depth: 3 });
+    expect(items[5].loadMore).toMatchObject({
+      kind: "reddit-page",
+      missingCount: 35,
+      depth: 3,
+    });
     expect(items[5].childCount).toBe(35);
     expect(items[7].loadMore).toMatchObject({ missingCount: 2, depth: 2 });
     expect(more).toBe(37);
@@ -379,7 +433,12 @@ describe("parseCommentsPartial (comment tree page)", () => {
   });
 
   it("garbage is empty, not a crash", () => {
-    const empty = { items: [], more: 0, topLevelMore: false };
+    const empty = {
+      items: [],
+      more: 0,
+      topLevelMore: false,
+      topLevel: undefined,
+    };
     expect(parseCommentsPartial("<html>nothing</html>", POST_ID)).toEqual(
       empty,
     );
@@ -392,6 +451,320 @@ describe("parseCommentsPartial (comment tree page)", () => {
       POST_ID,
     );
     expect(cut.items.length).toBeGreaterThan(0);
+  });
+});
+
+type PageRef = Extract<LoadMoreRef, { kind: "reddit-page" }>;
+const pageRef = (ref?: LoadMoreRef): PageRef => {
+  if (ref?.kind !== "reddit-page") throw new Error("not a reddit-page ref");
+  return ref;
+};
+const ASK_ID = "reddit:www.reddit.com:post:t3_1xh2sk9" as JanusId;
+const short = (id?: string) => id?.split(":").pop();
+const shape = (items: Comment[]) =>
+  items.map((c) => [short(c.id), short(c.parentId), c.depth, c.loadMore?.kind]);
+
+describe("moreCommentsRequest", () => {
+  const ref = pageRef(
+    parseCommentsPartial(tifuComments, POST_ID).items[6].loadMore,
+  );
+
+  it("builds the form POST Reddit's page sends", () => {
+    const req = moreCommentsRequest(ref, "f164d7a230540731b4dcb084fbcb5e03");
+    expect(req.url).toBe(
+      "https://www.reddit.com/svc/shreddit/more-comments/tifu/t3_1xguawq?sort=CONFIDENCE&startingDepth=2&commentParentPositions=5,0",
+    );
+    expect(req.body).toBe(
+      "cursor=Y29tbWVudHRyZWU6YWJjZDUxOGYsOjoyOmQxOnQxXzE5cnFwaHFlYnp6dms%3D&csrf_token=f164d7a230540731b4dcb084fbcb5e03",
+    );
+    expect(req.headers).toEqual({
+      "Content-Type": "application/x-www-form-urlencoded",
+      Origin: "https://www.reddit.com",
+      Referer: "https://www.reddit.com/r/tifu/comments/1xguawq/",
+    });
+    // The body round-trips: base64's + / = survive the encoding.
+    const odd = moreCommentsRequest({ ...ref, cursor: "a+b/c==" }, "t");
+    expect(new URLSearchParams(odd.body).get("cursor")).toBe("a+b/c==");
+  });
+
+  it("leaves out a missing token; falls back to the site root as Referer", () => {
+    const req = moreCommentsRequest({ ...ref, src: "/svc/shreddit/x?y=1" });
+    expect(req.body).toMatch(/^cursor=[^&]+$/);
+    expect(req.url).toBe("https://www.reddit.com/svc/shreddit/x?y=1");
+    expect(req.headers.Referer).toBe("https://www.reddit.com/");
+  });
+});
+
+describe("parseMoreCommentsPage (more-comments POST answer)", () => {
+  // The "21 more replies" stub under root comment t1_19rr8v1w6b49w.
+  const nestedRef: PageRef = {
+    kind: "reddit-page",
+    src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=1&commentParentPositions=5",
+    cursor: "x",
+    missingCount: 21,
+    depth: 1,
+  };
+  const topRef: PageRef = {
+    kind: "reddit-page",
+    src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&top-level=1&comments-remaining=90&commentPositionOffset=10",
+    cursor: "x",
+    missingCount: 90,
+    depth: 0,
+    topLevel: true,
+  };
+
+  it("links the replies to the comment that was expanded", () => {
+    const { items, rest } = parseMoreCommentsPage(
+      moreNested,
+      ASK_ID,
+      nestedRef,
+    );
+    const root = "t1_19rr8v1w6b49w";
+    expect(shape(items)).toEqual([
+      ["t1_19rr94k6ievdt", root, 1, "reddit-page"],
+      ["t1_19rrait9o15yd", "t1_19rr94k6ievdt", 2, "reddit-page"],
+      ["t1_19rrcrgu9r7mq", "t1_19rr94k6ievdt", 2, "reddit-page"],
+      ["t1_19rr95mrfgcwx", "t1_19rr94k6ievdt", 2, "reddit-page"],
+      ["t1_19rs4mjouwep1", "t1_19rr94k6ievdt", 2, undefined],
+      ["t1_19rra5257l3l0", root, 1, "reddit-page"],
+      ["t1_19rrgz64qtg0x", "t1_19rra5257l3l0", 2, "reddit-page"],
+      ["t1_19rrb56nz6i5h", "t1_19rra5257l3l0", 2, undefined],
+      ["t1_19rr9nplls4tc", root, 1, undefined],
+      ["t1_19rrayywcmxr6", root, 1, undefined],
+    ]);
+    expect(items[0]).toMatchObject({
+      postId: ASK_ID,
+      author: { username: "Hirk97" },
+      score: 257,
+      createdAt: Date.parse("2026-10-28T00:45:20.125Z"),
+      permalinkRoute: {
+        params: {
+          permalink: "/r/AskReddit/comments/1xh2sk9/comment/19rr94k6ievdt/",
+        },
+      },
+    });
+    expect(items[0].body.text).toMatch(/^T1D stuff is hard to get too excited/);
+    // Four replies sent, the rest behind a continuation stub; replies to
+    // those replies behind stubs of their own, one level down.
+    expect(items[0].childCount).toBe(5);
+    expect(items[0].loadMore).toMatchObject({
+      src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=2&commentPositionOffset=4&commentParentPositions=5,0",
+      missingCount: 1,
+      depth: 2,
+    });
+    expect(pageRef(items[1].loadMore)).toMatchObject({
+      src: expect.stringContaining(
+        "startingDepth=3&commentParentPositions=5,0,0",
+      ),
+      missingCount: 4,
+      depth: 3,
+    });
+    expect(pageRef(items[1].loadMore).cursor).toMatch(/^Y29tbWVudHRy/);
+    expect(rest).toBeUndefined();
+    expect(parseMoreCommentsResponse(moreNested, ASK_ID, nestedRef)).toEqual(
+      items,
+    );
+  });
+
+  it("falls back to parent-permalink and the stub's depth", () => {
+    const bare = moreNested
+      .replace(/ parentId="[^"]*"/g, "")
+      .replace(/ depth="\d+"/g, "");
+    const items = parseMoreCommentsResponse(bare, ASK_ID, nestedRef);
+    expect(shape(items).slice(0, 2)).toEqual([
+      ["t1_19rr94k6ievdt", "t1_19rr8v1w6b49w", 1, "reddit-page"],
+      ["t1_19rrait9o15yd", "t1_19rr94k6ievdt", 2, "reddit-page"],
+    ]);
+    expect(items.map((c) => c.depth)).toEqual([1, 2, 2, 2, 2, 1, 2, 2, 1, 1]);
+  });
+
+  it("returns a stub outside every comment as the rest of the level", () => {
+    const stub =
+      '<faceplate-partial loading="action" src="/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&amp;startingDepth=1&amp;commentPositionOffset=4&amp;commentParentPositions=5" method="post" slot="children"><input type="hidden" name="cursor" value="Y3Vyc29y"><faceplate-number number="6"></faceplate-number> more replies</faceplate-partial>';
+    const { items, rest } = parseMoreCommentsPage(
+      moreNested + stub,
+      ASK_ID,
+      nestedRef,
+    );
+    expect(items).toHaveLength(10);
+    expect(rest).toEqual({
+      kind: "reddit-page",
+      src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=1&commentPositionOffset=4&commentParentPositions=5",
+      cursor: "Y3Vyc29y",
+      missingCount: 6,
+      depth: 1,
+    });
+  });
+
+  it("a top-level page: root comments and the next top-level stub", () => {
+    const { items, rest } = parseMoreCommentsPage(moreTopLevel, ASK_ID, topRef);
+    expect(shape(items)).toEqual([
+      ["t1_19rrb5fay1ftx", undefined, 0, "reddit-page"],
+      ["t1_19rr1awglnxwh", undefined, 0, "reddit-page"],
+      ["t1_19rr1xh722qg1", "t1_19rr1awglnxwh", 1, "reddit-page"],
+      ["t1_19rrbru9uvy3o", undefined, 0, "reddit-page"],
+      ["t1_19rrd3b5wmt0l", "t1_19rrbru9uvy3o", 1, "reddit-page"],
+      ["t1_19rqy5otp457m", undefined, 0, "reddit-page"],
+      ["t1_19rr6nvruv42q", "t1_19rqy5otp457m", 1, "reddit-page"],
+    ]);
+    expect(items[1].loadMore).toMatchObject({ missingCount: 110, depth: 1 });
+    expect(items[1].childCount).toBe(111);
+    // Later pages send an offset rather than a count.
+    expect(rest).toMatchObject({
+      kind: "reddit-page",
+      src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&top-level=1&rootCommentOffset=8&commentPositionOffset=17",
+      missingCount: 0,
+      depth: 0,
+      topLevel: true,
+    });
+    // A nested ref doesn't treat the top-level stub as its own rest.
+    expect(parseMoreCommentsPage(moreTopLevel, ASK_ID, nestedRef).rest).toBe(
+      undefined,
+    );
+  });
+
+  it("garbage is empty, not a crash", () => {
+    expect(parseMoreCommentsPage("", ASK_ID, topRef)).toEqual({
+      items: [],
+      rest: undefined,
+    });
+    expect(
+      parseMoreCommentsResponse("<html>nothing</html>", ASK_ID, nestedRef),
+    ).toEqual([]);
+    expect(() =>
+      parseMoreCommentsPage(
+        '<faceplate-partial src="/more-comments/x" method="post"><input name="cursor" value="',
+        ASK_ID,
+        nestedRef,
+      ),
+    ).not.toThrow();
+    const cut = parseMoreCommentsResponse(
+      moreNested.slice(0, moreNested.length / 2),
+      ASK_ID,
+      nestedRef,
+    );
+    expect(cut.length).toBeGreaterThan(0);
+    // A src on another host is never kept as something to POST to.
+    const evil = parseCommentsPartial(
+      tifuComments.replace(
+        'src="/svc/shreddit/more-comments/tifu/t3_1xguawq?sort',
+        'src="//evil.example/svc/shreddit/more-comments/tifu/t3_1xguawq?sort',
+      ),
+      POST_ID,
+    );
+    expect(evil.items[6].loadMore?.kind).toBe("count-only");
+  });
+});
+
+describe("parseProfileListing (profile page / load-after partial)", () => {
+  it("reads posts and comments in page order", () => {
+    const { items, next } = parseProfileListing(profileOverview);
+    expect(
+      items.map((i) => ["title" in i ? "post" : "comment", short(i.id)]),
+    ).toEqual([
+      ["comment", "t1_p1wosm9"],
+      ["comment", "t1_p1w9sot"],
+      ["post", "t3_1vgbkge"],
+      ["comment", "t1_p0rih9t"],
+      ["post", "t3_1u7hraf"],
+      ["comment", "t1_orucdtm"],
+      ["comment", "t1_opmb76u"],
+    ]);
+    expect(next).toBe(
+      "/svc/shreddit/profiles/profile_overview-more-posts/new/?name=spez&after=dDFfb3BtYjc2dQ%3D%3D&distance=25&navigationSessionId=a1262623-0b36-4f6d-8b4b-6d18e961edc4&feedLength=25",
+    );
+    const post = items[2] as Post;
+    expect(post).toMatchObject({
+      title: "Modernizing Reddit’s infrastructure with you",
+      community: { handle: "r/u_spez" },
+      author: { username: "spez" },
+    });
+  });
+
+  it("gives a comment its post and community, like the JSON listing", () => {
+    const items = parseProfileListing(profileOverview).items as Comment[];
+    const c = items.find((i) => i.id === commentId("t1_p0rih9t"))!;
+    expect(c).toMatchObject({
+      id: commentId("t1_p0rih9t"),
+      dedupKey: "t1_p0rih9t",
+      source: "reddit",
+      postId: postId("t3_1vb4oe8"),
+      parentId: undefined,
+      author: { username: "spez", handle: "u/spez" },
+      score: 18,
+      scoreHidden: false,
+      distinguished: "admin",
+      isOP: false,
+      depth: 0,
+      childCount: 0,
+      createdAt: Date.parse("2026-07-30T22:39:07.795Z"),
+      permalinkRoute: {
+        params: { permalink: "/r/RDDT/comments/1vb4oe8/comment/p0rih9t/" },
+      },
+      context: {
+        community: {
+          id: "reddit:www.reddit.com:community:RDDT",
+          name: "RDDT",
+          handle: "r/RDDT",
+          icon: "https://styles.redditmedia.com/t5_akdezc/styles/communityIcon_63eati2uewmc1.png",
+        },
+        postTitle: "Reddit Announces Q2’26 Earnings (plus AMA!)",
+      },
+    });
+    expect(c.body.text).toMatch(/^Reddit is for people talking to people/);
+    expect(c.body.html).toMatch(/^<p>/);
+    // On his own profile post: the u_ community, and OP.
+    expect(items[0]).toMatchObject({
+      isOP: true,
+      context: {
+        community: { name: "u_spez", handle: "r/u_spez" },
+        postTitle: "Modernizing Reddit’s infrastructure with you",
+      },
+      body: {
+        text: "That was the thinking. Otherwise it would be easier to just replicate the UI.",
+      },
+    });
+    expect(items[0].context?.community.icon).toBeUndefined();
+  });
+
+  it("reads a full profile page's comments and its next partial", () => {
+    const { items, next } = parseProfileListing(profileComments);
+    expect(items.map((i) => short(i.id))).toEqual([
+      "t1_19rr94k6ievdt",
+      "t1_19rqy7i4b2jxh",
+    ]);
+    expect(items[0]).toMatchObject({
+      author: { username: "Hirk97" },
+      score: 257,
+      postId: postId("t3_1xh2sk9"),
+      context: { community: { handle: "r/AskReddit" } },
+    });
+    expect(next).toMatch(
+      /^\/svc\/shreddit\/profiles\/profile_comments-more-posts\/new\/\?after=dDFfbjJ6NHFjOA%3D%3D&name=Hirk97&/,
+    );
+  });
+
+  it("falls back to the credit line for the author, and skips id-less rows", () => {
+    const bare = profileComments
+      .replace(/ author-name="[^"]*"/g, "")
+      .replace(/comment-id="t1_19rqy7i4b2jxh"/g, 'comment-id="bogus"')
+      .replace(/data-feed-element-id="t1_19rqy7i4b2jxh"/g, "");
+    const { items } = parseProfileListing(bare);
+    expect(items.map((i) => short(i.id))).toEqual(["t1_19rr94k6ievdt"]);
+    expect(items[0]).toMatchObject({ author: { username: "Hirk97" } });
+  });
+
+  it("garbage is empty, not a crash", () => {
+    expect(parseProfileListing("")).toEqual({ items: [], next: undefined });
+    expect(parseProfileListing("<html>nothing</html>").items).toEqual([]);
+    expect(() =>
+      parseProfileListing('<shreddit-profile-comment comment-id="<'),
+    ).not.toThrow();
+    const cut = parseProfileListing(
+      profileOverview.slice(0, profileOverview.length / 2),
+    );
+    expect(cut.items.length).toBeGreaterThan(1);
+    expect(cut.items.length).toBeLessThan(8);
   });
 });
 

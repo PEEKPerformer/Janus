@@ -4,6 +4,7 @@
  * is the only Reddit-source file that touches React Native, so the adapter and
  * mappers stay unit-testable in node.
  */
+import CookieManager from "@preeternal/react-native-cookie-manager";
 import safeFetch from "./safeFetch";
 import {
   RedditTransport,
@@ -44,7 +45,18 @@ export function createRedditAdapter(
     // ONE budget for all of Reddit, however many adapters get created.
     budget: redditBudget(),
   });
-  return new RedditAdapter({ transport });
+  return new RedditAdapter({
+    transport,
+    // Reddit's web forms (e.g. "more replies") send the session's CSRF cookie.
+    csrfToken: async () => {
+      try {
+        const jar = await CookieManager.get("https://www.reddit.com");
+        return jar?.csrf_token?.value || undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  });
 }
 
 export { RedditAdapter } from "./reddit-adapter";

@@ -8,6 +8,7 @@ import {
   RateLimitError,
 } from "../../../core/errors";
 import { RedditAdapter } from "../reddit-adapter";
+import { parseCommentsPartial } from "../shredditPage";
 import {
   __resetRoutesForTests,
   clearRouteHealth,
@@ -174,19 +175,19 @@ describe("everything else: the reddit.com page at the same path as the JSON", ()
     );
   });
 
-  it("a profile's posts come off its page; its comments tab doesn't", async () => {
+  it("a profile's posts and comments come off its pages", async () => {
+    const profile = fixture("shredditProfileComments.html");
     const { adapter, urls } = adapterWith((u) =>
-      u.includes(".json") ? new ForbiddenError() : listingHtml,
+      u.includes(".json") ? new ForbiddenError() : profile,
     );
     const user = rid("user", "spez") as JanusId;
-    const posts = await adapter.getUserContent(user, "posts", {});
+    const comments = await adapter.getUserContent(user, "comments", {});
     expect(urls.find((u) => !u.includes(".json"))).toBe(
-      "https://www.reddit.com/user/spez/submitted/",
+      "https://www.reddit.com/user/spez/comments/",
     );
-    expect(posts.items.length).toBeGreaterThan(0);
-    await expect(
-      adapter.getUserContent(user, "comments", {}),
-    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(comments.items.length).toBeGreaterThan(0);
+    expect(comments.items.every((c) => "postId" in c)).toBe(true);
+    expect(comments.nextCursor).toMatch(/^w:\/svc\/shreddit\//);
   });
 
   it("a deep-linked post comes off its own page, comments and all", async () => {
@@ -203,8 +204,13 @@ describe("everything else: the reddit.com page at the same path as the JSON", ()
     const before = urls.length;
     const comments = await adapter.getComments(id, {});
     expect(comments.items.length).toBeGreaterThan(0);
-    // Reused from the page getPost read, not fetched again… after the JSON try.
-    expect(urls.slice(before).every((u) => u.includes(".json"))).toBe(true);
+    // Reused from the page getPost read (no second page load); only the
+    // JSON try and the "more comments" follow-ons go out.
+    expect(
+      urls
+        .slice(before)
+        .every((u) => u.includes(".json") || u.includes("/more-comments/")),
+    ).toBe(true);
   });
 
   it("a page Reddit blocks, or a check it changed, is a FORBIDDEN", async () => {
@@ -259,3 +265,76 @@ describe("'Read web pages first'", () => {
     expect(pagesFirst()).toBe(false);
   });
 });
+
+describe("more replies and more comments, the way reddit.com asks", () => {
+  const nested = fixture("shredditMoreNested.html");
+  const topLevel = fixture("shredditMoreTopLevel.html");
+
+  function postingAdapter(respond: (url: string) => unknown) {
+    const calls: { url: string; opts: any }[] = [];
+    const transport = {
+      request: async (url: string, opts: any = {}) => {
+        calls.push({ url, opts });
+        const r = respond(url);
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    } as unknown as RedditTransport;
+    const adapter = new RedditAdapter({
+      transport,
+      csrfToken: async () => "tok123",
+    });
+    return { adapter, calls };
+  }
+
+  it("a page thread follows Reddit's 'more comments' stub for a deeper read", async () => {
+    const { adapter, calls } = postingAdapter((u) =>
+      u.includes(".json")
+        ? new ForbiddenError()
+        : u.includes("/more-comments/")
+          ? topLevel
+          : commentsHtml,
+    );
+    const first = parseCommentsPartialCount(commentsHtml);
+    const page = await adapter.getComments(
+      rid("post", "t3_1xguawq") as JanusId,
+      {},
+    );
+    const posts = calls.filter((c) => c.opts.method === "POST");
+    expect(posts.length).toBeGreaterThan(0);
+    expect(posts.length).toBeLessThanOrEqual(3);
+    expect(posts[0].opts.rawBody).toContain("csrf_token=tok123");
+    expect(posts[0].opts.headers.Origin).toBe("https://www.reddit.com");
+    expect(page.items.length).toBeGreaterThan(first);
+  });
+
+  it("'Load N more replies' POSTs the stub and returns the replies", async () => {
+    const { adapter, calls } = postingAdapter(() => nested);
+    const replies = await adapter.loadMoreComments(
+      rid("post", "t3_1xh2sk9") as JanusId,
+      {
+        kind: "reddit-page",
+        src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=1",
+        cursor: "abc",
+        missingCount: 21,
+        depth: 1,
+      },
+    );
+    expect(calls[0].url).toBe(
+      "https://www.reddit.com/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=1",
+    );
+    expect(calls[0].opts.method).toBe("POST");
+    expect(calls[0].opts.rawBody).toBe("cursor=abc&csrf_token=tok123");
+    expect(calls[0].opts.headers.Referer).toBe(
+      "https://www.reddit.com/r/AskReddit/comments/1xh2sk9/",
+    );
+    expect(replies.length).toBeGreaterThan(0);
+  });
+});
+
+function parseCommentsPartialCount(html: string): number {
+  return parseCommentsPartial(
+    html,
+    "reddit:www.reddit.com:post:t3_x" as JanusId,
+  ).items.length;
+}

@@ -11,7 +11,7 @@ export function moreLabel(ref: LoadMoreRef): string {
   const n =
     ref.kind === "reddit"
       ? ref.childIds.length
-      : ref.kind === "count-only"
+      : ref.kind === "count-only" || ref.kind === "reddit-page"
         ? ref.missingCount
         : 0;
   if (n > 0) return `Load ${n} more ${n === 1 ? "reply" : "replies"}`;

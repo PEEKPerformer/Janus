@@ -4,12 +4,12 @@ import type { JanusId } from "../../core/ids";
 import type { Comment, LoadMoreRef, Post } from "../../core/model";
 import { flattenRedditComments } from "./mappers/comment";
 import { mapPost } from "./mappers/post";
-import { rid } from "./mappers/shared";
+import { communityRef, rid } from "./mappers/shared";
 
 /**
  * Last-resort Reddit reads from the HTML partials Reddit's own site is built
  * from ("shreddit", `/svc/shreddit/…`), for when the `.json` endpoints are
- * blocked. Two pages are covered:
+ * blocked. These pages are covered:
  *
  *  - A community feed page, `/svc/shreddit/community-more-posts/<sort>/
  *    ?name=<sub>`: one `<shreddit-post>` element per post plus a lazy
@@ -20,7 +20,12 @@ import { rid } from "./mappers/shared";
  *    replies" stubs, and a top-level "more comments" partial. About a fifth
  *    of the comments are rendered inline; the rest arrive in the same
  *    response inside `<template id="deferred-comments">`, which is parsed the
- *    same way.
+ *    same way. Each stub is a form: POSTing its cursor to
+ *    `/svc/shreddit/more-comments/…` answers with the missing comments in
+ *    the same markup (`moreCommentsRequest`, `parseMoreCommentsPage`).
+ *  - A profile page (`/user/<name>/…`) or its load-after partial
+ *    (`/svc/shreddit/profiles/…`): `<shreddit-post>` and
+ *    `<shreddit-profile-comment>` elements in page order.
  *
  * Unlike the search page (searchPage.ts) these carry nearly everything a
  * post needs: the `<shreddit-post>` attributes hold id, title, author,
@@ -910,6 +915,22 @@ export function parseListingPartial(html: string): {
 // Comments
 // ---------------------------------------------------------------------------
 
+/**
+ * One "N more replies" / "more comments" stub: a `<faceplate-partial
+ * method="post">` whose hidden `cursor` input the site POSTs to its `src`.
+ */
+interface Stub {
+  /** The partial's src, a `/svc/shreddit/more-comments/…` path. */
+  src?: string;
+  cursor?: string;
+  /** The count the stub shows ("21 more replies"); 0 when it shows none. */
+  count: number;
+  /** `startingDepth` from the src: where the loaded comments start. */
+  depth?: number;
+  /** The "more comments" stub after the last root comment. */
+  topLevel: boolean;
+}
+
 /** One `<shreddit-comment>` as scanned, before mapping. */
 interface Scanned {
   open: Tag;
@@ -926,27 +947,94 @@ interface Scanned {
   stickied?: boolean;
   distinguished?: "moderator" | "admin";
   deleted?: boolean;
-  /** Sum of the "N more replies" stubs directly under this comment. */
+  /** The "N more replies" stubs directly under this comment. */
+  stubs: Stub[];
+  /** Sum of their counts. */
   more: number;
 }
 
+/** A comment tree page or more-comments response, as scanned. */
+interface Scan {
+  roots: Scanned[];
+  all: Scanned[];
+  /** Every nested stub's count, summed. */
+  more: number;
+  /** The "more comments" stub, when Reddit offered one. */
+  topLevel?: Stub;
+  /**
+   * Nested stubs outside any comment. A more-comments response puts the
+   * rest of the expanded comment's replies here when it didn't send them all.
+   */
+  loose: Stub[];
+}
+
+/** A query parameter of a partial's src, URL-decoded. */
+function param(src: string | undefined, name: string): string | undefined {
+  const raw = new RegExp(`[?&]${name}=([^&#]*)`).exec(src ?? "")?.[1];
+  if (raw === undefined) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The stub opened by `tags[at]`, its markup ending before `tags[to]`. */
+function readStub(tags: Tag[], at: number, to: number): Stub {
+  const t = tags[at];
+  const src = attr(t, "src");
+  const topLevel =
+    attr(t, "id") === "top-level-more-comments-partial" ||
+    param(src, "top-level") === "1";
+  const input = find(
+    tags,
+    at + 1,
+    to,
+    (x) => x.name === "input" && attr(x, "name") === "cursor",
+  );
+  const num = find(tags, at + 1, to, named("faceplate-number"));
+  // The top-level stub shows no number; its src says how many are left
+  // (only on the first one: later pages send `rootCommentOffset` instead).
+  const count =
+    (num >= 0 ? int(attr(tags[num], "number")) : undefined) ??
+    (topLevel ? int(param(src, "comments-remaining")) : undefined) ??
+    0;
+  const post = (attr(t, "method") ?? "post").toLowerCase() === "post";
+  return {
+    // A path on www.reddit.com, never another host.
+    src: post && src && /^\/(?!\/)/.test(src) ? src : undefined,
+    cursor: (input >= 0 && attr(tags[input], "value")) || undefined,
+    count,
+    depth: topLevel ? 0 : int(param(src, "startingDepth")),
+    topLevel,
+  };
+}
+
 /**
- * A post's comment tree page (or a more-comments page) → flat Comments in
- * display order, `parentId`/`depth` set the way `flattenRedditComments` sets
- * them for the JSON path, plus `more`: the total of every "N more replies"
- * stub, i.e. replies Reddit didn't send. A comment with a stub gets a
- * `count-only` loadMore (the stubs are POST forms with an opaque cursor, not
- * the child id lists `/api/morechildren` takes). `topLevelMore` says whether
- * Reddit offered a further page of top-level comments.
+ * A stub as a LoadMoreRef: `reddit-page` when it has the src and cursor to
+ * POST, else `count-only`. `depth` is used when the src doesn't say.
  */
-export function parseCommentsPartial(
-  html: string,
-  postId: JanusId,
-): { items: Comment[]; more: number; topLevelMore: boolean } {
-  let more = 0;
-  let topLevelMore = false;
-  const roots: Scanned[] = [];
-  const all: Scanned[] = [];
+function stubRef(stub: Stub, depth: number, count = stub.count): LoadMoreRef {
+  const at = stub.depth ?? depth;
+  if (stub.src && stub.cursor)
+    return {
+      kind: "reddit-page",
+      src: stub.src,
+      cursor: stub.cursor,
+      missingCount: stub.count,
+      depth: at,
+      ...(stub.topLevel && { topLevel: true }),
+    };
+  return { kind: "count-only", missingCount: count, depth: at };
+}
+
+/**
+ * Every `<shreddit-comment>` and more-comments stub in the markup, nested
+ * the way the page nests them. Never throws: a scan cut short keeps what it
+ * had.
+ */
+function scanComments(html: string): Scan {
+  const scan: Scan = { roots: [], all: [], more: 0, loose: [] };
   try {
     const tags = tokenize(html);
     const stack: Scanned[] = [];
@@ -979,7 +1067,7 @@ export function parseCommentsPartial(
           const above = json(attr(t, "comment-parent-positions"));
           const path = [
             ...(Array.isArray(above) ? above : []),
-            attr(t, "comment-position") ?? all.length,
+            attr(t, "comment-position") ?? scan.all.length,
           ];
           fullname = `${fullname}_${path.join("-")}`;
           while (used.has(fullname)) fullname += "_";
@@ -1000,11 +1088,12 @@ export function parseCommentsPartial(
             : has(t, "is-mod-distinguished")
               ? "moderator"
               : undefined,
+          stubs: [],
           more: 0,
         };
         const parent = stack[stack.length - 1];
-        (parent ? parent.children : roots).push(rec);
-        all.push(rec);
+        (parent ? parent.children : scan.roots).push(rec);
+        scan.all.push(rec);
         byName.set(attr(t, "thingid") ?? fullname, rec);
         stack.push(rec);
         continue;
@@ -1054,48 +1143,154 @@ export function parseCommentsPartial(
         t.name === "faceplate-partial" &&
         /\/more-comments\//.test(attr(t, "src") ?? "")
       ) {
-        if (
-          attr(t, "id") === "top-level-more-comments-partial" ||
-          /[?&]top-level=1\b/.test(attr(t, "src") ?? "")
-        ) {
-          topLevelMore = true;
+        // An unclosed stub ends at the next comment or partial, so it can't
+        // borrow another stub's cursor.
+        const end = closeOf(tags, i, tags.length, isComment);
+        const next = find(
+          tags,
+          i + 1,
+          tags.length,
+          (x) => isComment(x) || x.name === "faceplate-partial",
+        );
+        const stub = readStub(
+          tags,
+          i,
+          end > 0 ? end : next < 0 ? tags.length : next,
+        );
+        if (stub.topLevel) {
+          scan.topLevel = scan.topLevel ?? stub;
         } else {
-          const end = closeOf(tags, i, tags.length, isComment);
-          const num = find(
-            tags,
-            i + 1,
-            end < 0 ? tags.length : end,
-            named("faceplate-number"),
-          );
-          const n = num >= 0 ? (int(attr(tags[num], "number")) ?? 0) : 0;
-          more += n;
-          if (cur) cur.more += n;
-          if (end > 0) i = end;
+          scan.more += stub.count;
+          if (cur) {
+            cur.stubs.push(stub);
+            cur.more += stub.count;
+          } else scan.loose.push(stub);
         }
+        if (end > 0) i = end;
       }
     }
   } catch {
     /* map what was scanned */
   }
+  return scan;
+}
 
+/**
+ * A post's comment tree page → flat Comments in display order,
+ * `parentId`/`depth` set the way `flattenRedditComments` sets them for the
+ * JSON path, plus `more`: the total of every "N more replies" stub, i.e.
+ * replies Reddit didn't send. A comment with a stub gets a `reddit-page`
+ * loadMore (POST it with `moreCommentsRequest`, read the answer with
+ * `parseMoreCommentsPage`), or `count-only` if the stub lacks its src or
+ * cursor. `topLevel` is the "more comments" stub (further root comments),
+ * as a ref; `topLevelMore` says whether there was one.
+ */
+export function parseCommentsPartial(
+  html: string,
+  postId: JanusId,
+): {
+  items: Comment[];
+  more: number;
+  topLevelMore: boolean;
+  topLevel?: LoadMoreRef;
+} {
+  const scan = scanComments(html);
+  let items: Comment[] = [];
   try {
-    return { items: toComments(roots, all, postId), more, topLevelMore };
+    items = toComments(scan, postId, 0);
   } catch {
-    return { items: [], more, topLevelMore };
+    /* no comments rather than a crash */
   }
+  return {
+    items,
+    more: scan.more,
+    topLevelMore: !!scan.topLevel,
+    topLevel: scan.topLevel && stubRef(scan.topLevel, 0),
+  };
+}
+
+/**
+ * The POST that expands a `reddit-page` stub, the way Reddit's own page
+ * sends it: the form's `cursor` plus the `csrf_token` cookie's value,
+ * urlencoded, with Origin and Referer set. Logged out (Oct 2026) Reddit
+ * answers without the token, the Origin/Referer or any cookie at all; the
+ * redlib forks report POSTs without Origin or Referer being refused since
+ * late Oct 2026, so all of it is sent. The Referer is the post's page when
+ * the src names the post.
+ */
+export function moreCommentsRequest(
+  ref: Extract<LoadMoreRef, { kind: "reddit-page" }>,
+  csrfToken?: string,
+): { url: string; body: string; headers: Record<string, string> } {
+  const url = ref.src.startsWith(`${ORIGIN}/`)
+    ? ref.src
+    : `${ORIGIN}/${ref.src.replace(/^\/+/, "")}`;
+  const post = /\/more-comments\/([^/?#]+)\/t3_([a-z0-9]+)/i.exec(ref.src);
+  const fields: [string, string][] = [["cursor", ref.cursor]];
+  if (csrfToken) fields.push(["csrf_token", csrfToken]);
+  return {
+    url,
+    body: fields.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"),
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Origin: ORIGIN,
+      Referer: post
+        ? `${ORIGIN}/r/${post[1]}/comments/${post[2].toLowerCase()}/`
+        : `${ORIGIN}/`,
+    },
+  };
+}
+
+/**
+ * The answer to a more-comments POST (`ref` is the stub that was POSTed):
+ * its comments, flat, plus `rest`, whatever is still missing at the stub's
+ * level: for a top-level stub the next "more comments" stub, for a nested
+ * one a stub for the rest of the same comment's replies. The response's
+ * roots name their parent (`parentId`, else `parent-permalink`), which is
+ * on the page already, and carry their absolute depth; a comment without a
+ * depth continues from `ref.depth`. Nested stubs inside the response are
+ * `reddit-page` refs again.
+ */
+export function parseMoreCommentsPage(
+  html: string,
+  postId: JanusId,
+  ref: LoadMoreRef,
+): { items: Comment[]; rest?: LoadMoreRef } {
+  const scan = scanComments(html);
+  let items: Comment[] = [];
+  try {
+    items = toComments(scan, postId, ref.depth);
+  } catch {
+    /* no comments rather than a crash */
+  }
+  const rest =
+    ref.kind === "reddit-page" && ref.topLevel ? scan.topLevel : scan.loose[0];
+  return { items, rest: rest && stubRef(rest, ref.depth) };
+}
+
+/** `parseMoreCommentsPage`'s comments alone. */
+export function parseMoreCommentsResponse(
+  html: string,
+  postId: JanusId,
+  ref: LoadMoreRef,
+): Comment[] {
+  return parseMoreCommentsPage(html, postId, ref).items;
+}
+
+/** `/r/x/comments/y/comment/<id>/` → `t1_<id>`. */
+function commentOfPermalink(permalink?: string): string | undefined {
+  const m = /\/comment\/([a-z0-9]+)\/?(?:[?#]|$)/i.exec(permalink ?? "");
+  return m ? `t1_${m[1].toLowerCase()}` : undefined;
 }
 
 /**
  * Scanned comments → the raw API listing shape → `flattenRedditComments`,
  * then the fields the JSON shape can't express: absolute depth and parent
- * for replies whose parent isn't on the page (more-comments pages), and
- * count-only loadMore for the stubs.
+ * for replies whose parent isn't on the page (more-comments pages; a
+ * comment without a depth attribute continues from `baseDepth`), and the
+ * stubs' loadMore refs.
  */
-function toComments(
-  roots: Scanned[],
-  all: Scanned[],
-  postId: JanusId,
-): Comment[] {
+function toComments(scan: Scan, postId: JanusId, baseDepth: number): Comment[] {
   const raw = (r: Scanned): any => {
     const a = (n: string) => attr(r.open, n);
     const author = a("author") || "[deleted]";
@@ -1136,21 +1331,193 @@ function toComments(
     };
   };
 
-  const { comments } = flattenRedditComments(roots.map(raw), postId);
-  const byId = new Map(all.map((r) => [rid("comment", r.fullname), r]));
+  const { comments } = flattenRedditComments(scan.roots.map(raw), postId);
+  const byId = new Map(scan.all.map((r) => [rid("comment", r.fullname), r]));
   for (const c of comments) {
     const r = byId.get(c.id);
     if (!r) continue;
-    if (r.depth !== undefined) c.depth = r.depth;
-    if (!c.parentId && r.parentAttr) c.parentId = rid("comment", r.parentAttr);
-    if (r.more) {
-      const loadMore: LoadMoreRef = {
-        kind: "count-only",
-        missingCount: r.more,
-        depth: c.depth + 1,
-      };
-      c.loadMore = loadMore;
+    c.depth = r.depth ?? c.depth + baseDepth;
+    if (!c.parentId) {
+      const parent =
+        r.parentAttr ?? commentOfPermalink(attr(r.open, "parent-permalink"));
+      if (parent) c.parentId = rid("comment", parent);
     }
+    // One stub per comment in practice. Were there two, only the first
+    // could be expanded; a count-only ref still counts them all.
+    const stub = r.stubs.find((s) => s.src && s.cursor) ?? r.stubs[0];
+    if (stub && (r.more || (stub.src && stub.cursor)))
+      c.loadMore = stubRef(stub, c.depth + 1, r.more);
   }
   return comments;
+}
+
+// ---------------------------------------------------------------------------
+// Profile listings
+// ---------------------------------------------------------------------------
+
+/**
+ * The subreddit a permalink is in: `/r/<sub>/…` → sub, and a profile post's
+ * `/user/<name>/…` → `u_<name>`, the name the API gives it.
+ */
+function subredditOfPath(path?: string): string | undefined {
+  const m = /^\/(r|u|user)\/([^/?#]+)\//i.exec(path ?? "");
+  if (!m) return undefined;
+  return m[1].toLowerCase() === "r" ? m[2] : `u_${m[2]}`;
+}
+
+/**
+ * One `<shreddit-profile-comment>` (tags `lo`..`hi`) → a Comment with the
+ * post and community it's on, the way getUserContent builds one from the
+ * JSON listing, or undefined if it lacks an id or a post.
+ */
+function readProfileComment(
+  html: string,
+  tags: Tag[],
+  lo: number,
+  hi: number,
+): Comment | undefined {
+  const open = tags[lo];
+  const fullname = (
+    attr(open, "comment-id") ??
+    attr(open, "data-feed-element-id") ??
+    ""
+  ).toLowerCase();
+  if (!/^t1_[a-z0-9]+$/.test(fullname)) return undefined;
+  const within = (pred: (t: Tag) => boolean) => find(tags, lo + 1, hi, pred);
+  const at = (i: number, n: string) => (i >= 0 ? attr(tags[i], n) : undefined);
+  // `op="true"`, or a bare attribute.
+  const flag = (i: number, n: string) =>
+    i >= 0 && has(tags[i], n) && at(i, n) !== "false";
+  const row = within(named("shreddit-comment-action-row"));
+  const menu = within(named("shreddit-overflow-menu"));
+  const badges = within(named("shreddit-comment-badges"));
+
+  const permalink = (attr(open, "href") ?? at(row, "permalink") ?? "").replace(
+    /[?#].*$/,
+    "",
+  );
+  const menuPost = (at(menu, "post-id") ?? "").toLowerCase();
+  const fromPath = /\/comments\/([a-z0-9]+)\//i.exec(permalink)?.[1];
+  const postFullname = /^t3_[a-z0-9]+$/.test(menuPost)
+    ? menuPost
+    : fromPath && `t3_${fromPath.toLowerCase()}`;
+  const subreddit = subredditOfPath(permalink);
+  if (!postFullname || !subreddit) return undefined;
+
+  // Author: the menu and action row name them; else the credit line's link.
+  let author = at(menu, "author-name") || at(row, "author-name");
+  if (!author) {
+    const info = within((t) => attr(t, "id") === `poster-info-${fullname}`);
+    const link = info >= 0 ? find(tags, info + 1, hi, named("a")) : -1;
+    author = /^\/user\/([^/]+)\//.exec(at(link, "href") ?? "")?.[1];
+  }
+
+  const rt = within(
+    (t) => t.name === "div" && /-rtjson-content$/.test(attr(t, "id") ?? ""),
+  );
+  const rtEnd = rt >= 0 ? closeOf(tags, rt, hi) : -1;
+  const bodyHtml =
+    rtEnd > 0
+      ? cleanBody(inner(html, tags, rt, rtEnd)) || undefined
+      : undefined;
+
+  // The post title: the heading's link, else the thread link's label.
+  const h2 = within(named("h2"));
+  const h2End = h2 >= 0 ? closeOf(tags, h2, hi) : -1;
+  let title = h2End > 0 ? textOf(inner(html, tags, h2, h2End)) : "";
+  if (!title) {
+    const thread = within((t) => t.name === "a" && has(t, "data-ks-id"));
+    title = /comment on (.+)$/.exec(at(thread, "aria-label") ?? "")?.[1] ?? "";
+  }
+
+  // The community's icon sits in the location link (absent on profile posts).
+  const place = within((t) => attr(t, "data-testid") === "location-anchor");
+  const placeEnd = place >= 0 ? closeOf(tags, place, hi) : -1;
+  const icon =
+    placeEnd > 0
+      ? attr(imgAfter(tags, place, placeEnd) ?? open, "src")?.split("?")[0]
+      : undefined;
+
+  const timeago = within(named("faceplate-timeago"));
+  const created = parseTime(
+    at(menu, "comment-created-timestamp") ?? at(timeago, "ts"),
+  );
+  const as = (at(badges, "distinguished-as") ?? "").toLowerCase();
+  const vote = at(row, "vote-state");
+  const data = {
+    name: fullname,
+    author: author || "[deleted]",
+    body: bodyHtml ? htmlToMarkdown(bodyHtml) : undefined,
+    // flattenRedditComments decodes body_html (the API sends it escaped).
+    body_html: bodyHtml ? encode(bodyHtml) : undefined,
+    created: Number.isFinite(created) ? created / 1000 : 0,
+    ups: int(at(row, "score")) ?? 0,
+    score_hidden: flag(row, "is-score-hidden"),
+    likes: vote === "UP" ? true : vote === "DOWN" ? false : null,
+    is_submitter: flag(badges, "op"),
+    stickied: flag(badges, "stickied"),
+    distinguished: as === "admin" || as === "moderator" ? as : null,
+    permalink,
+    replies: "",
+  };
+  const [comment] = flattenRedditComments(
+    [{ kind: "t1", data }],
+    rid("post", postFullname),
+  ).comments;
+  if (!comment) return undefined;
+  comment.context = {
+    community: communityRef(subreddit, icon),
+    postTitle: title || undefined,
+  };
+  return comment;
+}
+
+/**
+ * A profile page (`/user/<name>/`, `/user/<name>/comments/`, …) or its
+ * load-after partial (`/svc/shreddit/profiles/profile_<tab>-more-posts/…`):
+ * its posts and comments in page order, and `next`, the load-after
+ * partial's path, as `parseListingPartial` returns it.
+ */
+export function parseProfileListing(html: string): {
+  items: (Post | Comment)[];
+  next?: string;
+} {
+  const items: (Post | Comment)[] = [];
+  let next: string | undefined;
+  try {
+    const tags = tokenize(html);
+    const seen = new Set<string>();
+    const isItem = (t: Tag) =>
+      t.name === "shreddit-post" || t.name === "shreddit-profile-comment";
+    for (let i = 0; i < tags.length; i++) {
+      const t = tags[i];
+      if (t.close) continue;
+      if (t.name === "faceplate-partial" && attr(t, "slot") === "load-after") {
+        const src = attr(t, "src");
+        if (src?.startsWith("/svc/shreddit/")) next = src;
+      }
+      if (!isItem(t)) continue;
+      let end = closeOf(tags, i);
+      if (end < 0) {
+        const after = find(tags, i + 1, tags.length, isItem);
+        end = after < 0 ? tags.length - 1 : after - 1;
+      }
+      try {
+        const item =
+          t.name === "shreddit-post"
+            ? readPost(html, tags, i, end)
+            : readProfileComment(html, tags, i, end);
+        if (item && !seen.has(item.id)) {
+          seen.add(item.id);
+          items.push(item);
+        }
+      } catch {
+        /* one odd item shouldn't sink the page */
+      }
+      i = end;
+    }
+  } catch {
+    /* return what we have */
+  }
+  return { items, next };
 }

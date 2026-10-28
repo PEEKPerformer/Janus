@@ -173,13 +173,31 @@ export interface Route {
 // sources express continuation in fundamentally different ways:
 //  - Reddit "more" nodes carry a list of child fullname ids.
 //  - Lemmy continues a thread by re-fetching a parent_id subtree.
+//  - Reddit's own web pages carry a form to POST instead (see below).
 //  - Either may only know a missing COUNT (child_count − present).
 // ---------------------------------------------------------------------------
 
 export type LoadMoreRef =
   | { kind: "reddit"; childIds: string[]; depth: number }
   | { kind: "lemmy-subtree"; parentId: number; depth: number }
-  | { kind: "count-only"; missingCount: number; depth: number };
+  | { kind: "count-only"; missingCount: number; depth: number }
+  /**
+   * A "N more replies" / "more comments" stub read off Reddit's web pages
+   * (sources/reddit/shredditPage.ts): the site POSTs `cursor` to `src`, a
+   * `/svc/shreddit/more-comments/…` path on www.reddit.com, and gets the
+   * missing comments back as HTML. `missingCount` is the stub's own count (0
+   * when it shows none). `depth` is where the loaded comments start.
+   * `topLevel` marks the "more comments" stub after a thread's last root
+   * comment: further root comments, not replies to one comment.
+   */
+  | {
+      kind: "reddit-page";
+      src: string;
+      cursor: string;
+      missingCount: number;
+      depth: number;
+      topLevel?: boolean;
+    };
 
 // ---------------------------------------------------------------------------
 // Source-specific extras (genuinely one-sided concepts)

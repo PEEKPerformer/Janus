@@ -81,8 +81,11 @@ import {
 import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
   communityListingUrl,
+  moreCommentsRequest,
   parseCommentsPartial,
   parseListingPartial,
+  parseMoreCommentsPage,
+  parseProfileListing,
   postCommentsUrl,
   type ShredditListingSort,
 } from "./shredditPage";
@@ -206,6 +209,11 @@ export type RedditUploadFetch = (
 
 export interface RedditAdapterDeps {
   transport: RedditTransport;
+  /**
+   * The web session's `csrf_token` cookie (Reddit's web forms send it, e.g.
+   * the "more replies" POST). Defaults to none.
+   */
+  csrfToken?: () => Promise<string | undefined>;
   account?: AccountRef;
   auth?: RedditAuth;
   /** Multipart upload fetch (defaults to global fetch); injectable for tests. */
@@ -231,6 +239,7 @@ export class RedditAdapter implements SourceAdapter {
   account: AccountRef;
 
   private readonly transport: RedditTransport;
+  private readonly csrfToken: () => Promise<string | undefined>;
   private auth: RedditAuth;
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
@@ -242,6 +251,7 @@ export class RedditAdapter implements SourceAdapter {
     // Every JSON read goes through the route table (routes.ts): when Reddit
     // blocks a host for one kind of read, the next host answers.
     this.transport = routedTransport(deps.transport, () => this.account.id);
+    this.csrfToken = deps.csrfToken ?? (async () => undefined);
     this.account = deps.account ?? guestAccount();
     this.auth = deps.auth ?? {};
     this.uploadFetch =
@@ -489,7 +499,10 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /** Comments read off a post's web page by getPost, for getComments. */
-  private readonly webComments = new Map<string, Comment[]>();
+  private readonly webComments = new Map<
+    string,
+    { items: Comment[]; topLevel?: LoadMoreRef }
+  >();
 
   /**
    * A reddit.com web page as HTML, answering Reddit's JS check on the way
@@ -552,7 +565,8 @@ export class RedditAdapter implements SourceAdapter {
     const html = await this.webPage(`/comments/${native}/`, "comments");
     const post = parseListingPartial(html).items[0];
     if (!post) throw new NotFoundError("Post not found.");
-    this.webComments.set(id, parseCommentsPartial(html, id).items);
+    const { items, topLevel } = parseCommentsPartial(html, id);
+    this.webComments.set(id, { items, topLevel });
     return this.remember([post])[0];
   }
 
@@ -571,15 +585,34 @@ export class RedditAdapter implements SourceAdapter {
     const kept = this.webComments.get(postId);
     if (kept) {
       this.webComments.delete(postId);
-      return { items: kept };
+      return {
+        items: await this.withTopLevelMore(
+          kept.items,
+          kept.topLevel,
+          postId,
+          signal,
+        ),
+      };
     }
-    const native = base36(parseId(postId).nativeId);
-    const html = await this.webPage(
-      `/comments/${native}/${sort ? `?sort=${encodeURIComponent(sort)}` : ""}`,
-      "comments",
-      signal,
-    );
-    return { items: parseCommentsPartial(html, postId).items };
+    // The thread partial doesn't check the subreddit in its path (Oct 2026:
+    // /svc/shreddit/comments/r/all/t3_<id> serves any post's thread).
+    return this.commentsFromPage(postId, "all", sort, signal);
+  }
+
+  /** A profile tab (or its next page) off reddit.com: posts and comments. */
+  private async profileFromWeb(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<Page<Post | Comment>> {
+    const html = await this.webPage(path, "user", signal);
+    const parsed = parseProfileListing(html);
+    if (!parsed.items.length) noteEmptyPage("user", html);
+    this.remember(parsed.items.filter((i): i is Post => "title" in i));
+    return {
+      items: parsed.items,
+      nextCursor:
+        parsed.next && parsed.items.length ? `w:${parsed.next}` : undefined,
+    };
   }
 
   /** A thread's comments from Reddit's own thread page. */
@@ -605,13 +638,80 @@ export class RedditAdapter implements SourceAdapter {
     }
     noteRouteOk(who, "comments", "page");
     if (!parsed.items.length) noteEmptyPage("comments", html);
-    return { items: parsed.items };
+    return {
+      items: await this.withTopLevelMore(
+        parsed.items,
+        parsed.topLevel,
+        postId,
+        signal,
+      ),
+    };
+  }
+
+  /**
+   * A thread page carries ~25 top-level comments and a "more comments" stub;
+   * the JSON thread carries up to 100. Follow the stub (up to 3 more pages,
+   * ~100 comments) so a page-sourced thread reads about as deep. A failed
+   * follow-on keeps what's loaded.
+   */
+  private async withTopLevelMore(
+    items: Comment[],
+    stub: LoadMoreRef | undefined,
+    postId: JanusId,
+    signal?: AbortSignal,
+  ): Promise<Comment[]> {
+    const out = [...items];
+    let ref = stub;
+    for (let round = 0; ref && round < 3 && out.length < 100; round++) {
+      if (ref.kind !== "reddit-page") break;
+      try {
+        const page = await this.postMoreComments(postId, ref, signal);
+        if (!page.items.length) break;
+        out.push(...page.items);
+        ref = page.rest;
+      } catch (e) {
+        if ((e as Error)?.name === "AbortError" || signal?.aborted) throw e;
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** POST one "more replies" / "more comments" stub, the way reddit.com does. */
+  private async postMoreComments(
+    postId: JanusId,
+    ref: Extract<LoadMoreRef, { kind: "reddit-page" }>,
+    signal?: AbortSignal,
+  ): Promise<{ items: Comment[]; rest?: LoadMoreRef }> {
+    const req = moreCommentsRequest(ref, await this.csrfToken());
+    const html = await this.transport.request<string>(req.url, {
+      method: "POST",
+      rawBody: req.body,
+      headers: req.headers,
+      parse: "text",
+      auth: this.auth,
+      signal,
+    });
+    return parseMoreCommentsPage(html, postId, ref);
   }
 
   async loadMoreComments(
     postId: JanusId,
     more: LoadMoreRef,
   ): Promise<Comment[]> {
+    if (more.kind === "reddit-page") {
+      // A stub from a page-sourced thread: POST it like reddit.com does. If
+      // Reddit says there are still more of the same parent's replies, hang
+      // that stub on the last reply at the stub's level.
+      const { items, rest } = await this.postMoreComments(postId, more);
+      if (rest) {
+        const last = [...items]
+          .reverse()
+          .find((c) => c.depth === more.depth && !c.loadMore);
+        if (last) last.loadMore = rest;
+      }
+      return items;
+    }
     if (more.kind !== "reddit") {
       throw new CapabilityError(
         "loadMoreComments expects a reddit LoadMoreRef",
@@ -1377,7 +1477,17 @@ export class RedditAdapter implements SourceAdapter {
             : "overview";
     const cursor = typeof page.cursor === "string" ? page.cursor : undefined;
     if (cursor?.startsWith("w:"))
-      return this.listingFromWeb(cursor.slice(2), "user", page.signal);
+      return this.profileFromWeb(cursor.slice(2), page.signal);
+    if (!cursor && pageFirst("user")) {
+      try {
+        return await this.profileFromWeb(
+          `/user/${name}/${section}/`,
+          page.signal,
+        );
+      } catch (e) {
+        if (noFallback(e, page.signal)) throw e;
+      }
+    }
     const url = withParams(`/user/${name}/${section}`, {
       limit: page.limit ?? 25,
       after: cursor,
@@ -1390,14 +1500,9 @@ export class RedditAdapter implements SourceAdapter {
         signal: page.signal,
       });
     } catch (e) {
-      // The profile's web page lists posts; its comment rows aren't parsed
-      // yet, so the comments tab keeps the JSON error.
-      if (kind === "comments" || !this.webOk("user", e, page.signal)) throw e;
-      return this.listingFromWeb(
-        `/user/${name}/${section}/`,
-        "user",
-        page.signal,
-      );
+      // The profile's own web page: posts and comments, in order.
+      if (!this.webOk("user", e, page.signal) || pageFirst("user")) throw e;
+      return this.profileFromWeb(`/user/${name}/${section}/`, page.signal);
     }
     const children: any[] = res?.data?.children ?? [];
     const items: (Post | Comment)[] = [];
