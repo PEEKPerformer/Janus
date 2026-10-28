@@ -56,10 +56,14 @@ function repliesChildren(data: any): any[] {
 }
 
 function moreToRef(moreData: any, depth: number): LoadMoreRef {
+  const parent = moreData.parent_id;
   return {
     kind: "reddit",
     childIds: moreData.children ?? [],
     depth: moreData.depth ?? depth,
+    // The comment (t1_) or post (t3_) the replies hang under, so the app API
+    // route can load them by a cursor built from it (gql/reads/comments.ts).
+    ...(typeof parent === "string" && parent && { parentId: parent }),
   };
 }
 
