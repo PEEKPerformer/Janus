@@ -69,6 +69,7 @@ export async function runBackgroundCheck(
     const result = await pollInbox(adapters, {
       budgetMs: BACKGROUND_BUDGET_MS,
       prefs,
+      now,
     });
     if (result.skipped) return record("skipped");
     const at = now();
