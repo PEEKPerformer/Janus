@@ -1,0 +1,312 @@
+{
+ "_note": "Live gql-fed / mint responses probed 2026-10-28 with a signed-out guest token_v2 (transport spec). Bodies are in this folder; header values verbatim except long opaque ones.",
+ "cases": [
+  {
+   "case": "ok",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "GetSubredditRules {name:'pics'} guest bearer, Safari UA, no X-Reddit-Loid",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "cache-control": "max-age=0, must-revalidate",
+    "x-ratelimit-used": "3",
+    "x-ratelimit-remaining": "497.0",
+    "x-ratelimit-reset": "400",
+    "x-reddit-loid": "<loid echoed/derived from the token>",
+    "x-reddit-session": "<opaque session tracker>"
+   },
+   "body": "GetSubredditRules-pics.json",
+   "janus": "return data"
+  },
+  {
+   "case": "ok-fastly",
+   "host": "gql-fed.reddit.com",
+   "request": "same, plus guest cookies + X-Reddit-Loid",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "snooserv",
+    "via": "1.1 varnish",
+    "cache-control": "max-age=0, must-revalidate",
+    "x-ratelimit-used": "1",
+    "x-ratelimit-remaining": "599.0",
+    "x-ratelimit-reset": "299"
+   },
+   "body": "GetSubredditRules-pics.json",
+   "janus": "return data"
+  },
+  {
+   "case": "no-auth-header",
+   "host": "cf.gql-fed.reddit.com",
+   "status": 401,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "4",
+    "x-ratelimit-remaining": "496.0",
+    "x-ratelimit-reset": "374"
+   },
+   "body": "GetSubredditRules-err-no-auth.json",
+   "janus": "we always send a token; if seen: refresh once, else NotAuthenticatedError"
+  },
+  {
+   "case": "inline-query",
+   "host": "cf.gql-fed.reddit.com",
+   "status": 401,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "14",
+    "x-ratelimit-remaining": "486.0",
+    "x-ratelimit-reset": "294"
+   },
+   "body": "InlineQuery-err-not-persisted.json",
+   "janus": "never sent by the client (persisted only)"
+  },
+  {
+   "case": "bad-token-cf",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "Authorization: Bearer garbage, or a token with a tampered payload",
+   "status": 403,
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "body": "GetSubredditRules-err-bad-token-cf.html",
+   "janus": "refresh token once (unless minted <60 s ago), retry; still 403 -> ForbiddenError (route block)"
+  },
+  {
+   "case": "bad-token-fastly",
+   "host": "gql-fed.reddit.com",
+   "status": 403,
+   "headers": {
+    "content-type": "text/html",
+    "server": "Varnish",
+    "via": "1.1 varnish",
+    "retry-after": "0",
+    "cache-control": "private, no-store"
+   },
+   "body": "GetSubredditRules-err-bad-token-fastly.html",
+   "janus": "same as bad-token-cf"
+  },
+  {
+   "case": "ua-blocked-cf1010",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "User-Agent: Python-urllib/3.12 (non-browser)",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "cloudflare",
+    "cache-control": "private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0"
+   },
+   "body": "GetSubredditRules-err-cf1010.excerpt.json",
+   "janus": "ForbiddenError, no token refresh (telemetry edge_ua_block)"
+  },
+  {
+   "case": "unknown-hash",
+   "host": "cf.gql-fed.reddit.com",
+   "status": 200,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "5",
+    "x-ratelimit-remaining": "495.0",
+    "x-ratelimit-reset": "354"
+   },
+   "body": "GetSubredditRules-err-unknown-hash.json",
+   "janus": "GqlHashError (ParseError subclass = route block), mark op hash dead, telemetry hash_dead"
+  },
+  {
+   "case": "wrong-operation-name",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "valid hash, operationName 'SubredditRulesXYZ'",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "6",
+    "x-ratelimit-remaining": "494.0",
+    "x-ratelimit-reset": "352"
+   },
+   "body": "GetSubredditRules-err-wrong-opname.json",
+   "janus": "no 'data' key; GqlSchemaError (ParseError) + telemetry validation_failed"
+  },
+  {
+   "case": "unknown-variable",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "{name:'pics', bogusVar:1}",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "7",
+    "x-ratelimit-remaining": "493.0",
+    "x-ratelimit-reset": "350"
+   },
+   "body": "GetSubredditRules-pics.json",
+   "janus": "ignored by the server: same data as ok"
+  },
+  {
+   "case": "wrong-variable-type",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "{name:123}",
+   "status": 400,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "8",
+    "x-ratelimit-remaining": "492.0",
+    "x-ratelimit-reset": "333"
+   },
+   "body": "GetSubredditRules-err-wrong-type.json",
+   "janus": "GqlSchemaError (ParseError) + telemetry bad_variables"
+  },
+  {
+   "case": "missing-required-variable",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "{}",
+   "status": 400,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "9",
+    "x-ratelimit-remaining": "491.0",
+    "x-ratelimit-reset": "331"
+   },
+   "body": "GetSubredditRules-err-missing-var.json",
+   "janus": "GqlSchemaError (ParseError) + telemetry bad_variables"
+  },
+  {
+   "case": "entity-not-found",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "{name:'thissubdoesnotexist9q8z7'}",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "10",
+    "x-ratelimit-remaining": "490.0",
+    "x-ratelimit-reset": "329"
+   },
+   "body": "GetSubredditRules-nonexistent.json",
+   "janus": "root field null, no errors: op-specific (NotFoundError for lookups)"
+  },
+  {
+   "case": "viewer-query-as-guest",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "GetAccount / UserSubreddits with a guest token",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "11",
+    "x-ratelimit-remaining": "489.0",
+    "x-ratelimit-reset": "314"
+   },
+   "body": "UserSubreddits-guest.json",
+   "janus": "identity null, no errors: NotAuthenticatedError for 'user' ops"
+  },
+  {
+   "case": "mutation-as-guest",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "UpdatePostVoteState {input:{postId:'t3_0',voteState:'UP'}} guest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "13",
+    "x-ratelimit-remaining": "487.0",
+    "x-ratelimit-reset": "309"
+   },
+   "body": "UpdatePostVoteState-guest.json",
+   "janus": "errors[].extensions.code NOT_AUTHENTICATED on the root path: NotAuthenticatedError"
+  },
+  {
+   "case": "loid-bucket",
+   "host": "cf.gql-fed.reddit.com",
+   "request": "ok request + X-Reddit-Loid: <shared probe loid>",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "cf-cache-status": "DYNAMIC",
+    "x-ratelimit-used": "128",
+    "x-ratelimit-remaining": "472.0",
+    "x-ratelimit-reset": "38"
+   },
+   "body": "GetSubredditRules-pics.json",
+   "janus": "X-Reddit-Loid selects the rate-limit bucket (600/window) instead of the per-IP one (500/window)"
+  },
+  {
+   "case": "mint-svc-token",
+   "host": "www.reddit.com",
+   "request": "POST /svc/shreddit/token {csrf_token:<cookie>} JSON, jar without token_v2",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "set-cookie": [
+     "loid=...",
+     "session_tracker=...",
+     "token_v2=<jwt>; Path=/; Domain=reddit.com; Expires=...; HttpOnly; Secure"
+    ]
+   },
+   "body": "SvcShredditToken-guest.json",
+   "janus": "token = body.token; expiresAt = body.expires (ms)"
+  },
+  {
+   "case": "mint-svc-token-existing",
+   "host": "www.reddit.com",
+   "request": "same, jar WITH a valid token_v2",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "set-cookie": [
+     "session_tracker=..."
+    ]
+   },
+   "body": "SvcShredditToken-guest.json",
+   "janus": "returns the SAME token (no refresh): clear the token_v2 cookie first to force a new one"
+  },
+  {
+   "case": "mint-svc-token-bad-csrf",
+   "host": "www.reddit.com",
+   "status": 400,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "set-cookie": [
+     "csrf_token=<new>"
+    ]
+   },
+   "body": "SvcShredditToken-err-bad-csrf.txt",
+   "janus": "re-read csrf_token cookie (just set) and retry once"
+  },
+  {
+   "case": "mint-graphql-empty",
+   "host": "www.reddit.com",
+   "request": "POST /svc/shreddit/graphql body '{}' on an EMPTY jar",
+   "status": 400,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "set-cookie": [
+     "csrf_token=...",
+     "token_v2=<jwt>; ...; HttpOnly; Secure",
+     "edgebucket=..."
+    ]
+   },
+   "body": "SvcShredditGraphql-mint-empty-body.txt",
+   "janus": "fallback mint: token only via Set-Cookie -> read webCookie('token_v2')"
+  }
+ ]
+}

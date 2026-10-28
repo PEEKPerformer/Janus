@@ -1,0 +1,14 @@
+{
+ "errors": [
+  {
+   "message": "Bad request",
+   "extensions": {
+    "code": "BAD_REQUEST"
+   }
+  }
+ ],
+ "data": null,
+ "extensions": {
+  "traceID": "959c0337b0aa46e92e7f5f087510d6cd"
+ }
+}

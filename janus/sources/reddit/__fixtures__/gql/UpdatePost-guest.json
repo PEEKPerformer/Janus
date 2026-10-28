@@ -1,0 +1,16 @@
+{
+ "data": {
+  "updatePost": {
+   "content": null,
+   "errors": [
+    {
+     "message": "User is not logged in"
+    }
+   ],
+   "ok": false
+  }
+ },
+ "extensions": {
+  "traceID": "bb70bdbab1f2bfa5959c33834dc2b223"
+ }
+}

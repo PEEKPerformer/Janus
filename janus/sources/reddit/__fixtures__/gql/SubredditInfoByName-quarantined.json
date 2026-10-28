@@ -1,0 +1,20 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "UnavailableSubreddit",
+   "banMessageContent": null,
+   "banTitle": null,
+   "forbiddenReason": "QUARANTINED",
+   "id": "t5_2ve1u",
+   "interstitialWarningMessage": null,
+   "isEmailRequiredForQuarantineOptin": false,
+   "quarantineMessage": {
+    "markdown": "It is dedicated to shocking or highly offensive content.",
+    "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"It is dedicated to shocking or highly offensive content.\"}],\"e\":\"par\"}]}"
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "eb3e7cb0fb529ac36f605553eddf9fcb"
+ }
+}

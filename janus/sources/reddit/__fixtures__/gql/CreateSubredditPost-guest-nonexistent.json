@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Invalid input",
+   "path": [
+    "createSubredditPost"
+   ],
+   "extensions": {
+    "code": "INVALID_INPUT"
+   }
+  }
+ ],
+ "data": {
+  "createSubredditPost": null
+ },
+ "extensions": {
+  "traceID": "bd4c5c55c62bc1869beaee8c5cc79bcd"
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Authentication required",
+   "path": [
+    "updatePostVoteState"
+   ],
+   "extensions": {
+    "code": "NOT_AUTHENTICATED"
+   }
+  }
+ ],
+ "data": {
+  "updatePostVoteState": null
+ },
+ "extensions": {
+  "traceID": "0e182448df18a5abfd33d83cc8f15782"
+ }
+}

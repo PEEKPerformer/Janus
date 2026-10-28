@@ -1,0 +1,311 @@
+import {
+  NetworkError,
+  NotFoundError,
+  RateLimitError,
+} from "../../../core/errors";
+import { finalAnswer, refused, upstream } from "../routeMarks";
+import { parseRetryAfter } from "../transport";
+import type { GqlOpOutcome, GqlResult } from "./context";
+import {
+  GqlAuthError,
+  GqlForbiddenError,
+  GqlHashError,
+  GqlSchemaError,
+  type GqlErrorItem,
+} from "./errors";
+import type { ResolvedGqlOp } from "./operations";
+
+/**
+ * What one gql-fed response means. The one place that decides it.
+ *
+ * gql-fed's status codes don't follow HTTP: a retired hash is a 200 in
+ * text/plain, a bad variable a 400 with a JSON body, a guest asking for the
+ * account's own data a 200 with `identity: null` and no error at all. So
+ * the body is parsed whatever the Content-Type says, and the answer is read
+ * off status, `data` and `errors` together.
+ *
+ * Every error that provably never ran (router 400s, 401/403, a retired hash)
+ * is marked `refused`, so a write that must not repeat may still try another
+ * route. A 2xx Janus can't read is not: it may have landed.
+ */
+
+export interface RawGqlResponse {
+  status: number;
+  text: string;
+  /** Lower-cased header names. */
+  headers: Record<string, string>;
+}
+
+export type Classified<T> =
+  | { ok: true; result: GqlResult<T>; event?: GqlOpOutcome }
+  | {
+      ok: false;
+      error: Error;
+      /** Worth one retry with a fresh token: "auth" (401-like), "edge" (403 page). */
+      refresh?: "auth" | "edge";
+      event?: GqlOpOutcome;
+      hashDead?: boolean;
+    };
+
+type Failure = Extract<Classified<unknown>, { ok: false }>;
+
+const isObject = (v: unknown): v is Record<string, any> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const codeOf = (e: GqlErrorItem) => e.extensions?.code;
+const messageOf = (e: GqlErrorItem) => String(e.message ?? "");
+
+/** Reddit's backend fell over behind a working edge (seen as code 0). */
+function isUpstreamItem(e: GqlErrorItem): boolean {
+  const code = codeOf(e);
+  return (
+    code === 0 ||
+    code === "0" ||
+    code === "UPSTREAM_TIMEOUT" ||
+    /internal error/i.test(messageOf(e))
+  );
+}
+
+/** The router turned a variable down (wrong type, missing, bad enum). */
+function isVariableItem(e: GqlErrorItem): boolean {
+  const code = codeOf(e);
+  return (
+    (typeof code === "string" && code.startsWith("VALIDATION_")) ||
+    (code === "INVALID_INPUT" && e.path?.[0] === "variable")
+  );
+}
+
+const upstreamError = () =>
+  upstream(new NetworkError("Reddit's app API failed.", 502));
+
+/**
+ * An error Reddit pinned to a result field that came back null: what it
+ * means for that field. `op` names the error, `wire` goes in messages.
+ */
+function fieldFailure(op: string, wire: string, item: GqlErrorItem): Failure {
+  const code = codeOf(item);
+  if (code === "NOT_AUTHENTICATED")
+    return { ok: false, error: refused(new GqlAuthError(op)), refresh: "auth" };
+  if (code === "FORBIDDEN")
+    return {
+      ok: false,
+      error: refused(new GqlForbiddenError(op, "forbidden")),
+    };
+  if (code === "NOT_FOUND") return { ok: false, error: new NotFoundError() };
+  if (isUpstreamItem(item))
+    return { ok: false, error: upstreamError(), event: "upstream_error" };
+  // An input Reddit checked while running the op (a sub that doesn't
+  // exist, "Invalid ID(s)"): a real answer, the same on every route.
+  if (code === "INVALID_INPUT" || code === undefined)
+    return {
+      ok: false,
+      error: finalAnswer(
+        new NotFoundError(`Reddit rejected ${wire}: ${messageOf(item)}`),
+      ),
+    };
+  return {
+    ok: false,
+    error: new GqlSchemaError(op, "no_data", { errors: [item] }),
+  };
+}
+
+/** A 2xx with no `data` at all: the op never ran, or the backend failed. */
+function noDataFailure(
+  op: ResolvedGqlOp,
+  errors: GqlErrorItem[],
+  status: number,
+): Failure {
+  const first = errors[0];
+  if (
+    first &&
+    !first.path &&
+    /persisted query not found/i.test(messageOf(first))
+  )
+    return {
+      ok: false,
+      error: refused(new GqlHashError(op.name, op.hash)),
+      hashDead: true,
+      event: "hash_dead",
+    };
+  const codes = errors.map(codeOf);
+  if (codes.includes("NOT_AUTHENTICATED"))
+    return {
+      ok: false,
+      error: refused(new GqlAuthError(op.name)),
+      refresh: "auth",
+    };
+  if (codes.includes("FORBIDDEN"))
+    return {
+      ok: false,
+      error: refused(new GqlForbiddenError(op.name, "forbidden")),
+    };
+  if (errors.some(isVariableItem))
+    return {
+      ok: false,
+      error: refused(
+        new GqlSchemaError(op.name, "bad_variables", { errors, status }),
+      ),
+      event: "schema_error",
+    };
+  if (
+    codes.includes("GRAPHQL_VALIDATION_FAILED") ||
+    codes.includes("SUBREQUEST_HTTP_ERROR")
+  )
+    return {
+      ok: false,
+      error: refused(
+        new GqlSchemaError(op.name, "validation", { errors, status }),
+      ),
+      event: "schema_error",
+    };
+  if (errors.some(isUpstreamItem))
+    return { ok: false, error: upstreamError(), event: "upstream_error" };
+  return {
+    ok: false,
+    error: new GqlSchemaError(op.name, "no_data", { errors, status }),
+  };
+}
+
+export function classifyGqlResponse<T>(
+  op: ResolvedGqlOp,
+  res: RawGqlResponse,
+): Classified<T> {
+  const { status } = res;
+  const json = parseJson(res.text);
+  const body = isObject(json) ? json : undefined;
+  const errors: GqlErrorItem[] = Array.isArray(body?.errors)
+    ? (body.errors.filter(isObject) as GqlErrorItem[])
+    : [];
+
+  // The transport keeps 429s and retryable 5xx to itself; these are what is
+  // left once its retries ran out.
+  if (status === 429)
+    return {
+      ok: false,
+      error: new RateLimitError(
+        parseRetryAfter(res.headers["retry-after"] ?? null),
+      ),
+    };
+  if (status >= 500)
+    return { ok: false, error: new NetworkError(`HTTP ${status}`, status) };
+  if (status === 401)
+    return {
+      ok: false,
+      error: refused(new GqlAuthError(op.name)),
+      refresh: "auth",
+    };
+  if (status === 403) {
+    // Cloudflare's "browser signature banned" (error 1010) comes back as
+    // JSON. A new token wouldn't change the User-Agent.
+    if (Number(body?.error_code) === 1010)
+      return {
+        ok: false,
+        error: refused(new GqlForbiddenError(op.name, "ua_block")),
+        event: "ua_block",
+      };
+    // An edge page: a token it won't take, or a network block that looks
+    // the same.
+    return {
+      ok: false,
+      error: refused(new GqlForbiddenError(op.name, "token_rejected")),
+      refresh: "edge",
+    };
+  }
+  if (status === 400)
+    return {
+      ok: false,
+      error: refused(
+        new GqlSchemaError(
+          op.name,
+          errors.some(isVariableItem) ? "bad_variables" : "validation",
+          { errors, status },
+        ),
+      ),
+      event: "schema_error",
+    };
+  if (status >= 300)
+    return {
+      ok: false,
+      error: refused(
+        new GqlSchemaError(op.name, "no_data", { errors, status }),
+      ),
+    };
+
+  if (!body)
+    return {
+      ok: false,
+      error: new GqlSchemaError(op.name, "not_json", { status }),
+    };
+  const data = body.data;
+  if (!isObject(data)) return noDataFailure(op, errors, status);
+
+  if (data[op.root] == null) {
+    const onRoot = errors.find((e) => e.path?.[0] === op.root);
+    if (onRoot) return fieldFailure(op.name, op.operationName, onRoot);
+    // A null with nothing said about it: the op's own reading of a null
+    // (a guest's `identity: null`, a thread that doesn't exist).
+    if (op.onNullRoot === "not_authenticated")
+      return { ok: false, error: refused(new GqlAuthError(op.name)) };
+    if (op.onNullRoot === "not_found")
+      return { ok: false, error: new NotFoundError() };
+  }
+  return {
+    ok: true,
+    result: { data: data as T, errors },
+    event: errors.length ? "partial_data" : undefined,
+  };
+}
+
+/**
+ * The error a nested result field means when Reddit nulled it (an SDUI
+ * feed's `elements`), or undefined when no error points at `path`.
+ */
+export function nestedFailure(
+  op: string,
+  errors: GqlErrorItem[],
+  path: readonly string[],
+): Error | undefined {
+  const item = errors.find((e) => path.every((p, i) => e.path?.[i] === p));
+  return item ? fieldFailure(op, op, item).error : undefined;
+}
+
+const hasEntries = (v: unknown) => Array.isArray(v) && v.some((x) => x != null);
+
+/**
+ * A mutation's payload, or why Reddit rejected it (after Hydra's assertOk).
+ * The write reached Reddit, so a rejection is final; only "not logged in"
+ * is refused, since nothing ran.
+ */
+export function assertMutationOk(
+  op: ResolvedGqlOp,
+  result: GqlResult<any>,
+): Record<string, unknown> {
+  const payload = result.data?.[op.root];
+  const onRoot = result.errors.filter((e) => e.path?.[0] === op.root);
+  const rejected =
+    !isObject(payload) ||
+    payload.ok !== true ||
+    hasEntries(payload.errors) ||
+    hasEntries(payload.fieldErrors) ||
+    hasEntries(payload.warnings) ||
+    onRoot.length > 0;
+  if (!rejected) return payload;
+  const msg: string =
+    payload?.fieldErrors?.find(Boolean)?.message ??
+    payload?.errors?.find(Boolean)?.message ??
+    onRoot[0]?.message ??
+    "rejected";
+  if (/not logged in|user id not found/i.test(msg))
+    throw refused(new GqlAuthError(op.name));
+  throw finalAnswer(
+    new NotFoundError(`Reddit rejected ${op.operationName}: ${msg}`),
+  );
+}

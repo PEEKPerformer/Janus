@@ -1,0 +1,22 @@
+{
+ "errors": [
+  {
+   "message": "internal error",
+   "path": [
+    "savedV3",
+    "elements"
+   ],
+   "extensions": {
+    "code": 0
+   }
+  }
+ ],
+ "data": {
+  "savedV3": {
+   "elements": null
+  }
+ },
+ "extensions": {
+  "traceID": "3c8c01c83076831f69fdaf596b1502e3"
+ }
+}

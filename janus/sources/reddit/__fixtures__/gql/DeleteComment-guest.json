@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Permission denied",
+   "path": [
+    "deleteComment"
+   ],
+   "extensions": {
+    "code": "FORBIDDEN"
+   }
+  }
+ ],
+ "data": {
+  "deleteComment": null
+ },
+ "extensions": {
+  "traceID": "bab3421be7c7fc80dd72b1b5bf600efd"
+ }
+}

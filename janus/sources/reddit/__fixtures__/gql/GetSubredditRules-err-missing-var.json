@@ -1,0 +1,1 @@
+{"errors":[{"message":"missing variable `$name`: for required GraphQL type `String!`","extensions":{"code":"VALIDATION_INVALID_TYPE_VARIABLE"}}],"extensions":{"traceID":"5238ea0aa5b000209708ccbcf82c19a5"}}

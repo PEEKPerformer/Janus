@@ -1,0 +1,1 @@
+{"errors":[{"message":"invalid variable `$name`: found JSON number for GraphQL type `String!`","extensions":{"code":"VALIDATION_INVALID_TYPE_VARIABLE"}}],"extensions":{"traceID":"afba57659c2b58376ddb77a9e72d1c98"}}

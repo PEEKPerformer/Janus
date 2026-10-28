@@ -1,0 +1,74 @@
+{
+ "data": {
+  "redditorInfoByName": {
+   "__typename": "Redditor",
+   "id": "t2_1w72",
+   "name": "spez",
+   "prefixedName": "u/spez",
+   "isFriend": false,
+   "isEmployee": true,
+   "isAcceptingChats": false,
+   "isAcceptingFollowers": true,
+   "isAcceptingPMs": false,
+   "isBlocked": false,
+   "accountType": "USER",
+   "profile": {
+    "createdAt": "2005-06-06T04:00:00.000000+0000",
+    "subscribersCount": 0,
+    "allowedPostTypes": [],
+    "isUserBanned": false,
+    "isContributor": false,
+    "isDefaultIcon": false,
+    "isDefaultBanner": false,
+    "path": "/user/spez/",
+    "isNsfw": false,
+    "title": "spez",
+    "publicDescriptionText": "Reddit CEO",
+    "isSubscribed": false,
+    "moderatorsInfo": {
+     "edges": []
+    },
+    "description": null,
+    "socialLinks": [],
+    "styles": {
+     "icon": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+     "legacyPrimaryColor": null,
+     "legacyIcon": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=b3afd3e423e96bcdc7e3c49d60a60a50dc2903aa",
+      "dimensions": {
+       "width": 256,
+       "height": 256
+      }
+     },
+     "profileBanner": null
+    }
+   },
+   "profileInfo": {
+    "__typename": "Profile"
+   },
+   "profileExemptedExperiments": [],
+   "isProfileContentFiltered": true,
+   "karma": {
+    "total": 941124,
+    "fromPosts": 184586,
+    "fromComments": 756538
+   },
+   "contributionStats": {
+    "postCount": 849,
+    "commentCount": 3219
+   },
+   "snoovatarIcon": null,
+   "trophyCase": {
+    "name": "Trophies",
+    "totalUnlocked": 54
+   },
+   "contributorPublicProfile": {
+    "tier": "NON_CONTRIBUTOR"
+   },
+   "isGilded": true
+  }
+ },
+ "extensions": {
+  "traceID": "d083f741c2b3a751366e75ce3ca0a842"
+ }
+}

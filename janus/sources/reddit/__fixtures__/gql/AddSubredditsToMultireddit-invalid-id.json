@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "Invalid ID(s): ['t5_0']",
+   "path": [
+    "addSubredditsToMultireddit"
+   ],
+   "extensions": {
+    "service": "graphql-py"
+   }
+  }
+ ],
+ "data": {
+  "addSubredditsToMultireddit": null
+ },
+ "extensions": {
+  "traceID": "714a639f76b51b62713fe6e436cf6af2"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "errors": [
+  {
+   "message": "Authentication required",
+   "path": [
+    "notificationInboxV2",
+    "elements"
+   ],
+   "extensions": {
+    "code": "NOT_AUTHENTICATED"
+   }
+  }
+ ],
+ "data": {
+  "notificationInboxV2": null
+ },
+ "extensions": {
+  "traceID": "5908d9fce513c6c103d40f742481a753"
+ }
+}

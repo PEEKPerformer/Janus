@@ -1,0 +1,19 @@
+{
+ "data": {
+  "updateSubredditSubscriptions": {
+   "ok": true,
+   "errors": null,
+   "payloads": [
+    {
+     "__typename": "UpdateSubredditSubscriptionPayload",
+     "subreddit": null,
+     "state": "SUBSCRIBED",
+     "ok": true
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "traceID": "91b4db0d0acb0185b33446952df6812e"
+ }
+}

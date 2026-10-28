@@ -1,0 +1,17 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "UnavailableSubreddit",
+   "banMessageContent": null,
+   "banTitle": null,
+   "forbiddenReason": "GOLD_ONLY",
+   "id": "t5_2r869",
+   "interstitialWarningMessage": null,
+   "isEmailRequiredForQuarantineOptin": false,
+   "quarantineMessage": null
+  }
+ },
+ "extensions": {
+  "traceID": "938fc52c2e5374e34c1005366823fbcd"
+ }
+}

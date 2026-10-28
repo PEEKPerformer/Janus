@@ -1,0 +1,130 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "allowedMediaInComments": [
+    "GIPHY",
+    "STATIC",
+    "EXPRESSION",
+    "VIDEO"
+   ],
+   "allowedPostTypes": [],
+   "authorFlair": null,
+   "authorFlairSettings": {
+    "isEnabled": true,
+    "isOwnFlairEnabled": false,
+    "isSelfAssignable": false
+   },
+   "communityLeaderboard": {
+    "isEnabled": false
+   },
+   "communityStats": {
+    "weeklyActiveUsersCount": 3307684,
+    "weeklyContributionsCount": 30600
+   },
+   "communityStatus": {
+    "__typename": "SubredditCommunityStatus",
+    "description": {
+     "markdown": "📸",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+    },
+    "emoji": {
+     "name": "upvote",
+     "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+    }
+   },
+   "createdAt": "2008-01-25T00:31:09.512000+0000",
+   "description": {
+    "markdown": "[Please read our rules in their entirety before participating.](/r/pics/wiki/index)\n\n1. No screenshots, AI images, or pictures in which the focus is a screen. [more>>](/r/pics/wiki/index#wiki_rule_1.3A_no_screenshots)\n\n2. No digital elements or text. [more>>](/r/pics/wiki/index#wiki_rule_2.3A_no_digital_elements.2Fadded_text)\n\n3. No porn or gore. [more>>](/r/pics/wiki/index#wiki_rule_3.3A_no_pornography_or_gore)\n\n4. No personal information, direct links to any social media, subreddit-related meta-drama, witch-hunts or missing/found posts. [more>>](/r/pics/wiki/index#wiki_rule_4.3A_no_doxxing_or_witch-hunts)\n\n5. Your title must be a concise, accurate, well-written description of your picture's content, and it must adhere to all other title-specific guidelines. [more>>](/r/pics/wiki/titles)\n\n6. Submissions are only allowed from one of the approved image hosts. [more>>](/r/pics/wiki/index#wiki_rule_6.3A_only_allowed_image-hosts) \n\n7. No GIFs or videos. [more>>](/r/pics/wiki/index#wiki_rule_7.3A_no_gifs_or_videos)\n\n8. Comments must be civil. Any racism, bigotry, or any other kind of hate speech is strictly prohibited and will result in a ban. [more>>](/r/pics/wiki/index#wiki_rule_8.3A_civility)\n\n9.  No submissions featuring before-and-after depictions of personal health progress or achievement. [more>>](/r/pics/wiki/index#wiki_rule_9.3A_no_progress_pics)\n\n10. No false claims of ownership (FCoO) or flooding. [more>>](/r/pics/wiki/index#wiki_rule_10.3A_no_fcoo_or_flooding)\n\n11. Reposts of images on the front page, or within the set limit of /r/pics/top, will be removed. [more>>](/r/pics/wiki/index#wiki_rule_11.3A_repost_limitations)\n\n12. No self-promotional accounts allowed. [more>>](/r/pics/wiki/index#wiki_rule_12.3A_self-promotion_limitations)\n\n---\n\n[Additional/Temporary Rules](/r/pics/wiki/index#wiki_additional.2Ftemporary_rules)\n\n* Serial reposters may be filtered or banned. \n\n* Established accounts will be banned if they willfully ignore the posting rules.\n\n* We require new users to post original content and not common pictures from the internet.\n\n* All posts by new users require mod approval in order to weed out spammers. \n\n* Please mark spoilers for current movies/games/books with spoiler tags. \n\n---\n\nIf you want a picture that belongs to you to be removed from /r/pics then please file a copyright notice [here](https://reddit.zendesk.com/hc/en-us/requests/new?ticket_form_id=73465).\n\n---\n\nClick [here](/r/pics/wiki/links) to find more specialized picture subreddits",
+    "richtext": "{\"document\":[{\"c\":[{\"e\":\"link\",\"t\":\"Please read our rules in their entirety before participating.\",\"u\":\"/r/pics/wiki/index\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No screenshots, AI images, or pictures in which the focus is a screen. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_1.3A_no_screenshots\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No digital elements or text. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_2.3A_no_digital_elements.2Fadded_text\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No porn or gore. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_3.3A_no_pornography_or_gore\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No personal information, direct links to any social media, subreddit-related meta-drama, witch-hunts or missing/found posts. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_4.3A_no_doxxing_or_witch-hunts\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Your title must be a concise, accurate, well-written description of your picture's content, and it must adhere to all other title-specific guidelines. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/titles\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Submissions are only allowed from one of the approved image hosts. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_6.3A_only_allowed_image-hosts\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No GIFs or videos. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_7.3A_no_gifs_or_videos\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Comments must be civil. Any racism, bigotry, or any other kind of hate speech is strictly prohibited and will result in a ban. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_8.3A_civility\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No submissions featuring before-and-after depictions of personal health progress or achievement. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_9.3A_no_progress_pics\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No false claims of ownership (FCoO) or flooding. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_10.3A_no_fcoo_or_flooding\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Reposts of images on the front page, or within the set limit of \"},{\"e\":\"r/\",\"l\":true,\"t\":\"pics/top\"},{\"e\":\"text\",\"t\":\", will be removed. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_11.3A_repost_limitations\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No self-promotional accounts allowed. \"},{\"e\":\"link\",\"t\":\"more\\u003e\\u003e\",\"u\":\"/r/pics/wiki/index#wiki_rule_12.3A_self-promotion_limitations\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"t\":\"Additional/Temporary Rules\",\"u\":\"/r/pics/wiki/index#wiki_additional.2Ftemporary_rules\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Serial reposters may be filtered or banned.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Established accounts will be banned if they willfully ignore the posting rules.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"We require new users to post original content and not common pictures from the internet.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"All posts by new users require mod approval in order to weed out spammers.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Please mark spoilers for current movies/games/books with spoiler tags.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"If you want a picture that belongs to you to be removed from \"},{\"e\":\"r/\",\"l\":true,\"t\":\"pics\"},{\"e\":\"text\",\"t\":\" then please file a copyright notice \"},{\"e\":\"link\",\"t\":\"here\",\"u\":\"https://reddit.zendesk.com/hc/en-us/requests/new?ticket_form_id=73465\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"Click \"},{\"e\":\"link\",\"t\":\"here\",\"u\":\"/r/pics/wiki/links\"},{\"e\":\"text\",\"t\":\" to find more specialized picture subreddits\"}],\"e\":\"par\"}]}"
+   },
+   "devvit": {
+    "installations": [
+     {
+      "app": {
+       "name": "spazdeko",
+       "slug": "spazdeko"
+      }
+     },
+     {
+      "app": {
+       "name": "Comment Mop",
+       "slug": "comment-nuke"
+      }
+     },
+     {
+      "app": {
+       "name": "Hive Protector",
+       "slug": "hive-protect"
+      }
+     }
+    ]
+   },
+   "id": "t5_2qh0u",
+   "interstitialWarningMessage": null,
+   "isChannelsEnabled": false,
+   "isContributor": false,
+   "isCrosspostingAllowed": true,
+   "isFavorite": false,
+   "isMediaInCommentsSettingShown": true,
+   "isMuted": false,
+   "isNsfw": false,
+   "isPostingRestricted": true,
+   "isQuarantined": false,
+   "isSpoilerAvailable": false,
+   "isSubscribed": false,
+   "isUserBanned": false,
+   "modPermissions": null,
+   "name": "pics",
+   "notificationLevel": null,
+   "originalContentCategories": [],
+   "path": "/r/pics/",
+   "postFlairSettings": {
+    "isEnabled": true
+   },
+   "prefixedName": "r/pics",
+   "publicDescriptionText": "A place for photographs, pictures, and other images.",
+   "quarantineMessage": null,
+   "styles": {
+    "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+    "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+    "legacyBannerBackgroundImage": null,
+    "legacyIcon": {
+     "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+    },
+    "legacyPrimaryColor": "#24A0ED",
+    "mobileBannerImage": "https://styles.redditmedia.com/t5_2qh0u/styles/mobileBannerImage_b4mne1y5mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=29c4dd4ffa5577473f43e876fa0c2aed84022651",
+    "primaryColor": "#553200"
+   },
+   "subscribersCount": 33573398.0,
+   "taxonomy": {
+    "taxonomyTopics": [
+     {
+      "__typename": "SubredditTaxonomyRelation",
+      "displayCopy": "#1 in Photography",
+      "taxonomyTopic": {
+       "displayName": "Photography",
+       "id": "Photography"
+      }
+     }
+    ]
+   },
+   "title": "Reddit Pics",
+   "type": "PUBLIC",
+   "welcomePage": {
+    "__typename": "SubredditWelcomePage",
+    "isEnabled": true,
+    "isEnabledOnJoin": true
+   },
+   "whitelistStatus": "SOME_ADS",
+   "wiki": {
+    "indexPage": {
+     "status": "VALID"
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "ebdd65c0dcffccbb2233e5c381d66362"
+ }
+}

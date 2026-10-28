@@ -1,0 +1,20 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "UnavailableSubreddit",
+   "banMessageContent": {
+    "markdown": "This subreddit has been banned for violating the reddit rules [to keep everyone safe](https://www.reddit.com/help/useragreement#section_your_participation_on_reddit)",
+    "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"This subreddit has been banned for violating the reddit rules \"},{\"e\":\"link\",\"t\":\"to keep everyone safe\",\"u\":\"https://www.reddit.com/help/useragreement#section_your_participation_on_reddit\"}],\"e\":\"par\"}]}"
+   },
+   "banTitle": "r/fatpeoplehate has been banned from Reddit",
+   "forbiddenReason": "BANNED",
+   "id": "t5_2x9xz",
+   "interstitialWarningMessage": null,
+   "isEmailRequiredForQuarantineOptin": false,
+   "quarantineMessage": null
+  }
+ },
+ "extensions": {
+  "traceID": "ad86c05c9a3b5586ede5a6cd1970484c"
+ }
+}

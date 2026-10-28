@@ -1,0 +1,54 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "siteRules": [
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Spam"
+    },
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Personal and confidential information"
+    },
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Threatening, harassing, or inciting violence"
+    }
+   ],
+   "rules": [
+    {
+     "__typename": "SubredditRule",
+     "name": "No screenshots, AI images, or pictures in which the focus is a screen.",
+     "content": {
+      "html": "<p><strong>No <a href=\"https://i.imgur.com/AtDiqpR.jpg\" target=\"_blank\">screenshots</a>. No pictures wherein the only focus is a screen.</strong></p>\n\n<p>Images with <a href=\"https://i.imgur.com/mhmXSRq.jpg\" target=\"_blank\">unnecessary margins</a> of any color will be assumed to be screenshots.</p>\n\n<p>Pictures that include screens can be permitted, but said screens must not be the sole or primary focus of the photographs.</p>\n\n<p>We do not allow AI-generated images of any kind.</p>\n"
+     }
+    },
+    {
+     "__typename": "SubredditRule",
+     "name": "No digital elements or text.",
+     "content": {
+      "html": "<p><strong>No pictures with <a href=\"https://i.imgur.com/QoI5LKt.jpg\" target=\"_blank\">added or superimposed digital text, emojis, or &ldquo;MS Paint&rdquo;-like scribbles</a>.</strong></p>\n\n<p>&ldquo;Added text&rdquo; is extended to all drawings, whether done digitally or by hand.</p>\n\n<p><a href=\"https://i.imgur.com/c8ZPW1F.jpg\" target=\"_blank\">Photoshopped</a> or otherwise manipulated images are allowed.</p>\n\n<p>While we do allow watermarks, they have to be inconspicuous.</p>\n\n<p>We also allow faces and anything else you may consider to be personal information to be blurred, boxed out, or otherwise covered.</p>\n"
+     }
+    },
+    {
+     "__typename": "SubredditRule",
+     "name": "No pornography or gore.",
+     "content": {
+      "html": "<p><strong>No pornography or gore. NSFW comment links must be tagged. Posting gratuitous materials may result in an immediate and permanent ban.</strong></p>\n\n<p>Artistic nudity is allowed, but must be tagged with &ldquo;NSFW.&rdquo;</p>\n\n<p>If genitals are displayed within a photograph, it will generally be treated as pornography.</p>\n\n<p>No pictures which include excessive blood or inside-the-flesh details made visible via any form of laceration.</p>\n"
+     }
+    },
+    {
+     "__typename": "SubredditRule",
+     "name": "No doxxing or witch-hunts.",
+     "content": {
+      "html": "<p><strong>No personal information may be offered in posts or comments.</strong></p>\n\n<p>Personal information includes (but is not limited to) names not in the public domain, names in yearbooks, invoices, receipts, identifying account numbers, home addresses, or telephone numbers.</p>\n\n<p>For spam-related and doxxing-centric reasons, we do not allow direct links to social media sites.</p>\n\n<p>Subreddit-related meta-drama, stalking, harassment, witch-hunting, or doxxing will not be tolerated and will result in an immediate ban.</p>\n"
+     }
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "traceID": "28df4edc7e5f51ae131267c69baa2ba7"
+ }
+}

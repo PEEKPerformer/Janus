@@ -1,0 +1,19 @@
+{
+ "errors": [
+  {
+   "message": "internal error",
+   "path": [
+    "reportComment"
+   ],
+   "extensions": {
+    "code": 0
+   }
+  }
+ ],
+ "data": {
+  "reportComment": null
+ },
+ "extensions": {
+  "traceID": "99cdd7ad94a6572283febc1b3d988b7e"
+ }
+}
