@@ -56,6 +56,7 @@ import {
   NotFoundError,
   NotAuthenticatedError,
   GatedContentError,
+  ParseError,
 } from "../../core/errors";
 import {
   RedditTransport,
@@ -245,6 +246,15 @@ function removalReasonOf(
   if (body === "[deleted]" || c.author.username === "[deleted]")
     return "user-deleted";
   return null;
+}
+
+/**
+ * A web page Reddit served whole that held nothing Janus could read: its
+ * markup changed, most likely. A route block, not "not found", so with
+ * "Web pages" first a read still moves on to JSON or the app API.
+ */
+function unreadablePage(what: "post" | "posts" | "comments"): ParseError {
+  return new ParseError(`Janus couldn't read the ${what} on Reddit's page.`);
 }
 
 function withParams(
@@ -512,7 +522,7 @@ export class RedditAdapter implements SourceAdapter {
     if (c.cursor?.tag === "p" && communitySub)
       return this.feedFromPage(communitySub, query, c.cursor.value, c.signal);
     if (c.cursor?.tag === "w")
-      return this.listingFromWeb(c.cursor.value, "listing", c.signal);
+      return this.listingFromWeb(c.cursor.value, "listing", c.signal, true);
     if (communitySub)
       return this.feedFromPage(communitySub, query, undefined, c.signal);
     // Home, r/all, r/popular, a multi: the reddit.com page at the same path
@@ -546,7 +556,10 @@ export class RedditAdapter implements SourceAdapter {
     const parsed = parseListingPartial(html);
     if (!parsed.items.length && /blocked by network security/i.test(html))
       throw new ForbiddenError("Reddit blocked this feed.");
-    if (!parsed.items.length) noteEmptyPage("listing", html);
+    if (!parsed.items.length) {
+      noteEmptyPage("listing", html);
+      if (!after) throw unreadablePage("posts");
+    }
     return {
       items: this.remember(parsed.items),
       nextCursor:
@@ -562,7 +575,7 @@ export class RedditAdapter implements SourceAdapter {
    */
   private readonly postMeta = new Map<
     JanusId,
-    { sub: string; permalink?: string }
+    { sub: string; permalink?: string; comments?: number }
   >();
   private remember(posts: Post[]): Post[] {
     for (const p of posts) {
@@ -570,6 +583,9 @@ export class RedditAdapter implements SourceAdapter {
       this.postMeta.set(p.id, {
         sub: p.community.name,
         permalink: p.permalinkRoute?.params?.permalink,
+        // A thread page with no comments for a post that has some is a
+        // page Janus failed to read, not an empty thread.
+        comments: p.commentCount,
       });
     }
     while (this.postMeta.size > 2000) {
@@ -625,7 +641,7 @@ export class RedditAdapter implements SourceAdapter {
   /** Comments read off a post's web page by getPost, for getComments. */
   private readonly webComments = new Map<
     string,
-    { items: Comment[]; topLevel?: LoadMoreRef }
+    { items: Comment[]; topLevel?: LoadMoreRef; expected: number }
   >();
 
   /**
@@ -682,10 +698,15 @@ export class RedditAdapter implements SourceAdapter {
     path: string,
     op: RouteOp,
     signal?: AbortSignal,
+    /** A later page: an empty one is the end of the list. */
+    continued = false,
   ): Promise<Page<Post>> {
     const html = await this.webPage(path, signal);
     const parsed = parseListingPartial(html);
-    if (!parsed.items.length) noteEmptyPage(op, html);
+    if (!parsed.items.length) {
+      noteEmptyPage(op, html);
+      if (!continued) throw unreadablePage("posts");
+    }
     return {
       items: this.remember(parsed.items),
       nextCursor:
@@ -702,9 +723,14 @@ export class RedditAdapter implements SourceAdapter {
     const native = base36(parseId(id).nativeId);
     const html = await this.webPage(`/comments/${native}/`);
     const post = parseListingPartial(html).items[0];
-    if (!post) throw new NotFoundError("Post not found.");
+    // The page came back but held no post Janus could read: Reddit changed
+    // its markup, more likely than the post being gone (that's a 404).
+    if (!post) {
+      noteEmptyPage("comments", html);
+      throw unreadablePage("post");
+    }
     const { items, topLevel } = parseCommentsPartial(html, id);
-    this.webComments.set(id, { items, topLevel });
+    this.webComments.set(id, { items, topLevel, expected: post.commentCount });
     return this.remember([post])[0];
   }
 
@@ -723,6 +749,8 @@ export class RedditAdapter implements SourceAdapter {
     const kept = this.webComments.get(postId);
     if (kept) {
       this.webComments.delete(postId);
+      if (!kept.items.length && kept.expected > 0)
+        throw unreadablePage("comments");
       return {
         items: await this.withTopLevelMore(
           kept.items,
@@ -741,6 +769,8 @@ export class RedditAdapter implements SourceAdapter {
   private async profileFromWeb(
     path: string,
     signal?: AbortSignal,
+    /** A later page: an empty one is the end of the list. */
+    continued = false,
   ): Promise<Page<Post | Comment>> {
     let html = await this.webPage(path, signal);
     let parsed = parseProfileListing(html);
@@ -756,7 +786,10 @@ export class RedditAdapter implements SourceAdapter {
       );
       parsed = parseProfileListing(html);
     }
-    if (!parsed.items.length) noteEmptyPage("user", html);
+    if (!parsed.items.length) {
+      noteEmptyPage("user", html);
+      if (!continued) throw unreadablePage("posts");
+    }
     this.remember(parsed.items.filter((i): i is Post => "title" in i));
     return {
       items: parsed.items,
@@ -929,7 +962,11 @@ export class RedditAdapter implements SourceAdapter {
     const parsed = parseCommentsPartial(html, postId);
     if (!parsed.items.length && /blocked by network security/i.test(html))
       throw new ForbiddenError("Reddit blocked this thread.");
-    if (!parsed.items.length) noteEmptyPage("comments", html);
+    if (!parsed.items.length) {
+      noteEmptyPage("comments", html);
+      if ((this.postMeta.get(postId)?.comments ?? 0) > 0)
+        throw unreadablePage("comments");
+    }
     return {
       items: await this.withTopLevelMore(
         parsed.items,
@@ -1961,10 +1998,9 @@ export class RedditAdapter implements SourceAdapter {
       json: (c) => this.userContentFromJson(name, section, page.limit, c),
       // The profile's own web page: posts and comments, in order.
       page: (c) =>
-        this.profileFromWeb(
-          c.cursor?.tag === "w" ? c.cursor.value : `/user/${name}/${section}/`,
-          c.signal,
-        ),
+        c.cursor?.tag === "w"
+          ? this.profileFromWeb(c.cursor.value, c.signal, true)
+          : this.profileFromWeb(`/user/${name}/${section}/`, c.signal),
       accepts: { page: (c) => c.tag === "w" || restartable(c) },
     });
   }

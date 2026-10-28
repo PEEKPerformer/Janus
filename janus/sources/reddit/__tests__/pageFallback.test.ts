@@ -9,6 +9,7 @@ import {
 } from "../../../core/errors";
 import { RedditAdapter } from "../reddit-adapter";
 import { parseCommentsPartial } from "../shredditPage";
+import { postCommentsFixture } from "../__fixtures__/redditSamples";
 import {
   __resetRoutesForTests,
   clearRouteHealth,
@@ -142,6 +143,91 @@ describe("community feeds: Reddit's feed page when every JSON host refuses", () 
     // Every JSON host is cooling too: one probe of the first, no page.
     expect(urls).toEqual([
       "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
+    ]);
+  });
+});
+
+describe("with 'Web pages' first, a page that parses to nothing hands over", () => {
+  // Reddit changing its markup reads as an empty page. That is a route
+  // block (ParseError), not "not found" or an empty list, so the next
+  // route still answers.
+  beforeEach(() => setReadPreference("page"));
+  const blank = `<html>${"x".repeat(60_000)}</html>`;
+
+  it("a feed page with no posts", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? { data: { children: [], after: null } } : blank,
+    );
+    await adapter.getFeed({ communityId: rid("community", "pics") }, {});
+    expect(urls[0]).toContain("/svc/shreddit/community-more-posts/");
+    expect(urls[1]).toBe(
+      "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
+    );
+  });
+
+  it("a profile page with no posts or comments", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? { data: { children: [], after: null } } : blank,
+    );
+    await adapter.getUserContent(rid("user", "spez"), "comments", {});
+    expect(urls.filter((u) => u.includes(".json"))).toHaveLength(1);
+  });
+
+  it("a post page with no post", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? postCommentsFixture : blank,
+    );
+    const post = await adapter.getPost(rid("post", "t3_abc100") as JanusId);
+    expect(post.title).toBeTruthy();
+    expect(urls[0]).toBe("https://www.reddit.com/comments/abc100/");
+    expect(urls[1]).toMatch(/\/comments\/abc100\.json/);
+  });
+
+  it("a thread page with no comments, for a post that has some", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes("community-more-posts")
+        ? listingHtml
+        : u.includes(".json")
+          ? postCommentsFixture
+          : blank,
+    );
+    const feed = await adapter.getFeed(
+      { communityId: rid("community", "tifu") as JanusId },
+      {},
+    );
+    const post = feed.items.find((p) => p.commentCount > 0)!;
+    const before = urls.length;
+    const comments = await adapter.getComments(post.id, {});
+    expect(comments.items.length).toBeGreaterThan(0);
+    const asked = urls.slice(before);
+    expect(asked[0]).toContain("/svc/shreddit/comments/");
+    expect(asked[1]).toMatch(/\.json/);
+  });
+
+  it("a thread page with no comments is just empty when nothing says otherwise", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? new ForbiddenError() : blank,
+    );
+    // A post no feed has shown: its comment count is unknown.
+    expect(
+      await adapter.getComments(rid("post", "t3_quiet") as JanusId, {}),
+    ).toEqual({ items: [] });
+    expect(urls).toEqual([
+      "https://www.reddit.com/svc/shreddit/comments/r/all/t3_quiet",
+    ]);
+  });
+
+  it("a later page that's empty is the end of the list, not a block", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json") ? new ForbiddenError() : blank,
+    );
+    const page = await adapter.getFeed(
+      { listingType: "home" },
+      { cursor: "w:/svc/shreddit/feeds/home-feed?after=x" },
+    );
+    expect(page).toEqual({ items: [], nextCursor: undefined });
+    expect(urls).toEqual([
+      "https://www.reddit.com/svc/shreddit/feeds/home-feed?after=x",
     ]);
   });
 });
