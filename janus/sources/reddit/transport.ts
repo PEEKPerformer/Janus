@@ -14,7 +14,13 @@
  *   - a rate-limit pause: once Reddit 429s us, low-priority requests hold (or
  *     drop) until the window passes and interactive ones fail fast, then go
  *     out one probe at a time, instead of piling onto the ban,
- *   - typed errors instead of UI side effects (no Alert.alert in the data layer).
+ *   - typed errors instead of UI side effects (no Alert.alert in the data layer),
+ *   - a raw mode for Reddit's app API, whose errors don't follow HTTP: the
+ *     caller reads the status, headers and body of every answer but a 429
+ *     or a 5xx with retries left, and that API's own rate window stays out
+ *     of the shared one (`rateLimitSink`),
+ *   - no resend of a request that may have landed when repeating it would
+ *     repeat what it did (`idempotent: false`: a new comment, a report).
  *
  * It is deliberately PURE: the low-level fetch, the delay timer, and the
  * User-Agent are injected. In production the adapter injects Hydra's hard-won
@@ -36,11 +42,13 @@ import {
   RequestBudget,
   ambientPriority,
   cloneJson,
+  parseRateLimitHeaders,
   type DispatchContext,
   type RateLimitHeaders,
   type RequestBudgetOptions,
   type RequestPriority,
 } from "../../core/requestBudget";
+import { preflight, redirected } from "./routeMarks";
 import { REDDIT_USER_AGENT } from "./userAgent";
 /** Minimal response contract; Hydra's SafeFetchResponse satisfies it. */
 export interface HttpResponse {
@@ -205,6 +213,42 @@ export function parseRetryAfter(header: string | null): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
+const stripQuery = (url: string) => url.split(/[?#]/)[0];
+
+/**
+ * The headers a raw response keeps when the low-level fetch can't list
+ * them (only `get`): what the app API's client reads.
+ */
+const RAW_HEADER_NAMES = [
+  "content-type",
+  "retry-after",
+  "location",
+  "x-ratelimit-remaining",
+  "x-ratelimit-used",
+  "x-ratelimit-reset",
+  "x-reddit-loid",
+];
+
+/** A response's headers as a plain object with lower-cased names. */
+function headerSnapshot(
+  headers: HttpResponse["headers"],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const each = (headers as { forEach?: unknown }).forEach;
+  if (typeof each === "function")
+    (each as (fn: (value: string, name: string) => void) => void).call(
+      headers,
+      (value, name) => {
+        out[name.toLowerCase()] = value;
+      },
+    );
+  for (const name of RAW_HEADER_NAMES) {
+    const value = out[name] ?? headers.get(name);
+    if (value != null) out[name] = value;
+  }
+  return out;
+}
+
 export function errorForStatus(
   status: number,
   retryAfterSec?: number,
@@ -277,12 +321,24 @@ export class RedditTransport {
         ...options,
         priority: options.priority ?? priority,
       });
+    Object.defineProperty(view, "priority", { value: priority });
     return view;
   }
 
+  /**
+   * The tier an {@link at} view tags its requests with (undefined on the
+   * transport itself). The app API checks its own rate window against it
+   * before it sends anything.
+   */
+  get priority(): RequestPriority | undefined {
+    return undefined;
+  }
+
   request<T = unknown>(url: string, options: RequestOptions = {}): Promise<T> {
+    // Nothing goes out, so a write route without a modhash (a session
+    // restored through the app API has none) lets the next route try.
     if (options.requireAuth && !options.auth?.modhash) {
-      return Promise.reject(new NotAuthenticatedError());
+      return Promise.reject(preflight(new NotAuthenticatedError()));
     }
     // Reddit's page partials answer 406 to a request that doesn't ask for
     // the partial format the way reddit.com's own loader does.
@@ -307,7 +363,10 @@ export class RedditTransport {
         priority,
         key,
         signal: options.signal,
-        clone: options.parse === "text" ? undefined : cloneJson,
+        clone:
+          options.parse === "text" || options.parse === "raw"
+            ? undefined
+            : cloneJson,
       },
     );
   }
@@ -320,6 +379,9 @@ export class RedditTransport {
   ): Promise<T> {
     if (attemptNo > 0) ctx.noteRetry();
     const req = this.buildRequest(options);
+    // A request that may have landed is never sent twice when resending it
+    // could repeat what it did (a new comment, a report).
+    const mayResend = options.idempotent !== false;
 
     let res: HttpResponse;
     try {
@@ -327,7 +389,7 @@ export class RedditTransport {
     } catch (e) {
       // Network/timeout. AbortError should propagate, not retry.
       if (e instanceof Error && e.name === "AbortError") throw e;
-      if (attemptNo < this.opts.maxRetries) {
+      if (mayResend && attemptNo < this.opts.maxRetries) {
         await this.backoff(attemptNo);
         return this.attempt<T>(url, options, attemptNo + 1, ctx);
       }
@@ -338,9 +400,25 @@ export class RedditTransport {
 
     // Every response (any status) feeds the budget its x-ratelimit-* headers;
     // a 429 pauses it (Retry-After, else the window's reset, else a default).
-    const seen = ctx.report(res.status, (n) => res.headers.get(n));
+    // A host with its own window (gql-fed) keeps its x-ratelimit-* out of
+    // the shared one, which would otherwise flip between two servers'
+    // numbers, except on a 429, whose reset the budget's pause needs.
+    const header = (n: string) => res.headers.get(n);
+    const sink = options.rateLimitSink;
+    const seen = ctx.report(
+      res.status,
+      sink && res.status !== 429
+        ? (n) => (/^x-ratelimit-/i.test(n) ? null : header(n))
+        : header,
+    );
+    if (sink)
+      try {
+        sink(parseRateLimitHeaders(header), res.status);
+      } catch {
+        /* the sink's failure never changes the outcome */
+      }
 
-    if (res.ok) {
+    if (res.ok && options.parse !== "raw") {
       if (options.parse === "text") return (await res.text()) as unknown as T;
       try {
         return await res.json<T>();
@@ -348,11 +426,15 @@ export class RedditTransport {
         // A 200 page where JSON was expected: a login wall (old.reddit's
         // redirect lands on one), a block or a JS check. A ParseError is a
         // route block (routes.ts), so the next host gets the read, never
-        // a bare SyntaxError that ends it.
-        throw new ParseError(
+        // a bare SyntaxError that ends it. Reached through a redirect, the
+        // request itself never got an answer, so even a write may move on.
+        const e = new ParseError(
           "Reddit sent a web page where data was expected.",
           res.url,
         );
+        throw res.url && stripQuery(res.url) !== stripQuery(url)
+          ? redirected(e)
+          : e;
       }
     }
 
@@ -384,9 +466,24 @@ export class RedditTransport {
       await this.backoff(attemptNo, retryAfter);
       return this.attempt<T>(url, options, attemptNo + 1, ctx);
     }
-    if (isRetryableStatus(res.status) && attemptNo < this.opts.maxRetries) {
+    if (
+      mayResend &&
+      isRetryableStatus(res.status) &&
+      attemptNo < this.opts.maxRetries
+    ) {
       await this.backoff(attemptNo, retryAfter);
       return this.attempt<T>(url, options, attemptNo + 1, ctx);
+    }
+    // The caller reads the status and body itself (the app API answers a
+    // bad variable with a 400 and a JSON body, a bad token with a 403 page).
+    if (options.parse === "raw") {
+      const raw: RawResponse = {
+        status: res.status,
+        text: await res.text(),
+        url: res.url,
+        headers: headerSnapshot(res.headers),
+      };
+      return raw as unknown as T;
     }
     throw errorForStatus(res.status, retryAfter);
   }
@@ -417,11 +514,13 @@ export class RedditTransport {
       headers["Content-Type"] = "application/x-www-form-urlencoded";
     }
 
-    return {
+    const req: HttpRequest = {
       method: options.method ?? "GET",
       headers,
       body,
       signal: options.signal,
     };
+    if (options.timeoutMs !== undefined) req.timeoutMs = options.timeoutMs;
+    return req;
   }
 }
