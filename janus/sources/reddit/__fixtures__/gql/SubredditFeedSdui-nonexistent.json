@@ -1,0 +1,22 @@
+{
+ "errors": [
+  {
+   "message": "Resource not found",
+   "path": [
+    "subredditV3",
+    "elements"
+   ],
+   "extensions": {
+    "code": "NOT_FOUND"
+   }
+  }
+ ],
+ "data": {
+  "subredditV3": {
+   "elements": null
+  }
+ },
+ "extensions": {
+  "traceID": "7a735d2972ad83d4738127c53e609c0e"
+ }
+}

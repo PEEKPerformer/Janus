@@ -1,0 +1,258 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 8,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": [
+          "CARD",
+          "CLASSIC"
+         ]
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sortcell",
+       "groupRecommendationContext": null,
+       "id": "c29ydGNlbGw=",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Ralph--Hinkley",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#BF0022FF"
+         },
+         "createdAt": "2026-10-28T15:32:29.871000+0000",
+         "detailsLink": "Ralph--Hinkley",
+         "detailsString": "u/Ralph--Hinkley",
+         "iconPath": "https://styles.redditmedia.com/t5_5s40x6/styles/profileIcon_g9hc56gk2wbh1.jpeg?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0dba484bc0a2983deb1e82896618c1f0d9eb1d63",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHJibGk=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": "youtube",
+         "mediaPath": "https://www.youtube.com/watch?v=yJyQXGynwsg",
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHJibGk=",
+         "isVisited": false,
+         "title": "Woody Harrelson explains how much Exxon loves you."
+        },
+        {
+         "__typename": "YoutubeCell",
+         "createdAt": "2026-10-28T15:32:29.871000+0000",
+         "id": "WW91dHViZUNlbGwtdDNfMXhocmJsaQ==",
+         "isAdPost": false,
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/_C6-_r5-OjF9epgAY2LrI71piX_VrUFCPBUvjqzl5Qs.jpeg?width=480&auto=webp&s=eae832656bcb0228db5fc03ca73d3677c53f57fc",
+          "size": {
+           "height": 360,
+           "width": 480
+          }
+         },
+         "title": "Woody Harrelson explains how much Exxon loves you.",
+         "video": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://www.youtube.com/watch?v=yJyQXGynwsg",
+          "size": {
+           "height": 200,
+           "width": 356
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 6,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhyYmxp",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 220,
+         "shareCount": 17,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "YoutubeCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhrbli",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhocmJsaQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "id": "community_recommendation_v3:_recommendations_dDVfMnlseHp0NV8ycXFqY3Q1XzMyYWJmdDVfMnUzdGF0NV8ydHFsenQ1XzJxaDE2dDVfMnFoNmV0NV8ycW50c3Q1XzJxZ3p0dDVfMnFoM3M="
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/AlertTangerine",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#BF0022FF"
+         },
+         "createdAt": "2026-10-28T10:11:38.619000+0000",
+         "detailsLink": "AlertTangerine",
+         "detailsString": "u/AlertTangerine",
+         "iconPath": "https://preview.redd.it/snoovatar/avatars/be252f00-cd32-4074-b541-6497825aa5f1-headshot.png?width=64&height=64&auto=webp&s=3a227c36a724700db206f62db3f65017f395ba2d",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGsycHQ=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": "youtube",
+         "mediaPath": "https://www.youtube.com/shorts/POn16xtioaY",
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGsycHQ=",
+         "isVisited": false,
+         "title": "Egyptian Border With Gaza"
+        },
+        {
+         "__typename": "YoutubeCell",
+         "createdAt": "2026-10-28T10:11:38.619000+0000",
+         "id": "WW91dHViZUNlbGwtdDNfMXhoazJwdA==",
+         "isAdPost": false,
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/XotD__jSRPAS0g5ivr3v-U0RtYv7Aeg8kY3alpMD24M.jpeg?width=480&auto=webp&s=7d34cdebe6d66beed8608ed225fecaf63d724bd0",
+          "size": {
+           "height": 360,
+           "width": 480
+          }
+         },
+         "title": "Egyptian Border With Gaza",
+         "video": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://www.youtube.com/shorts/POn16xtioaY",
+          "size": {
+           "height": 200,
+           "width": 113
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 526,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhrMnB0",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 489,
+         "shareCount": 11,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "YoutubeCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhk2pt",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoazJwdA==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhoazJwdA=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "7bd0963252d81ce11db9fab0701edd68"
+ }
+}

@@ -1,0 +1,455 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 7,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/tragopanic",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-14T22:48:30.525000+0000",
+         "detailsLink": "tragopanic",
+         "detailsString": "u/tragopanic",
+         "iconPath": "https://styles.redditmedia.com/t5_3kici/styles/profileIcon_snooc32509c3-18e5-4c1e-a20e-e71baf04e630-headshot.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=bab0fdcb658d1f23c3eb8d6ce522139cad0689b0",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4NjVpa3M=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "MOD",
+          "PINNED"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4NjVpa3M=",
+         "isVisited": false,
+         "title": "Enter the Pics Halloween Photo Contest!"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": null,
+          "template": {
+           "backgroundColor": null,
+           "id": "f988392c-41f4-11ea-856e-0e3f43166111",
+           "isEditable": false,
+           "textColor": "DARK",
+           "type": "text"
+          },
+          "text": "Contest",
+          "textColor": "DARK",
+          "type": "text"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4NjVpa3M="
+        },
+        {
+         "__typename": "PreviewTextCell",
+         "id": "UHJldmlld1RleHRDZWxsLXQzXzF4NjVpa3M=",
+         "isRead": false,
+         "text": "It's a Halloween Photo Contest! Post your best costume, carved pumpkin, spooky decor, or other Halloween related photo in a top-level comment in this thread. Photos must be your own original content and not AI! For bonus points, tell us a little about your submission. (You may enter as many images a"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 34,
+         "crosspostCount": 1,
+         "id": "QWN0aW9uQ2VsbC10M18xeDY1aWtz",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 24,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "PreviewTextCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1x65iks",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXg2NWlrcw==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Top_Lime1820",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-28T05:46:24.861000+0000",
+         "detailsLink": "Top_Lime1820",
+         "detailsString": "u/Top_Lime1820",
+         "iconPath": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_2.png",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGZ4NGU=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGZ4NGU=",
+         "isVisited": false,
+         "title": "President Chapo of Mozambique meets President Putin of Russia"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": null,
+          "template": {
+           "backgroundColor": null,
+           "id": null,
+           "isEditable": false,
+           "textColor": "DARK",
+           "type": "text"
+          },
+          "text": "Politics",
+          "textColor": "DARK",
+          "type": "text"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4aGZ4NGU="
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4aGZ4NGU=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=1080&auto=webp&s=aa7d9a4078153db15615e0d92f2493c1f6c4b68a",
+          "size": {
+           "height": 1502,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 793,
+         "crosspostCount": 7,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhmeDRl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 13423,
+         "shareCount": 376,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhfx4e",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoZng0ZQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/ChristineHMcConnell",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-28T16:10:48.870000+0000",
+         "detailsLink": "ChristineHMcConnell",
+         "detailsString": "u/ChristineHMcConnell",
+         "iconPath": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_1.png",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHNlY3o=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHNlY3o=",
+         "isVisited": false,
+         "title": "[OC] I Transformed my Victorian home into Monster House for Halloween!"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": null,
+          "template": {
+           "backgroundColor": null,
+           "id": null,
+           "isEditable": false,
+           "textColor": "DARK",
+           "type": "text"
+          },
+          "text": "Halloween",
+          "textColor": "DARK",
+          "type": "text"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4aHNlY3o="
+        },
+        {
+         "__typename": "GalleryCell",
+         "height": 274,
+         "id": "R2FsbGVyeUNlbGwtdDNfMXhoc2Vjeg==",
+         "pages": [
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=1080&auto=webp&s=1f25a407e7afdd17e0377a8b6388492277a115c5",
+            "size": {
+             "height": 738,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=1080&auto=webp&s=0d602eff3c0392b8866cb2dce14e4778aa0150bd",
+            "size": {
+             "height": 738,
+             "width": 1080
+            }
+           }
+          }
+         ]
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 63,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhzZWN6",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 1535,
+         "shareCount": 49,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "GalleryCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhsecz",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoc2Vjeg==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/lazycarrotcake",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-28T10:46:51.721000+0000",
+         "detailsLink": "lazycarrotcake",
+         "detailsString": "u/lazycarrotcake",
+         "iconPath": "https://styles.redditmedia.com/t5_25ae0x/styles/profileIcon_snoo883a949f-2e84-4409-8797-c91e8b60f912-headshot-f.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=cf8fca8cdeaed24f295d7bdf0b57f6ca30a1c23a",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGtvemU=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGtvemU=",
+         "isVisited": false,
+         "title": "Alishan, Taiwan as seen from a hollow tree"
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4aGtvemU=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/38di3r1st6yh1.jpeg?width=1080&auto=webp&s=a71815a00ab84d0c352570eeaa283d23c9a3ae8c",
+          "size": {
+           "height": 1440,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 6,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhrb3pl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 293,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhkoze",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoa296ZQ==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhoa296ZQ=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "07e737cbcadd943b84b4ead1aa4521db"
+ }
+}

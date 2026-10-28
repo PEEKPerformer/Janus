@@ -1,0 +1,299 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 7,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Zoloft2026",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#373C3FFF"
+         },
+         "createdAt": "2026-10-28T16:53:39.396000+0000",
+         "detailsLink": "Zoloft2026",
+         "detailsString": "u/Zoloft2026",
+         "iconPath": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_0.png",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHRsMHQ=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHRsMHQ=",
+         "isVisited": false,
+         "title": "Who would you rather sit next to on a subway?"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": "[{\"e\":\"text\",\"t\":\"📊 Demographics\"}]",
+          "template": {
+           "backgroundColor": "#0079D3",
+           "id": "faecd992-1563-11eb-8185-0e13ea6d3ddf",
+           "isEditable": false,
+           "textColor": "LIGHT",
+           "type": "richtext"
+          },
+          "text": "📊 Demographics",
+          "textColor": "LIGHT",
+          "type": "richtext"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4aHRsMHQ="
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 11,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGh0bDB0",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 0,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhtl0t",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhodGwwdA==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Alternative-Wind-703",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#373C3FFF"
+         },
+         "createdAt": "2026-10-28T16:46:03.756000+0000",
+         "detailsLink": "Alternative-Wind-703",
+         "detailsString": "u/Alternative-Wind-703",
+         "iconPath": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_5.png",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHRkaHo=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHRkaHo=",
+         "isVisited": false,
+         "title": "What is your favorite sci-fi movie between these four?"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": "[{\"e\":\"text\",\"t\":\"🎬 Movies and TV\"}]",
+          "template": {
+           "backgroundColor": "#0079D3",
+           "id": "8d3908f6-75dd-11ea-85b6-0e1ae37cd285",
+           "isEditable": false,
+           "textColor": "LIGHT",
+           "type": "richtext"
+          },
+          "text": "🎬 Movies and TV",
+          "textColor": "LIGHT",
+          "type": "richtext"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4aHRkaHo="
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 0,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGh0ZGh6",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 1,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhtdhz",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhodGRoeg==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/OCCULTGOBLIN",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#373C3FFF"
+         },
+         "createdAt": "2026-10-28T15:11:18.377000+0000",
+         "detailsLink": "OCCULTGOBLIN",
+         "detailsString": "u/OCCULTGOBLIN",
+         "iconPath": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfZjYwN2U4YWNiOTM4MmMyNWJmNjhiYmQwMjI5Y2IxZmJiNDU5YzcyN180NQ_rare_3f867a65-f86b-49dd-a5b0-3d5c6717ddda-headshot.png?width=64&height=64&auto=webp&s=0e66cae0ccda086be52c18b46f9b191fa9294c57",
+         "iconShape": "HEX",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHFxYmo=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHFxYmo=",
+         "isVisited": false,
+         "title": "How do you start your day?"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": "[{\"e\":\"text\",\"t\":\"🙂 Lifestyle\"}]",
+          "template": {
+           "backgroundColor": "#0079D3",
+           "id": "d41920a2-2246-11ea-83a9-0e1b2e4f41c1",
+           "isEditable": false,
+           "textColor": "LIGHT",
+           "type": "richtext"
+          },
+          "text": "🙂 Lifestyle",
+          "textColor": "LIGHT",
+          "type": "richtext"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4aHFxYmo="
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 26,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhxcWJq",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 0,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhqqbj",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhocXFiag==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhocXFiag=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "261ec94be118e9a64958e940d3c7ef9a"
+ }
+}

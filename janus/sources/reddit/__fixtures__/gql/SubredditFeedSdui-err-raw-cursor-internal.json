@@ -1,0 +1,22 @@
+{
+ "errors": [
+  {
+   "message": "internal error",
+   "path": [
+    "subredditV3",
+    "elements"
+   ],
+   "extensions": {
+    "code": 0
+   }
+  }
+ ],
+ "data": {
+  "subredditV3": {
+   "elements": null
+  }
+ },
+ "extensions": {
+  "traceID": "34508a68bafce8343d620ebd97258759"
+ }
+}

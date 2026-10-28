@@ -1,0 +1,871 @@
+{
+ "data": {
+  "allV3": {
+   "elements": {
+    "dist": 6,
+    "pageInfo": {
+     "endCursor": "dDNfMXhoM3FjaA=="
+    },
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "id": "c29ydGNlbGw=",
+       "groupId": "sortcell",
+       "payload": null,
+       "adPayload": null,
+       "groupRecommendationContext": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": [
+          "CARD",
+          "CLASSIC"
+         ]
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ]
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "id": "dDNfMXhoNWIxOQ==",
+       "groupId": "t3_1xh5b19",
+       "payload": null,
+       "adPayload": null,
+       "groupRecommendationContext": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "id": "MetadataCell-t3_1xh5b19",
+         "createdAt": "2026-10-27T21:25:27.401000+0000",
+         "authorName": "u/Veshaad",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "detailsString": "r/PoursTea",
+         "detailsLink": "PoursTea",
+         "iconPath": "https://styles.redditmedia.com/t5_h4rtoz/styles/communityIcon_2k6jlrgxnerg1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=2e34862464cc00720e1e159ea2e4be5660a18589",
+         "iconShape": "ROUND",
+         "isJoinButtonShown": true,
+         "joinSubredditId": "t5_h4rtoz",
+         "isOverflowButtonHidden": false,
+         "mediaPath": null,
+         "mediaDomain": null,
+         "isRecommended": false,
+         "statusIndicators": [],
+         "isBrandAffiliate": false,
+         "modUserNoteLabel": null
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "TitleCell-t3_1xh5b19",
+         "title": "The second batch of records has been released.",
+         "isVisited": false
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "ImageCell-t3_1xh5b19",
+         "media": {
+          "__typename": "CellMediaSource",
+          "path": "https://preview.redd.it/fa9ouz7xu2yh1.jpeg?width=1080&auto=webp&s=bfd66a50f79e7b65e2e8addb450bec51507c54df",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "size": {
+           "width": 1080,
+           "height": 1192
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "id": "ActionCell-t3_1xh5b19",
+         "isScoreHidden": false,
+         "isModeratable": false,
+         "commentCount": 830,
+         "score": 63519,
+         "voteState": "NONE",
+         "shareCount": 416,
+         "crosspostCount": 9,
+         "isCrosspostable": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "isShareButtonHidden": false
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ]
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "id": "dDNfMXhoMXhscy1iZTIzYmU3MC00MTlkLTQ3NWEtYWM2Zi05YWI3MGI3ZWY1M2I=",
+       "groupId": "t3_1xh1xls",
+       "payload": null,
+       "adPayload": {
+        "__typename": "AdPayload",
+        "adLinkUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+        "ctaMediaColor": "",
+        "promoLayout": "DYNAMIC_PRODUCT",
+        "hasCsa": false,
+        "adInstanceId": "t3_1xh1xls-https://alb.reddit.com/i.gif?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b…[trimmed]",
+        "domain": "reddit.com",
+        "isCreatedFromAdsUi": true,
+        "callToAction": "Shop Now",
+        "impressionId": "6314592214353708736",
+        "isBlankAd": false,
+        "isSurveyAd": false,
+        "isInAppBrowserOverride": true,
+        "isVideo": false,
+        "adEvents": [
+         {
+          "__typename": "AdEvent",
+          "type": "IMPRESSION",
+          "url": "https://alb.reddit.com/i.gif?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QT…[trimmed]",
+          "encryptedTrackingId": null
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_VIEWABLE_IMPRESSION",
+          "url": "https://alb.reddit.com/i.gif?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QT…[trimmed]",
+          "encryptedTrackingId": null
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_VIEWABLE_WATCHED_6_SECS",
+          "url": "https://alb.reddit.com/i.gif?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QT…[trimmed]",
+          "encryptedTrackingId": null
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_VIEWABLE_WATCHED_15_SECS",
+          "url": "https://alb.reddit.com/i.gif?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QT…[trimmed]",
+          "encryptedTrackingId": null
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "GROUP_M_VIEWABLE",
+          "url": null,
+          "encryptedTrackingId": "sLvCuenAjROo1dTMEfOnXjU4kE1Gs9fInU091GqSsbHXN-tnbbeJaC5tORS_hNgm9eR_3yVsGPM1oW9BV5rTBJ2zncnxZiewQEHEpbb0e_qxlB_nGxAsXJLcHRv0e_-4ifEIqmC2TU76w6h4RRGbBvq4KCWaVrod…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_100",
+          "url": null,
+          "encryptedTrackingId": "zBWe-pP11S7LlB-h9sq31TJMmqanWSRuOfstW_WCTKPqWNivfCM6RQyFSr-YpOq3vmjTz2n_Bdg3w8z60cviY_3FW4KTW5az59NCvl1wbnr8sDsjUweJn3UQ1dNxDyyEp8psHhagrqP1WUMxBwVmTc9w532zbf5c…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "PRODUCT_IMPRESSION",
+          "url": null,
+          "encryptedTrackingId": "miRg7UxwUBGbo8ye-YnDMNPfL2ACVCIAakluYDuZ0ZwVBwKY9M0FyejSWkAN7WM2LyLxEy_DSAekdzuNFzRe-iOuGzJsHVGHwWbDGuY88aFT-dYB57qoWHetHHQPCKxZwqvgXhUtJOJvudGUpbYqxmmaBsWQfsjv…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "ENGAGED_CLICK",
+          "url": null,
+          "encryptedTrackingId": "Cphw_aKKoNGk0L4L5tDy1oW6oUs6HWr95L6IMwRfqAl5bKzfAHeNosPzVDydn8i5vdFvDrzR7f_pV74Gx-6IPd33wWq07YVLBmjImWUQSfWbzAFM3SSjMH-JskFqhUs1ck-5XXTTh_GATYh1Ez5pZ5EXIra8gueZ…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_95",
+          "url": null,
+          "encryptedTrackingId": "WoW7IYqWv_l34vi5Ux-sDKabTpaHvJISt2XrG61fUN1WaM4WKpb_Rp1lHWHDyu57pWLhZeKBjO9aSgn2s53mtblSQY5isb0pOe61xNyPgCI-RtX9arcXL7De5NBYQTEggnP2LGmO9gZreQLlSUTaGz3kOCAX-k-8…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "PRODUCT_CLICK",
+          "url": null,
+          "encryptedTrackingId": "AVPP6zxYL_QC1OB8MFyus5vl0YF75J9yh-49GIfRwVyRFb5N-2tXpQBP5whrAQXEcaYKxNH8kMX6Ri74F-k1K265dXdb-wxANoo2GmoImTvBVELJfeIE7b5gy6tk2GDzul257wMn1e30sANxRUB9L-AFhp7GoYGH…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_10_SECS",
+          "url": null,
+          "encryptedTrackingId": "v6st0BZVsBH6_6175VlFVS_ySOA1vhEQS6vQu3eJBpYiCDoDai2_JRJHy5adK4-UKR6ehcUkou4q19zB9sTezS9WYaaxlcuzmUmBxPPKXafzWpNlqEXoXzbjf7PVfDFclm7s1h7jw5QPDO9R5ZGFbUPqNm0n9pw1…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIEWABLE_IMPRESSION",
+          "url": null,
+          "encryptedTrackingId": "MgMUFtJ7ReABZkcLTlOcgUOIr7CDZsgkZvWuOoFNnCFW4q4prTVFIOyqE91NC15050wt4vgglom2iyktPdjQYmeLz_n_To0iM8fexe-ggkI8cKnWr25cLsIjDvLPNNIcFwREgJomVpQBB4N0ETkhfdwCz5L28uXb…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VENDOR_FULLY_IN_VIEW",
+          "url": null,
+          "encryptedTrackingId": "Ss2h__w_nMUiJ3gv7F4ii_yd7wOsuEFKIBTmLG0vYcLzztif3QjQObCN4luuiZh770TFfUGS5a_vQmPMehgfJX5OciMANgDRSOiP1TiWfZ_A9-gQaIllhH2G291zLgs5wWHBpS2AZiMVI4uYbeWhdURj6n3LewJ0…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "DOWNVOTE",
+          "url": null,
+          "encryptedTrackingId": "nZcl_oOXgk7oAKK5Vv6fXHGJzyRDKGwjVkXQ-Snyd5ViJicjyp86zOGco1HyCfNtDp3N_0GVQj0BenQYhLaBP4US7NFo_meqFd6HfKvpTThKSgIxdnSQ5VjRksC7d4mCh1y0OjwnkX-ilY_zOLGU5tnvKLUnDDFi…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "COMMENT",
+          "url": null,
+          "encryptedTrackingId": "FQjg2Z_d7j1ATQ2heJ0ElAY3UEsczDzIBMegA1Ki_RVqpdqqJKQ1NM-ycVBqWUOZjq9UWhu1P-kDZ6ndmEJBl5_K02W8Jtj3znA_2rDSR7YttTgSMyeukolbSyoL_WpgZ2OoIdsbm2gGG2vSnigdd8eVAwQn7NRr…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "UNLOAD",
+          "url": null,
+          "encryptedTrackingId": "wbsvV-0-cXymR7qshAlUHZ-JT8kay3V4TFDLpI6dfGSLsS2gS65ezQWifC49DutBjopqdx3sGURI48ZW1kqgyn-1M5E9jhCfsVPUl7ShPH6JpksimFMKIWpMr7fbCS8qngG4bPwjVv1qIAer16bQG5tRDgdvtoek…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "MRC_VIDEO_VIEWABLE_IMPRESSION",
+          "url": null,
+          "encryptedTrackingId": "NkzjlDgXtNAhf68PaFobLQdaynLJBP75XcqtpFwkR3ShSCQsukO4xMi6W3LADNF8XqisnWLuCOwDaeoZtxgyIJ5LVWTECx-oTIte5tXK88XfOsjR_UgBrUh3cNeHP4PuQqCFhLisMvHx39ZoLnAB3ahHlAdEY8bU…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_STARTED",
+          "url": null,
+          "encryptedTrackingId": "6ABsbKDjbKwcGzMtD6BNriDccrPBQtrVFXRnrE8tiHbD1Sv710GMG5csKy3QSECmVWU5XzUzJcWgDuTiCizxspLc5Fw-DMRWidyRKvV8DC_AMMB4hr0ZG_NH0SjvpKi7PEE2fPufKG6acS5boq3GV64p2Us8Ri2T…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_50",
+          "url": null,
+          "encryptedTrackingId": "m3b4Pw3hFiuSOZTG-YP3LFTh2I0w-ZRnTLO3iL4SgkaWw1zGK48EwBiVqfjPEhLjfeGbn4ZDsTpN2wawcjAyBeY-Y-zL9f6sK--v2YwZk1zBNSf-MWLvyUbhkfhFUp7OiDG4I6ONCvINxUZQ2BNTUVGZ6qGKKyhF…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_PLAYED_EXPANDED",
+          "url": null,
+          "encryptedTrackingId": "HHZMg5YI3i47EHgbVqRlXpdqqI7IiMnCw9BNc7wi_qfK6S9QJa1R6IkOhqIoKAmWTZmWC25941t7XQZZLPlnXtooWo5EZMexcN3VsKiWFMGxDiWFWekMKI_XhirT-jIqYntfiyKKFsjUFCSn39XprXkrPEY0tPs4…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "COMMENTS_VIEW",
+          "url": null,
+          "encryptedTrackingId": "j5Iy-sVz98aKwDACMn5wqSS0ai5Unq7cs9r9VOlvGwjuRQlU6YRoBIcelcbrU86G5IqjT7A5q54dxv-eXbmp6ozTEywIsZeMRNhMdwu_4brQruCRjQGAmNYyb0C7Oiuebw9E1gQgDzTwY6JeBrUr8eEzyGhMIRHh…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_5_SECS",
+          "url": null,
+          "encryptedTrackingId": "I10tfBxr8gRmTagP0vn6LYeax3loymL7wW132qGZGez5lb5nKUGrN_9LpZe7drh_HuBUYcQIyWBz3uB9wHnIElPuaJXzyNR_M-8mnm-w-5QRF300Nn7WjuwR754wrYVuBHBkttMcM6V_BBqTPU7aG8pfwmYqQ9z-…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "UPVOTE",
+          "url": null,
+          "encryptedTrackingId": "aTRPnUu_xNLpEMPFEnLLBKFt5b-ZHgUipiU4PZ5rUrHVlmExQltHMSCunjMWjSRX-bJUtCaqTQ3ceee-ixvjxCh2Ij0KKgZgZTDoTyXOUJ1CTEwpSxQ17kA4TUwjb3YlislqazIv6b0xP0zLU3w3FgxxdrFgOp7h…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "COMMENT_DOWNVOTE",
+          "url": null,
+          "encryptedTrackingId": "eH_UweIbePK0Hi2x9iHKEBV8_SlDQc81txZgZTdg-1OpXEns1U9YBZcjqKlok-vB5dZzK_Oce7pjMeIji_2MkbZDA8gNxlbDoL6cbaC0Tym33npK7I4PTq5EH5HlzSewQP9S-rPQv_mBZT5w7FXcjHJcdqst_9Bl…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_FULLY_VIEWABLE_IMPRESSION",
+          "url": null,
+          "encryptedTrackingId": "moC_cOg4y5RE8vMynKNMn4mMEl8BsgOVXiym0lKIQTGGYemLZpp5TWvEic41i8XdvAHOfcFg9fNMtRzdCFjC2bCNui6ul82hmD3q078lAkMqlbCkjOEjEnAYZA7jP1iXYpXNyZG7FbcTzprwy8xhOZHg7EGQVXra…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_3_SECS",
+          "url": null,
+          "encryptedTrackingId": "qwwvpsniTr547yJxT2Jhw9C3yii8SjYTG-gAQlH5nAY4htr3x0Tjd_n_-WyJlzN-sYaIYwYiIf_MHVBIg8xAl2LV5PL39uTbIhEq10uoufuOhuuQZ2s4KjHgOMvdJdTUFqniSq_TuTNGY4fxrV-XbouIKA2-op8-…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VENDOR_FULLY_IN_VIEW_15_SECS",
+          "url": null,
+          "encryptedTrackingId": "QgNFsRPOcsrzgV85GGCZMpnP7K30fd92sPa-rEn1B70oP548ZEFyS6_o9zi7DwgIYno8eRetHUYYQDAbjJBBpk1WwVpm1cE6xO5J0Fa_VcVS8YcXxmk4lEcqe0A-JcPEHMEQqy1bUVwWRnqJXjSSt5Uvpz3-NFF5…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VENDOR_FULLY_IN_VIEW_5_SECS",
+          "url": null,
+          "encryptedTrackingId": "ppWnQCTd4rgvq3pX6eBWqJodiAIqrk7kNf0znDvSRAvx69XQ3YYCnYDFvM5mkIiHXknlQxpXPSdrawYVq66Z7aCv5jgJqNn2J8485jfG0iEo5UtkmOCklgd_cK57rWgKnJpjHWbmz1MU9TDcICrNAkjY19023943…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_25",
+          "url": null,
+          "encryptedTrackingId": "3BJU55iXT6lLHo9ACzBF4bMDMafllNRq_ZWYrU8mzTTNXnoTDXcIv2S-00n1a-bQD0-ZImv2AUe5xaRXUvikUB2FVraNMODS57OKvj0g6hqHjq3vUMEriBZhnODznwy6091FpfMfdhD02_2Pi0GWX1Pg60buCNZk…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_PLAYED_WITH_SOUND",
+          "url": null,
+          "encryptedTrackingId": "PSCDhCg-nm0miT1T1ziPL7RmNa6Y9AJOwbUCGxrWtFwkFqqGMWy2YmmOdEzjhBcCcktanS-b0c0_Fou4U-8drpyWaf1D8vjj1DG1tQwdJEXjFi_m-nTwdOsrP0WQPTa4VOthWQz4NYLBt4jeHLDFG7PA3hF3R3dz…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_GROUP_M_VIEWABLE",
+          "url": null,
+          "encryptedTrackingId": "27lWn3YZmOjhfg5LqV5i5AzYHAZGOuytS9rMKtYvR9bQr40PDQzYjefG11PXpdpHOdArK4sB5F1vmk9kFpVTqdsiSLefwyzlIf4v6LvsAifqBU333hec6GESEViBLX1Diac1vcdnAJrcv7OYnYsQ9NHBy7pqRPNH…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_VENDOR_FULLY_VIEWABLE_50",
+          "url": null,
+          "encryptedTrackingId": "2kxe71b-mDB4rla13HOeC-Fqh9zo-0-lsSwnOzj9pdxFYi6ucfe_ZocsFiYuAw3KahiLnszeQ-Y8EPJ9yTGZe12c60JAkpqHLL9jAiA9WgKuHz-d_Ek4ge700iRHVj28Xw1aqCi1FvD-xOGctNSMECLyfOw4O0BC…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "VIDEO_WATCHED_75",
+          "url": null,
+          "encryptedTrackingId": "uyvUcK9AMd468gSn0KhQNBQUyZ3dVzO-_zLUBB5BcnEJEMS71x22XqcOfUgXTod9QbpOKQDvIUO9cVVAK2fL7l7G8TtYi9jK8AKmH7Fxr6aekwAFZ3k-zFU8iDFSUsQ3EnTyk4SsDqKvFVrnSx-zs22A0OY96bx3…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "COMMENT_UPVOTE",
+          "url": null,
+          "encryptedTrackingId": "SDJ8A9WgEysx1tFVR-xydLPsu_2HmfIoMehqkreZmlP455hCrHa6PlLb831WNXxxepBAaydcfPyImeEwgalagDvdhr1glaGdhiE7Zv9y2561eii4q02ntlLhiwuZgHDTz6ykI60BWurXfGAsG9aNMyls2R-iffM_…[trimmed]"
+         },
+         {
+          "__typename": "AdEvent",
+          "type": "GALLERY_ITEM_IMPRESSION",
+          "url": null,
+          "encryptedTrackingId": "1MJ9v40Jw0g4y8NVjR-FFC863EQcAMaw70Bq5K-jT9Z0vuoAMH_TF6uK38f-7JblpYPgw7OU8vLW_txJbdnhuTZdIqBSVAjudWRUOnvBbnGUckiUrAgCU6cIVsnChezt8mjrGwGHz6j2EGicf8LeA1WGNpsFtvpy…[trimmed]"
+         }
+        ],
+        "encryptedTrackingPayload": "YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic66NDJS_LZzUMsoVkKr4dXN9f_vmrS…[trimmed]",
+        "additionalEventMetadata": [
+         "pid=3951faf9-e1f7-4f34-b119-8849499e462a",
+         "pid=34342635-d979-4ef2-a107-39999fee53a3",
+         "pid=f2184fb0-d6e1-480b-8608-350d4f7e757a",
+         "pid=91b59151-5d9a-403a-8b9f-c616fa5510fb",
+         "pid=78e81b94-7004-4177-86c1-4604cbddd122",
+         "pid=3340f6f4-8853-48b5-afe7-b13eeb5ed2ef"
+        ],
+        "appStoreData": null,
+        "gallery": [
+         {
+          "caption": "Rubies mens Costume",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$1,134.92",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         },
+         {
+          "caption": "Rubie's Men's Star Trek Beyond Captain Kirk Deluxe Costume Shirt",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$30.99",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         },
+         {
+          "caption": "Plus Size Ghostbusters Men's Tully Costume | Ghostbusters Costumes",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$49.99",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         },
+         {
+          "caption": "John Varvatos Mens Arvon Western Shirt",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$142.79",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         },
+         {
+          "caption": "John Varvatos Men's Emil Shirt",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$93.64",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         },
+         {
+          "caption": "Morphsuits Laughing Jack Costume Adult, Halloween Costume for Adults | Full-Body Spandex Morphsuit Costume, Stretchy Comfortable Fit, Ideal for",
+          "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+          "displayAddress": "$39.95",
+          "callToAction": "Shop Now",
+          "adEvents": [],
+          "adUrl": {
+           "isMmpLink": false
+          }
+         }
+        ],
+        "campaign": {
+         "id": "2622228018827204940"
+        },
+        "adTakeover": null,
+        "formatData": null,
+        "adUserTargeting": {
+         "__typename": "AdUserTargeting",
+         "adTransparencyEncodedData": "GQgsGA1Vbml0ZWQgU3RhdGVzABklGh4A"
+        },
+        "excludedExperiments": null,
+        "adsCorrelationId": "bbcab4e5-38d8-4a41-a126-28e78858cd0a",
+        "adUrl": {
+         "isMmpLink": false
+        },
+        "galleryLayout": "STANDARD"
+       },
+       "groupRecommendationContext": null,
+       "cells": [
+        {
+         "__typename": "AdMetadataCell",
+         "id": "AdMetadataCell-t3_1xh1xls",
+         "createdAt": "2026-10-27T19:18:35.584000+0000",
+         "authorName": "u/Amazon_Official",
+         "iconPath": "https://styles.redditmedia.com/t5_7ibap/styles/profileIcon_mvr0kyxymhzg1.jpg?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=d85e86ea3517344a7841f5d1536…[trimmed]",
+         "isAuthorBrand": false,
+         "subredditName": "u_Amazon_Official",
+         "statusIndicators": []
+        },
+        {
+         "__typename": "AdGalleryCell",
+         "id": "AdGalleryCell-t3_1xh1xls",
+         "titleCell": {
+          "__typename": "TitleCell",
+          "id": "TitleCell-t3_1xh1xls",
+          "title": "The fit? Scary good. Shop Halloween costume picks for adults.",
+          "isVisited": false
+         },
+         "height": 533,
+         "pages": [
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/w1aybo2ps1xg1.jpeg?width=1080&auto=webp&s=1d852cc3fa697471a35b895a4fb6120c91c87a73",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 1080,
+              "height": 1440
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$1,134.92",
+            "caption": "Rubies mens Costume",
+            "subcaption": "$1,134.92",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          },
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/13u97enmp0rh1.jpeg?width=720&auto=webp&s=dac6f53c90302c43af4fc03e042cd68c7ce6217e",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 720,
+              "height": 1475
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$30.99",
+            "caption": "Rubie's Men's Star Trek Beyond Captain Kirk Deluxe Costume Shirt",
+            "subcaption": "$30.99",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          },
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/3t7mczdwaqeh1.jpeg?width=1080&auto=webp&s=9b0b97aeec731b21e4db8df96e8ee12ba46a69e4",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 1080,
+              "height": 1543
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$49.99",
+            "caption": "Plus Size Ghostbusters Men's Tully Costume | Ghostbusters Costumes",
+            "subcaption": "$49.99",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          },
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/jwyji7adngmh1.jpeg?width=1080&auto=webp&s=121b312c38c1d03a3d7e5d3f9367765d3f1a7710",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 1080,
+              "height": 1436
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$142.79",
+            "caption": "John Varvatos Mens Arvon Western Shirt",
+            "subcaption": "$142.79",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          },
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/faq9rdf3gnnh1.jpeg?width=1080&auto=webp&s=847bdf4878a27045c0675f338fb119c2d9e0c7ef",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 1080,
+              "height": 1437
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$93.64",
+            "caption": "John Varvatos Men's Emil Shirt",
+            "subcaption": "$93.64",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          },
+          {
+           "page": {
+            "__typename": "GalleryCellPage",
+            "image": {
+             "__typename": "CellMediaSource",
+             "path": "https://preview.redd.it/u86ard84w4th1.jpeg?width=1080&auto=webp&s=d7fe29ecb87a6a43d5d64ff5d1f2573808ca5a4e",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "size": {
+              "width": 1080,
+              "height": 1080
+             }
+            }
+           },
+           "callToActionCell": {
+            "__typename": "CallToActionCell",
+            "id": "CallToActionCell-t3_1xh1xls",
+            "callToAction": "Shop Now",
+            "outboundUrl": "https://alb.reddit.com/cr?za=YUuhoZA366NwrUpyqbVF4qbrTTl8VNq6EfQdOWR3X5q8UzZBDc4WJv9KrB10JhDWJ_UtKVkGEJVlPmf2uxdXjWfZJFJt9R3T1KBTlORUAjvUeA-ZdwV9b9imgYVYv0QTEic…[trimmed]",
+            "displayAddress": "$39.95",
+            "caption": "Morphsuits Laughing Jack Costume Adult, Halloween Costume for Adults | Full-Body Spandex Morphsuit Costume, Stretchy Comfortable Fit, Ideal for",
+            "subcaption": "$39.95",
+            "subcaptionStrikethrough": null
+           },
+           "appInstallCallToActionCell": null
+          }
+         ],
+         "supplementaryTextString": null
+        },
+        {
+         "__typename": "MarginCell"
+        },
+        {
+         "__typename": "ActionCell",
+         "id": "ActionCell-t3_1xh1xls",
+         "isScoreHidden": true,
+         "isModeratable": false,
+         "commentCount": 0,
+         "score": 0,
+         "voteState": "NONE",
+         "shareCount": null,
+         "crosspostCount": null,
+         "isCrosspostable": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "isShareButtonHidden": false
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "AdMetadataCell"
+        },
+        {
+         "__typename": "AdGalleryCell"
+        },
+        {
+         "__typename": "MarginCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ]
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "id": "dDNfMXhoY3NuOQ==",
+       "groupId": "t3_1xhcsn9",
+       "payload": null,
+       "adPayload": null,
+       "groupRecommendationContext": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "id": "MetadataCell-t3_1xhcsn9",
+         "createdAt": "2026-10-28T02:54:02.373000+0000",
+         "authorName": "u/haddock420",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "detailsString": "r/todayilearned",
+         "detailsLink": "todayilearned",
+         "iconPath": "https://external-preview.redd.it/B7IpR8P1mEsQIjdizK5x79s5aGfJUtKk3u2ksGZ9n2Q.png?width=64&height=64&crop=smart&auto=webp&s=14c83942a102fce53065804ffeafaf0e3f77d8fa",
+         "iconShape": "ROUND",
+         "isJoinButtonShown": true,
+         "joinSubredditId": "t5_2qqjc",
+         "isOverflowButtonHidden": false,
+         "mediaPath": null,
+         "mediaDomain": null,
+         "isRecommended": false,
+         "statusIndicators": [],
+         "isBrandAffiliate": false,
+         "modUserNoteLabel": null
+        },
+        {
+         "__typename": "TitleWithThumbnailCell",
+         "id": "TitleWithThumbnailCell-t3_1xhcsn9",
+         "titleCell": {
+          "__typename": "TitleCell",
+          "id": "TitleCell-t3_1xhcsn9",
+          "title": "TIL Adam DeVine was hit by a cement truck at age 11, breaking every bone in his legs. He spent two weeks in a coma, underwent 26 surgeries, and used a wheelchair during recovery. Today, he supports Children's Miracle Network Hospitals and regularly visits children in hospital.",
+          "isVisited": false
+         },
+         "thumbnail": {
+          "__typename": "LinkCell",
+          "id": "LinkCell-t3_1xhcsn9",
+          "path": "https://en.wikipedia.org/wiki/Adam_DeVine#Early_life",
+          "media": {
+           "__typename": "CellMediaSource",
+           "path": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=140&auto=webp&s=47a458f81fdfed704b029b372c9cf8b94665be8f",
+           "isObfuscated": false,
+           "obfuscatedPath": null,
+           "size": {
+            "width": 140,
+            "height": 186
+           }
+          },
+          "domain": "en.wikipedia.org",
+          "linkedComment": null
+         },
+         "previewTextCell": null,
+         "indicatorsCell": null
+        },
+        {
+         "__typename": "ActionCell",
+         "id": "ActionCell-t3_1xhcsn9",
+         "isScoreHidden": false,
+         "isModeratable": false,
+         "commentCount": 592,
+         "score": 43174,
+         "voteState": "NONE",
+         "shareCount": 482,
+         "crosspostCount": null,
+         "isCrosspostable": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "isShareButtonHidden": false
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleWithThumbnailCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ]
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "id": "dDNfMXhoM3FjaA==",
+       "groupId": "t3_1xh3qch",
+       "payload": null,
+       "adPayload": null,
+       "groupRecommendationContext": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "id": "MetadataCell-t3_1xh3qch",
+         "createdAt": "2026-10-27T20:25:37.932000+0000",
+         "authorName": "u/yourfavchoom",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#EA0027FF"
+         },
+         "detailsString": "r/entertainment",
+         "detailsLink": "entertainment",
+         "iconPath": "https://styles.redditmedia.com/t5_2qh0f/styles/communityIcon_0wn0ynky4gc51.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=6a8a9db56c8a6b055ae8bbe963b594ffcba50bc2",
+         "iconShape": "ROUND",
+         "isJoinButtonShown": true,
+         "joinSubredditId": "t5_2qh0f",
+         "isOverflowButtonHidden": false,
+         "mediaPath": null,
+         "mediaDomain": null,
+         "isRecommended": false,
+         "statusIndicators": [],
+         "isBrandAffiliate": false,
+         "modUserNoteLabel": null
+        },
+        {
+         "__typename": "TitleWithThumbnailCell",
+         "id": "TitleWithThumbnailCell-t3_1xh3qch",
+         "titleCell": {
+          "__typename": "TitleCell",
+          "id": "TitleCell-t3_1xh3qch",
+          "title": "Danny Masterson Loses Rape Conviction Appeal, Judges Uphold 30-Year Prison Sentence",
+          "isVisited": false
+         },
+         "thumbnail": {
+          "__typename": "LinkCell",
+          "id": "LinkCell-t3_1xh3qch",
+          "path": "https://www.thewrap.com/industry-news/public-policy-legal/danny-masterson-loses-rape-conviction-appeal/",
+          "media": {
+           "__typename": "CellMediaSource",
+           "path": "https://external-preview.redd.it/Rdw466CNiwlNRMa8lqmZHhNGQJ876K_zG0PfEXKgOsQ.jpeg?width=140&auto=webp&s=25d2ac32d1521bba129ee93c1af72d4e6c9058ec",
+           "isObfuscated": false,
+           "obfuscatedPath": null,
+           "size": {
+            "width": 140,
+            "height": 78
+           }
+          },
+          "domain": "thewrap.com",
+          "linkedComment": null
+         },
+         "previewTextCell": null,
+         "indicatorsCell": null
+        },
+        {
+         "__typename": "ActionCell",
+         "id": "ActionCell-t3_1xh3qch",
+         "isScoreHidden": false,
+         "isModeratable": false,
+         "commentCount": 1511,
+         "score": 38764,
+         "voteState": "NONE",
+         "shareCount": 445,
+         "crosspostCount": 4,
+         "isCrosspostable": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "isShareButtonHidden": false
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleWithThumbnailCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "e5eebeb6528c43f6b6b65fc0060dfb71"
+ }
+}

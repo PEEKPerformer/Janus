@@ -1,0 +1,43 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": null,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": [
+          "CARD",
+          "CLASSIC"
+         ]
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sortcell",
+       "groupRecommendationContext": null,
+       "id": "c29ydGNlbGw=",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "c29ydGNlbGw="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "5a5100eb4d586fd164c74da1fd937a35"
+ }
+}

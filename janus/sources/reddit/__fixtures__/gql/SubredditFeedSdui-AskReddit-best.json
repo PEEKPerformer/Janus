@@ -1,0 +1,184 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 7,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/jstwocool",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#D4EAFFFF"
+         },
+         "createdAt": "2026-10-19T16:23:30.057000+0000",
+         "detailsLink": "jstwocool",
+         "detailsString": "u/jstwocool",
+         "iconPath": "https://preview.redd.it/snoovatar/avatars/65f78508-206d-43e9-91f1-8ac8de87e2b0-headshot.png?width=64&height=64&auto=webp&s=63f725b1a69b4303c133e6fb31819a4a85394163",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4YTFmZ2I=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4YTFmZ2I=",
+         "isVisited": false,
+         "title": "How do adults wake up every morning really early, work for hours, and still have the energy to do personal things such as gym, hobbies, cooking dinner etc?"
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 4751,
+         "crosspostCount": 4,
+         "id": "QWN0aW9uQ2VsbC10M18xeGExZmdi",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 19433,
+         "shareCount": 2517,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xa1fgb",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhhMWZnYg==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "id": "community_recommendation_v3:_recommendations_dDVfMnc4NDR0NV8yc3p5b3Q1XzJxcWpjdDVfMnRrMHN0NV8ydG80MXQ1XzJxaDk2dDVfMnM1b3F0NV8zMjNveQ=="
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/LazyPortfolio",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#D4EAFFFF"
+         },
+         "createdAt": "2026-10-28T01:47:37.487000+0000",
+         "detailsLink": "LazyPortfolio",
+         "detailsString": "u/LazyPortfolio",
+         "iconPath": "https://styles.redditmedia.com/t5_j7kmd6/styles/profileIcon_fq6phwscuxph1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=bc5da7d5c500938ad58e5d97e0b6ea60f79c49d0",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGJmMHA=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGJmMHA=",
+         "isVisited": false,
+         "title": "What’s a red flag book on someone’s shelf?"
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 1822,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhiZjBw",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 1033,
+         "shareCount": 131,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhbf0p",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoYmYwcA==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhoYmYwcA=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "704b43963bd65e60ddeb810283182a43"
+ }
+}

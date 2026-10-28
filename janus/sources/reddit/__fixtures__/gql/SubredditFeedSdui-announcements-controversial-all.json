@@ -1,0 +1,317 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 8,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": [
+          "CARD",
+          "CLASSIC"
+         ]
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sortcell",
+       "groupRecommendationContext": null,
+       "id": "c29ydGNlbGw=",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#FC471EFF"
+         },
+         "createdAt": "2015-07-14T21:06:56.042000+0000",
+         "detailsLink": "spez",
+         "detailsString": "u/spez",
+         "iconPath": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzNkYXV0bQ==",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN",
+          "PROFILE_VERIFIED_AUTHOR"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzNkYXV0bQ==",
+         "isVisited": false,
+         "title": "Content Policy update. AMA Thursday, July 16th, 1pm pst."
+        },
+        {
+         "__typename": "PreviewTextCell",
+         "id": "UHJldmlld1RleHRDZWxsLXQzXzNkYXV0bQ==",
+         "isRead": false,
+         "text": "Hey Everyone, There has been a lot of discussion lately —on reddit, in the news, and here internally— about reddit’s policy on the more offensive and obscene content on our platform. Our top priority at reddit is to develop a comprehensive Content Policy and the tools to enforce it. The overwhelming"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 17543,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18zZGF1dG0=",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 0,
+         "shareCount": 10,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "PreviewTextCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_3dautm",
+       "groupRecommendationContext": null,
+       "id": "dDNfM2RhdXRt",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#FC471EFF"
+         },
+         "createdAt": "2021-08-25T23:15:02.613000+0000",
+         "detailsLink": "spez",
+         "detailsString": "u/spez",
+         "iconPath": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzX3BibXk1eQ==",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN",
+          "LOCKED",
+          "PROFILE_VERIFIED_AUTHOR"
+         ]
+        },
+        {
+         "__typename": "TitleWithThumbnailCell",
+         "id": "VGl0bGVBbmRUaHVtYm5haWxDZWxsLXQzX3BibXk1eQ==",
+         "indicatorsCell": null,
+         "previewTextCell": {
+          "__typename": "PreviewTextCell",
+          "id": "UHJldmlld1RleHRDZWxsLXQzX3BibXk1eQ==",
+          "isRead": false,
+          "text": "Hey everyone– The pandemic has been extremely hard on many of us. We believe the best way forward for everyone is to get vaccinated and continue to follow CDC guidance on masking. Throughout the pandemic, we have also provided COVID-related resources to support our volunteer moderators, users, and c"
+         },
+         "thumbnail": {
+          "__typename": "CellMedia",
+          "sourceData": {
+           "__typename": "CellMediaSource",
+           "isObfuscated": false,
+           "obfuscatedPath": null,
+           "path": "https://external-preview.redd.it/GLDCmgkhRu-V_AZtW1qmzmjXQVHmUtxrdcjgpfNMxiY.jpg?width=140&auto=webp&s=adcff1b6afb33aae24514a08ea81a12725030676",
+           "size": {
+            "height": 78,
+            "width": 140
+           }
+          },
+          "type": "IMAGE"
+         },
+         "titleCell": {
+          "__typename": "TitleCell",
+          "id": "VGl0bGVDZWxsLXQzX3BibXk1eQ==",
+          "isVisited": false,
+          "title": "Debate, dissent, and protest on Reddit"
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 1,
+         "crosspostCount": 156,
+         "id": "QWN0aW9uQ2VsbC10M19wYm15NXk=",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 0,
+         "shareCount": 1818,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleWithThumbnailCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_pbmy5y",
+       "groupRecommendationContext": null,
+       "id": "dDNfcGJteTV5",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Deimorz",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#FC471EFF"
+         },
+         "createdAt": "2014-06-18T19:39:39.916000+0000",
+         "detailsLink": "Deimorz",
+         "detailsString": "u/Deimorz",
+         "iconPath": "https://styles.redditmedia.com/t5_jgl40/styles/profileIcon_r0eh8lvzl9z01.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0c3b692407b9c011ca0dd2b595d66bac9a632df9",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzI4aGpnYQ==",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzI4aGpnYQ==",
+         "isVisited": false,
+         "title": "reddit changes: individual up/down vote counts no longer visible, \"% like it\" closer to reality, major improvements to \"controversial\" sorting"
+        },
+        {
+         "__typename": "PreviewTextCell",
+         "id": "UHJldmlld1RleHRDZWxsLXQzXzI4aGpnYQ==",
+         "isRead": false,
+         "text": "\"Who would downvote this?\" It's a common comment on reddit, and is fairly often followed up by someone explaining that reddit \"fuzzes\" the votes on everything by adding fake votes to posts in order to make it more difficult for bots to determine if their votes are having any effect or not. While it'"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 13702,
+         "crosspostCount": 2,
+         "id": "QWN0aW9uQ2VsbC10M18yOGhqZ2E=",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 0,
+         "shareCount": 19,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "PreviewTextCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_28hjga",
+       "groupRecommendationContext": null,
+       "id": "dDNfMjhoamdh",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMjhoamdh"
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "9504f003abc849458a8f567f1ebb380c"
+ }
+}

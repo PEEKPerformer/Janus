@@ -1,0 +1,22 @@
+{
+ "errors": [
+  {
+   "message": "Upstream timeout",
+   "path": [
+    "subredditV3",
+    "elements"
+   ],
+   "extensions": {
+    "code": "UPSTREAM_TIMEOUT"
+   }
+  }
+ ],
+ "data": {
+  "subredditV3": {
+   "elements": null
+  }
+ },
+ "extensions": {
+  "traceID": "1ed0c91d455ae9efac5c91ba3fab9d17"
+ }
+}

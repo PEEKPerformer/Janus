@@ -1,0 +1,195 @@
+import type { FeedQuery } from "../../../../core/adapter";
+import { NotFoundError, ParseError } from "../../../../core/errors";
+import { parseId } from "../../../../core/ids";
+import type { Post } from "../../../../core/model";
+import type { Page } from "../../../../core/pagination";
+import { b64encode, gqlAfter, type ParsedCursor } from "../../cursor";
+import { isRefused, preflight } from "../../routeMarks";
+import type { GqlCtx } from "../context";
+import { GqlSchemaError, isGqlHashDead } from "../errors";
+import { partialPostFromCellGroup } from "../mappers/cells";
+import { FEED_OPS } from "../ops/feeds";
+import { sduiElements, sduiPostIds } from "../sdui";
+import { feedSort, feedTime } from "../vars";
+import { gqlAccessError, gqlSubredditInfo } from "./lookup";
+import { gqlPostsByIds } from "./posts";
+
+/**
+ * Post feeds (home, popular, all, a subreddit, a multireddit) from Reddit's
+ * app GraphQL. Like the app, each page is two requests: a *FeedSdui query
+ * for the page's post ids, then PostsByIds for the posts (after Hydra's
+ * api/gql/Posts.ts).
+ *
+ * Reddit picks the page size (7 posts on the first page, 25 after), so
+ * `limit` is ignored. The cursor Janus hands out is the page's last post
+ * fullname, the same value JSON's `after` takes; the app API wants it
+ * base64-encoded, so a feed can move between the two mid-scroll.
+ */
+
+type FeedOp = Exclude<keyof typeof FEED_OPS, "AllFeedSduiAmqx" | "PostsByIds">;
+
+export interface FeedOperation {
+  op: FeedOp;
+  vars: Record<string, unknown>;
+  /** The data field holding the feed's `elements`. */
+  root: string;
+  /** A subreddit feed's subreddit, for explaining an empty first page. */
+  sub?: string;
+}
+
+const LISTINGS: Record<string, FeedOp> = {
+  home: "HomeFeedSdui",
+  popular: "PopularFeedSdui",
+  all: "AllFeedSdui",
+};
+
+/** A first page under this many posts takes the second page along. */
+const TOP_UP_BELOW = 10;
+/** Pages to read past before calling a feed of unshowable posts ended. */
+const MAX_PAGES = 5;
+
+/**
+ * The feed query for a FeedQuery, without its cursor. Undefined when the
+ * app has no such feed: a combined feed (`pics+aww`) fails there like a
+ * subreddit that doesn't exist.
+ */
+export function feedOperation(query: FeedQuery): FeedOperation | undefined {
+  // Hot by default everywhere, as on the JSON route (Hydra's home is Best).
+  const time = feedTime(query.sort, query.timeWindow);
+  const sorted = { sort: feedSort(query.sort), ...(time && { time }) };
+  const of = (op: FeedOp, vars: object = {}, sub?: string) => ({
+    op,
+    vars: { ...vars, ...sorted },
+    root: FEED_OPS[op].root,
+    ...(sub !== undefined && { sub }),
+  });
+  if (query.multiId)
+    return of("CustomFeedSdui", {
+      path: `/${parseId(query.multiId).nativeId}`,
+    });
+  if (query.communityId) {
+    const name = parseId(query.communityId).nativeId;
+    if (/^(popular|all)$/i.test(name)) return of(LISTINGS[name.toLowerCase()]);
+    if (name.includes("+")) return undefined;
+    return of("SubredditFeedSdui", { subredditName: name }, name);
+  }
+  const listing = LISTINGS[(query.listingType ?? "popular").toLowerCase()];
+  return listing ? of(listing) : undefined;
+}
+
+/** A PostsByIds failure that leaves the posts to the feed's cells. */
+const postsByIdsBroken = (e: unknown) =>
+  isGqlHashDead(e) || (e instanceof GqlSchemaError && isRefused(e));
+
+/**
+ * The posts for one page's ids. If PostsByIds itself is broken (its hash
+ * retired or switched off, or Reddit refusing its variables) while the
+ * feed answers, the rows are built from the feed's cells instead, marked
+ * partial, rather than losing the feed.
+ */
+async function hydrate(
+  ctx: GqlCtx,
+  ids: string[],
+  edges: { node: any }[],
+  sub?: string,
+): Promise<Post[]> {
+  try {
+    const posts = await gqlPostsByIds(ctx, ids);
+    return posts.filter((p): p is Post => p !== null);
+  } catch (e) {
+    if (!postsByIdsBroken(e)) throw e;
+    ctx.event({
+      kind: "op",
+      op: "PostsByIds",
+      outcome: "partial_data",
+      code: "cells",
+    });
+    const groups = new Map(
+      edges.map((edge) => [edge?.node?.groupId, edge?.node]),
+    );
+    return ctx.remember(
+      ids
+        .map((id) => partialPostFromCellGroup(groups.get(id), sub))
+        .filter((p): p is Post => p !== undefined),
+    );
+  }
+}
+
+/**
+ * One page of a feed. Page 1 of a subreddit that comes back empty is
+ * explained the way the JSON route explains it (banned, private,
+ * quarantined); a short page 1 brings page 2 along; a page of nothing but
+ * unavailable posts is read past, up to 5 pages.
+ */
+export async function gqlFeed(
+  ctx: GqlCtx,
+  query: FeedQuery,
+  page: { cursor?: ParsedCursor; limit?: number },
+): Promise<Page<Post>> {
+  const feed = feedOperation(query);
+  if (!feed)
+    throw preflight(new ParseError("Reddit's app has no feed like this."));
+  let after: string | undefined;
+  if (page.cursor) {
+    after = gqlAfter(page.cursor);
+    if (after === undefined)
+      throw preflight(new ParseError("Reddit's app API can't continue this."));
+  }
+
+  const feedPage = async (cursor?: string) => {
+    const vars = cursor ? { ...feed.vars, after: cursor } : feed.vars;
+    try {
+      const res = await ctx.run(feed.op, vars);
+      const { edges, pageInfo } = sduiElements(feed.op, res, feed.root);
+      return { edges, ids: sduiPostIds(edges), more: !!pageInfo.endCursor };
+    } catch (e) {
+      if (feed.sub && e instanceof NotFoundError)
+        throw new NotFoundError("Community not found.");
+      throw e;
+    }
+  };
+
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const first = !page.cursor && n === 0;
+    const fetched = await feedPage(after);
+    let { edges, ids } = fetched;
+    if (!ids.length) {
+      // A banned, private or quarantined subreddit's feed comes back empty
+      // (a banned one with only its sort bar). Only the subreddit's own
+      // status says which, and the JSON route throws for each.
+      if (first && feed.sub) {
+        const denied = gqlAccessError(
+          await gqlSubredditInfo(ctx, feed.sub),
+          feed.sub,
+        );
+        if (denied) throw denied;
+      }
+      return { items: [] };
+    }
+    // A first page of 6 or 7 posts would have the UI asking for the next
+    // one at once, so ask now and hydrate both pages together.
+    if (
+      first &&
+      ids.length < TOP_UP_BELOW &&
+      fetched.more &&
+      !ctx.budgetLow()
+    ) {
+      try {
+        const next = await feedPage(b64encode(ids[ids.length - 1]));
+        edges = [...edges, ...next.edges];
+        ids = [...new Set([...ids, ...next.ids])];
+      } catch {
+        // Optional: the first page alone is still an answer.
+      }
+    }
+    const posts = await hydrate(ctx, ids, edges, feed.sub);
+    // The cursor is the last id, not the endCursor: they're the same on
+    // every page with posts, and a banned feed's endCursor is "sortcell".
+    const last = ids[ids.length - 1];
+    if (posts.length) return { items: posts, nextCursor: last };
+    // Every id on the page was unavailable or an ad: read on rather than
+    // hand back an empty page, which the UI takes for the end.
+    after = b64encode(last);
+  }
+  return { items: [] };
+}

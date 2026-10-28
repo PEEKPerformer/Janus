@@ -1,0 +1,723 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 25,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/benfreediver",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-28T10:26:00.783000+0000",
+         "detailsLink": "benfreediver",
+         "detailsString": "u/benfreediver",
+         "iconPath": "https://styles.redditmedia.com/t5_5yu6cg/styles/profileIcon_te5odmv76ipd1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=081b4c5a8052b437f66e3d170f3371451462d3dd",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGtibTQ=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGtibTQ=",
+         "isVisited": false,
+         "title": "(OC ) Sardine Run in Moalboal, Philippines."
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4aGtibTQ=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/kowam0g6q6yh1.jpeg?width=1080&auto=webp&s=7142b247799d4a5fd96bccb3c61fb7973f833c5f",
+          "size": {
+           "height": 719,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 8,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhrYm00",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 284,
+         "shareCount": 2,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhkbm4",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoa2JtNA==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/PweaseAndThankYou",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-27T14:56:55.775000+0000",
+         "detailsLink": "PweaseAndThankYou",
+         "detailsString": "u/PweaseAndThankYou",
+         "iconPath": "https://preview.redd.it/snoovatar/avatars/0c5c1595-841d-4374-9044-fc83a76c3ccb-headshot.png?width=64&height=64&auto=webp&s=ab6fa69e3c87e3048b753aa47e2ef454e67ce028",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4Z3VyZzg=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4Z3VyZzg=",
+         "isVisited": false,
+         "title": "A farmer in Ohio used their land to send a message"
+        },
+        {
+         "__typename": "GalleryCell",
+         "height": 267,
+         "id": "R2FsbGVyeUNlbGwtdDNfMXhndXJnOA==",
+         "pages": [
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/x6xcglvex0yh1.png?width=1080&auto=webp&s=c1fb9b40d10090f3d4cf758e0a98b505018fb981",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/wz1h3mvex0yh1.png?width=1080&auto=webp&s=c573fa6fb3b00d838d0e92099f552ee2d654e381",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/x5tvtjvex0yh1.png?width=1080&auto=webp&s=d93ec656a89d7ac515b2157389927ad5065b4826",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/1jpnglvex0yh1.jpeg?width=1080&auto=webp&s=dc438a22b9b8dd127932cefecddca9545e811891",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/gg5i8mvex0yh1.jpeg?width=1080&auto=webp&s=b8c2faafcd740f513e3b1633ec031dd66cf249f2",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/8fwmxkvex0yh1.jpeg?width=1080&auto=webp&s=90322ac9600c35afeb89038828a20aad48f0a318",
+            "size": {
+             "height": 720,
+             "width": 1080
+            }
+           }
+          }
+         ]
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 450,
+         "crosspostCount": 3,
+         "id": "QWN0aW9uQ2VsbC10M18xeGd1cmc4",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 9803,
+         "shareCount": 73,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "GalleryCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xgurg8",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhndXJnOA==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/nysbestbananabread",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-28T16:26:29.587000+0000",
+         "detailsLink": "nysbestbananabread",
+         "detailsString": "u/nysbestbananabread",
+         "iconPath": "https://styles.redditmedia.com/t5_22kd1f/styles/profileIcon_snoocb875c3c-801c-4791-a966-be5d9839768b-headshot.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=f10cd66af216eca4604a57557253f5ae022ef46a",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHN1N3M=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHN1N3M=",
+         "isVisited": false,
+         "title": "ITAP of a puppy in Vietnam"
+        },
+        {
+         "__typename": "CrossPostCell",
+         "id": "Q3Jvc3NQb3N0Q2VsbC10M18xeGhzdTdz"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 3,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhzdTdz",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 38,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "CrossPostCell",
+         "id": "Q3Jvc3NQb3N0Q2VsbC10M18xeGhzdTdz",
+         "innerPost": {
+          "__typename": "CellGroup",
+          "adPayload": null,
+          "cells": [
+           {
+            "__typename": "MetadataCell",
+            "authorName": "u/nysbestbananabread",
+            "color": {
+             "__typename": "CustomCellColor",
+             "rgbaColor": "#507396FF"
+            },
+            "createdAt": "2026-10-28T16:26:15.287000+0000",
+            "detailsLink": "itookapicture",
+            "detailsString": "r/itookapicture",
+            "iconPath": "https://styles.redditmedia.com/t5_2r1tc/styles/communityIcon_p1gzakhq6y201.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=ebdc90c47cc3d834f0b77c9761d20014f2612631",
+            "iconShape": "ROUND",
+            "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHN0enM=",
+            "isBrandAffiliate": false,
+            "isJoinButtonShown": false,
+            "isOverflowButtonHidden": true,
+            "isRecommended": false,
+            "joinSubredditId": null,
+            "mediaDomain": null,
+            "mediaPath": null,
+            "modUserNoteLabel": null,
+            "statusIndicators": []
+           },
+           {
+            "__typename": "TitleCell",
+            "id": "VGl0bGVDZWxsLXQzXzF4aHN0enM=",
+            "isVisited": false,
+            "title": "ITAP of a puppy in Vietnam"
+           },
+           {
+            "__typename": "ImageCell",
+            "id": "SW1hZ2VDZWxsLXQzXzF4aHN0enM=",
+            "media": {
+             "__typename": "CellMediaSource",
+             "isObfuscated": false,
+             "obfuscatedPath": null,
+             "path": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=1080&auto=webp&s=4a166d1fae2182e9172c19198d008c0fb7fb2b35",
+             "size": {
+              "height": 1679,
+              "width": 1080
+             }
+            }
+           }
+          ],
+          "groupId": "t3_1xhstzs",
+          "groupRecommendationContext": null,
+          "id": "dDNfMXhoc3R6cw=="
+         }
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhsu7s",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoc3U3cw==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Frisky__Pickles",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-27T12:50:07.407000+0000",
+         "detailsLink": "Frisky__Pickles",
+         "detailsString": "u/Frisky__Pickles",
+         "iconPath": "https://styles.redditmedia.com/t5_f0bitj/styles/profileIcon_1opvpkpx2tef1.jpeg?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=5d565730934166dabb8900634cae575f2f440736",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4Z3JuMzg=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4Z3JuMzg=",
+         "isVisited": false,
+         "title": "[OC] Visibility Brigade again with a great message. Vote early too!"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": null,
+          "template": {
+           "backgroundColor": null,
+           "id": null,
+           "isEditable": false,
+           "textColor": "DARK",
+           "type": "text"
+          },
+          "text": "Politics",
+          "textColor": "DARK",
+          "type": "text"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4Z3JuMzg="
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4Z3JuMzg=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/35qukfbza0yh1.jpeg?width=1080&auto=webp&s=de9635028d8d2230257a46205f9fc7cd7f5cde91",
+          "size": {
+           "height": 810,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 276,
+         "crosspostCount": 2,
+         "id": "QWN0aW9uQ2VsbC10M18xeGdybjM4",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 3359,
+         "shareCount": 9,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xgrn38",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhncm4zOA==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Umbrous_Art",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#553200FF"
+         },
+         "createdAt": "2026-10-27T17:53:40.927000+0000",
+         "detailsLink": "Umbrous_Art",
+         "detailsString": "u/Umbrous_Art",
+         "iconPath": "https://styles.redditmedia.com/t5_485wup/styles/profileIcon_laa6ukeyewqh1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=8e20ed5c5ac5b099698ce24cccfb24fd5477e592",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4Z3psZHk=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4Z3psZHk=",
+         "isVisited": false,
+         "title": "I love drawing from imagination with my colored pencils"
+        },
+        {
+         "__typename": "FlairCell",
+         "flair": {
+          "richtext": null,
+          "template": {
+           "backgroundColor": null,
+           "id": null,
+           "isEditable": false,
+           "textColor": "DARK",
+           "type": "text"
+          },
+          "text": "Arts/Crafts",
+          "textColor": "DARK",
+          "type": "text"
+         },
+         "id": "RmxhaXJDZWxsLXQzXzF4Z3psZHk="
+        },
+        {
+         "__typename": "GalleryCell",
+         "height": 512,
+         "id": "R2FsbGVyeUNlbGwtdDNfMXhnemxkeQ==",
+         "pages": [
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/jp4c2515t1yh1.jpeg?width=960&auto=webp&s=8249ae85f12bd9d0189686ae0fd89ee33bd9c287",
+            "size": {
+             "height": 1163,
+             "width": 960
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/hwht8615t1yh1.jpeg?width=720&auto=webp&s=bb9f8b304b76d40efbf2525dfc2fa6704016f246",
+            "size": {
+             "height": 987,
+             "width": 720
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/cbvz0715t1yh1.jpeg?width=1080&auto=webp&s=b594b168c31b771fdf27986a66785b872538c781",
+            "size": {
+             "height": 1234,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/rcl5k515t1yh1.jpeg?width=1080&auto=webp&s=79b616530af966f18976d023584f79d7f1404777",
+            "size": {
+             "height": 1198,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/0sjqc615t1yh1.jpeg?width=1080&auto=webp&s=c14e764d843e816eb8c33e67479ca17fc3d43b27",
+            "size": {
+             "height": 1099,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/qa8p3915t1yh1.jpeg?width=1080&auto=webp&s=3fb0801350dcfa06d85f483c04437c3c8cada49f",
+            "size": {
+             "height": 1096,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/snxn0915t1yh1.jpeg?width=1080&auto=webp&s=5d459106c32e0c924eed1468380c42e6c5b9fb7e",
+            "size": {
+             "height": 1291,
+             "width": 1080
+            }
+           }
+          },
+          {
+           "__typename": "GalleryCellPage",
+           "image": {
+            "__typename": "CellMediaSource",
+            "isObfuscated": false,
+            "obfuscatedPath": null,
+            "path": "https://preview.redd.it/6m8km715t1yh1.jpeg?width=1080&auto=webp&s=63d8e3b6bcdda3cb7878caf0bb7aed34f29ee7d4",
+            "size": {
+             "height": 1381,
+             "width": 1080
+            }
+           }
+          }
+         ]
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 11,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGd6bGR5",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 215,
+         "shareCount": 0,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "FlairCell"
+        },
+        {
+         "__typename": "GalleryCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xgzldy",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhnemxkeQ==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhnemxkeQ=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "9095591674a33c7b84db796f55801524"
+ }
+}

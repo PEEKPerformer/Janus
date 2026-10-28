@@ -1,0 +1,472 @@
+{
+ "data": {
+  "popularV3": {
+   "elements": {
+    "dist": 7,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "RichtextRecommendationContextCell",
+         "id": "UmljaFRleHRSZWNvbW1lbmRhdGlvbkNvbnRleHRDZWxsLXQzXzF4aHI0anI=",
+         "rtJsonText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}"
+        },
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Veshaad",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-10-28T15:25:31.944000+0000",
+         "detailsLink": "PoursTea",
+         "detailsString": "r/PoursTea",
+         "iconPath": "https://styles.redditmedia.com/t5_h4rtoz/styles/communityIcon_2k6jlrgxnerg1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=2e34862464cc00720e1e159ea2e4be5660a18589",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aHI0anI=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_h4rtoz",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aHI0anI=",
+         "isVisited": false,
+         "title": "Alex Pretti's father speaks out."
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4aHI0anI=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/clvragcm78yh1.jpeg?width=1080&auto=webp&s=a97eda57a93f7bb8c15327ca5f058be721d5c9e1",
+          "size": {
+           "height": 1349,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 463,
+         "crosspostCount": 3,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhyNGpy",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 13037,
+         "shareCount": 51,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "RichtextRecommendationContextCell"
+        },
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhr4jr",
+       "groupRecommendationContext": {
+        "__typename": "RecommendationContext",
+        "isContextHidden": true,
+        "name": null,
+        "richText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}",
+        "sourceId": null,
+        "typeIdentifier": "PopularRecommendationContext"
+       },
+       "id": "dDNfMXhocjRqcg==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "RichtextRecommendationContextCell",
+         "id": "UmljaFRleHRSZWNvbW1lbmRhdGlvbkNvbnRleHRDZWxsLXQzXzF4aGdja2c=",
+         "rtJsonText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}"
+        },
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/am4zon",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-10-28T06:12:34.019000+0000",
+         "detailsLink": "mildlyinfuriating",
+         "detailsString": "r/mildlyinfuriating",
+         "iconPath": "https://styles.redditmedia.com/t5_2ubgg/styles/communityIcon_lkxajjefezh51.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=97aac1e475342cdcdccc279ffcca988e109f59bc",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGdja2c=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2ubgg",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGdja2c=",
+         "isVisited": false,
+         "title": "Teacher says this goat is a ram"
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzXzF4aGdja2c=",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/4nivthpyg5yh1.jpeg?width=1080&auto=webp&s=f8123cff39511d5128298cbb59580e5bc25044ec",
+          "size": {
+           "height": 750,
+           "width": 1080
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 3423,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhnY2tn",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 18901,
+         "shareCount": 250,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "RichtextRecommendationContextCell"
+        },
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhgckg",
+       "groupRecommendationContext": {
+        "__typename": "RecommendationContext",
+        "isContextHidden": true,
+        "name": null,
+        "richText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}",
+        "sourceId": null,
+        "typeIdentifier": "PopularRecommendationContext"
+       },
+       "id": "dDNfMXhoZ2NrZw==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "RichtextRecommendationContextCell",
+         "id": "UmljaFRleHRSZWNvbW1lbmRhdGlvbkNvbnRleHRDZWxsLXQzXzF4aGpqdmE=",
+         "rtJsonText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}"
+        },
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/New_Libran",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#FF1AA7FF"
+         },
+         "createdAt": "2026-10-28T09:39:09.191000+0000",
+         "detailsLink": "interestingasfuck",
+         "detailsString": "r/interestingasfuck",
+         "iconPath": "https://styles.redditmedia.com/t5_2qhsa/styles/communityIcon_zp89zqe7cdlb1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=b0f910e2d7fde7b166d5c63c27cdafb57d21427e",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGpqdmE=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2qhsa",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGpqdmE=",
+         "isVisited": false,
+         "title": "Florida mother is charged with child neglect, after deputies say she left her 4 kids home alone for five days while she went on a work trip to Las Vegas."
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF4aGpqdmE=",
+         "isGif": false,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://v.redd.it/ogwxcneth6yh1/HLSPlaylist.m3u8?f=sd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799541%2CNGI2ZGNhYzI0NWM4NWI5YTc0ODFhMGUxNmExZDdhMzYxYzQzYmQxMjEzNDg0MmUzMmFlMzllYWFjODg0NzdiYQ%3D%3D",
+          "size": {
+           "height": 1280,
+           "width": 720
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?width=320&auto=webp&s=0468bb57f32785ecea94ed84baa23b77fd5a1826",
+          "size": {
+           "height": 568,
+           "width": 320
+          }
+         },
+         "subredditId": "t5_2qhsa",
+         "subredditVisualName": "interestingasfuck",
+         "title": "Florida mother is charged with child neglect, after deputies say she left her 4 kids home alone for five days while she went on a work trip to Las Vegas.",
+         "type": "HLS",
+         "videoIdentifier": "1xhjjva"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 3173,
+         "crosspostCount": 5,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhqanZh",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 12369,
+         "shareCount": 943,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "RichtextRecommendationContextCell"
+        },
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhjjva",
+       "groupRecommendationContext": {
+        "__typename": "RecommendationContext",
+        "isContextHidden": true,
+        "name": null,
+        "richText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}",
+        "sourceId": null,
+        "typeIdentifier": "PopularRecommendationContext"
+       },
+       "id": "dDNfMXhoamp2YQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "RichtextRecommendationContextCell",
+         "id": "UmljaFRleHRSZWNvbW1lbmRhdGlvbkNvbnRleHRDZWxsLXQzXzF4aGRhZWU=",
+         "rtJsonText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}"
+        },
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Lower_Ad_1146",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-10-28T03:19:13.797000+0000",
+         "detailsLink": "askanything",
+         "detailsString": "r/askanything",
+         "iconPath": "https://styles.redditmedia.com/t5_2rywu/styles/communityIcon_vwqkojvuojpf1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=3056758181b45297fcb2b51f1c74e64556b374a6",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGRhZWU=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2rywu",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGRhZWU=",
+         "isVisited": false,
+         "title": "How much time will Jared Kushner eventually spend in prison? What’s your guess?"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF4aGRhZWU=",
+         "isGif": false,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://v.redd.it/tcpy66d1m4yh1/HLSPlaylist.m3u8?f=sd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799541%2CMjExNTNlOGFjMDVlNjVlMDJiZDYwZjQ1NmY4NjVjOWM1NjM3NTJmM2NjMThmNTNiYmQ3NTQ0Y2I4MDU5NjQ4Mw%3D%3D",
+          "size": {
+           "height": 720,
+           "width": 1272
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/NHBtY3QwYzFtNHloMfKhRtcWOZ-0c-dWK67FnRyuMHZiHtDe2qajBHWtMNCG.jpeg?width=1080&auto=webp&s=09e83f80dadd67ab6a874ee7294115c52efbc083",
+          "size": {
+           "height": 611,
+           "width": 1080
+          }
+         },
+         "subredditId": "t5_2rywu",
+         "subredditVisualName": "askanything",
+         "title": "How much time will Jared Kushner eventually spend in prison? What’s your guess?",
+         "type": "HLS",
+         "videoIdentifier": "1xhdaee"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 2363,
+         "crosspostCount": 2,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhkYWVl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 11770,
+         "shareCount": 509,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "RichtextRecommendationContextCell"
+        },
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhdaee",
+       "groupRecommendationContext": {
+        "__typename": "RecommendationContext",
+        "isContextHidden": true,
+        "name": null,
+        "richText": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Popular on Reddit right now\"}],\"e\":\"par\"}]}",
+        "sourceId": null,
+        "typeIdentifier": "PopularRecommendationContext"
+       },
+       "id": "dDNfMXhoZGFlZQ==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhoNnhlaw=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "50b818a676e897dee77a88a28ee65b0b"
+ }
+}

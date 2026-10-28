@@ -1,0 +1,367 @@
+{
+ "data": {
+  "subredditV3": {
+   "elements": {
+    "dist": 8,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": [
+          "CARD",
+          "CLASSIC"
+         ]
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sortcell",
+       "groupRecommendationContext": null,
+       "id": "c29ydGNlbGw=",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/ImMonkeyFoodIfIDontL",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#A4B3FCFF"
+         },
+         "createdAt": "2026-10-28T02:45:36.946000+0000",
+         "detailsLink": "ImMonkeyFoodIfIDontL",
+         "detailsString": "u/ImMonkeyFoodIfIDontL",
+         "iconPath": "https://styles.redditmedia.com/t5_4gisto/styles/profileIcon_snooe99d53c6-e6a1-47d8-bcb0-bf9e1cbb289a-headshot.png?width=64&height=64&frame=1&auto=webp&format=png&crop=64:64,smart&s=410458d1dedefca3ce16a8bbc8c1fba7e51773fb",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4aGNtbmw=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4aGNtbmw=",
+         "isVisited": false,
+         "title": "Just pulled this from a Republican commercial, I feel it has so many good applications."
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF4aGNtbmw=",
+         "isGif": true,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/n706foh1g4yh1.gif?width=720&format=mp4&s=1d029420a1d0fa55b4fe36795917a99022409e33",
+          "size": {
+           "height": 405,
+           "width": 720
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/n706foh1g4yh1.gif?width=720&format=png8&s=734169bc2839b784123d8a15571b60cfcf663bad",
+          "size": {
+           "height": 405,
+           "width": 720
+          }
+         },
+         "subredditId": "t5_2qt55",
+         "subredditVisualName": "gifs",
+         "title": "Just pulled this from a Republican commercial, I feel it has so many good applications.",
+         "type": "MP4",
+         "videoIdentifier": "1xhcmnl"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 383,
+         "crosspostCount": 1,
+         "id": "QWN0aW9uQ2VsbC10M18xeGhjbW5s",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 4588,
+         "shareCount": 272,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xhcmnl",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhoY21ubA==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/Responsible-Fox-1985",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#A4B3FCFF"
+         },
+         "createdAt": "2026-10-22T22:54:54.228000+0000",
+         "detailsLink": "Responsible-Fox-1985",
+         "detailsString": "u/Responsible-Fox-1985",
+         "iconPath": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_7.png",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4Y3hlcGU=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4Y3hlcGU=",
+         "isVisited": false,
+         "title": "I should not have said that"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF4Y3hlcGU=",
+         "isGif": true,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/h3k54hfbm3xh1.gif?width=720&format=mp4&s=38626fa1eca49ec5e67a95d5569d50954e3a74cb",
+          "size": {
+           "height": 405,
+           "width": 720
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/h3k54hfbm3xh1.gif?width=720&format=png8&s=3cfb4f8534be61dd6777b11ff6bf2d1a2e97fab9",
+          "size": {
+           "height": 405,
+           "width": 720
+          }
+         },
+         "subredditId": "t5_2qt55",
+         "subredditVisualName": "gifs",
+         "title": "I should not have said that",
+         "type": "MP4",
+         "videoIdentifier": "1xcxepe"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 108,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGN4ZXBl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 4118,
+         "shareCount": 339,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xcxepe",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhjeGVwZQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/iamwesselart",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#A4B3FCFF"
+         },
+         "createdAt": "2026-10-25T02:29:11.990000+0000",
+         "detailsLink": "iamwesselart",
+         "detailsString": "u/iamwesselart",
+         "iconPath": "https://styles.redditmedia.com/t5_ykiql/styles/profileIcon_h8gyuoz1zg2g1.jpeg?width=64&height=64&frame=1&auto=webp&format=png&crop=64:64,smart&s=79ad5ee86b1036209920744f8a38b73a83c91a7e",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF4ZXFucXk=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF4ZXFucXk=",
+         "isVisited": false,
+         "title": "Over exposure to the world may lead to insanity"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF4ZXFucXk=",
+         "isGif": true,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/oog2bymdyixh1.gif?width=1080&format=mp4&s=7916bdf2e2a95e88b4b4c53b884019d1b3767c16",
+          "size": {
+           "height": 1080,
+           "width": 1080
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/oog2bymdyixh1.gif?width=1080&format=png8&s=7081dd794241fda7d8ecf3cec6de018a2e2a5ea6",
+          "size": {
+           "height": 1080,
+           "width": 1080
+          }
+         },
+         "subredditId": "t5_2qt55",
+         "subredditVisualName": "gifs",
+         "title": "Over exposure to the world may lead to insanity",
+         "type": "MP4",
+         "videoIdentifier": "1xeqnqy"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 8,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xeGVxbnF5",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 250,
+         "shareCount": 2,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1xeqnqy",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXhlcW5xeQ==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "dDNfMXhlcW5xeQ=="
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "3c4e48d476f8a8492e35b8ce0ab35cd8"
+ }
+}

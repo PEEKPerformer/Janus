@@ -1,0 +1,17 @@
+{
+ "errors": [
+  {
+   "message": "Invalid input",
+   "path": [
+    "variable",
+    "includePostContentPostHint"
+   ],
+   "extensions": {
+    "code": "INVALID_INPUT"
+   }
+  }
+ ],
+ "extensions": {
+  "traceID": "93dc60688dfed0c08aae3ec10f5a046b"
+ }
+}
