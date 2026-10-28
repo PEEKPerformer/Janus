@@ -47,7 +47,7 @@ export type RedditRoute = "www" | "oauth" | "old";
 export type SearchRoute = RedditRoute | "page";
 
 /** Ops that have a "page" route. */
-const PAGE_OPS: readonly RouteOp[] = ["search", "listing", "comments"];
+const PAGE_OPS: readonly RouteOp[] = ["search", "listing", "comments", "user"];
 
 export type RouteOp =
   | "search"
@@ -90,7 +90,7 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly SearchRoute[]> = {
   info: ["oauth", "old", "www"],
   listing: ["www", "oauth", "old", "page"],
   comments: ["www", "oauth", "old", "page"],
-  user: ["www", "oauth", "old"],
+  user: ["www", "oauth", "old", "page"],
   inbox: ["www", "oauth", "old"],
   subreddits: ["www", "oauth", "old"],
   multi: ["www", "oauth", "old"],

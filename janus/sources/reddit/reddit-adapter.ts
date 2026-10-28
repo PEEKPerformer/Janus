@@ -74,7 +74,9 @@ import {
   noteRouteOk,
   routedTransport,
   routeOrder,
+  type RouteOp,
 } from "./routes";
+import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
   communityListingUrl,
   parseCommentsPartial,
@@ -295,6 +297,8 @@ export class RedditAdapter implements SourceAdapter {
       routeOrder("listing").includes("page");
     if (cursor?.startsWith("p:") && pageOk)
       return this.feedFromPage(pageSub!, query, cursor.slice(2), page.signal);
+    if (cursor?.startsWith("w:"))
+      return this.listingFromWeb(cursor.slice(2), "listing", page.signal);
     let res: any;
     try {
       res = await this.transport.request<any>(
@@ -307,8 +311,19 @@ export class RedditAdapter implements SourceAdapter {
         { auth: this.auth, signal: page.signal },
       );
     } catch (e) {
-      if (!pageOk || noFallback(e, page.signal) || !isRouteBlock(e)) throw e;
-      return this.feedFromPage(pageSub!, query, undefined, page.signal);
+      if (!this.webOk("listing", e, page.signal)) throw e;
+      if (pageOk)
+        return this.feedFromPage(pageSub!, query, undefined, page.signal);
+      // Home, r/all, r/popular, a multi: the reddit.com page at the same
+      // path the JSON lives at (/best.json ↔ /best/).
+      const t = query.timeWindow
+        ? `?t=${encodeURIComponent(query.timeWindow)}`
+        : "";
+      return this.listingFromWeb(
+        `${this.feedPath(query)}/${t}`,
+        "listing",
+        page.signal,
+      );
     }
     if (res?.reason === "private")
       throw new ForbiddenError("This community is private.");
@@ -385,11 +400,25 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getPost(id: JanusId): Promise<Post> {
-    const url = withParams(`/comments/${base36(parseId(id).nativeId)}`, {
+    const native = base36(parseId(id).nativeId);
+    const url = withParams(`/comments/${native}`, {
       sr_detail: "true",
       limit: 1,
     });
-    const res = await this.transport.request<any>(url, { auth: this.auth });
+    let res: any;
+    try {
+      res = await this.transport.request<any>(url, { auth: this.auth });
+    } catch (e) {
+      if (!this.webOk("comments", e)) throw e;
+      // The post's own web page: the post, and its first comments (kept for
+      // the getComments call that usually follows).
+      const html = await this.webPage(`/comments/${native}/`, "comments");
+      const post = parseListingPartial(html).items[0];
+      if (!post) throw e;
+      const { items } = parseCommentsPartial(html, id);
+      this.webComments.set(id, items);
+      return this.remember([post])[0];
+    }
     const child = res?.[0]?.data?.children?.[0];
     if (!child) throw new NotFoundError("Post not found.");
     return this.remember([mapPost(child)])[0];
@@ -416,19 +445,94 @@ export class RedditAdapter implements SourceAdapter {
     } catch (e) {
       // Every JSON host refused: Reddit's own thread page, if we know the
       // post's subreddit (routes.ts "page").
+      if (!this.webOk("comments", e, opts.signal)) throw e;
       const sub = this.subOf.get(postId);
-      if (
-        !sub ||
-        !routeOrder("comments").includes("page") ||
-        noFallback(e, opts.signal) ||
-        !isRouteBlock(e)
-      )
-        throw e;
-      return this.commentsFromPage(postId, sub, opts.sort, opts.signal);
+      if (sub)
+        return this.commentsFromPage(postId, sub, opts.sort, opts.signal);
+      // No subreddit known (a deep link): the comments getPost just read
+      // from the post's page, else the page itself.
+      const kept = this.webComments.get(postId);
+      if (kept && !opts.sort) {
+        this.webComments.delete(postId);
+        return { items: kept };
+      }
+      const native = base36(parseId(postId).nativeId);
+      const html = await this.webPage(
+        `/comments/${native}/${opts.sort ? `?sort=${encodeURIComponent(opts.sort)}` : ""}`,
+        "comments",
+        opts.signal,
+      );
+      return { items: parseCommentsPartial(html, postId).items };
     }
     const commentChildren: any[] = res?.[1]?.data?.children ?? [];
     const { comments } = flattenRedditComments(commentChildren, postId);
     return { items: comments }; // top-level "more" handled via loadMoreComments later
+  }
+
+  /**
+   * Whether a failed JSON read may go to Reddit's web pages: a block (not a
+   * rate limit, 404 or cancel), and the remote route file hasn't taken the
+   * page route away for this op.
+   */
+  private webOk(op: RouteOp, e: unknown, signal?: AbortSignal): boolean {
+    return (
+      routeOrder(op).includes("page") &&
+      isRouteBlock(e) &&
+      !noFallback(e, signal)
+    );
+  }
+
+  /** Comments read off a post's web page by getPost, for getComments. */
+  private readonly webComments = new Map<string, Comment[]>();
+
+  /**
+   * A reddit.com web page as HTML, answering Reddit's JS check on the way
+   * (webChallenge.ts). A block page or a check we can't answer is a
+   * ForbiddenError, recorded against `op`'s page route.
+   */
+  private async webPage(
+    path: string,
+    op: RouteOp,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const who = this.account.id;
+    const get = (url: string) =>
+      this.transport.request<string>(url, {
+        auth: this.auth,
+        signal,
+        parse: "text",
+      });
+    const url = path.startsWith("http") ? path : `${BASE}${path}`;
+    let html = await get(url);
+    if (isChallengePage(html)) {
+      const answer = challengeAnswer(html, url);
+      if (answer) html = await get(answer);
+    }
+    if (isChallengePage(html) || /blocked by network security/i.test(html)) {
+      noteRouteBlocked(who, op, "page", "FORBIDDEN");
+      throw new ForbiddenError("Reddit wouldn't show this page.");
+    }
+    noteRouteOk(who, op, "page");
+    return html;
+  }
+
+  /**
+   * Posts off a web page (a listing's first page) or a load-after partial
+   * (`/svc/shreddit/…`, every later page). The cursor is the next partial's
+   * path, "w:"-tagged.
+   */
+  private async listingFromWeb(
+    path: string,
+    op: RouteOp,
+    signal?: AbortSignal,
+  ): Promise<Page<Post>> {
+    const html = await this.webPage(path, op, signal);
+    const parsed = parseListingPartial(html);
+    return {
+      items: this.remember(parsed.items),
+      nextCursor:
+        parsed.next && parsed.items.length ? `w:${parsed.next}` : undefined,
+    };
   }
 
   /** A thread's comments from Reddit's own thread page. */
@@ -1223,15 +1327,30 @@ export class RedditAdapter implements SourceAdapter {
           : kind === "saved"
             ? "saved"
             : "overview";
+    const cursor = typeof page.cursor === "string" ? page.cursor : undefined;
+    if (cursor?.startsWith("w:"))
+      return this.listingFromWeb(cursor.slice(2), "user", page.signal);
     const url = withParams(`/user/${name}/${section}`, {
       limit: page.limit ?? 25,
-      after: typeof page.cursor === "string" ? page.cursor : undefined,
+      after: cursor,
       sr_detail: "true",
     });
-    const res = await this.transport.request<any>(url, {
-      auth: this.auth,
-      signal: page.signal,
-    });
+    let res: any;
+    try {
+      res = await this.transport.request<any>(url, {
+        auth: this.auth,
+        signal: page.signal,
+      });
+    } catch (e) {
+      // The profile's web page lists posts; its comment rows aren't parsed
+      // yet, so the comments tab keeps the JSON error.
+      if (kind === "comments" || !this.webOk("user", e, page.signal)) throw e;
+      return this.listingFromWeb(
+        `/user/${name}/${section}/`,
+        "user",
+        page.signal,
+      );
+    }
     const children: any[] = res?.data?.children ?? [];
     const items: (Post | Comment)[] = [];
     for (const child of children) {

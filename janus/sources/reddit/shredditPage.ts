@@ -858,9 +858,16 @@ function readPost(
 export function parseListingPartial(html: string): {
   items: Post[];
   after?: string;
+  /**
+   * The load-after partial's path (`/svc/shreddit/…?after=…`): the next page
+   * of whatever listing this was. A full web page (home, a multi, a profile)
+   * pages through these too.
+   */
+  next?: string;
 } {
   const items: Post[] = [];
   let after: string | undefined;
+  let next: string | undefined;
   try {
     const tags = tokenize(html);
     const seen = new Set<string>();
@@ -868,8 +875,11 @@ export function parseListingPartial(html: string): {
     for (let i = 0; i < tags.length; i++) {
       const t = tags[i];
       if (t.close) continue;
-      if (t.name === "faceplate-partial" && attr(t, "slot") === "load-after")
-        after = afterParam(attr(t, "src")) ?? after;
+      if (t.name === "faceplate-partial" && attr(t, "slot") === "load-after") {
+        const src = attr(t, "src");
+        after = afterParam(src) ?? after;
+        if (src?.startsWith("/svc/shreddit/")) next = src;
+      }
       if (t.name !== "shreddit-post") continue;
       let end = closeOf(tags, i);
       if (end < 0) {
@@ -893,7 +903,7 @@ export function parseListingPartial(html: string): {
   } catch {
     /* return what we have */
   }
-  return { items, after };
+  return { items, after, next };
 }
 
 // ---------------------------------------------------------------------------
