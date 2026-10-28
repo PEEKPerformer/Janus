@@ -195,7 +195,7 @@ export class GqlClient {
         verdict = classifyGqlResponse<T>(op, res);
       } else if (again === null) verdict = this.recentlyRejected(op, verdict);
     }
-    if (verdict.event) this.report(eventOf(op, verdict), opts.onEvent);
+    if (verdict.event) this.report(verdictEvent(op, verdict), opts.onEvent);
     return { res, verdict };
   }
 
@@ -299,8 +299,15 @@ export class GqlClient {
   }
 }
 
-/** The telemetry a verdict carries, with what says which document or why. */
-function eventOf(op: ResolvedGqlOp, verdict: Classified<unknown>): GqlEvent {
+/**
+ * The telemetry a verdict carries, with what says which document or why.
+ * The fake ctx (testing/fakeCtx.ts) reports through it too, so area tests
+ * see the events production sends.
+ */
+export function verdictEvent(
+  op: ResolvedGqlOp,
+  verdict: Classified<unknown>,
+): GqlEvent {
   const outcome = verdict.event!;
   if (outcome === "hash_dead")
     return { kind: "op", op: op.name, outcome, code: op.hash.slice(0, 8) };

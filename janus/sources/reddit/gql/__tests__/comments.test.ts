@@ -384,6 +384,7 @@ describe("gqlComments", () => {
       kind: "op",
       op: "PostComments",
       outcome: "backup_used",
+      code: "PostCommentsAmqx",
     });
   });
 

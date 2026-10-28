@@ -8,6 +8,7 @@ import {
   classifyGqlResponse,
   type RawGqlResponse,
 } from "../classify";
+import { verdictEvent } from "../client";
 import {
   createSessionCache,
   type GqlCtx,
@@ -24,7 +25,8 @@ import { loadGqlFixture } from "./fixtures";
  *
  * Only the transport, the token and the rate window are fake. The registry,
  * the guest preflight, the backup rule and classifyGqlResponse are the real
- * ones, so a test sees exactly the errors production would throw. Retired
+ * ones, so a test sees exactly the errors production would throw, and the
+ * events it would report (with their codes, though not deduplicated). Retired
  * hashes are remembered per ctx (not in the shared registry), so tests
  * don't leak into each other.
  */
@@ -123,7 +125,7 @@ export function fakeGqlCtx(opts: {
     if (def.auth === "user" && account.isGuest && !o.expectUser)
       throw preflight(new GqlAuthError(op));
     const res = classifyGqlResponse<T>(def, respond(op, variables));
-    if (res.event) events.push({ kind: "op", op, outcome: res.event });
+    if (res.event) events.push(verdictEvent(def, res));
     return res;
   }
 
@@ -136,7 +138,7 @@ export function fakeGqlCtx(opts: {
     if (!usable(op)) {
       const backup = backupOf(op, o);
       if (!backup) throw preflight(new GqlHashError(op, gqlOperation(op).hash));
-      events.push({ kind: "op", op, outcome: "backup_used" });
+      events.push({ kind: "op", op, outcome: "backup_used", code: backup });
       name = backup;
     }
     const res = send<T>(name, variables, o);
@@ -146,7 +148,7 @@ export function fakeGqlCtx(opts: {
       // A retired hash ran nothing, so even a write may try the backup once.
       const backup = name === op ? backupOf(op, o) : undefined;
       if (backup) {
-        events.push({ kind: "op", op, outcome: "backup_used" });
+        events.push({ kind: "op", op, outcome: "backup_used", code: backup });
         const retry = send<T>(backup, variables, o);
         if (retry.ok) return retry.result;
         if (retry.hashDead) dead.add(backup);

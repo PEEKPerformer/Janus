@@ -6,7 +6,11 @@ import type { JanusId } from "../../../../core/ids";
 import type { Post } from "../../../../core/model";
 import { isPreflight } from "../../routeMarks";
 import { GqlAuthError, GqlHashError } from "../errors";
-import { __resetGqlRegistryForTests, setGqlOverrides } from "../operations";
+import {
+  __resetGqlRegistryForTests,
+  gqlOperation,
+  setGqlOverrides,
+} from "../operations";
 import { fakeGqlCtx } from "../testing/fakeCtx";
 import { testJwt } from "../testing/jwt";
 
@@ -47,7 +51,12 @@ describe("fakeGqlCtx", () => {
       { op: "AllFeedSduiAmqx", vars: { sort: "TOP" } },
     ]);
     expect(ctx.events).toEqual([
-      { kind: "op", op: "AllFeedSdui", outcome: "backup_used" },
+      {
+        kind: "op",
+        op: "AllFeedSdui",
+        outcome: "backup_used",
+        code: "AllFeedSduiAmqx",
+      },
     ]);
   });
 
@@ -83,6 +92,14 @@ describe("fakeGqlCtx", () => {
       "backup_used",
       "backup_used",
     ]);
+    // The codes the real client reports: the dead document, the backup.
+    expect(ctx.events[0]).toEqual({
+      kind: "op",
+      op: "PostComments",
+      outcome: "hash_dead",
+      code: gqlOperation("PostComments").hash.slice(0, 8),
+    });
+    expect(ctx.events[1]).toMatchObject({ code: "PostCommentsAmqx" });
   });
 
   it("skips the backup when asked to", async () => {
