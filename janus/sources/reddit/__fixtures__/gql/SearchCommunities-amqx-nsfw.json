@@ -1,0 +1,370 @@
+{
+ "data": {
+  "search": {
+   "general": {
+    "communities": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "ANIMATED",
+         "STATIC",
+         "GIPHY",
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": false
+        },
+        "createdAt": "2014-06-29T22:12:07.299000+0000",
+        "description": {
+         "markdown": "###Subscriber Info\n\n**52,638** Subscribers\n[//]: # \"Updated by u/subscriber-count\"\n\n---",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"raw\",\"t\":\"Subscriber Info\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,6]],\"t\":\"52,638 Subscribers [//]: # \\\"Updated by \"},{\"e\":\"u/\",\"l\":false,\"t\":\"subscriber-count\"},{\"e\":\"text\",\"t\":\"\\\"\"}],\"e\":\"par\"},{\"e\":\"hr\"}]}"
+        },
+        "id": "t5_32df4",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": false,
+        "isSubscribed": false,
+        "isTitleSafe": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "BannedSubs",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/BannedSubs/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "IN_FEED",
+        "prefixedName": "r/BannedSubs",
+        "publicDescriptionText": "User-submitted news and gossip about the sad little communities that have been banned from Reddit. (Subreddits which have been banned NOT users banned from a subreddit)",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": "https://styles.redditmedia.com/t5_32df4/styles/bannerBackgroundImage_9jctmjtiwepd1.jpg?frame=1&auto=webp&format=pjpg&s=8b979b7955691b24678fc09c59f6f0e525e7ed09",
+         "icon": "https://styles.redditmedia.com/t5_32df4/styles/communityIcon_6nlvmtg9li7a1.png?width=64&frame=1&auto=webp&s=ccb06b063f2627d12d6773d45f0913d142b37a47",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": "#222222",
+         "mobileBannerImage": "https://styles.redditmedia.com/t5_32df4/styles/mobileBannerImage_j3qrug27mxsc1.png?frame=1&auto=webp&s=e15f862d464d2903c481277d2301c7bf2769dee2",
+         "primaryColor": "#9940BF"
+        },
+        "subscribersCount": 52641,
+        "title": "Banned Subreddits",
+        "type": "PUBLIC",
+        "whitelistStatus": "NO_ADS",
+        "wikiEditMode": "DISABLED"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "GIPHY",
+         "STATIC",
+         "ANIMATED",
+         "EXPRESSION",
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": true
+        },
+        "createdAt": "2011-03-14T22:53:50.598000+0000",
+        "description": {
+         "markdown": "[](#gif-MyGif)\n[](/sidebar)\n\n**1. THERE IS NO RULES (ToS always applies)**\n\n>DONT TRUST THIS (or wait maybe you should cause this is no rules so uh trust this or dont uh actually do all you want i dunno STOP WITH THIS PARADOX)\n\n>Reddit is the landlord, NoRules is our Zoo. Landlord mad = Zoo closed.\n\n\n[**Reddit Content Policy / Terms of Service**](https://www.redditinc.com/policies/content-policy)\n>Rule 1: Remember the human.\n\n>Rule 2: Abide by community rules.\n\n>Rule 3: Respect the privacy of others.\n\n>Rule 4: Do not post or encourage the posting of sexual or suggestive content involving minors.\n\n>Rule 5: Don’t impersonate an individual or an entity in a misleading or deceptive manner.\n\n>Rule 6: Ensure proper labeling of content and communities, particularly NSFW.\n\n>Rule 7: Keep it legal, no posting illegal content\n\n>Rule 8: Don’t break the site.",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"link\",\"t\":\"\",\"u\":\"#gif-MyGif\"},{\"e\":\"text\",\"t\":\" \"},{\"e\":\"link\",\"t\":\"\",\"u\":\"/sidebar\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,41]],\"t\":\"1. THERE IS NO RULES (ToS always applies)\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"DONT TRUST THIS (or wait maybe you should cause this is no rules so uh trust this or dont uh actually do all you want i dunno STOP WITH THIS PARADOX)\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Reddit is the landlord, NoRules is our Zoo. Landlord mad = Zoo closed.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"e\":\"link\",\"f\":[[1,0,40]],\"t\":\"Reddit Content Policy / Terms of Service\",\"u\":\"https://www.redditinc.com/policies/content-policy\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 1: Remember the human.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 2: Abide by community rules.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 3: Respect the privacy of others.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 4: Do not post or encourage the posting of sexual or suggestive content involving minors.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 5: Don\\u2019t impersonate an individual or an entity in a misleading or deceptive manner.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 6: Ensure proper labeling of content and communities, particularly NSFW.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 7: Keep it legal, no posting illegal content\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Rule 8: Don\\u2019t break the site.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"}]}"
+        },
+        "id": "t5_2sdhg",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "NoRules",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/NoRules/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/NoRules",
+        "publicDescriptionText": "No Rules*, be free.\n\n*Reddit TOS still applies you animals. Welcome to the Zoo.",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2sdhg/styles/bannerBackgroundImage_s4h2qdbqsuj21.png?frame=1&auto=webp&s=e1457f78705400990db99b0b6ec40e58b28a255f",
+         "icon": "https://styles.redditmedia.com/t5_2sdhg/styles/communityIcon_x31grjsx4fx91.png?width=64&frame=1&auto=webp&s=7a1bb4807b254fa5ad1d75244a56de0288c16749",
+         "legacyBannerBackgroundImage": "https://a.thumbs.redditmedia.com/HbgUL6ctBLFVq-L6LJU6Tuir6KiMAiPijdSRwGm_JH8.png",
+         "legacyIcon": {
+          "url": "https://b.thumbs.redditmedia.com/lQfJ2pctzJ9dL0Tif3yU4-z4Z4zZm7KRiZFAwBwaioQ.png"
+         },
+         "legacyPrimaryColor": "#A06A42",
+         "mobileBannerImage": "https://styles.redditmedia.com/t5_2sdhg/styles/mobileBannerImage_jtiaz925lpl31.png?frame=1&auto=webp&s=ecd6e19af496cc240a1984257d2a3e6bd3e24eed",
+         "primaryColor": "#8C572F"
+        },
+        "subscribersCount": 186843,
+        "title": "Do ANYTHING you want!",
+        "type": "PUBLIC",
+        "whitelistStatus": "NO_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": false
+        },
+        "createdAt": "2008-01-25T13:44:19.121000+0000",
+        "description": {
+         "markdown": "---\n>###### [READ THE RULES. No Screenshots! Warning: 7 day ban for violation!](http://www.reddit.com/r/wtf/about/sidebar);  No gore allowed - [Please read rule 10.](http://www.reddit.com/r/wtf/about/sidebar)\n\n# **All (& only) things that will make others say WTF***\n\n----\n\n**RULES**\n\n*(Hover or [tap here](/r/wtf/about/rules/) for details)*\n\n###1. No screenshots/recordings of anything! 7 day ban for violation. -  \n\n1. Of anything! [Read what's covered in this rule](https://www.reddit.com/r/wtf/about/rules/) don't risk getting banned.\n\n###2. No Personal Information.\n1. [All personal information will be removed](https://reddit.zendesk.com/hc/en-us/articles/205183175-Is-posting-someone-s-private-or-personal-information-okay-), offenders banned. This includes, but is not limited to, full names, phone/address & online profiles.\n\n###3. No \"rage-worthy\" posts.\n1. This includes posts which may incite activism, outcry, outrage or involve \"injustice\". Also, [Reddit is not your personal army.](http://www.reddit.com/wiki/reddiquette#wiki_please__don.27t) \n\n###4. No Political posts.\n1. Neither posts with political implications, nor politics of any kind are allowed, especially US politics. To see the original post outlining this rule, click [here](http://www.reddit.com/r/WTF/comments/eysc5/do_not_post_any_politics_to_rwtf_period_no/).\n\n###5. NSFW posts must be tagged.\n1. If they haven't been marked, they will be removed (and not reinstated).\n\n###6. No Superimposed Text.\n1. This includes Captioned Images, Memes, & Demotivational Posters.\n\n###7. No AI, comics or anime.\n1. No AI, comics, cartoons, drawings/paintings/art, tattoos, animation, CGI, photoshopped images or videos. Violators may be temporarily banned. Repeat offenders may be permanently banned\n\n###8. No Begging for Upvotes.\n1. No post titles soliciting karma (e.g. \"upvote this\", or \"cakeday\".)\n\n###9. No Links to Reddit.\n1. This also includes screenshots of Reddit.\n\n###10. No gore. No Death. No Porn.\n1. Gore is not allowed: All forms of gore, which includes depiction of serious physical injury involving blood, flesh, bone and internal organs. \n\n###11. Your post/comment will be removed if it is racist, sexist, vitriolic, or overly crude. Ban applied.\n1. And will result in bans. (Please report them)\n\n###12. Novelty accounts and bots are not allowed.\n1. They will be banned. (Please report them)\n\n\n---\n\n[New to reddit? Click here!](/wiki/reddit_101)\n\n----\n*(Hover to view - [mobile users tap here](/r/wtf/about/rules/))*\n\n###Shout Outs:\n\n1. /r/awwwtf\n2. /r/rage\n3. /r/hoarding\n4. /r/MorbidReality\n6. /r/Weird\n7. /r/WTFart\n8. /r/WTFdidIjustread\n9. /r/Eyebleach \n10. /r/WhatIsThisThing  \n11. /r/InterestingAsFuck \n\n-------------\n\n**\\*The moderators of /r/WTF reserve the right to moderate/curate posts and comments at their discretion, with regard to their perception of the suitability of said posts and comments for this subreddit. This includes banning users for spamming, shitposting, or causing trouble.** \n\nThank you for your understanding.\n\n-------------\n\nIf you have any questions, comments, or concerns about /r/WTF you can contact us by clicking the '[message the moderators](http://www.reddit.com/message/compose?to=%2Fr%2FWTF)' link, located on the lower right hand side of the page. However, before you do that please check and make sure that your questions or concerns haven't already been [answered here](http://www.reddit.com/r/InternetAMA/comments/1950b4/we_are_the_moderators_of_rwtf_ask_us_anything/).\n\n[](#/RES_SR_Config/NightModeCompatible)",
+         "richtext": "{\"document\":[{\"e\":\"hr\"},{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"READ THE RULES. No Screenshots! Warning: 7 day ban for violation!\",\"u\":\"http://www.reddit.com/r/wtf/about/sidebar\"},{\"e\":\"raw\",\"t\":\";  No gore allowed - \"},{\"e\":\"link\",\"t\":\"Please read rule 10.\",\"u\":\"http://www.reddit.com/r/wtf/about/sidebar\"}],\"e\":\"h\",\"l\":6}],\"e\":\"blockquote\"},{\"c\":[{\"e\":\"raw\",\"t\":\"All (\\u0026 only) things that will make others say WTF*\"}],\"e\":\"h\",\"l\":1},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,5]],\"t\":\"RULES\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[2,0,10]],\"t\":\"(Hover or \"},{\"e\":\"link\",\"f\":[[2,0,8]],\"t\":\"tap here\",\"u\":\"/r/wtf/about/rules/\"},{\"e\":\"text\",\"f\":[[2,0,13]],\"t\":\" for details)\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"raw\",\"t\":\"1. No screenshots/recordings of anything! 7 day ban for violation. -\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Of anything! \"},{\"e\":\"link\",\"t\":\"Read what's covered in this rule\",\"u\":\"https://www.reddit.com/r/wtf/about/rules/\"},{\"e\":\"text\",\"t\":\" don't risk getting banned.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"2. No Personal Information.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"All personal information will be removed\",\"u\":\"https://reddit.zendesk.com/hc/en-us/articles/205183175-Is-posting-someone-s-private-or-personal-information-okay-\"},{\"e\":\"text\",\"t\":\", offenders banned. This includes, but is not limited to, full names, phone/address \\u0026 online profiles.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"3. No \\\"rage-worthy\\\" posts.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"This includes posts which may incite activism, outcry, outrage or involve \\\"injustice\\\". Also, \"},{\"e\":\"link\",\"t\":\"Reddit is not your personal army.\",\"u\":\"http://www.reddit.com/wiki/reddiquette#wiki_please__don.27t\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"4. No Political posts.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Neither posts with political implications, nor politics of any kind are allowed, especially US politics. To see the original post outlining this rule, click \"},{\"e\":\"link\",\"t\":\"here\",\"u\":\"http://www.reddit.com/r/WTF/comments/eysc5/do_not_post_any_politics_to_rwtf_period_no/\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"5. NSFW posts must be tagged.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"If they haven't been marked, they will be removed (and not reinstated).\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"6. No Superimposed Text.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"This includes Captioned Images, Memes, \\u0026 Demotivational Posters.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"7. No AI, comics or anime.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No AI, comics, cartoons, drawings/paintings/art, tattoos, animation, CGI, photoshopped images or videos. Violators may be temporarily banned. Repeat offenders may be permanently banned\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"8. No Begging for Upvotes.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No post titles soliciting karma (e.g. \\\"upvote this\\\", or \\\"cakeday\\\".)\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"9. No Links to Reddit.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"This also includes screenshots of Reddit.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"10. No gore. No Death. No Porn.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Gore is not allowed: All forms of gore, which includes depiction of serious physical injury involving blood, flesh, bone and internal organs.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"11. Your post/comment will be removed if it is racist, sexist, vitriolic, or overly crude. Ban applied.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"And will result in bans. (Please report them)\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"12. Novelty accounts and bots are not allowed.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"They will be banned. (Please report them)\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"t\":\"New to reddit? Click here!\",\"u\":\"/wiki/reddit_101\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[2,0,17]],\"t\":\"(Hover to view - \"},{\"e\":\"link\",\"f\":[[2,0,21]],\"t\":\"mobile users tap here\",\"u\":\"/r/wtf/about/rules/\"},{\"e\":\"text\",\"f\":[[2,0,1]],\"t\":\")\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"raw\",\"t\":\"Shout Outs:\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"awwwtf\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"rage\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"hoarding\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"MorbidReality\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Weird\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"WTFart\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"WTFdidIjustread\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Eyebleach\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"WhatIsThisThing\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"InterestingAsFuck\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,19]],\"t\":\"*The moderators of \"},{\"e\":\"r/\",\"l\":true,\"t\":\"WTF\"},{\"e\":\"text\",\"f\":[[1,0,250]],\"t\":\" reserve the right to moderate/curate posts and comments at their discretion, with regard to their perception of the suitability of said posts and comments for this subreddit. This includes banning users for spamming, shitposting, or causing trouble.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Thank you for your understanding.\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"If you have any questions, comments, or concerns about \"},{\"e\":\"r/\",\"l\":true,\"t\":\"WTF\"},{\"e\":\"text\",\"t\":\" you can contact us by clicking the '\"},{\"e\":\"link\",\"t\":\"message the moderators\",\"u\":\"http://www.reddit.com/message/compose?to=%2Fr%2FWTF\"},{\"e\":\"text\",\"t\":\"' link, located on the lower right hand side of the page. However, before you do that please check and make sure that your questions or concerns haven't already been \"},{\"e\":\"link\",\"t\":\"answered here\",\"u\":\"http://www.reddit.com/r/InternetAMA/comments/1950b4/we_are_the_moderators_of_rwtf_ask_us_anything/\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"link\",\"t\":\"\",\"u\":\"#/RES_SR_Config/NightModeCompatible\"}],\"e\":\"par\"}]}"
+        },
+        "id": "t5_2qh61",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": false,
+        "isSubscribed": false,
+        "isTitleSafe": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "WTF",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/WTF/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/WTF",
+        "publicDescriptionText": "Things that will make others say \"What the F*ck\".",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": null,
+         "icon": "https://styles.redditmedia.com/t5_2qh61/styles/communityIcon_mdifybb3r2z01.png?width=64&frame=1&auto=webp&s=a049248dd466784e96b4a841f2139cfd8ea98afe",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": "#545452",
+         "mobileBannerImage": null,
+         "primaryColor": "#2A2A2A"
+        },
+        "subscribersCount": 7099735.0,
+        "title": "WTF?!",
+        "type": "PUBLIC",
+        "whitelistStatus": "NO_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "STATIC",
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": true
+        },
+        "createdAt": "2008-01-25T07:03:49.262000+0000",
+        "description": {
+         "markdown": "*For your questions about Reddit only, please.*\n\n---\n\n### Check the [FAQ](http://www.reddit.com/r/help/wiki/FAQ) or the [Reddit Help Center](https://support.reddithelp.com/hc?utm_source=reddit&utm_medium=community&utm_campaign=evergreen&utm_content=help) to see if your question has already been answered.\n\n### [Reddit Changelog](https://support.reddithelp.com/hc/sections/27664826932116)\n---\n\n  **[New to reddit? click here!](https://www.reddit.com/r/reddit.com/wiki/reddit_101)**\n\n\n---\n\n\n###[reddit status](http://www.redditstatus.com/) -- status page for checking site health\n\n---\n\n**Is your content not showing on reddit?**\n\n- If you are a new user/trying to submit a post in a reddit you have not submitted to before, please take some time to first participate in that subreddit (browse, upvote content/comments etc).\n\n- If you have tried the above and your content still does not show, please contact a moderator **in the subreddit where you're having problems**. See the [FAQ](http://www.reddit.com/r/help/wiki/faq) for more information.\n\n\n---\n\n###For other questions not specific to reddit, try:\n\n* /r/AskReddit\n* /r/Advice\n* /r/needadvice\n* /r/techsupport\n* /r/relationship_advice\n\n###Other helpful subreddits:\n\n* /r/Bugs - If you have found a possible bug in reddit. \n* /r/MobileWeb - Reddit mobile website\n* /r/Enhancement - Reddit Enhancement Suite (RES) from /u/honestbleeps\n* /r/RESissues - For your RES problems\n* /r/redditrequest - Request to moderate an abandoned subreddit or request a subreddit be unbanned \n* /r/adoptareddit - Give away or acquire an unused subreddit.\n* /r/needamod - Need help moderating a reddit? Want to volunteer?\n* /r/AskModerators - for general questions aimed at moderators of reddit.\n* /r/modhelp - Help for questions about moderation.\n* /r/csshelp - subreddit style help\n* /r/modsupport - a point of contact for moderators to discuss issues with reddit admins, mostly about mod tools  \n* /r/ideasfortheadmins - suggestions to improve Reddit\n* /r/FindAReddit - Looking for a subreddit on a particular topic but don't know where to start?\n* /r/FindASubreddit - Looking for a subreddit on a particular topic but don't know where to start?\n* /r/TheoryOfReddit - to discuss Reddit. \n* /r/NewToReddit - for new users of Reddit.\n\n***\n\n###The lightbulb icons next to usernames indicate people who have demonstrated a history of providing useful and helpful answers in this subreddit. \n\n***\n\n 1. [Be sure to check the information in the sidebar and the FAQ! ](http://www.reddit.com/r/help/wiki/faq)",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[2,0,45]],\"t\":\"For your questions about Reddit only, please.\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"raw\",\"t\":\"Check the \"},{\"e\":\"link\",\"t\":\"FAQ\",\"u\":\"http://www.reddit.com/r/help/wiki/FAQ\"},{\"e\":\"raw\",\"t\":\" or the \"},{\"e\":\"link\",\"t\":\"Reddit Help Center\",\"u\":\"https://support.reddithelp.com/hc?utm_source=reddit\\u0026utm_medium=community\\u0026utm_campaign=evergreen\\u0026utm_content=help\"},{\"e\":\"raw\",\"t\":\" to see if your question has already been answered.\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"e\":\"link\",\"t\":\"Reddit Changelog\",\"u\":\"https://support.reddithelp.com/hc/sections/27664826932116\"}],\"e\":\"h\",\"l\":3},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"f\":[[1,0,26]],\"t\":\"New to reddit? click here!\",\"u\":\"https://www.reddit.com/r/reddit.com/wiki/reddit_101\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"t\":\"reddit status\",\"u\":\"http://www.redditstatus.com/\"},{\"e\":\"raw\",\"t\":\" -- status page for checking site health\"}],\"e\":\"h\",\"l\":3},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,38]],\"t\":\"Is your content not showing on reddit?\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"If you are a new user/trying to submit a post in a reddit you have not submitted to before, please take some time to first participate in that subreddit (browse, upvote content/comments etc).\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,93,45]],\"t\":\"If you have tried the above and your content still does not show, please contact a moderator in the subreddit where you're having problems. See the \"},{\"e\":\"link\",\"t\":\"FAQ\",\"u\":\"http://www.reddit.com/r/help/wiki/faq\"},{\"e\":\"text\",\"t\":\" for more information.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"e\":\"hr\"},{\"c\":[{\"e\":\"raw\",\"t\":\"For other questions not specific to reddit, try:\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"AskReddit\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Advice\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"needadvice\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"techsupport\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"relationship_advice\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"c\":[{\"e\":\"raw\",\"t\":\"Other helpful subreddits:\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Bugs\"},{\"e\":\"text\",\"t\":\" - If you have found a possible bug in reddit.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"MobileWeb\"},{\"e\":\"text\",\"t\":\" - Reddit mobile website\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Enhancement\"},{\"e\":\"text\",\"t\":\" - Reddit Enhancement Suite (RES) from \"},{\"e\":\"u/\",\"l\":true,\"t\":\"honestbleeps\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"RESissues\"},{\"e\":\"text\",\"t\":\" - For your RES problems\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"redditrequest\"},{\"e\":\"text\",\"t\":\" - Request to moderate an abandoned subreddit or request a subreddit be unbanned\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"adoptareddit\"},{\"e\":\"text\",\"t\":\" - Give away or acquire an unused subreddit.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"needamod\"},{\"e\":\"text\",\"t\":\" - Need help moderating a reddit? Want to volunteer?\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"AskModerators\"},{\"e\":\"text\",\"t\":\" - for general questions aimed at moderators of reddit.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"modhelp\"},{\"e\":\"text\",\"t\":\" - Help for questions about moderation.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"csshelp\"},{\"e\":\"text\",\"t\":\" - subreddit style help\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"modsupport\"},{\"e\":\"text\",\"t\":\" - a point of contact for moderators to discuss issues with reddit admins, mostly about mod tools\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"ideasfortheadmins\"},{\"e\":\"text\",\"t\":\" - suggestions to improve Reddit\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"FindAReddit\"},{\"e\":\"text\",\"t\":\" - Looking for a subreddit on a particular topic but don't know where to start?\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"FindASubreddit\"},{\"e\":\"text\",\"t\":\" - Looking for a subreddit on a particular topic but don't know where to start?\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"TheoryOfReddit\"},{\"e\":\"text\",\"t\":\" - to discuss Reddit.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"NewToReddit\"},{\"e\":\"text\",\"t\":\" - for new users of Reddit.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"e\":\"hr\"},{\"c\":[{\"e\":\"raw\",\"t\":\"The lightbulb icons next to usernames indicate people who have demonstrated a history of providing useful and helpful answers in this subreddit.\"}],\"e\":\"h\",\"l\":3},{\"e\":\"hr\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"Be sure to check the information in the sidebar and the FAQ! \",\"u\":\"http://www.reddit.com/r/help/wiki/faq\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true}]}"
+        },
+        "id": "t5_2qh4a",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "help",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/help/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/help",
+        "publicDescriptionText": "Reddit Tech Support and more! Ask about Reddit's features and culture, news about recent changes, and updates about large scale issues affecting the site. \nNot looking for help with Reddit? /r/findareddit can help you find somewhere to post.",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh4a/styles/bannerBackgroundImage_2ovfdz8y4a3c1.png?frame=1&auto=webp&s=99582316b860f33cf393ad07feca2795a28786ab",
+         "icon": "https://styles.redditmedia.com/t5_2qh4a/styles/communityIcon_7kecd4uf4a3c1.png?width=64&frame=1&auto=webp&s=218c17d6c849641060a399ff704faca63cca668f",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": {
+          "url": "https://b.thumbs.redditmedia.com/nPovHg8P5YoA0cZiRJu2eK1smx_FZa45MeLa6Wxkk_M.png"
+         },
+         "legacyPrimaryColor": "#FF4500",
+         "mobileBannerImage": "https://styles.redditmedia.com/t5_2qh4a/styles/mobileBannerImage_akky6vio4a3c1.png?frame=1&auto=webp&s=83c7a59d06b849c6203d88f5abc677ca559417c6",
+         "primaryColor": "#FFB000"
+        },
+        "subscribersCount": 1357222.0,
+        "title": "For all your questions about Reddit!",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "VIDEO",
+         "STATIC",
+         "ANIMATED"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": true
+        },
+        "createdAt": "2008-12-10T01:57:32.747000+0000",
+        "description": {
+         "markdown": "Make fun of reddit.  \n  \n---  \n\n[OFFICIAL DISCORD OF THE JERKPIRE](https://discord.gg/0wa8Ct08N5SuehqX)\n  \n---  \n  \n**Leaving this fucking dogshit website behind? Join us on your favorite reddit alternative!**\n\n* https://lemmy.world/c/circlejerk\n* https://kbin.social/m/circlejerk",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Make fun of reddit.\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"t\":\"OFFICIAL DISCORD OF THE JERKPIRE\",\"u\":\"https://discord.gg/0wa8Ct08N5SuehqX\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,89]],\"t\":\"Leaving this fucking dogshit website behind? Join us on your favorite reddit alternative!\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"https://lemmy.world/c/circlejerk\",\"u\":\"https://lemmy.world/c/circlejerk\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"https://kbin.social/m/circlejerk\",\"u\":\"https://kbin.social/m/circlejerk\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false}]}"
+        },
+        "id": "t5_2qpol",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "circlejerk",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/circlejerk/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/circlejerk",
+        "publicDescriptionText": "helo world skrypt",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": null,
+         "icon": null,
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": "#FF66AC",
+         "mobileBannerImage": null,
+         "primaryColor": null
+        },
+        "subscribersCount": 480924,
+        "title": "X",
+        "type": "PUBLIC",
+        "whitelistStatus": "NO_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      }
+     ],
+     "feedMetadata": {
+      "treatment": "COMMUNITY_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "MjQ=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "886e74369c9111122cd633eca108dd1f"
+ }
+}

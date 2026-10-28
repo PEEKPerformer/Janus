@@ -1,0 +1,96 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "allowedMediaInComments": [
+    "VIDEO"
+   ],
+   "allowedPostTypes": [],
+   "authorFlair": null,
+   "authorFlairSettings": {
+    "isEnabled": true,
+    "isOwnFlairEnabled": false,
+    "isSelfAssignable": false
+   },
+   "communityLeaderboard": {
+    "isEnabled": false
+   },
+   "communityStats": {
+    "weeklyActiveUsersCount": 1671,
+    "weeklyContributionsCount": 0
+   },
+   "communityStatus": null,
+   "createdAt": "2010-01-06T17:06:33.845000+0000",
+   "description": {
+    "markdown": "---\n\nWelcome to the official subreddit for the \"rif is fun for Reddit\" (formerly \"reddit is fun\") Android app\n\n---\n\n##**[Read the FAQ before posting a question!](https://www.reddit.com/r/redditisfun/wiki/faq)**\n\n---\n\n###[**How to make Reddit links open in RiF**](/r/redditisfun/wiki/open_in_rif)\n\n---------\n\n##Ideas or suggestions? Check out the [Feedback Forum](https://goo.gl/ackTgN)!\n\n---\n\n### [**Click Here to use the Bug Report Submission Template**](https://goo.gl/4BKv8x)  \n&nbsp;  \n^If ^the ^above ^link  ^doesn't ^work, ^you ^can [^copy ^the ^template ^from ^here.](/r/redditisfun/wiki/bug_report_template)\n\n---\n\n**Beta testing opt-in:**\n\n* [Free version opt-in](https://play.google.com/apps/testing/com.andrewshu.android.reddit)\n* [Golden platinum opt-in](https://play.google.com/apps/testing/com.andrewshu.android.redditdonation)\n\n**Please wait a few hours after opting in** for Google Play to send the beta version.\n\n----------\n\nFree version: [Google Play](https://play.google.com/store/apps/details?id=com.andrewshu.android.reddit) / [Amazon Appstore](https://www.amazon.com/gp/mas/dl/android?p=com.andrewshu.android.reddit)\n\nGolden platinum version: [Google Play](https://play.google.com/store/apps/details?id=com.andrewshu.android.redditdonation) / [Amazon Appstore](https://www.amazon.com/gp/mas/dl/android?p=com.andrewshu.android.redditdonation)\n\n--\n\n/r/redditisfunthemes for theme design/development discussion.\n\n---\n\n**Note:**\nIf your submission fails to appear, it may have been temporarily filtered until it can be manually reviewed as part of an anti-spam measure. If you do not see your post appear within 8 hours, please message the moderators.",
+    "richtext": "{\"document\":[{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"Welcome to the official subreddit for the \\\"rif is fun for Reddit\\\" (formerly \\\"reddit is fun\\\") Android app\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"f\":[[1,0,39]],\"t\":\"Read the FAQ before posting a question!\",\"u\":\"https://www.reddit.com/r/redditisfun/wiki/faq\"}],\"e\":\"h\",\"l\":2},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"f\":[[1,0,36]],\"t\":\"How to make Reddit links open in RiF\",\"u\":\"/r/redditisfun/wiki/open_in_rif\"}],\"e\":\"h\",\"l\":3},{\"e\":\"hr\"},{\"c\":[{\"e\":\"raw\",\"t\":\"Ideas or suggestions? Check out the \"},{\"e\":\"link\",\"t\":\"Feedback Forum\",\"u\":\"https://goo.gl/ackTgN\"},{\"e\":\"raw\",\"t\":\"!\"}],\"e\":\"h\",\"l\":2},{\"e\":\"hr\"},{\"c\":[{\"e\":\"link\",\"f\":[[1,0,52]],\"t\":\"Click Here to use the Bug Report Submission Template\",\"u\":\"https://goo.gl/4BKv8x\"}],\"e\":\"h\",\"l\":3},{\"c\":[{\"e\":\"text\",\"t\":\"\\u00a0\"},{\"e\":\"br\"},{\"e\":\"text\",\"f\":[[32,0,2],[32,3,3],[32,7,5],[32,13,4],[32,19,7],[32,27,5],[32,33,3],[32,37,3]],\"t\":\"If the above link  doesn't work, you can \"},{\"e\":\"link\",\"f\":[[32,0,4],[32,5,3],[32,9,8],[32,18,4]],\"t\":\"copy the template from ^here.\",\"u\":\"/r/redditisfun/wiki/bug_report_template\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,20]],\"t\":\"Beta testing opt-in:\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"Free version opt-in\",\"u\":\"https://play.google.com/apps/testing/com.andrewshu.android.reddit\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"link\",\"t\":\"Golden platinum opt-in\",\"u\":\"https://play.google.com/apps/testing/com.andrewshu.android.redditdonation\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,39]],\"t\":\"Please wait a few hours after opting in for Google Play to send the beta version.\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"Free version: \"},{\"e\":\"link\",\"t\":\"Google Play\",\"u\":\"https://play.google.com/store/apps/details?id=com.andrewshu.android.reddit\"},{\"e\":\"text\",\"t\":\" / \"},{\"e\":\"link\",\"t\":\"Amazon Appstore\",\"u\":\"https://www.amazon.com/gp/mas/dl/android?p=com.andrewshu.android.reddit\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Golden platinum version: \"},{\"e\":\"link\",\"t\":\"Google Play\",\"u\":\"https://play.google.com/store/apps/details?id=com.andrewshu.android.redditdonation\"},{\"e\":\"text\",\"t\":\" / \"},{\"e\":\"link\",\"t\":\"Amazon Appstore\",\"u\":\"https://www.amazon.com/gp/mas/dl/android?p=com.andrewshu.android.redditdonation\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"--\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"redditisfunthemes\"},{\"e\":\"text\",\"t\":\" for theme design/development discussion.\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,5]],\"t\":\"Note: If your submission fails to appear, it may have been temporarily filtered until it can be manually reviewed as part of an anti-spam measure. If you do not see your post appear within 8 hours, please message the moderators.\"}],\"e\":\"par\"}]}"
+   },
+   "devvit": {
+    "installations": []
+   },
+   "id": "t5_2rfi7",
+   "interstitialWarningMessage": null,
+   "isChannelsEnabled": false,
+   "isContributor": false,
+   "isCrosspostingAllowed": true,
+   "isFavorite": false,
+   "isMediaInCommentsSettingShown": true,
+   "isMuted": false,
+   "isNsfw": false,
+   "isPostingRestricted": true,
+   "isQuarantined": false,
+   "isSpoilerAvailable": false,
+   "isSubscribed": false,
+   "isUserBanned": false,
+   "modPermissions": null,
+   "name": "redditisfun",
+   "notificationLevel": null,
+   "originalContentCategories": [],
+   "path": "/r/redditisfun/",
+   "postFlairSettings": {
+    "isEnabled": true
+   },
+   "prefixedName": "r/redditisfun",
+   "publicDescriptionText": "Welcome to the official subreddit for the rif is fun (formerly reddit is fun) Android app!",
+   "quarantineMessage": null,
+   "styles": {
+    "bannerBackgroundImage": null,
+    "icon": "https://styles.redditmedia.com/t5_2rfi7/styles/communityIcon_m2fxxxzrhmk01.png?width=64&frame=1&auto=webp&s=918bd89670fb2c9a06e4ebcf7b36ab3f071ac607",
+    "legacyBannerBackgroundImage": null,
+    "legacyIcon": null,
+    "legacyPrimaryColor": null,
+    "mobileBannerImage": null,
+    "primaryColor": "#7193FF"
+   },
+   "subscribersCount": 51353,
+   "taxonomy": {
+    "taxonomyTopics": [
+     {
+      "__typename": "SubredditTaxonomyRelation",
+      "displayCopy": "Reddit Meta",
+      "taxonomyTopic": {
+       "displayName": "Reddit Meta",
+       "id": "Reddit Meta"
+      }
+     }
+    ]
+   },
+   "title": "rif is fun for Reddit",
+   "type": "RESTRICTED",
+   "welcomePage": {
+    "__typename": "SubredditWelcomePage",
+    "isEnabled": false,
+    "isEnabledOnJoin": false
+   },
+   "whitelistStatus": "ALL_ADS",
+   "wiki": {
+    "indexPage": {
+     "status": "VALID"
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "acf340fd4832a42ef97b2dcadd5bb5ad"
+ }
+}

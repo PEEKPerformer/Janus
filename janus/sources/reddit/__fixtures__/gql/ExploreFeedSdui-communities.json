@@ -1,0 +1,514 @@
+{
+ "data": {
+  "exploreFeedV1": {
+   "elements": {
+    "dist": 5,
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "TopicGroupFeedElement",
+       "id": "parent_topics"
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "communityRecommendations": [
+        {
+         "recommendationSource": "next_subreddits_v0",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 12116070,
+           "weeklyContributionsCount": 1043125
+          },
+          "id": "t5_2qh1i",
+          "isSubscribed": false,
+          "name": "AskReddit",
+          "prefixedName": "r/AskReddit",
+          "publicDescriptionText": "r/AskReddit is the place to ask and answer thought-provoking questions.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2qh1i/styles/communityIcon_p6kb2m6b185b1.png?width=256&height=256&frame=1&auto=webp&s=a808262d0e654dd018660d4a30b2facb2dd5b34b",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/LSHrisQApf1H5F8nWShTx3_KjTOMc3R_ss3kx3XAyXQ.png"
+           },
+           "legacyPrimaryColor": "#222222",
+           "primaryColor": "#D4EAFF"
+          },
+          "subscribersCount": 60001965.0,
+          "taxonomy": {
+           "generatedDescription": "The go-to subreddit to ask and answer thought-provoking questions."
+          },
+          "title": "Ask Reddit..."
+         }
+        },
+        {
+         "recommendationSource": "next_subreddits_v0",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 2703523,
+           "weeklyContributionsCount": 156353
+          },
+          "id": "t5_2th52",
+          "isSubscribed": false,
+          "name": "wallstreetbets",
+          "prefixedName": "r/wallstreetbets",
+          "publicDescriptionText": "Like 4chan found a Bloomberg Terminal.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2th52/styles/communityIcon_vqqah3m0bn8c1.png?width=256&height=256&frame=1&auto=webp&s=c1f6f4d68273900bdc9225bf61930160d5f64f99",
+           "legacyIcon": {
+            "url": "https://a.thumbs.redditmedia.com/w-gbSE-QjkUuNjq2yPpekzEtN4CXRiL4tTO_XfloH80.png"
+           },
+           "legacyPrimaryColor": "#46D160",
+           "primaryColor": "#182025"
+          },
+          "subscribersCount": 20381879.0,
+          "taxonomy": {
+           "generatedDescription": "Join the stock market circus and find your voice among the bulls and bears."
+          },
+          "title": "wallstreetbets"
+         }
+        },
+        {
+         "recommendationSource": "next_subreddits_v0",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 4420268,
+           "weeklyContributionsCount": 104190
+          },
+          "id": "t5_2qh13",
+          "isSubscribed": false,
+          "name": "worldnews",
+          "prefixedName": "r/worldnews",
+          "publicDescriptionText": "A place for major news from around the world, excluding US-internal news.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2qh13/styles/communityIcon_pldiwqvsyns91.png?width=256&height=256&frame=1&auto=webp&s=2765f5fd5bcfb371547b63caf33a46cbbdda82c4",
+           "legacyIcon": null,
+           "legacyPrimaryColor": "#0079D3",
+           "primaryColor": "#0079D3"
+          },
+          "subscribersCount": 47680313.0,
+          "taxonomy": {
+           "generatedDescription": "A place for major news from around the world, excluding US-internal news."
+          },
+          "title": "World News"
+         }
+        },
+        {
+         "recommendationSource": "next_subreddits_v0",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 2762150,
+           "weeklyContributionsCount": 60938
+          },
+          "id": "t5_2qh03",
+          "isSubscribed": false,
+          "name": "gaming",
+          "prefixedName": "r/gaming",
+          "publicDescriptionText": "The Number One Gaming forum on the Internet.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2qh03/styles/communityIcon_fsva5osi6gaf1.png?width=256&height=256&frame=1&auto=webp&s=563387baf25c538519b786bb208128435f49c00a",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/0PgZl68jAxA6T1BH6uvUQ5Bz1F1GrrJLCL8oi2Gz0Ak.png"
+           },
+           "legacyPrimaryColor": "#222222",
+           "primaryColor": "#333335"
+          },
+          "subscribersCount": 47361862.0,
+          "taxonomy": {
+           "generatedDescription": "The ultimate gaming community for passionate gamers from all around the world."
+          },
+          "title": "r/gaming"
+         }
+        }
+       ],
+       "destination": {
+        "__typename": "UnavailableDestination",
+        "reason": "destination_type_null"
+       },
+       "id": "community_recommendation_v3:fx_generalized_recs_recommendations_dDVfMnFoMWl0NV8ydGg1MnQ1XzJxaDEzdDVfMnFoMDN0NV8ycW80c3Q1XzQ0Nmt5c3Q1XzdocW9tZ3Q1XzJxaDNzdDVfMnFoMjJ0NV8ydWJnZw==",
+       "intro": null,
+       "isVertical": false,
+       "model": "fx_generalized_recs",
+       "title": "Recommended for you",
+       "version": "v1fl"
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "communityRecommendations": [
+        {
+         "recommendationSource": "taxonomy_topic",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 191816,
+           "weeklyContributionsCount": 1535
+          },
+          "id": "t5_2sebk",
+          "isSubscribed": false,
+          "name": "AskEngineers",
+          "prefixedName": "r/AskEngineers",
+          "publicDescriptionText": "Engineers apply the knowledge of math & science to design and manufacture maintainable systems used to solve specific problems. AskEngineers is a forum for questions about the technologies, standards, and processes used to design & build these systems, as well as for questions about the engineering profession and its many disciplines.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2sebk/styles/communityIcon_mdbwggxwj50h1.png?width=256&height=256&frame=1&auto=webp&s=9d17661776ee9a02c41b63a1bcac2b78fa331c64",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": "#646D73"
+          },
+          "subscribersCount": 2749343.0,
+          "taxonomy": {
+           "generatedDescription": "For questions about the technologies, standards, and more about the profession."
+          },
+          "title": "AskEngineers: Stop nodding, start asking questions."
+         }
+        },
+        {
+         "recommendationSource": "taxonomy_topic",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 161385,
+           "weeklyContributionsCount": 3234
+          },
+          "id": "t5_2s8xv",
+          "isSubscribed": false,
+          "name": "MechanicalEngineering",
+          "prefixedName": "r/MechanicalEngineering",
+          "publicDescriptionText": "The gathering place for mechanical engineers to discuss current technology, methods, jobs, and anything else related to mechanical engineering.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2s8xv/styles/communityIcon_ghf6yswpyyf61.png?width=256&height=256&frame=1&auto=webp&s=e0b4951ce661d2fcc1d672e358b3caf2ccc09fc6",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": null
+          },
+          "subscribersCount": 292756,
+          "taxonomy": {
+           "generatedDescription": "Discuss the latest in mechanical engineering - technology, methods, and more."
+          },
+          "title": "The ME Hang Out"
+         }
+        },
+        {
+         "recommendationSource": "taxonomy_topic",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 137493,
+           "weeklyContributionsCount": 3090
+          },
+          "id": "t5_3223l",
+          "isSubscribed": false,
+          "name": "UKWeather",
+          "prefixedName": "r/UKWeather",
+          "publicDescriptionText": "A subreddit for those who love all things about the Great British weather!\n\nWe want everyone to feel welcome, whether you are just curious, or a full-on weather geek!\n\nWe will try and update this subreddit as often as we can with all relevant weather news and forecasts.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_3223l/styles/communityIcon_yp7ju9gd9tq11.png?width=256&height=256&frame=1&auto=webp&s=67ca5440825f8cf1080f4f54f29354c972a37c4a",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/ynaQGI7G--1N6ZhBp4GK7cB4AkjiwvMEJt8olgGV3xo.png"
+           },
+           "legacyPrimaryColor": "#46D160",
+           "primaryColor": "#9140BF"
+          },
+          "subscribersCount": 98451,
+          "taxonomy": {
+           "generatedDescription": ""
+          },
+          "title": "UKWeather"
+         }
+        },
+        {
+         "recommendationSource": "taxonomy_topic",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 129619,
+           "weeklyContributionsCount": 3865
+          },
+          "id": "t5_2qo8j",
+          "isSubscribed": false,
+          "name": "civilengineering",
+          "prefixedName": "r/civilengineering",
+          "publicDescriptionText": "A community dedicated to Civil Engineers and those aspiring to be. Please read the rules before participating.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2qo8j/styles/communityIcon_c1kshg2594ed1.jpeg?width=256&height=256&frame=1&auto=webp&s=f4faa7eb2ec3148cf5495aaabb585fcdf63b32f2",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": "#000000"
+          },
+          "subscribersCount": 233826,
+          "taxonomy": {
+           "generatedDescription": "Build a better world. Discuss the design, construction, and maintenance of infrastructure."
+          },
+          "title": "Civil Engineering"
+         }
+        }
+       ],
+       "destination": {
+        "__typename": "TopicDestination",
+        "schemeName": "communities_tab_taxonomy_topics_default",
+        "topic": {
+         "displayName": "Sciences",
+         "id": "tx1_2s448hc"
+        }
+       },
+       "id": "community_recommendation_v3:explore_feed_parent_topic_communities_tx1_2s448hc",
+       "intro": null,
+       "isVertical": false,
+       "model": null,
+       "title": "Sciences",
+       "version": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "communityRecommendations": [
+        {
+         "recommendationSource": "popular_in_geo",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 12116070,
+           "weeklyContributionsCount": 1043125
+          },
+          "id": "t5_2qh1i",
+          "isSubscribed": false,
+          "name": "AskReddit",
+          "prefixedName": "r/AskReddit",
+          "publicDescriptionText": "r/AskReddit is the place to ask and answer thought-provoking questions.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2qh1i/styles/communityIcon_p6kb2m6b185b1.png?width=256&height=256&frame=1&auto=webp&s=a808262d0e654dd018660d4a30b2facb2dd5b34b",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/LSHrisQApf1H5F8nWShTx3_KjTOMc3R_ss3kx3XAyXQ.png"
+           },
+           "legacyPrimaryColor": "#222222",
+           "primaryColor": "#D4EAFF"
+          },
+          "subscribersCount": 60001965.0,
+          "taxonomy": {
+           "generatedDescription": "The go-to subreddit to ask and answer thought-provoking questions."
+          },
+          "title": "Ask Reddit..."
+         }
+        },
+        {
+         "recommendationSource": "popular_in_geo",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 2930200,
+           "weeklyContributionsCount": 182873
+          },
+          "id": "t5_9t6uuf",
+          "isSubscribed": false,
+          "name": "TopCharacterTropes",
+          "prefixedName": "r/TopCharacterTropes",
+          "publicDescriptionText": "A community to share your favourite character tropes with the community. From characters with similar themes, to weapons with matching vibes.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_9t6uuf/styles/communityIcon_1zp9bw0b2txb1.jpg?width=256&height=256&frame=1&auto=webp&s=02c9a458b9448bfabc89904b75cba2bf5e286cb3",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": "#FF005B"
+          },
+          "subscribersCount": 1156332.0,
+          "taxonomy": {
+           "generatedDescription": ""
+          },
+          "title": "TopCharacterTropes"
+         }
+        },
+        {
+         "recommendationSource": "popular_in_geo",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 5534281,
+           "weeklyContributionsCount": 136139
+          },
+          "id": "t5_ge31x8",
+          "isSubscribed": false,
+          "name": "GirlDinnerDiaries",
+          "prefixedName": "r/GirlDinnerDiaries",
+          "publicDescriptionText": "For the feral plates and the feral thoughts.\nPost your unhinged meals, relationship spirals, late-night thoughts, soft moments, braggy moments, your messy moments. 🍝💔",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_ge31x8/styles/communityIcon_k62ulslyg2vh1.png?width=256&height=256&frame=1&auto=webp&s=5a90ec3352fd9b403e1281832d5f10c728b47208",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": "#BF4053"
+          },
+          "subscribersCount": 1038051.0,
+          "taxonomy": {
+           "generatedDescription": ""
+          },
+          "title": "GirlDinnerDiaries"
+         }
+        },
+        {
+         "recommendationSource": "popular_in_geo",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 10429326,
+           "weeklyContributionsCount": 307843
+          },
+          "id": "t5_2ubgg",
+          "isSubscribed": false,
+          "name": "mildlyinfuriating",
+          "prefixedName": "r/mildlyinfuriating",
+          "publicDescriptionText": "jugkfmghgug a comedi subreddit about mild inconveiences where every thing is perfectly spelled correctely\n\n",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2ubgg/styles/communityIcon_lkxajjefezh51.png?width=256&height=256&frame=1&auto=webp&s=0bc8a7a2167e3c1b0b890f0cd798181308c9e12e",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/6EKfzU5PYmvE4USNgMZaBR6iCS5NnJ3YFTkZyPbXnZM.png"
+           },
+           "legacyPrimaryColor": "#FF8717",
+           "primaryColor": null
+          },
+          "subscribersCount": 12683207.0,
+          "taxonomy": {
+           "generatedDescription": "Find comfort in knowing you're not alone in life's minor irritations."
+          },
+          "title": "jukmifgguggh"
+         }
+        }
+       ],
+       "destination": {
+        "__typename": "UnavailableDestination",
+        "reason": "destination_type_null"
+       },
+       "id": "community_recommendation_v3:explore_feed_communities_popular_in_geo_us",
+       "intro": null,
+       "isVertical": false,
+       "model": null,
+       "title": "🇺🇸 Most popular in the US",
+       "version": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CarouselCommunityRecommendationsFeedUnit",
+       "communityRecommendations": [
+        {
+         "recommendationSource": "hidden_gems",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 11406,
+           "weeklyContributionsCount": 120
+          },
+          "id": "t5_2yipe",
+          "isSubscribed": false,
+          "name": "DesirePath",
+          "prefixedName": "r/DesirePath",
+          "publicDescriptionText": "Dedicated to the paths that humans prefer, rather than the paths that humans create.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2yipe/styles/communityIcon_zhojl6vfcis81.png?width=256&height=256&frame=1&auto=webp&s=565a27e6829ecd850440820335bb9aef4a55dcf7",
+           "legacyIcon": null,
+           "legacyPrimaryColor": "#A06A42",
+           "primaryColor": null
+          },
+          "subscribersCount": 417328,
+          "taxonomy": {
+           "generatedDescription": "Dedicated to the paths that humans prefer, rather than the paths that humans create."
+          },
+          "title": "On The Beaten Trail"
+         }
+        },
+        {
+         "recommendationSource": "hidden_gems",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 3789,
+           "weeklyContributionsCount": 29
+          },
+          "id": "t5_35taw",
+          "isSubscribed": false,
+          "name": "SneakyBackgroundFeet",
+          "prefixedName": "r/SneakyBackgroundFeet",
+          "publicDescriptionText": "Sometimes our feet are sneaky and hide in the background of our photos.",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_35taw/styles/communityIcon_cu90d6fndmnf1.png?width=256&height=256&frame=1&auto=webp&s=58cd7628dd0e0629089f8e8f11d08de14b9c875d",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": null
+          },
+          "subscribersCount": 97259,
+          "taxonomy": {
+           "generatedDescription": "Sneaky background feet. Share and admire the sneaky feet in your photos."
+          },
+          "title": "Sneaky Background Feet"
+         }
+        },
+        {
+         "recommendationSource": "hidden_gems",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 6141,
+           "weeklyContributionsCount": 100
+          },
+          "id": "t5_3emwm",
+          "isSubscribed": false,
+          "name": "HostileArchitecture",
+          "prefixedName": "r/HostileArchitecture",
+          "publicDescriptionText": "**Hostile architecture** is the deliberate design or alteration of spaces generally considered public, so that it is less useful or comfortable in some way or for some people, generally the homeless or youth.\n\nAlso known as defensive architecture, hostile design, unpleasant design, exclusionary design, or defensive urban design.",
+          "styles": {
+           "icon": "https://b.thumbs.redditmedia.com/wncaExa2cUKfS24HOAF18nI-vVx8EXtHWQbaMNNoldg.png",
+           "legacyIcon": {
+            "url": "https://b.thumbs.redditmedia.com/wncaExa2cUKfS24HOAF18nI-vVx8EXtHWQbaMNNoldg.png"
+           },
+           "legacyPrimaryColor": "#A5A4A4",
+           "primaryColor": "#0AA18F"
+          },
+          "subscribersCount": 177497,
+          "taxonomy": {
+           "generatedDescription": "Expose and critique architecture that contributes to inequality and exclusion."
+          },
+          "title": "Hostile Architecture"
+         }
+        },
+        {
+         "recommendationSource": "hidden_gems",
+         "subreddit": {
+          "communityStats": {
+           "weeklyActiveUsersCount": 4326,
+           "weeklyContributionsCount": 73
+          },
+          "id": "t5_2ooabz",
+          "isSubscribed": false,
+          "name": "hydrokitties",
+          "prefixedName": "r/hydrokitties",
+          "publicDescriptionText": "Welcome to r/hydrokitties, a subreddit dedicated to pictures or videos of cats and/in water!",
+          "styles": {
+           "icon": "https://styles.redditmedia.com/t5_2ooabz/styles/communityIcon_pn6f5xb2bs051.png?width=256&height=256&frame=1&auto=webp&s=c3ca5ad88162663f462931f733d8bcc82ca60dde",
+           "legacyIcon": null,
+           "legacyPrimaryColor": null,
+           "primaryColor": "#00A6A5"
+          },
+          "subscribersCount": 123310,
+          "taxonomy": {
+           "generatedDescription": ""
+          },
+          "title": "hydrokitties"
+         }
+        }
+       ],
+       "destination": {
+        "__typename": "UnavailableDestination",
+        "reason": "destination_type_null"
+       },
+       "id": "community_recommendation_v3:explore_feed_hidden_gems",
+       "intro": null,
+       "isVertical": false,
+       "model": null,
+       "title": "Curated picks",
+       "version": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": ""
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "9329f11ab708b375a83726241830f07b"
+ }
+}

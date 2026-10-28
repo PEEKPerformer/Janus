@@ -1,0 +1,47 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "siteRules": [
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Spam"
+    },
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Personal and confidential information"
+    },
+    {
+     "__typename": "SiteRule",
+     "ruleText": "Threatening, harassing, or inciting violence"
+    }
+   ],
+   "rules": [
+    {
+     "__typename": "SubredditRule",
+     "name": "#1. Read the FAQ before posting!",
+     "content": {
+      "html": "<hr>\n\n<p><strong><a href=\"/r/redditisfun/wiki/faq\">Read the FAQ</a> before posting about an issue or asking a question</strong>. Most of the most common questions are already answered in-depth in the FAQ, as well as common troubleshooting instructions and <strong>what information to include when posting about a problem</strong>.</p>\n\n<hr>\n\n<p>Moderators may remove posts asking questions clearly answered in the FAQ if the user obviously has made no effort to find an answer to their question, first.</p>\n"
+     }
+    },
+    {
+     "__typename": "SubredditRule",
+     "name": "#2. No off-topic, unrelated, or political posts",
+     "content": {
+      "html": "<hr>\n\n<p>This subreddit is only for posts <strong><em>directly related to</em></strong> the RiF Android app. Off-topic posts will be removed; repeat offenders may be banned. This includes posts that are about reddit, itself, and only tangentially related to the app.</p>\n\n<hr>\n\n<p>Additionally, posts that <em>are</em> related to the app but include politically-related aspects (e.g., mentioning a specific candidate or political party) will also be removed. This is not the place for that, and that stuff just leads to drama.</p>\n\n<hr>\n"
+     }
+    },
+    {
+     "__typename": "SubredditRule",
+     "name": "#3. Don't be a dick",
+     "content": {
+      "html": "<hr>\n\n<p>Pretty self-explanatory: Don&rsquo;t troll. Don&rsquo;t insult other users. Don&rsquo;t be unnecessarily rude.</p>\n\n<p>All in all: just <strong>don&rsquo;t be a dick</strong>.</p>\n\n<p>Criticism is not forbidden, but do so <strong>respectfully</strong> and <strong>constructively</strong>.</p>\n\n<hr>\n\n<p>If your comment does not help answer the question or otherwise constructively contribute to the discussion, do everyone a favor and <strong>just don&rsquo;t post it</strong>.</p>\n\n<hr>\n"
+     }
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "traceID": "fd395ee68d2f8a310fc7c3d781b7412f"
+ }
+}

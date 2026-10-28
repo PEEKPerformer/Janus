@@ -1,0 +1,115 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "allowedMediaInComments": [
+    "GIPHY",
+    "STATIC",
+    "ANIMATED",
+    "VIDEO"
+   ],
+   "allowedPostTypes": [],
+   "authorFlair": null,
+   "authorFlairSettings": {
+    "isEnabled": true,
+    "isOwnFlairEnabled": false,
+    "isSelfAssignable": true
+   },
+   "communityLeaderboard": {
+    "isEnabled": true
+   },
+   "communityStats": {
+    "weeklyActiveUsersCount": 107,
+    "weeklyContributionsCount": 3
+   },
+   "communityStatus": null,
+   "createdAt": "2011-12-01T08:46:19.101000+0000",
+   "description": null,
+   "devvit": {
+    "installations": [
+     {
+      "app": {
+       "name": "Comment Mop",
+       "slug": "comment-nuke"
+      }
+     },
+     {
+      "app": {
+       "name": "Bot Bouncer",
+       "slug": "bot-bouncer"
+      }
+     },
+     {
+      "app": {
+       "name": "Remove Macro",
+       "slug": "purge-user"
+      }
+     }
+    ]
+   },
+   "id": "t5_2t610",
+   "interstitialWarningMessage": null,
+   "isChannelsEnabled": false,
+   "isContributor": false,
+   "isCrosspostingAllowed": true,
+   "isFavorite": false,
+   "isMediaInCommentsSettingShown": true,
+   "isMuted": false,
+   "isNsfw": false,
+   "isPostingRestricted": true,
+   "isQuarantined": false,
+   "isSpoilerAvailable": true,
+   "isSubscribed": false,
+   "isUserBanned": false,
+   "modPermissions": null,
+   "name": "modclub",
+   "notificationLevel": null,
+   "originalContentCategories": [],
+   "path": "/r/modclub/",
+   "postFlairSettings": {
+    "isEnabled": true
+   },
+   "prefixedName": "r/modclub",
+   "publicDescriptionText": "This subreddit is exclusively dedicated to the mods of reddit. They can post and talk about anything they like.",
+   "quarantineMessage": null,
+   "styles": {
+    "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2t610/styles/bannerBackgroundImage_2ie3ldlr1fe61.png?frame=1&auto=webp&s=1088ecf59f6bdef5ceffa30b29dd3980cb30e949",
+    "icon": "https://styles.redditmedia.com/t5_2t610/styles/communityIcon_79zve3hpyee61.png?width=64&frame=1&auto=webp&s=d8566fe12f3377aea24c4e71750122b0b818b80f",
+    "legacyBannerBackgroundImage": null,
+    "legacyIcon": null,
+    "legacyPrimaryColor": null,
+    "mobileBannerImage": null,
+    "primaryColor": "#618C6D"
+   },
+   "subscribersCount": 6829,
+   "taxonomy": {
+    "taxonomyTopics": [
+     {
+      "__typename": "SubredditTaxonomyRelation",
+      "displayCopy": "Reddit Meta",
+      "taxonomyTopic": {
+       "displayName": "Reddit Meta",
+       "id": "Reddit Meta"
+      }
+     }
+    ]
+   },
+   "title": "Moderators Exclusive Club",
+   "type": "PUBLIC",
+   "welcomePage": {
+    "__typename": "SubredditWelcomePage",
+    "isEnabled": false,
+    "isEnabledOnJoin": true
+   },
+   "whitelistStatus": "ALL_ADS",
+   "wiki": {
+    "indexPage": {
+     "status": "WIKI_DISABLED"
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "e42a63e55fd3c9dc915ac72d6cb43d62"
+ }
+}

@@ -1,0 +1,1518 @@
+{
+ "data": {
+  "search": {
+   "dynamic": {
+    "modifiers": {
+     "appliedState": {
+      "__typename": "SearchAppliedState",
+      "filters": [
+       {
+        "key": "experience_selection",
+        "value": "posts_v2"
+       },
+       {
+        "key": "experience_version",
+        "value": "default"
+       },
+       {
+        "key": "safe_search",
+        "value": "unset"
+       },
+       {
+        "key": "structure_type",
+        "value": "search"
+       }
+      ],
+      "options": [],
+      "pane": "posts",
+      "query": "spez"
+     },
+     "globalModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchNavigationList",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "ai_search",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "ai"
+           },
+           {
+            "key": "hide_chat_bubble",
+            "value": "true"
+           }
+          ],
+          "pane": "ai_search",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "ai_search"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "posts",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "posts"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "communities",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "communities",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "communities"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "comments",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "comments"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "post_types",
+            "value": "image,gif,video,gallery"
+           },
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "media",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "media",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "media"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "people",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "people",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "people"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "listPresentation": {
+         "items": [
+          {
+           "iconIndicator": "AI",
+           "id": "ai_search",
+           "isSelected": false,
+           "text": "Ask"
+          },
+          {
+           "iconIndicator": null,
+           "id": "posts",
+           "isSelected": true,
+           "text": "Posts"
+          },
+          {
+           "iconIndicator": null,
+           "id": "communities",
+           "isSelected": false,
+           "text": "Communities"
+          },
+          {
+           "iconIndicator": null,
+           "id": "comments",
+           "isSelected": false,
+           "text": "Comments"
+          },
+          {
+           "iconIndicator": null,
+           "id": "media",
+           "isSelected": false,
+           "text": "Media"
+          },
+          {
+           "iconIndicator": null,
+           "id": "people",
+           "isSelected": false,
+           "text": "Profiles"
+          }
+         ]
+        }
+       }
+      ]
+     },
+     "localModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchDropdown",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "RELEVANCE"
+           }
+          ],
+          "id": "relevance",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "HOT"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "hot",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "hot"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "TOP"
+           }
+          ],
+          "id": "top",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "top"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "NEW"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "new",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "COMMENTS"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "comments"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "presentation": {
+         "__typename": "SearchFilterOptionListPresentation",
+         "buttonText": "Relevance",
+         "id": "post_sort",
+         "options": [
+          {
+           "isSelected": true,
+           "secondaryText": null,
+           "text": "Relevance"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Hot"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Top"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "New"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Comment count"
+          }
+         ],
+         "title": "Sort by"
+        }
+       },
+       {
+        "__typename": "SearchDropdown",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "all"
+           }
+          ],
+          "id": "all",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "all",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "year"
+           }
+          ],
+          "id": "year",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "year",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "month"
+           }
+          ],
+          "id": "month",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "month",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "week"
+           }
+          ],
+          "id": "week",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "week",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "day"
+           }
+          ],
+          "id": "day",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "day",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "hour"
+           }
+          ],
+          "id": "hour",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "spez",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "spez",
+             "queryID": "",
+             "range": "hour",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": null
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "presentation": {
+         "__typename": "SearchFilterOptionListPresentation",
+         "buttonText": "All time",
+         "id": "time_range",
+         "options": [
+          {
+           "isSelected": true,
+           "secondaryText": null,
+           "text": "All time"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past year"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past month"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past week"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Today"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past hour"
+          }
+         ],
+         "title": "Filter by time"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "general": {
+    "authors": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Redditor",
+        "attributes": {},
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=128&height=128&frame=1&auto=webp&crop=128%3A128%2Csmart&s=4011b8543f7d1aed5b0f13e00802a23feb2d2a17"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=144&height=144&frame=1&auto=webp&crop=144%3A144%2Csmart&s=93d814ababf913c644eaf992280702c971f7cc57"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=192&height=192&frame=1&auto=webp&crop=192%3A192%2Csmart&s=a8a5a94123ee6aceb5f2dd154450102dfb662853"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=24&height=24&frame=1&auto=webp&crop=24%3A24%2Csmart&s=992cc2b73614f8e6eeb943841f576951807a063f"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=54cdc94b6359f38240017e6737d3c56933e0206b"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=32&height=32&frame=1&auto=webp&crop=32%3A32%2Csmart&s=d54b88d47605b566147ac8f988329e350615dd7f"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=54cdc94b6359f38240017e6737d3c56933e0206b"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=48&height=48&frame=1&auto=webp&crop=48%3A48%2Csmart&s=f4940ed370a17a813fda1db1cdefc8d12b3a53a7"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64%3A64%2Csmart&s=b2b261254492f347d16d0b11054aa4ad7e312900"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=72&height=72&frame=1&auto=webp&crop=72%3A72%2Csmart&s=bd1bb744c0773e4edd93f28d649e18cbf23290ed"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=96&height=96&frame=1&auto=webp&crop=96%3A96%2Csmart&s=71ad6b2fd8df70beb3aa34ab3718b02067331c0e"
+        },
+        "id": "t2_1w72",
+        "isAcceptingFollowers": true,
+        "isFollowed": false,
+        "karma": {
+         "total": 941124
+        },
+        "name": "spez",
+        "prefixedName": "u/spez",
+        "profile": {
+         "createdAt": "2005-06-06T04:00:00.000000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=b3afd3e423e96bcdc7e3c49d60a60a50dc2903aa"
+          }
+         }
+        }
+       }
+      },
+      {
+       "node": {
+        "__typename": "Redditor",
+        "attributes": {},
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=128&height=128&auto=webp&s=93c453465290fe6100b5fac78242c9afe44bbc2b"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=144&height=144&auto=webp&s=469b068b508ccb568fe3485f3ace07b5c3fadaf3"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=192&height=192&auto=webp&s=3cb7e35cd73c3262b4514e00d107f8cd9ca36db0"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=24&height=24&auto=webp&s=0650361a0804a48105b6643bc01318ca938e071c"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?auto=webp&s=d7599f0b5dbfdebd66f9b78801055820649a4e51"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=32&height=32&auto=webp&s=00e3550524bf7e491a0a760002dc7db75573780f"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?auto=webp&s=d7599f0b5dbfdebd66f9b78801055820649a4e51"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=48&height=48&auto=webp&s=1d009acf2b441e3fe168e76df9df9e7e9b00326c"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=64&height=64&auto=webp&s=526c7ef0e045597de70fb259c66cbb55892ab6b9"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=72&height=72&auto=webp&s=5c3c13d7a160f27c0850a1702c56b568c6ca9056"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=96&height=96&auto=webp&s=30a64d55e5278bf67b00486d24f84c71063b5697"
+        },
+        "id": "t2_w1jdgw3z4",
+        "isAcceptingFollowers": false,
+        "isFollowed": false,
+        "karma": {
+         "total": -1
+        },
+        "name": "Spezigeniesser",
+        "prefixedName": "u/Spezigeniesser",
+        "profile": {
+         "createdAt": "2024-03-12T17:03:44.745000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://i.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png"
+          }
+         }
+        }
+       }
+      },
+      {
+       "node": {
+        "__typename": "Redditor",
+        "attributes": {},
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=128&height=128&frame=1&auto=webp&crop=128%3A128%2Csmart&s=4f4228c1da2018ca1545f6c6c918d8963430dc8e"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=144&height=144&frame=1&auto=webp&crop=144%3A144%2Csmart&s=6856fbeed938f64828d1d244d16d7696a066e291"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=192&height=192&frame=1&auto=webp&crop=192%3A192%2Csmart&s=edaa4efcdc4196f6758db0e3dd638f83225db9aa"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=24&height=24&frame=1&auto=webp&crop=24%3A24%2Csmart&s=ab7e8a7fd1fc15b5e21ec9adbac3e834b498ab93"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=efecbccd522a7c92a89b32e62a2066076c82f444"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=32&height=32&frame=1&auto=webp&crop=32%3A32%2Csmart&s=2cfd9e0af6e3a6a1c710204a64a915e0eb4b16d1"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=efecbccd522a7c92a89b32e62a2066076c82f444"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=48&height=48&frame=1&auto=webp&crop=48%3A48%2Csmart&s=75d6801093232a6d2b7f6226af2e2ee9b2754a2b"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=64&height=64&frame=1&auto=webp&crop=64%3A64%2Csmart&s=029aebeb7d06b87a29c68b93b87bf00317171ba8"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=72&height=72&frame=1&auto=webp&crop=72%3A72%2Csmart&s=68d4e3098e9b91959c427e8a76628ce0370aaf45"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=96&height=96&frame=1&auto=webp&crop=96%3A96%2Csmart&s=d3ddf390e73f6b7fe83d962e3caecbcc472d3b3e"
+        },
+        "id": "t2_4gm3yvpn",
+        "isAcceptingFollowers": false,
+        "isFollowed": false,
+        "karma": {
+         "total": 11283
+        },
+        "name": "spezialzt",
+        "prefixedName": "u/spezialzt",
+        "profile": {
+         "createdAt": "2019-08-27T13:31:23.608000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://styles.redditmedia.com/t5_23u24h/styles/profileIcon_7jn5mi6ql2wd1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=116bc6eff9349189c8b1d69bb7eb5b06e785e243"
+          }
+         }
+        }
+       }
+      }
+     ],
+     "feedMetadata": {
+      "treatment": "AUTHOR_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "MTM=",
+      "hasNextPage": false
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "c80c03e20a5f50ff41d64667b27e5827"
+ }
+}

@@ -1,0 +1,360 @@
+{
+ "data": {
+  "search": {
+   "general": {
+    "authors": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Redditor",
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=128&height=128&frame=1&auto=webp&crop=128%3A128%2Csmart&s=4011b8543f7d1aed5b0f13e00802a23feb2d2a17"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=144&height=144&frame=1&auto=webp&crop=144%3A144%2Csmart&s=93d814ababf913c644eaf992280702c971f7cc57"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=192&height=192&frame=1&auto=webp&crop=192%3A192%2Csmart&s=a8a5a94123ee6aceb5f2dd154450102dfb662853"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=24&height=24&frame=1&auto=webp&crop=24%3A24%2Csmart&s=992cc2b73614f8e6eeb943841f576951807a063f"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=54cdc94b6359f38240017e6737d3c56933e0206b"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=32&height=32&frame=1&auto=webp&crop=32%3A32%2Csmart&s=d54b88d47605b566147ac8f988329e350615dd7f"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?frame=1&auto=webp&crop=256%3A256%2Csmart&s=54cdc94b6359f38240017e6737d3c56933e0206b"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=48&height=48&frame=1&auto=webp&crop=48%3A48%2Csmart&s=f4940ed370a17a813fda1db1cdefc8d12b3a53a7"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64%3A64%2Csmart&s=b2b261254492f347d16d0b11054aa4ad7e312900"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=72&height=72&frame=1&auto=webp&crop=72%3A72%2Csmart&s=bd1bb744c0773e4edd93f28d649e18cbf23290ed"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=96&height=96&frame=1&auto=webp&crop=96%3A96%2Csmart&s=71ad6b2fd8df70beb3aa34ab3718b02067331c0e"
+        },
+        "id": "t2_1w72",
+        "isAcceptingFollowers": true,
+        "isFollowed": false,
+        "karma": {
+         "total": 941124
+        },
+        "name": "spez",
+        "prefixedName": "u/spez",
+        "profile": {
+         "createdAt": "2005-06-06T04:00:00.000000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=b3afd3e423e96bcdc7e3c49d60a60a50dc2903aa"
+          }
+         }
+        },
+        "snoovatarIcon": null
+       }
+      },
+      {
+       "node": {
+        "__typename": "Redditor",
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=128&height=128&auto=webp&s=93c453465290fe6100b5fac78242c9afe44bbc2b"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=144&height=144&auto=webp&s=469b068b508ccb568fe3485f3ace07b5c3fadaf3"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=192&height=192&auto=webp&s=3cb7e35cd73c3262b4514e00d107f8cd9ca36db0"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=24&height=24&auto=webp&s=0650361a0804a48105b6643bc01318ca938e071c"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?auto=webp&s=d7599f0b5dbfdebd66f9b78801055820649a4e51"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=32&height=32&auto=webp&s=00e3550524bf7e491a0a760002dc7db75573780f"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?auto=webp&s=d7599f0b5dbfdebd66f9b78801055820649a4e51"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=48&height=48&auto=webp&s=1d009acf2b441e3fe168e76df9df9e7e9b00326c"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=64&height=64&auto=webp&s=526c7ef0e045597de70fb259c66cbb55892ab6b9"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=72&height=72&auto=webp&s=5c3c13d7a160f27c0850a1702c56b568c6ca9056"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png?width=96&height=96&auto=webp&s=30a64d55e5278bf67b00486d24f84c71063b5697"
+        },
+        "id": "t2_w1jdgw3z4",
+        "isAcceptingFollowers": false,
+        "isFollowed": false,
+        "karma": {
+         "total": -1
+        },
+        "name": "Spezigeniesser",
+        "prefixedName": "u/Spezigeniesser",
+        "profile": {
+         "createdAt": "2024-03-12T17:03:44.745000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://i.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44-headshot.png"
+          }
+         }
+        },
+        "snoovatarIcon": {
+         "url": "https://i.redd.it/snoovatar/avatars/dd4f5ee8-3016-4ba8-b38b-cc9f09c5ff44.png"
+        }
+       }
+      },
+      {
+       "node": {
+        "__typename": "Redditor",
+        "icon_128": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 128,
+          "width": 128
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=128&height=128&auto=webp&s=83ad4fc7ffcc16cf3b6fc79e2a36236bea7d2341"
+        },
+        "icon_144": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 144,
+          "width": 144
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=144&height=144&auto=webp&s=db189d3531d09d592f41ab7e9ba3fa29aefe4d35"
+        },
+        "icon_192": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 192,
+          "width": 192
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=192&height=192&auto=webp&s=f8a5379d42aee18be9794d94837416751579af05"
+        },
+        "icon_24": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 24,
+          "width": 24
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=24&height=24&auto=webp&s=812680f6c3d8c963bd121ec1988194fd8f32215e"
+        },
+        "icon_288": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?auto=webp&s=44488c92be279e47ef6dbd5809eb344af53e1add"
+        },
+        "icon_32": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 32,
+          "width": 32
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=32&height=32&auto=webp&s=74a6d0675695c362d7317a7f3c748dd58bcfaf9e"
+        },
+        "icon_384": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 256,
+          "width": 256
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?auto=webp&s=44488c92be279e47ef6dbd5809eb344af53e1add"
+        },
+        "icon_48": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 48,
+          "width": 48
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=48&height=48&auto=webp&s=1f3daccc201ea62f1fc041fe5db870d1b8628481"
+        },
+        "icon_64": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 64,
+          "width": 64
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=64&height=64&auto=webp&s=0d7fe3da7221b61555b75729ade8ccef5626dc16"
+        },
+        "icon_72": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 72,
+          "width": 72
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=72&height=72&auto=webp&s=0ab5528b4664eb7b7752c86721a555011b2f23dd"
+        },
+        "icon_96": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 96,
+          "width": 96
+         },
+         "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png?width=96&height=96&auto=webp&s=c6cfdc0072c17fe57fc48dafdd1d14bec72c6f70"
+        },
+        "id": "t2_1c1mqax1l8",
+        "isAcceptingFollowers": true,
+        "isFollowed": false,
+        "karma": {
+         "total": 65743
+        },
+        "name": "touuuuhhhny",
+        "prefixedName": "u/touuuuhhhny",
+        "profile": {
+         "createdAt": "2024-11-01T07:00:26.143000+0000",
+         "isNsfw": false,
+         "styles": {
+          "legacyIcon": {
+           "url": "https://i.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a-headshot.png"
+          }
+         }
+        },
+        "snoovatarIcon": {
+         "url": "https://i.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfNjQ2NzkyZDM1YWY3YjYwNTA2MWZiYzkwMDlmOGEyNzlkZjYwYmYxM18zMQ_rare_eaf5a976-b3bf-4fd1-bdad-c561bc62446a.png"
+        }
+       }
+      }
+     ],
+     "feedMetadata": {
+      "treatment": "AUTHOR_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "MTM=",
+      "hasNextPage": false
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "94ea213fa9984f17f01fca2b5a3c29b4"
+ }
+}

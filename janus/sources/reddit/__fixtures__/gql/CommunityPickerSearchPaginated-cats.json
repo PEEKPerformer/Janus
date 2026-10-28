@@ -1,0 +1,223 @@
+{
+ "data": {
+  "search": {
+   "general": {
+    "communities": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 316,
+         "weeklyActiveUsersCount": 3404074,
+         "weeklyContributionsCount": 78391
+        },
+        "id": "t5_2qhta",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "cats",
+        "prefixedName": "r/cats",
+        "publicDescriptionText": "Pictures, videos, questions, and articles featuring/about cats.",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,45,6]],\"t\":\"No harassment, insults, or personal attacks. Do not tell others how to raise their cats (for example, telling them to keep their cats indoors).\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Follow the sitewide terms of service as well as reddiquette.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Respect other users"
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"No Animal Cruelty or NSFW Content. No animal abuse, harm, or graphic content. No photos of deceased cats.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Users who promote NSFW/OnlyFans content may only participate using a separate SFW account.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No Animal Cruelty or NSFW Content"
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2qhta/styles/communityIcon_2fsd7ji8awg91.png?width=64&frame=1&auto=webp&s=4b30a6afa0eac7914ab70df08740844c6761d81d",
+         "legacyIcon": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 256,
+           "width": 256
+          },
+          "url": "https://b.thumbs.redditmedia.com/tAT1hlAs4s7wGyszOHRrTVGNOnyZZWazTv6QEtlUHiQ.png"
+         }
+        },
+        "subscribersCount": 9528211.0,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 1644,
+         "weeklyActiveUsersCount": 56352,
+         "weeklyContributionsCount": 2513
+        },
+        "id": "t5_2yw2v",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "CatsBeingCats",
+        "prefixedName": "r/CatsBeingCats",
+        "publicDescriptionText": "Cats doing what cats do.",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Post pics or vids of cats being cats. Do not post other animals.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Post pics or vids of cats being cats."
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Don't post compilation videos.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No compilations."
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2yw2v/styles/communityIcon_pegv86cv70kf1.png?width=64&frame=1&auto=webp&s=0ed31b054c52ebddb7ecd4234c49a16142bec729",
+         "legacyIcon": null
+        },
+        "subscribersCount": 478795,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 556,
+         "weeklyActiveUsersCount": 17791,
+         "weeklyContributionsCount": 124
+        },
+        "id": "t5_2qnlf",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "cat",
+        "prefixedName": "r/cat",
+        "publicDescriptionText": "Welcome to r/cat, the subreddit for anything cat related! ฅ^•ﻌ•^ฅ \nOC ONLY",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[2,143,4]],\"t\":\"As a cat subreddit, we only allow cat related things for example: videos(on Fridays) and pictures. Any comment or post which isn't cat related will be removed.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"This rule doesn't include reaction images such as \\\"aww\\\" in comments or posts with a cat in a comic or manga.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Please use the \\\"what is my cat breed\\\" megathread located on the sub front page under hot.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Stay on topic-Post must contain a Cat Picture"
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"We're all cat lovers here. Be civil. Any sort  of malice towards race, sexuality, or gender will result in an instant ban\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Please don't stir up arguments. We're all human beings. This subreddit isn't here to cause arguments. It's just here for silly cat images.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No Bigotry/Be civil"
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2qnlf/styles/communityIcon_iwmpm2aothwf1.jpeg?width=64&frame=1&auto=webp&s=834ba37669c169f11033eb9672a8d9a0ca34b0b5",
+         "legacyIcon": null
+        },
+        "subscribersCount": 404696,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 3270,
+         "weeklyActiveUsersCount": 11103,
+         "weeklyContributionsCount": 974
+        },
+        "id": "t5_2r9ic",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "catpics",
+        "prefixedName": "r/catpics",
+        "publicDescriptionText": "Pictures! Of cats! A welcoming subreddit for images of your cats.",
+        "rules": [],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2r9ic/styles/communityIcon_83lu88jjk2851.jpg?width=64&frame=1&auto=webp&s=4319b2ac655f41d3ff6e35c23470be59c964d512",
+         "legacyIcon": null
+        },
+        "subscribersCount": 953508,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 577,
+         "weeklyActiveUsersCount": 1204054,
+         "weeklyContributionsCount": 17867
+        },
+        "id": "t5_2ryza",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "CATHELP",
+        "prefixedName": "r/CATHELP",
+        "publicDescriptionText": "Welcome to CATHELP!!\n\nthis is a community for all to ask about help for your cat and to answer questions!",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,104,56]],\"t\":\"Please be nice. Assume people are coming from a place of ignorance so try to educate instead of insult. There is a zero-tolerance policy for shaming/berating OP for any reason.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"In addition to this, know that we get posts from all over the world. Sometimes it's people who live in a village, 500km from any formal vet care. Often it's a minor who cannot make a unilateral decision for the cat in question. Be compassionate! Bullying them won't help the cat.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Be Nice."
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"We get it. None of us like seeing people who can\\u2019t afford to care of their pets. Bullying people won\\u2019t change that.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"As a subset of rule one; Complaining about poor people or their inability to afford vet care is not allowed.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Exceptions are suggestions to rehome animals or other REASONABLE suggestions, so long as they still follow rule one.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No complaining about people who can’t afford a vet"
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2ryza/styles/communityIcon_fnsvlucud7f51.png?width=64&frame=1&auto=webp&s=67b15de1f7427ef20f2d22b31a2a8d1011baf2e2",
+         "legacyIcon": null
+        },
+        "subscribersCount": 410017,
+        "type": "PUBLIC"
+       }
+      }
+     ],
+     "pageInfo": {
+      "endCursor": "MjQ=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "64d823c369770f181f73bdbdfe96e5eb"
+ }
+}

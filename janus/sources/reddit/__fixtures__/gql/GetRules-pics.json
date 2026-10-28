@@ -1,0 +1,76 @@
+{
+ "data": {
+  "subredditInfoById": {
+   "__typename": "Subreddit",
+   "rules": [
+    {
+     "__typename": "SubredditRule",
+     "content": {
+      "__typename": "Content",
+      "html": "<p><strong>No <a href=\"https://i.imgur.com/AtDiqpR.jpg\" target=\"_blank\">screenshots</a>. No pictures wherein the only focus is a screen.</strong></p>\n\n<p>Images with <a href=\"https://i.imgur.com/mhmXSRq.jpg\" target=\"_blank\">unnecessary margins</a> of any color will be assumed to be screenshots.</p>\n\n<p>Pictures that include screens can be permitted, but said screens must not be the sole or primary focus of the photographs.</p>\n\n<p>We do not allow AI-generated images of any kind.</p>\n",
+      "markdown": "**No [screenshots](https://i.imgur.com/AtDiqpR.jpg). No pictures wherein the only focus is a screen.**\n\nImages with [unnecessary margins](https://i.imgur.com/mhmXSRq.jpg) of any color will be assumed to be screenshots. \n\nPictures that include screens can be permitted, but said screens must not be the sole or primary focus of the photographs.\n\nWe do not allow AI-generated images of any kind.",
+      "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,3]],\"t\":\"No \"},{\"e\":\"link\",\"f\":[[1,0,11]],\"t\":\"screenshots\",\"u\":\"https://i.imgur.com/AtDiqpR.jpg\"},{\"e\":\"text\",\"f\":[[1,0,49]],\"t\":\". No pictures wherein the only focus is a screen.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Images with \"},{\"e\":\"link\",\"t\":\"unnecessary margins\",\"u\":\"https://i.imgur.com/mhmXSRq.jpg\"},{\"e\":\"text\",\"t\":\" of any color will be assumed to be screenshots.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Pictures that include screens can be permitted, but said screens must not be the sole or primary focus of the photographs.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We do not allow AI-generated images of any kind.\"}],\"e\":\"par\"}]}",
+      "richtextMedia": [],
+      "typeHint": null
+     },
+     "id": "0783e9fa-9cb5-4fe4-a705-3f0d77111199",
+     "kind": "LINK",
+     "name": "No screenshots, AI images, or pictures in which the focus is a screen.",
+     "priority": 0,
+     "violationReason": "Screenshot or AI-generated"
+    },
+    {
+     "__typename": "SubredditRule",
+     "content": {
+      "__typename": "Content",
+      "html": "<p><strong>No pictures with <a href=\"https://i.imgur.com/QoI5LKt.jpg\" target=\"_blank\">added or superimposed digital text, emojis, or &ldquo;MS Paint&rdquo;-like scribbles</a>.</strong></p>\n\n<p>&ldquo;Added text&rdquo; is extended to all drawings, whether done digitally or by hand.</p>\n\n<p><a href=\"https://i.imgur.com/c8ZPW1F.jpg\" target=\"_blank\">Photoshopped</a> or otherwise manipulated images are allowed.</p>\n\n<p>While we do allow watermarks, they have to be inconspicuous.</p>\n\n<p>We also allow faces and anything else you may consider to be personal information to be blurred, boxed out, or otherwise covered.</p>\n",
+      "markdown": "**No pictures with [added or superimposed digital text, emojis, or \"MS Paint\"-like scribbles](https://i.imgur.com/QoI5LKt.jpg).**\n\n\"Added text\" is extended to all drawings, whether done digitally or by hand.\n\n[Photoshopped](https://i.imgur.com/c8ZPW1F.jpg) or otherwise manipulated images are allowed. \n\nWhile we do allow watermarks, they have to be inconspicuous. \n\nWe also allow faces and anything else you may consider to be personal information to be blurred, boxed out, or otherwise covered.",
+      "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,17]],\"t\":\"No pictures with \"},{\"e\":\"link\",\"f\":[[1,0,72]],\"t\":\"added or superimposed digital text, emojis, or \\\"MS Paint\\\"-like scribbles\",\"u\":\"https://i.imgur.com/QoI5LKt.jpg\"},{\"e\":\"text\",\"f\":[[1,0,1]],\"t\":\".\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"\\\"Added text\\\" is extended to all drawings, whether done digitally or by hand.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"link\",\"t\":\"Photoshopped\",\"u\":\"https://i.imgur.com/c8ZPW1F.jpg\"},{\"e\":\"text\",\"t\":\" or otherwise manipulated images are allowed.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"While we do allow watermarks, they have to be inconspicuous.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We also allow faces and anything else you may consider to be personal information to be blurred, boxed out, or otherwise covered.\"}],\"e\":\"par\"}]}",
+      "richtextMedia": [],
+      "typeHint": null
+     },
+     "id": "77dcb30a-b5bc-440a-a6bd-819ba56532b3",
+     "kind": "LINK",
+     "name": "No digital elements or text.",
+     "priority": 1,
+     "violationReason": "No digital elements or text."
+    },
+    {
+     "__typename": "SubredditRule",
+     "content": {
+      "__typename": "Content",
+      "html": "<p><strong>No pornography or gore. NSFW comment links must be tagged. Posting gratuitous materials may result in an immediate and permanent ban.</strong></p>\n\n<p>Artistic nudity is allowed, but must be tagged with &ldquo;NSFW.&rdquo;</p>\n\n<p>If genitals are displayed within a photograph, it will generally be treated as pornography.</p>\n\n<p>No pictures which include excessive blood or inside-the-flesh details made visible via any form of laceration.</p>\n",
+      "markdown": "**No pornography or gore. NSFW comment links must be tagged. Posting gratuitous materials may result in an immediate and permanent ban.**\n\nArtistic nudity is allowed, but must be tagged with \"NSFW.\" \n\nIf genitals are displayed within a photograph, it will generally be treated as pornography. \n\nNo pictures which include excessive blood or inside-the-flesh details made visible via any form of laceration.",
+      "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,133]],\"t\":\"No pornography or gore. NSFW comment links must be tagged. Posting gratuitous materials may result in an immediate and permanent ban.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Artistic nudity is allowed, but must be tagged with \\\"NSFW.\\\"\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"If genitals are displayed within a photograph, it will generally be treated as pornography.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"No pictures which include excessive blood or inside-the-flesh details made visible via any form of laceration.\"}],\"e\":\"par\"}]}",
+      "richtextMedia": [],
+      "typeHint": null
+     },
+     "id": "95a21374-a9e5-4e09-bdc8-be00018c3340",
+     "kind": "LINK_AND_COMMENT",
+     "name": "No pornography or gore.",
+     "priority": 2,
+     "violationReason": "No pornography or gore."
+    },
+    {
+     "__typename": "SubredditRule",
+     "content": {
+      "__typename": "Content",
+      "html": "<p><strong>No personal information may be offered in posts or comments.</strong></p>\n\n<p>Personal information includes (but is not limited to) names not in the public domain, names in yearbooks, invoices, receipts, identifying account numbers, home addresses, or telephone numbers.</p>\n\n<p>For spam-related and doxxing-centric reasons, we do not allow direct links to social media sites.</p>\n\n<p>Subreddit-related meta-drama, stalking, harassment, witch-hunting, or doxxing will not be tolerated and will result in an immediate ban.</p>\n",
+      "markdown": "**No personal information may be offered in posts or comments.**\n\nPersonal information includes (but is not limited to) names not in the public domain, names in yearbooks, invoices, receipts, identifying account numbers, home addresses, or telephone numbers.\n\nFor spam-related and doxxing-centric reasons, we do not allow direct links to social media sites.\n\nSubreddit-related meta-drama, stalking, harassment, witch-hunting, or doxxing will not be tolerated and will result in an immediate ban.",
+      "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,60]],\"t\":\"No personal information may be offered in posts or comments.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Personal information includes (but is not limited to) names not in the public domain, names in yearbooks, invoices, receipts, identifying account numbers, home addresses, or telephone numbers.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"For spam-related and doxxing-centric reasons, we do not allow direct links to social media sites.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Subreddit-related meta-drama, stalking, harassment, witch-hunting, or doxxing will not be tolerated and will result in an immediate ban.\"}],\"e\":\"par\"}]}",
+      "richtextMedia": [],
+      "typeHint": null
+     },
+     "id": "b3df51cf-ffb1-4237-9f26-91024d95e9d1",
+     "kind": "LINK_AND_COMMENT",
+     "name": "No doxxing or witch-hunts.",
+     "priority": 3,
+     "violationReason": "No doxxing or witch-hunts."
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "traceID": "6fb32a0e90edfaacf895e53c7e7aa493"
+ }
+}

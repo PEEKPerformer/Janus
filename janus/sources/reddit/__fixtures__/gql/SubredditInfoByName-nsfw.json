@@ -1,0 +1,107 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "allowedMediaInComments": [],
+   "allowedPostTypes": [],
+   "authorFlair": null,
+   "authorFlairSettings": {
+    "isEnabled": true,
+    "isOwnFlairEnabled": false,
+    "isSelfAssignable": false
+   },
+   "communityLeaderboard": {
+    "isEnabled": false
+   },
+   "communityStats": {
+    "weeklyActiveUsersCount": 650753,
+    "weeklyContributionsCount": 923
+   },
+   "communityStatus": null,
+   "createdAt": "2006-01-19T19:49:21.183000+0000",
+   "description": {
+    "markdown": "This is a porn share subreddit. Please don't post off-topic content.",
+    "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"This is a porn share subreddit. Please don't post off-topic content.\"}],\"e\":\"par\"}]}"
+   },
+   "devvit": {
+    "installations": [
+     {
+      "app": {
+       "name": "Bot Bouncer",
+       "slug": "bot-bouncer"
+      }
+     },
+     {
+      "app": {
+       "name": "Image Magician (Repost Moderation)",
+       "slug": "image-magician"
+      }
+     }
+    ]
+   },
+   "id": "t5_vf2",
+   "interstitialWarningMessage": null,
+   "isChannelsEnabled": false,
+   "isContributor": false,
+   "isCrosspostingAllowed": false,
+   "isFavorite": false,
+   "isMediaInCommentsSettingShown": false,
+   "isMuted": false,
+   "isNsfw": true,
+   "isPostingRestricted": true,
+   "isQuarantined": false,
+   "isSpoilerAvailable": false,
+   "isSubscribed": false,
+   "isUserBanned": false,
+   "modPermissions": null,
+   "name": "nsfw",
+   "notificationLevel": null,
+   "originalContentCategories": [],
+   "path": "/r/nsfw/",
+   "postFlairSettings": {
+    "isEnabled": true
+   },
+   "prefixedName": "r/nsfw",
+   "publicDescriptionText": "This is a porn share subreddit.",
+   "quarantineMessage": null,
+   "styles": {
+    "bannerBackgroundImage": null,
+    "icon": null,
+    "legacyBannerBackgroundImage": null,
+    "legacyIcon": null,
+    "legacyPrimaryColor": null,
+    "mobileBannerImage": null,
+    "primaryColor": null
+   },
+   "subscribersCount": 4663845.0,
+   "taxonomy": {
+    "taxonomyTopics": [
+     {
+      "__typename": "SubredditTaxonomyRelation",
+      "displayCopy": null,
+      "taxonomyTopic": {
+       "displayName": "Adult Content",
+       "id": "Adult Content"
+      }
+     }
+    ]
+   },
+   "title": "Not Safe for Work",
+   "type": "PUBLIC",
+   "welcomePage": {
+    "__typename": "SubredditWelcomePage",
+    "isEnabled": false,
+    "isEnabledOnJoin": false
+   },
+   "whitelistStatus": "NO_ADS",
+   "wiki": {
+    "indexPage": {
+     "status": "VALID"
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "b9935e362dbf3bcaf9e1ace71846b6c7"
+ }
+}
