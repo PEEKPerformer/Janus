@@ -98,7 +98,7 @@ import {
   type RunnerEnv,
   type WritePlan,
 } from "./routeRunner";
-import { jsonAfter, type ParsedCursor } from "./cursor";
+import { FULLNAME, jsonAfter, type ParsedCursor } from "./cursor";
 import {
   createGqlRoute,
   GQL_CAPTURE_OPS,
@@ -110,6 +110,10 @@ import {
 import type { GqlCtx, GqlEvent, GqlStatus } from "./gql/context";
 import { clearDeadHashes, type GqlOpName } from "./gql/operations";
 import { craftedChildrenCursor } from "./gql/reads/comments";
+import {
+  notificationsPartialUrl,
+  parseNotificationsPartial,
+} from "./notificationsPage";
 import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
   communityListingUrl,
@@ -168,6 +172,20 @@ const RESTORING: RunnerEnv = {
   account: rid("user", "__restoring__"),
   guest: false,
 };
+
+/**
+ * The notification ids an inbox row from the notifications page or the app
+ * API carries (several, comma-joined, when one row stands for a reply and
+ * a mention of it). Undefined for a fullname: the JSON inbox's t1_/t4_ ids.
+ */
+function notificationIds(nativeId: string): string[] | undefined {
+  if (FULLNAME.test(nativeId)) return undefined;
+  const ids = nativeId
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return ids.length ? ids : undefined;
+}
 
 function redditUser(username: string): AccountRef {
   return {
@@ -2453,7 +2471,11 @@ export class RedditAdapter implements SourceAdapter {
         ).length;
         return { inbox: children.length - messages, messages };
       },
-      // It knows no private messages: replies and mentions only.
+      // Neither knows private messages: replies and mentions only.
+      page: async (c) => ({
+        inbox: (await this.notificationsPage(undefined, c.signal)).unread,
+        messages: 0,
+      }),
       gql: this.viaGql("inbox", (r, ctx) => r.unreadCounts(ctx)),
     });
   }
@@ -2488,8 +2510,10 @@ export class RedditAdapter implements SourceAdapter {
           nextCursor: res?.data?.after ?? undefined,
         };
       },
-      // Private messages are JSON's alone. The app API lists replies and
-      // mentions under notification ids, and continues only its own cursor.
+      // Private messages are JSON's alone. The notifications page and the
+      // app API list replies and mentions under notification ids, so each
+      // continues only its own cursor.
+      page: notifications && ((c) => this.inboxFromPage(notifications, c)),
       gql: notifications
         ? this.viaGql("inbox", (r, ctx, c) =>
             r.inbox(ctx, notifications, {
@@ -2498,11 +2522,56 @@ export class RedditAdapter implements SourceAdapter {
             }),
           )
         : undefined,
-      accepts: { gql: (c) => c.tag === "g" },
+      accepts: { page: (c) => c.tag === "w", gql: (c) => c.tag === "g" },
     });
   }
 
+  /**
+   * One page of reddit.com's notifications partial. Signed out it is the
+   * login page: nothing is asked.
+   */
+  private async notificationsPage(
+    next: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<ReturnType<typeof parseNotificationsPartial>> {
+    if (!this.signedIn) throw preflight(new NotAuthenticatedError());
+    const html = await this.webPage(notificationsPartialUrl(next), signal);
+    if (!/<notification-item[\s>]/.test(html)) noteEmptyPage("inbox", html);
+    return parseNotificationsPartial(html);
+  }
+
+  /**
+   * The inbox off reddit.com's notifications page: replies and mentions,
+   * paged by `w:` + the next page's path. Reddit's own suggestions fill
+   * most rows, so a page can hold none of ours: up to 3 more are read
+   * past before the list ends.
+   */
+  private async inboxFromPage(
+    filter: "all" | "replies" | "mentions",
+    c: RouteCall,
+  ): Promise<Page<Notification>> {
+    const wanted = (n: Notification) =>
+      filter === "all" ||
+      (filter === "mentions"
+        ? n.kind === "mention"
+        : n.kind === "commentReply" || n.kind === "postReply");
+    let next = c.cursor?.tag === "w" ? c.cursor.value : undefined;
+    for (let followed = 0; followed <= 3; followed++) {
+      const page = await this.notificationsPage(next, c.signal);
+      const items = page.items.filter(wanted);
+      if (items.length || !page.next)
+        return {
+          items,
+          nextCursor: page.next ? `w:${page.next}` : undefined,
+        };
+      next = page.next;
+    }
+    return { items: [] };
+  }
+
   async markRead(id: JanusId, read: boolean): Promise<void> {
+    const notifications = notificationIds(parseId(id).nativeId);
+    if (notifications) return this.markNotificationsRead(notifications, read);
     const w = {
       endpoint: read ? "read_message" : "unread_message",
       idempotent: true,
@@ -2511,6 +2580,34 @@ export class RedditAdapter implements SourceAdapter {
       ...w,
       classic: (c) =>
         this.apiPost(w.endpoint, w, c, { id: parseId(id).nativeId }),
+    });
+  }
+
+  /**
+   * An inbox row the notifications page or the app API listed: notification
+   * ids, which the classic API doesn't know (and a JSON row's fullname
+   * means nothing to these two). Reddit has no way to mark one unread.
+   */
+  private async markNotificationsRead(
+    ids: string[],
+    read: boolean,
+  ): Promise<void> {
+    if (!read)
+      throw new CapabilityError("Reddit can't mark a notification unread.");
+    const g = this.gqlRoute;
+    await this.write({
+      endpoint: "read_message",
+      idempotent: true,
+      gql:
+        g &&
+        ((c) =>
+          g.writes.markRead(this.gqlCtx("write:read_message", c.signal), ids)),
+      web: async () => {
+        for (const notificationId of ids)
+          await this.webGql("MarkNotificationRead", {
+            input: { notificationId, groupType: "", groupContentId: "" },
+          });
+      },
     });
   }
 

@@ -48,6 +48,7 @@ import {
 const fixture = (name: string) =>
   readFileSync(join(__dirname, "../__fixtures__", name), "utf8");
 const listingHtml = fixture("shredditListing.html");
+const notificationsHtml = fixture("notificationsPartial.html");
 
 const pics = rid("community", "pics") as JanusId;
 const PICS_1_LAST = "t3_1xhkoze";
@@ -62,6 +63,9 @@ const picsFeed = (vars: { after?: string }) =>
 const ok = (root: string, extra: object = {}) => ({
   body: { data: { [root]: { ok: true, errors: null, ...extra } } },
 });
+
+const UUID_A = "00000000-0000-11f1-0000-0000000000a1";
+const UUID_B = "00000000-0000-11f1-0000-0000000000b2";
 
 beforeEach(() => {
   __resetRoutesForTests();
@@ -502,6 +506,162 @@ describe("'App API' first", () => {
     const page = await r.adapter.getFeed({ communityId: pics }, {});
     expect(page.items.length).toBeGreaterThan(0);
     expect(r.jsonCalls()).toEqual([]);
+  });
+});
+
+describe("the inbox off reddit.com's notifications page", () => {
+  const signedIn = (page: (url: string) => string | Error) =>
+    gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new ForbiddenError(),
+      gql: {},
+      page,
+    });
+
+  it("answers when JSON refuses, before the app API", async () => {
+    const r = signedIn(() => notificationsHtml);
+    const all = await r.adapter.getInbox("all", {});
+    expect(all.items.map((n) => n.kind)).toEqual([
+      "commentReply",
+      "mention",
+      "postReply",
+    ]);
+    expect(r.gqlCalls()).toEqual([]);
+    const page = r.calls.find((c) => c.url.includes("notifications-inbox"));
+    expect(page?.url).toBe(
+      "https://www.reddit.com/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial",
+    );
+    const replies = await r.adapter.getInbox("replies", {});
+    expect(replies.items.map((n) => n.kind)).toEqual([
+      "commentReply",
+      "postReply",
+    ]);
+    const mentions = await r.adapter.getInbox("mentions", {});
+    expect(mentions.items.map((n) => n.kind)).toEqual(["mention"]);
+  });
+
+  it("reads past pages of Reddit's own suggestions, up to 3 more", async () => {
+    const next = (n: number) =>
+      `<faceplate-partial src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=p${n}"></faceplate-partial>`;
+    const empty = (n: number) => `<div>suggestions only</div>${next(n)}`;
+    const r = signedIn((url) => {
+      const at = /after=p(\d)/.exec(url)?.[1];
+      if (!at) return empty(1);
+      if (at === "1" || at === "2") return empty(Number(at) + 1);
+      return notificationsHtml + next(9);
+    });
+    const page = await r.adapter.getInbox("all", {});
+    expect(page.items).toHaveLength(3);
+    expect(page.nextCursor).toBe(
+      "w:/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&after=p9",
+    );
+    const asked = r.calls.filter((c) => c.url.includes("notifications-inbox"));
+    expect(asked).toHaveLength(4);
+
+    // Its cursor continues on the page only.
+    await r.adapter.getInbox("all", { cursor: page.nextCursor });
+    expect(r.calls[r.calls.length - 1].url).toContain("after=p9");
+  });
+
+  it("gives up after 3 pages of nothing: the end of the list", async () => {
+    const r = signedIn(
+      (url) =>
+        `<div></div><faceplate-partial src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=${url.length}"></faceplate-partial>`,
+    );
+    const page = await r.adapter.getInbox("all", {});
+    expect(page).toEqual({ items: [] });
+    expect(r.calls.filter((c) => c.url.includes("notifications"))).toHaveLength(
+      4,
+    );
+  });
+
+  it("counts the page's unread replies and mentions", async () => {
+    const r = signedIn(() => notificationsHtml);
+    expect(await r.adapter.getUnreadCounts()).toEqual({
+      inbox: 2,
+      messages: 0,
+    });
+    expect(await r.adapter.getUnreadCount()).toBe(2);
+  });
+
+  it("isn't asked signed out (it's the login page)", async () => {
+    const r = gqlAdapter({ page: () => notificationsHtml });
+    await expect(r.adapter.getInbox("all", {})).rejects.toBeInstanceOf(
+      NotAuthenticatedError,
+    );
+    expect(r.calls).toEqual([]);
+    expect(await r.adapter.getUnreadCount()).toBe(0);
+  });
+
+  it("private messages stay JSON's", async () => {
+    const r = signedIn(() => notificationsHtml);
+    await expect(r.adapter.getInbox("messages", {})).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(r.calls.some((c) => c.url.includes("notifications"))).toBe(false);
+    expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("markRead dispatches by id", () => {
+  it("a notification row: the app API, each of its ids", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new Error("the classic API must not be asked"),
+      gql: { ReadNotificationLoggedIn: ok("readNotificationLoggedIn") },
+    });
+    await r.adapter.markRead(rid("message", `${UUID_A},${UUID_B}`), true);
+    expect(r.gqlCalls().map((c) => c.vars)).toEqual([
+      { input: { notificationId: UUID_A } },
+      { input: { notificationId: UUID_B } },
+    ]);
+  });
+
+  it("then reddit.com's own mark when the app API can't", async () => {
+    const web: unknown[] = [];
+    const r = gqlAdapter({
+      account: "me",
+      gql: { ReadNotificationLoggedIn: "GetSubredditRules-err-unknown-hash" },
+      web: (op, vars) => {
+        web.push([op, vars]);
+        return JSON.stringify({
+          data: { readNotificationLoggedIn: { ok: true } },
+        });
+      },
+    });
+    await r.adapter.markRead(rid("message", UUID_A), true);
+    expect(web).toEqual([
+      [
+        "MarkNotificationRead",
+        {
+          input: { notificationId: UUID_A, groupType: "", groupContentId: "" },
+        },
+      ],
+    ]);
+  });
+
+  it("a JSON row's fullname: the classic API only", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => ({ json: {} }),
+      gql: { ReadNotificationLoggedIn: ok("readNotificationLoggedIn") },
+    });
+    await r.adapter.markRead(rid("message", "t1_abc"), true);
+    expect(r.gqlCalls()).toEqual([]);
+    expect(r.jsonCalls()[0].url).toBe(
+      "https://www.reddit.com/api/read_message",
+    );
+  });
+
+  it("a notification can't be marked unread: nothing is sent", async () => {
+    const r = gqlAdapter({ account: "me", modhash: "mh" });
+    await expect(
+      r.adapter.markRead(rid("message", UUID_A), false),
+    ).rejects.toBeInstanceOf(CapabilityError);
+    expect(r.calls).toEqual([]);
   });
 });
 

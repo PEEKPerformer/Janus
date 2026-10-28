@@ -119,6 +119,7 @@ export const PAGE_OPS: readonly RouteOp[] = [
   "listing",
   "comments",
   "user",
+  "inbox",
   "write",
 ];
 
@@ -209,8 +210,10 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
   listing: ["www", "oauth", "gql", "old", "page"],
   comments: ["www", "oauth", "gql", "old", "page"],
   user: ["www", "oauth", "gql", "old", "page"],
-  // The app API's inbox is notifications only, with other ids: a last resort.
-  inbox: ["www", "oauth", "old", "gql"],
+  // The notifications page (one request, its markup checked against a
+  // signed-in capture) before the app API's inbox, whose signed-in answer
+  // is still synthetic. Both have notification ids, not the JSON's.
+  inbox: ["www", "oauth", "old", "page", "gql"],
   // Its subscription rows are thin (no subscriber counts, no NSFW flags).
   subreddits: ["www", "oauth", "old", "gql"],
   multi: ["www", "oauth", "gql", "old"],
@@ -669,8 +672,8 @@ function validOrders(raw: unknown, writes: boolean): Orders {
  *  - `guestOps` (signed out): known ops but no writes, since guests don't
  *    write;
  *  - in each order: JSON hosts, `gql` for any op but `other`, `page` only
- *    for search, listings, threads, profiles and writes; no duplicates, at
- *    least one route.
+ *    for search, listings, threads, profiles, the inbox and writes; no
+ *    duplicates, at least one route.
  * Invalid entries are dropped. `{}` restores the built-in orders. The
  * file's `gql` section (app API documents) isn't read here:
  * app/redditRoutesRemote.ts hands it to gql/operations.ts.

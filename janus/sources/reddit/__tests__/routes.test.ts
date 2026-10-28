@@ -359,6 +359,19 @@ describe("the built-in orders", () => {
     );
   });
 
+  it("read the inbox's notifications page before the app API, signed in", () => {
+    expect(routeOrder("inbox", ME)).toEqual([
+      "www",
+      "oauth",
+      "old",
+      "page",
+      "gql",
+    ]);
+    // A remote order may name the page for the inbox now.
+    setRouteOverrides({ version: 1, ops: { inbox: ["page", "www"] } });
+    expect(routeOrder("inbox", ME)).toEqual(["page", "www"]);
+  });
+
   it("switched off, leave the app API out for everyone, signed in or not", () => {
     __resetRoutesForTests({ now: () => t, gqlOrders: false });
     expect(routeOrder("listing", ME)).toEqual(["www", "oauth", "old", "page"]);
