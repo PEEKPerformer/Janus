@@ -1,0 +1,152 @@
+{
+ "data": {
+  "search": {
+   "general": {
+    "communities": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 615,
+         "weeklyActiveUsersCount": 441942,
+         "weeklyContributionsCount": 12956
+        },
+        "id": "t5_2twpw",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "blackcats",
+        "prefixedName": "r/blackcats",
+        "publicDescriptionText": "Only the most luxurious kitties are welcome here! ",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Any photo or video featuring abuse of any kind towards any animal will be immediately removed and the OP will be immediately permanently banned.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No animal abuse"
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Be nice to the people. Be nice to the cats.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Be nice!"
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2twpw/styles/communityIcon_ksplaaoj5k0e1.png?width=64&frame=1&auto=webp&s=1b37718d9e264f05d199bc487ed21904449c48b8",
+         "legacyIcon": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 256,
+           "width": 256
+          },
+          "url": "https://b.thumbs.redditmedia.com/qS4UoFwfiOvn0Fn_vHO6n71zvpeK4-Zw8FTJLi9OqhU.png"
+         }
+        },
+        "subscribersCount": 923966,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 109,
+         "weeklyActiveUsersCount": 7740,
+         "weeklyContributionsCount": 207
+        },
+        "id": "t5_2zexl",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "CatsAreAssholes",
+        "prefixedName": "r/CatsAreAssholes",
+        "publicDescriptionText": "The subreddit where the true asshole-ish nature of all cats is displayed for the world to see.",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"All posts or comments have to be relevant to \"},{\"e\":\"r/\",\"l\":false,\"t\":\"CatsAreAssholes\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Everything has to be relevant to the sub."
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Post or comments cannot contain: abuse, threats, or harassment.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No abuse or harassment."
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_2zexl/styles/communityIcon_dv2ks8krg3561.png?width=64&frame=1&auto=webp&s=971721113d7f3ca31d16a1ac88c476b95089d8b6",
+         "legacyIcon": null
+        },
+        "subscribersCount": 940868,
+        "type": "PUBLIC"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "allowedPostTypes": [],
+        "communityStats": {
+         "secondsToFirstComment": 737,
+         "weeklyActiveUsersCount": 87584,
+         "weeklyContributionsCount": 1511
+        },
+        "id": "t5_39inp",
+        "isContributor": false,
+        "isCrosspostDestination": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isQuarantined": false,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "name": "WhatsWrongWithYourCat",
+        "prefixedName": "r/WhatsWrongWithYourCat",
+        "publicDescriptionText": "That cat 'aint all that.",
+        "rules": [
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"No emojis in post titles!\"}],\"e\":\"par\"}]}"
+          },
+          "name": "No emojis."
+         },
+         {
+          "content": {
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Direct Image Links Only.\"}],\"e\":\"par\"}]}"
+          },
+          "name": "Direct Image Links Only."
+         }
+        ],
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_39inp/styles/communityIcon_ivmb4vh847361.jpg?width=64&frame=1&auto=webp&s=c8fc1125e742af4f4edeae605c5e6bfda137c950",
+         "legacyIcon": null
+        },
+        "subscribersCount": 845186,
+        "type": "PUBLIC"
+       }
+      }
+     ],
+     "pageInfo": {
+      "endCursor": "NDk=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "ad3aa84b308ba7c884d1dde5d836dbe9"
+ }
+}

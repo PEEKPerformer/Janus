@@ -1,0 +1,2303 @@
+{
+ "data": {
+  "search": {
+   "dynamic": {
+    "modifiers": {
+     "appliedState": {
+      "__typename": "SearchAppliedState",
+      "filters": [
+       {
+        "key": "experience_selection",
+        "value": "posts_v2"
+       },
+       {
+        "key": "experience_version",
+        "value": "default"
+       },
+       {
+        "key": "safe_search",
+        "value": "unset"
+       },
+       {
+        "key": "sort",
+        "value": "RELEVANCE"
+       },
+       {
+        "key": "structure_type",
+        "value": "search"
+       }
+      ],
+      "options": [],
+      "pane": "posts",
+      "query": "killshot 2"
+     },
+     "globalModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchNavigationList",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "ai_search",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "ai"
+           },
+           {
+            "key": "hide_chat_bubble",
+            "value": "true"
+           }
+          ],
+          "pane": "ai_search",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "ai_search"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "posts",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "posts"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "communities",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "communities",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "communities"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "comments",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "comments"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "post_types",
+            "value": "image,gif,video,gallery"
+           },
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "media",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "media",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "media"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "people",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "people",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "people"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "listPresentation": {
+         "items": [
+          {
+           "iconIndicator": "AI",
+           "id": "ai_search",
+           "isSelected": false,
+           "text": "Ask"
+          },
+          {
+           "iconIndicator": null,
+           "id": "posts",
+           "isSelected": true,
+           "text": "Posts"
+          },
+          {
+           "iconIndicator": null,
+           "id": "communities",
+           "isSelected": false,
+           "text": "Communities"
+          },
+          {
+           "iconIndicator": null,
+           "id": "comments",
+           "isSelected": false,
+           "text": "Comments"
+          },
+          {
+           "iconIndicator": null,
+           "id": "media",
+           "isSelected": false,
+           "text": "Media"
+          },
+          {
+           "iconIndicator": null,
+           "id": "people",
+           "isSelected": false,
+           "text": "Profiles"
+          }
+         ]
+        }
+       }
+      ]
+     },
+     "localModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchDropdown",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "RELEVANCE"
+           }
+          ],
+          "id": "relevance",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "HOT"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "hot",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "hot"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "TOP"
+           }
+          ],
+          "id": "top",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "top"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "NEW"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "new",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "COMMENTS"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "comments"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "presentation": {
+         "__typename": "SearchFilterOptionListPresentation",
+         "buttonText": "Relevance",
+         "id": "post_sort",
+         "options": [
+          {
+           "isSelected": true,
+           "secondaryText": null,
+           "text": "Relevance"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Hot"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Top"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "New"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Comment count"
+          }
+         ],
+         "title": "Sort by"
+        }
+       },
+       {
+        "__typename": "SearchDropdown",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "all"
+           }
+          ],
+          "id": "all",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "all",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "year"
+           }
+          ],
+          "id": "year",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "year",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "month"
+           }
+          ],
+          "id": "month",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "month",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "week"
+           }
+          ],
+          "id": "week",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "week",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "day"
+           }
+          ],
+          "id": "day",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "day",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "time_range",
+            "value": "hour"
+           }
+          ],
+          "id": "hour",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "killshot 2",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "filter",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "killshot 2",
+             "queryID": "",
+             "range": "hour",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "presentation": {
+         "__typename": "SearchFilterOptionListPresentation",
+         "buttonText": "All time",
+         "id": "time_range",
+         "options": [
+          {
+           "isSelected": true,
+           "secondaryText": null,
+           "text": "All time"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past year"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past month"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past week"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Today"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Past hour"
+          }
+         ],
+         "title": "Filter by time"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "general": {
+    "posts": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "tmc08130",
+           "prefixedUsername": "u/tmc08130",
+           "username": "tmc08130"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_6.png"
+         },
+         "id": "t2_xla311i",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "tmc08130",
+         "profile": {
+          "isNsfw": true
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 75,
+        "content": {
+         "html": "I remember that they were super popular back to 2015, but unfortunately I never got a chance to pick them up. Most people nowadays seem to prefer more chunky style sneakers. Just wonder would MFAers still consider Killshot 2 stylish?",
+         "markdown": "I remember that they were super popular back to 2015, but unfortunately I never got a chance to pick them up. Most people nowadays seem to prefer more chunky style sneakers. Just wonder would MFAers still consider Killshot 2 stylish?",
+         "preview": "I remember that they were super popular back to 2015, but unfortunately I never got a chance to pick them up. Most people nowadays seem to prefer more chunky style sneakers. Just wonder would MFAers still consider Killshot 2 stylish?",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"I remember that they were super popular back to 2015, but unfortunately I never got a chance to pick them up. Most people nowadays seem to prefer more chunky style sneakers. Just wonder would MFAers still consider Killshot 2 stylish?\"}],\"e\":\"par\"}]}",
+         "richtextMedia": []
+        },
+        "createdAt": "2025-02-05T08:19:16.340000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "self.malefashionadvice",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": null,
+         "template": {
+          "backgroundColor": "#9101F9",
+          "id": "8c5167bc-b172-11e7-9af6-0e809b1465da"
+         },
+         "text": "Discussion",
+         "textColor": "LIGHT",
+         "type": "text"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1ii5fan",
+        "isActiveComments": false,
+        "isArchived": true,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": true,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": null,
+        "mediaSynthesis": {
+         "activeMediaID": "wwkx04oj74mh1",
+         "state": "READY",
+         "video": {
+          "dashUrl": "https://v.redd.it/link/1ii5fan/asset/wwkx04oj74mh1/DASHPlaylist.mpd?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799678%2CMzIyYjQxZmRmMzlmMDgxMzRiMTEwZTU0MDNkOWJiYmZjY2QxODA3YmI3MjIwNjVlOTZlMjZlZjg1MjY0YjVjMA%3D%3D",
+          "height": 1920,
+          "hlsUrl": "https://v.redd.it/link/1ii5fan/asset/wwkx04oj74mh1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799678%2CYmY3Yjc4ODUwZDQ4MzllOTcxOWYyNjA1NWUwOGJiMWMyM2ZlZDMzNGY1ZTY1NWY3YzNjM2EwYTBlNmM0MGRmNw%3D%3D",
+          "still": {
+           "content": {
+            "url": "https://preview.redd.it/wwkx04oj74mh1.jpg?vthumb=1&s=b55c6e0778c08b888f6d95fe29a1cdac8f6633dd"
+           }
+          },
+          "width": 1080
+         }
+        },
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:14:38.677739+0000",
+         "url": "https://www.reddit.com/r/malefashionadvice/comments/1ii5fan/are_nike_killshot_2_still_good/"
+        },
+        "permalink": "/r/malefashionadvice/comments/1ii5fan/are_nike_killshot_2_still_good/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 80,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "Are Nike Killshot 2 still good?",
+        "removedByCategory": null,
+        "score": 36,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": null,
+         "id": "t5_2r65t",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "malefashionadvice",
+         "prefixedName": "r/malefashionadvice",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r65t/styles/bannerBackgroundImage_w1hia72mhdl31.png?frame=1&auto=webp&s=9b08810312f778cdcb5b140ffe9110d622b864b0",
+          "icon": "https://styles.redditmedia.com/t5_2r65t/styles/communityIcon_l590lwtu9to31.jpg?width=64&frame=1&auto=webp&s=9b270d047e29638533a57d098dbf113f2d820c60",
+          "legacyIcon": null,
+          "legacyPrimaryColor": null,
+          "primaryColor": "#014980"
+         },
+         "subscribersCount": 6535009.0,
+         "tippingStatus": null,
+         "title": "/r/malefashionadvice",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": "CONFIDENCE",
+        "thumbnail": null,
+        "translatedLanguage": null,
+        "upvoteRatio": 0.78125,
+        "url": "https://www.reddit.com/r/malefashionadvice/comments/1ii5fan/are_nike_killshot_2_still_good/",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "Teja_Topg",
+           "prefixedUsername": "u/Unlikely_Chicken3538",
+           "username": "Unlikely_Chicken3538"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_0.png"
+         },
+         "id": "t2_e56nmbze8",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "Unlikely_Chicken3538",
+         "profile": {
+          "isNsfw": true
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 26,
+        "content": {
+         "html": "Walked into the store with absolutely no plans to buy sneakers and somehow ended up spending 15 minutes staring at these.\nThe fold-over tongue looked a bit weird online, but seeing them on foot completely changed my mind. They look a lot better in person than they do in product photos.\nFor anyone who owns a pair, how are they holding up? Do you find yourself reaching for them often?",
+         "markdown": "Walked into the store with absolutely no plans to buy sneakers and somehow ended up spending 15 minutes staring at these.\n\n&#x200B;\n\nThe fold-over tongue looked a bit weird online, but seeing them on foot completely changed my mind. They look a lot better in person than they do in product photos.\n\n&#x200B;\n\nFor anyone who owns a pair, how are they holding up? Do you find yourself reaching for them often?",
+         "preview": "Walked into the store with absolutely no plans to buy sneakers and somehow ended up spending 15 minutes staring at these. The fold-over tongue looked a bit weird online, but seeing them on foot completely changed my mind. They look a lot better in person than they do in product photos. For anyone wh",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Walked into the store with absolutely no plans to buy sneakers and somehow ended up spending 15 minutes staring at these.\"}],\"e\":\"par\"},{\"c\":[],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"The fold-over tongue looked a bit weird online, but seeing them on foot completely changed my mind. They look a lot better in person than they do in product photos.\"}],\"e\":\"par\"},{\"c\":[],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"For anyone who owns a pair, how are they holding up? Do you find yourself reaching for them often?\"}],\"e\":\"par\"}]}",
+         "richtextMedia": []
+        },
+        "createdAt": "2026-06-19T09:24:56.034000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "i.redd.it",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": null,
+         "template": {
+          "backgroundColor": "#DADADA",
+          "id": "49b37412-49f1-11ef-835d-4eb6c6d52fe2"
+         },
+         "text": "Discussion",
+         "textColor": "DARK",
+         "type": "text"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1u9x8ln",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": {
+         "__typename": "Media",
+         "animated": null,
+         "download": null,
+         "obfuscated_still": {
+          "__typename": "StillMedia",
+          "large": null,
+          "medium": null,
+          "small": null,
+          "source": null,
+          "xlarge": null,
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "packagedMedia": null,
+         "still": {
+          "__typename": "StillMedia",
+          "altText": null,
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 439,
+            "width": 320
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=320&auto=webp&s=2272db9a19b1822aef6c977578cc5944a3feec9a"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 296,
+            "width": 216
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=216&auto=webp&s=e8f44b67288cfbc9492269bf48db7c3db8f7addd"
+          },
+          "midlarge480": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 658,
+            "width": 480
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=480&auto=webp&s=fbe775737093c081817b765173df3d642af2af82"
+          },
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 148,
+            "width": 108
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=108&auto=webp&s=fe5caebaa4da2bd6a3086f20970fbbea7c40aa61"
+          },
+          "source": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 4096,
+            "width": 2984
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?auto=webp&s=a9a8730ec916ce3e9c64eec0024aced4f7ae28e2"
+          },
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 878,
+            "width": 640
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=640&auto=webp&s=690b531ba8de6ef9b8621b9b688e0185f9046bc1"
+          },
+          "xlargePlus720": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 988,
+            "width": 720
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=720&auto=webp&s=1ba6d12e462cf138fd5500ed99435837ed796ce8"
+          },
+          "xxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1317,
+            "width": 960
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=960&auto=webp&s=51207f7f2c9557b999563e7cb5bf54239626861f"
+          },
+          "xxxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1482,
+            "width": 1080
+           },
+           "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=1080&auto=webp&s=5d66a5c6ddbf588b2080c96641c9bdd0099b40e7"
+          }
+         },
+         "streaming": null,
+         "typeHint": "IMAGE",
+         "video": null
+        },
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:14:38.676865+0000",
+         "url": "https://i.redd.it/fqufch2vj78h1.jpeg"
+        },
+        "permalink": "/r/Nike/comments/1u9x8ln/tried_the_nike_killshot_2_premium_today_and_cant/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 18,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "Tried the Nike Killshot 2 Premium today and can't stop thinking about them",
+        "removedByCategory": null,
+        "score": 34,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": {
+          "description": {
+           "markdown": "Just Do It.",
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Just Do It.\"}],\"e\":\"par\"}]}"
+          },
+          "emoji": {
+           "name": "snoo_dealwithit",
+           "url": "https://emoji.redditmedia.com/94ntcn2taezz_t5_3nqvj/snoo_dealwithit"
+          }
+         },
+         "id": "t5_2r4sp",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "Nike",
+         "prefixedName": "r/Nike",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r4sp/styles/bannerBackgroundImage_c4p42ezf2hed1.jpg?frame=1&auto=webp&format=pjpg&s=a57c7ebbf7a2ee8ec2fb9242a1bbbf90f1e0c7c0",
+          "icon": "https://styles.redditmedia.com/t5_2r4sp/styles/communityIcon_ho3h4ezf2hed1.jpg?width=64&frame=1&auto=webp&s=4952e1c14475f433147ee5ba148edbfa65f3a1e3",
+          "legacyIcon": null,
+          "legacyPrimaryColor": null,
+          "primaryColor": "#000000"
+         },
+         "subscribersCount": 1669859.0,
+         "tippingStatus": null,
+         "title": "NIKE",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": null,
+        "thumbnail": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 140,
+          "width": 140
+         },
+         "url": "https://preview.redd.it/fqufch2vj78h1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=a045e95f4e601f4a628e44b63871ba10e035154e"
+        },
+        "translatedLanguage": null,
+        "upvoteRatio": 0.8863636363636364,
+        "url": "https://i.redd.it/fqufch2vj78h1.jpeg",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "Lizzy_Baker",
+           "prefixedUsername": "u/Lizzy_Baker",
+           "username": "Lizzy_Baker"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_5.png"
+         },
+         "id": "t2_gwgymkt",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "Lizzy_Baker",
+         "profile": {
+          "isNsfw": false
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 24,
+        "content": null,
+        "createdAt": "2018-02-10T16:40:58.470000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "oliverspencer.co.uk",
+        "editedAt": null,
+        "flair": null,
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_7wmgvl",
+        "isActiveComments": false,
+        "isArchived": true,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": {
+         "__typename": "Media",
+         "animated": null,
+         "download": null,
+         "obfuscated_still": {
+          "__typename": "StillMedia",
+          "large": null,
+          "medium": null,
+          "small": null,
+          "source": null,
+          "xlarge": null,
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "packagedMedia": null,
+         "still": {
+          "__typename": "StillMedia",
+          "altText": null,
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 426,
+            "width": 320
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=320&auto=webp&s=bc73428513ad4d40fe8a87ee76d14322953e269b"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 288,
+            "width": 216
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=216&auto=webp&s=d3c2dc37b3bf39eb6d5ade4c5921eb38539d6387"
+          },
+          "midlarge480": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 640,
+            "width": 480
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=480&auto=webp&s=c8dceca83d7c19c6ef9c1211b2b2fe22481bd9d1"
+          },
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 144,
+            "width": 108
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=108&auto=webp&s=40fb3e71c35ddefd28a5d72b1e21ecfd2e86af54"
+          },
+          "source": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1200,
+            "width": 900
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?auto=webp&s=c4a97aef3d936db2d8e39610fcac29ab4088d56f"
+          },
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 853,
+            "width": 640
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=640&auto=webp&s=63a7f6a2b06b436e9ce8ae7653016c67ef50c25c"
+          },
+          "xlargePlus720": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 960,
+            "width": 720
+           },
+           "url": "https://external-preview.redd.it/NeRFXg4olaNRYu0Hw2NOd6-AYjYEXbF_yn4DHJVSmf0.jpg?width=720&auto=webp&s=73d5434e7a3e732c742ec92f5516632de7c91b8b"
+          },
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "streaming": null,
+         "typeHint": null,
+         "video": null
+        },
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:14:38.674303+0000",
+         "url": "https://out.reddit.com/t3_7wmgvl?app_name=mweb3x&token=AQAAjjviaktisE-jXHy4ml0R9OIvXy4TrdTh4HG4C6TrNMkhZiX2&url=https%3A%2F%2Foliverspencer.co.uk%2Fambleside-low-top-shine-leather-white"
+        },
+        "permalink": "/r/malefashionadvice/comments/7wmgvl/uk_oliver_spencers_alternative_to_the_nike/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 0,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "[UK] Oliver Spencer's alternative to the Nike Killshot 2 (technically better because it has a real gum sole that'll last a hella lot longer than plain rubber)",
+        "removedByCategory": null,
+        "score": 15,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": null,
+         "id": "t5_2r65t",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "malefashionadvice",
+         "prefixedName": "r/malefashionadvice",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r65t/styles/bannerBackgroundImage_w1hia72mhdl31.png?frame=1&auto=webp&s=9b08810312f778cdcb5b140ffe9110d622b864b0",
+          "icon": "https://styles.redditmedia.com/t5_2r65t/styles/communityIcon_l590lwtu9to31.jpg?width=64&frame=1&auto=webp&s=9b270d047e29638533a57d098dbf113f2d820c60",
+          "legacyIcon": null,
+          "legacyPrimaryColor": null,
+          "primaryColor": "#014980"
+         },
+         "subscribersCount": 6535009.0,
+         "tippingStatus": null,
+         "title": "/r/malefashionadvice",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": "CONFIDENCE",
+        "thumbnail": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 140,
+          "width": 140
+         },
+         "url": "https://b.thumbs.redditmedia.com/l8vas0gDGOSWl0QBA4mpiQQ0Nar_N1SG1I6ef45QBPI.jpg"
+        },
+        "translatedLanguage": null,
+        "upvoteRatio": 0.5714285714285714,
+        "url": "https://oliverspencer.co.uk/ambleside-low-top-shine-leather-white",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "DeletedRedditor",
+         "id": "t2_0",
+         "name": "[deleted]"
+        },
+        "awardings": [],
+        "commentCount": 30,
+        "content": {
+         "html": "Where to cop this? thank you!",
+         "markdown": "Where to cop this? thank you! ",
+         "preview": "Where to cop this? thank you!",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Where to cop this? thank you!\"}],\"e\":\"par\"}]}",
+         "richtextMedia": []
+        },
+        "createdAt": "2024-12-04T05:55:05.843000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "i.redd.it",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": "[{\"e\":\"text\",\"t\":\"W2C\"}]",
+         "template": {
+          "backgroundColor": "#878A8C",
+          "id": "cf571f9a-67e8-11e6-b29f-0e625b0b1a97"
+         },
+         "text": "W2C",
+         "textColor": "LIGHT",
+         "type": "richtext"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1h697u4",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": false,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": {
+         "__typename": "Media",
+         "animated": null,
+         "download": null,
+         "obfuscated_still": {
+          "__typename": "StillMedia",
+          "large": null,
+          "medium": null,
+          "small": null,
+          "source": null,
+          "xlarge": null,
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "packagedMedia": null,
+         "still": {
+          "__typename": "StillMedia",
+          "altText": null,
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 213,
+            "width": 320
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?width=320&auto=webp&s=2a00750893db6b1fe13394ae5160132ea7193b28"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 144,
+            "width": 216
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?width=216&auto=webp&s=78a8c2d71b2804e58d0aec0d2cf614317d4059b9"
+          },
+          "midlarge480": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 320,
+            "width": 480
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?width=480&auto=webp&s=e033980caa23533a1fbd9d6ce41f7b179b4dab8c"
+          },
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 72,
+            "width": 108
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?width=108&auto=webp&s=4eb9b4233b2fa04523800a07874526ba4a8576fc"
+          },
+          "source": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 453,
+            "width": 678
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?auto=webp&s=cc2f50f87a31fda7fdafeac838908fd3093d4f8d"
+          },
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 427,
+            "width": 640
+           },
+           "url": "https://preview.redd.it/jhisno54ur4e1.jpeg?width=640&auto=webp&s=a4984a5caa8dadd97da46702016b0fd131095aca"
+          },
+          "xlargePlus720": null,
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "streaming": null,
+         "typeHint": "IMAGE",
+         "video": null
+        },
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:14:38.680843+0000",
+         "url": "https://i.redd.it/jhisno54ur4e1.jpeg"
+        },
+        "permalink": "/r/FashionReps/comments/1h697u4/nike_killshot_2_premium/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 34,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "Nike Killshot 2 Premium",
+        "removedByCategory": null,
+        "score": 38,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": {
+          "description": {
+           "markdown": "[BEGINNER GUIDE](https://www.reddit.com/r/FashionReps/comments/1u3g9fw/2026_guide_fashionreps_beginner_guide_how_to/)",
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"link\",\"t\":\"BEGINNER GUIDE\",\"u\":\"https://www.reddit.com/r/FashionReps/comments/1u3g9fw/2026_guide_fashionreps_beginner_guide_how_to/\"}],\"e\":\"par\"}]}"
+          },
+          "emoji": {
+           "name": "7641727",
+           "url": "https://emoji.redditmedia.com/cxijxjdvxdih1_t5_31hcv/7641727"
+          }
+         },
+         "id": "t5_31hcv",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": false,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "FashionReps",
+         "prefixedName": "r/FashionReps",
+         "styles": {
+          "backgroundColor": "#707C8F",
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_31hcv/styles/bannerBackgroundImage_syzc9v86wdih1.png?frame=1&auto=webp&s=1f9156804c9c5fb28a313bc0e738a8feef16e954",
+          "icon": "https://styles.redditmedia.com/t5_31hcv/styles/communityIcon_kxetcl8qwdih1.png?width=64&frame=1&auto=webp&s=b5a75ce460d6287b26affb9ddad3c81ede710360",
+          "legacyIcon": {
+           "url": "https://b.thumbs.redditmedia.com/AjVuACDfbD4hM84zWwQK8nNVJsV_ab8JQBsaBZvEVoQ.png"
+          },
+          "legacyPrimaryColor": "#222222",
+          "primaryColor": "#0066FF"
+         },
+         "subscribersCount": 2456582.0,
+         "tippingStatus": null,
+         "title": "Worlds Largest Replica Discussion Board",
+         "type": "PUBLIC",
+         "whitelistStatus": "NO_ADS"
+        },
+        "suggestedCommentSort": null,
+        "thumbnail": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 93,
+          "width": 140
+         },
+         "url": "https://b.thumbs.redditmedia.com/2EK5bEBorOI7J-AYiS6IJc2lkhu1klWtLBIEmvsNsjo.jpg"
+        },
+        "translatedLanguage": null,
+        "upvoteRatio": 0.9318181818181818,
+        "url": "https://i.redd.it/jhisno54ur4e1.jpeg",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "MrMadLeprechaun",
+           "prefixedUsername": "u/MrMadLeprechaun",
+           "username": "MrMadLeprechaun"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_5.png"
+         },
+         "id": "t2_jcw2l",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "MrMadLeprechaun",
+         "profile": {
+          "isNsfw": false
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 18,
+        "content": null,
+        "createdAt": "2022-12-17T20:26:02.710000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "reddit.com",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": null,
+         "template": {
+          "backgroundColor": "#349E48",
+          "id": "d9205224-f4a9-11ea-9ba2-0ed9dd73a0ad"
+         },
+         "text": "Currently sold",
+         "textColor": "LIGHT",
+         "type": "text"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": {
+         "items": [
+          {
+           "__typename": "PostGalleryItem",
+           "adEvents": null,
+           "adUrl": null,
+           "callToAction": null,
+           "caption": null,
+           "displayAddress": null,
+           "id": "220213974",
+           "media": {
+            "__typename": "ImageAsset",
+            "height": 3000,
+            "id": "do3sra8aoi6a1",
+            "large": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 240,
+              "width": 320
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=320&auto=webp&s=1d3fd10d9bf4461c9db4714fab4d72c88acf347e"
+            },
+            "medium": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 162,
+              "width": 216
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=216&auto=webp&s=089be2b99dcd357ec3a110b2a974d0db76478009"
+            },
+            "mimetype": "image/jpg",
+            "obfuscated_large": null,
+            "obfuscated_medium": null,
+            "obfuscated_small": null,
+            "obfuscated_xlarge": null,
+            "obfuscated_xxlarge": null,
+            "obfuscated_xxxlarge": null,
+            "small": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 81,
+              "width": 108
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=108&auto=webp&s=bbc9a464290a3e623437b47b2301e05fcc394524"
+            },
+            "status": "VALID",
+            "url": "https://i.redd.it/do3sra8aoi6a1.jpg",
+            "userId": "t2_jcw2l",
+            "width": 4000,
+            "xlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 480,
+              "width": 640
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=640&auto=webp&s=523c50bb72d9113a49bb2f00c7382955f461eac8"
+            },
+            "xxlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 720,
+              "width": 960
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=960&auto=webp&s=a1fd0a6044c58cf15713c34fc6272b013e41e20d"
+            },
+            "xxxlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 810,
+              "width": 1080
+             },
+             "url": "https://preview.redd.it/do3sra8aoi6a1.jpg?width=1080&auto=webp&s=8b72c5c0089df612dbb439531498b6c6610a31f5"
+            }
+           },
+           "outboundUrl": null,
+           "overlayData": null,
+           "subcaptionStrikethrough": null
+          },
+          {
+           "__typename": "PostGalleryItem",
+           "adEvents": null,
+           "adUrl": null,
+           "callToAction": null,
+           "caption": null,
+           "displayAddress": null,
+           "id": "220213975",
+           "media": {
+            "__typename": "ImageAsset",
+            "height": 4000,
+            "id": "dlkmca8aoi6a1",
+            "large": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 426,
+              "width": 320
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=320&auto=webp&s=a2718f1c1695b225501cdb8692d9174eac5ee0d4"
+            },
+            "medium": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 288,
+              "width": 216
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=216&auto=webp&s=c0799eba007d055bf07e142fdbca6f944bf0db63"
+            },
+            "mimetype": "image/jpg",
+            "obfuscated_large": null,
+            "obfuscated_medium": null,
+            "obfuscated_small": null,
+            "obfuscated_xlarge": null,
+            "obfuscated_xxlarge": null,
+            "obfuscated_xxxlarge": null,
+            "small": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 144,
+              "width": 108
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=108&auto=webp&s=6d85aa6ed9ab4e909f6ac050a399755de1d3172c"
+            },
+            "status": "VALID",
+            "url": "https://i.redd.it/dlkmca8aoi6a1.jpg",
+            "userId": "t2_jcw2l",
+            "width": 3000,
+            "xlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 853,
+              "width": 640
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=640&auto=webp&s=a7f7dda57144e93525047294d73b7500ffd32407"
+            },
+            "xxlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 1280,
+              "width": 960
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=960&auto=webp&s=12b0bd9505b11e281ff9d6d2c1ad4bec1f1a26f4"
+            },
+            "xxxlarge": {
+             "__typename": "MediaSource",
+             "dimensions": {
+              "height": 1440,
+              "width": 1080
+             },
+             "url": "https://preview.redd.it/dlkmca8aoi6a1.jpg?width=1080&auto=webp&s=a54b619cfddd73e018dc96cbcf2631fd0ad79659"
+            }
+           },
+           "outboundUrl": null,
+           "overlayData": null,
+           "subcaptionStrikethrough": null
+          }
+         ]
+        },
+        "id": "t3_zofb4c",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": null,
+        "media": null,
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:14:38.676219+0000",
+         "url": "https://www.reddit.com/gallery/zofb4c"
+        },
+        "permalink": "/r/BuyItForLife/comments/zofb4c/around_9_years_on_a_single_pair_of_killshot_2s/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 9,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "Around 9 years on a single pair of Killshot 2s. How much more time before I switch to the new pair?",
+        "removedByCategory": null,
+        "score": 66,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": null,
+         "id": "t5_2ss1q",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "BuyItForLife",
+         "prefixedName": "r/BuyItForLife",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": null,
+          "icon": "https://a.thumbs.redditmedia.com/DqbJ6fMeJRtRc15JS-j-7a3vjhbDcQaqngxtcJQ8QS8.png",
+          "legacyIcon": {
+           "url": "https://a.thumbs.redditmedia.com/DqbJ6fMeJRtRc15JS-j-7a3vjhbDcQaqngxtcJQ8QS8.png"
+          },
+          "legacyPrimaryColor": "#A06A42",
+          "primaryColor": "#373C3F"
+         },
+         "subscribersCount": 4040194.0,
+         "tippingStatus": null,
+         "title": "Buy it for life: Durable, Quality, Practical",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": "CONFIDENCE",
+        "thumbnail": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 105,
+          "width": 140
+         },
+         "url": "https://b.thumbs.redditmedia.com/6NvKg4LUiZKJgBejR_g04fMPxMLZws4HRp8Ol0fBEdE.jpg"
+        },
+        "translatedLanguage": null,
+        "upvoteRatio": 0.8235294117647058,
+        "url": "https://www.reddit.com/gallery/zofb4c",
+        "voteState": "NONE"
+       }
+      }
+     ],
+     "feedMetadata": {
+      "appliedFilters": {
+       "edges": [
+        {
+         "node": {
+          "key": "time_range",
+          "value": "all"
+         }
+        },
+        {
+         "node": {
+          "key": "nsfw",
+          "value": "0"
+         }
+        }
+       ]
+      },
+      "appliedSort": "score",
+      "queryTags": [],
+      "suggestedQueries": [],
+      "treatment": "POST_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "MjQ=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "9f14a1d77749b2a6b86e4125eea23dcc"
+ }
+}

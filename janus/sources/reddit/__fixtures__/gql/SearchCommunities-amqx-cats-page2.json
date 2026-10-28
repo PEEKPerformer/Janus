@@ -1,0 +1,366 @@
+{
+ "data": {
+  "search": {
+   "general": {
+    "communities": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": false
+        },
+        "createdAt": "2012-06-17T05:46:11.186000+0000",
+        "description": {
+         "markdown": "**RULES**     \n\nRULE 1 - CAT MUST BE IN A BOX   \nOFF TOPIC = NOT A CAT & NOT IN A BOX    \nCat or cats must be involved with a box or boxes.\n\nRULE 2 - NO MORE CROSS POSTING   \nThis sub is now set to NOT allow crossposting due to outside links going dead and leaving zombi posts hanging in my sub.    \n\nRULE 3 - CATS IN BASKETS WILL BE REMOVED   \nA basket is NOT a box.\n\nRULE 4 - PLEASE ENJOY   \nThank you",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,5]],\"t\":\"RULES\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"RULE 1 - CAT MUST BE IN A BOX\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"OFF TOPIC = NOT A CAT \\u0026 NOT IN A BOX\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"Cat or cats must be involved with a box or boxes.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"RULE 2 - NO MORE CROSS POSTING\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"This sub is now set to NOT allow crossposting due to outside links going dead and leaving zombi posts hanging in my sub.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"RULE 3 - CATS IN BASKETS WILL BE REMOVED\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"A basket is NOT a box.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"RULE 4 - PLEASE ENJOY\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"Thank you\"}],\"e\":\"par\"}]}"
+        },
+        "id": "t5_2ubd9",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "catsinboxes",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/catsinboxes/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/catsinboxes",
+        "publicDescriptionText": "Because there's certainly enough gifs and images of cats in boxes. why not make a subreddit about it?",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": null,
+         "icon": null,
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": null,
+         "mobileBannerImage": null,
+         "primaryColor": null
+        },
+        "subscribersCount": 62397,
+        "title": "Cats in Boxes; a collation of all things fluffy and boxed.",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "DISABLED"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": true
+        },
+        "createdAt": "2015-03-13T17:34:57.303000+0000",
+        "description": {
+         "markdown": "css by /u/love_the_heat\n\n# **We stand against hate speech**\n\n\n##Cats. They'll slap anything. \n\n#Subreddit Rules\n\n\n1. Image Macros, Images, GIF's .etc are allowed, as long as a cat is slapping in the image.\n\n2. Recent reposts will be removed at the discretion of the moderators.Excessively posted material will be removed without explanation.\n\n3. Disrespectful comments, excessive arguing, unsavory attitudes and the like will be removed on sight, everyone should be friendly with one another.\n\n4. Most importantly, check on your cat, right now, he might be getting wrecked.\n\n5. We will, occasionally, and only when we feel like it, allow animals of other species to be posted here **as long as they are slapping like cats.** The **mods here are moody and volatile creatures and do what they want.**\n\n6. Content from \"Sketchy\" or otherwise abusive 'Cat Sanctuaries' will be removed immediately, the /r/CatSlaps mod team doesn't condone these facilities or their handlers.\n\n7. Political Content of any form, Left, Right, Up, Down wing will be removed, we're a friendly subreddit about cats, not the world happenings.\n\n\n\n#**Sister Subreddits**\n\n\n/r/AnimalsBlendingIn will keep you busy looking for the amazing powers of invisibility possessed by animals of all sorts.\n\nNEW! /r/ScratchyScratchy for animals that love those scritches. Check it out!\n\nCheck out /r/CatKicks if you can't get enough of that cat foot action!\n\n/r/CatSlaps too violent for you? /r/CatTaps may be more to your taste.\n\n/r/Blep! For all the bleps.\n\n /r/babybigcatgifs and /r/BigCatGifs for major cuteness in a big package!** \n\n\n\n/r/babyelephantgifs will melt your heart.\n\n/r/BabyBeastGifs for all the cuteness all the time.\n\nStill can't get enough cats? Add /r/CatPeopleTwitter to your front page! \n\nr/CatGifs More cats. In motion.",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"css by \"},{\"e\":\"u/\",\"l\":true,\"t\":\"love_the_heat\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"raw\",\"t\":\"We stand against hate speech\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"e\":\"raw\",\"t\":\"Cats. They'll slap anything.\"}],\"e\":\"h\",\"l\":2},{\"c\":[{\"e\":\"raw\",\"t\":\"Subreddit Rules\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Image Macros, Images, GIF's .etc are allowed, as long as a cat is slapping in the image.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Recent reposts will be removed at the discretion of the moderators.Excessively posted material will be removed without explanation.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Disrespectful comments, excessive arguing, unsavory attitudes and the like will be removed on sight, everyone should be friendly with one another.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Most importantly, check on your cat, right now, he might be getting wrecked.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,103,39],[1,147,65]],\"t\":\"We will, occasionally, and only when we feel like it, allow animals of other species to be posted here as long as they are slapping like cats. The mods here are moody and volatile creatures and do what they want.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Content from \\\"Sketchy\\\" or otherwise abusive 'Cat Sanctuaries' will be removed immediately, the \"},{\"e\":\"r/\",\"l\":true,\"t\":\"CatSlaps\"},{\"e\":\"text\",\"t\":\" mod team doesn't condone these facilities or their handlers.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Political Content of any form, Left, Right, Up, Down wing will be removed, we're a friendly subreddit about cats, not the world happenings.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"raw\",\"t\":\"Sister Subreddits\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"AnimalsBlendingIn\"},{\"e\":\"text\",\"t\":\" will keep you busy looking for the amazing powers of invisibility possessed by animals of all sorts.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"NEW! \"},{\"e\":\"r/\",\"l\":true,\"t\":\"ScratchyScratchy\"},{\"e\":\"text\",\"t\":\" for animals that love those scritches. Check it out!\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Check out \"},{\"e\":\"r/\",\"l\":true,\"t\":\"CatKicks\"},{\"e\":\"text\",\"t\":\" if you can't get enough of that cat foot action!\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"CatSlaps\"},{\"e\":\"text\",\"t\":\" too violent for you? \"},{\"e\":\"r/\",\"l\":true,\"t\":\"CatTaps\"},{\"e\":\"text\",\"t\":\" may be more to your taste.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"Blep\"},{\"e\":\"text\",\"t\":\"! For all the bleps.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"babybigcatgifs\"},{\"e\":\"text\",\"t\":\" and \"},{\"e\":\"r/\",\"l\":true,\"t\":\"BigCatGifs\"},{\"e\":\"text\",\"t\":\" for major cuteness in a big package!**\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"babyelephantgifs\"},{\"e\":\"text\",\"t\":\" will melt your heart.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"BabyBeastGifs\"},{\"e\":\"text\",\"t\":\" for all the cuteness all the time.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Still can't get enough cats? Add \"},{\"e\":\"r/\",\"l\":true,\"t\":\"CatPeopleTwitter\"},{\"e\":\"text\",\"t\":\" to your front page!\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"r/\",\"l\":false,\"t\":\"CatGifs\"},{\"e\":\"text\",\"t\":\" More cats. In motion.\"}],\"e\":\"par\"}]}"
+        },
+        "id": "t5_37dym",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "CatSlaps",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/CatSlaps/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/CatSlaps",
+        "publicDescriptionText": "/r/CatSlaps is a subreddit based around cats smashing stuff with their pretty little paws, if you have content related to this, post here!",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": null,
+         "icon": "https://b.thumbs.redditmedia.com/TZum5J7g9sKsb-jUkZ4mDvEu3eqXbSwi_Dnhw4svcGg.png",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": {
+          "url": "https://b.thumbs.redditmedia.com/TZum5J7g9sKsb-jUkZ4mDvEu3eqXbSwi_Dnhw4svcGg.png"
+         },
+         "legacyPrimaryColor": "#7E53C1",
+         "mobileBannerImage": null,
+         "primaryColor": null
+        },
+        "subscribersCount": 355103,
+        "title": "/r/AnimalsBeingJerks for Cat Enthusiasts!",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": false
+        },
+        "createdAt": "2012-10-02T04:28:36.824000+0000",
+        "description": {
+         "markdown": "Only 90s cats will get this",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Only 90s cats will get this\"}],\"e\":\"par\"}]}"
+        },
+        "id": "t5_2v6m5",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "SeniorCats",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/SeniorCats/",
+        "postFlairSettings": {
+         "isEnabled": false
+        },
+        "predictionLeaderboardEntryType": "IN_FEED",
+        "prefixedName": "r/SeniorCats",
+        "publicDescriptionText": "Old kitties",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": null,
+         "icon": null,
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": "#0DD3BB",
+         "mobileBannerImage": null,
+         "primaryColor": null
+        },
+        "subscribersCount": 62272,
+        "title": "Senior Cats",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "MODONLY"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "STATIC",
+         "EXPRESSION",
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": true
+        },
+        "createdAt": "2012-04-06T02:22:53.181000+0000",
+        "description": {
+         "markdown": "A place to post pictures of your Tuxedo Cat. All black and white kitties are welcome, and grey tuxes too :) \n\n---\nFriendz of TuxedoCats\n\n*  /r/CatsInBusinessAttire\n* /r/picsofharlequincats\n* /r/jellybeantoes\n* /r/CatsInSinks\n* /r/CatConspiracy",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"A place to post pictures of your Tuxedo Cat. All black and white kitties are welcome, and grey tuxes too :)\"}],\"e\":\"par\"},{\"e\":\"hr\"},{\"c\":[{\"e\":\"text\",\"t\":\"Friendz of TuxedoCats\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"CatsInBusinessAttire\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"picsofharlequincats\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"jellybeantoes\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"CatsInSinks\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"r/\",\"l\":true,\"t\":\"CatConspiracy\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false}]}"
+        },
+        "id": "t5_2tuti",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": false,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "TuxedoCats",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/TuxedoCats/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/TuxedoCats",
+        "publicDescriptionText": "A place to post pictures of your Tuxedo Cat. All kitties with a mix of black and white are welcome, and all colors of cat displaying true tuxie markings :) ",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2tuti/styles/bannerBackgroundImage_xh3u4husjihf1.jpg?frame=1&auto=webp&format=pjpg&s=98850f53a0613c6d551ca8829bd0fbc95e3d638b",
+         "icon": "https://styles.redditmedia.com/t5_2tuti/styles/communityIcon_hfq3umk15oo41.jpg?width=64&frame=1&auto=webp&s=c0bdfc210c02a8afb247bc45f5677ca573634b3a",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": null,
+         "mobileBannerImage": "https://styles.redditmedia.com/t5_2tuti/styles/mobileBannerImage_i9ocsgusjihf1.jpg?frame=1&auto=webp&format=pjpg&s=6c74d0e2eebffabb85b723575921e40892edfbfc",
+         "primaryColor": "#373C3F"
+        },
+        "subscribersCount": 278279,
+        "title": "Tuxedo Cats",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "DISABLED"
+       }
+      },
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "activeCount": 0,
+        "allowedMediaInComments": [
+         "GIPHY",
+         "STATIC",
+         "ANIMATED",
+         "EXPRESSION",
+         "VIDEO"
+        ],
+        "allowedPostTypes": [],
+        "authorFlair": null,
+        "authorFlairSettings": {
+         "isEnabled": true,
+         "isOwnFlairEnabled": false,
+         "isSelfAssignable": false
+        },
+        "createdAt": "2016-05-17T05:13:30.524000+0000",
+        "description": {
+         "markdown": "***Rules***\n\n1. Cat must be mirin (meaning looking at someone or something).\n\n2. No spam.\n\n3. Posts must be your cat or a cat you know.\n\n\n\nPosts breaking the rules will be removed.",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[3,0,5]],\"t\":\"Rules\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Cat must be mirin (meaning looking at someone or something).\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"No spam.\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"Posts must be your cat or a cat you know.\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":true},{\"c\":[{\"e\":\"text\",\"t\":\"Posts breaking the rules will be removed.\"}],\"e\":\"par\"}]}"
+        },
+        "id": "t5_3en5n",
+        "interstitialWarningMessage": null,
+        "isChatPostCreationAllowed": false,
+        "isChatPostFeatureEnabled": false,
+        "isContributor": false,
+        "isFavorite": false,
+        "isMediaInCommentsSettingShown": true,
+        "isMuted": false,
+        "isNsfw": false,
+        "isPostingRestricted": true,
+        "isPredictionAllowed": false,
+        "isPredictionsTournamentAllowed": false,
+        "isQuarantined": false,
+        "isSpoilerAvailable": true,
+        "isSubscribed": false,
+        "isTitleSafe": true,
+        "isUserBanned": false,
+        "modPermissions": null,
+        "myRedditSettings": {
+         "isEnabled": false
+        },
+        "name": "Catsmirin",
+        "notificationLevel": null,
+        "originalContentCategories": [],
+        "path": "/r/Catsmirin/",
+        "postFlairSettings": {
+         "isEnabled": true
+        },
+        "predictionLeaderboardEntryType": "SUBREDDIT_HEADER",
+        "prefixedName": "r/Catsmirin",
+        "publicDescriptionText": "Cats who love their owners with looks. \nCatch your kitty staring at you adoringly? Come here and share the moment!",
+        "quarantineMessage": null,
+        "styles": {
+         "bannerBackgroundImage": "https://styles.redditmedia.com/t5_3en5n/styles/bannerBackgroundImage_m6wn7n1j7jh11.png?frame=1&auto=webp&s=ca29a35df6b9c8d7bfc7ce24cf034bb1a8d66fae",
+         "icon": "https://styles.redditmedia.com/t5_3en5n/styles/communityIcon_sxm420gm32o61.png?width=64&frame=1&auto=webp&s=2e9274db0d93104fd2323d789a38c2b2b1180cef",
+         "legacyBannerBackgroundImage": null,
+         "legacyIcon": null,
+         "legacyPrimaryColor": null,
+         "mobileBannerImage": null,
+         "primaryColor": "#646D73"
+        },
+        "subscribersCount": 193258,
+        "title": "Catsmirin - where cats look at you full of love",
+        "type": "PUBLIC",
+        "whitelistStatus": "ALL_ADS",
+        "wikiEditMode": "DISABLED"
+       }
+      }
+     ],
+     "feedMetadata": {
+      "treatment": "COMMUNITY_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "Mjk=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "7bc01d5c8672cae936cf4f44c6d5309a"
+ }
+}

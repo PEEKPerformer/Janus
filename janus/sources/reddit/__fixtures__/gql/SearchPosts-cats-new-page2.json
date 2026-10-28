@@ -1,0 +1,1797 @@
+{
+ "data": {
+  "search": {
+   "dynamic": {
+    "modifiers": {
+     "appliedState": {
+      "__typename": "SearchAppliedState",
+      "filters": [
+       {
+        "key": "experience_selection",
+        "value": "posts_v2"
+       },
+       {
+        "key": "experience_version",
+        "value": "default"
+       },
+       {
+        "key": "safe_search",
+        "value": "unset"
+       },
+       {
+        "key": "sort",
+        "value": "NEW"
+       },
+       {
+        "key": "structure_type",
+        "value": "search"
+       }
+      ],
+      "options": [],
+      "pane": "posts",
+      "query": "cats"
+     },
+     "globalModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchNavigationList",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "ai_search",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "ai"
+           },
+           {
+            "key": "hide_chat_bubble",
+            "value": "true"
+           }
+          ],
+          "pane": "ai_search",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "ai_search"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "all",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "all",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "all"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "posts",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "posts"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "communities",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "communities",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "communities"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "comments",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "comments"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "post_types",
+            "value": "image,gif,video,gallery"
+           },
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "media",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "media",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "media"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "safe_search",
+            "value": "unset"
+           }
+          ],
+          "id": "people",
+          "isAppliedFiltersRemoved": true,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [
+           {
+            "key": "mode",
+            "value": "search"
+           }
+          ],
+          "pane": "people",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "tab",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "people"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "listPresentation": {
+         "items": [
+          {
+           "iconIndicator": "AI",
+           "id": "ai_search",
+           "isSelected": false,
+           "text": "Ask"
+          },
+          {
+           "iconIndicator": null,
+           "id": "all",
+           "isSelected": false,
+           "text": "All"
+          },
+          {
+           "iconIndicator": null,
+           "id": "posts",
+           "isSelected": true,
+           "text": "Posts"
+          },
+          {
+           "iconIndicator": null,
+           "id": "communities",
+           "isSelected": false,
+           "text": "Communities"
+          },
+          {
+           "iconIndicator": null,
+           "id": "comments",
+           "isSelected": false,
+           "text": "Comments"
+          },
+          {
+           "iconIndicator": null,
+           "id": "media",
+           "isSelected": false,
+           "text": "Media"
+          },
+          {
+           "iconIndicator": null,
+           "id": "people",
+           "isSelected": false,
+           "text": "Profiles"
+          }
+         ]
+        }
+       }
+      ]
+     },
+     "localModifiers": {
+      "__typename": "SearchVersionedModifiers",
+      "modifiers": [
+       {
+        "__typename": "SearchDropdown",
+        "behaviors": [
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "RELEVANCE"
+           }
+          ],
+          "id": "relevance",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "relevance"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "HOT"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "hot",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "hot"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "TOP"
+           }
+          ],
+          "id": "top",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "top"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "NEW"
+           },
+           {
+            "key": "time_range",
+            "value": ""
+           }
+          ],
+          "id": "new",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": "",
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "new"
+            },
+            "subreddit": null
+           }
+          }
+         },
+         {
+          "__typename": "SearchFilterBehavior",
+          "filters": [
+           {
+            "key": "sort",
+            "value": "COMMENTS"
+           }
+          ],
+          "id": "comments",
+          "isAppliedFiltersRemoved": false,
+          "isAppliedOptionsRemoved": false,
+          "navigationType": "REPLACE",
+          "options": [],
+          "pane": "posts",
+          "query": "cats",
+          "telemetry": {
+           "__typename": "SearchElementTelemetry",
+           "events": [
+            {
+             "action": "click",
+             "noun": "sort",
+             "source": "search",
+             "trigger": "CLICK",
+             "triggerConfiguration": null
+            }
+           ],
+           "trackingContext": {
+            "__typename": "SearchTelemetryTrackingContext",
+            "actionInfo": {
+             "paneName": null,
+             "position": null,
+             "reason": null,
+             "relativePosition": null,
+             "type": "bottom_sheet"
+            },
+            "answers": null,
+            "comment": null,
+            "discoveryUnit": null,
+            "metaSearch": null,
+            "post": null,
+            "profile": null,
+            "search": {
+             "isNsfw": false,
+             "query": "cats",
+             "queryID": "",
+             "range": null,
+             "safeSearch": null,
+             "scope": null,
+             "snippet": null,
+             "snippetId": null,
+             "sort": "comments"
+            },
+            "subreddit": null
+           }
+          }
+         }
+        ],
+        "presentation": {
+         "__typename": "SearchFilterOptionListPresentation",
+         "buttonText": "New",
+         "id": "post_sort",
+         "options": [
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Relevance"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Hot"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Top"
+          },
+          {
+           "isSelected": true,
+           "secondaryText": null,
+           "text": "New"
+          },
+          {
+           "isSelected": false,
+           "secondaryText": null,
+           "text": "Comment count"
+          }
+         ],
+         "title": "Sort by"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "general": {
+    "posts": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "Becca Ironside",
+           "prefixedUsername": "u/becca_ironside",
+           "username": "becca_ironside"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_1.png"
+         },
+         "id": "t2_bqt4lmll",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "becca_ironside",
+         "profile": {
+          "isNsfw": true
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 0,
+        "content": {
+         "html": "I want to preface this by saying I am a dog fanatic. I adore dogs and know what they bring to people who are older or have a disability. \nNow comes the hard reality of pet ownership. Betty White's last dog died when she was 90. Betty decided not to get any more dogs. Even though Betty was wealthy and could have hired someone to help her care for a dog, she knew she would outlive any dog she took on at that age. Betty was worried about the animal primarily; but this also raises the question of whether people should be getting new pets after a certain age. \nI am currently employed as a homecare physical therapist and I have seen what happens when people get new pets when they already need care from other humans. Having a dog is like having a toddler. They need walking, exercise, outdoor bathroom trips and attention. Cats are somewhat easier - but they require cat litter changes, which often means stooping onto the floor. The weight of cat litter purchased at the store is significant. Those with disabilities or advanced age often cannot get the cat litter boxes into their trunks and then into their homes. Both cats and dogs also markedly increase fall risks, especially if a person uses an assistive device to walk. \nI am not suggesting that people bring their pets to the pound if they hit a certain age or break a bone. I am merely posing a few questions I wish my patients would ask themselves before getting a pet if they are over a certain age or have a disability: will I likely be able to care for this pet for the duration of its life span? Will my caregivers assume responsibility for this pet if I become physically unable to do so? Is my living situation amenable to getting a new pet, or are there stairs to enter and exit my home that are a challenge to me as a human right now? Can I change kitty litter myself so someone else doesn't have to do it? \nI firmly believe that pets heal our souls. But we need to honor ourselves and our caregivers before assuming the role of pet ownership if we need assistance caring for ourselves.",
+         "markdown": "I want to preface this by saying I am a dog fanatic. I adore dogs and know what they bring to people who are older or have a disability. \n\nNow comes the hard reality of pet ownership. Betty White's last dog died when she was 90. Betty decided not to get any more dogs. Even though Betty was wealthy and could have hired someone to help her care for a dog, she knew she would outlive any dog she took on at that age. Betty was worried about the animal primarily; but this also raises the question of whether people should be getting new pets after a certain age. \n\nI am currently employed as a homecare physical therapist and I have seen what happens when people get new pets when they already need care from other humans. Having a dog is like having a toddler. They need walking, exercise, outdoor bathroom trips and attention. Cats are somewhat easier - but they require cat litter changes, which often means stooping onto the floor. The weight of cat litter purchased at the store is significant. Those with disabilities or advanced age often cannot get the cat litter boxes into their trunks and then into their homes. Both cats and dogs also markedly increase fall risks, especially if a person uses an assistive device to walk. \n\nI am not suggesting that people bring their pets to the pound if they hit a certain age or break a bone. I am merely posing a few questions I wish my patients would ask themselves before getting a pet if they are over a certain age or have a disability: will I likely be able to care for this pet for the duration of its life span? Will my caregivers assume responsibility for this pet if I become physically unable to do so? Is my living situation amenable to getting a new pet, or are there stairs to enter and exit my home that are a challenge to me as a human right now? Can I change kitty litter myself so someone else doesn't have to do it? \n\nI firmly believe that pets heal our souls. But we need to honor ourselves and our caregivers before assuming the role of pet ownership if we need assistance caring for ourselves. ",
+         "preview": "I want to preface this by saying I am a dog fanatic. I adore dogs and know what they bring to people who are older or have a disability. Now comes the hard reality of pet ownership. Betty White's last dog died when she was 90. Betty decided not to get any more dogs. Even though Betty was wealthy and",
+         "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"I want to preface this by saying I am a dog fanatic. I adore dogs and know what they bring to people who are older or have a disability.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Now comes the hard reality of pet ownership. Betty White's last dog died when she was 90. Betty decided not to get any more dogs. Even though Betty was wealthy and could have hired someone to help her care for a dog, she knew she would outlive any dog she took on at that age. Betty was worried about the animal primarily; but this also raises the question of whether people should be getting new pets after a certain age.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"I am currently employed as a homecare physical therapist and I have seen what happens when people get new pets when they already need care from other humans. Having a dog is like having a toddler. They need walking, exercise, outdoor bathroom trips and attention. Cats are somewhat easier - but they require cat litter changes, which often means stooping onto the floor. The weight of cat litter purchased at the store is significant. Those with disabilities or advanced age often cannot get the cat litter boxes into their trunks and then into their homes. Both cats and dogs also markedly increase fall risks, especially if a person uses an assistive device to walk.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"I am not suggesting that people bring their pets to the pound if they hit a certain age or break a bone. I am merely posing a few questions I wish my patients would ask themselves before getting a pet if they are over a certain age or have a disability: will I likely be able to care for this pet for the duration of its life span? Will my caregivers assume responsibility for this pet if I become physically unable to do so? Is my living situation amenable to getting a new pet, or are there stairs to enter and exit my home that are a challenge to me as a human right now? Can I change kitty litter myself so someone else doesn't have to do it?\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"I firmly believe that pets heal our souls. But we need to honor ourselves and our caregivers before assuming the role of pet ownership if we need assistance caring for ourselves.\"}],\"e\":\"par\"}]}",
+         "richtextMedia": []
+        },
+        "createdAt": "2026-10-28T17:08:28.050000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "self.CaregiverSupport",
+        "editedAt": null,
+        "flair": null,
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1xhu0f9",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": true,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": null,
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:15:28.852875+0000",
+         "url": "https://www.reddit.com/r/CaregiverSupport/comments/1xhu0f9/the_unique_burden_of_pets_for_caregivers_of_humans/"
+        },
+        "permalink": "/r/CaregiverSupport/comments/1xhu0f9/the_unique_burden_of_pets_for_caregivers_of_humans/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 0,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "The unique burden of pets for caregivers of humans",
+        "removedByCategory": null,
+        "score": 2,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": null,
+         "id": "t5_2wrwy",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": false,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "CaregiverSupport",
+         "prefixedName": "r/CaregiverSupport",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2wrwy/styles/bannerBackgroundImage_7h0rfmvqz8j81.png?frame=1&auto=webp&s=1e66c384227606e33e27f7a3ca86436291f4d0bc",
+          "icon": "https://styles.redditmedia.com/t5_2wrwy/styles/communityIcon_nucl3p8zw8j81.png?width=64&frame=1&auto=webp&s=36ecae0bb79e09166ed3bd9719568f551efb0b94",
+          "legacyIcon": null,
+          "legacyPrimaryColor": null,
+          "primaryColor": null
+         },
+         "subscribersCount": 51355,
+         "tippingStatus": null,
+         "title": "Support for Caregivers",
+         "type": "PUBLIC",
+         "whitelistStatus": "SOME_ADS"
+        },
+        "suggestedCommentSort": null,
+        "thumbnail": null,
+        "translatedLanguage": null,
+        "upvoteRatio": 1,
+        "url": "https://www.reddit.com/r/CaregiverSupport/comments/1xhu0f9/the_unique_burden_of_pets_for_caregivers_of_humans/",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "Arastomatoes Art",
+           "prefixedUsername": "u/arastomatoes",
+           "username": "arastomatoes"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://styles.redditmedia.com/t5_gnlbaf/styles/profileIcon_wondxky08qxh1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=71efb9427449f61c786024daa6ce04333259fcd8"
+         },
+         "id": "t2_28lc69nbjv",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "arastomatoes",
+         "profile": {
+          "isNsfw": false
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": null
+        },
+        "awardings": [],
+        "commentCount": 2,
+        "content": null,
+        "createdAt": "2026-10-28T17:07:46.450000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": {
+         "post": {
+          "__typename": "SubredditPost",
+          "authorFlair": null,
+          "authorInfo": {
+           "__typename": "Redditor",
+           "accountType": "USER",
+           "attributes": {
+            "redditHandleInfo": {
+             "displayName": "Arastomatoes Art",
+             "prefixedUsername": "u/arastomatoes",
+             "username": "arastomatoes"
+            },
+            "verificationStatus": "NONE"
+           },
+           "iconSmall": {
+            "url": "https://styles.redditmedia.com/t5_gnlbaf/styles/profileIcon_wondxky08qxh1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=71efb9427449f61c786024daa6ce04333259fcd8"
+           },
+           "id": "t2_28lc69nbjv",
+           "isBlocked": false,
+           "isCakeDayNow": false,
+           "name": "arastomatoes",
+           "profile": {
+            "isNsfw": false
+           },
+           "profileExemptedExperiments": [],
+           "snoovatarIcon": null
+          },
+          "awardings": [],
+          "commentCount": 5,
+          "content": {
+           "html": "Just painted my cat and made her my new phone wallpaper! I love it",
+           "markdown": "Just painted my cat and made her my new phone wallpaper! I love it",
+           "preview": "Just painted my cat and made her my new phone wallpaper! I love it",
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Just painted my cat and made her my new phone wallpaper! I love it\"}],\"e\":\"par\"}]}",
+           "richtextMedia": []
+          },
+          "createdAt": "2026-10-28T16:57:43.024000+0000",
+          "crosspostCount": 1,
+          "crowdControlLevel": "OFF",
+          "devvit": null,
+          "distinguishedAs": null,
+          "domain": "reddit.com",
+          "editedAt": null,
+          "flair": {
+           "__typename": "PostFlair",
+           "richtext": "[{\"e\":\"text\",\"t\":\"Cat Art\"}]",
+           "template": {
+            "backgroundColor": "#24B4DB",
+            "id": "79238578-da4e-11ef-9c2d-82cd1d90f040"
+           },
+           "text": "Cat Art",
+           "textColor": "LIGHT",
+           "type": "richtext"
+          },
+          "followedForNotificationsStatus": "UNKNOWN",
+          "gallery": {
+           "items": [
+            {
+             "__typename": "PostGalleryItem",
+             "adEvents": null,
+             "adUrl": null,
+             "callToAction": null,
+             "caption": null,
+             "displayAddress": null,
+             "id": "1082187164",
+             "media": {
+              "__typename": "ImageAsset",
+              "height": 5107,
+              "id": "y5ccwyd2o8yh1",
+              "large": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 496,
+                "width": 320
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=320&auto=webp&s=54fba8af2d6e54b4469f793d1e85e87dd092b485"
+              },
+              "medium": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 335,
+                "width": 216
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=216&auto=webp&s=787149d5b89ba8f8288d92a22c3431abdc998fba"
+              },
+              "mimetype": "image/jpeg",
+              "obfuscated_large": null,
+              "obfuscated_medium": null,
+              "obfuscated_small": null,
+              "obfuscated_xlarge": null,
+              "obfuscated_xxlarge": null,
+              "obfuscated_xxxlarge": null,
+              "small": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 167,
+                "width": 108
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=108&auto=webp&s=cc3a88dfdfa3ae2b9f2f3a08a6e0ed0cd46682d9"
+              },
+              "status": "VALID",
+              "url": "https://i.redd.it/y5ccwyd2o8yh1.jpeg",
+              "userId": "t2_28lc69nbjv",
+              "width": 3289,
+              "xlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 993,
+                "width": 640
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=640&auto=webp&s=90f9dc4cfc2223f6ca87202011bbfd9e01818717"
+              },
+              "xxlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 1490,
+                "width": 960
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=960&auto=webp&s=ce4ffdb5d9b79861adb3acc54e4dff3e4271d0ef"
+              },
+              "xxxlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 1676,
+                "width": 1080
+               },
+               "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=1080&auto=webp&s=cba035344df949e81c184f6ce30e748e67b19545"
+              }
+             },
+             "outboundUrl": null,
+             "overlayData": null,
+             "subcaptionStrikethrough": null
+            },
+            {
+             "__typename": "PostGalleryItem",
+             "adEvents": null,
+             "adUrl": null,
+             "callToAction": null,
+             "caption": null,
+             "displayAddress": null,
+             "id": "1082187165",
+             "media": {
+              "__typename": "ImageAsset",
+              "height": 2556,
+              "id": "33vxotd2o8yh1",
+              "large": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 693,
+                "width": 320
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=320&auto=webp&s=436a0fef8397c16ec75d98011ce78981a3236621"
+              },
+              "medium": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 468,
+                "width": 216
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=216&auto=webp&s=98712017fc0970ef9359f955c3cbc47c99be057e"
+              },
+              "mimetype": "image/jpeg",
+              "obfuscated_large": null,
+              "obfuscated_medium": null,
+              "obfuscated_small": null,
+              "obfuscated_xlarge": null,
+              "obfuscated_xxlarge": null,
+              "obfuscated_xxxlarge": null,
+              "small": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 234,
+                "width": 108
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=108&auto=webp&s=ac14135cf05be8635e22e7a338feb9178bf86e35"
+              },
+              "status": "VALID",
+              "url": "https://i.redd.it/33vxotd2o8yh1.jpeg",
+              "userId": "t2_28lc69nbjv",
+              "width": 1179,
+              "xlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 1387,
+                "width": 640
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=640&auto=webp&s=cb6815da4194f9249087797378df8024341baacc"
+              },
+              "xxlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 2081,
+                "width": 960
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=960&auto=webp&s=263addc840108cd2cc4ae4614fa6da71304a2598"
+              },
+              "xxxlarge": {
+               "__typename": "MediaSource",
+               "dimensions": {
+                "height": 2341,
+                "width": 1080
+               },
+               "url": "https://preview.redd.it/33vxotd2o8yh1.jpeg?width=1080&auto=webp&s=64ac0a543a441cdfb8baacad261e278b7015afe0"
+              }
+             },
+             "outboundUrl": null,
+             "overlayData": null,
+             "subcaptionStrikethrough": null
+            }
+           ]
+          },
+          "id": "t3_1xhtpb2",
+          "isActiveComments": false,
+          "isArchived": false,
+          "isAuthorBlocked": false,
+          "isCommercialCommunication": false,
+          "isContestMode": false,
+          "isCrosspostable": false,
+          "isCrowdControlFilterEnabled": false,
+          "isFollowed": false,
+          "isGildable": true,
+          "isHidden": false,
+          "isLocked": false,
+          "isNsfw": false,
+          "isPollIncluded": false,
+          "isSaved": false,
+          "isScoreHidden": false,
+          "isSelfPost": false,
+          "isSpoiler": false,
+          "isStickied": false,
+          "isTranslatable": false,
+          "isTranslated": false,
+          "languageCode": "en",
+          "media": null,
+          "mediaSynthesis": null,
+          "moderationInfo": null,
+          "outboundLink": {
+           "expiresAt": "2026-10-28T18:15:28.863051+0000",
+           "url": "https://www.reddit.com/gallery/1xhtpb2"
+          },
+          "permalink": "/r/cats/comments/1xhtpb2/my_cat_in_the_snow/",
+          "poll": null,
+          "postEventInfo": null,
+          "postStats": {
+           "shareAllTotal": 0,
+           "viewCountTotal": null
+          },
+          "postStatsPrivate": null,
+          "postTitle": "My cat in the snow",
+          "removedByCategory": null,
+          "score": 6,
+          "subreddit": {
+           "__typename": "Subreddit",
+           "communityPermissions": null,
+           "communityStatus": {
+            "description": {
+             "markdown": "[Letting users remove posts](https://old.reddit.com/r/cats/comments/1uye0qo/letting_users_remove_posts/)",
+             "richtext": "{\"document\":[{\"c\":[{\"e\":\"link\",\"t\":\"Letting users remove posts\",\"u\":\"https://old.reddit.com/r/cats/comments/1uye0qo/letting_users_remove_posts/\"}],\"e\":\"par\"}]}"
+            },
+            "emoji": {
+             "name": "bread",
+             "url": "https://emoji.redditmedia.com/ze1zdeq89oe81_t5_2qhta/bread"
+            }
+           },
+           "id": "t5_2qhta",
+           "isNsfw": false,
+           "isQuarantined": false,
+           "isSubscribed": false,
+           "isThumbnailsEnabled": true,
+           "isTitleSafe": true,
+           "isUserBanned": false,
+           "modPermissions": null,
+           "name": "cats",
+           "prefixedName": "r/cats",
+           "styles": {
+            "backgroundColor": "#EDEFF1",
+            "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qhta/styles/bannerBackgroundImage_5r1fvaizs3th1.png?frame=1&auto=webp&s=8fc5bcd3dca9ee8dea3bb3e3af4dfd92825a9469",
+            "icon": "https://styles.redditmedia.com/t5_2qhta/styles/communityIcon_2fsd7ji8awg91.png?width=64&frame=1&auto=webp&s=4b30a6afa0eac7914ab70df08740844c6761d81d",
+            "legacyIcon": {
+             "url": "https://b.thumbs.redditmedia.com/tAT1hlAs4s7wGyszOHRrTVGNOnyZZWazTv6QEtlUHiQ.png"
+            },
+            "legacyPrimaryColor": "#DDBD37",
+            "primaryColor": "#FE3F00"
+           },
+           "subscribersCount": 9528217.0,
+           "tippingStatus": null,
+           "title": "Cats",
+           "type": "PUBLIC",
+           "whitelistStatus": "ALL_ADS"
+          },
+          "suggestedCommentSort": null,
+          "thumbnail": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 140,
+            "width": 140
+           },
+           "url": "https://preview.redd.it/y5ccwyd2o8yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=085e1fb2299ea4986f15626dd2014dff3a778352"
+          },
+          "translatedLanguage": null,
+          "upvoteRatio": 1,
+          "url": "https://www.reddit.com/gallery/1xhtpb2",
+          "voteState": "NONE"
+         }
+        },
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "reddit.com",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": "[{\"a\":\":karma:\",\"e\":\"emoji\",\"u\":\"https://emoji.redditmedia.com/dgnf69ls1guz_t5_3nqvj/karma\"},{\"e\":\"text\",\"t\":\"OC - Original Content\"},{\"a\":\":karma:\",\"e\":\"emoji\",\"u\":\"https://emoji.redditmedia.com/dgnf69ls1guz_t5_3nqvj/karma\"}]",
+         "template": {
+          "backgroundColor": "#FFEA00",
+          "id": "a6bdee5c-de34-11f0-9cf2-0e148bf9f923"
+         },
+         "text": ":karma:OC - Original Content:karma:",
+         "textColor": "DARK",
+         "type": "richtext"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1xhtzno",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": null,
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:15:28.852884+0000",
+         "url": "https://www.reddit.com/gallery/1xhtpb2"
+        },
+        "permalink": "/r/CatLoversGroup/comments/1xhtzno/my_cat_in_the_snow/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 0,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "My cat in the snow",
+        "removedByCategory": null,
+        "score": 1,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": {
+          "description": {
+           "markdown": "Happy Day",
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Happy Day\"}],\"e\":\"par\"}]}"
+          },
+          "emoji": {
+           "name": "1_Cat_Shaped_Heart",
+           "url": "https://emoji.redditmedia.com/f0mrc4vokmbg1_t5_7no6b8/1_Cat_Shaped_Heart"
+          }
+         },
+         "id": "t5_7no6b8",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "CatLoversGroup",
+         "prefixedName": "r/CatLoversGroup",
+         "styles": {
+          "backgroundColor": null,
+          "bannerBackgroundImage": null,
+          "icon": "https://styles.redditmedia.com/t5_7no6b8/styles/communityIcon_8qxz04gst7jf1.png?width=64&frame=1&auto=webp&s=8bf1e3775746bdda2edc36865bb8e56fd220ba03",
+          "legacyIcon": null,
+          "legacyPrimaryColor": null,
+          "primaryColor": "#FF4500"
+         },
+         "subscribersCount": 29757,
+         "tippingStatus": null,
+         "title": "CatLoversGroup",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": null,
+        "thumbnail": null,
+        "translatedLanguage": null,
+        "upvoteRatio": 1,
+        "url": "https://www.reddit.com/gallery/1xhtpb2",
+        "voteState": "NONE"
+       }
+      },
+      {
+       "node": {
+        "__typename": "SubredditPost",
+        "authorFlair": null,
+        "authorInfo": {
+         "__typename": "Redditor",
+         "accountType": "USER",
+         "attributes": {
+          "redditHandleInfo": {
+           "displayName": "RAF1GAMEGAME",
+           "prefixedUsername": "u/RAF1GAMEGAME",
+           "username": "RAF1GAMEGAME"
+          },
+          "verificationStatus": "NONE"
+         },
+         "iconSmall": {
+          "url": "https://styles.redditmedia.com/t5_2rdk3g/styles/profileIcon_snoo369e3fd2-bf94-4914-8720-03215ef36195-headshot.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=168c689eadc2a0b2fcb867833caa139ba843c549"
+         },
+         "id": "t2_6wl9to8h",
+         "isBlocked": false,
+         "isCakeDayNow": false,
+         "name": "RAF1GAMEGAME",
+         "profile": {
+          "isNsfw": true
+         },
+         "profileExemptedExperiments": [],
+         "snoovatarIcon": {
+          "url": "https://i.redd.it/snoovatar/avatars/369e3fd2-bf94-4914-8720-03215ef36195.png"
+         }
+        },
+        "awardings": [],
+        "commentCount": 0,
+        "content": null,
+        "createdAt": "2026-10-28T17:07:28.152000+0000",
+        "crosspostCount": null,
+        "crosspostRoot": null,
+        "crowdControlLevel": "OFF",
+        "devvit": null,
+        "distinguishedAs": null,
+        "domain": "v.redd.it",
+        "editedAt": null,
+        "flair": {
+         "__typename": "PostFlair",
+         "richtext": "[{\"e\":\"text\",\"t\":\"Video - OC\"}]",
+         "template": {
+          "backgroundColor": "#B3A3B3",
+          "id": "c1134456-f9a1-11e4-b505-0eb74937ef65"
+         },
+         "text": "Video - OC",
+         "textColor": "DARK",
+         "type": "richtext"
+        },
+        "followedForNotificationsStatus": "UNKNOWN",
+        "gallery": null,
+        "id": "t3_1xhtzcs",
+        "isActiveComments": false,
+        "isArchived": false,
+        "isAuthorBlocked": false,
+        "isCommercialCommunication": false,
+        "isContestMode": false,
+        "isCrosspostable": false,
+        "isCrowdControlFilterEnabled": false,
+        "isFollowed": false,
+        "isGildable": true,
+        "isHidden": false,
+        "isLocked": false,
+        "isNsfw": false,
+        "isPollIncluded": false,
+        "isSaved": false,
+        "isScoreHidden": false,
+        "isSelfPost": false,
+        "isSpoiler": false,
+        "isStickied": false,
+        "isTranslatable": false,
+        "isTranslated": false,
+        "languageCode": "en",
+        "media": {
+         "__typename": "Media",
+         "animated": null,
+         "download": {
+          "__typename": "MediaDownload",
+          "url": "https://packaged-media.redd.it/xpee029op8yh1/dl/m2-res_1280p.mp4?m=DASHPlaylist.mpd&v=1&e=1793224800&s=424f83756827c5614439087d3891ab9ad1cac9d7"
+         },
+         "obfuscated_still": {
+          "__typename": "StillMedia",
+          "large": null,
+          "medium": null,
+          "small": null,
+          "source": null,
+          "xlarge": null,
+          "xxlarge": null,
+          "xxxlarge": null
+         },
+         "packagedMedia": {
+          "__typename": "PackagedMedia",
+          "muxedMp4s": {
+           "medium": {
+            "url": "https://packaged-media.redd.it/xpee029op8yh1/muxed-medium.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793214000&s=53063e3158e4d8a5817991e599f6c3ac817bfcac"
+           },
+           "recommended": null
+          },
+          "playbackMp4s": {
+           "duration": 23,
+           "permutations": [
+            {
+             "source": {
+              "bitrateBps": 140272,
+              "dimensions": {
+               "height": 392,
+               "width": 220
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_392p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=47dba5fa5a7785b4f14cd7402af8bd226d8bd8c0",
+              "videoCodec": "H264"
+             }
+            },
+            {
+             "source": {
+              "bitrateBps": 252368,
+              "dimensions": {
+               "height": 480,
+               "width": 270
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_480p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=62873ecefb21ae7f96dcd9cb52f89df1a0235502",
+              "videoCodec": "H264"
+             }
+            },
+            {
+             "source": {
+              "bitrateBps": 500620,
+              "dimensions": {
+               "height": 640,
+               "width": 360
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_640p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=820274cfd401ca8ca97ead23004ccff32a0b8068",
+              "videoCodec": "H264"
+             }
+            },
+            {
+             "source": {
+              "bitrateBps": 801834,
+              "dimensions": {
+               "height": 854,
+               "width": 480
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_854p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=8ebbcb107d99b0c86148a4d30ff2846621daa3c1",
+              "videoCodec": "H264"
+             }
+            },
+            {
+             "source": {
+              "bitrateBps": 1628536,
+              "dimensions": {
+               "height": 1280,
+               "width": 720
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_1280p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=92e4b1305d8cd274dc1af72d446dc0b4737fbafb",
+              "videoCodec": "H264"
+             }
+            },
+            {
+             "source": {
+              "bitrateBps": 3581130,
+              "dimensions": {
+               "height": 1920,
+               "width": 1080
+              },
+              "url": "https://packaged-media.redd.it/xpee029op8yh1/pb/m2-res_1920p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=da3ddef44d8dbe0d5fd89e37d29d967e19656c3c",
+              "videoCodec": "H264"
+             }
+            }
+           ]
+          }
+         },
+         "still": {
+          "__typename": "StillMedia",
+          "altText": null,
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 568,
+            "width": 320
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=320&format=pjpg&auto=webp&s=d05ea9876e1e771a473e5da820d7503270ab7947"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 384,
+            "width": 216
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=216&format=pjpg&auto=webp&s=9d40d8a66fb7fc7353b568cbb89e915b28b23e32"
+          },
+          "midlarge480": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 853,
+            "width": 480
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=480&format=pjpg&auto=webp&s=467e4189ba4fa41bd1ecb32bfa89ea2c032fe175"
+          },
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 192,
+            "width": 108
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=108&format=pjpg&auto=webp&s=3b06f6d783a155fbef382c2bd3b94eb7060e619b"
+          },
+          "source": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1920,
+            "width": 1080
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?format=pjpg&auto=webp&s=c46a2a4cfc00c765bbc498d7ebb165ab6e168a38"
+          },
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1137,
+            "width": 640
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=640&format=pjpg&auto=webp&s=674b7fcd92bd322b86583f66f6ec18901d8e02fd"
+          },
+          "xlargePlus720": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1280,
+            "width": 720
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=720&format=pjpg&auto=webp&s=4608aa6b41d1dc4e6baebb6be41c94afcb6bfd02"
+          },
+          "xxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1706,
+            "width": 960
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=960&format=pjpg&auto=webp&s=c5188a32df97c956b9ad8040ef38635d55351fca"
+          },
+          "xxxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1920,
+            "width": 1080
+           },
+           "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=1080&format=pjpg&auto=webp&s=d8bb87c43abb7a320b6eb92a94324218285a0809"
+          }
+         },
+         "streaming": {
+          "__typename": "StreamingMedia",
+          "dashUrl": "https://v.redd.it/xpee029op8yh1/DASHPlaylist.mpd?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799728%2CNDFlNDljODNhYmFlZDhiYzJlOWI4YjExYmVlODI0MzQ5MGQ2MzEzNzVlNzYwMjZhMTc3NzI5NmZmMjI2MzVmMg%3D%3D",
+          "dimensions": {
+           "height": 1920,
+           "width": 1080
+          },
+          "duration": 23,
+          "hlsUrl": "https://v.redd.it/xpee029op8yh1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799728%2CY2MwMDViY2JjYTVmN2U1MDI4NTRiNjdjZDI4Mjk4ZWViNjAzNjM5ZDg4NDBlMmExZjQxZjVkY2FjMTY4ZGNhNg%3D%3D",
+          "isGif": false,
+          "scrubberMediaUrl": "https://v.redd.it/xpee029op8yh1/CMAF_96.mp4"
+         },
+         "typeHint": "VIDEO",
+         "video": null
+        },
+        "mediaSynthesis": null,
+        "moderationInfo": null,
+        "outboundLink": {
+         "expiresAt": "2026-10-28T18:15:28.852726+0000",
+         "url": "https://v.redd.it/xpee029op8yh1"
+        },
+        "permalink": "/r/cats/comments/1xhtzcs/look_at_the_body_language/",
+        "poll": null,
+        "postEventInfo": null,
+        "postStats": {
+         "shareAllTotal": 0,
+         "viewCountTotal": null
+        },
+        "postStatsPrivate": null,
+        "postTitle": "Look at the body language",
+        "removedByCategory": null,
+        "score": 5,
+        "subreddit": {
+         "__typename": "Subreddit",
+         "communityPermissions": null,
+         "communityStatus": {
+          "description": {
+           "markdown": "[Letting users remove posts](https://old.reddit.com/r/cats/comments/1uye0qo/letting_users_remove_posts/)",
+           "richtext": "{\"document\":[{\"c\":[{\"e\":\"link\",\"t\":\"Letting users remove posts\",\"u\":\"https://old.reddit.com/r/cats/comments/1uye0qo/letting_users_remove_posts/\"}],\"e\":\"par\"}]}"
+          },
+          "emoji": {
+           "name": "bread",
+           "url": "https://emoji.redditmedia.com/ze1zdeq89oe81_t5_2qhta/bread"
+          }
+         },
+         "id": "t5_2qhta",
+         "isNsfw": false,
+         "isQuarantined": false,
+         "isSubscribed": false,
+         "isThumbnailsEnabled": true,
+         "isTitleSafe": true,
+         "isUserBanned": false,
+         "modPermissions": null,
+         "name": "cats",
+         "prefixedName": "r/cats",
+         "styles": {
+          "backgroundColor": "#EDEFF1",
+          "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qhta/styles/bannerBackgroundImage_5r1fvaizs3th1.png?frame=1&auto=webp&s=8fc5bcd3dca9ee8dea3bb3e3af4dfd92825a9469",
+          "icon": "https://styles.redditmedia.com/t5_2qhta/styles/communityIcon_2fsd7ji8awg91.png?width=64&frame=1&auto=webp&s=4b30a6afa0eac7914ab70df08740844c6761d81d",
+          "legacyIcon": {
+           "url": "https://b.thumbs.redditmedia.com/tAT1hlAs4s7wGyszOHRrTVGNOnyZZWazTv6QEtlUHiQ.png"
+          },
+          "legacyPrimaryColor": "#DDBD37",
+          "primaryColor": "#FE3F00"
+         },
+         "subscribersCount": 9528217.0,
+         "tippingStatus": null,
+         "title": "Cats",
+         "type": "PUBLIC",
+         "whitelistStatus": "ALL_ADS"
+        },
+        "suggestedCommentSort": null,
+        "thumbnail": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 140,
+          "width": 140
+         },
+         "url": "https://external-preview.redd.it/OW44aXc1N29wOHloMan9j2SHd6sbZ-wIjprW7wrM7GtE1MzErBRZBKM48QQ4.jpeg?width=140&height=140&crop=1%3A1%2Csmart&format=jpg&auto=webp&s=ac6c05b38a812e2bdc29d665af6855f048f3b34b"
+        },
+        "translatedLanguage": null,
+        "upvoteRatio": 1,
+        "url": "https://v.redd.it/xpee029op8yh1",
+        "voteState": "NONE"
+       }
+      }
+     ],
+     "feedMetadata": {
+      "appliedFilters": {
+       "edges": [
+        {
+         "node": {
+          "key": "time_range",
+          "value": "all"
+         }
+        },
+        {
+         "node": {
+          "key": "nsfw",
+          "value": "0"
+         }
+        }
+       ]
+      },
+      "appliedSort": "timestamp",
+      "queryTags": [],
+      "suggestedQueries": [],
+      "treatment": "POST_SEARCH_DEFAULT"
+     },
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "MzQ=",
+      "hasNextPage": true
+     }
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "e76f7b09d588ba8b8e7be2d4a45e5ded"
+ }
+}
