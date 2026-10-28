@@ -1,0 +1,3791 @@
+{
+ "data": {
+  "postsInfoByIds": [
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": null,
+      "id": null
+     },
+     "text": "🍿",
+     "textColor": "DARK"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "tragopanic",
+       "prefixedUsername": "u/tragopanic",
+       "username": "tragopanic"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3kici/styles/profileIcon_snooc32509c3-18e5-4c1e-a20e-e71baf04e630-headshot.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=a57e9fb2eb13a65ba0b9d042a89f43bd9b65cb65"
+     },
+     "id": "t2_itf5",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "tragopanic",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/c32509c3-18e5-4c1e-a20e-e71baf04e630.png"
+     }
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "commentCount": 34,
+    "content": {
+     "html": "It's a Halloween Photo Contest!\nPost your best costume, carved pumpkin, spooky decor, or other Halloween related photo in a top-level comment in this thread. Photos must be your own original content and not AI! For bonus points, tell us a little about your submission. (You may enter as many images as you'd like, but please include them all in the same comment.)\nWinners will receive permanent flair on r/pics to make your friends jealous. \nContest ends at 11:59pm PT on November 1, and results will be announced a few days later. Entries are judged by moderators and not based on upvotes. \nPrevious results: 2025 | 2024 | 2023 | 2022 | 2021 | 2020 | 2019 | 2018 | 2017 | 2016 \nGood luck and Happy Halloween!",
+     "markdown": "**It's a Halloween Photo Contest!**\n\nPost your best costume, carved pumpkin, spooky decor, or other Halloween related photo in a top-level comment in this thread. Photos must be your own original content and not AI! For bonus points, tell us a little about your submission. (You may enter as many images as you'd like, but please include them all in the same comment.)\n\nWinners will receive permanent flair on r/pics to make your friends jealous. \n\nContest ends at 11:59pm PT on November 1, and results will be announced a few days later. Entries are judged by moderators and not based on upvotes. \n\nPrevious results: [2025](https://www.reddit.com/r/pics/comments/1of3z8e/enter_the_pics_halloween_photo_contest/) | [2024](https://www.reddit.com/r/pics/comments/1gd3uki/enter_the_pics_halloween_photo_contest/) | [2023](https://www.reddit.com/r/pics/comments/17ke3ci/enter_the_pics_halloween_photo_contest/) | [2022](https://www.reddit.com/r/pics/comments/y4c4wp/enter_the_pics_halloween_photo_contest/) | [2021](https://www.reddit.com/r/pics/comments/q65y5q/enter_the_pics_halloween_photo_contest/) | [2020](https://www.reddit.com/r/pics/comments/jbgtgy/enter_the_pics_halloween_photo_contest/) | [2019](https://www.reddit.com/r/pics/comments/dhzo66/enter_the_pics_halloween_photo_contest/) | [2018](https://www.reddit.com/r/pics/comments/9ncr17/enter_the_pics_halloween_photo_contest/) | [2017](https://www.reddit.com/r/pics/comments/77ngg1/enter_the_pics_halloween_photo_contest/) | [2016](https://www.reddit.com/r/pics/comments/596qd6/enter_the_rpics_halloween_photo_contest/) \n\nGood luck and Happy Halloween!",
+     "preview": "It's a Halloween Photo Contest! Post your best costume, carved pumpkin, spooky decor, or other Halloween related photo in a top-level comment in this thread. Photos must be your own original content and not AI! For bonus points, tell us a little about your submission. (You may enter as many images a",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,31]],\"t\":\"It's a Halloween Photo Contest!\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Post your best costume, carved pumpkin, spooky decor, or other Halloween related photo in a top-level comment in this thread. Photos must be your own original content and not AI! For bonus points, tell us a little about your submission. (You may enter as many images as you'd like, but please include them all in the same comment.)\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Winners will receive permanent flair on \"},{\"e\":\"r/\",\"l\":false,\"t\":\"pics\"},{\"e\":\"text\",\"t\":\" to make your friends jealous.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Contest ends at 11:59pm PT on November 1, and results will be announced a few days later. Entries are judged by moderators and not based on upvotes.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Previous results: \"},{\"e\":\"link\",\"t\":\"2025\",\"u\":\"https://www.reddit.com/r/pics/comments/1of3z8e/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2024\",\"u\":\"https://www.reddit.com/r/pics/comments/1gd3uki/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2023\",\"u\":\"https://www.reddit.com/r/pics/comments/17ke3ci/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2022\",\"u\":\"https://www.reddit.com/r/pics/comments/y4c4wp/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2021\",\"u\":\"https://www.reddit.com/r/pics/comments/q65y5q/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2020\",\"u\":\"https://www.reddit.com/r/pics/comments/jbgtgy/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2019\",\"u\":\"https://www.reddit.com/r/pics/comments/dhzo66/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2018\",\"u\":\"https://www.reddit.com/r/pics/comments/9ncr17/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2017\",\"u\":\"https://www.reddit.com/r/pics/comments/77ngg1/enter_the_pics_halloween_photo_contest/\"},{\"e\":\"text\",\"t\":\" | \"},{\"e\":\"link\",\"t\":\"2016\",\"u\":\"https://www.reddit.com/r/pics/comments/596qd6/enter_the_rpics_halloween_photo_contest/\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Good luck and Happy Halloween!\"}],\"e\":\"par\"}]}",
+     "richtextMedia": []
+    },
+    "createdAt": "2026-10-14T22:48:30.525000+0000",
+    "crosspostCount": 1,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "MODERATOR",
+    "domain": "self.pics",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": null,
+      "id": "f988392c-41f4-11ea-856e-0e3f43166111"
+     },
+     "text": "Contest",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1x65iks",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": true,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.717479+0000",
+     "url": "https://www.reddit.com/r/pics/comments/1x65iks/enter_the_pics_halloween_photo_contest/"
+    },
+    "permalink": "/r/pics/comments/1x65iks/enter_the_pics_halloween_photo_contest/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 0,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Enter the Pics Halloween Photo Contest!",
+    "removedByCategory": null,
+    "score": 24,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "📸",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_2qh0u",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "pics",
+     "prefixedName": "r/pics",
+     "styles": {
+      "backgroundColor": "#F5E7D4",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+      "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#553200"
+     },
+     "subscribersCount": 33573401.0,
+     "tippingStatus": null,
+     "title": "Reddit Pics",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": "NEW",
+    "thumbnail": null,
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9230769230769231,
+    "url": "https://www.reddit.com/r/pics/comments/1x65iks/enter_the_pics_halloween_photo_contest/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Top_Lime1820",
+       "prefixedUsername": "u/Top_Lime1820",
+       "username": "Top_Lime1820"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_2.png"
+     },
+     "id": "t2_6x5m4wqy",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "Top_Lime1820",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "commentCount": 799,
+    "content": null,
+    "createdAt": "2026-10-28T05:46:24.861000+0000",
+    "crosspostCount": 7,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "i.redd.it",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": null,
+      "id": null
+     },
+     "text": "Politics",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhfx4e",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 445,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=320&auto=webp&s=69060f27b900a47eb508888427f5b980e1a6b35d"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 300,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=216&auto=webp&s=89ccacf342f2b06f9ef2adf9e0789baf60a5b47b"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 667,
+        "width": 480
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=480&auto=webp&s=7a6d8df34c8e6f992e9f4343f5b7cdbcb1c682f2"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 150,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=108&auto=webp&s=a8558c7dd84fa677f550f02fb5485ee5d4307b8f"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 2048,
+        "width": 1472
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?auto=webp&s=b3d3e22f1f6fe50fb9fcd88333ffd0e98fcc873c"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 890,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=640&auto=webp&s=4786c51a605513d7cfa750b3361a5737c640bb41"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1001,
+        "width": 720
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=720&auto=webp&s=fec356de90aeaacbe924fdcedddf52fcf4920064"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1335,
+        "width": 960
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=960&auto=webp&s=b61990b60a1d83aa2c57dd1b6f158b6440040465"
+      },
+      "xxxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1502,
+        "width": 1080
+       },
+       "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=1080&auto=webp&s=aa7d9a4078153db15615e0d92f2493c1f6c4b68a"
+      }
+     },
+     "streaming": null,
+     "typeHint": "IMAGE",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716056+0000",
+     "url": "https://i.redd.it/yco4mtlac5yh1.jpeg"
+    },
+    "permalink": "/r/pics/comments/1xhfx4e/president_chapo_of_mozambique_meets_president/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 379,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "President Chapo of Mozambique meets President Putin of Russia",
+    "removedByCategory": null,
+    "score": 13517,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "📸",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_2qh0u",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "pics",
+     "prefixedName": "r/pics",
+     "styles": {
+      "backgroundColor": "#F5E7D4",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+      "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#553200"
+     },
+     "subscribersCount": 33573401.0,
+     "tippingStatus": null,
+     "title": "Reddit Pics",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/yco4mtlac5yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=93107afe712ccdfc2fb19ef88416d1e76440c666"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9611157291955297,
+    "url": "https://i.redd.it/yco4mtlac5yh1.jpeg",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": null,
+      "id": null
+     },
+     "text": "Verified Photographer",
+     "textColor": "DARK"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "ChristineHMcConnell",
+       "prefixedUsername": "u/ChristineHMcConnell",
+       "username": "ChristineHMcConnell"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_1.png"
+     },
+     "id": "t2_ezw69",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "ChristineHMcConnell",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_heartwarming",
+       "name": "Heartwarming",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_64.png"
+       },
+       "tags": [
+        "award:sort:20",
+        "award:unlimited_free",
+        "award:quick_give",
+        "award:legacy"
+       ]
+      },
+      "total": 3
+     }
+    ],
+    "commentCount": 71,
+    "content": null,
+    "createdAt": "2026-10-28T16:10:48.870000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "reddit.com",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": null,
+      "id": null
+     },
+     "text": "Halloween",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": {
+     "items": [
+      {
+       "__typename": "PostGalleryItem",
+       "adEvents": null,
+       "adUrl": null,
+       "callToAction": null,
+       "caption": null,
+       "displayAddress": null,
+       "id": "1082154788",
+       "media": {
+        "__typename": "ImageAsset",
+        "height": 2782,
+        "id": "z6d5drnjf8yh1",
+        "large": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 218,
+          "width": 320
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=320&auto=webp&s=c986e63761040dde1cbcea76071f5100bff3002e"
+        },
+        "medium": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 147,
+          "width": 216
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=216&auto=webp&s=e32da2760067420239017f5f1f862654276a404b"
+        },
+        "mimetype": "image/jpeg",
+        "obfuscated_large": null,
+        "obfuscated_medium": null,
+        "obfuscated_small": null,
+        "obfuscated_xlarge": null,
+        "obfuscated_xxlarge": null,
+        "obfuscated_xxxlarge": null,
+        "small": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 73,
+          "width": 108
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=108&auto=webp&s=3d481b3e224dcc38954514cd16ee26cb9d6a6a9c"
+        },
+        "status": "VALID",
+        "url": "https://i.redd.it/z6d5drnjf8yh1.jpeg",
+        "userId": "t2_ezw69",
+        "width": 4069,
+        "xlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 437,
+          "width": 640
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=640&auto=webp&s=d100684b9832201c2f85660069723a92a7bf3640"
+        },
+        "xxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 656,
+          "width": 960
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=960&auto=webp&s=1a07e97c42ddb12a37e43d45a2b9c791b5a0d9f1"
+        },
+        "xxxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 738,
+          "width": 1080
+         },
+         "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=1080&auto=webp&s=1f25a407e7afdd17e0377a8b6388492277a115c5"
+        }
+       },
+       "outboundUrl": null,
+       "overlayData": null,
+       "subcaptionStrikethrough": null
+      },
+      {
+       "__typename": "PostGalleryItem",
+       "adEvents": null,
+       "adUrl": null,
+       "callToAction": null,
+       "caption": null,
+       "displayAddress": null,
+       "id": "1082154789",
+       "media": {
+        "__typename": "ImageAsset",
+        "height": 2782,
+        "id": "vtnptvikf8yh1",
+        "large": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 218,
+          "width": 320
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=320&auto=webp&s=0833539bcf0aca9ecb1c035ffac37a62ffcee34b"
+        },
+        "medium": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 147,
+          "width": 216
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=216&auto=webp&s=1b0197500dc83961e124f07a3a55d020c11dca7c"
+        },
+        "mimetype": "image/jpeg",
+        "obfuscated_large": null,
+        "obfuscated_medium": null,
+        "obfuscated_small": null,
+        "obfuscated_xlarge": null,
+        "obfuscated_xxlarge": null,
+        "obfuscated_xxxlarge": null,
+        "small": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 73,
+          "width": 108
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=108&auto=webp&s=073a1788fc1c2d6e4398ee72fe037028b3183051"
+        },
+        "status": "VALID",
+        "url": "https://i.redd.it/vtnptvikf8yh1.jpeg",
+        "userId": "t2_ezw69",
+        "width": 4069,
+        "xlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 437,
+          "width": 640
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=640&auto=webp&s=ca0a9e0aac624accc6719ddec6da69a85efbb0a6"
+        },
+        "xxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 656,
+          "width": 960
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=960&auto=webp&s=7f8228b038201cbf99c7ecb5dc64eeec44d679cb"
+        },
+        "xxxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 738,
+          "width": 1080
+         },
+         "url": "https://preview.redd.it/vtnptvikf8yh1.jpeg?width=1080&auto=webp&s=0d602eff3c0392b8866cb2dce14e4778aa0150bd"
+        }
+       },
+       "outboundUrl": null,
+       "overlayData": null,
+       "subcaptionStrikethrough": null
+      }
+     ]
+    },
+    "id": "t3_1xhsecz",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716820+0000",
+     "url": "https://www.reddit.com/gallery/1xhsecz"
+    },
+    "permalink": "/r/pics/comments/1xhsecz/oc_i_transformed_my_victorian_home_into_monster/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 64,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "[OC] I Transformed my Victorian home into Monster House for Halloween!",
+    "removedByCategory": null,
+    "score": 1914,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "📸",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_2qh0u",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "pics",
+     "prefixedName": "r/pics",
+     "styles": {
+      "backgroundColor": "#F5E7D4",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+      "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#553200"
+     },
+     "subscribersCount": 33573401.0,
+     "tippingStatus": null,
+     "title": "Reddit Pics",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 95,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/z6d5drnjf8yh1.jpeg?width=140&height=95&auto=webp&s=71661c0ba0a89a0beb0d65866ee8b9ec99527d89"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9857361181864494,
+    "url": "https://www.reddit.com/gallery/1xhsecz",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "StaySharpp",
+       "prefixedUsername": "u/StaySharpp",
+       "username": "StaySharpp"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://preview.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfYzhkM2EzYTgzYmRlNWRhZDA2ZDQzNjY5NGUzZTIyYWMzZTY0ZDU3N183MDM0MTMx_rare_e038643b-3863-45a1-9eca-c6808bf4a297-headshot.png?width=50&height=50&auto=webp&s=413322e36b1d2fe1b48c1e1782deb680c9289bd4"
+     },
+     "id": "t2_128gjn5g",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "StaySharpp",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/nftv2_bmZ0X2VpcDE1NToxMzdfYzhkM2EzYTgzYmRlNWRhZDA2ZDQzNjY5NGUzZTIyYWMzZTY0ZDU3N183MDM0MTMx_rare_e038643b-3863-45a1-9eca-c6808bf4a297.png"
+     }
+    },
+    "awardings": [],
+    "commentCount": 5,
+    "content": null,
+    "createdAt": "2026-10-27T15:49:58.458000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": {
+     "post": {
+      "__typename": "SubredditPost",
+      "authorFlair": null,
+      "authorInfo": {
+       "__typename": "Redditor",
+       "accountType": "USER",
+       "attributes": {
+        "redditHandleInfo": {
+         "displayName": "mosdillaa ",
+         "prefixedUsername": "u/Smooth-Feature-2545",
+         "username": "Smooth-Feature-2545"
+        },
+        "verificationStatus": "NONE"
+       },
+       "iconSmall": {
+        "url": "https://preview.redd.it/snoovatar/avatars/f480d042-de58-45a6-9517-25a08d316fda-headshot.png?width=50&height=50&auto=webp&s=14810c4cb5641605c2f0ffc8811167dd2cf844b7"
+       },
+       "id": "t2_dacca567",
+       "isBlocked": false,
+       "isCakeDayNow": false,
+       "name": "Smooth-Feature-2545",
+       "profile": {
+        "isNsfw": true
+       },
+       "profileExemptedExperiments": [],
+       "snoovatarIcon": {
+        "url": "https://i.redd.it/snoovatar/avatars/f480d042-de58-45a6-9517-25a08d316fda.png"
+       }
+      },
+      "awardings": [],
+      "commentCount": 31,
+      "content": null,
+      "createdAt": "2026-10-27T14:05:33.264000+0000",
+      "crosspostCount": 3,
+      "crowdControlLevel": "OFF",
+      "devvit": null,
+      "distinguishedAs": null,
+      "domain": "reddit.com",
+      "editedAt": null,
+      "flair": {
+       "__typename": "PostFlair",
+       "richtext": null,
+       "template": {
+        "backgroundColor": "#4EB34D",
+        "id": "c659e660-7a5c-11e8-bee5-0e06fd18be68"
+       },
+       "text": "Photo",
+       "textColor": "DARK",
+       "type": "text"
+      },
+      "followedForNotificationsStatus": "UNKNOWN",
+      "gallery": {
+       "items": [
+        {
+         "__typename": "PostGalleryItem",
+         "adEvents": null,
+         "adUrl": null,
+         "callToAction": null,
+         "caption": null,
+         "displayAddress": null,
+         "id": "1081264042",
+         "media": {
+          "__typename": "ImageAsset",
+          "height": 3867,
+          "id": "b9wn53qfo0yh1",
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 426,
+            "width": 320
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=320&auto=webp&s=cc2147f0daee6e91566e8170aa9e43a49e8d6274"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 288,
+            "width": 216
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=216&auto=webp&s=7e516b1490888bdbeac915874378f5de9491e8d8"
+          },
+          "mimetype": "image/jpeg",
+          "obfuscated_large": null,
+          "obfuscated_medium": null,
+          "obfuscated_small": null,
+          "obfuscated_xlarge": null,
+          "obfuscated_xxlarge": null,
+          "obfuscated_xxxlarge": null,
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 144,
+            "width": 108
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=108&auto=webp&s=e32bd9b2f794c1adf10eee7c639a6900bfcbb64c"
+          },
+          "status": "VALID",
+          "url": "https://i.redd.it/b9wn53qfo0yh1.jpeg",
+          "userId": "t2_dacca567",
+          "width": 2900,
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 853,
+            "width": 640
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=640&auto=webp&s=55037af234ab1a72c674233e63c286dcc793bb10"
+          },
+          "xxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1280,
+            "width": 960
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=960&auto=webp&s=470a5c91fe3533ba4985f9c31778d9932e6b3175"
+          },
+          "xxxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1440,
+            "width": 1080
+           },
+           "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=1080&auto=webp&s=e3524cbf7e49fc98a279b348759bf4c5aab23acf"
+          }
+         },
+         "outboundUrl": null,
+         "overlayData": null,
+         "subcaptionStrikethrough": null
+        },
+        {
+         "__typename": "PostGalleryItem",
+         "adEvents": null,
+         "adUrl": null,
+         "callToAction": null,
+         "caption": null,
+         "displayAddress": null,
+         "id": "1081264043",
+         "media": {
+          "__typename": "ImageAsset",
+          "height": 3855,
+          "id": "uqcjnxpfo0yh1",
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 426,
+            "width": 320
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=320&auto=webp&s=d50914bafa84f80aae0b329247e6abca2446c459"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 288,
+            "width": 216
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=216&auto=webp&s=f73cb83f73e9508145a01d87a2639288c26b0287"
+          },
+          "mimetype": "image/jpeg",
+          "obfuscated_large": null,
+          "obfuscated_medium": null,
+          "obfuscated_small": null,
+          "obfuscated_xlarge": null,
+          "obfuscated_xxlarge": null,
+          "obfuscated_xxxlarge": null,
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 144,
+            "width": 108
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=108&auto=webp&s=8c20a7f9e8f524cad502d6a11c85c2fec60fa194"
+          },
+          "status": "VALID",
+          "url": "https://i.redd.it/uqcjnxpfo0yh1.jpeg",
+          "userId": "t2_dacca567",
+          "width": 2891,
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 853,
+            "width": 640
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=640&auto=webp&s=73068b8093510b5bc2c143fbe2811a7113b11dd4"
+          },
+          "xxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1280,
+            "width": 960
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=960&auto=webp&s=71fb4239b6d3a43b31dfd7b093a48d41163abbdf"
+          },
+          "xxxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1440,
+            "width": 1080
+           },
+           "url": "https://preview.redd.it/uqcjnxpfo0yh1.jpeg?width=1080&auto=webp&s=0841974ffad1d0c26ff1aa59ff84710efa6bdbad"
+          }
+         },
+         "outboundUrl": null,
+         "overlayData": null,
+         "subcaptionStrikethrough": null
+        },
+        {
+         "__typename": "PostGalleryItem",
+         "adEvents": null,
+         "adUrl": null,
+         "callToAction": null,
+         "caption": null,
+         "displayAddress": null,
+         "id": "1081264044",
+         "media": {
+          "__typename": "ImageAsset",
+          "height": 5291,
+          "id": "osm9j5qfo0yh1",
+          "large": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 426,
+            "width": 320
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=320&auto=webp&s=462253343a4e4ef401ab82cfc55aa513e777340e"
+          },
+          "medium": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 288,
+            "width": 216
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=216&auto=webp&s=f07481dd294a3349dc997ba2508382b9737a85f1"
+          },
+          "mimetype": "image/jpeg",
+          "obfuscated_large": null,
+          "obfuscated_medium": null,
+          "obfuscated_small": null,
+          "obfuscated_xlarge": null,
+          "obfuscated_xxlarge": null,
+          "obfuscated_xxxlarge": null,
+          "small": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 144,
+            "width": 108
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=108&auto=webp&s=30ff8cad78664a0f2bf9dd6482acd3be70884aee"
+          },
+          "status": "VALID",
+          "url": "https://i.redd.it/osm9j5qfo0yh1.jpeg",
+          "userId": "t2_dacca567",
+          "width": 3968,
+          "xlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 853,
+            "width": 640
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=640&auto=webp&s=7f4eb004d0774c6444af87a0d1a9f153ebef333c"
+          },
+          "xxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1280,
+            "width": 960
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=960&auto=webp&s=1f8cf5d7d30d61fe173c5ccd9b5149d1c44f96ab"
+          },
+          "xxxlarge": {
+           "__typename": "MediaSource",
+           "dimensions": {
+            "height": 1440,
+            "width": 1080
+           },
+           "url": "https://preview.redd.it/osm9j5qfo0yh1.jpeg?width=1080&auto=webp&s=8771577f7a35aafa9e120598bf735e87cced2f73"
+          }
+         },
+         "outboundUrl": null,
+         "overlayData": null,
+         "subcaptionStrikethrough": null
+        }
+       ]
+      },
+      "id": "t3_1xgtgp5",
+      "isActiveComments": false,
+      "isArchived": false,
+      "isAuthorBlocked": false,
+      "isCommercialCommunication": false,
+      "isContestMode": false,
+      "isCrosspostable": false,
+      "isCrowdControlFilterEnabled": false,
+      "isFollowed": false,
+      "isGildable": true,
+      "isHidden": false,
+      "isLocked": false,
+      "isNsfw": false,
+      "isPollIncluded": false,
+      "isSaved": false,
+      "isScoreHidden": false,
+      "isSelfPost": false,
+      "isSpoiler": false,
+      "isStickied": false,
+      "isTranslatable": false,
+      "isTranslated": false,
+      "languageCode": "en",
+      "media": null,
+      "mediaSynthesis": null,
+      "moderationInfo": null,
+      "outboundLink": {
+       "expiresAt": "2026-10-28T18:15:27.738123+0000",
+       "url": "https://www.reddit.com/gallery/1xgtgp5"
+      },
+      "permalink": "/r/Colorado/comments/1xgtgp5/view_from_downtown_denver_this_morning/",
+      "poll": null,
+      "postEventInfo": null,
+      "postStats": {
+       "shareAllTotal": 128,
+       "viewCountTotal": null
+      },
+      "postStatsPrivate": null,
+      "postTitle": "View from downtown Denver this morning..",
+      "removedByCategory": null,
+      "score": 2084,
+      "subreddit": {
+       "__typename": "Subreddit",
+       "communityPermissions": null,
+       "communityStatus": null,
+       "id": "t5_2qhkb",
+       "isNsfw": false,
+       "isQuarantined": false,
+       "isSubscribed": false,
+       "isThumbnailsEnabled": true,
+       "isTitleSafe": true,
+       "isUserBanned": false,
+       "modPermissions": null,
+       "name": "Colorado",
+       "prefixedName": "r/Colorado",
+       "styles": {
+        "backgroundColor": "#014980",
+        "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qhkb/styles/bannerBackgroundImage_8vih99t4dfih1.jpeg?frame=1&auto=webp&format=pjpg&s=5427905d6c892ee20d4362fc40a67bac30097ae1",
+        "icon": "https://styles.redditmedia.com/t5_2qhkb/styles/communityIcon_efa5k4x8e9q21.jpg?width=64&frame=1&auto=webp&s=e77d40a0846418d9376356328dc58fa8fbea2dc5",
+        "legacyIcon": null,
+        "legacyPrimaryColor": null,
+        "primaryColor": "#FFB000"
+       },
+       "subscribersCount": 362310,
+       "tippingStatus": null,
+       "title": "Colorado",
+       "type": "PUBLIC",
+       "whitelistStatus": "ALL_ADS"
+      },
+      "suggestedCommentSort": null,
+      "thumbnail": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 140,
+        "width": 140
+       },
+       "url": "https://preview.redd.it/b9wn53qfo0yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=2c6c79e3d32841f7d0a9f7fc10cc29230da1622a"
+      },
+      "translatedLanguage": null,
+      "upvoteRatio": 0.9975961538461539,
+      "url": "https://www.reddit.com/gallery/1xgtgp5",
+      "voteState": "NONE"
+     }
+    },
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "reddit.com",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xgw6np",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.717465+0000",
+     "url": "https://www.reddit.com/gallery/1xgtgp5"
+    },
+    "permalink": "/r/pics/comments/1xgw6np/massive_cold_front_and_fog_that_drifted_through/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 17,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Massive cold front and fog that drifted through Denver, CO last night into the morning.",
+    "removedByCategory": null,
+    "score": 417,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "📸",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_2qh0u",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "pics",
+     "prefixedName": "r/pics",
+     "styles": {
+      "backgroundColor": "#F5E7D4",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+      "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#553200"
+     },
+     "subscribersCount": 33573401.0,
+     "tippingStatus": null,
+     "title": "Reddit Pics",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": null,
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.986013986013986,
+    "url": "https://www.reddit.com/gallery/1xgtgp5",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "nysbestbananabread",
+       "prefixedUsername": "u/nysbestbananabread",
+       "username": "nysbestbananabread"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_22kd1f/styles/profileIcon_snoocb875c3c-801c-4791-a966-be5d9839768b-headshot.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=73be92556579f489773753490a12cf273f58e55c"
+     },
+     "id": "t2_4awkyy4t",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "nysbestbananabread",
+     "profile": {
+      "isNsfw": true
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/cb875c3c-801c-4791-a966-be5d9839768b.png"
+     }
+    },
+    "awardings": [],
+    "commentCount": 3,
+    "content": null,
+    "createdAt": "2026-10-28T16:26:29.587000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": {
+     "post": {
+      "__typename": "SubredditPost",
+      "authorFlair": null,
+      "authorInfo": {
+       "__typename": "Redditor",
+       "accountType": "USER",
+       "attributes": {
+        "redditHandleInfo": {
+         "displayName": "nysbestbananabread",
+         "prefixedUsername": "u/nysbestbananabread",
+         "username": "nysbestbananabread"
+        },
+        "verificationStatus": "NONE"
+       },
+       "iconSmall": {
+        "url": "https://styles.redditmedia.com/t5_22kd1f/styles/profileIcon_snoocb875c3c-801c-4791-a966-be5d9839768b-headshot.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=73be92556579f489773753490a12cf273f58e55c"
+       },
+       "id": "t2_4awkyy4t",
+       "isBlocked": false,
+       "isCakeDayNow": false,
+       "name": "nysbestbananabread",
+       "profile": {
+        "isNsfw": true
+       },
+       "profileExemptedExperiments": [],
+       "snoovatarIcon": {
+        "url": "https://i.redd.it/snoovatar/avatars/cb875c3c-801c-4791-a966-be5d9839768b.png"
+       }
+      },
+      "awardings": [],
+      "commentCount": 1,
+      "content": null,
+      "createdAt": "2026-10-28T16:26:15.287000+0000",
+      "crosspostCount": 1,
+      "crowdControlLevel": "OFF",
+      "devvit": null,
+      "distinguishedAs": null,
+      "domain": "i.redd.it",
+      "editedAt": null,
+      "flair": null,
+      "followedForNotificationsStatus": "UNKNOWN",
+      "gallery": null,
+      "id": "t3_1xhstzs",
+      "isActiveComments": false,
+      "isArchived": false,
+      "isAuthorBlocked": false,
+      "isCommercialCommunication": false,
+      "isContestMode": false,
+      "isCrosspostable": false,
+      "isCrowdControlFilterEnabled": false,
+      "isFollowed": false,
+      "isGildable": true,
+      "isHidden": false,
+      "isLocked": false,
+      "isNsfw": false,
+      "isPollIncluded": false,
+      "isSaved": false,
+      "isScoreHidden": false,
+      "isSelfPost": false,
+      "isSpoiler": false,
+      "isStickied": false,
+      "isTranslatable": false,
+      "isTranslated": false,
+      "languageCode": "en",
+      "media": {
+       "__typename": "Media",
+       "animated": null,
+       "download": null,
+       "obfuscated_still": {
+        "__typename": "StillMedia",
+        "large": null,
+        "medium": null,
+        "small": null,
+        "source": null,
+        "xlarge": null,
+        "xxlarge": null,
+        "xxxlarge": null
+       },
+       "packagedMedia": null,
+       "still": {
+        "__typename": "StillMedia",
+        "altText": null,
+        "large": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 497,
+          "width": 320
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=320&auto=webp&s=4fdfdaff95f26af23e4e862e0241376f1a5c3db9"
+        },
+        "medium": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 335,
+          "width": 216
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=216&auto=webp&s=962c731c9eaca7b0a36e3ff8b4149b14e6b48f3c"
+        },
+        "midlarge480": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 746,
+          "width": 480
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=480&auto=webp&s=b4d50bd4da831f0f0c2f979453a0b275beaf2b7f"
+        },
+        "small": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 167,
+          "width": 108
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=108&auto=webp&s=192dcee44dc554c3d4c04c7eef086d163c565493"
+        },
+        "source": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 2951,
+          "width": 1898
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?auto=webp&s=33df06836a41f91497e5384d48b7b11522da2fb9"
+        },
+        "xlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 995,
+          "width": 640
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=640&auto=webp&s=dbf57ecf385166698e4d3a39869cd85432f7df17"
+        },
+        "xlargePlus720": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1119,
+          "width": 720
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=720&auto=webp&s=3b35f7cc4f2298e0bfb29442f737058c35c4f7a9"
+        },
+        "xxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1492,
+          "width": 960
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=960&auto=webp&s=104e51f6ccb51dae303698631b61bd8baf4ba5eb"
+        },
+        "xxxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1679,
+          "width": 1080
+         },
+         "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=1080&auto=webp&s=4a166d1fae2182e9172c19198d008c0fb7fb2b35"
+        }
+       },
+       "streaming": null,
+       "typeHint": "IMAGE",
+       "video": null
+      },
+      "mediaSynthesis": null,
+      "moderationInfo": null,
+      "outboundLink": {
+       "expiresAt": "2026-10-28T18:15:27.738068+0000",
+       "url": "https://i.redd.it/pdz0tx9gi8yh1.jpeg"
+      },
+      "permalink": "/r/itookapicture/comments/1xhstzs/itap_of_a_puppy_in_vietnam/",
+      "poll": null,
+      "postEventInfo": null,
+      "postStats": {
+       "shareAllTotal": 0,
+       "viewCountTotal": null
+      },
+      "postStatsPrivate": null,
+      "postTitle": "ITAP of a puppy in Vietnam",
+      "removedByCategory": null,
+      "score": 12,
+      "subreddit": {
+       "__typename": "Subreddit",
+       "communityPermissions": null,
+       "communityStatus": null,
+       "id": "t5_2r1tc",
+       "isNsfw": false,
+       "isQuarantined": false,
+       "isSubscribed": false,
+       "isThumbnailsEnabled": true,
+       "isTitleSafe": true,
+       "isUserBanned": false,
+       "modPermissions": null,
+       "name": "itookapicture",
+       "prefixedName": "r/itookapicture",
+       "styles": {
+        "backgroundColor": "#DFDFDF",
+        "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r1tc/styles/bannerBackgroundImage_w2zkk914tvd11.jpg?frame=1&auto=webp&format=pjpg&s=c2a833ed16b638204c32e583d716892043cab9fc",
+        "icon": "https://styles.redditmedia.com/t5_2r1tc/styles/communityIcon_p1gzakhq6y201.png?width=64&frame=1&auto=webp&s=3476e523b20047981fce88fef7cc023ca3dfb7f9",
+        "legacyIcon": {
+         "url": "https://a.thumbs.redditmedia.com/xAjpyOrDN62U0ngUr5if9rCG9DqZEMfTQ_GtHDHr930.png"
+        },
+        "legacyPrimaryColor": "#545452",
+        "primaryColor": "#507396"
+       },
+       "subscribersCount": 7586430.0,
+       "tippingStatus": null,
+       "title": "I Took a Picture: Give and get feedback on photography",
+       "type": "PUBLIC",
+       "whitelistStatus": "ALL_ADS"
+      },
+      "suggestedCommentSort": null,
+      "thumbnail": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 140,
+        "width": 140
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=c7db58e9fce61f73a83697b26c808c3789722213"
+      },
+      "translatedLanguage": null,
+      "upvoteRatio": 0.9285714285714286,
+      "url": "https://i.redd.it/pdz0tx9gi8yh1.jpeg",
+      "voteState": "NONE"
+     }
+    },
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "i.redd.it",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhsu7s",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 497,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=320&auto=webp&s=4fdfdaff95f26af23e4e862e0241376f1a5c3db9"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 335,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=216&auto=webp&s=962c731c9eaca7b0a36e3ff8b4149b14e6b48f3c"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 746,
+        "width": 480
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=480&auto=webp&s=b4d50bd4da831f0f0c2f979453a0b275beaf2b7f"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 167,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=108&auto=webp&s=192dcee44dc554c3d4c04c7eef086d163c565493"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 2951,
+        "width": 1898
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?auto=webp&s=33df06836a41f91497e5384d48b7b11522da2fb9"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 995,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=640&auto=webp&s=dbf57ecf385166698e4d3a39869cd85432f7df17"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1119,
+        "width": 720
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=720&auto=webp&s=3b35f7cc4f2298e0bfb29442f737058c35c4f7a9"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1492,
+        "width": 960
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=960&auto=webp&s=104e51f6ccb51dae303698631b61bd8baf4ba5eb"
+      },
+      "xxxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1679,
+        "width": 1080
+       },
+       "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=1080&auto=webp&s=4a166d1fae2182e9172c19198d008c0fb7fb2b35"
+      }
+     },
+     "streaming": null,
+     "typeHint": "IMAGE",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716042+0000",
+     "url": "https://i.redd.it/pdz0tx9gi8yh1.jpeg"
+    },
+    "permalink": "/r/pics/comments/1xhsu7s/itap_of_a_puppy_in_vietnam/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 0,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "ITAP of a puppy in Vietnam",
+    "removedByCategory": null,
+    "score": 38,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "📸",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\ud83d\\udcf8\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_2qh0u",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "pics",
+     "prefixedName": "r/pics",
+     "styles": {
+      "backgroundColor": "#F5E7D4",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh0u/styles/bannerBackgroundImage_if1cbgj4mc7b1.jpg?frame=1&auto=webp&format=pjpg&s=0e538062b7411be26edacd34e6c124e2e8b4527a",
+      "icon": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/VZX_KQLnI1DPhlEZ07bIcLzwR1Win808RIt7zm49VIQ.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#553200"
+     },
+     "subscribersCount": 33573401.0,
+     "tippingStatus": null,
+     "title": "Reddit Pics",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/pdz0tx9gi8yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=c7db58e9fce61f73a83697b26c808c3789722213"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.8958333333333334,
+    "url": "https://i.redd.it/pdz0tx9gi8yh1.jpeg",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "New_Libran",
+       "prefixedUsername": "u/New_Libran",
+       "username": "New_Libran"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://preview.redd.it/snoovatar/avatars/ad30edd7-4097-4d6b-8202-b670031b20a1-headshot.png?width=50&height=50&auto=webp&s=9847aa1b5054a44fdbff7e68cf6eaf5165c58842"
+     },
+     "id": "t2_19swov751p",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "New_Libran",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/ad30edd7-4097-4d6b-8202-b670031b20a1.png"
+     }
+    },
+    "awardings": [],
+    "commentCount": 3190,
+    "content": null,
+    "createdAt": "2026-10-28T09:39:09.191000+0000",
+    "crosspostCount": 5,
+    "crosspostRoot": null,
+    "crowdControlLevel": "STRICT",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "v.redd.it",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhjjva",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": {
+      "__typename": "MediaDownload",
+      "url": "https://packaged-media.redd.it/ogwxcneth6yh1/dl/m2-res_1280p.mp4?m=DASHPlaylist.mpd&v=1&e=1793210400&s=734a2aeae20643ce3d605a4129b0ab984c9c98d0"
+     },
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": {
+      "__typename": "PackagedMedia",
+      "muxedMp4s": {
+       "medium": {
+        "url": "https://packaged-media.redd.it/ogwxcneth6yh1/muxed-medium.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793214000&s=142fd162f68b59ca76977838550c17ded57ffbe4"
+       },
+       "recommended": null
+      },
+      "playbackMp4s": {
+       "duration": 56,
+       "permutations": [
+        {
+         "source": {
+          "bitrateBps": 235414,
+          "dimensions": {
+           "height": 392,
+           "width": 220
+          },
+          "url": "https://packaged-media.redd.it/ogwxcneth6yh1/pb/m2-res_392p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=ccb0029c35b1054a07251a86d3772631f56cae1c",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 425878,
+          "dimensions": {
+           "height": 480,
+           "width": 270
+          },
+          "url": "https://packaged-media.redd.it/ogwxcneth6yh1/pb/m2-res_480p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=919de686049a1c40edefa968e12225c92b1677d9",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 794328,
+          "dimensions": {
+           "height": 640,
+           "width": 360
+          },
+          "url": "https://packaged-media.redd.it/ogwxcneth6yh1/pb/m2-res_640p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=9f003404e84350a00be1a7402c90206f210f7305",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 1210886,
+          "dimensions": {
+           "height": 854,
+           "width": 480
+          },
+          "url": "https://packaged-media.redd.it/ogwxcneth6yh1/pb/m2-res_854p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=361062c02fb5d651532f9b5273ed9d6f27c1e33c",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 2256936,
+          "dimensions": {
+           "height": 1280,
+           "width": 720
+          },
+          "url": "https://packaged-media.redd.it/ogwxcneth6yh1/pb/m2-res_1280p.mp4?m=DASHPlaylist.mpd&c=wh_ben_en&var=sgpssan&v=1&e=1793224800&s=4d0b47869a75d4114ad0d4453f60044947f06d47",
+          "videoCodec": "H264"
+         }
+        }
+       ]
+      }
+     },
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 568,
+        "width": 320
+       },
+       "url": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?width=320&format=pjpg&auto=webp&s=9c3e6e94f04fb6350d60ccb508e31ac31df7971e"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 384,
+        "width": 216
+       },
+       "url": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?width=216&format=pjpg&auto=webp&s=f7be598adb05d256ed92c4aa0a4fe6eeb4a19365"
+      },
+      "midlarge480": null,
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 192,
+        "width": 108
+       },
+       "url": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?width=108&format=pjpg&auto=webp&s=c150e60c6cbe23e61ebd0836e54e2ff209601d31"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 720,
+        "width": 405
+       },
+       "url": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?format=pjpg&auto=webp&s=91049837b5e186f9875e640c4db1c83f7b9360e7"
+      },
+      "xlarge": null,
+      "xlargePlus720": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "streaming": {
+      "__typename": "StreamingMedia",
+      "dashUrl": "https://v.redd.it/ogwxcneth6yh1/DASHPlaylist.mpd?f=sd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799727%2CMTY5ZWI3OWMxYjA0ZmJiNzkxOWJlYWMxMzYzMjE5ZGE4NWU3N2I5MjcwYzA1OTFlYzVlZjg3OTgxMGZkYjk5Ng%3D%3D",
+      "dimensions": {
+       "height": 1280,
+       "width": 720
+      },
+      "duration": 56,
+      "hlsUrl": "https://v.redd.it/ogwxcneth6yh1/HLSPlaylist.m3u8?f=sd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799727%2CMjE0MjcxMTgyNDQ1NDRlMDMxMTgzNWRjOWJiNzQ2MmViZDdhYmMxNmQ1NzQ4NTc3NDUyNjA1Y2I2OGU2YTk2OQ%3D%3D",
+      "isGif": false,
+      "scrubberMediaUrl": "https://v.redd.it/ogwxcneth6yh1/CMAF_96.mp4"
+     },
+     "typeHint": "VIDEO",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716057+0000",
+     "url": "https://v.redd.it/ogwxcneth6yh1"
+    },
+    "permalink": "/r/interestingasfuck/comments/1xhjjva/florida_mother_is_charged_with_child_neglect/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 948,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Florida mother is charged with child neglect, after deputies say she left her 4 kids home alone for five days while she went on a work trip to Las Vegas.",
+    "removedByCategory": null,
+    "score": 12432,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2qhsa",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "interestingasfuck",
+     "prefixedName": "r/interestingasfuck",
+     "styles": {
+      "backgroundColor": null,
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qhsa/styles/bannerBackgroundImage_3498khtiddlb1.png?frame=1&auto=webp&s=66b02caa9d5b9a38889e28e14de5fe2c29c9141f",
+      "icon": "https://styles.redditmedia.com/t5_2qhsa/styles/communityIcon_zp89zqe7cdlb1.png?width=64&frame=1&auto=webp&s=01cea0bb26efe4b83d97719e8c3727bf03dc0f57",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/aToqW1aEyY9458lvNJfPu83chh05lOdLlnnNPgY2j4M.png"
+      },
+      "legacyPrimaryColor": "#FF66AC",
+      "primaryColor": "#FF1AA7"
+     },
+     "subscribersCount": 16915568.0,
+     "tippingStatus": null,
+     "title": "Interesting As Fuck",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://external-preview.redd.it/NDZhdWxjYnRoNnloMe9na5KHi2w3hHn0XeD9bGJ_A8iHc3jei3rAKl1yhZjj.png?width=140&height=140&crop=1%3A1%2Csmart&format=jpg&auto=webp&s=5c8bf2a1f6575b26ca9e35fa360738374a7ef568"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9275895450145208,
+    "url": "https://v.redd.it/ogwxcneth6yh1",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "haddock420",
+       "prefixedUsername": "u/haddock420",
+       "username": "haddock420"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_6.png"
+     },
+     "id": "t2_3nhn2",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "haddock420",
+     "profile": {
+      "isNsfw": true
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_heartwarming",
+       "name": "Heartwarming",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_64.png"
+       },
+       "tags": [
+        "award:sort:20",
+        "award:unlimited_free",
+        "award:quick_give",
+        "award:legacy"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "commentCount": 592,
+    "content": null,
+    "createdAt": "2026-10-28T02:54:02.373000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "en.wikipedia.org",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhcsn9",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 426,
+        "width": 320
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=320&auto=webp&s=6f0192b3df54e46e6c9c9f8cac8e9529f689e069"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 287,
+        "width": 216
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=216&auto=webp&s=ab32ca1e9b44e4b65a916adba0abbad5c9c8a005"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 639,
+        "width": 480
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=480&auto=webp&s=d26e9b96d88e5ec91a9e4b4766931b486f22d3da"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 143,
+        "width": 108
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=108&auto=webp&s=31d987f8725e255b183fe2bc9dd96542ab2847f4"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1279,
+        "width": 960
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?auto=webp&s=2212d668bc243d9f9178567581ac7a3a9e9e8f88"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 852,
+        "width": 640
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=640&auto=webp&s=6e1844caf6a40ee8e7ca7b4004b16ae4710e2666"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 959,
+        "width": 720
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=720&auto=webp&s=47094c9bbf6b3c46f333dc43499d3e36dd7a3152"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1279,
+        "width": 960
+       },
+       "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=960&auto=webp&s=ddbd3a29e7bcbbe51096959ecbb884492af2ac9f"
+      },
+      "xxxlarge": null
+     },
+     "streaming": null,
+     "typeHint": null,
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716140+0000",
+     "url": "https://out.reddit.com/t3_1xhcsn9?app_name=mweb3x&token=AQAAvzviaubQ6KSwoYbjEtn_r3e62vWMY-R-iT2iOZHPXkMjZqka&url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FAdam_DeVine%23Early_life"
+    },
+    "permalink": "/r/todayilearned/comments/1xhcsn9/til_adam_devine_was_hit_by_a_cement_truck_at_age/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 482,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "TIL Adam DeVine was hit by a cement truck at age 11, breaking every bone in his legs. He spent two weeks in a coma, underwent 26 surgeries, and used a wheelchair during recovery. Today, he supports Children's Miracle Network Hospitals and regularly visits children in hospital.",
+    "removedByCategory": null,
+    "score": 43216,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2qqjc",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "todayilearned",
+     "prefixedName": "r/todayilearned",
+     "styles": {
+      "backgroundColor": null,
+      "bannerBackgroundImage": null,
+      "icon": "https://b.thumbs.redditmedia.com/B7IpR8P1mEsQIjdizK5x79s5aGfJUtKk3u2ksGZ9n2Q.png",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/B7IpR8P1mEsQIjdizK5x79s5aGfJUtKk3u2ksGZ9n2Q.png"
+      },
+      "legacyPrimaryColor": null,
+      "primaryColor": null
+     },
+     "subscribersCount": 41710670.0,
+     "tippingStatus": null,
+     "title": "Today I Learned (TIL)",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://external-preview.redd.it/8VHuaIu36vK8WnwvD6mrgR0y5QlWA7ReT9xep8F877s.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=8eb683baaab7dfd563e175618cb10e3e869ba401"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9638500351280578,
+    "url": "https://en.wikipedia.org/wiki/Adam_DeVine#Early_life",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "ImMonkeyFoodIfIDontL",
+       "prefixedUsername": "u/ImMonkeyFoodIfIDontL",
+       "username": "ImMonkeyFoodIfIDontL"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_4gisto/styles/profileIcon_snooe99d53c6-e6a1-47d8-bcb0-bf9e1cbb289a-headshot.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=8ed0e1f3da065b643ee4538627955d2445ffd694"
+     },
+     "id": "t2_69e9yom1",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "ImMonkeyFoodIfIDontL",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/e99d53c6-e6a1-47d8-bcb0-bf9e1cbb289a.png"
+     }
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "commentCount": 383,
+    "content": null,
+    "createdAt": "2026-10-28T02:45:36.946000+0000",
+    "crosspostCount": 1,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "i.redd.it",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhcmnl",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": {
+      "__typename": "AnimatedMedia",
+      "gif_large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 180,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=320&height=180&auto=webp&s=e5d1890933daccb7d9e8a81bc3129b6b848fb9ae"
+      },
+      "gif_medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 121,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=216&height=121&auto=webp&s=45bac6ad9b2346202e2b9df9cff3e68d150b12b2"
+      },
+      "gif_small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 60,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=108&height=60&auto=webp&s=c15410fc3a96f3f70b1c10b0fb42e764cd821042"
+      },
+      "gif_source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 450,
+        "width": 800
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?auto=webp&s=87ae51d2204e009c333f5d5a65b05ded577968f3"
+      },
+      "gif_xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 360,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=640&height=360&auto=webp&s=da75bfbde6cf76e908b5a55eac30752f14615273"
+      },
+      "gif_xxlarge": null,
+      "gif_xxxlarge": null,
+      "mp4_large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 180,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=320&format=mp4&s=3ca1481666666a84da68b158963e45e5f5335f27"
+      },
+      "mp4_medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 121,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=216&format=mp4&s=f77a6e75c2f63bd3b642c8b7788aea25ce5d8067"
+      },
+      "mp4_small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 60,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=108&format=mp4&s=4900c2b12e55308d8e976f31df56518eee1edce8"
+      },
+      "mp4_source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 450,
+        "width": 800
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=800&format=mp4&s=0f62027e37c0f339465ff8f6b91b1686e7e7c8d2"
+      },
+      "mp4_xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 360,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=640&format=mp4&s=c01eecdd241696c62a37b76989b4c571c528750e"
+      },
+      "mp4_xxlarge": null,
+      "mp4_xxxlarge": null
+     },
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 180,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=320&format=png8&s=64ee91bf06742181942af711af0c8287e31821bd"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 121,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=216&format=png8&s=13b9e3f48937929ad87ab0d1c8350cdbe88c606e"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 270,
+        "width": 480
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=480&format=png8&s=243ed0be2dfd3f0111792c8e60f32e7517f1f3d6"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 60,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=108&format=png8&s=16474fa51602b5e61bd9786a6b5ac901c72b71fe"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 450,
+        "width": 800
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?format=png8&s=00f639d58bda472dc5ea3072f92790a4ddc818a4"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 360,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=640&format=png8&s=a6f7ee3cfe4e24895bdc2c0b8e3a01029c94c7c2"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 405,
+        "width": 720
+       },
+       "url": "https://preview.redd.it/n706foh1g4yh1.gif?width=720&format=png8&s=734169bc2839b784123d8a15571b60cfcf663bad"
+      },
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "streaming": null,
+     "typeHint": "GIFVIDEO",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716134+0000",
+     "url": "https://i.redd.it/n706foh1g4yh1.gif"
+    },
+    "permalink": "/r/gifs/comments/1xhcmnl/just_pulled_this_from_a_republican_commercial_i/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 272,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Just pulled this from a Republican commercial, I feel it has so many good applications.",
+    "removedByCategory": null,
+    "score": 4594,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2qt55",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "gifs",
+     "prefixedName": "r/gifs",
+     "styles": {
+      "backgroundColor": "#FCFCFC",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qt55/styles/bannerBackgroundImage_4n4m8objp3431.jpg?frame=1&auto=webp&format=pjpg&s=61df7e3edf6fdaceaf5c8fd0f0c09197eea493c3",
+      "icon": "https://styles.redditmedia.com/t5_2qt55/styles/communityIcon_n3wnthi7sy331.png?width=64&frame=1&auto=webp&s=f676dc0e6a94049112469ebf218d2cbfd6edc91c",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/MeYD_X3-7kY7rPlJPT9shK2YhN1DA101pM81GTs1CKk.png"
+      },
+      "legacyPrimaryColor": null,
+      "primaryColor": "#A4B3FC"
+     },
+     "subscribersCount": 21513900.0,
+     "tippingStatus": null,
+     "title": "GIFs",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 78,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/n706foh1g4yh1.gif?frame=1&width=140&height=78&auto=webp&s=bfb504dcbbdad85c12c03fb48577ef0caefbb9a8"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.923216811477066,
+    "url": "https://i.redd.it/n706foh1g4yh1.gif",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "AdSpecialist6598",
+       "prefixedUsername": "u/AdSpecialist6598",
+       "username": "AdSpecialist6598"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_4heieb/styles/profileIcon_snoob7abf9c5-a18e-4228-a419-5179810e11df-headshot-f.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=07b2980c19438b04937a54d3500258a9c0b797fc"
+     },
+     "id": "t2_cc0n0rs5",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "AdSpecialist6598",
+     "profile": {
+      "isNsfw": true
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/b7abf9c5-a18e-4228-a419-5179810e11df.png"
+     }
+    },
+    "awardings": [],
+    "commentCount": 11,
+    "content": null,
+    "createdAt": "2026-10-28T14:12:03.831000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "youtube.com",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhp6f9",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 240,
+        "width": 320
+       },
+       "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?width=320&format=pjpg&auto=webp&s=e9094bd05217e2a1dbdd08bc23212c16b48d0c02"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 162,
+        "width": 216
+       },
+       "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?width=216&format=pjpg&auto=webp&s=4ce6d6956f24751f6cfab9ff472e72768b570be9"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 360,
+        "width": 480
+       },
+       "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?width=480&format=pjpg&auto=webp&s=ff168b104bb7b8868527375d4e4311017cd20475"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 81,
+        "width": 108
+       },
+       "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?width=108&format=pjpg&auto=webp&s=5f02b3be32022f5c8ceac45b50493f114bfa4b36"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 360,
+        "width": 480
+       },
+       "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?format=pjpg&auto=webp&s=3a427085c1ddea22db22d11923104617759002f5"
+      },
+      "xlarge": null,
+      "xlargePlus720": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "streaming": null,
+     "typeHint": "EMBED",
+     "video": {
+      "__typename": "VideoMedia",
+      "attribution": {
+       "authorName": "MS NOW",
+       "authorUrl": "https://www.youtube.com/@msnow",
+       "description": null,
+       "providerName": "YouTube",
+       "providerUrl": "https://www.youtube.com/",
+       "title": "Trump Jr. spent time with Kremlin-linked oligarch, among other scandals in new report"
+      },
+      "dimensions": {
+       "height": 200,
+       "width": 356
+      },
+      "embedHtml": "<iframe width=\"356\" height=\"200\" src=\"https://www.youtube.com/embed/bc-eWoigu4A?feature=oembed\" frameborder=\"0\" allow=\"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share\" referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen title=\"Trump Jr. spent time with Kremlin-linked oligarch, among other scandals in new report\"></iframe>",
+      "url": "https://www.youtube.com/watch?v=bc-eWoigu4A"
+     }
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716114+0000",
+     "url": "https://out.reddit.com/t3_1xhp6f9?app_name=mweb3x&token=AQAAvzviar3e4caWQMlPO54W01p-fYPEcBy9BrzOC8mOLJvbd4KY&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dbc-eWoigu4A"
+    },
+    "permalink": "/r/videos/comments/1xhp6f9/trump_jr_spent_time_with_kremlinlinked_oligarch/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 0,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Trump Jr. spent time with Kremlin-linked oligarch, among other scandals in new report",
+    "removedByCategory": null,
+    "score": 756,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2qh1e",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "videos",
+     "prefixedName": "r/videos",
+     "styles": {
+      "backgroundColor": "#373C3F",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh1e/styles/bannerBackgroundImage_fesb6l8zkaeb1.jpg?frame=1&auto=webp&format=pjpg&s=249f632b6a0d826623b2c790d724357d5358b38e",
+      "icon": "https://styles.redditmedia.com/t5_2qh1e/styles/communityIcon_ostbin5fscdb1.png?width=64&frame=1&auto=webp&s=433a2f4c6c6ce01e326d98299dac3c8dbea290bd",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/uzAOgdCtLKNxNqirjgcwrJkpWHtTDzIr7L3vnhOMF2o.png"
+      },
+      "legacyPrimaryColor": "#EA0027",
+      "primaryColor": "#BF0022"
+     },
+     "subscribersCount": 26894797.0,
+     "tippingStatus": null,
+     "title": "/r/videos",
+     "type": "PUBLIC",
+     "whitelistStatus": "SOME_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 105,
+      "width": 140
+     },
+     "url": "https://external-preview.redd.it/ii6OksGPDIoL1_ej32usbbwS-Eg0xHBzw5ABrXOX3yM.jpeg?width=140&height=105&auto=webp&s=203bd9c8d84d4ff5e61cff11b4e3430cea05a086"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9833759590792839,
+    "url": "https://www.youtube.com/watch?v=bc-eWoigu4A",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Zoloft2026",
+       "prefixedUsername": "u/Zoloft2026",
+       "username": "Zoloft2026"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_0.png"
+     },
+     "id": "t2_2n4s54znfs",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "Zoloft2026",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "commentCount": 11,
+    "content": null,
+    "createdAt": "2026-10-28T16:53:39.396000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "self.polls",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"📊 Demographics\"}]",
+     "template": {
+      "backgroundColor": "#0079D3",
+      "id": "faecd992-1563-11eb-8185-0e13ea6d3ddf"
+     },
+     "text": "📊 Demographics",
+     "textColor": "LIGHT",
+     "type": "richtext"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhtl0t",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716134+0000",
+     "url": "https://www.reddit.com/r/polls/comments/1xhtl0t/who_would_you_rather_sit_next_to_on_a_subway/"
+    },
+    "permalink": "/r/polls/comments/1xhtl0t/who_would_you_rather_sit_next_to_on_a_subway/",
+    "poll": {
+     "__typename": "PostPoll",
+     "options": [
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661494",
+       "text": "Chinese Man 👨",
+       "voteCount": null
+      },
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661495",
+       "text": "White Man 👨🏻",
+       "voteCount": null
+      },
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661496",
+       "text": "Indian Man 👨🏾",
+       "voteCount": null
+      },
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661497",
+       "text": "Black Man 👨🏿",
+       "voteCount": null
+      },
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661498",
+       "text": "Arab Man 👨🏽",
+       "voteCount": null
+      },
+      {
+       "__typename": "PostPollOption",
+       "activeCommunityMemberCount": null,
+       "id": "33661499",
+       "text": "Latino Man 👨🏾‍🌾",
+       "voteCount": null
+      }
+     ],
+     "selectedOptionId": null,
+     "votingEndsAt": "2026-10-31T16:53:39.437000+0000"
+    },
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 0,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Who would you rather sit next to on a subway?",
+    "removedByCategory": null,
+    "score": 0,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2qh65",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": false,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "polls",
+     "prefixedName": "r/polls",
+     "styles": {
+      "backgroundColor": "#EDEFF1",
+      "bannerBackgroundImage": null,
+      "icon": "https://styles.redditmedia.com/t5_2qh65/styles/communityIcon_lzunx2r5alx91.png?width=64&frame=1&auto=webp&s=c7dfc9cdd6982d323ee3abb0b5e1869cc9b46810",
+      "legacyIcon": null,
+      "legacyPrimaryColor": "#222222",
+      "primaryColor": "#373C3F"
+     },
+     "subscribersCount": 249218,
+     "tippingStatus": null,
+     "title": "/r/Polls – Askreddit but easier",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": null,
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.11428571428571428,
+    "url": "https://www.reddit.com/r/polls/comments/1xhtl0t/who_would_you_rather_sit_next_to_on_a_subway/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "spez",
+       "prefixedUsername": "u/spez",
+       "username": "spez"
+      },
+      "verificationStatus": "PROFILE_VERIFIED"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "commentCount": 17543,
+    "content": {
+     "html": "Hey Everyone,\nThere has been a lot of discussion lately —on reddit, in the news, and here internally— about reddit’s policy on the more offensive and obscene content on our platform. Our top priority at reddit is to develop a comprehensive Content Policy and the tools to enforce it.\nThe overwhelming majority of content on reddit comes from wonderful, creative, funny, smart, and silly communities. That is what makes reddit great. There is also a dark side, communities whose purpose is reprehensible, and we don’t have any obligation to support them. And we also believe that some communities currently on the platform should not be here at all.\nNeither Alexis nor I created reddit to be a bastion of free speech, but rather as a place where open and honest discussion can happen:  These are very complicated issues, and we are putting a lot of thought into it. It’s something we’ve been thinking about for quite some time.  We haven’t had the tools to enforce policy, but now we’re building those tools and reevaluating our policy.\nWe as a community need to decide together what our values are. To that end, I’ll be hosting an AMA on Thursday 1pm pst to present our current thinking to you, the community, and solicit your feedback.\nPS - I won’t be able to hang out in comments right now. Still meeting everyone here!",
+     "markdown": "Hey Everyone,\n\nThere has been a lot of discussion lately —on reddit, in the news, and here internally— about reddit’s policy on the more offensive and obscene content on our platform. Our top priority at reddit is to develop a comprehensive Content Policy and the tools to enforce it.\n\nThe overwhelming majority of content on reddit comes from wonderful, creative, funny, smart, and silly communities. That is what makes reddit great. There is also a dark side, communities whose purpose is reprehensible, and we don’t have any obligation to support them. And we also believe that some communities currently on the platform should not be here at all.\n\nNeither Alexis nor I created reddit to be a bastion of free speech, but rather as a place where open and honest discussion can happen:  These are very complicated issues, and we are putting a lot of thought into it. It’s something we’ve been thinking about for quite some time.  We haven’t had the tools to enforce policy, but now we’re building those tools and reevaluating our policy.\n\nWe as a community need to decide together what our values are. To that end, I’ll be hosting an AMA on Thursday 1pm pst to present our current thinking to you, the community, and solicit your feedback.\n\nPS - I won’t be able to hang out in comments right now. Still meeting everyone here!",
+     "preview": "Hey Everyone, There has been a lot of discussion lately —on reddit, in the news, and here internally— about reddit’s policy on the more offensive and obscene content on our platform. Our top priority at reddit is to develop a comprehensive Content Policy and the tools to enforce it. The overwhelming",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Hey Everyone,\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"There has been a lot of discussion lately \\u2014on reddit, in the news, and here internally\\u2014 about reddit\\u2019s policy on the more offensive and obscene content on our platform. Our top priority at reddit is to develop a comprehensive Content Policy and the tools to enforce it.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"The overwhelming majority of content on reddit comes from wonderful, creative, funny, smart, and silly communities. That is what makes reddit great. There is also a dark side, communities whose purpose is reprehensible, and we don\\u2019t have any obligation to support them. And we also believe that some communities currently on the platform should not be here at all.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Neither Alexis nor I created reddit to be a bastion of free speech, but rather as a place where open and honest discussion can happen:  These are very complicated issues, and we are putting a lot of thought into it. It\\u2019s something we\\u2019ve been thinking about for quite some time.  We haven\\u2019t had the tools to enforce policy, but now we\\u2019re building those tools and reevaluating our policy.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We as a community need to decide together what our values are. To that end, I\\u2019ll be hosting an AMA on Thursday 1pm pst to present our current thinking to you, the community, and solicit your feedback.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"PS - I won\\u2019t be able to hang out in comments right now. Still meeting everyone here!\"}],\"e\":\"par\"}]}",
+     "richtextMedia": []
+    },
+    "createdAt": "2015-07-14T21:06:56.042000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "ADMIN",
+    "domain": "self.announcements",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_3dautm",
+    "isActiveComments": false,
+    "isArchived": true,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716220+0000",
+     "url": "https://www.reddit.com/r/announcements/comments/3dautm/content_policy_update_ama_thursday_july_16th_1pm/"
+    },
+    "permalink": "/r/announcements/comments/3dautm/content_policy_update_ama_thursday_july_16th_1pm/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 10,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Content Policy update. AMA Thursday, July 16th, 1pm pst.",
+    "removedByCategory": null,
+    "score": 0,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": null,
+     "id": "t5_2r0ij",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "announcements",
+     "prefixedName": "r/announcements",
+     "styles": {
+      "backgroundColor": "#EDEFF1",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r0ij/styles/bannerBackgroundImage_6gx1wewyz5x11.jpg?frame=1&auto=webp&format=pjpg&s=6aed5642c90a2b70140ab53a1bd54852dc1f4fa6",
+      "icon": "https://styles.redditmedia.com/t5_2r0ij/styles/communityIcon_yor9myhxz5x11.png?width=64&frame=1&auto=webp&s=a92a7ec80935353a5119a3239c91151853799df0",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/iTldIIlQVSoH6SPlH9iiPZZVzFWubJU7cOM__uqSOqU.png"
+      },
+      "legacyPrimaryColor": "#FF4500",
+      "primaryColor": "#FC471E"
+     },
+     "subscribersCount": 302606996.0,
+     "tippingStatus": null,
+     "title": "Announcements",
+     "type": "ARCHIVED",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": "QA",
+    "thumbnail": null,
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.4938923021322732,
+    "url": "https://www.reddit.com/r/announcements/comments/3dautm/content_policy_update_ama_thursday_july_16th_1pm/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Twins_TowneLake",
+       "prefixedUsername": "u/Twins_TowneLake",
+       "username": "Twins_TowneLake"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://preview.redd.it/snoovatar/avatars/30879f57-e601-473b-8cec-871750dea338-headshot.png?width=50&height=50&auto=webp&s=d9a7addf8cf55afaae58450babd9ce71ec7d08c5"
+     },
+     "id": "t2_1hz1sg0ef8",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "Twins_TowneLake",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/30879f57-e601-473b-8cec-871750dea338.png"
+     }
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "commentCount": 1639,
+    "content": {
+     "html": "Does anyone know what this is?\nEdit: I didn't want to admit it in the post but we are currently in the process of getting divorced, recently enough that it's not my new normal and it's kind of embarisng. I would love to ask him but he's currently somewhere in Mexico doing god knows what.\nHe's also not the outdoorsy type, and hasn't been camping for over 15 years.",
+     "markdown": "Does anyone know what this is?\n\nEdit: I didn't want to admit it in the post but we are currently in the process of getting divorced, recently enough that it's not my new normal and it's kind of embarisng. I would love to ask him but he's currently somewhere in Mexico doing god knows what.\n\nHe's also not the outdoorsy type, and hasn't been camping for over 15 years. ",
+     "preview": "Does anyone know what this is? Edit: I didn't want to admit it in the post but we are currently in the process of getting divorced, recently enough that it's not my new normal and it's kind of embarisng. I would love to ask him but he's currently somewhere in Mexico doing god knows what. He's also n",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Does anyone know what this is?\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Edit: I didn't want to admit it in the post but we are currently in the process of getting divorced, recently enough that it's not my new normal and it's kind of embarisng. I would love to ask him but he's currently somewhere in Mexico doing god knows what.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"He's also not the outdoorsy type, and hasn't been camping for over 15 years.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": []
+    },
+    "createdAt": "2026-10-28T03:52:18.525000+0000",
+    "crosspostCount": 2,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "i.redd.it",
+    "editedAt": "2026-10-28T04:08:20.342000+0000",
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": "#D2D02D",
+      "id": "0aab16b4-5a4e-11ee-b8eb-863fe60d3297"
+     },
+     "text": "New, what is it?",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhdwz4",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": true,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 515,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=320&auto=webp&s=8a31fb87476d4e5eb00ff82712dabb962068b065"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 347,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=216&auto=webp&s=23ce60fb3b364ed8ac4c77f143d433bf58a03baa"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 772,
+        "width": 480
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=480&auto=webp&s=e64ea5e98f146759684e9cc6e969f6397065c703"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 173,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=108&auto=webp&s=ddbf8d7283ef9501fed5b30b4efb44460d5cc671"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 2683,
+        "width": 1667
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?auto=webp&s=26eb5f8830529974d85e0318242eb054ff79e988"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1030,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=640&auto=webp&s=e2530164a2814eff386d5fe2a354782da438dd20"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1158,
+        "width": 720
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=720&auto=webp&s=3c998b67701603e0ecb75aa4d39611f2dfd85591"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1545,
+        "width": 960
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=960&auto=webp&s=fdd8f91fb0adbadb067b46dbb406900af87b1133"
+      },
+      "xxxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1738,
+        "width": 1080
+       },
+       "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=1080&auto=webp&s=a1a0642d8d6ebbc64d989d3ff6cce96d8fe1d988"
+      }
+     },
+     "streaming": null,
+     "typeHint": "IMAGE",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716130+0000",
+     "url": "https://i.redd.it/4bzn9woxr4yh1.jpeg"
+    },
+    "permalink": "/r/whatisit/comments/1xhdwz4/found_this_is_in_husbands_drawer/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 1254,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Found this is in Husbands drawer.",
+    "removedByCategory": null,
+    "score": 3643,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "",
+       "richtext": null
+      },
+      "emoji": {
+       "name": "snoo_thoughtful",
+       "url": "https://emoji.redditmedia.com/7jhvwsc5aezz_t5_3nqvj/snoo_thoughtful"
+      }
+     },
+     "id": "t5_2r397",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "whatisit",
+     "prefixedName": "r/whatisit",
+     "styles": {
+      "backgroundColor": null,
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2r397/styles/bannerBackgroundImage_sdi98zm1z4qe1.png?frame=1&auto=webp&s=e46b8294743315bafa49deb9c516efc80185057c",
+      "icon": "https://styles.redditmedia.com/t5_2r397/styles/communityIcon_ds28lp4dy5rg1.png?width=64&frame=1&auto=webp&s=f16ad15c3e6e0475b3b1d853f7ad3ff57256b35b",
+      "legacyIcon": {
+       "url": "https://a.thumbs.redditmedia.com/B8aKkE8JIAv9x2v63ODnSHvsUbnDZVICnmKubmgRZ70.png"
+      },
+      "legacyPrimaryColor": "#DDBD37",
+      "primaryColor": "#9116E9"
+     },
+     "subscribersCount": 2912221.0,
+     "tippingStatus": null,
+     "title": "What is it?",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": "CONFIDENCE",
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/4bzn9woxr4yh1.jpeg?width=140&height=140&crop=1%3A1%2Csmart&auto=webp&s=ac1779d7531dcf7fb136f69db927ebfc43d4ab59"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.8282244071717756,
+    "url": "https://i.redd.it/4bzn9woxr4yh1.jpeg",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "jaxontodo",
+       "prefixedUsername": "u/jaxontodo",
+       "username": "jaxontodo"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://preview.redd.it/snoovatar/avatars/3210cbb7-b3f2-422d-9dde-c64e10b764ff-headshot.png?width=50&height=50&auto=webp&s=f3fe520214896b0bb0b7cb090b157358b1ac35a0"
+     },
+     "id": "t2_2paecmudg1",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "jaxontodo",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": {
+      "url": "https://i.redd.it/snoovatar/avatars/3210cbb7-b3f2-422d-9dde-c64e10b764ff.png"
+     }
+    },
+    "awardings": [],
+    "commentCount": 1714,
+    "content": null,
+    "createdAt": "2026-10-28T02:50:08.414000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "STRICT",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "self.AskReddit",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xhcpvv",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": false,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": true,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:15:27.716140+0000",
+     "url": "https://www.reddit.com/r/AskReddit/comments/1xhcpvv/nsfw_sample_post_1/"
+    },
+    "permalink": "/r/AskReddit/comments/1xhcpvv/nsfw_sample_post_1/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 118,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "NSFW sample post 1",
+    "removedByCategory": null,
+    "score": 2642,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "​Credit",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\u200bCredit\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "donkey_right",
+       "url": "https://emoji.redditmedia.com/5atpv9pyenjf1_t5_2qh1i/donkey_right"
+      }
+     },
+     "id": "t5_2qh1i",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": false,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "AskReddit",
+     "prefixedName": "r/AskReddit",
+     "styles": {
+      "backgroundColor": "#5D81A2",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh1i/styles/bannerBackgroundImage_fs33xogq946f1.png?frame=1&auto=webp&s=9170912bc2b0276e17131afc71ba890709183f10",
+      "icon": "https://styles.redditmedia.com/t5_2qh1i/styles/communityIcon_p6kb2m6b185b1.png?width=64&frame=1&auto=webp&s=8e8d7fabcc18322bde1c5a388488f19477ed60ed",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/LSHrisQApf1H5F8nWShTx3_KjTOMc3R_ss3kx3XAyXQ.png"
+      },
+      "legacyPrimaryColor": "#222222",
+      "primaryColor": "#D4EAFF"
+     },
+     "subscribersCount": 60001926.0,
+     "tippingStatus": null,
+     "title": "Ask Reddit...",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": null,
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.8935523114355232,
+    "url": "https://www.reddit.com/r/AskReddit/comments/1xhcpvv/nsfw_sample_post_1/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "ProfilePost",
+    "adSupplementaryTextRichtext": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Amazon",
+       "prefixedUsername": "u/Amazon_Official",
+       "username": "Amazon_Official"
+      },
+      "verificationStatus": "PROFILE_VERIFIED"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_7ibap/styles/profileIcon_mvr0kyxymhzg1.jpg?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=2227ae660ee441f14544a9eab01f1624bcae3784"
+     },
+     "id": "t2_12pg61",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "Amazon_Official",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "callToAction": "Shop Now",
+    "collectionsHeroCard": null,
+    "commentCount": 0,
+    "content": null,
+    "createdAt": "2026-10-27T19:18:35.584000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "reddit.com",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1xh1xls",
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": false,
+    "isHidden": false,
+    "isLocked": true,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": true,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": null,
+     "url": "https://reddit.com"
+    },
+    "permalink": "/user/Amazon_Official/comments/1xh1xls/the_fit_scary_good_shop_halloween_costume_picks/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 0,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "The fit? Scary good. Shop Halloween costume picks for adults.",
+    "profile": {
+     "__typename": "Profile",
+     "description": null,
+     "id": "t5_7ibap",
+     "isNsfw": false,
+     "modPermissions": null,
+     "name": "u_Amazon_Official",
+     "redditorInfo": {
+      "__typename": "Redditor",
+      "accountType": "USER",
+      "id": "t2_12pg61",
+      "name": "Amazon_Official",
+      "prefixedName": "u/Amazon_Official"
+     },
+     "styles": {
+      "icon": "https://styles.redditmedia.com/t5_7ibap/styles/profileIcon_mvr0kyxymhzg1.jpg?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=d85e86ea3517344a7841f5d153693032509ca860",
+      "legacyIcon": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 256,
+        "width": 256
+       },
+       "url": "https://styles.redditmedia.com/t5_7ibap/styles/profileIcon_mvr0kyxymhzg1.jpg?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=5798da481596d5d6ec42bd7b67410e80856f7d3c"
+      },
+      "legacyPrimaryColor": null
+     },
+     "subscribersCount": 0
+    },
+    "promotedCommunityPost": null,
+    "removedByCategory": null,
+    "score": null,
+    "suggestedCommentSort": "QA",
+    "thumbnail": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.1513157894736842,
+    "url": "https://reddit.com",
+    "voteState": "NONE"
+   },
+   null
+  ]
+ },
+ "extensions": {
+  "traceID": "7c764d159069a5b470ec9641f97950a0"
+ }
+}
