@@ -4,12 +4,23 @@ import {
   ForbiddenError,
   NotAuthenticatedError,
   ParseError,
+  RateLimitError,
+  isConnectivityError,
 } from "../../core/errors";
+import { parseId, type JanusId } from "../../core/ids";
+import {
+  isFinal,
+  isPreflight,
+  isRedirected,
+  isRefused,
+  isUpstream,
+  preflight,
+} from "./routeMarks";
 import type { RedditTransport, RequestOptions } from "./transport";
 
 /**
- * Which Reddit host serves each kind of read, and what to do when Reddit
- * blocks one.
+ * Which way Janus reads each kind of thing from Reddit, and what to do when
+ * Reddit blocks one.
  *
  * Reddit is closing third-party paths one endpoint at a time, without
  * notice. Since Oct 2026 www.reddit.com 403s `/search.json` and
@@ -20,40 +31,59 @@ import type { RedditTransport, RequestOptions } from "./transport";
  * used Old Reddit lately, and it is being retired. The next block will land
  * somewhere else.
  *
- * So every JSON GET the adapter makes to www goes through a route table:
+ * So every read and write goes through a route table:
  *  - Each op (search, listing, comments, …; {@link classifyPath}) has an
- *    ordered list of hosts. A request tries them in order and falls through
- *    on a BLOCK (403, an HTML page where JSON was expected, a login wall), so
- *    the user gets an answer even while a host goes dark.
- *  - Blocks count per account + op + host. Three in a row cool the host down
- *    for that op for 1 h, doubling up to 8 h, so a dead host stops costing a
- *    wasted request on every call. A success resets it. Persisted.
+ *    ordered list of routes: the JSON hosts (www, oauth, old), Reddit's own
+ *    app API ("gql") and its web pages ("page"; for writes, its web app). A
+ *    request tries them in order and falls through on a BLOCK (403, an HTML
+ *    page where JSON was expected, a login wall), so the user gets an answer
+ *    even while a route goes dark. The JSON hosts are tried here, by URL
+ *    ({@link routedTransport}); the adapter runs the others
+ *    (routeRunner.ts).
+ *  - Blocks count per account + op + route. Three in a row cool the route
+ *    down for that op for 1 h, doubling up to 8 h, so a dead route stops
+ *    costing a wasted request on every call. A success resets it. Persisted.
  *  - A rate limit, lost signal, a cancel or a real 404 never fall through:
- *    another host wouldn't fix them and would only spend more of the budget.
- *  - Writes are never routed or resent.
+ *    another route wouldn't fix them and would only spend more of the budget.
+ *  - A write moves on only when it provably didn't land
+ *    ({@link writeMayFallThrough}).
  *  - Order can be changed without a release: {@link setRouteOverrides}
  *    takes a validated list per op (fetched by app/redditRoutesRemote.ts).
- *    An override can only reorder or drop known hosts, never add a URL.
+ *    An override can only reorder or drop known routes, never add a URL.
  *
- * Same JSON, same session, same User-Agent on every host. Nothing here
- * impersonates another client. It just asks the hosts Reddit itself serves.
+ * Same session, same User-Agent on every route. Nothing here impersonates
+ * another client. It just asks the servers Reddit itself serves.
  */
 
-export type RedditRoute = "www" | "oauth" | "old";
+/** Reddit's JSON hosts. routedTransport moves a JSON request between them. */
+export type JsonHost = "www" | "oauth" | "old";
+/** @deprecated The JSON hosts: use {@link JsonHost}. */
+export type RedditRoute = JsonHost;
 /**
- * The last resort for search, community feeds and threads: Reddit's own HTML
- * partials (searchPage.ts, shredditPage.ts). They answer signed in or not.
+ * Every route an op's order may name. Besides the JSON hosts: "gql",
+ * Reddit's app GraphQL (gql/), and "page", Reddit's own HTML partials
+ * (searchPage.ts, shredditPage.ts) and, for writes, its web app. Those
+ * answer signed in or not.
  */
-export type SearchRoute = RedditRoute | "page";
+export type RouteId = JsonHost | "gql" | "page";
+/** @deprecated Every route: use {@link RouteId}. */
+export type SearchRoute = RouteId;
 
-/** Ops that have a "page" route. */
-const PAGE_OPS: readonly RouteOp[] = [
-  "search",
-  "listing",
-  "comments",
-  "user",
-  "write",
-];
+export const JSON_HOSTS: readonly JsonHost[] = ["www", "oauth", "old"];
+
+export function isJsonHost(r: string): r is JsonHost {
+  return r === "www" || r === "oauth" || r === "old";
+}
+
+/**
+ * How the runner groups routes. The JSON hosts are one family: one
+ * transport call tries them in turn.
+ */
+export type RouteFamily = "json" | "gql" | "page";
+
+export function familyOf(r: RouteId): RouteFamily {
+  return isJsonHost(r) ? "json" : r;
+}
 
 export type RouteOp =
   | "search"
@@ -66,7 +96,7 @@ export type RouteOp =
   | "multi"
   | "community"
   | "other"
-  /** Writes (POST /api/*): www = classic, oauth = token_v2 bearer, page = web app. */
+  /** Writes: www = classic, oauth = token_v2 bearer, gql, page = web app. */
   | "write";
 
 export const ROUTE_OPS: readonly RouteOp[] = [
@@ -83,32 +113,167 @@ export const ROUTE_OPS: readonly RouteOp[] = [
   "write",
 ];
 
-const HOSTS: Record<RedditRoute, string> = {
+/** Ops that have a "page" route. */
+export const PAGE_OPS: readonly RouteOp[] = [
+  "search",
+  "listing",
+  "comments",
+  "user",
+  "write",
+];
+
+/**
+ * Ops that may name "gql". Every op but `other` (/api/v1/me and anything
+ * unclassified). An op being here only allows the route: a method with no
+ * app API read simply skips it.
+ */
+export const GQL_OPS: readonly RouteOp[] = [
+  "search",
+  "info",
+  "listing",
+  "comments",
+  "user",
+  "inbox",
+  "subreddits",
+  "multi",
+  "community",
+  "write",
+];
+
+/**
+ * What each write is called for health and per-write orders. Each name is
+ * the classic `/api/<name>` it maps to where one exists, so the health a
+ * build without these names kept stays meaningful.
+ */
+export const WRITE_ENDPOINTS = [
+  "vote",
+  "save",
+  "unsave",
+  "report",
+  "subscribe",
+  "comment",
+  "editusertext",
+  "marknsfw",
+  "unmarknsfw",
+  "spoiler",
+  "unspoiler",
+  "del",
+  "submit",
+  "media/asset",
+  "block_user",
+  "unfriend",
+  "read_message",
+  "unread_message",
+  "read_all_messages",
+  "compose",
+  "multi",
+  "quarantine",
+  "gated",
+  "remove",
+  "approve",
+  "lock",
+  "unlock",
+  "set_subreddit_sticky",
+  "distinguish",
+] as const;
+export type WriteEndpoint = (typeof WRITE_ENDPOINTS)[number];
+/** One write's health key and order key. */
+export type WriteKey = `write:${WriteEndpoint}`;
+/** What health and telemetry are kept per: an op, a write, or the app API's token. */
+export type HealthOp = RouteOp | WriteKey | "token";
+
+export function isWriteKey(op: string): op is WriteKey {
+  return (
+    op.startsWith("write:") &&
+    (WRITE_ENDPOINTS as readonly string[]).includes(op.slice("write:".length))
+  );
+}
+
+const HOSTS: Record<JsonHost, string> = {
   www: "https://www.reddit.com",
   oauth: "https://oauth.reddit.com",
   old: "https://old.reddit.com",
 };
 
 /**
- * Built-in order. www first where it still works, oauth (cookie, no
- * bearer) next, old last (being retired). Search and info lead with oauth:
- * www blocks both.
+ * Built-in order, signed in. www first where it still works, oauth
+ * (cookie, no bearer) next, then the app API, which serves full posts at
+ * two requests a page against JSON's one, then old (being retired). Search
+ * and info lead with oauth: www blocks both. The web pages come last: HTML
+ * is the most fragile to read.
  */
-export const DEFAULT_ROUTES: Record<RouteOp, readonly SearchRoute[]> = {
-  search: ["oauth", "old", "page"],
-  info: ["oauth", "old", "www"],
-  listing: ["www", "oauth", "old", "page"],
-  comments: ["www", "oauth", "old", "page"],
-  user: ["www", "oauth", "old", "page"],
-  inbox: ["www", "oauth", "old"],
-  subreddits: ["www", "oauth", "old"],
-  multi: ["www", "oauth", "old"],
-  community: ["www", "oauth", "old"],
+export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
+  search: ["oauth", "gql", "old", "page"],
+  // Icons only: JSON asks for 100 names a request, the app API one.
+  info: ["oauth", "old", "www", "gql"],
+  listing: ["www", "oauth", "gql", "old", "page"],
+  comments: ["www", "oauth", "gql", "old", "page"],
+  user: ["www", "oauth", "gql", "old", "page"],
+  // The app API's inbox is notifications only, with other ids: a last resort.
+  inbox: ["www", "oauth", "old", "gql"],
+  // Its subscription rows are thin (no subscriber counts, no NSFW flags).
+  subreddits: ["www", "oauth", "old", "gql"],
+  multi: ["www", "oauth", "gql", "old"],
+  community: ["www", "oauth", "gql", "old"],
   other: ["www", "oauth", "old"],
   // Classic /api/* with the cookie, then oauth.reddit.com with the session's
-  // own token_v2 as bearer, then the web app's GraphQL / forms (adapter).
-  write: ["www", "oauth", "page"],
+  // own token_v2 as bearer, then the app API, then the web app's GraphQL /
+  // forms (adapter).
+  write: ["www", "oauth", "gql", "page"],
 };
+
+/**
+ * Built-in order, signed out. Every `.json` answers a guest 403, so the app
+ * API and the web pages lead and the JSON hosts come last, where they cool
+ * down and stop costing requests until Reddit reopens them.
+ */
+export const GUEST_ROUTES: Record<RouteOp, readonly RouteId[]> = {
+  search: ["gql", "page", "oauth", "old"],
+  info: ["gql", "oauth", "old", "www"],
+  listing: ["gql", "page", "www", "oauth", "old"],
+  comments: ["gql", "page", "www", "oauth", "old"],
+  user: ["gql", "page", "www", "oauth", "old"],
+  // Signed in only: never runs signed out.
+  inbox: ["www", "oauth", "old", "gql"],
+  subreddits: ["gql", "www", "oauth", "old"],
+  multi: ["gql", "www", "oauth", "old"],
+  community: ["gql", "www", "oauth", "old"],
+  other: ["www", "oauth", "old"],
+  // Guests can't write: every route refuses before sending.
+  write: ["www", "oauth", "gql", "page"],
+};
+
+/**
+ * Whether the built-in orders above are live. They name the app API route,
+ * which the adapter doesn't serve yet; without it the guest orders would
+ * only put the web pages ahead of the JSON hosts. Until then every account
+ * gets the order Janus has always had (DEFAULT_ROUTES without "gql"), and
+ * the remote `ops` apply to every session, as before. A remote order may
+ * still name "gql": a method with no app API read skips it. Tests turn the
+ * orders on through {@link __resetRoutesForTests}.
+ */
+const GQL_ORDERS_ON = false;
+let gqlOrders = GQL_ORDERS_ON;
+
+/** DEFAULT_ROUTES without the app API: the order Janus has always had. */
+const CLASSIC_ROUTES = {} as Record<RouteOp, readonly RouteId[]>;
+for (const op of ROUTE_OPS)
+  CLASSIC_ROUTES[op] = DEFAULT_ROUTES[op].filter((r) => r !== "gql");
+
+/** Whether an account id is the signed-out guest (reddit-adapter.ts). */
+export function isGuestAccountId(account: string): boolean {
+  try {
+    return parseId(account as JanusId).nativeId === "__guest__";
+  } catch {
+    return false;
+  }
+}
+
+/** The built-in order for an op, before overrides and the preference. */
+export function defaultOrder(op: RouteOp, guest: boolean): readonly RouteId[] {
+  if (!gqlOrders) return CLASSIC_ROUTES[op];
+  return (guest ? GUEST_ROUTES : DEFAULT_ROUTES)[op];
+}
 
 /** What a www JSON path is, for routing. Pure. */
 export function classifyPath(path: string): RouteOp {
@@ -131,7 +296,7 @@ export function classifyPath(path: string): RouteOp {
   return "other";
 }
 
-/** A failure that means "this host refused", worth trying the next one. */
+/** A failure that means "this route refused", worth trying the next one. */
 export function isRouteBlock(e: unknown): boolean {
   return (
     e instanceof ForbiddenError ||
@@ -140,9 +305,53 @@ export function isRouteBlock(e: unknown): boolean {
   );
 }
 
+/**
+ * Failures another route wouldn't fix (a rate limit or a budget deferral,
+ * lost signal, a cancel): rethrow rather than spend more of the budget.
+ */
+export function noFallback(e: unknown, signal?: AbortSignal): boolean {
+  return (
+    e instanceof RateLimitError ||
+    isConnectivityError(e) ||
+    (e as Error)?.name === "AbortError" ||
+    !!signal?.aborted
+  );
+}
+
+/**
+ * Whether a write that failed on one route may go out on the next. Only
+ * when it provably didn't land, because a second route would do it again:
+ *  - nothing was sent (a preflight), or the route refused it outright (a
+ *    401/403, a block page, a human check, a login wall reached by
+ *    redirect, an app API request its router turned away);
+ *  - a 2xx Reddit answered with something unreadable may have landed, so
+ *    only a write that's harmless to repeat (a vote, a save) moves on;
+ *  - a timeout, lost signal, rate limit or 5xx may have landed and never
+ *    moves on, and neither does an answer about the write itself (Reddit
+ *    rejected the comment).
+ * Lives here rather than in routeRunner.ts so routedWrite can use it
+ * without an import cycle.
+ */
+export function writeMayFallThrough(
+  e: unknown,
+  idempotent: boolean,
+  signal?: AbortSignal,
+): boolean {
+  if (signal?.aborted || (e as Error)?.name === "AbortError") return false;
+  if (isPreflight(e)) return true;
+  if (isFinal(e) || noFallback(e, signal)) return false;
+  // Reddit's backend failed partway: the write may have run.
+  if (isUpstream(e)) return false;
+  if (isRefused(e)) return true;
+  if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
+    return true;
+  if (e instanceof ParseError) return isRedirected(e) || idempotent;
+  return false;
+}
+
 // --- Health ------------------------------------------------------------------
 
-/** Blocks in a row before a host cools down for an op. */
+/** Blocks in a row before a route cools down for an op. */
 export const BLOCKS_TO_COOL = 3;
 export const COOLDOWN_BASE_MS = 60 * 60 * 1000;
 export const COOLDOWN_MAX_MS = 8 * 60 * 60 * 1000;
@@ -150,7 +359,7 @@ export const COOLDOWN_MAX_MS = 8 * 60 * 60 * 1000;
 interface Health {
   /** Consecutive blocks. */
   blocks: number;
-  /** Skip this host until then. */
+  /** Skip this route until then. */
   until?: number;
   /** The last cooldown's length (the next one doubles it). */
   lastMs?: number;
@@ -171,25 +380,66 @@ function mmkvStore(): RouteStore {
   };
 }
 
-/** A route event worth reporting: a host blocked, a fallback that answered. */
+export type RouteOutcome =
+  | "blocked"
+  | "cooled"
+  | "fallback_ok"
+  | "empty_page"
+  /** An app API document Reddit no longer knows (code "<Op>:<hash8>"). */
+  | "hash_dead"
+  /** The app API's router turned a request down (code "<Op>:<reason>"). */
+  | "schema_error"
+  /** Reddit's backend failed behind the app API (code "<Op>"). */
+  | "upstream_error"
+  /** Data came back with errors alongside it (code "<Op>"). */
+  | "partial_data"
+  /** A retired document's backup answered (code "<Op>"). */
+  | "backup_used"
+  /** The app API's token (op "token", route "gql"). */
+  | "token_minted"
+  | "token_failed"
+  | "token_wrong_kind"
+  /** A list's cursor reached a method with no route for it (code: its tag). */
+  | "cursor_lost";
+
+/** A route event worth reporting: a route blocked, a fallback that answered. */
 export interface RouteEvent {
-  op: RouteOp;
-  route: SearchRoute;
-  outcome: "blocked" | "cooled" | "fallback_ok" | "empty_page";
-  /** The error code for blocked/cooled ("FORBIDDEN", "PARSE", …). */
+  op: HealthOp;
+  route: RouteId;
+  outcome: RouteOutcome;
+  /** The error code for blocked/cooled ("FORBIDDEN", "PARSE", …), or the app API op. */
   code?: string;
 }
 
+/** Outcomes reported once per code: each app API op shows up on its own. */
+const PER_CODE: ReadonlySet<RouteOutcome> = new Set<RouteOutcome>([
+  "hash_dead",
+  "schema_error",
+  "upstream_error",
+  "partial_data",
+  "backup_used",
+  "token_minted",
+  "token_failed",
+  "token_wrong_kind",
+]);
+
 let store: RouteStore | null = null;
 const getStore = () => (store ??= mmkvStore());
-let overrides: Partial<Record<RouteOp, SearchRoute[]>> = {};
+type Orders = Partial<Record<RouteOp | WriteKey, RouteId[]>>;
+/** Remote orders: signed in (and every write), and signed out. */
+let overrides: Orders = {};
+let guestOverrides: Orders = {};
 let onEvent: ((e: RouteEvent) => void) | undefined;
 let now: () => number = Date.now;
 /** Each event reported once per process per op + route + outcome. */
 const reported = new Set<string>();
 
-function report(e: RouteEvent): void {
-  const k = `${e.op}|${e.route}|${e.outcome}`;
+/**
+ * Report a route event, once per process per op + route + outcome (and per
+ * code for the app API's own outcomes).
+ */
+export function reportRouteEvent(e: RouteEvent): void {
+  const k = `${e.op}|${e.route}|${e.outcome}${PER_CODE.has(e.outcome) ? `|${e.code ?? ""}` : ""}`;
   if (reported.has(k)) return;
   reported.add(k);
   try {
@@ -199,7 +449,7 @@ function report(e: RouteEvent): void {
   }
 }
 
-const healthKey = (account: string, op: RouteOp, route: SearchRoute) =>
+const healthKey = (account: string, op: HealthOp, route: RouteId) =>
   `${account.toLowerCase()}|${op}|${route}`;
 
 function readHealth(key: string): Health {
@@ -220,28 +470,28 @@ function writeHealth(key: string, h: Health): void {
   }
 }
 
-/** A host answered for this op: forget its blocks. */
+/** A route answered for this op: forget its blocks. */
 export function noteRouteOk(
   account: string,
-  op: RouteOp,
-  route: SearchRoute,
+  op: HealthOp,
+  route: RouteId,
 ): void {
   const key = healthKey(account, op, route);
   const h = readHealth(key);
   if (h.blocks || h.until || h.lastMs) writeHealth(key, { blocks: 0 });
 }
 
-/** A host refused this op. The third block in a row starts a cooldown. */
+/** A route refused this op. The third block in a row starts a cooldown. */
 export function noteRouteBlocked(
   account: string,
-  op: RouteOp,
-  route: SearchRoute,
+  op: HealthOp,
+  route: RouteId,
   code?: string,
 ): void {
   const key = healthKey(account, op, route);
   const h = readHealth(key);
   const blocks = h.blocks + 1;
-  report({ op, route, outcome: "blocked", code });
+  reportRouteEvent({ op, route, outcome: "blocked", code });
   if (blocks < BLOCKS_TO_COOL) {
     writeHealth(key, { ...h, blocks });
     return;
@@ -250,7 +500,7 @@ export function noteRouteBlocked(
     ? Math.min(COOLDOWN_MAX_MS, h.lastMs * 2)
     : COOLDOWN_BASE_MS;
   writeHealth(key, { blocks: 0, until: now() + ms, lastMs: ms });
-  report({ op, route, outcome: "cooled", code });
+  reportRouteEvent({ op, route, outcome: "cooled", code });
 }
 
 /**
@@ -260,131 +510,219 @@ export function noteRouteBlocked(
  */
 export function noteEmptyPage(op: RouteOp, html: string): void {
   if (html.length < 50_000) return;
-  report({ op, route: "page", outcome: "empty_page" });
+  reportRouteEvent({ op, route: "page", outcome: "empty_page" });
 }
 
-/** Whether a host is cooling down for this op. */
+/** Whether a route is cooling down for this op. */
 export function isRouteCooling(
   account: string,
-  op: RouteOp,
-  route: SearchRoute,
+  op: HealthOp,
+  route: RouteId,
 ): boolean {
   const until = readHealth(healthKey(account, op, route)).until;
   return until !== undefined && until > now();
 }
 
-/** The configured order for an op (override, else the built-in one). */
-export function routeOrder(op: RouteOp): readonly SearchRoute[] {
-  const order = overrides[op] ?? DEFAULT_ROUTES[op];
-  return pagesFirst() && op !== "write" && order.includes("page")
-    ? ["page", ...order.filter((r) => r !== "page")]
-    : order;
+/**
+ * The configured order for an op: a remote override, else the built-in
+ * one, for the account's session (signed out has its own). Reads put the
+ * user's preferred route first when the op has it. A write uses its own
+ * remote order, else the one for every write, and ignores the preference:
+ * the first route of a write is the one that matters.
+ */
+export function routeOrder(
+  op: RouteOp | WriteKey,
+  account?: string,
+): readonly RouteId[] {
+  if (op === "write" || op.startsWith("write:")) {
+    return (
+      (op === "write" ? undefined : overrides[op]) ??
+      overrides.write ??
+      defaultOrder("write", false)
+    );
+  }
+  const read = op as RouteOp;
+  const guest = gqlOrders && account !== undefined && isGuestAccountId(account);
+  const base = guest
+    ? (guestOverrides[read] ?? defaultOrder(read, true))
+    : (overrides[read] ?? defaultOrder(read, false));
+  const pref = readPreference();
+  if (pref === "auto" || !base.includes(pref)) return base;
+  return [pref, ...base.filter((r) => r !== pref)];
 }
 
 /**
- * Whether an op reads Reddit's web pages before its JSON hosts: the user's
- * "web pages first" choice (Settings → About → Reddit hosts), for the ops
- * that have a page route.
+ * The routes to try now for an op: its order minus routes cooling down.
+ * When every one is cooling, the order's first (a dead path still gets
+ * probed, so a reopened route is noticed).
  */
-export function pageFirst(op: RouteOp): boolean {
-  return routeOrder(op)[0] === "page";
+export function routesToTry(
+  account: string,
+  op: RouteOp | WriteKey,
+): RouteId[] {
+  const order = routeOrder(op, account);
+  const live = order.filter((r) => !isRouteCooling(account, op, r));
+  return live.length ? live : order.slice(0, 1);
 }
 
+// --- The user's preference ---------------------------------------------------
+
+/**
+ * "Read Reddit through" (Settings → About → Reddit hosts): "auto" is the
+ * order above, "gql" puts the app API first and "page" the web pages, for
+ * every read that has that route.
+ */
+export type ReadPreference = "auto" | "gql" | "page";
+
+const READ_PREF_KEY = "pref:readFirst";
+/** The old on/off "Read web pages first", read once to carry it over. */
 const PAGES_FIRST_KEY = "pref:pagesFirst";
-/** The user's "read Reddit's web pages first" choice. Persisted. */
-export function pagesFirst(): boolean {
+
+/** The user's choice. Persisted. */
+export function readPreference(): ReadPreference {
   try {
-    return getStore().get(PAGES_FIRST_KEY) === "1";
+    const s = getStore();
+    const v = s.get(READ_PREF_KEY);
+    if (v === "auto" || v === "gql" || v === "page") return v;
+    if (s.get(PAGES_FIRST_KEY) === "1") {
+      s.set(READ_PREF_KEY, "page");
+      return "page";
+    }
   } catch {
-    return false;
+    /* fall through to the default */
   }
+  return "auto";
 }
-export function setPagesFirst(on: boolean): void {
+
+export function setReadPreference(p: ReadPreference): void {
   try {
-    getStore().set(PAGES_FIRST_KEY, on ? "1" : "0");
+    getStore().set(READ_PREF_KEY, p);
   } catch {
     /* best-effort */
   }
 }
 
 /**
- * The hosts to try now for an op: its order minus hosts cooling down. When
- * every one is cooling, the order's first (a dead path still gets probed,
- * so a reopened host is noticed).
+ * Whether an op reads Reddit's web pages before anything else.
+ * @deprecated Ask {@link routeOrder}.
  */
-export function routesToTry(account: string, op: RouteOp): SearchRoute[] {
-  const order = routeOrder(op);
-  const live = order.filter((r) => !isRouteCooling(account, op, r));
-  return live.length ? live : order.slice(0, 1);
+export function pageFirst(op: RouteOp, account?: string): boolean {
+  return routeOrder(op, account)[0] === "page";
+}
+
+/** @deprecated The "Web pages" preference: use {@link readPreference}. */
+export function pagesFirst(): boolean {
+  return readPreference() === "page";
+}
+
+/** @deprecated Use {@link setReadPreference}. */
+export function setPagesFirst(on: boolean): void {
+  setReadPreference(on ? "page" : "auto");
+}
+
+// --- Remote orders -----------------------------------------------------------
+
+/** One remote order, keeping only the routes this op may use. */
+function validOrder(op: RouteOp, routes: unknown): RouteId[] | undefined {
+  if (!Array.isArray(routes)) return undefined;
+  const ok = routes.filter(
+    (r): r is RouteId =>
+      typeof r === "string" &&
+      (isJsonHost(r) ||
+        (r === "gql" && GQL_OPS.includes(op)) ||
+        (r === "page" && PAGE_OPS.includes(op))),
+  );
+  const unique = [...new Set(ok)];
+  return unique.length ? unique : undefined;
+}
+
+function validOrders(raw: unknown, writes: boolean): Orders {
+  const out: Orders = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, routes] of Object.entries(raw)) {
+    // A write's own order takes the routes every write may use.
+    const op = writes && isWriteKey(key) ? "write" : key;
+    if (!(ROUTE_OPS as readonly string[]).includes(op)) continue;
+    if (!writes && op === "write") continue;
+    const order = validOrder(op as RouteOp, routes);
+    if (order) out[key as RouteOp | WriteKey] = order;
+  }
+  return out;
 }
 
 /**
- * Install remotely fetched orders. Validates: known ops only, known routes
- * only, `page` only for search, listings and threads, no duplicates, at
- * least one route. Invalid
- * entries are dropped. `{}` restores the built-in order.
+ * Install remotely fetched orders. Validates:
+ *  - `ops` (signed in, and every write): known ops, or `write:<endpoint>`
+ *    for one write;
+ *  - `guestOps` (signed out): known ops but no writes, since guests don't
+ *    write;
+ *  - in each order: JSON hosts, `gql` for any op but `other`, `page` only
+ *    for search, listings, threads, profiles and writes; no duplicates, at
+ *    least one route.
+ * Invalid entries are dropped. `{}` restores the built-in orders. The
+ * file's `gql` section (app API documents) isn't read here:
+ * app/redditRoutesRemote.ts hands it to gql/operations.ts.
  */
 export function setRouteOverrides(raw: unknown): void {
-  const next: Partial<Record<RouteOp, SearchRoute[]>> = {};
-  const ops =
+  const file =
     raw && typeof raw === "object"
-      ? ((raw as { ops?: unknown }).ops as Record<string, unknown> | undefined)
-      : undefined;
-  if (ops && typeof ops === "object") {
-    for (const [op, routes] of Object.entries(ops)) {
-      if (!(ROUTE_OPS as readonly string[]).includes(op)) continue;
-      if (!Array.isArray(routes)) continue;
-      const ok = routes.filter(
-        (r): r is SearchRoute =>
-          r === "www" ||
-          r === "oauth" ||
-          r === "old" ||
-          (r === "page" && PAGE_OPS.includes(op as RouteOp)),
-      );
-      const unique = [...new Set(ok)];
-      if (unique.length) next[op as RouteOp] = unique;
-    }
-  }
-  overrides = next;
+      ? (raw as { ops?: unknown; guestOps?: unknown })
+      : {};
+  overrides = validOrders(file.ops, true);
+  guestOverrides = validOrders(file.guestOps, false);
 }
 
-/** Report route events (blocked / cooled / fallback that answered). */
+/** Report route events (blocked / cooled / fallback that answered / …). */
 export function setRouteEventHandler(fn?: (e: RouteEvent) => void): void {
   onEvent = fn;
 }
 
-/** Per op: the host a request would try first now, and the hosts cooling. */
+/**
+ * Per op: the route a request would try first now, the first route of the
+ * built-in order for this session (a guest's isn't www), and the routes
+ * cooling.
+ */
 export function routeSnapshot(
   account: string,
-): { op: RouteOp; first: SearchRoute; cooling: SearchRoute[] }[] {
+): { op: RouteOp; first: RouteId; usual: RouteId; cooling: RouteId[] }[] {
+  const guest = isGuestAccountId(account);
   return ROUTE_OPS.map((op) => ({
     op,
     first: routesToTry(account, op)[0],
-    cooling: routeOrder(op).filter((r) => isRouteCooling(account, op, r)),
+    usual: defaultOrder(op, guest && gqlOrders)[0],
+    cooling: routeOrder(op, account).filter((r) =>
+      isRouteCooling(account, op, r),
+    ),
   }));
 }
 
 /** Forget every block and cooldown (Settings → About: "Retry all hosts"). */
 export function clearRouteHealth(): void {
-  const keep = pagesFirst();
+  const keep = readPreference();
   try {
     getStore().clear();
   } catch {
     /* best-effort */
   }
-  if (keep) setPagesFirst(true);
+  if (keep !== "auto") setReadPreference(keep);
 }
 
-/** Test seam: a store, a clock, and a clean slate. */
+/**
+ * Test seam: a store, a clock, and a clean slate. `gqlOrders` turns the
+ * built-in orders that name the app API on.
+ */
 export function __resetRoutesForTests(
   opts: {
     store?: RouteStore;
     now?: () => number;
+    gqlOrders?: boolean;
   } = {},
 ): void {
   store = opts.store ?? null;
   now = opts.now ?? Date.now;
+  gqlOrders = opts.gqlOrders ?? GQL_ORDERS_ON;
   overrides = {};
+  guestOverrides = {};
   onEvent = undefined;
   reported.clear();
   try {
@@ -399,16 +737,31 @@ export function __resetRoutesForTests(
 const WWW_PREFIX = `${HOSTS.www}/`;
 
 /** `url` with its www host swapped for `route`'s. */
-export function rehost(url: string, route: RedditRoute): string {
+export function rehost(url: string, route: JsonHost): string {
   return url.startsWith(WWW_PREFIX)
     ? `${HOSTS[route]}${url.slice(HOSTS.www.length)}`
     : url;
+}
+
+/** The request without the options only the routed transport reads. */
+function plainOptions(options: RequestOptions): RequestOptions {
+  const {
+    routes: _routes,
+    onRoute: _onRoute,
+    routeKey: _routeKey,
+    ...rest
+  } = options;
+  return rest;
 }
 
 /**
  * `inner` with every routable request (a JSON GET to www.reddit.com) sent
  * through the route table for `account()`'s session. Everything else passes
  * straight through.
+ *
+ * The route runner names the hosts itself (`options.routes`, already minus
+ * the cooling ones) and reports its own fallbacks; `options.onRoute` tells
+ * it which host answered.
  */
 export function routedTransport(
   inner: RedditTransport,
@@ -423,29 +776,37 @@ export function routedTransport(
     const method = (options.method ?? "GET").toUpperCase();
     if (method === "POST" && url.startsWith(`${WWW_PREFIX}api/`))
       return routedWrite<T>(inner, url, options, account(), opts);
+    const plain = plainOptions(options);
     if (
       method !== "GET" ||
       options.parse === "text" ||
       !url.startsWith(WWW_PREFIX)
     )
-      return inner.request<T>(url, options);
+      return inner.request<T>(url, plain);
     const path = url.slice(HOSTS.www.length);
     const op = classifyPath(path);
     const who = account();
-    const json = (rs: readonly SearchRoute[]) =>
-      rs.filter((r): r is RedditRoute => r !== "page");
-    let routes = json(routesToTry(who, op));
+    const explicit = options.routes;
+    let routes: JsonHost[] = explicit
+      ? [...explicit]
+      : routesToTry(who, op).filter(isJsonHost);
     // Every JSON host is cooling: still probe the first one.
-    if (!routes.length) routes = json(routeOrder(op)).slice(0, 1);
-    if (!routes.length) return inner.request<T>(url, options);
+    if (!routes.length)
+      routes = routeOrder(op, who).filter(isJsonHost).slice(0, 1);
+    if (!routes.length) return inner.request<T>(url, plain);
     let first: unknown;
     for (const [i, route] of routes.entries()) {
       try {
-        const res = await inner.request<T>(rehost(url, route), options);
+        const res = await inner.request<T>(rehost(url, route), plain);
         noteRouteOk(who, op, route);
-        if (i > 0) report({ op, route, outcome: "fallback_ok" });
+        options.onRoute?.(route);
+        if (i > 0 && !explicit)
+          reportRouteEvent({ op, route, outcome: "fallback_ok" });
         return res;
       } catch (e) {
+        // Nothing was sent (no session for a signed-in read): every host
+        // would say the same, and none of them refused.
+        if (isPreflight(e)) throw e;
         if (!isRouteBlock(e) || options.signal?.aborted) throw e;
         first ??= e;
         noteRouteBlocked(
@@ -468,8 +829,17 @@ export function routedTransport(
 }
 
 export interface RoutedOptions {
-  /** A cookie of the web session (the oauth write route needs token_v2). */
+  /**
+   * A cookie of the web session. The oauth write route sends the raw
+   * `token_v2` when there's no {@link bearer}.
+   * @deprecated The jar's token_v2 can be stale or a guest's: use bearer.
+   */
   cookie?: (name: string) => Promise<string | undefined>;
+  /**
+   * A fresh signed-in token_v2 for the oauth write route; undefined skips
+   * that route without sending anything. Wins over `cookie`.
+   */
+  bearer?: () => Promise<string | undefined>;
 }
 
 /**
@@ -485,15 +855,18 @@ const SAME_ORIGIN_HEADERS = {
 };
 
 /**
- * A classic write (POST www /api/<x>): www with the cookie + modhash, then
+ * A classic write (POST www /api/*): www with the cookie + modhash, then
  * oauth.reddit.com with the same form and the session's own `token_v2` as
  * bearer (no modhash). Reports say it takes classic writes that www turns
- * away (Apollo-Reborn #1298/#1311). Health is kept per endpoint
- * ("write:vote", "write:compose", …): /api/compose 401ing for cookies
- * (reported Oct 2026) mustn't send votes elsewhere. Only a clear refusal
- * falls through. A timeout, lost signal or rate limit never resends a
- * write that may have landed. The web app's own GraphQL / forms, the
- * third route, are the adapter's (they need to know what the write means).
+ * away (Apollo-Reborn #1298/#1311). Health is kept per write ("write:vote",
+ * "write:compose", …; `options.routeKey`, else the endpoint in the URL):
+ * /api/compose 401ing for cookies (reported Oct 2026) mustn't send votes
+ * elsewhere. A write moves to oauth only when www provably didn't take it
+ * ({@link writeMayFallThrough}): a timeout, lost signal or rate limit
+ * never resends one that may have landed, and neither does an unreadable
+ * answer to a write that mustn't happen twice (`idempotent: false`). The
+ * app API and the web app, the routes after these, are the adapter's (they
+ * need to know what the write means).
  */
 async function routedWrite<T>(
   inner: RedditTransport,
@@ -506,42 +879,58 @@ async function routedWrite<T>(
     .slice(`${WWW_PREFIX}api/`.length)
     .split("?")[0]
     .replace(/\.json$/, "");
+  // A write not named in WRITE_ENDPOINTS gets the order every write has.
+  const key = (options.routeKey ?? `write:${endpoint}`) as WriteKey;
+  const plain = plainOptions(options);
   // Signed out there's nothing to route: the transport's own refusal.
   if (options.requireAuth && !options.auth?.modhash)
-    return inner.request<T>(url, options);
-  const key = `write:${endpoint}` as RouteOp;
-  const order = routeOrder("write").filter(
-    (r): r is RedditRoute => r === "www" || r === "oauth",
+    return inner.request<T>(url, plain);
+  const order = (options.routes ?? routeOrder(key, who)).filter(
+    (r): r is "www" | "oauth" => r === "www" || r === "oauth",
   );
   const live = order.filter((r) => !isRouteCooling(who, key, r));
   const routes = live.length ? live : order.slice(0, 1);
+  if (!routes.length)
+    throw preflight(new ForbiddenError("No classic route for this write."));
+  const idempotent = options.idempotent !== false;
   let first: unknown;
+  let skipped: unknown;
   for (const [i, route] of routes.entries()) {
     try {
       let res: T;
       if (route === "www") {
         res = await inner.request<T>(url, {
-          ...options,
-          headers: { ...SAME_ORIGIN_HEADERS, ...options.headers },
+          ...plain,
+          headers: { ...SAME_ORIGIN_HEADERS, ...plain.headers },
         });
       } else {
-        const token = await opts.cookie?.("token_v2");
-        if (!token) throw new NotAuthenticatedError("No web token.");
+        const token = opts.bearer
+          ? await opts.bearer()
+          : await opts.cookie?.("token_v2");
+        if (!token) throw preflight(new NotAuthenticatedError("No web token."));
         res = await inner.request<T>(rehost(url, "oauth"), {
-          ...options,
+          ...plain,
           requireAuth: false,
           auth: {},
-          headers: { ...options.headers, Authorization: `Bearer ${token}` },
+          headers: { ...plain.headers, Authorization: `Bearer ${token}` },
         });
       }
       noteRouteOk(who, key, route);
-      if (i > 0) report({ op: key, route, outcome: "fallback_ok" });
+      options.onRoute?.(route);
+      if (i > 0 && !options.routes)
+        reportRouteEvent({ op: key, route, outcome: "fallback_ok" });
       return res;
     } catch (e) {
-      if (!isRouteBlock(e) || options.signal?.aborted) throw e;
+      if (options.signal?.aborted) throw e;
+      if (isPreflight(e)) {
+        skipped ??= e;
+        continue;
+      }
+      if (isRouteBlock(e))
+        noteRouteBlocked(who, key, route, (e as { code?: string }).code);
+      if (!writeMayFallThrough(e, idempotent, options.signal)) throw e;
       first ??= e;
-      noteRouteBlocked(who, key, route, (e as { code?: string }).code);
     }
   }
-  throw first;
+  throw first ?? skipped;
 }

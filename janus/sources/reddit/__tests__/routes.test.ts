@@ -1,26 +1,37 @@
 import {
   ForbiddenError,
+  NotAuthenticatedError,
   NotFoundError,
   ParseError,
   RateLimitError,
 } from "../../../core/errors";
+import { preflight } from "../routeMarks";
 import {
   COOLDOWN_BASE_MS,
   COOLDOWN_MAX_MS,
+  GUEST_ROUTES,
   __resetRoutesForTests,
   classifyPath,
+  clearRouteHealth,
+  isGuestAccountId,
   isRouteCooling,
   noteEmptyPage,
   noteRouteBlocked,
   noteRouteOk,
+  pagesFirst,
+  readPreference,
+  reportRouteEvent,
   routeOrder,
+  routeSnapshot,
   routedTransport,
   routesToTry,
+  setReadPreference,
   setRouteEventHandler,
   setRouteOverrides,
   type RouteEvent,
+  type RouteStore,
 } from "../routes";
-import type { RedditTransport } from "../transport";
+import type { RedditTransport, RequestOptions } from "../transport";
 
 let t = 1_000_000;
 beforeEach(() => {
@@ -29,6 +40,7 @@ beforeEach(() => {
 });
 
 const ME = "reddit:www.reddit.com:user:me";
+const GUEST = "reddit:www.reddit.com:user:__guest__";
 
 describe("classifyPath", () => {
   it.each([
@@ -121,6 +133,13 @@ describe("setRouteOverrides", () => {
     // The page route exists only for search, feeds and threads.
     expect(routeOrder("info")).toEqual(["old"]);
     expect(routeOrder("multi")).toEqual(["www", "oauth", "old"]);
+    setRouteOverrides({
+      version: 1,
+      ops: { listing: ["gql", "www"], other: ["gql", "www"] },
+    });
+    // The app API may serve any op but `other`.
+    expect(routeOrder("listing")).toEqual(["gql", "www"]);
+    expect(routeOrder("other")).toEqual(["www"]);
     setRouteOverrides({});
     expect(routeOrder("listing")).toEqual(["www", "oauth", "old", "page"]);
     setRouteOverrides("garbage");
@@ -223,6 +242,340 @@ describe("noteEmptyPage", () => {
     noteEmptyPage("listing", "x".repeat(60_000));
     expect(events).toEqual([
       { op: "listing", route: "page", outcome: "empty_page" },
+    ]);
+  });
+});
+
+describe("orders with the app API", () => {
+  beforeEach(() => __resetRoutesForTests({ now: () => t, gqlOrders: true }));
+
+  it("signed out reads lead with the app API; signed in it backs up www and oauth", () => {
+    expect(isGuestAccountId(GUEST)).toBe(true);
+    expect(isGuestAccountId(ME)).toBe(false);
+    expect(isGuestAccountId("guest")).toBe(false);
+    expect(routeOrder("listing", GUEST)).toEqual(GUEST_ROUTES.listing);
+    expect(routeOrder("listing", ME)).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "old",
+      "page",
+    ]);
+    // No account: the signed-in order, as before.
+    expect(routeOrder("search")).toEqual(["oauth", "gql", "old", "page"]);
+    expect(routeOrder("write", GUEST)).toEqual(["www", "oauth", "gql", "page"]);
+  });
+
+  it("validates each remote section on its own", () => {
+    setRouteOverrides({
+      version: 1,
+      ops: {
+        listing: ["gql", "www", "gql", "evil.example", "oauth"],
+        info: ["page", "gql", "oauth"],
+        write: ["www", "gql", "oauth", "page"],
+        "write:comment": ["www", "page", "gql"],
+        "write:vote": ["gql", "www"],
+        "write:frobnicate": ["www"],
+        "write:": ["www"],
+        nonsense: ["gql"],
+      },
+      guestOps: {
+        search: ["page", "gql"],
+        listing: ["gql", "page"],
+        "write:vote": ["page"],
+        write: ["page"],
+      },
+    });
+    expect(routeOrder("listing", ME)).toEqual(["gql", "www", "oauth"]);
+    expect(routeOrder("info", ME)).toEqual(["gql", "oauth"]);
+    expect(routeOrder("write:comment", ME)).toEqual(["www", "page", "gql"]);
+    expect(routeOrder("write:vote", ME)).toEqual(["gql", "www"]);
+    // Every other write takes the order for every write.
+    expect(routeOrder("write:del", ME)).toEqual([
+      "www",
+      "gql",
+      "oauth",
+      "page",
+    ]);
+    // Signed out only the guest orders apply, and guests don't write.
+    expect(routeOrder("search", GUEST)).toEqual(["page", "gql"]);
+    expect(routeOrder("listing", GUEST)).toEqual(["gql", "page"]);
+    expect(routeOrder("info", GUEST)).toEqual(GUEST_ROUTES.info);
+    expect(routeOrder("search", ME)).toEqual(["oauth", "gql", "old", "page"]);
+    expect(routeOrder("write:vote", GUEST)).toEqual(["gql", "www"]);
+
+    setRouteOverrides({ version: 1, ops: ["listing"], guestOps: "x" });
+    expect(routeOrder("listing", ME)).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "old",
+      "page",
+    ]);
+    expect(routeOrder("listing", GUEST)).toEqual(GUEST_ROUTES.listing);
+  });
+
+  it("the snapshot knows each session's usual first route", () => {
+    for (let i = 0; i < 3; i++) noteRouteBlocked(GUEST, "listing", "gql");
+    const guest = routeSnapshot(GUEST).find((s) => s.op === "listing")!;
+    expect(guest).toEqual({
+      op: "listing",
+      first: "page",
+      usual: "gql",
+      cooling: ["gql"],
+    });
+    const me = routeSnapshot(ME).find((s) => s.op === "search")!;
+    expect(me).toMatchObject({ first: "oauth", usual: "oauth" });
+  });
+});
+
+describe("until the app API is wired, the built-in orders leave it out", () => {
+  it("for everyone, signed in or not", () => {
+    expect(routeOrder("listing", ME)).toEqual(["www", "oauth", "old", "page"]);
+    expect(routeOrder("listing", GUEST)).toEqual([
+      "www",
+      "oauth",
+      "old",
+      "page",
+    ]);
+    expect(routeOrder("write")).toEqual(["www", "oauth", "page"]);
+    expect(routeSnapshot(GUEST).every((s) => s.usual !== "gql")).toBe(true);
+  });
+});
+
+describe("Read Reddit through", () => {
+  const memory = (): RouteStore & { map: Map<string, string> } => {
+    const map = new Map<string, string>();
+    return {
+      map,
+      get: (k) => map.get(k),
+      set: (k, v) => void map.set(k, v),
+      clear: () => map.clear(),
+    };
+  };
+
+  it("carries 'Read web pages first' over once, and Retry all hosts keeps it", () => {
+    const store = memory();
+    __resetRoutesForTests({ store, gqlOrders: true });
+    store.map.set("pref:pagesFirst", "1");
+    expect(readPreference()).toBe("page");
+    expect(store.map.get("pref:readFirst")).toBe("page");
+    expect(pagesFirst()).toBe(true);
+    noteRouteBlocked(ME, "listing", "www");
+    clearRouteHealth();
+    expect(readPreference()).toBe("page");
+    expect(store.map.has(`${ME.toLowerCase()}|listing|www`)).toBe(false);
+
+    setReadPreference("gql");
+    expect(pagesFirst()).toBe(false);
+    expect(routeOrder("listing", ME)).toEqual([
+      "gql",
+      "www",
+      "oauth",
+      "old",
+      "page",
+    ]);
+    // An op without the app API keeps its order.
+    expect(routeOrder("other", ME)).toEqual(["www", "oauth", "old"]);
+    expect(routeOrder("write:vote", ME)).toEqual([
+      "www",
+      "oauth",
+      "gql",
+      "page",
+    ]);
+    setReadPreference("auto");
+    store.map.set("pref:pagesFirst", "1");
+    expect(readPreference()).toBe("auto");
+  });
+});
+
+describe("reportRouteEvent", () => {
+  it("reports each app API op's outcome once, by its code", () => {
+    const events: RouteEvent[] = [];
+    setRouteEventHandler((e) => events.push(e));
+    const dead = (code: string): RouteEvent => ({
+      op: "search",
+      route: "gql",
+      outcome: "hash_dead",
+      code,
+    });
+    reportRouteEvent(dead("SearchPosts:c3d31b88"));
+    reportRouteEvent(dead("SearchPeople:db3607c1"));
+    reportRouteEvent(dead("SearchPosts:c3d31b88"));
+    reportRouteEvent({
+      op: "search",
+      route: "www",
+      outcome: "blocked",
+      code: "A",
+    });
+    reportRouteEvent({
+      op: "search",
+      route: "www",
+      outcome: "blocked",
+      code: "B",
+    });
+    expect(events.map((e) => e.code)).toEqual([
+      "SearchPosts:c3d31b88",
+      "SearchPeople:db3607c1",
+      "A",
+    ]);
+  });
+});
+
+describe("routedTransport, run by the route runner", () => {
+  const recording = (
+    respond: (url: string, opts: RequestOptions) => unknown,
+  ) => {
+    const calls: { url: string; opts: RequestOptions }[] = [];
+    const inner = {
+      request: async (url: string, opts: RequestOptions = {}) => {
+        calls.push({ url, opts });
+        const r = respond(url, opts);
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    } as unknown as RedditTransport;
+    return { inner, calls };
+  };
+
+  it("tries exactly the hosts it's given, tells which answered, and keeps that to itself", async () => {
+    // Cooling, but the runner has already decided: no filter here.
+    for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", "old");
+    const events: RouteEvent[] = [];
+    setRouteEventHandler((e) => events.push(e));
+    const { inner, calls } = recording((u) =>
+      u.startsWith("https://oauth.") ? new ForbiddenError() : { ok: 1 },
+    );
+    const answered: string[] = [];
+    await routedTransport(inner, () => ME).request(
+      "https://www.reddit.com/r/pics/hot.json",
+      { routes: ["oauth", "old"], onRoute: (h) => answered.push(h) },
+    );
+    expect(calls.map((c) => new URL(c.url).host)).toEqual([
+      "oauth.reddit.com",
+      "old.reddit.com",
+    ]);
+    expect(answered).toEqual(["old"]);
+    expect(events.map((e) => e.outcome)).toEqual(["blocked"]);
+    for (const c of calls) {
+      expect(c.opts).not.toHaveProperty("routes");
+      expect(c.opts).not.toHaveProperty("onRoute");
+      expect(c.opts).not.toHaveProperty("routeKey");
+    }
+  });
+
+  it("a request that sent nothing isn't a block, and goes no further", async () => {
+    const { inner, calls } = recording(() =>
+      preflight(new NotAuthenticatedError()),
+    );
+    await expect(
+      routedTransport(inner, () => ME).request(
+        "https://www.reddit.com/message/inbox.json",
+      ),
+    ).rejects.toBeInstanceOf(NotAuthenticatedError);
+    expect(calls).toHaveLength(1);
+    noteRouteBlocked(ME, "inbox", "www");
+    noteRouteBlocked(ME, "inbox", "www");
+    expect(isRouteCooling(ME, "inbox", "www")).toBe(false);
+  });
+
+  it("strips the runner's options from requests it doesn't route", async () => {
+    const { inner, calls } = recording(() => "<html></html>");
+    await routedTransport(inner, () => ME).request(
+      "https://www.reddit.com/svc/shreddit/search/?q=x",
+      { parse: "text", routes: ["www"], onRoute: () => {} },
+    );
+    expect(calls[0].opts).not.toHaveProperty("routes");
+    expect(calls[0].opts).not.toHaveProperty("onRoute");
+  });
+});
+
+describe("routedWrite", () => {
+  const signedIn = { requireAuth: true, auth: { modhash: "mh" } };
+  const writer = (
+    respond: (url: string, opts: RequestOptions) => unknown,
+    opts: Parameters<typeof routedTransport>[2] = {},
+  ) => {
+    const calls: { url: string; opts: RequestOptions }[] = [];
+    const inner = {
+      request: async (url: string, o: RequestOptions = {}) => {
+        calls.push({ url, opts: o });
+        const r = respond(url, o);
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    } as unknown as RedditTransport;
+    return { routed: routedTransport(inner, () => ME, opts), calls };
+  };
+
+  it("sends oauth a fresh signed-in token rather than the jar's", async () => {
+    const { routed, calls } = writer(
+      (u) => (u.startsWith("https://www.") ? new ForbiddenError() : {}),
+      { cookie: async () => "stale", bearer: async () => "fresh" },
+    );
+    await routed.request("https://www.reddit.com/api/vote", {
+      method: "POST",
+      ...signedIn,
+    });
+    expect(calls[1].opts.headers?.Authorization).toBe("Bearer fresh");
+  });
+
+  it("with no token, oauth is skipped without a mark against it", async () => {
+    const first = new ForbiddenError("www said no");
+    const { routed, calls } = writer(() => first, {
+      bearer: async () => undefined,
+    });
+    for (let i = 0; i < 3; i++)
+      await expect(
+        routed.request("https://www.reddit.com/api/vote", {
+          method: "POST",
+          ...signedIn,
+        }),
+      ).rejects.toBe(first);
+    expect(calls).toHaveLength(3);
+    expect(isRouteCooling(ME, "write:vote", "oauth")).toBe(false);
+    expect(isRouteCooling(ME, "write:vote", "www")).toBe(true);
+  });
+
+  it("keeps health under the key it's given", async () => {
+    const { routed } = writer(() => new ForbiddenError(), {
+      cookie: async () => "tv2",
+    });
+    for (let i = 0; i < 3; i++)
+      await routed
+        .request("https://www.reddit.com/api/multi/user/me/m/x", {
+          method: "POST",
+          ...signedIn,
+          routeKey: "write:multi",
+        })
+        .catch(() => {});
+    expect(isRouteCooling(ME, "write:multi", "www")).toBe(true);
+  });
+
+  it("never resends a write that mustn't land twice after an answer it can't read", async () => {
+    const { routed, calls } = writer(
+      () => new ParseError("Reddit sent a web page."),
+      { cookie: async () => "tv2" },
+    );
+    await expect(
+      routed.request("https://www.reddit.com/api/comment", {
+        method: "POST",
+        ...signedIn,
+        idempotent: false,
+      }),
+    ).rejects.toBeInstanceOf(ParseError);
+    expect(calls.map((c) => new URL(c.url).host)).toEqual(["www.reddit.com"]);
+
+    calls.length = 0;
+    await routed
+      .request("https://www.reddit.com/api/vote", {
+        method: "POST",
+        ...signedIn,
+      })
+      .catch(() => {});
+    expect(calls.map((c) => new URL(c.url).host)).toEqual([
+      "www.reddit.com",
+      "oauth.reddit.com",
     ]);
   });
 });

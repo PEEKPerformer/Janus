@@ -1,8 +1,4 @@
-import {
-  DEFAULT_ROUTES,
-  type RouteOp,
-  type SearchRoute,
-} from "../sources/reddit/routes";
+import type { RouteId, RouteOp } from "../sources/reddit/routes";
 
 /**
  * Settings → About → Network: which Reddit host each kind of read uses now
@@ -24,18 +20,31 @@ const OP_LABEL: Record<RouteOp, string> = {
   write: "actions",
 };
 
-const HOST_LABEL: Record<SearchRoute, string> = {
+const HOST_LABEL: Record<RouteId, string> = {
   www: "www",
   oauth: "oauth",
   old: "old",
+  gql: "app API",
   page: "web pages",
 };
 
-type Snapshot = { op: RouteOp; first: SearchRoute; cooling: SearchRoute[] }[];
+/**
+ * routes.routeSnapshot: per op, the route tried first now, the first route
+ * of the session's built-in order, and the routes cooling down.
+ */
+type Snapshot = {
+  op: RouteOp;
+  first: RouteId;
+  usual: RouteId;
+  cooling: RouteId[];
+}[];
 
-/** "All normal" or "2 rerouted · 1 host cooling". */
+/**
+ * "All normal" or "2 rerouted · 1 host cooling". A reroute is an op off its
+ * session's own built-in order, so a guest's usual route isn't one.
+ */
 export function routeValueLabel(snap: Snapshot): string {
-  const moved = snap.filter((s) => s.first !== DEFAULT_ROUTES[s.op][0]);
+  const moved = snap.filter((s) => s.first !== s.usual);
   const cooling = snap.reduce((n, s) => n + s.cooling.length, 0);
   if (!moved.length && !cooling) return "All normal";
   return [
