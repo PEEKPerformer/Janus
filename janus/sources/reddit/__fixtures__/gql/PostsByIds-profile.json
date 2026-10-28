@@ -1,0 +1,2237 @@
+{
+ "data": {
+  "postsInfoByIds": [
+   {
+    "__typename": "ProfilePost",
+    "adSupplementaryTextRichtext": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "spez",
+       "prefixedUsername": "u/spez",
+       "username": "spez"
+      },
+      "verificationStatus": "PROFILE_VERIFIED"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_all_seeing_upvote",
+       "name": "All Seeing Upvote",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/All_Seeing_Upvote_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/All_Seeing_Upvote_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/All_Seeing_Upvote_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/All_Seeing_Upvote_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/All_Seeing_Upvote_64.png"
+       },
+       "tags": [
+        "award:legacy",
+        "award:sort:1170"
+       ]
+      },
+      "total": 1
+     },
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_diamonds_are_forever",
+       "name": "Diamonds are Forever",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://www.redditstatic.com/marketplace-assets/v1/core/awards/diamonds_forever_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://www.redditstatic.com/marketplace-assets/v1/core/awards/diamonds_forever_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://www.redditstatic.com/marketplace-assets/v1/core/awards/diamonds_forever_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://www.redditstatic.com/marketplace-assets/v1/core/awards/diamonds_forever_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://www.redditstatic.com/marketplace-assets/v1/core/awards/diamonds_forever_64.png"
+       },
+       "tags": [
+        "award:sort:1180",
+        "award:legacy"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "callToAction": null,
+    "collectionsHeroCard": null,
+    "commentCount": 487,
+    "content": {
+     "html": "Hi everyone,\nLast May, I shared how we were building Reddit for its next chapter. I owe you an update, including a few changes I know some people will have strong opinions about.\nWhile we’ve made upgrades to the platform over the last 21 years, we need to continually evolve to meet the rising expectations of everyone—mods, users, developers. Namely, starting and moderating a community should be easier than it is today. New users should be able to easily discover and participate in communities they’re interested in. And we need to make it harder for bad actors to scrape and sell Reddit data.\nWhere we’re heading\nTo thrive for another 21 years (and hopefully more), we need to rethink some of our legacy systems. None of this is changing today. We’re sharing with you early because we need your input to get it right.\nHere’s what’s on the table:\nOld Reddit: I know I said last year that we wouldn’t be sunsetting Old Reddit (I even made a meme about it, which r/agedlikemilk), but the reality is we’re getting to that time where we need to make some changes. There are four groups of people who use Old Reddit: OG users ❤️, OG mods ❤️, Admins ❤️, and everyone who spams, scrapes, or does anything bad on Reddit 🖕. In order to protect our platform, business, and users, we will need to do something. Actually, a lot of somethings. We have options: We can limit access, migrate important uses, or rebuild it on a modern tech stack, and I think we’ll probably do all of the above.\nI love Old Reddit. It’s the platform I largely built—as a kid, 21 years ago—that somehow turned into the amazing platform and company we have today. We will preserve as much of it as we can. My dream would be to recreate the UI, if not the guts, including the HTML+CSS itself, on a modern foundation so it can live on (note: Between when I wrote this and when I posted it, u/keysersosa made a demo of exactly this approach. Fingers crossed.).\nOne thing we can do in the short term to mitigate the bad behavior we see Old Reddit used for is to limit access to logged-in users and mods, and migrate critical bots and mod workflows. This will give us some time to plan the more complex follow-up steps.\nAutomod: This has been one of the most important mod tools. But it’s also hard to learn, hard to maintain, and heavily dependent on brittle keyword matching, regex, and inherited configurations that only a few people on a mod team, if any, understand. We can do better.\nWe’re building new systems, including giving mods LLMs and AI-assisted tools to help them tackle their low-hanging (but time-consuming) fruit, so they can spend more time cultivating their community and less time policing. u/Go_JasonWaterfalls will share more in r/modnews today.\nPublic API: Reddit’s public API wasn’t designed for today’s scale, automated abuse, or commercial scraping. We want useful bots, community tools, and good-faith developers to have a clear, well-supported way to build on Reddit. We don’t want bad actors to scrape Reddit indiscriminately, resell its data, or use it without accountability. \nTo ensure a safe and secure Reddit, we're working with developers to build exclusively on Reddit's Developer Platform. u/KeyserSosa will share more in r/redditdev today.\nHow people find and contribute to communities: New users should be able to easily find relevant communities, understand their rules and norms, and make useful contributions. Today, new users encounter invisible barriers like account age and karma thresholds, unclear removals, and poor community discovery. \nThose safeguards exist for good reasons, including spam, brigading, and ban evasion. Our goal here is to improve Reddit’s systems and moderation tools so communities can rely less on blunt limits like karma and account age, and more on stronger abuse prevention built into the systems they use. This will make it easier for genuine new users to participate and easier for mods to welcome them with confidence.\nHow we’ll do this\nWe know announcements about APIs and legacy products come with some baggage. “Trust us” isn’t good enough. If we’re asking you to move to something new, it has to be at parity or better in practice, not just in theory. Here are the principles we'll use across this work:\nNone of this is changing now or has a set end date\nWe won’t remove major capabilities before there is a credible replacement\nWe’ll work directly with the mods, developers, and communities that depend on these systems\nWe’ll share milestones along the way before any of these changes land\nWe’ll judge success by outcomes: better tools, less abuse, less mod work, and healthier communities\nWhat we need from you\nDevelopers: If you build or maintain an app, register it and tell us what support would be needed to unblock migration. More on r/redditdev here. LINK\nMods: If your community depends on a bot someone else maintains, tell us that too. And if you want to test new tooling, sign up for the Mod Early Access program. More on r/modnews here. LINK\nEveryone: If you want to give us feedback as we work on any of the changes we’ve mentioned, sign up here. \nOur motivation behind all these changes is to make Reddit better for our users, mods, and communities who make Reddit what it is, and to limit the impact from those who take advantage of our platform or abuse our users and communities. \nWe’re sharing this early so that the people who use these systems can help shape what comes next and ensure these changes make Reddit better for everyone.\n- u/spez\nedit: added links",
+     "markdown": "Hi everyone,\n\nLast May, I shared how we were building Reddit for its [next chapter](https://www.reddit.com/user/spez/comments/1kfciml/reddits_next_chapter_smarter_easier_still_human/). I owe you an update, including a few changes I know some people will have strong opinions about.\n\nWhile we’ve made upgrades to the platform over the last [21 years](https://www.reddit.com/user/spez/comments/1u7hraf/21_years_of_reddit/), we need to continually evolve to meet the rising expectations of everyone—mods, users, developers. Namely, starting and moderating a community should be easier than it is today. New users should be able to easily discover and participate in communities they’re interested in. And we need to make it harder for bad actors to scrape and sell Reddit data.\n\n# Where we’re heading\n\nTo thrive for another 21 years (and hopefully more), we need to rethink some of our legacy systems. None of this is changing today. We’re sharing with you early because we need your input to get it right.\n\nHere’s what’s on the table:\n\n**Old Reddit:** I know I said [last year](https://www.reddit.com/user/spez/comments/1kfciml/reddits_next_chapter_smarter_easier_still_human/) that we wouldn’t be sunsetting Old Reddit (I even made a [meme](https://www.reddit.com/media?url=https%3A%2F%2Fcf.preview.redd.it%2Freddits-next-chapter-smarter-easier-still-human-v0-prh1c0ewzyye1.png%3Fwidth%3D1080%26format%3Dpng%26auto%3Dwebp%26s%3Da7c0c1232475b695897ad9f226f6c4b50f1bef15) about it, which [r/agedlikemilk](https://www.reddit.com/r/agedlikemilk/)), but the reality is we’re getting to that time where we need to make some changes. There are four groups of people who use Old Reddit: OG users ❤️, OG mods ❤️, Admins ❤️, and everyone who spams, scrapes, or does anything bad on Reddit 🖕. In order to protect our platform, business, and users, we will need to do something. Actually, a lot of somethings. We have options: We can limit access, migrate important uses, or rebuild it on a modern tech stack, and I think we’ll probably do all of the above.\n\nI love Old Reddit. It’s the platform I largely built—as a kid, 21 years ago—that somehow turned into the amazing platform and company we have today. We will preserve as much of it as we can. My dream would be to recreate the UI, if not the guts, including the HTML+CSS itself, on a modern foundation so it can live on (note: Between when I wrote this and when I posted it, u/keysersosa made a demo of exactly this approach. Fingers crossed.).\n\nOne thing we can do in the short term to mitigate the bad behavior we see Old Reddit used for is to limit access to logged-in users and mods, and migrate critical bots and mod workflows. This will give us some time to plan the more complex follow-up steps.\n\n**Automod:** This has been one of the most important mod tools. But it’s also hard to learn, hard to maintain, and heavily dependent on brittle keyword matching, regex, and inherited configurations that only a few people on a mod team, if any, understand. We can do better.\n\nWe’re building new systems, including giving mods LLMs and AI-assisted tools to help them tackle their low-hanging (but time-consuming) fruit, so they can spend more time cultivating their community and less time policing. u/Go_JasonWaterfalls will share more in r/modnews today.\n\n**Public API:** Reddit’s public API wasn’t designed for today’s scale, automated abuse, or commercial scraping. We want useful bots, community tools, and good-faith developers to have a clear, well-supported way to build on Reddit. We don’t want bad actors to scrape Reddit indiscriminately, resell its data, or use it without accountability. \n\nTo ensure a safe and secure Reddit, we're working with developers to build exclusively on Reddit's Developer Platform. u/KeyserSosa will share more in r/redditdev today.\n\n**How people find and contribute to communities:** New users should be able to easily find relevant communities, understand their rules and norms, and make useful contributions. Today, new users encounter invisible barriers like account age and karma thresholds, unclear removals, and poor community discovery. \n\nThose safeguards exist for good reasons, including spam, brigading, and ban evasion. Our goal here is to improve Reddit’s systems and moderation tools so communities can rely less on blunt limits like karma and account age, and more on stronger abuse prevention built into the systems they use. This will make it easier for genuine new users to participate and easier for mods to welcome them with confidence.\n\n# How we’ll do this\n\nWe know announcements about APIs and legacy products come with some [baggage](https://www.reddit.com/r/place/comments/159lksc/claim_your_i_was_here_ticket/). “Trust us” isn’t good enough. If we’re asking you to move to something new, it has to be at parity or better in practice, not just in theory. Here are the principles we'll use across this work:\n\n* None of this is changing now or has a set end date\n* We won’t remove major capabilities before there is a credible replacement\n* We’ll work directly with the mods, developers, and communities that depend on these systems\n* We’ll share milestones along the way before any of these changes land\n* We’ll judge success by outcomes: better tools, less abuse, less mod work, and healthier communities\n\n# What we need from you\n\n* **Developers:** If you build or maintain an app, [register it](https://developers.reddit.com/app-registration) and tell us what support would be needed to unblock migration. More on r/redditdev here. [LINK](https://www.reddit.com/r/redditdev/comments/1vgbm9c/our_plans_for_the_future_of_reddits_public_data/)\n* **Mods:** If your community depends on a bot someone else maintains, [tell us that too](https://forms.gle/htmmJ1Rbv7fotxLP6). And if you want to test new tooling, [sign up for the Mod Early Access program](https://survey.alchemer.com/s3/8688309/Reddit-Feedback-Roster). More on r/modnews here. [LINK](https://www.reddit.com/r/modnews/comments/1vgbt2j/whats_next_for_mod_tools/)\n* **Everyone:** If you want to give us feedback as we work on any of the changes we’ve mentioned, sign up [here](https://survey.alchemer.com/s3/8688309/Reddit-Feedback-Roster). \n\nOur motivation behind all these changes is to make Reddit better for our users, mods, and communities who make Reddit what it is, and to limit the impact from those who take advantage of our platform or abuse our users and communities. \n\nWe’re sharing this early so that the people who use these systems can help shape what comes next and ensure these changes make Reddit better for everyone.\n\n\\- u/spez\n\nedit: added links",
+     "preview": "Hi everyone, Last May, I shared how we were building Reddit for its next chapter. I owe you an update, including a few changes I know some people will have strong opinions about. While we’ve made upgrades to the platform over the last 21 years, we need to continually evolve to meet the rising expect",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Hi everyone,\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Last May, I shared how we were building Reddit for its \"},{\"e\":\"link\",\"t\":\"next chapter\",\"u\":\"https://www.reddit.com/user/spez/comments/1kfciml/reddits_next_chapter_smarter_easier_still_human/\"},{\"e\":\"text\",\"t\":\". I owe you an update, including a few changes I know some people will have strong opinions about.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"While we\\u2019ve made upgrades to the platform over the last \"},{\"e\":\"link\",\"t\":\"21 years\",\"u\":\"https://www.reddit.com/user/spez/comments/1u7hraf/21_years_of_reddit/\"},{\"e\":\"text\",\"t\":\", we need to continually evolve to meet the rising expectations of everyone\\u2014mods, users, developers. Namely, starting and moderating a community should be easier than it is today. New users should be able to easily discover and participate in communities they\\u2019re interested in. And we need to make it harder for bad actors to scrape and sell Reddit data.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"raw\",\"t\":\"Where we\\u2019re heading\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"e\":\"text\",\"t\":\"To thrive for another 21 years (and hopefully more), we need to rethink some of our legacy systems. None of this is changing today. We\\u2019re sharing with you early because we need your input to get it right.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Here\\u2019s what\\u2019s on the table:\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,11]],\"t\":\"Old Reddit: I know I said \"},{\"e\":\"link\",\"t\":\"last year\",\"u\":\"https://www.reddit.com/user/spez/comments/1kfciml/reddits_next_chapter_smarter_easier_still_human/\"},{\"e\":\"text\",\"t\":\" that we wouldn\\u2019t be sunsetting Old Reddit (I even made a \"},{\"e\":\"link\",\"t\":\"meme\",\"u\":\"https://www.reddit.com/media?url=https%3A%2F%2Fcf.preview.redd.it%2Freddits-next-chapter-smarter-easier-still-human-v0-prh1c0ewzyye1.png%3Fwidth%3D1080%26format%3Dpng%26auto%3Dwebp%26s%3Da7c0c1232475b695897ad9f226f6c4b50f1bef15\"},{\"e\":\"text\",\"t\":\" about it, which \"},{\"e\":\"link\",\"t\":\"r/agedlikemilk\",\"u\":\"https://www.reddit.com/r/agedlikemilk/\"},{\"e\":\"text\",\"t\":\"), but the reality is we\\u2019re getting to that time where we need to make some changes. There are four groups of people who use Old Reddit: OG users \\u2764\\ufe0f, OG mods \\u2764\\ufe0f, Admins \\u2764\\ufe0f, and everyone who spams, scrapes, or does anything bad on Reddit \\ud83d\\udd95. In order to protect our platform, business, and users, we will need to do something. Actually, a lot of somethings. We have options: We can limit access, migrate important uses, or rebuild it on a modern tech stack, and I think we\\u2019ll probably do all of the above.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"I love Old Reddit. It\\u2019s the platform I largely built\\u2014as a kid, 21 years ago\\u2014that somehow turned into the amazing platform and company we have today. We will preserve as much of it as we can. My dream would be to recreate the UI, if not the guts, including the HTML+CSS itself, on a modern foundation so it can live on (note: Between when I wrote this and when I posted it, \"},{\"e\":\"u/\",\"l\":false,\"t\":\"keysersosa\"},{\"e\":\"text\",\"t\":\" made a demo of exactly this approach. Fingers crossed.).\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"One thing we can do in the short term to mitigate the bad behavior we see Old Reddit used for is to limit access to logged-in users and mods, and migrate critical bots and mod workflows. This will give us some time to plan the more complex follow-up steps.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,8]],\"t\":\"Automod: This has been one of the most important mod tools. But it\\u2019s also hard to learn, hard to maintain, and heavily dependent on brittle keyword matching, regex, and inherited configurations that only a few people on a mod team, if any, understand. We can do better.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We\\u2019re building new systems, including giving mods LLMs and AI-assisted tools to help them tackle their low-hanging (but time-consuming) fruit, so they can spend more time cultivating their community and less time policing. \"},{\"e\":\"u/\",\"l\":false,\"t\":\"Go_JasonWaterfalls\"},{\"e\":\"text\",\"t\":\" will share more in \"},{\"e\":\"r/\",\"l\":false,\"t\":\"modnews\"},{\"e\":\"text\",\"t\":\" today.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,11]],\"t\":\"Public API: Reddit\\u2019s public API wasn\\u2019t designed for today\\u2019s scale, automated abuse, or commercial scraping. We want useful bots, community tools, and good-faith developers to have a clear, well-supported way to build on Reddit. We don\\u2019t want bad actors to scrape Reddit indiscriminately, resell its data, or use it without accountability.\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"To ensure a safe and secure Reddit, we're working with developers to build exclusively on Reddit's Developer Platform. \"},{\"e\":\"u/\",\"l\":false,\"t\":\"KeyserSosa\"},{\"e\":\"text\",\"t\":\" will share more in \"},{\"e\":\"r/\",\"l\":false,\"t\":\"redditdev\"},{\"e\":\"text\",\"t\":\" today.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,46]],\"t\":\"How people find and contribute to communities: New users should be able to easily find relevant communities, understand their rules and norms, and make useful contributions. Today, new users encounter invisible barriers like account age and karma thresholds, unclear removals, and poor community discovery.\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Those safeguards exist for good reasons, including spam, brigading, and ban evasion. Our goal here is to improve Reddit\\u2019s systems and moderation tools so communities can rely less on blunt limits like karma and account age, and more on stronger abuse prevention built into the systems they use. This will make it easier for genuine new users to participate and easier for mods to welcome them with confidence.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"raw\",\"t\":\"How we\\u2019ll do this\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"e\":\"text\",\"t\":\"We know announcements about APIs and legacy products come with some \"},{\"e\":\"link\",\"t\":\"baggage\",\"u\":\"https://www.reddit.com/r/place/comments/159lksc/claim_your_i_was_here_ticket/\"},{\"e\":\"text\",\"t\":\". \\u201cTrust us\\u201d isn\\u2019t good enough. If we\\u2019re asking you to move to something new, it has to be at parity or better in practice, not just in theory. Here are the principles we'll use across this work:\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"None of this is changing now or has a set end date\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"We won\\u2019t remove major capabilities before there is a credible replacement\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"We\\u2019ll work directly with the mods, developers, and communities that depend on these systems\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"We\\u2019ll share milestones along the way before any of these changes land\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"We\\u2019ll judge success by outcomes: better tools, less abuse, less mod work, and healthier communities\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"c\":[{\"e\":\"raw\",\"t\":\"What we need from you\"}],\"e\":\"h\",\"l\":1},{\"c\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,11]],\"t\":\"Developers: If you build or maintain an app, \"},{\"e\":\"link\",\"t\":\"register it\",\"u\":\"https://developers.reddit.com/app-registration\"},{\"e\":\"text\",\"t\":\" and tell us what support would be needed to unblock migration. More on \"},{\"e\":\"r/\",\"l\":false,\"t\":\"redditdev\"},{\"e\":\"text\",\"t\":\" here. \"},{\"e\":\"link\",\"t\":\"LINK\",\"u\":\"https://www.reddit.com/r/redditdev/comments/1vgbm9c/our_plans_for_the_future_of_reddits_public_data/\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,5]],\"t\":\"Mods: If your community depends on a bot someone else maintains, \"},{\"e\":\"link\",\"t\":\"tell us that too\",\"u\":\"https://forms.gle/htmmJ1Rbv7fotxLP6\"},{\"e\":\"text\",\"t\":\". And if you want to test new tooling, \"},{\"e\":\"link\",\"t\":\"sign up for the Mod Early Access program\",\"u\":\"https://survey.alchemer.com/s3/8688309/Reddit-Feedback-Roster\"},{\"e\":\"text\",\"t\":\". More on \"},{\"e\":\"r/\",\"l\":false,\"t\":\"modnews\"},{\"e\":\"text\",\"t\":\" here. \"},{\"e\":\"link\",\"t\":\"LINK\",\"u\":\"https://www.reddit.com/r/modnews/comments/1vgbt2j/whats_next_for_mod_tools/\"}],\"e\":\"par\"}],\"e\":\"li\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"f\":[[1,0,9]],\"t\":\"Everyone: If you want to give us feedback as we work on any of the changes we\\u2019ve mentioned, sign up \"},{\"e\":\"link\",\"t\":\"here\",\"u\":\"https://survey.alchemer.com/s3/8688309/Reddit-Feedback-Roster\"},{\"e\":\"text\",\"t\":\".\\u00a0\"}],\"e\":\"par\"}],\"e\":\"li\"}],\"e\":\"list\",\"o\":false},{\"c\":[{\"e\":\"text\",\"t\":\"Our motivation behind all these changes is to make Reddit better for our users, mods, and communities who make Reddit what it is, and to limit the impact from those who take advantage of our platform or abuse our users and communities.\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We\\u2019re sharing this early so that the people who use these systems can help shape what comes next and ensure these changes make Reddit better for everyone.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"- \"},{\"e\":\"u/\",\"l\":false,\"t\":\"spez\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"edit: added links\"}],\"e\":\"par\"}]}",
+     "richtextMedia": []
+    },
+    "createdAt": "2026-08-05T16:03:56.264000+0000",
+    "crosspostCount": 7,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "ADMIN",
+    "domain": "self.spez",
+    "editedAt": "2026-08-05T16:14:48.112000+0000",
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1vgbkge",
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 168,
+        "width": 320
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=320&auto=webp&s=edd7dc4f8872e2fb7b167461be2ff99e5c0f90e5"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 113,
+        "width": 216
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=216&auto=webp&s=caf8e18640092a19c147b6fa11391129476c2981"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 252,
+        "width": 480
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=480&auto=webp&s=406a9687fef7b365bdb72ac99123986520bde1f2"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 56,
+        "width": 108
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=108&auto=webp&s=630be5341fb0b77f90d4ada2793fc81ec5e8eae6"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 630,
+        "width": 1200
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?auto=webp&s=58d39b335111d200e60a1e6fa3ce9499441410bd"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 336,
+        "width": 640
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=640&auto=webp&s=c52efa464e6d0556275fea582ac922a69499c260"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 378,
+        "width": 720
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=720&auto=webp&s=eba55c24605e9eb6d44379a9cf8956165814fab6"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 504,
+        "width": 960
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=960&auto=webp&s=4d1fb2c487ab1ccc3890c05043b93ef9ff03c08d"
+      },
+      "xxxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 567,
+        "width": 1080
+       },
+       "url": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=1080&auto=webp&s=af45a8102b5340a1b191b7f23bb023258e0323be"
+      }
+     },
+     "streaming": null,
+     "typeHint": null,
+     "video": null
+    },
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644357+0000",
+     "url": "https://www.reddit.com/r/u_spez/comments/1vgbkge/modernizing_reddits_infrastructure_with_you/"
+    },
+    "permalink": "/user/spez/comments/1vgbkge/modernizing_reddits_infrastructure_with_you/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 400,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Modernizing Reddit’s infrastructure with you",
+    "profile": {
+     "__typename": "Profile",
+     "description": null,
+     "id": "t5_3k30p",
+     "isNsfw": false,
+     "modPermissions": null,
+     "name": "u_spez",
+     "redditorInfo": {
+      "__typename": "Redditor",
+      "accountType": "USER",
+      "id": "t2_1w72",
+      "name": "spez",
+      "prefixedName": "u/spez"
+     },
+     "styles": {
+      "icon": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+      "legacyIcon": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 256,
+        "width": 256
+       },
+       "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=b3afd3e423e96bcdc7e3c49d60a60a50dc2903aa"
+      },
+      "legacyPrimaryColor": null
+     },
+     "subscribersCount": 0
+    },
+    "promotedCommunityPost": null,
+    "removedByCategory": null,
+    "score": 371,
+    "suggestedCommentSort": null,
+    "thumbnail": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.8480300187617261,
+    "url": "https://www.reddit.com/r/u_spez/comments/1vgbkge/modernizing_reddits_infrastructure_with_you/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"CEO\"}]",
+     "template": {
+      "backgroundColor": "#FF4500",
+      "id": "0269a28a-4553-11f0-8a14-8246a3a6560d"
+     },
+     "text": "CEO",
+     "textColor": "LIGHT"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "spez",
+       "prefixedUsername": "u/spez",
+       "username": "spez"
+      },
+      "verificationStatus": "PROFILE_VERIFIED"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 2
+     }
+    ],
+    "commentCount": 29,
+    "content": null,
+    "createdAt": "2026-06-03T15:11:07.122000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": {
+     "post": {
+      "__typename": "SubredditPost",
+      "authorFlair": null,
+      "authorInfo": {
+       "__typename": "Redditor",
+       "accountType": "USER",
+       "attributes": {
+        "redditHandleInfo": {
+         "displayName": "rddt_IR",
+         "prefixedUsername": "u/rddt_IR",
+         "username": "rddt_IR"
+        },
+        "verificationStatus": "NONE"
+       },
+       "iconSmall": {
+        "url": "https://preview.redd.it/snoovatar/avatars/edc361cb-5286-4cd9-aed6-2dd4df48e1e3-headshot.png?width=50&height=50&auto=webp&s=811fc2e2a7359ef8ba1b6bd82a43a86fba364b86"
+       },
+       "id": "t2_v399waejy",
+       "isBlocked": false,
+       "isCakeDayNow": false,
+       "name": "rddt_IR",
+       "profile": {
+        "isNsfw": false
+       },
+       "profileExemptedExperiments": [],
+       "snoovatarIcon": {
+        "url": "https://i.redd.it/snoovatar/avatars/edc361cb-5286-4cd9-aed6-2dd4df48e1e3.png"
+       }
+      },
+      "awardings": [
+       {
+        "__typename": "AwardingTotal",
+        "award": {
+         "__typename": "Award",
+         "id": "award_free_bravo",
+         "name": "Bravo",
+         "static_icon_16": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 16,
+           "width": 16
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+         },
+         "static_icon_24": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 24,
+           "width": 24
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+         },
+         "static_icon_32": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 32,
+           "width": 32
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+         },
+         "static_icon_48": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 48,
+           "width": 48
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+         },
+         "static_icon_64": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 64,
+           "width": 64
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+         },
+         "tags": [
+          "award:quick_give",
+          "award:unlimited_free",
+          "award:legacy",
+          "award:sort:10"
+         ]
+        },
+        "total": 2
+       },
+       {
+        "__typename": "AwardingTotal",
+        "award": {
+         "__typename": "Award",
+         "id": "award_free_heartwarming",
+         "name": "Heartwarming",
+         "static_icon_16": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 16,
+           "width": 16
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_16.png"
+         },
+         "static_icon_24": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 24,
+           "width": 24
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_24.png"
+         },
+         "static_icon_32": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 32,
+           "width": 32
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_32.png"
+         },
+         "static_icon_48": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 48,
+           "width": 48
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_48.png"
+         },
+         "static_icon_64": {
+          "__typename": "MediaSource",
+          "dimensions": {
+           "height": 64,
+           "width": 64
+          },
+          "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Heartwarming_64.png"
+         },
+         "tags": [
+          "award:sort:20",
+          "award:unlimited_free",
+          "award:quick_give",
+          "award:legacy"
+         ]
+        },
+        "total": 1
+       }
+      ],
+      "commentCount": 271,
+      "content": {
+       "html": "Hi redditors, \nToday at 3:20 PM PT, u/spez (Steve Huffman, CEO) will participate in a fireside chat at the BofA Securities 2026 Global Technology Conference. You can tune in to the live audio webcast here.\nFollowing his fireside chat, at around 4:30 PM PT, u/spez, u/adsjunkie (Jen Wong, COO), and u/TimingandLuck (Drew Vollero, CFO) will hop on this thread for an Ask Me Anything (AMA) session with you.\nStart commenting your questions here (u/spez will also answer one during his fireside chat), and remember that question selection is subject to our guidelines and community rule #2. We won’t be able to answer every question, but will get to as many as we can. \nBelow you’ll also find context for some common questions we've seen recently. We’ll see you back here later today.\nFirst, on our share buyback program: We’ve been active this quarter and have bought back over 1 million RDDT shares so far in Q2. \nSecond, on productivity: To measure how we’re improving productivity and managing our costs, the management team tracks revenue and costs per headcount. Over the last two years, we’ve scaled productivity and revenue per head, which has outpaced cost per head meaningfully. As of Q1’26, we were very close to achieving an important milestone of $1 million in revenue per head.\nThird, peer benchmarking: To measure Reddit’s performance, we benchmark key operating metrics against peer companies when they were at approximately $2 billion in annual revenue (a scale similar to Reddit’s today). \nWe lead across many key metrics, including growth, gross margins, profitability, and cash flow. On OpEx and stock-based compensation (SBC), we are in line with peers and manage these costs closely. SBC is an important part of compensation at Reddit and across the industry, helping us attract and retain talent while continuing to grow responsibly. We view SBC as a real cost and manage both it and share dilution with discipline.\n________________\nNotes\nA reconciliation of non-GAAP financial measures to the most directly comparable U.S. GAAP measures can be found in Reddit's Shareholder Letters for each applicable quarter, which are available on Reddit's Investor Relations website at investors.reddit.com.\nForward-Looking Statements\nThis communication contains forward-looking statements within the meaning of the Securities Act of 1933, as amended, the Securities Exchange Act of 1934, as amended, and the Private Securities Litigation Reform Act of 1995. Forward-looking statements generally relate to future events or Reddit's future financial or operating performance. In some cases, you can identify forward-looking statements because they contain words such as \"may,\" \"will,\" \"should,\" \"expects,\" \"plans,\" \"anticipates,\" \"going to,\" \"could,\" \"intends,\" \"target,\" \"projects,\" \"contemplates,\" \"believes,\" \"estimates,\" \"predicts,\" \"potential\" or \"continue\" or the negative of these words or other similar terms or expressions that concern Reddit's expectations, strategy, priorities, plans or intentions. Forward-looking statements in this communication include, but are not limited to, statements regarding Reddit’s future financial and operating performance, and GAAP and non-GAAP guidance. Reddit's expectations and beliefs regarding these matters may not materialize, and actual results in future periods are subject to risks and uncertainties that could cause actual results to differ materially from those projected, including those more fully described under the caption “Risk Factors” and elsewhere in documents that Reddit files with the SEC from time to time, including Reddit’s Quarterly Report on Form 10-Q for the quarter ended March 31, 2026. For the definitions of the metrics we use in this communication, please refer to our SEC filings. The forward-looking statements in this communication are based on information available to Reddit as of the date hereof, and Reddit undertakes no obligation to update any forward-looking statements, except as required by law.\nEdit: formatting",
+       "markdown": "Hi redditors, \n\nToday at 3:20 PM PT, [u/spez](https://www.reddit.com/user/spez/) (Steve Huffman, CEO) will participate in a fireside chat at the BofA Securities 2026 Global Technology Conference. You can tune in to the live audio webcast [here](https://investor.redditinc.com/events/event-details/2026/BofA-Securities-2026-Global-Technology-Conference-Webcast-2026-43Mir9I_TO/default.aspx).\n\nFollowing his fireside chat, at around 4:30 PM PT, [u/spez](https://www.reddit.com/user/spez/), [u/adsjunkie](https://www.reddit.com/user/adsjunkie/) (Jen Wong, COO), and [u/TimingandLuck](https://www.reddit.com/user/TimingandLuck/) (Drew Vollero, CFO) will hop on this thread for an Ask Me Anything (AMA) session with you.\n\nStart commenting your questions here (u/spez will also answer one during his fireside chat), and remember that question selection is subject to our guidelines and community rule #2. We won’t be able to answer every question, but will get to as many as we can.   \nBelow you’ll also find context for some common questions we've seen recently. We’ll see you back here later today.\n\n**First, on our share buyback program:** We’ve been active this quarter and have bought back over 1 million RDDT shares so far in Q2. \n\n**Second, on productivity:** To measure how we’re improving productivity and managing our costs, the management team tracks revenue and costs per headcount. Over the last two years, we’ve scaled productivity and revenue per head, which has outpaced cost per head meaningfully. As of Q1’26, we were very close to achieving an important milestone of $1 million in revenue per head.\n\n![img](6mma67su135h1)\n\n**Third, peer benchmarking:** To measure Reddit’s performance, we benchmark key operating metrics against peer companies when they were at approximately $2 billion in annual revenue (a scale similar to Reddit’s today). \n\nWe lead across many key metrics, including growth, gross margins, profitability, and cash flow. On OpEx and stock-based compensation (SBC), we are in line with peers and manage these costs closely. SBC is an important part of compensation at Reddit and across the industry, helping us attract and retain talent while continuing to grow responsibly. We view SBC as a real cost and manage both it and share dilution with discipline.\n\n![img](l131vpjw135h1)\n\n**\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_**\n\n**Notes**  \nA reconciliation of non-GAAP financial measures to the most directly comparable U.S. GAAP measures can be found in Reddit's Shareholder Letters for each applicable quarter, which are available on Reddit's Investor Relations website at [investors.reddit.com](http://investors.reddit.com).\n\n**Forward-Looking Statements**\n\nThis communication contains forward-looking statements within the meaning of the Securities Act of 1933, as amended, the Securities Exchange Act of 1934, as amended, and the Private Securities Litigation Reform Act of 1995. Forward-looking statements generally relate to future events or Reddit's future financial or operating performance. In some cases, you can identify forward-looking statements because they contain words such as \"may,\" \"will,\" \"should,\" \"expects,\" \"plans,\" \"anticipates,\" \"going to,\" \"could,\" \"intends,\" \"target,\" \"projects,\" \"contemplates,\" \"believes,\" \"estimates,\" \"predicts,\" \"potential\" or \"continue\" or the negative of these words or other similar terms or expressions that concern Reddit's expectations, strategy, priorities, plans or intentions. Forward-looking statements in this communication include, but are not limited to, statements regarding Reddit’s future financial and operating performance, and GAAP and non-GAAP guidance. Reddit's expectations and beliefs regarding these matters may not materialize, and actual results in future periods are subject to risks and uncertainties that could cause actual results to differ materially from those projected, including those more fully described under the caption “Risk Factors” and elsewhere in documents that Reddit files with the SEC from time to time, including Reddit’s Quarterly Report on Form 10-Q for the quarter ended March 31, 2026. For the definitions of the metrics we use in this communication, please refer to our SEC filings. The forward-looking statements in this communication are based on information available to Reddit as of the date hereof, and Reddit undertakes no obligation to update any forward-looking statements, except as required by law.\n\nEdit: formatting",
+       "preview": "Hi redditors, Today at 3:20 PM PT, u/spez (Steve Huffman, CEO) will participate in a fireside chat at the BofA Securities 2026 Global Technology Conference. You can tune in to the live audio webcast here. Following his fireside chat, at around 4:30 PM PT, u/spez, u/adsjunkie (Jen Wong, COO), and u/T",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Hi redditors,\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Today at 3:20 PM PT, \"},{\"e\":\"link\",\"t\":\"u/spez\",\"u\":\"https://www.reddit.com/user/spez/\"},{\"e\":\"text\",\"t\":\" (Steve Huffman, CEO) will participate in a fireside chat at the BofA Securities 2026 Global Technology Conference. You can tune in to the live audio webcast \"},{\"e\":\"link\",\"t\":\"here\",\"u\":\"https://investor.redditinc.com/events/event-details/2026/BofA-Securities-2026-Global-Technology-Conference-Webcast-2026-43Mir9I_TO/default.aspx\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Following his fireside chat, at around 4:30 PM PT, \"},{\"e\":\"link\",\"t\":\"u/spez\",\"u\":\"https://www.reddit.com/user/spez/\"},{\"e\":\"text\",\"t\":\", \"},{\"e\":\"link\",\"t\":\"u/adsjunkie\",\"u\":\"https://www.reddit.com/user/adsjunkie/\"},{\"e\":\"text\",\"t\":\" (Jen Wong, COO), and \"},{\"e\":\"link\",\"t\":\"u/TimingandLuck\",\"u\":\"https://www.reddit.com/user/TimingandLuck/\"},{\"e\":\"text\",\"t\":\" (Drew Vollero, CFO) will hop on this thread for an Ask Me Anything (AMA) session with you.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Start commenting your questions here (\"},{\"e\":\"u/\",\"l\":false,\"t\":\"spez\"},{\"e\":\"text\",\"t\":\" will also answer one during his fireside chat), and remember that question selection is subject to our guidelines and community rule #2. We won\\u2019t be able to answer every question, but will get to as many as we can.\\u00a0\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"Below you\\u2019ll also find context for some common questions we've seen recently. We\\u2019ll see you back here later today.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,36]],\"t\":\"First, on our share buyback program: We\\u2019ve been active this quarter and have bought back over 1 million RDDT shares so far in Q2.\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,24]],\"t\":\"Second, on productivity: To measure how we\\u2019re improving productivity and managing our costs, the management team tracks revenue and costs per headcount. Over the last two years, we\\u2019ve scaled productivity and revenue per head, which has outpaced cost per head meaningfully. As of Q1\\u201926, we were very close to achieving an important milestone of $1 million in revenue per head.\"}],\"e\":\"par\"},{\"e\":\"img\",\"id\":\"6mma67su135h1\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,25]],\"t\":\"Third, peer benchmarking: To measure Reddit\\u2019s performance, we benchmark key operating metrics against peer companies when they were at approximately $2 billion in annual revenue (a scale similar to Reddit\\u2019s today).\\u00a0\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"We lead across many key metrics, including growth, gross margins, profitability, and cash flow. On OpEx and stock-based compensation (SBC), we are in line with peers and manage these costs closely. SBC is an important part of compensation at Reddit and across the industry, helping us attract and retain talent while continuing to grow responsibly. We view SBC as a real cost and manage both it and share dilution with discipline.\"}],\"e\":\"par\"},{\"e\":\"img\",\"id\":\"l131vpjw135h1\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,16]],\"t\":\"________________\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,5]],\"t\":\"Notes\"},{\"e\":\"br\"},{\"e\":\"text\",\"t\":\"A reconciliation of non-GAAP financial measures to the most directly comparable U.S. GAAP measures can be found in Reddit's Shareholder Letters for each applicable quarter, which are available on Reddit's Investor Relations website at \"},{\"e\":\"link\",\"t\":\"investors.reddit.com\",\"u\":\"http://investors.reddit.com\"},{\"e\":\"text\",\"t\":\".\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[1,0,26]],\"t\":\"Forward-Looking Statements\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"This communication contains forward-looking statements within the meaning of the Securities Act of 1933, as amended, the Securities Exchange Act of 1934, as amended, and the Private Securities Litigation Reform Act of 1995. Forward-looking statements generally relate to future events or Reddit's future financial or operating performance. In some cases, you can identify forward-looking statements because they contain words such as \\\"may,\\\" \\\"will,\\\" \\\"should,\\\" \\\"expects,\\\" \\\"plans,\\\" \\\"anticipates,\\\" \\\"going to,\\\" \\\"could,\\\" \\\"intends,\\\" \\\"target,\\\" \\\"projects,\\\" \\\"contemplates,\\\" \\\"believes,\\\" \\\"estimates,\\\" \\\"predicts,\\\" \\\"potential\\\" or \\\"continue\\\" or the negative of these words or other similar terms or expressions that concern Reddit's expectations, strategy, priorities, plans or intentions. Forward-looking statements in this communication include, but are not limited to, statements regarding Reddit\\u2019s future financial and operating performance, and GAAP and non-GAAP guidance. Reddit's expectations and beliefs regarding these matters may not materialize, and actual results in future periods are subject to risks and uncertainties that could cause actual results to differ materially from those projected, including those more fully described under the caption \\u201cRisk Factors\\u201d and elsewhere in documents that Reddit files with the SEC from time to time, including Reddit\\u2019s Quarterly Report on Form 10-Q for the quarter ended March 31, 2026. For the definitions of the metrics we use in this communication, please refer to our SEC filings. The forward-looking statements in this communication are based on information available to Reddit as of the date hereof, and Reddit undertakes no obligation to update any forward-looking statements, except as required by law.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Edit: formatting\"}],\"e\":\"par\"}]}",
+       "richtextMedia": [
+        {
+         "__typename": "ImageAsset",
+         "height": 540,
+         "id": "6mma67su135h1",
+         "mimetype": "image/png",
+         "status": "VALID",
+         "url": "https://i.redd.it/6mma67su135h1.png",
+         "width": 960
+        },
+        {
+         "__typename": "ImageAsset",
+         "height": 540,
+         "id": "l131vpjw135h1",
+         "mimetype": "image/png",
+         "status": "VALID",
+         "url": "https://i.redd.it/l131vpjw135h1.png",
+         "width": 960
+        }
+       ]
+      },
+      "createdAt": "2026-06-03T15:06:50.032000+0000",
+      "crosspostCount": 5,
+      "crowdControlLevel": "OFF",
+      "devvit": null,
+      "distinguishedAs": "ADMIN",
+      "domain": "self.RDDT",
+      "editedAt": "2026-06-04T00:20:25.528000+0000",
+      "flair": null,
+      "followedForNotificationsStatus": "UNKNOWN",
+      "gallery": null,
+      "id": "t3_1tvs5jj",
+      "isActiveComments": false,
+      "isArchived": false,
+      "isAuthorBlocked": false,
+      "isCommercialCommunication": false,
+      "isContestMode": false,
+      "isCrosspostable": false,
+      "isCrowdControlFilterEnabled": false,
+      "isFollowed": false,
+      "isGildable": true,
+      "isHidden": false,
+      "isLocked": true,
+      "isNsfw": false,
+      "isPollIncluded": false,
+      "isSaved": false,
+      "isScoreHidden": false,
+      "isSelfPost": true,
+      "isSpoiler": false,
+      "isStickied": false,
+      "isTranslatable": false,
+      "isTranslated": false,
+      "languageCode": "en",
+      "media": null,
+      "mediaSynthesis": null,
+      "moderationInfo": null,
+      "outboundLink": {
+       "expiresAt": "2026-10-28T18:14:36.658860+0000",
+       "url": "https://www.reddit.com/r/RDDT/comments/1tvs5jj/steve_jen_and_drew_here_ask_us_anything/"
+      },
+      "permalink": "/r/RDDT/comments/1tvs5jj/steve_jen_and_drew_here_ask_us_anything/",
+      "poll": null,
+      "postEventInfo": {
+       "collaborators": [
+        {
+         "redditor": {
+          "displayName": "spez",
+          "id": "t2_1w72",
+          "snoovatarIcon": null
+         }
+        },
+        {
+         "redditor": {
+          "displayName": "adsjunkie",
+          "id": "t2_17z372hn",
+          "snoovatarIcon": null
+         }
+        },
+        {
+         "redditor": {
+          "displayName": "TimingandLuck",
+          "id": "t2_ao4rlyfn",
+          "snoovatarIcon": null
+         }
+        }
+       ],
+       "endsAt": "2026-06-04T23:30:00.000000+0000",
+       "eventType": "AMA",
+       "isEventAdmin": false,
+       "remindeesCount": 0,
+       "startsAt": "2026-06-03T23:30:00.000000+0000"
+      },
+      "postStats": {
+       "shareAllTotal": 307,
+       "viewCountTotal": null
+      },
+      "postStatsPrivate": null,
+      "postTitle": "Steve, Jen, and Drew here — Ask Us Anything!",
+      "removedByCategory": null,
+      "score": 194,
+      "subreddit": {
+       "__typename": "Subreddit",
+       "communityPermissions": null,
+       "communityStatus": null,
+       "id": "t5_akdezc",
+       "isNsfw": false,
+       "isQuarantined": false,
+       "isSubscribed": false,
+       "isThumbnailsEnabled": false,
+       "isTitleSafe": true,
+       "isUserBanned": false,
+       "modPermissions": null,
+       "name": "RDDT",
+       "prefixedName": "r/RDDT",
+       "styles": {
+        "backgroundColor": null,
+        "bannerBackgroundImage": "https://styles.redditmedia.com/t5_akdezc/styles/bannerBackgroundImage_j0nfekvta49d1.png?frame=1&auto=webp&s=1324fd224a46d14ab8daf405a38a625b621fc331",
+        "icon": "https://styles.redditmedia.com/t5_akdezc/styles/communityIcon_63eati2uewmc1.png?width=64&frame=1&auto=webp&s=6bf8956942988487635a243c03767fb8a48a34cb",
+        "legacyIcon": null,
+        "legacyPrimaryColor": null,
+        "primaryColor": "#0580FA"
+       },
+       "subscribersCount": 12875,
+       "tippingStatus": null,
+       "title": "rddt",
+       "type": "RESTRICTED",
+       "whitelistStatus": "NO_ADS"
+      },
+      "suggestedCommentSort": null,
+      "thumbnail": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 540,
+        "width": 960
+       },
+       "url": "https://i.redd.it/6mma67su135h1.png"
+      },
+      "translatedLanguage": null,
+      "upvoteRatio": 0.9619047619047619,
+      "url": "https://www.reddit.com/r/RDDT/comments/1tvs5jj/steve_jen_and_drew_here_ask_us_anything/",
+      "voteState": "NONE"
+     }
+    },
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "ADMIN",
+    "domain": "reddit.com",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"Speculation\"}]",
+     "template": {
+      "backgroundColor": "#878A8C",
+      "id": "ca711780-5373-11f0-8572-eef1ad458843"
+     },
+     "text": "Speculation",
+     "textColor": "LIGHT",
+     "type": "richtext"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1tvsa59",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644398+0000",
+     "url": "https://www.reddit.com/r/RDDT/comments/1tvs5jj/steve_jen_and_drew_here_ask_us_anything/"
+    },
+    "permalink": "/r/redditstock/comments/1tvsa59/hi_redditstock_leave_your_questions_and_well_be/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 35,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Hi redditstock, leave your questions, and we’ll be back later today to answer them.",
+    "removedByCategory": null,
+    "score": 108,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": " ",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"\\u00a0\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_4x7l6b",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "redditstock",
+     "prefixedName": "r/redditstock",
+     "styles": {
+      "backgroundColor": null,
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_4x7l6b/styles/bannerBackgroundImage_6g3j0rkwkp5f1.png?frame=1&auto=webp&s=4fe6bb18bfaa185afaf47ccf5a0b239880c5d914",
+      "icon": "https://styles.redditmedia.com/t5_4x7l6b/styles/communityIcon_tofdifo8b35f1.png?width=64&frame=1&auto=webp&s=db4f8aab7ccd45e37ccdfaaa3b5f14597e61299f",
+      "legacyIcon": null,
+      "legacyPrimaryColor": null,
+      "primaryColor": null
+     },
+     "subscribersCount": 22303,
+     "tippingStatus": null,
+     "title": "redditstock",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 78,
+      "width": 140
+     },
+     "url": "https://preview.redd.it/6mma67su135h1.png?width=140&height=78&auto=webp&s=48a715c84daad3f73a6c42e2cab9ccffe9caedb7"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9426229508196722,
+    "url": "https://www.reddit.com/r/RDDT/comments/1tvs5jj/steve_jen_and_drew_here_ask_us_anything/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "ProfilePost",
+    "adSupplementaryTextRichtext": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "spez",
+       "prefixedUsername": "u/spez",
+       "username": "spez"
+      },
+      "verificationStatus": "PROFILE_VERIFIED"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_snek_2",
+       "name": "Snek",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Snek_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Snek_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Snek_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Snek_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Snek_64.png"
+       },
+       "tags": [
+        "award:legacy",
+        "award:sort:1090"
+       ]
+      },
+      "total": 1
+     },
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_helpful_3",
+       "name": "Helpful",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Helpful_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Helpful_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Helpful_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Helpful_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Helpful_64.png"
+       },
+       "tags": [
+        "award:sort:1070",
+        "award:legacy"
+       ]
+      },
+      "total": 1
+     },
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_regret_2",
+       "name": "Regret",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/regret_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/regret_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/regret_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/regret_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/regret_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:40"
+       ]
+      },
+      "total": 1
+     },
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_bravo",
+       "name": "Bravo",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/bravo_64.png"
+       },
+       "tags": [
+        "award:quick_give",
+        "award:unlimited_free",
+        "award:legacy",
+        "award:sort:10"
+       ]
+      },
+      "total": 1
+     },
+     {
+      "__typename": "AwardingTotal",
+      "award": {
+       "__typename": "Award",
+       "id": "award_free_popcorn_2",
+       "name": "Popcorn",
+       "static_icon_16": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 16,
+         "width": 16
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Popcorn_16.png"
+       },
+       "static_icon_24": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 24,
+         "width": 24
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Popcorn_24.png"
+       },
+       "static_icon_32": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 32,
+         "width": 32
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Popcorn_32.png"
+       },
+       "static_icon_48": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 48,
+         "width": 48
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Popcorn_48.png"
+       },
+       "static_icon_64": {
+        "__typename": "MediaSource",
+        "dimensions": {
+         "height": 64,
+         "width": 64
+        },
+        "url": "https://i.redd.it/snoovatar/snoo_assets/marketing/Popcorn_64.png"
+       },
+       "tags": [
+        "award:legacy",
+        "award:unlimited_free",
+        "award:sort:50",
+        "award:quick_give"
+       ]
+      },
+      "total": 1
+     }
+    ],
+    "callToAction": null,
+    "collectionsHeroCard": null,
+    "commentCount": 47,
+    "content": {
+     "html": "Watch the full episode here: https://youtu.be/eAu9gTilxA0",
+     "markdown": "![video](v3crs8lt1dzg1)\n\nWatch the full episode here: [https://youtu.be/eAu9gTilxA0](https://youtu.be/eAu9gTilxA0)",
+     "preview": "Watch the full episode here: https://youtu.be/eAu9gTilxA0",
+     "richtext": "{\"document\":[{\"e\":\"video\",\"id\":\"v3crs8lt1dzg1\"},{\"c\":[{\"e\":\"text\",\"t\":\"Watch the full episode here: \"},{\"e\":\"link\",\"t\":\"https://youtu.be/eAu9gTilxA0\",\"u\":\"https://youtu.be/eAu9gTilxA0\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [
+      {
+       "__typename": "VideoAsset",
+       "dashUrl": "https://v.redd.it/link/1t4nr7v/asset/v3crs8lt1dzg1/DASHPlaylist.mpd?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799676%2CMjU3OWYzODQ5ZWYwMDkyNjVkZDczZDQ0NTNlZTcyMDljYmU4MWIyMDg1MDA1Y2ZmNzY2MTk1Zjc4MTk0YTE2OA%3D%3D",
+       "height": 1080,
+       "hlsUrl": "https://v.redd.it/link/1t4nr7v/asset/v3crs8lt1dzg1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799676%2CNGYwMmJkMmRiNDNhYWFlZTUzNmMxZWNmZGE3MWVmZmQyZDQ4MTE2Mzc3N2VjNGQwYjcxNTc4NDVhZWNlNDIzOA%3D%3D",
+       "id": "v3crs8lt1dzg1",
+       "mimetype": "video/mp4",
+       "width": 1920
+      }
+     ]
+    },
+    "createdAt": "2026-05-05T18:19:02.142000+0000",
+    "crosspostCount": 2,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "ADMIN",
+    "domain": "self.spez",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1t4nr7v",
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": true,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": null,
+     "packagedMedia": null,
+     "still": null,
+     "streaming": null,
+     "typeHint": "EMBED",
+     "video": {
+      "__typename": "VideoMedia",
+      "attribution": {
+       "authorName": "Fifty Years",
+       "authorUrl": "https://www.youtube.com/@fiftyyears",
+       "description": null,
+       "providerName": "YouTube",
+       "providerUrl": "https://www.youtube.com/",
+       "title": "Reddit's CEO: 'We're meant to die' and other things he's right about (Steve Huffman)"
+      },
+      "dimensions": {
+       "height": 200,
+       "width": 356
+      },
+      "embedHtml": "<iframe width=\"356\" height=\"200\" src=\"https://www.youtube.com/embed/eAu9gTilxA0?feature=oembed\" frameborder=\"0\" allow=\"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share\" referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen title=\"Reddit&#39;s CEO: &#39;We&#39;re meant to die&#39; and other things he&#39;s right about (Steve Huffman)\"></iframe>",
+      "url": "https://www.reddit.com/r/u_spez/comments/1t4nr7v/reddit_looked_old_the_day_it_was_born_i_joined_my/"
+     }
+    },
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644311+0000",
+     "url": "https://www.reddit.com/r/u_spez/comments/1t4nr7v/reddit_looked_old_the_day_it_was_born_i_joined_my/"
+    },
+    "permalink": "/user/spez/comments/1t4nr7v/reddit_looked_old_the_day_it_was_born_i_joined_my/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 83,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Reddit looked old the day it was born. I joined my friend D. Scott Phoenix on the Progress podcast to discuss communities, AI, and what makes the internet feel human.",
+    "profile": {
+     "__typename": "Profile",
+     "description": null,
+     "id": "t5_3k30p",
+     "isNsfw": false,
+     "modPermissions": null,
+     "name": "u_spez",
+     "redditorInfo": {
+      "__typename": "Redditor",
+      "accountType": "USER",
+      "id": "t2_1w72",
+      "name": "spez",
+      "prefixedName": "u/spez"
+     },
+     "styles": {
+      "icon": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+      "legacyIcon": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 256,
+        "width": 256
+       },
+       "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=b3afd3e423e96bcdc7e3c49d60a60a50dc2903aa"
+      },
+      "legacyPrimaryColor": null
+     },
+     "subscribersCount": 0
+    },
+    "promotedCommunityPost": null,
+    "removedByCategory": null,
+    "score": 65,
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 105,
+      "width": 140
+     },
+     "url": "https://external-preview.redd.it/rN0SdiLzAu2mYCHqczDDm0G-pijedoAK8O10MGAYnqI.jpeg?width=140&height=105&auto=webp&s=cdd4db22fe0da83a2346aa7e5a13ff75f462e960"
+    },
+    "translatedLanguage": null,
+    "upvoteRatio": 0.6470588235294118,
+    "url": "https://www.reddit.com/r/u_spez/comments/1t4nr7v/reddit_looked_old_the_day_it_was_born_i_joined_my/",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "ProfilePost",
+    "adSupplementaryTextRichtext": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Rob",
+       "prefixedUsername": "u/GallowBoob",
+       "username": "GallowBoob"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=0a3c41e89bbe42aa97c0427d2c546b794f9918bc"
+     },
+     "id": "t2_iqsg6",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "GallowBoob",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "callToAction": null,
+    "collectionsHeroCard": null,
+    "commentCount": 66,
+    "content": null,
+    "createdAt": "2020-03-10T16:27:45.010000+0000",
+    "crosspostCount": 6,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "i.redd.it",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_fgghrs",
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": false,
+    "isHidden": false,
+    "isLocked": true,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": true,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": null,
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": null,
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 333,
+        "width": 320
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=320&auto=webp&s=f25e6da8a56bec1cf08f6505ba262e23e2f4cb0d"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 224,
+        "width": 216
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=216&auto=webp&s=59709ade103d231812e6444875d3f9d9874f8fe0"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 499,
+        "width": 480
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=480&auto=webp&s=9311a72397ddf11edaede71538fe451ad56c0767"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 112,
+        "width": 108
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=108&auto=webp&s=0ea880dc8ccd11259f2f6d9d3b65da247ea87b7e"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 862,
+        "width": 828
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?auto=webp&s=0f8bda1a9109f0ff36c9f5a3ac998ea4426aef13"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 666,
+        "width": 640
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=640&auto=webp&s=53bb190e2e6b48ee1cedc6cd59f71fd6b8dce935"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 749,
+        "width": 720
+       },
+       "url": "https://preview.redd.it/41i4qishgvl41.jpg?width=720&auto=webp&s=a544ee49cac390eb828a6da2e30bf9cbf36a39fe"
+      },
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "streaming": null,
+     "typeHint": "IMAGE",
+     "video": null
+    },
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644358+0000",
+     "url": "https://i.redd.it/41i4qishgvl41.jpg"
+    },
+    "permalink": "/user/GallowBoob/comments/fgghrs/everything_in_balance_except_karma/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 62,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "‪Everything in balance.‬ ‪Except karma ⬆️‬⬆️⬆️",
+    "profile": {
+     "__typename": "Profile",
+     "description": null,
+     "id": "t5_3kl0d",
+     "isNsfw": false,
+     "modPermissions": null,
+     "name": "u_GallowBoob",
+     "redditorInfo": {
+      "__typename": "Redditor",
+      "accountType": "USER",
+      "id": "t2_iqsg6",
+      "name": "GallowBoob",
+      "prefixedName": "u/GallowBoob"
+     },
+     "styles": {
+      "icon": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=5154568b85b86f1250662720764a37ffd357594f",
+      "legacyIcon": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 256,
+        "width": 256
+       },
+       "url": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=256&height=256&frame=1&auto=webp&crop=256:256,smart&s=adf73ff3a46f70a44624197b4da678ccd2dc26ce"
+      },
+      "legacyPrimaryColor": null
+     },
+     "subscribersCount": 33922
+    },
+    "promotedCommunityPost": null,
+    "removedByCategory": null,
+    "score": 7949,
+    "suggestedCommentSort": "QA",
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://b.thumbs.redditmedia.com/I4852BZ7_GtmRUfZQki5aAefmUmWDKtd_1Ymqr9UT1I.jpg"
+    },
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9687462863933453,
+    "url": "https://i.redd.it/41i4qishgvl41.jpg",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Rob",
+       "prefixedUsername": "u/GallowBoob",
+       "username": "GallowBoob"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=0a3c41e89bbe42aa97c0427d2c546b794f9918bc"
+     },
+     "id": "t2_iqsg6",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "GallowBoob",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "commentCount": 16,
+    "content": null,
+    "createdAt": "2024-08-02T17:43:32.541000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "reddit.com",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": {
+     "items": [
+      {
+       "__typename": "PostGalleryItem",
+       "adEvents": null,
+       "adUrl": null,
+       "callToAction": null,
+       "caption": null,
+       "displayAddress": null,
+       "id": "496214572",
+       "media": {
+        "__typename": "ImageAsset",
+        "height": 1309,
+        "id": "e7v8sothfagd1",
+        "large": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 358,
+          "width": 320
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=320&auto=webp&s=b3873196a5183f0def218a54368b52e6e3aea98b"
+        },
+        "medium": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 241,
+          "width": 216
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=216&auto=webp&s=e919a7a6b318951883aa67a620bb21b3929ffa12"
+        },
+        "mimetype": "image/jpg",
+        "obfuscated_large": null,
+        "obfuscated_medium": null,
+        "obfuscated_small": null,
+        "obfuscated_xlarge": null,
+        "obfuscated_xxlarge": null,
+        "obfuscated_xxxlarge": null,
+        "small": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 120,
+          "width": 108
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=108&auto=webp&s=e8f326c33e28e323126a72ad4c4735f33e474e40"
+        },
+        "status": "VALID",
+        "url": "https://i.redd.it/e7v8sothfagd1.jpg",
+        "userId": "t2_iqsg6",
+        "width": 1169,
+        "xlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 716,
+          "width": 640
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=640&auto=webp&s=4927516179a6774486568a9fa5b6538acd5812e8"
+        },
+        "xxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1074,
+          "width": 960
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=960&auto=webp&s=dba83df2fb8eb9a8c69f99b002ba9601c7777182"
+        },
+        "xxxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1209,
+          "width": 1080
+         },
+         "url": "https://preview.redd.it/e7v8sothfagd1.jpg?width=1080&auto=webp&s=ee3ffee8d7297387a0d453b5feacbbb08ac390b8"
+        }
+       },
+       "outboundUrl": null,
+       "overlayData": null,
+       "subcaptionStrikethrough": null
+      },
+      {
+       "__typename": "PostGalleryItem",
+       "adEvents": null,
+       "adUrl": null,
+       "callToAction": null,
+       "caption": null,
+       "displayAddress": null,
+       "id": "496214573",
+       "media": {
+        "__typename": "ImageAsset",
+        "height": 1294,
+        "id": "4cicxothfagd1",
+        "large": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 354,
+          "width": 320
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=320&auto=webp&s=c36fa5de6a9794f6b38a03153b14a89bf49229bf"
+        },
+        "medium": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 239,
+          "width": 216
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=216&auto=webp&s=2ee88323ef4fa7f3aa2b7babad157ec81f01bee4"
+        },
+        "mimetype": "image/jpg",
+        "obfuscated_large": null,
+        "obfuscated_medium": null,
+        "obfuscated_small": null,
+        "obfuscated_xlarge": null,
+        "obfuscated_xxlarge": null,
+        "obfuscated_xxxlarge": null,
+        "small": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 119,
+          "width": 108
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=108&auto=webp&s=d7f36e75e3a24dc6b93e3fbfaf17842271600fbd"
+        },
+        "status": "VALID",
+        "url": "https://i.redd.it/4cicxothfagd1.jpg",
+        "userId": "t2_iqsg6",
+        "width": 1169,
+        "xlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 708,
+          "width": 640
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=640&auto=webp&s=e59ccb017b3ca5234b72311678cfbdf41eef48ab"
+        },
+        "xxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1062,
+          "width": 960
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=960&auto=webp&s=5dcb83c717a3742549770331186b794ad769ab2d"
+        },
+        "xxxlarge": {
+         "__typename": "MediaSource",
+         "dimensions": {
+          "height": 1195,
+          "width": 1080
+         },
+         "url": "https://preview.redd.it/4cicxothfagd1.jpg?width=1080&auto=webp&s=44e3c336cb9f2c3ccb58f9cc0ba8132c128d0d0f"
+        }
+       },
+       "outboundUrl": null,
+       "overlayData": null,
+       "subcaptionStrikethrough": null
+      }
+     ]
+    },
+    "id": "t3_1eigbzg",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644278+0000",
+     "url": "https://www.reddit.com/gallery/1eigbzg"
+    },
+    "permalink": "/r/aww/comments/1eigbzg/found_this_baby_turtle_in_our_garden_gave_it_a/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 18,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "Found this baby turtle in our garden. Gave it a stick. Teenage mutant ninja turtle initiation begins today.",
+    "removedByCategory": null,
+    "score": 184,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "Aww!",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Aww!\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "cat_blep",
+       "url": "https://emoji.redditmedia.com/p9sxc1zh1guz_t5_3nqvj/cat_blep"
+      }
+     },
+     "id": "t5_2qh1o",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "aww",
+     "prefixedName": "r/aww",
+     "styles": {
+      "backgroundColor": "#EBEBEB",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh1o/styles/bannerBackgroundImage_rympiqekcqbc1.png?frame=1&auto=webp&s=973d06fd1ffde84e3e5402a883dda7b295f68f39",
+      "icon": "https://styles.redditmedia.com/t5_2qh1o/styles/communityIcon_uz6ge49x9h6e1.png?width=64&frame=1&auto=webp&s=9ea737d382b5ba17319c3cc5f6b80474a13a488f",
+      "legacyIcon": {
+       "url": "https://a.thumbs.redditmedia.com/A71uOuvJLekakhm6d5jn3SPO2R7IezsXTT72Fq98J30.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#3EC18F"
+     },
+     "subscribersCount": 37898591.0,
+     "tippingStatus": null,
+     "title": "A subreddit for cute and cuddly pictures",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://b.thumbs.redditmedia.com/1MJLJ20Tnu6m0ykGs-SzeInZc61T7hn8kwGUneArGNs.jpg"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9552238805970149,
+    "url": "https://www.reddit.com/gallery/1eigbzg",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Rob",
+       "prefixedUsername": "u/GallowBoob",
+       "username": "GallowBoob"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=0a3c41e89bbe42aa97c0427d2c546b794f9918bc"
+     },
+     "id": "t2_iqsg6",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "GallowBoob",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "commentCount": 10,
+    "content": null,
+    "createdAt": "2026-07-17T18:03:16.834000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": null,
+    "domain": "v.redd.it",
+    "editedAt": null,
+    "flair": null,
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_1uz79k3",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": false,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": {
+     "__typename": "Media",
+     "animated": null,
+     "download": {
+      "__typename": "MediaDownload",
+      "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/dl/m2-res_1280p.mp4?m=DASHPlaylist.mpd&v=1&e=1793224800&s=4c4c4edd557934a88098a1483a78318896c76b3e"
+     },
+     "obfuscated_still": {
+      "__typename": "StillMedia",
+      "large": null,
+      "medium": null,
+      "small": null,
+      "source": null,
+      "xlarge": null,
+      "xxlarge": null,
+      "xxxlarge": null
+     },
+     "packagedMedia": {
+      "__typename": "PackagedMedia",
+      "muxedMp4s": {
+       "medium": {
+        "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/muxed-medium.mp4?m=DASHPlaylist.mpd&v=1&e=1793214000&s=ea1b88221ab7420741ead15f296fad4c9b74811e"
+       },
+       "recommended": null
+      },
+      "playbackMp4s": {
+       "duration": 40,
+       "permutations": [
+        {
+         "source": {
+          "bitrateBps": 250112,
+          "dimensions": {
+           "height": 392,
+           "width": 220
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_392p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=7f9d967f0f5acb0e287fed27021318a06604e6b7",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 459786,
+          "dimensions": {
+           "height": 480,
+           "width": 270
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_480p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=84cfeaff278043b04eb06c054ecae2abd7f2a8bd",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 806238,
+          "dimensions": {
+           "height": 640,
+           "width": 360
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_640p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=992a3d4d21df812d9735629be5fd4215861e25a7",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 1187832,
+          "dimensions": {
+           "height": 854,
+           "width": 480
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_854p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=a7750519da123b79c7ddfd09f9e903a5773a9f0b",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 2224804,
+          "dimensions": {
+           "height": 1280,
+           "width": 720
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_1280p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=06d6d0cd6c6d96307b6b70babb7a1a737e6b109c",
+          "videoCodec": "H264"
+         }
+        },
+        {
+         "source": {
+          "bitrateBps": 4201576,
+          "dimensions": {
+           "height": 1920,
+           "width": 1080
+          },
+          "url": "https://packaged-media.redd.it/8u59jcvuxtdh1/pb/m2-res_1920p.mp4?m=DASHPlaylist.mpd&var=sgpssan&v=1&e=1793224800&s=250cc175f9a535e620f9c36f4066c3c6d7f79b31",
+          "videoCodec": "H264"
+         }
+        }
+       ]
+      }
+     },
+     "still": {
+      "__typename": "StillMedia",
+      "altText": null,
+      "large": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 568,
+        "width": 320
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=320&format=pjpg&auto=webp&s=c7b69e3b387f25851f43e6a321e8c111b4fbb534"
+      },
+      "medium": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 384,
+        "width": 216
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=216&format=pjpg&auto=webp&s=864473e79e6cdd58fbcf769582bdef1a757a95e3"
+      },
+      "midlarge480": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 853,
+        "width": 480
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=480&format=pjpg&auto=webp&s=049a235974b48410631d4571c319b1da7a055e22"
+      },
+      "small": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 192,
+        "width": 108
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=108&format=pjpg&auto=webp&s=8acfd83047feda48a7271dd13daf19a0ecffc3b5"
+      },
+      "source": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1920,
+        "width": 1080
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?format=pjpg&auto=webp&s=27c03affdf4ac5742c203d6a9057b5582f95d4bc"
+      },
+      "xlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1137,
+        "width": 640
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=640&format=pjpg&auto=webp&s=525506c63ca6a93f9b93eeb1f71b2df310fa0158"
+      },
+      "xlargePlus720": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1280,
+        "width": 720
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=720&format=pjpg&auto=webp&s=b8d1fd739d87fddfef953d77478767d337ebf692"
+      },
+      "xxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1706,
+        "width": 960
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=960&format=pjpg&auto=webp&s=66fabf6cadf74bdfd22e863d709d90a846d099f2"
+      },
+      "xxxlarge": {
+       "__typename": "MediaSource",
+       "dimensions": {
+        "height": 1920,
+        "width": 1080
+       },
+       "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=1080&format=pjpg&auto=webp&s=72933aaf0518761e6a68a70022966df1b5612568"
+      }
+     },
+     "streaming": {
+      "__typename": "StreamingMedia",
+      "dashUrl": "https://v.redd.it/8u59jcvuxtdh1/DASHPlaylist.mpd?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799676%2COWNlYzcyMzRjNDQyYTE1NTQ4ZDMwN2UwYWQyZjViODU4NTZhMjI1NzQ2YjBkZmUyM2E0M2ExZjkwNDljOGFmYw%3D%3D",
+      "dimensions": {
+       "height": 1920,
+       "width": 1080
+      },
+      "duration": 40,
+      "hlsUrl": "https://v.redd.it/8u59jcvuxtdh1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799676%2CY2UwY2M4N2MzOTViYTYyNTQ4N2ZjZmI2MmJlY2Y1MmMwNmIxNDZlOWRlNzlkMjgwZDQzYTAwYzYxMDQwY2Q4NA%3D%3D",
+      "isGif": false,
+      "scrubberMediaUrl": "https://v.redd.it/8u59jcvuxtdh1/CMAF_96.mp4"
+     },
+     "typeHint": "VIDEO",
+     "video": null
+    },
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644455+0000",
+     "url": "https://v.redd.it/8u59jcvuxtdh1"
+    },
+    "permalink": "/r/aww/comments/1uz79k3/shes_enjoying_the_summer_breeze_oc/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 4,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "She’s enjoying the summer breeze [OC]",
+    "removedByCategory": null,
+    "score": 69,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "Aww!",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Aww!\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "cat_blep",
+       "url": "https://emoji.redditmedia.com/p9sxc1zh1guz_t5_3nqvj/cat_blep"
+      }
+     },
+     "id": "t5_2qh1o",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "aww",
+     "prefixedName": "r/aww",
+     "styles": {
+      "backgroundColor": "#EBEBEB",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_2qh1o/styles/bannerBackgroundImage_rympiqekcqbc1.png?frame=1&auto=webp&s=973d06fd1ffde84e3e5402a883dda7b295f68f39",
+      "icon": "https://styles.redditmedia.com/t5_2qh1o/styles/communityIcon_uz6ge49x9h6e1.png?width=64&frame=1&auto=webp&s=9ea737d382b5ba17319c3cc5f6b80474a13a488f",
+      "legacyIcon": {
+       "url": "https://a.thumbs.redditmedia.com/A71uOuvJLekakhm6d5jn3SPO2R7IezsXTT72Fq98J30.png"
+      },
+      "legacyPrimaryColor": "#24A0ED",
+      "primaryColor": "#3EC18F"
+     },
+     "subscribersCount": 37898591.0,
+     "tippingStatus": null,
+     "title": "A subreddit for cute and cuddly pictures",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": null,
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 140,
+      "width": 140
+     },
+     "url": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=140&height=140&crop=1%3A1%2Csmart&format=jpg&auto=webp&s=115c5bfea7024171e297bb66224849fb01557937"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9722222222222222,
+    "url": "https://v.redd.it/8u59jcvuxtdh1",
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "SubredditPost",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {
+      "redditHandleInfo": {
+       "displayName": "Rob",
+       "prefixedUsername": "u/GallowBoob",
+       "username": "GallowBoob"
+      },
+      "verificationStatus": "NONE"
+     },
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=0a3c41e89bbe42aa97c0427d2c546b794f9918bc"
+     },
+     "id": "t2_iqsg6",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "GallowBoob",
+     "profile": {
+      "isNsfw": false
+     },
+     "profileExemptedExperiments": [],
+     "snoovatarIcon": null
+    },
+    "awardings": [],
+    "commentCount": 7,
+    "content": null,
+    "createdAt": "2021-11-01T21:10:46.144000+0000",
+    "crosspostCount": null,
+    "crosspostRoot": null,
+    "crowdControlLevel": "OFF",
+    "devvit": null,
+    "distinguishedAs": "MODERATOR",
+    "domain": "teamseas.org",
+    "editedAt": null,
+    "flair": {
+     "__typename": "PostFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"🌊🌊 NEXTFUCKINGLEVEL 🌊🌊\"}]",
+     "template": {
+      "backgroundColor": "#D3D6DA",
+      "id": "50b2f3f8-c833-11ea-b619-0e8f51165fbb"
+     },
+     "text": "🌊🌊 NEXTFUCKINGLEVEL 🌊🌊",
+     "textColor": "DARK",
+     "type": "richtext"
+    },
+    "followedForNotificationsStatus": "UNKNOWN",
+    "gallery": null,
+    "id": "t3_qknx7b",
+    "isActiveComments": false,
+    "isArchived": false,
+    "isAuthorBlocked": false,
+    "isCommercialCommunication": false,
+    "isContestMode": false,
+    "isCrosspostable": false,
+    "isCrowdControlFilterEnabled": false,
+    "isFollowed": false,
+    "isGildable": true,
+    "isHidden": false,
+    "isLocked": true,
+    "isNsfw": false,
+    "isPollIncluded": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isSelfPost": false,
+    "isSpoiler": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "isTranslated": false,
+    "languageCode": "en",
+    "media": null,
+    "mediaSynthesis": null,
+    "moderationInfo": null,
+    "outboundLink": {
+     "expiresAt": "2026-10-28T18:14:36.644256+0000",
+     "url": "https://out.reddit.com/t3_qknx7b?app_name=mweb3x&token=AQAAjDviakwx4lE9g4V7PjrTLOvIUO930V07YZ-78EVNx9J6KuxS&url=https%3A%2F%2Fteamseas.org%2F"
+    },
+    "permalink": "/r/nextfuckinglevel/comments/qknx7b/the_moderation_team_at_rnextfuckinglevel_supports/",
+    "poll": null,
+    "postEventInfo": null,
+    "postStats": {
+     "shareAllTotal": 77,
+     "viewCountTotal": null
+    },
+    "postStatsPrivate": null,
+    "postTitle": "The moderation team at r/nextfuckinglevel supports the #TeamSeas mass ocean cleanup effort 🌊(more info in the comments)",
+    "removedByCategory": null,
+    "score": 800,
+    "subreddit": {
+     "__typename": "Subreddit",
+     "communityPermissions": null,
+     "communityStatus": {
+      "description": {
+       "markdown": "NFL",
+       "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"NFL\"}],\"e\":\"par\"}]}"
+      },
+      "emoji": {
+       "name": "upvote",
+       "url": "https://emoji.redditmedia.com/ad1td4bx9ezz_t5_3nqvj/upvote"
+      }
+     },
+     "id": "t5_m0bnr",
+     "isNsfw": false,
+     "isQuarantined": false,
+     "isSubscribed": false,
+     "isThumbnailsEnabled": true,
+     "isTitleSafe": true,
+     "isUserBanned": false,
+     "modPermissions": null,
+     "name": "nextfuckinglevel",
+     "prefixedName": "r/nextfuckinglevel",
+     "styles": {
+      "backgroundColor": "#EDEFF1",
+      "bannerBackgroundImage": "https://styles.redditmedia.com/t5_m0bnr/styles/bannerBackgroundImage_3utm5u26k7p61.jpg?frame=1&auto=webp&format=pjpg&s=2832046936243b7f73cd5cb8f2fea8aca3936e09",
+      "icon": "https://styles.redditmedia.com/t5_m0bnr/styles/communityIcon_qanlm185crr71.png?width=64&frame=1&auto=webp&s=bd5c0ee330308182dbca39ba860322ba357f6931",
+      "legacyIcon": {
+       "url": "https://b.thumbs.redditmedia.com/rg4IefI3L3CMW55H7O2G1AoBqAQF6Ah-ejEnvH53O_Q.png"
+      },
+      "legacyPrimaryColor": "#FF4500",
+      "primaryColor": "#F54504"
+     },
+     "subscribersCount": 10511459.0,
+     "tippingStatus": null,
+     "title": "⬆ Next Fucking Level ⬆",
+     "type": "PUBLIC",
+     "whitelistStatus": "ALL_ADS"
+    },
+    "suggestedCommentSort": "TOP",
+    "thumbnail": {
+     "__typename": "MediaSource",
+     "dimensions": {
+      "height": 73,
+      "width": 140
+     },
+     "url": "https://b.thumbs.redditmedia.com/iPvHZLjF45vwAVL9SBSjoWN-MLzuJJcaRgs9J3pohwc.jpg"
+    },
+    "tombstone": null,
+    "translatedLanguage": null,
+    "upvoteRatio": 0.9842233009708737,
+    "url": "https://teamseas.org/",
+    "voteState": "NONE"
+   }
+  ]
+ },
+ "extensions": {
+  "traceID": "825fa368faa79b2bf8e7b2f895326f69"
+ }
+}

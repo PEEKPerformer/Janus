@@ -1,0 +1,23 @@
+{
+ "errors": [
+  {
+   "message": "Resource not found",
+   "path": [
+    "profileFeed",
+    "elements"
+   ],
+   "extensions": {
+    "code": "NOT_FOUND"
+   }
+  }
+ ],
+ "data": {
+  "profileFeed": {
+   "__typename": "SDProfileFeed",
+   "elements": null
+  }
+ },
+ "extensions": {
+  "traceID": "77a1aa6cb4bc89a98fcfd080e9c1ac98"
+ }
+}

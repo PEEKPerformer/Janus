@@ -1,0 +1,459 @@
+{
+ "data": {
+  "profileFeed": {
+   "__typename": "SDProfileFeed",
+   "elements": {
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": null
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sort_cell",
+       "groupRecommendationContext": null,
+       "id": "0af3da6469e034679d7443084ff5ac23",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/GallowBoob",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2020-03-10T16:27:45.010000+0000",
+         "detailsLink": "GallowBoob",
+         "detailsString": "u/GallowBoob",
+         "iconPath": "https://styles.redditmedia.com/t5_3kl0d/styles/profileIcon_c4zmya3oel6h1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=5154568b85b86f1250662720764a37ffd357594f",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzX2ZnZ2hycw==",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "PINNED",
+          "LOCKED"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzX2ZnZ2hycw==",
+         "isVisited": false,
+         "title": "‪Everything in balance.‬ ‪Except karma ⬆️‬⬆️⬆️"
+        },
+        {
+         "__typename": "ImageCell",
+         "id": "SW1hZ2VDZWxsLXQzX2ZnZ2hycw==",
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://preview.redd.it/41i4qishgvl41.jpg?width=720&auto=webp&s=a544ee49cac390eb828a6da2e30bf9cbf36a39fe",
+          "size": {
+           "height": 749,
+           "width": 720
+          }
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 66,
+         "crosspostCount": 6,
+         "id": "QWN0aW9uQ2VsbC10M19mZ2docnM=",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 7949,
+         "shareCount": 62,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "ImageCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_fgghrs",
+       "groupRecommendationContext": null,
+       "id": "dDNfZmdnaHJz",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/GallowBoob",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#3EC18FFF"
+         },
+         "createdAt": "2025-12-19T03:05:26.179000+0000",
+         "detailsLink": "aww",
+         "detailsString": "r/aww",
+         "iconPath": "https://styles.redditmedia.com/t5_2qh1o/styles/communityIcon_uz6ge49x9h6e1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=4589559efb59cb009aff5d0018b71342e89be271",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzFwcWFhYWU=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2qh1o",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzFwcWFhYWU=",
+         "isVisited": false,
+         "title": "She absolutely LOVES snow"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzFwcWFhYWU=",
+         "isGif": true,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://v.redd.it/3f3luvb9u28g1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799617%2CZTMzNmY0MmRiYmI1YWU4NDgyNjZjNjgwN2NhNzIyY2RiZTc0MzgwNjUzOTRkZjQ4NmNlMTE3YjA5ZWJmOGE3ZA%3D%3D",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/bWoxdzRrOTl1MjhnMW12P-R-7mZtKQhGo1t7z7kwdstKHSolilMo6-dBjxPt.png?width=1080&auto=webp&s=154067250c52354037fca48f7aebcea248705cbf",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "subredditId": "t5_2qh1o",
+         "subredditVisualName": "aww",
+         "title": "She absolutely LOVES snow",
+         "type": "HLS",
+         "videoIdentifier": "1pqaaae"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 27,
+         "crosspostCount": 1,
+         "id": "QWN0aW9uQ2VsbC10M18xcHFhYWFl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 5894,
+         "shareCount": 258,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1pqaaae",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXBxYWFhZQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/GallowBoob",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#373C3FFF"
+         },
+         "createdAt": "2025-12-19T03:02:40.824000+0000",
+         "detailsLink": "BorderCollie",
+         "detailsString": "r/BorderCollie",
+         "iconPath": "https://styles.redditmedia.com/t5_2sof5/styles/communityIcon_snik8x0em28e1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=913b35a20e495680c5f76bd8886353f6252d6fcd",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzFwcWE4OWM=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2sof5",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzFwcWE4OWM=",
+         "isVisited": false,
+         "title": "She absolutely LOVES snow"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzFwcWE4OWM=",
+         "isGif": false,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://v.redd.it/1kf3o5ort28g1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799617%2CN2I5YTdjZGJhNTNhYmNiMTg1M2VhNjMzYjQ1M2QxMzgxMGFmMTc4MzA3NzE0Nzk4MmQ5NWQ1MGIyNjE4YjAxMA%3D%3D",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/Z3l6ZXpzbHJ0MjhnMb78yfpgCSLDz1wFK9g1xwwxFrvAcV2F1Fw-SNJSTEkX.png?width=1080&auto=webp&s=ac45813000d531cb1605b7e9426bf1f793acd793",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "subredditId": "t5_2sof5",
+         "subredditVisualName": "BorderCollie",
+         "title": "She absolutely LOVES snow",
+         "type": "HLS",
+         "videoIdentifier": "1pqa89c"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 37,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xcHFhODlj",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 2188,
+         "shareCount": 117,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1pqa89c",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXBxYTg5Yw==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/GallowBoob",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#3EC18FFF"
+         },
+         "createdAt": "2026-07-17T18:03:16.834000+0000",
+         "detailsLink": "aww",
+         "detailsString": "r/aww",
+         "iconPath": "https://styles.redditmedia.com/t5_2qh1o/styles/communityIcon_uz6ge49x9h6e1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=4589559efb59cb009aff5d0018b71342e89be271",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF1ejc5azM=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2qh1o",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": []
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF1ejc5azM=",
+         "isVisited": false,
+         "title": "She’s enjoying the summer breeze [OC]"
+        },
+        {
+         "__typename": "LegacyVideoCell",
+         "callToAction": "",
+         "id": "TGVnYWN5VmlkZW9DZWxsLXQzXzF1ejc5azM=",
+         "isGif": false,
+         "media": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://v.redd.it/8u59jcvuxtdh1/HLSPlaylist.m3u8?f=hd%2CsubsAll%2ChlsSpecOrder&v=1&a=1795799617%2CNzIwMWRmOGM5ZWNjYmM3NDIwM2ZmYmQ1ZjgxMWY5YTI5OTNmMzEyNzc4MWFjYTQzYWFlOTliM2ExN2U1M2JkYg%3D%3D",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "preview": {
+          "__typename": "CellMediaSource",
+          "isObfuscated": false,
+          "obfuscatedPath": null,
+          "path": "https://external-preview.redd.it/NG4wNjBpcnV4dGRoMdQqmHkdc8VnKxXpXRKk_w_FM2SWI08gkBzSPUTOCnDs.png?width=1080&auto=webp&s=d8275c2ea99de468a4f00f96f5535035dbf8717a",
+          "size": {
+           "height": 1920,
+           "width": 1080
+          }
+         },
+         "subredditId": "t5_2qh1o",
+         "subredditVisualName": "aww",
+         "title": "She’s enjoying the summer breeze [OC]",
+         "type": "HLS",
+         "videoIdentifier": "1uz79k3"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 10,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xdXo3OWsz",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 69,
+         "shareCount": 4,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "LegacyVideoCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1uz79k3",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXV6NzlrMw==",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "__typename": "PageInfo",
+     "endCursor": "",
+     "hasNextPage": false
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "fadd4c600b36b0a030d5233e6181563b"
+ }
+}

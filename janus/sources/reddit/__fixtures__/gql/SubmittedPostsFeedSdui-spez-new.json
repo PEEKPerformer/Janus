@@ -1,0 +1,516 @@
+{
+ "data": {
+  "profileFeed": {
+   "__typename": "SDProfileFeed",
+   "elements": {
+    "edges": [
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "SortCell",
+         "isModerator": false,
+         "layoutOptions": null
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "SortCell"
+        }
+       ],
+       "groupId": "sort_cell",
+       "groupRecommendationContext": null,
+       "id": "0af3da6469e034679d7443084ff5ac23",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-08-05T16:03:56.264000+0000",
+         "detailsLink": "spez",
+         "detailsString": "u/spez",
+         "iconPath": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF2Z2JrZ2U=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN",
+          "PROFILE_VERIFIED_AUTHOR"
+         ]
+        },
+        {
+         "__typename": "TitleWithThumbnailCell",
+         "id": "VGl0bGVBbmRUaHVtYm5haWxDZWxsLXQzXzF2Z2JrZ2U=",
+         "indicatorsCell": null,
+         "previewTextCell": {
+          "__typename": "PreviewTextCell",
+          "id": "UHJldmlld1RleHRDZWxsLXQzXzF2Z2JrZ2U=",
+          "isRead": false,
+          "text": "Hi everyone, Last May, I shared how we were building Reddit for its next chapter. I owe you an update, including a few changes I know some people will have strong opinions about. While we’ve made upgrades to the platform over the last 21 years, we need to continually evolve to meet the rising expect"
+         },
+         "thumbnail": {
+          "__typename": "CellMedia",
+          "sourceData": {
+           "__typename": "CellMediaSource",
+           "isObfuscated": false,
+           "obfuscatedPath": null,
+           "path": "https://external-preview.redd.it/-_NM9QKmwnaF7Ti3sXwY6oJD9PVQrQGXBx1288oLFXw.png?width=140&auto=webp&s=962fc9aaf8fa05568e18500007bd73e5745ea8bb",
+           "size": {
+            "height": 73,
+            "width": 140
+           }
+          },
+          "type": "IMAGE"
+         },
+         "titleCell": {
+          "__typename": "TitleCell",
+          "id": "VGl0bGVDZWxsLXQzXzF2Z2JrZ2U=",
+          "isVisited": false,
+          "title": "Modernizing Reddit’s infrastructure with you"
+         }
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 487,
+         "crosspostCount": 7,
+         "id": "QWN0aW9uQ2VsbC10M18xdmdia2dl",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 371,
+         "shareCount": 400,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleWithThumbnailCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1vgbkge",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXZnYmtnZQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-06-03T15:11:07.122000+0000",
+         "detailsLink": "redditstock",
+         "detailsString": "r/redditstock",
+         "iconPath": "https://styles.redditmedia.com/t5_4x7l6b/styles/communityIcon_tofdifo8b35f1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=50616620b853f74bcfd459469d109216f34a1a3b",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF0dnNhNTk=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_4x7l6b",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF0dnNhNTk=",
+         "isVisited": false,
+         "title": "Hi redditstock, leave your questions, and we’ll be back later today to answer them."
+        },
+        {
+         "__typename": "CrossPostCell",
+         "id": "Q3Jvc3NQb3N0Q2VsbC10M18xdHZzYTU5"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 29,
+         "crosspostCount": null,
+         "id": "QWN0aW9uQ2VsbC10M18xdHZzYTU5",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 108,
+         "shareCount": 35,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "CrossPostCell",
+         "id": "Q3Jvc3NQb3N0Q2VsbC10M18xdHZzYTU5",
+         "innerPost": {
+          "__typename": "CellGroup",
+          "adPayload": null,
+          "cells": [
+           {
+            "__typename": "MetadataCell",
+            "authorName": "u/rddt_IR",
+            "color": {
+             "__typename": "CustomCellColor",
+             "rgbaColor": "#0580FAFF"
+            },
+            "createdAt": "2026-06-03T15:06:50.032000+0000",
+            "detailsLink": "RDDT",
+            "detailsString": "r/RDDT",
+            "iconPath": "https://styles.redditmedia.com/t5_akdezc/styles/communityIcon_63eati2uewmc1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=2c8748a7ee74811cde40c7f7613736f46fe37e1d",
+            "iconShape": "ROUND",
+            "id": "TWV0YWRhdGFDZWxsLXQzXzF0dnM1amo=",
+            "isBrandAffiliate": false,
+            "isJoinButtonShown": false,
+            "isOverflowButtonHidden": true,
+            "isRecommended": false,
+            "joinSubredditId": null,
+            "mediaDomain": null,
+            "mediaPath": null,
+            "modUserNoteLabel": null,
+            "statusIndicators": []
+           },
+           {
+            "__typename": "TitleCell",
+            "id": "VGl0bGVDZWxsLXQzXzF0dnM1amo=",
+            "isVisited": false,
+            "title": "Steve, Jen, and Drew here — Ask Us Anything!"
+           }
+          ],
+          "groupId": "t3_1tvs5jj",
+          "groupRecommendationContext": null,
+          "id": "dDNfMXR2czVqag=="
+         }
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1tvsa59",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXR2c2E1OQ==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2026-05-05T18:19:02.142000+0000",
+         "detailsLink": "spez",
+         "detailsString": "u/spez",
+         "iconPath": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzF0NG5yN3Y=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN",
+          "PROFILE_VERIFIED_AUTHOR"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzF0NG5yN3Y=",
+         "isVisited": false,
+         "title": "Reddit looked old the day it was born. I joined my friend D. Scott Phoenix on the Progress podcast to discuss communities, AI, and what makes the internet feel human."
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 47,
+         "crosspostCount": 2,
+         "id": "QWN0aW9uQ2VsbC10M18xdDRucjd2",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 65,
+         "shareCount": 83,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "EmptyContentCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1t4nr7v",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXQ0bnI3dg==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "NativeCellColor"
+         },
+         "createdAt": "2025-12-03T17:50:42.736000+0000",
+         "detailsLink": "spez",
+         "detailsString": "u/spez",
+         "iconPath": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=0af32bd27feadee648af9434f5d8ffa782225a45",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzFwZGI1ZGM=",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": false,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": null,
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN",
+          "PROFILE_VERIFIED_AUTHOR"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzFwZGI1ZGM=",
+         "isVisited": false,
+         "title": "Beyond the Front Page of the Internet"
+        },
+        {
+         "__typename": "PreviewTextCell",
+         "id": "UHJldmlld1RleHRDZWxsLXQzXzFwZGI1ZGM=",
+         "isRead": false,
+         "text": "Hi everyone, The end of the year is as good a time as any for reflection, and lately, I’ve been thinking a lot about what makes Reddit special. When we started this site 20 years ago (AKA Very, Very Old Reddit), the goal was pretty simple: create a space where people could talk about interesting thi"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 383,
+         "crosspostCount": 11,
+         "id": "QWN0aW9uQ2VsbC10M18xcGRiNWRj",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 507,
+         "shareCount": 489,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "PreviewTextCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_1pdb5dc",
+       "groupRecommendationContext": null,
+       "id": "dDNfMXBkYjVkYw==",
+       "payload": null
+      }
+     },
+     {
+      "__typename": "FeedElementEdge",
+      "node": {
+       "__typename": "CellGroup",
+       "adPayload": null,
+       "cells": [
+        {
+         "__typename": "MetadataCell",
+         "authorName": "u/spez",
+         "color": {
+          "__typename": "CustomCellColor",
+          "rgbaColor": "#000000FF"
+         },
+         "createdAt": "2015-07-11T17:02:59.090000+0000",
+         "detailsLink": "IAmA",
+         "detailsString": "r/IAmA",
+         "iconPath": "https://styles.redditmedia.com/t5_2qzb6/styles/communityIcon_v0zs2b3d7f251.png?width=64&height=64&frame=1&auto=webp&crop=64:64,smart&s=bbac11a023a2b1f8056417ae1f80d9f95953d081",
+         "iconShape": "ROUND",
+         "id": "TWV0YWRhdGFDZWxsLXQzXzNjeGVkbg==",
+         "isBrandAffiliate": false,
+         "isJoinButtonShown": true,
+         "isOverflowButtonHidden": false,
+         "isRecommended": false,
+         "joinSubredditId": "t5_2qzb6",
+         "mediaDomain": null,
+         "mediaPath": null,
+         "modUserNoteLabel": null,
+         "statusIndicators": [
+          "ADMIN"
+         ]
+        },
+        {
+         "__typename": "TitleCell",
+         "id": "VGl0bGVDZWxsLXQzXzNjeGVkbg==",
+         "isVisited": false,
+         "title": "I am Steve Huffman, the new CEO of reddit. AMA."
+        },
+        {
+         "__typename": "PreviewTextCell",
+         "id": "UHJldmlld1RleHRDZWxsLXQzXzNjeGVkbg==",
+         "isRead": false,
+         "text": "Hey Everyone, I'm Steve, aka spez, the new CEO around here. For those of you who don't know me, I founded reddit ten years ago with my college roommate Alexis, aka kn0thing. Since then, reddit has grown far larger than my wildest dreams. I'm so proud of what it's become, and I'm very excited to be b"
+        },
+        {
+         "__typename": "ActionCell",
+         "commentCount": 12523,
+         "crosspostCount": 2,
+         "id": "QWN0aW9uQ2VsbC10M18zY3hlZG4=",
+         "isCrosspostable": false,
+         "isModeratable": false,
+         "isScoreHidden": false,
+         "isShareButtonHidden": false,
+         "isTranslatable": false,
+         "isTranslated": false,
+         "score": 41372,
+         "shareCount": 102,
+         "voteState": "NONE"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "crosspostCells": [
+        {
+         "__typename": "MetadataCell"
+        },
+        {
+         "__typename": "TitleCell"
+        },
+        {
+         "__typename": "PreviewTextCell"
+        },
+        {
+         "__typename": "ActionCell"
+        },
+        {
+         "__typename": "MarginCell"
+        }
+       ],
+       "groupId": "t3_3cxedn",
+       "groupRecommendationContext": null,
+       "id": "dDNfM2N4ZWRu",
+       "payload": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "__typename": "PageInfo",
+     "endCursor": "",
+     "hasNextPage": false
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "b86561c00110219916cd6a277599c19d"
+ }
+}

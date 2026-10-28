@@ -1,0 +1,495 @@
+{
+ "data": {
+  "commentsByIds": [
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "That was the thinking. Otherwise it would be easier to just replicate the UI. ",
+     "preview": "That was the thinking. Otherwise it would be easier to just replicate the UI.",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"That was the thinking. Otherwise it would be easier to just replicate the UI.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "RTJSON"
+    },
+    "createdAt": "2026-08-05T18:31:50.140000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": null,
+    "id": "t1_p1wosm9",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": true,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": "en",
+    "permalink": "/user/spez/comments/1vgbkge/modernizing_reddits_infrastructure_with_you/p1wosm9/",
+    "removedByCategory": null,
+    "score": 20,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": "#FF4500",
+      "id": "ab27486a-6c08-11f0-b70a-eaa2557cf62b"
+     },
+     "text": "CEO",
+     "textColor": "DARK"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "Reddit is for people talking to people, and protecting that trust is a top priority. I gave a more thorough update on this in [March](https://www.reddit.com/user/spez/comments/1s3ezrc/humans_welcome_bots_must_wear_name_tags/), but the TL;DR is we’re fighting bad bots and spam on several fronts: making Reddit harder to scrape at scale, using proactive models that prevent up to 23 million spam views per day, and revoking nearly 2 million inauthentic votes per day.\n\nUseful bots will be clearly labeled. Suspicious accounts may be asked to confirm there’s a human behind them, without requiring people to reveal their real-world identity. Communities will continue setting their own rules for AI-generated content—*but* a recent [report by Pangram](https://www.pangram.com/blog/ai-in-your-feed) found that Reddit had one of the lowest scores for prevalence of AI-generated content of any platform.\n\nThe hoodies are real; handwritten letters are fan fiction—but a good idea. Wish we had thought of it, but we were moving fast.",
+     "preview": "Reddit is for people talking to people, and protecting that trust is a top priority. I gave a more thorough update on this in March, but the TL;DR is we’re fighting bad bots and spam on several fronts: making Reddit harder to scrape at scale, using proactive models that prevent up to 23 million spam",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Reddit is for people talking to people, and protecting that trust is a top priority. I gave a more thorough update on this in \"},{\"e\":\"link\",\"t\":\"March\",\"u\":\"https://www.reddit.com/user/spez/comments/1s3ezrc/humans_welcome_bots_must_wear_name_tags/\"},{\"e\":\"text\",\"t\":\", but the TL;DR is we\\u2019re fighting bad bots and spam on several fronts: making Reddit harder to scrape at scale, using proactive models that prevent up to 23 million spam views per day, and revoking nearly 2 million inauthentic votes per day.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"f\":[[2,247,3]],\"t\":\"Useful bots will be clearly labeled. Suspicious accounts may be asked to confirm there\\u2019s a human behind them, without requiring people to reveal their real-world identity. Communities will continue setting their own rules for AI-generated content\\u2014but a recent \"},{\"e\":\"link\",\"t\":\"report by Pangram\",\"u\":\"https://www.pangram.com/blog/ai-in-your-feed\"},{\"e\":\"text\",\"t\":\" found that Reddit had one of the lowest scores for prevalence of AI-generated content of any platform.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"The hoodies are real; handwritten letters are fan fiction\\u2014but a good idea. Wish we had thought of it, but we were moving fast.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "RTJSON"
+    },
+    "createdAt": "2026-07-30T22:39:07.795000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": null,
+    "id": "t1_p0rih9t",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": "en",
+    "permalink": "/r/RDDT/comments/1vb4oe8/reddit_announces_q226_earnings_plus_ama/p0rih9t/",
+    "removedByCategory": null,
+    "score": 18,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"CEO\"}]",
+     "template": {
+      "backgroundColor": "#FF4500",
+      "id": "0269a28a-4553-11f0-8a14-8246a3a6560d"
+     },
+     "text": "CEO",
+     "textColor": "LIGHT"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "Haven’t forgotten about you 👊",
+     "preview": "Haven’t forgotten about you 👊",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Haven\\u2019t forgotten about you \\ud83d\\udc4a\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "RTJSON"
+    },
+    "createdAt": "2026-06-15T19:01:03.726000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": null,
+    "id": "t1_orucdtm",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": "en",
+    "permalink": "/r/redditstock/comments/1u6nnyv/uspez_ted_talk/orucdtm/",
+    "removedByCategory": null,
+    "score": 170,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"CEO\"}]",
+     "template": {
+      "backgroundColor": "#FF4500",
+      "id": "0269a28a-4553-11f0-8a14-8246a3a6560d"
+     },
+     "text": "CEO",
+     "textColor": "LIGHT"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "He does",
+     "preview": "He does",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"He does\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "RTJSON"
+    },
+    "createdAt": "2026-06-04T15:07:12.613000+0000",
+    "distinguishedAs": null,
+    "editedAt": null,
+    "id": "t1_opq3e1a",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": "und",
+    "permalink": "/r/redditstock/comments/1twdbcz/spez_reads_every_comment_in_here/opq3e1a/",
+    "removedByCategory": null,
+    "score": 217,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": null,
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "> How is a subreddit's popularity determined? By the number of downvotes its stories get.\n\nNo. They are sorted by the \"downs\" field, which is normally downvotes, but not here. We use the \"ups\" field for the number of subscribers, and we use the \"downs\" field as a popularity metric, the inputs of which aren't public (to discourage gaming).\n\n> So, to get your subreddit in the top-bar, just encourage your readers to liberally downvote stories in your subreddit only.\n\nGood luck with that!",
+     "preview": "How is a subreddit's popularity determined? By the number of downvotes its stories get. No. They are sorted by the \"downs\" field, which is normally downvotes, but not here. We use the \"ups\" field for the number of subscribers, and we use the \"downs\" field as a popularity metric, the inputs of which ",
+     "richtext": "{\"document\":[{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"How is a subreddit's popularity determined? By the number of downvotes its stories get.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"e\":\"text\",\"t\":\"No. They are sorted by the \\\"downs\\\" field, which is normally downvotes, but not here. We use the \\\"ups\\\" field for the number of subscribers, and we use the \\\"downs\\\" field as a popularity metric, the inputs of which aren't public (to discourage gaming).\"}],\"e\":\"par\"},{\"c\":[{\"c\":[{\"e\":\"text\",\"t\":\"So, to get your subreddit in the top-bar, just encourage your readers to liberally downvote stories in your subreddit only.\"}],\"e\":\"par\"}],\"e\":\"blockquote\"},{\"c\":[{\"e\":\"text\",\"t\":\"Good luck with that!\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "TEXT"
+    },
+    "createdAt": "2009-07-13T18:10:17.498000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": "2009-07-13T19:10:17.498000+0000",
+    "id": "t1_c0b1qss",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": true,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": null,
+    "permalink": "/r/AskReddit/comments/90qog/askreddit_how_did_rmoviecritic_get_into_the_top/c0b1qss/",
+    "removedByCategory": null,
+    "score": 32,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"Reddit Admin \"}]",
+     "template": {
+      "backgroundColor": "#EA0027",
+      "id": "47a8ee44-6c67-11e9-bb68-0e9ae8d86d00"
+     },
+     "text": "Reddit Admin ",
+     "textColor": "LIGHT"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "No. That's nonsense.\n\nDo you have a bot or something that replies with this to everything I write? If so, turn it off.",
+     "preview": "No. That's nonsense. Do you have a bot or something that replies with this to everything I write? If so, turn it off.",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"No. That's nonsense.\"}],\"e\":\"par\"},{\"c\":[{\"e\":\"text\",\"t\":\"Do you have a bot or something that replies with this to everything I write? If so, turn it off.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "TEXT"
+    },
+    "createdAt": "2018-05-04T17:23:07.420000+0000",
+    "distinguishedAs": null,
+    "editedAt": null,
+    "id": "t1_dyg5nt5",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": null,
+    "permalink": "/r/ModSupport/comments/8gztxg/cant_get_rid_of_frozen_accounts_comment_in/dyg5nt5/",
+    "removedByCategory": null,
+    "score": 31,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": null,
+     "template": {
+      "backgroundColor": "#FF4500",
+      "id": "ab27486a-6c08-11f0-b70a-eaa2557cf62b"
+     },
+     "text": "CEO",
+     "textColor": "DARK"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "Reddit is people. If users can’t tell the difference between a person and a bot, that trust erodes and the quality of conversation with it. We have been fighting the manipulation of Reddit for a long, long time. In Q4, we launched verified profiles, and we’re now moving quickly on bot labeling and verification. It’s all part of a broader effort to preserve what sets Reddit apart in the age of AI: genuine discourse. Lots to come, including in the coming weeks.",
+     "preview": "Reddit is people. If users can’t tell the difference between a person and a bot, that trust erodes and the quality of conversation with it. We have been fighting the manipulation of Reddit for a long, long time. In Q4, we launched verified profiles, and we’re now moving quickly on bot labeling and v",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"Reddit is people. If users can\\u2019t tell the difference between a person and a bot, that trust erodes and the quality of conversation with it. We have been fighting the manipulation of Reddit for a long, long time. In Q4, we launched verified profiles, and we\\u2019re now moving quickly on bot labeling and verification. It\\u2019s all part of a broader effort to preserve what sets Reddit apart in the age of AI: genuine discourse. Lots to come, including in the coming weeks.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "RTJSON"
+    },
+    "createdAt": "2026-02-05T23:40:15.681000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": null,
+    "id": "t1_o3t5yi2",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": false,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": "en",
+    "permalink": "/r/RDDT/comments/1qwxntg/reddit_announces_q425_and_full_year_2025_earnings/o3t5yi2/",
+    "removedByCategory": null,
+    "score": 32,
+    "voteState": "NONE"
+   },
+   {
+    "__typename": "Comment",
+    "authorCommunityBadge": null,
+    "authorFlair": {
+     "__typename": "AuthorFlair",
+     "richtext": "[{\"e\":\"text\",\"t\":\"Reddit Admin \"}]",
+     "template": {
+      "backgroundColor": "#EA0027",
+      "id": "47a8ee44-6c67-11e9-bb68-0e9ae8d86d00"
+     },
+     "text": "Reddit Admin ",
+     "textColor": "LIGHT"
+    },
+    "authorInfo": {
+     "__typename": "Redditor",
+     "accountType": "USER",
+     "attributes": {},
+     "iconSmall": {
+      "url": "https://styles.redditmedia.com/t5_3k30p/styles/profileIcon_uj015iwx9s7g1.png?width=50&height=50&frame=1&auto=webp&crop=50%3A50%2Csmart&s=638708ec49d2051716871e62d0b8a9da3b11402c"
+     },
+     "id": "t2_1w72",
+     "isBlocked": false,
+     "isCakeDayNow": false,
+     "name": "spez",
+     "profile": {
+      "isNsfw": false
+     },
+     "snoovatarIcon": null
+    },
+    "content": {
+     "__typename": "Content",
+     "markdown": "There are definite advantages, but presently we want people in our main offices, which are in SF, NYC, and LA. This may change in the future, but the majority of our company is new, and I want to the culture to strengthen before we consider spreading out.",
+     "preview": "There are definite advantages, but presently we want people in our main offices, which are in SF, NYC, and LA. This may change in the future, but the majority of our company is new, and I want to the culture to strengthen before we consider spreading out.",
+     "richtext": "{\"document\":[{\"c\":[{\"e\":\"text\",\"t\":\"There are definite advantages, but presently we want people in our main offices, which are in SF, NYC, and LA. This may change in the future, but the majority of our company is new, and I want to the culture to strengthen before we consider spreading out.\"}],\"e\":\"par\"}]}",
+     "richtextMedia": [],
+     "translationInfo": {
+      "isTranslated": false,
+      "translatedLanguage": null
+     },
+     "typeHint": "TEXT"
+    },
+    "createdAt": "2016-04-26T04:21:22.943000+0000",
+    "distinguishedAs": "ADMIN",
+    "editedAt": null,
+    "id": "t1_d2hjg9c",
+    "initiallyCollapsedReason": null,
+    "isAdminTakedown": false,
+    "isArchived": false,
+    "isCommercialCommunication": false,
+    "isInitiallyCollapsed": false,
+    "isLocked": false,
+    "isOP": true,
+    "isRemoved": false,
+    "isSaved": false,
+    "isScoreHidden": false,
+    "isStickied": false,
+    "isTranslatable": false,
+    "languageCode": null,
+    "permalink": "/r/ModSupport/comments/4gh3yy/a_few_updates_on_what_has_been_keeping_us_busy/d2hjg9c/",
+    "removedByCategory": null,
+    "score": 32,
+    "voteState": "NONE"
+   }
+  ]
+ },
+ "extensions": {
+  "traceID": "3e9f207918c1cad14f71e331e49ba7aa"
+ }
+}

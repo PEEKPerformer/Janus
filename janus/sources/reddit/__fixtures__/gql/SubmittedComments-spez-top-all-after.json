@@ -1,0 +1,121 @@
+{
+ "data": {
+  "redditorInfoByName": {
+   "__typename": "Redditor",
+   "comments": {
+    "edges": [
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "Reddit is people. If users can’t tell the difference between a person and a bot, that trust erodes and the quality of conversation with it. We have been fighting the manipulation of Reddit for a long, long time. In Q4, we launched verified profiles, and we’re now moving quickly on bot labeling and v",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-02-05T23:40:15.681000+0000",
+       "id": "t1_o3t5yi2",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1qwxntg",
+        "subreddit": {
+         "prefixedName": "r/RDDT"
+        },
+        "title": "Reddit Announces Q4’25 and Full Year 2025 Earnings (plus AMA!)"
+       },
+       "score": 32,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "There are definite advantages, but presently we want people in our main offices, which are in SF, NYC, and LA. This may change in the future, but the majority of our company is new, and I want to the culture to strengthen before we consider spreading out.",
+        "richtextMedia": []
+       },
+       "createdAt": "2016-04-26T04:21:22.943000+0000",
+       "id": "t1_d2hjg9c",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_4gh3yy",
+        "subreddit": {
+         "prefixedName": "r/ModSupport"
+        },
+        "title": "A few updates on what has been keeping us busy"
+       },
+       "score": 32,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "How is a subreddit's popularity determined? By the number of downvotes its stories get. No. They are sorted by the \"downs\" field, which is normally downvotes, but not here. We use the \"ups\" field for the number of subscribers, and we use the \"downs\" field as a popularity metric, the inputs of which ",
+        "richtextMedia": []
+       },
+       "createdAt": "2009-07-13T18:10:17.498000+0000",
+       "id": "t1_c0b1qss",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_90qog",
+        "subreddit": {
+         "prefixedName": "r/AskReddit"
+        },
+        "title": "AskReddit: How did /r/moviecritic get into the top bar?"
+       },
+       "score": 32,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "No. That's nonsense. Do you have a bot or something that replies with this to everything I write? If so, turn it off.",
+        "richtextMedia": []
+       },
+       "createdAt": "2018-05-04T17:23:07.420000+0000",
+       "id": "t1_dyg5nt5",
+       "postInfo": {
+        "__typename": "DeletedSubredditPost",
+        "id": "t3_8gztxg",
+        "title": "Can't get rid of frozen account's comment in modqueue. No response from admins for 2 weeks. What the heck"
+       },
+       "score": 31,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "I was probably 20. Back then I would get reminded that you need to be at least 15 to sit in an exit row.",
+        "richtextMedia": []
+       },
+       "createdAt": "2025-11-03T19:58:14.242000+0000",
+       "id": "t1_nmxppi3",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1onhscw",
+        "subreddit": {
+         "prefixedName": "r/redditstock"
+        },
+        "title": "Everybody relax! Let's watch our CEO Steve ballroom dancing while waiting rddt to moon! (Video attached!)"
+       },
+       "score": 29,
+       "voteState": "NONE"
+      }
+     }
+    ],
+    "pageInfo": {
+     "__typename": "PageInfo",
+     "endCursor": "dDFfbm14cHBpMw==",
+     "hasNextPage": true
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "dd265172fc87146949ba158ddd7d3402"
+ }
+}

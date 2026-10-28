@@ -1,0 +1,121 @@
+{
+ "data": {
+  "redditorInfoByName": {
+   "__typename": "Redditor",
+   "comments": {
+    "edges": [
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "That was the thinking. Otherwise it would be easier to just replicate the UI.",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-08-05T18:31:50.140000+0000",
+       "id": "t1_p1wosm9",
+       "postInfo": {
+        "__typename": "ProfilePost",
+        "id": "t3_1vgbkge",
+        "title": "Modernizing Reddit’s infrastructure with you"
+       },
+       "score": 20,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "Reddit is for people talking to people, and protecting that trust is a top priority. I gave a more thorough update on this in March, but the TL;DR is we’re fighting bad bots and spam on several fronts: making Reddit harder to scrape at scale, using proactive models that prevent up to 23 million spam",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-07-30T22:39:07.795000+0000",
+       "id": "t1_p0rih9t",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1vb4oe8",
+        "subreddit": {
+         "prefixedName": "r/RDDT"
+        },
+        "title": "Reddit Announces Q2’26 Earnings (plus AMA!)"
+       },
+       "score": 18,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "Haven’t forgotten about you 👊",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-06-15T19:01:03.726000+0000",
+       "id": "t1_orucdtm",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1u6nnyv",
+        "subreddit": {
+         "prefixedName": "r/redditstock"
+        },
+        "title": "u/spez Ted Talk"
+       },
+       "score": 170,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "He does",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-06-04T15:07:12.613000+0000",
+       "id": "t1_opq3e1a",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1twdbcz",
+        "subreddit": {
+         "prefixedName": "r/redditstock"
+        },
+        "title": "spez reads every comment in here"
+       },
+       "score": 217,
+       "voteState": "NONE"
+      }
+     },
+     {
+      "node": {
+       "__typename": "Comment",
+       "content": {
+        "preview": "Noted. Let me see what that would take.",
+        "richtextMedia": []
+       },
+       "createdAt": "2026-06-04T00:26:23.084000+0000",
+       "id": "t1_opmb3vk",
+       "postInfo": {
+        "__typename": "SubredditPost",
+        "id": "t3_1tvs5jj",
+        "subreddit": {
+         "prefixedName": "r/RDDT"
+        },
+        "title": "Steve, Jen, and Drew here — Ask Us Anything!"
+       },
+       "score": 33,
+       "voteState": "NONE"
+      }
+     }
+    ],
+    "pageInfo": {
+     "__typename": "PageInfo",
+     "endCursor": "dDFfb3BtYjN2aw==",
+     "hasNextPage": true
+    }
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "fbc20d016c270adc0b9cd17b4588b8c7"
+ }
+}
