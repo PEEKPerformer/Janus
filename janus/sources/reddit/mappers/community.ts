@@ -44,7 +44,7 @@ export function mapRedditCommunity(child: any): Community {
     subscription: d.user_is_subscriber ? "subscribed" : "none",
     isNSFW: !!d.over18,
     isModerator: !!d.user_is_moderator,
-    postingRestrictedToMods: d.submission_type === "restricted",
+    postingRestrictedToMods: d.subreddit_type === "restricted",
     permalinkRoute: communityRoute(name),
     ext: { source: "reddit" },
   };
