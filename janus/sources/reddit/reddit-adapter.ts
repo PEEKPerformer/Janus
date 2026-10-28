@@ -692,8 +692,21 @@ export class RedditAdapter implements SourceAdapter {
     path: string,
     signal?: AbortSignal,
   ): Promise<Page<Post | Comment>> {
-    const html = await this.webPage(path, "user", signal);
-    const parsed = parseProfileListing(html);
+    let html = await this.webPage(path, "user", signal);
+    let parsed = parseProfileListing(html);
+    // Some profile pages arrive as an empty shell that the browser fills in
+    // (Oct 2026: /user/<u>/overview/ does, /submitted/ and /comments/ don't).
+    // The tab's own partial carries the same rows.
+    const tab = /^\/user\/([^/]+)\/([a-z]+)\/$/.exec(path);
+    if (!parsed.items.length && tab) {
+      const section = tab[2] === "submitted" ? "posts" : tab[2];
+      html = await this.webPage(
+        `/svc/shreddit/profiles/profile_${section}-more-posts/new/?name=${tab[1]}`,
+        "user",
+        signal,
+      );
+      parsed = parseProfileListing(html);
+    }
     if (!parsed.items.length) noteEmptyPage("user", html);
     this.remember(parsed.items.filter((i): i is Post => "title" in i));
     return {

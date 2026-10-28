@@ -9,6 +9,7 @@ import {
 } from "../transport";
 import {
   NotAuthenticatedError,
+  ParseError,
   RateLimitError,
   NotFoundError,
   ForbiddenError,
@@ -95,6 +96,27 @@ describe("RedditTransport", () => {
     expect(calls[0].headers["User-Agent"]).toBe("test-ua");
     expect(calls[0].headers["X-Modhash"]).toBe("MH");
     expect(calls[0].headers["Cache-Control"]).toBe("no-cache");
+  });
+
+  it("a 200 web page where JSON was expected is a ParseError (a route block)", async () => {
+    const page: HttpResponse = {
+      ...res(200),
+      json: async () => JSON.parse("<!DOCTYPE html><html>log in</html>"),
+    };
+    const { fn } = scripted([page]);
+    const t = new RedditTransport({ fetchImpl: fn, userAgent: "test-ua" });
+    await expect(t.request("/x.json")).rejects.toBeInstanceOf(ParseError);
+  });
+
+  it("asks for Reddit's partial format on /svc/shreddit pages", async () => {
+    const { fn, calls } = scripted([{ ...res(200), text: async () => "<p/>" }]);
+    const t = new RedditTransport({ fetchImpl: fn, userAgent: "test-ua" });
+    await t.request("https://www.reddit.com/svc/shreddit/search/?q=x", {
+      parse: "text",
+    });
+    expect(calls[0].headers.Accept).toBe(
+      "text/vnd.reddit.partial+html, text/html;q=0.9",
+    );
   });
 
   it("retries on 429 then succeeds, with exponential backoff", async () => {

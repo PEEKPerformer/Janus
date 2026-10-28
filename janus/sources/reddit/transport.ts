@@ -24,6 +24,7 @@
 
 import {
   NotAuthenticatedError,
+  ParseError,
   RateLimitError,
   type RateLimitInfo,
   NetworkError,
@@ -301,9 +302,19 @@ export class RedditTransport {
     const seen = ctx.report(res.status, (n) => res.headers.get(n));
 
     if (res.ok) {
-      return options.parse === "text"
-        ? ((await res.text()) as unknown as T)
-        : await res.json<T>();
+      if (options.parse === "text") return (await res.text()) as unknown as T;
+      try {
+        return await res.json<T>();
+      } catch {
+        // A 200 page where JSON was expected: a login wall (old.reddit's
+        // redirect lands on one), a block or a JS check. A ParseError is a
+        // route block (routes.ts), so the next host gets the read, never
+        // a bare SyntaxError that ends it.
+        throw new ParseError(
+          "Reddit sent a web page where data was expected.",
+          res.url,
+        );
+      }
     }
 
     const retryAfter = parseRetryAfter(res.headers.get("Retry-After"));
