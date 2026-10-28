@@ -1,0 +1,91 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture).",
+ "data": {
+  "identity": {
+   "subscribedSubredditInfos": {
+    "edges": [
+     {
+      "node": {
+       "__typename": "Subreddit",
+       "id": "t5_2qh0u",
+       "name": "pics",
+       "styles": {
+        "icon": "https://styles.redditmedia.com/t5_2qh0u/styles/communityIcon_tijjpyw1qe201.png",
+        "legacyIcon": null
+       }
+      }
+     },
+     {
+      "node": {
+       "__typename": "Subreddit",
+       "id": "t5_2qh1i",
+       "name": "AskReddit",
+       "styles": {
+        "icon": null,
+        "legacyIcon": {
+         "url": "https://b.thumbs.redditmedia.com/askreddit_icon.png"
+        }
+       }
+      }
+     },
+     {
+      "node": {
+       "__typename": "UnavailableSubreddit",
+       "id": "t5_2zzzz",
+       "name": "bannedsub",
+       "forbiddenReason": "BANNED"
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   },
+   "redditor": {
+    "moderatedSubreddits": {
+     "edges": [
+      {
+       "node": {
+        "__typename": "Subreddit",
+        "id": "t5_abc12",
+        "name": "MyTinySub",
+        "styles": {
+         "icon": null,
+         "legacyIcon": null
+        }
+       }
+      }
+     ],
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+     }
+    }
+   },
+   "followedRedditorsInfo": {
+    "edges": [
+     {
+      "node": {
+       "profile": {
+        "__typename": "Profile",
+        "id": "t5_6l4z3",
+        "name": "u_spez",
+        "styles": {
+         "icon": "https://styles.redditmedia.com/t5_6l4z3/styles/profileIcon_x.png"
+        },
+        "redditorInfo": {
+         "prefixedName": "u/spez"
+        }
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

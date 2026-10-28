@@ -37,7 +37,9 @@ export const SIGNED_IN_OPS = {
     auth: "user",
     root: "notificationInboxV2",
   },
-  // Read only by the diagnostics capture.
+  // The account's NSFW preferences (reads/signedIn.ts) and the diagnostics
+  // capture. Like the inbox it has no onNullRoot here: the read turns a
+  // null identity into "not signed in" itself.
   GetAccountPreferences: {
     hash: "dab05e88583988e98f4abbc9c93076fb7ae1babd0f641d6f9c03702ac6258425",
     kind: "query",

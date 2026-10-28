@@ -1,0 +1,121 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture).",
+ "data": {
+  "notificationInboxV2": {
+   "elements": {
+    "edges": [
+     {
+      "node": {
+       "id": "8a3c0f4e-1b2d-4c5e-9f00-000000000001",
+       "title": "u/alice replied to your comment in r/pics",
+       "body": "Totally agree, that sunset is unreal.",
+       "sentAt": "2026-10-28T12:00:00.000000+0000",
+       "readAt": null,
+       "deeplinkUrl": "https://www.reddit.com/r/pics/comments/1abcde/sunset_over_the_bay/lmn0p1q/?context=3",
+       "avatar": {
+        "url": "https://styles.redditmedia.com/t5_2qh0u/styles/communityIcon_x.png"
+       },
+       "subreddit": {
+        "name": "pics"
+       },
+       "context": {
+        "messageType": "COMMENT_REPLY",
+        "post": {
+         "id": "t3_1abcde",
+         "title": "Sunset over the bay"
+        }
+       },
+       "comment": {
+        "id": "t1_lmn0p1q"
+       }
+      }
+     },
+     {
+      "node": {
+       "id": "8a3c0f4e-1b2d-4c5e-9f00-000000000002",
+       "title": "u/alice mentioned you in r/pics",
+       "body": "u/me look at this",
+       "sentAt": "2026-10-28T12:00:01.000000+0000",
+       "readAt": null,
+       "deeplinkUrl": "https://www.reddit.com/r/pics/comments/1abcde/sunset_over_the_bay/lmn0p1q/",
+       "avatar": null,
+       "subreddit": {
+        "name": "pics"
+       },
+       "context": {
+        "messageType": "USERNAME_MENTION"
+       },
+       "comment": null
+      }
+     },
+     {
+      "node": {
+       "id": "8a3c0f4e-1b2d-4c5e-9f00-000000000003",
+       "title": "u/bob replied to your post in r/AskReddit",
+       "body": "Mine was a golden retriever.",
+       "sentAt": "2026-10-27T08:30:00.000000+0000",
+       "readAt": "2026-10-27T09:00:00.000000+0000",
+       "deeplinkUrl": "https://www.reddit.com/r/AskReddit/comments/1fghij/whats_your_first_pet/rst2u3v/",
+       "avatar": null,
+       "subreddit": {
+        "name": "AskReddit"
+       },
+       "context": {
+        "messageType": "POST_REPLY",
+        "post": {
+         "id": "t3_1fghij",
+         "title": "What's your first pet?"
+        }
+       },
+       "comment": {
+        "id": "t1_rst2u3v"
+       }
+      }
+     },
+     {
+      "node": {
+       "id": "8a3c0f4e-1b2d-4c5e-9f00-000000000004",
+       "title": "Trending in r/news",
+       "body": "Something happened",
+       "sentAt": "2026-10-28T07:00:00.000000+0000",
+       "readAt": null,
+       "deeplinkUrl": "https://www.reddit.com/r/news/comments/1klmno/something_happened/",
+       "avatar": null,
+       "subreddit": {
+        "name": "news"
+       },
+       "context": {
+        "messageType": "TRENDING_POST",
+        "post": {
+         "id": "t3_1klmno",
+         "title": "Something happened"
+        }
+       },
+       "comment": null
+      }
+     },
+     {
+      "node": {
+       "id": "8a3c0f4e-1b2d-4c5e-9f00-000000000005",
+       "title": "New message from u/carol",
+       "body": "hey, quick question",
+       "sentAt": "2026-10-26T20:00:00.000000+0000",
+       "readAt": null,
+       "deeplinkUrl": "https://www.reddit.com/message/messages/2xyz9a",
+       "avatar": null,
+       "subreddit": null,
+       "context": {
+        "messageType": "PRIVATE_MESSAGE"
+       },
+       "comment": null
+      }
+     }
+    ],
+    "pageInfo": {
+     "endCursor": "c3ludGhldGljLWN1cnNvci0x",
+     "hasNextPage": true
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture).",
+ "data": {
+  "identity": {
+   "authoredMultireddits": {
+    "edges": [
+     {
+      "node": {
+       "name": "news",
+       "displayName": "News",
+       "icon": "https://www.redditstatic.com/custom_feeds/custom_feed_default_4.png",
+       "path": "/user/me/m/news/",
+       "subreddits": {
+        "edges": [
+         {
+          "node": {
+           "id": "t5_2qh3l",
+           "name": "news",
+           "styles": {
+            "icon": null,
+            "legacyIcon": null
+           }
+          }
+         },
+         {
+          "node": {
+           "id": "t5_2qh13",
+           "name": "worldnews",
+           "styles": {
+            "icon": "https://styles.redditmedia.com/t5_2qh13/styles/communityIcon_x.png"
+           }
+          }
+         }
+        ]
+       },
+       "profiles": {
+        "edges": [
+         {
+          "node": {
+           "id": "t5_6l4z3",
+           "styles": {
+            "icon": null
+           },
+           "redditorInfo": {
+            "name": "spez"
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "node": {
+       "name": "empty",
+       "displayName": "Empty feed",
+       "icon": null,
+       "path": "/user/me/m/empty/",
+       "subreddits": {
+        "edges": []
+       },
+       "profiles": {
+        "edges": []
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

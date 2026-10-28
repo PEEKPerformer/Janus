@@ -1,0 +1,17 @@
+{
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "isSubredditChannelsEnabled": {
+    "isPostEnabled": true
+   },
+   "postFlairSettings": {
+    "isEnabled": true,
+    "isSelfAssignable": true
+   }
+  }
+ },
+ "extensions": {
+  "traceID": "4f93277316c082a1244241acc610bf1c"
+ }
+}

@@ -1,0 +1,91 @@
+{
+ "data": {
+  "subredditInfoById": {
+   "__typename": "Subreddit",
+   "postFlairTemplates": [
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "TEXT",
+     "backgroundColor": "#FF66AC",
+     "id": "1fd2615c-c9b8-11e5-a106-0e47f9bd707d",
+     "isEditable": false,
+     "isModOnly": false,
+     "maxEmojis": 10,
+     "richtext": null,
+     "text": "Backstory",
+     "textColor": "LIGHT",
+     "type": "text"
+    },
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "ALL",
+     "backgroundColor": "#0079D3",
+     "id": "260873e0-c9b8-11e5-be06-0ecbb6f4dd8d",
+     "isEditable": false,
+     "isModOnly": false,
+     "maxEmojis": 10,
+     "richtext": null,
+     "text": "Politics",
+     "textColor": "LIGHT",
+     "type": "text"
+    },
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "TEXT",
+     "backgroundColor": "#2EE619",
+     "id": "9144ca30-b41a-11f0-a5e5-bab1ece82e7c",
+     "isEditable": false,
+     "isModOnly": false,
+     "maxEmojis": 10,
+     "richtext": null,
+     "text": "OC",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "ALL",
+     "backgroundColor": null,
+     "id": "66cf8d7a-8718-11e9-803a-0e44312dcdb8",
+     "isEditable": false,
+     "isModOnly": false,
+     "maxEmojis": 10,
+     "richtext": null,
+     "text": "Misleading Title",
+     "textColor": "DARK",
+     "type": "text"
+    },
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "ALL",
+     "backgroundColor": "#EA0027",
+     "id": "1aaffde0-873d-11e1-a158-12313b08a511",
+     "isEditable": false,
+     "isModOnly": false,
+     "maxEmojis": 10,
+     "richtext": null,
+     "text": "r3: gratuitous",
+     "textColor": "LIGHT",
+     "type": "text"
+    },
+    {
+     "__typename": "FlairTemplate",
+     "allowableContent": "TEXT",
+     "backgroundColor": "transparent",
+     "id": "00000000-0000-4000-8000-0000000000aa",
+     "isEditable": false,
+     "isModOnly": true,
+     "maxEmojis": 10,
+     "richtext": "[{\"e\": \"emoji\", \"a\": \":star:\", \"u\": \"https://emoji.redditmedia.com/example/star\"}, {\"e\": \"text\", \"t\": \" Mod Pick\"}]",
+     "text": ":star: Mod Pick",
+     "textColor": "DARK",
+     "type": "richtext",
+     "_synthetic": "EDITED template (not in r/pics): mod-only richtext flair for filter tests"
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "traceID": "98bac7b0ab769fe1568c32edf601f919"
+ }
+}
