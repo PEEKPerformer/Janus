@@ -818,6 +818,34 @@ describe("mapGqlPost details", () => {
     });
   });
 
+  it("offers mod tools from the subreddit's modPermissions only", () => {
+    const base = node("t3_1xhfx4e");
+    const mod = (patch: object) =>
+      mapGqlPost({ ...base, ...patch }).canModerate;
+    // moderationInfo may be filled in for any signed-in viewer.
+    expect(mod({ moderationInfo: { verdict: null, reports: [] } })).toBe(false);
+    expect(
+      mod({
+        subreddit: {
+          ...base.subreddit,
+          modPermissions: { isAllAllowed: true },
+        },
+      }),
+    ).toBe(true);
+    // A permissions object that grants nothing is not a moderator.
+    expect(
+      mod({
+        subreddit: {
+          ...base.subreddit,
+          modPermissions: { isAllAllowed: false, isPostsAllowed: false },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      mod({ subreddit: { ...base.subreddit, modPermissions: null } }),
+    ).toBe(false);
+  });
+
   it("gives back raw text and URLs unchanged, though mapPost decodes them", () => {
     // gql strings are raw. Decoded as they are, "&para=" would turn into "¶=".
     const base = node("t3_1xhfx4e");

@@ -12,7 +12,7 @@ import {
   rkey,
 } from "../../mappers/shared";
 import { htmlToMarkdown } from "../../shredditPage";
-import { asFullname, gqlCount, gqlIcon } from "./shared";
+import { asFullname, gqlCount, gqlIcon, hasModPermissions } from "./shared";
 
 /**
  * Communities and their rules from Reddit's app GraphQL, as the same
@@ -29,20 +29,6 @@ import { asFullname, gqlCount, gqlIcon } from "./shared";
 /** A styles URL without its signing query, as the JSON route keeps them. */
 const unsigned = (url: unknown) =>
   typeof url === "string" ? url.split("?")[0] || undefined : undefined;
-
-/**
- * Whether the viewer moderates the community. gql-fed only says so through
- * `modPermissions`, which has been null for every community a guest asked
- * about. A signed-in non-moderator was never probed, so a permissions object
- * that allows nothing doesn't count.
- */
-function isModerator(perms: unknown): boolean {
-  return (
-    !!perms &&
-    typeof perms === "object" &&
-    Object.values(perms).some((v) => v === true)
-  );
-}
 
 export function mapGqlCommunity(node: any): Community {
   const name: string = node?.name ?? "";
@@ -70,7 +56,8 @@ export function mapGqlCommunity(node: any): Community {
     subscriberCount: gqlCount(node?.subscribersCount),
     subscription: node?.isSubscribed ? "subscribed" : "none",
     isNSFW: !!node?.isNsfw,
-    isModerator: isModerator(node?.modPermissions),
+    // gql-fed only says so through modPermissions.
+    isModerator: hasModPermissions(node?.modPermissions),
     // A restricted community, where only approved users post. Not
     // `isPostingRestricted`: that one is about the viewer, and true for every
     // community a guest asks about.

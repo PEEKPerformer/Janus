@@ -2,7 +2,12 @@ import { encode } from "html-entities";
 
 import type { Post } from "../../../../core/model";
 import { mapPost } from "../../mappers/post";
-import { gqlDistinguished, isGqlPost, parseGqlTimeMs } from "./shared";
+import {
+  gqlDistinguished,
+  hasModPermissions,
+  isGqlPost,
+  parseGqlTimeMs,
+} from "./shared";
 
 /**
  * Posts from Reddit's app GraphQL (PostsByIds, a crosspost's root, search
@@ -233,9 +238,10 @@ export function gqlPostToRaw(node: any): any {
     stickied: !!node.isStickied,
     locked: !!node.isLocked,
     archived: !!node.isArchived,
-    // Unverified: only ever seen null as a guest. A moderator should see
-    // the subreddit's modPermissions or the post's moderationInfo.
-    can_mod_post: !!(node.subreddit?.modPermissions || node.moderationInfo),
+    // The subreddit's modPermissions only. The post's moderationInfo may be
+    // filled in for any signed-in viewer, which would put mod tools on
+    // every post.
+    can_mod_post: hasModPermissions(node.subreddit?.modPermissions),
     removed_by_category: removedBy ? removedBy.toLowerCase() : null,
     distinguished: gqlDistinguished(node.distinguishedAs),
     is_self: deleted || !!node.isSelfPost,

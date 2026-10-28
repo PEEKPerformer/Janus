@@ -19,6 +19,20 @@ export function parseGqlTimeMs(iso?: string | null): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
+/**
+ * Whether a subreddit's `modPermissions` lets the viewer moderate it.
+ * gql-fed has only been seen sending null for a guest, and a signed-in
+ * non-moderator was never probed, so an object that allows nothing
+ * doesn't count.
+ */
+export function hasModPermissions(perms: unknown): boolean {
+  return (
+    !!perms &&
+    typeof perms === "object" &&
+    Object.values(perms).some((v) => v === true)
+  );
+}
+
 export function gqlVote(state?: string | null): Vote {
   if (state === "UP") return Vote.Up;
   if (state === "DOWN") return Vote.Down;
