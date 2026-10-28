@@ -242,8 +242,7 @@ describe("GalleryGrid live previews", () => {
     expect(previews()).toHaveLength(2);
     showOnScreen([]);
     expect(previews()).toEqual([]);
-    for (const p of expoVideo.__players)
-      expect(p.release).toHaveBeenCalled();
+    for (const p of expoVideo.__players) expect(p.release).toHaveBeenCalled();
   });
 
   it("recycling a cell for another post releases the old post's player", () => {
@@ -255,9 +254,9 @@ describe("GalleryGrid live previews", () => {
     view.rerender(grid([gifs[1]]));
     showOnScreen([gifs[1]]);
     expect(old.release).toHaveBeenCalled();
-    expect(
-      expoVideo.__players[expoVideo.__players.length - 1].source,
-    ).toBe("https://preview.redd.it/clip2.mp4");
+    expect(expoVideo.__players[expoVideo.__players.length - 1].source).toBe(
+      "https://preview.redd.it/clip2.mp4",
+    );
   });
 
   it("GIF images animate through expo-image over a still poster", () => {

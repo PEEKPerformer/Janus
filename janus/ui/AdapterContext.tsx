@@ -21,7 +21,7 @@ import React, {
   useState,
 } from "react";
 import type { SourceAdapter } from "../core/adapter";
-import type { SourceKind } from "../core/ids";
+import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import {
   AccountManager,
   adapterKey,
@@ -29,7 +29,6 @@ import {
   type RedditSwitchResult,
 } from "../app/AccountManager";
 import { setOutboxAccountResolver } from "../app/outbox";
-import { parseId, type JanusId } from "../core/ids";
 import { loadGroupsStrict, type FeedGroup } from "../app/feedGroups";
 import { getFirstRun, updateFirstRun } from "../app/firstRun";
 import { reconcileStarterPicks } from "../app/firstRunFeed";

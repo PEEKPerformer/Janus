@@ -1,5 +1,12 @@
 import { renderHook, act, waitFor } from "@testing-library/react-native";
-import { useAsync, useFeed, useCachedAsync, useOffline } from "../hooks";
+import {
+  useAsync,
+  useFeed,
+  useCachedAsync,
+  useOffline,
+  MAX_AUTO_CHAIN,
+  AUTO_CHAIN_GAP_MS,
+} from "../hooks";
 import { __setOffline, __resetOffline, isOffline } from "../../app/offline";
 import type { Page, PageRequest } from "../../core/pagination";
 import type { SwrCache, CacheRead } from "../../app/swrCache";
@@ -7,7 +14,6 @@ import { configureAnalytics } from "../../app/analytics";
 import { RateLimitError } from "../../core/errors";
 import { settle } from "./testUtils";
 import { ambientPriority } from "../../core/requestBudget";
-import { MAX_AUTO_CHAIN, AUTO_CHAIN_GAP_MS } from "../hooks";
 
 /** In-memory SwrCache double. */
 function memCache(): SwrCache {

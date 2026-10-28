@@ -403,8 +403,7 @@ describe("ReelScreen sound (TikTok mode plays with sound)", () => {
     deactivate: jest.fn(async () => ({})),
     snapshot: jest.fn(() => ({})),
   };
-  const lastPlayer = () =>
-    expoVideo.__players[expoVideo.__players.length - 1];
+  const lastPlayer = () => expoVideo.__players[expoVideo.__players.length - 1];
 
   function renderSoundReel(posts: Post[], reelStartsMuted = false) {
     return renderWithAdapters(
