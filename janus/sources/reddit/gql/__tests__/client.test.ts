@@ -1,0 +1,610 @@
+import { NetworkError } from "../../../../core/errors";
+import { RequestDeferredError } from "../../../../core/requestBudget";
+import { rid } from "../../mappers/shared";
+import { isPreflight, isRefused } from "../../routeMarks";
+import {
+  RedditTransport,
+  type HttpRequest,
+  type HttpResponse,
+} from "../../transport";
+import { GqlClient } from "../client";
+import type { GqlEvent } from "../context";
+import {
+  GqlAuthError,
+  GqlForbiddenError,
+  GqlHashError,
+  GqlSchemaError,
+} from "../errors";
+import {
+  __resetGqlRegistryForTests,
+  gqlOperation,
+  gqlRegistryStatus,
+  setGqlOverrides,
+} from "../operations";
+import { GqlRateWindow } from "../rateWindow";
+import { loadGqlFixture } from "../testing/fixtures";
+import { testJwt } from "../testing/jwt";
+import { WebTokenManager } from "../token";
+
+beforeEach(() => __resetGqlRegistryForTests());
+
+const NOW = 1_793_207_600_000;
+const jwt = (claims: Record<string, unknown>) =>
+  testJwt({ exp: NOW / 1000 + 86_400, iat: NOW / 1000, ...claims });
+const GUEST_TOKEN = jwt({ sub: "loid", lid: "t2_1abc2def3g" });
+const LOID = "0000000001abc2def3g.2.1793207000000.sig";
+const USER_TOKEN = jwt({ sub: "user", lid: "t2_me" });
+const SESSION = testJwt({ sub: "t2_me" });
+const MINTED = JSON.parse(loadGqlFixture("SvcShredditToken-guest")).token;
+
+const GUEST = { id: rid("user", "__guest__"), isGuest: true };
+const ME = { id: rid("user", "me"), isGuest: false };
+
+type Reply = {
+  file?: string;
+  body?: unknown;
+  status?: number;
+  headers?: Record<string, string>;
+};
+type GqlBody = { operationName: string; variables: any; extensions: any };
+
+/**
+ * gql-fed and www's token mint over a cookie jar, behind a real transport,
+ * token manager and window: only the network is fake.
+ */
+function fakeReddit(opts: {
+  gql?: (body: GqlBody, n: number) => Reply;
+  svc?: (n: number) => Reply;
+  jar?: Record<string, string>;
+  account?: { id: string; isGuest: boolean };
+}) {
+  const jar = new Map(
+    Object.entries(opts.jar ?? { token_v2: GUEST_TOKEN, loid: LOID }),
+  );
+  const calls: { url: string; req: HttpRequest }[] = [];
+  const events: GqlEvent[] = [];
+  let clock = NOW;
+  const svc = opts.svc ?? (() => ({ file: "SvcShredditToken-guest" }) as Reply);
+  const gql = opts.gql ?? (() => ({ file: "GetSubredditRules-pics" }));
+
+  const t = new RedditTransport({
+    userAgent: "test-ua",
+    delay: async () => {},
+    now: () => clock,
+    fetchImpl: async (url, req): Promise<HttpResponse> => {
+      calls.push({ url, req });
+      const n = calls.filter((c) => c.url === url).length - 1;
+      const reply: Reply = url.includes("gql-fed")
+        ? gql(JSON.parse(req.body!), n)
+        : url.endsWith("/svc/shreddit/token")
+          ? svc(n)
+          : { status: 400, body: "Internal Server Error" };
+      const status = reply.status ?? 200;
+      const text =
+        reply.file !== undefined
+          ? loadGqlFixture(reply.file)
+          : typeof reply.body === "string"
+            ? reply.body
+            : JSON.stringify(reply.body ?? {});
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(reply.headers ?? {}))
+        headers[k.toLowerCase()] = v;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: String(status),
+        url,
+        headers: { get: (n) => headers[n.toLowerCase()] ?? null },
+        text: async () => text,
+        json: async () => JSON.parse(text),
+      };
+    },
+  });
+
+  const account = opts.account ?? GUEST;
+  const tokens = new WebTokenManager({
+    webCookie: async (name) => jar.get(name),
+    clearWebCookie: async (name) => {
+      jar.delete(name);
+    },
+    account: () => account,
+    now: () => clock,
+  });
+  const window = new GqlRateWindow(() => clock);
+  const client = new GqlClient({
+    tokens,
+    window,
+    loid: async () => jar.get("loid"),
+    account: () => account,
+    onEvent: (e) => events.push(e),
+    now: () => clock,
+  });
+  const gqlCalls = () =>
+    calls
+      .filter((c) => c.url.includes("gql-fed"))
+      .map((c) => ({
+        ...(JSON.parse(c.req.body!) as GqlBody),
+        headers: c.req.headers,
+        timeoutMs: c.req.timeoutMs,
+      }));
+  return {
+    t,
+    client,
+    window,
+    jar,
+    events,
+    gqlCalls,
+    mints: () => calls.filter((c) => c.url.includes("/svc/shreddit/")).length,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+const pics = { name: "pics" };
+
+describe("GqlClient.run", () => {
+  it("sends a persisted op the way gql-fed takes it", async () => {
+    const r = fakeReddit({});
+    const res = await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(res.errors).toEqual([]);
+    expect(res.data.subredditInfoByName.__typename).toBe("Subreddit");
+    const [call] = r.gqlCalls();
+    expect(call).toMatchObject({
+      operationName: "GetSubredditRules",
+      variables: pics,
+      extensions: {
+        persistedQuery: {
+          version: 1,
+          sha256Hash: gqlOperation("GetSubredditRules").hash,
+        },
+      },
+      timeoutMs: 25_000,
+    });
+    expect(call.headers).toMatchObject({
+      Authorization: `Bearer ${GUEST_TOKEN}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": "test-ua",
+      // The jar's loid: this device's own rate bucket.
+      "X-Reddit-Loid": LOID,
+    });
+    expect(r.mints()).toBe(0);
+  });
+
+  it("sends the backup's wire name and its own hash", async () => {
+    const r = fakeReddit({});
+    setGqlOverrides({ off: ["SubredditInfoByName"] });
+    await r.client.run(r.t, "SubredditInfoByName", pics);
+    expect(r.gqlCalls()[0]).toMatchObject({
+      operationName: "SubredditInfoByName",
+      extensions: {
+        persistedQuery: {
+          sha256Hash: gqlOperation("SubredditInfoByNameAmqx").hash,
+        },
+      },
+    });
+    expect(r.events).toEqual([
+      {
+        kind: "op",
+        op: "SubredditInfoByName",
+        outcome: "backup_used",
+        code: "SubredditInfoByNameAmqx",
+      },
+    ]);
+  });
+
+  it("with no loid cookie, sends back the loid gql-fed named for this token", async () => {
+    const lid = "t2_test";
+    const r = fakeReddit({
+      jar: { token_v2: jwt({ sub: "loid", lid }) },
+      gql: () => ({
+        file: "GetSubredditRules-pics",
+        headers: { "x-reddit-loid": "00000000test.2.1793207000000.sig2" },
+      }),
+    });
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    const [first, second] = r.gqlCalls();
+    expect(first.headers["X-Reddit-Loid"]).toBeUndefined();
+    expect(second.headers["X-Reddit-Loid"]).toBe(
+      "00000000test.2.1793207000000.sig2",
+    );
+  });
+
+  it("401 → a fresh token → one resend", async () => {
+    const r = fakeReddit({
+      gql: (_b, n) =>
+        n === 0
+          ? { status: 401, file: "GetSubredditRules-err-no-auth" }
+          : { file: "GetSubredditRules-pics" },
+    });
+    const res = await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(res.data.subredditInfoByName).toBeTruthy();
+    const calls = r.gqlCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].headers.Authorization).toBe(`Bearer ${MINTED}`);
+    expect(r.mints()).toBe(1);
+    // The jar's token was cleared so the mint couldn't hand it back.
+    expect(r.jar.has("token_v2")).toBe(false);
+  });
+
+  it("403 edge page → a fresh token → one resend", async () => {
+    const r = fakeReddit({
+      gql: (_b, n) =>
+        n === 0
+          ? {
+              status: 403,
+              file: "GetSubredditRules-err-bad-token-cf.html",
+              headers: { "content-type": "text/html; charset=utf-8" },
+            }
+          : { file: "GetSubredditRules-pics" },
+    });
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(r.gqlCalls()).toHaveLength(2);
+    expect(r.mints()).toBe(1);
+  });
+
+  it("a second refusal after the refresh is the answer (no loop)", async () => {
+    const r = fakeReddit({
+      gql: () => ({
+        status: 403,
+        file: "GetSubredditRules-err-bad-token-fastly.html",
+      }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlForbiddenError);
+    expect(e.reason).toBe("token_rejected");
+    expect(isRefused(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(2);
+    expect(r.mints()).toBe(1);
+  });
+
+  it("403 for a token minted 10 s ago: edge_block after exactly one request", async () => {
+    const r = fakeReddit({
+      jar: {},
+      gql: (_b, n) =>
+        n === 0
+          ? { file: "GetSubredditRules-pics" }
+          : { status: 403, file: "GetSubredditRules-err-bad-token-cf.html" },
+    });
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(r.mints()).toBe(1);
+    r.advance(10_000);
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlForbiddenError);
+    expect(e.reason).toBe("edge_block");
+    expect(isRefused(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(2); // one per call
+    expect(r.mints()).toBe(1);
+    expect(r.events).toContainEqual({
+      kind: "op",
+      op: "GetSubredditRules",
+      outcome: "edge_block",
+    });
+  });
+
+  it("a 401 for a token minted just now is a refused GqlAuthError", async () => {
+    const r = fakeReddit({
+      jar: {},
+      gql: () => ({ status: 401, file: "GetSubredditRules-err-no-auth" }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlAuthError);
+    expect(isRefused(e)).toBe(true);
+    expect(isPreflight(e)).toBe(false);
+    expect(r.gqlCalls()).toHaveLength(1);
+  });
+
+  it("no new token to be had (mint failing): the 401 stands, as sent", async () => {
+    const r = fakeReddit({
+      svc: () => ({ status: 403, body: "<html>" }),
+      gql: () => ({ status: 401, file: "GetSubredditRules-err-no-auth" }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlAuthError);
+    expect(isRefused(e)).toBe(true);
+    expect(isPreflight(e)).toBe(false);
+    expect(r.gqlCalls()).toHaveLength(1);
+  });
+
+  it("Cloudflare's 1010 is a ua_block with no refresh", async () => {
+    const r = fakeReddit({
+      gql: () => ({
+        status: 403,
+        file: "GetSubredditRules-err-cf1010.excerpt",
+      }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlForbiddenError);
+    expect(e.reason).toBe("ua_block");
+    expect(r.gqlCalls()).toHaveLength(1);
+    expect(r.mints()).toBe(0);
+    expect(r.events).toEqual([
+      { kind: "op", op: "GetSubredditRules", outcome: "ua_block" },
+    ]);
+  });
+
+  it("a retired hash is remembered: the next call sends nothing", async () => {
+    const r = fakeReddit({
+      gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),
+    });
+    const hash = gqlOperation("GetSubredditRules").hash;
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlHashError);
+    expect(isRefused(e)).toBe(true);
+    expect(isPreflight(e)).toBe(false);
+    expect(r.events).toEqual([
+      {
+        kind: "op",
+        op: "GetSubredditRules",
+        outcome: "hash_dead",
+        code: hash.slice(0, 8),
+      },
+    ]);
+    expect(gqlRegistryStatus().deadOps).toEqual([
+      { op: "GetSubredditRules", hash8: hash.slice(0, 8) },
+    ]);
+
+    const again = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(again).toBeInstanceOf(GqlHashError);
+    expect(isPreflight(again)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(1);
+
+    // A new hash from the remote file is live at once.
+    const fresh = "a".repeat(64);
+    setGqlOverrides({ hashes: { GetSubredditRules: fresh } });
+    await r.client.run(r.t, "GetSubredditRules", pics).catch(() => undefined);
+    expect(r.gqlCalls()[1].extensions.persistedQuery.sha256Hash).toBe(fresh);
+  });
+
+  it("a retired hash with a backup: exactly one backup request, then the backup only", async () => {
+    const primary = gqlOperation("SubredditInfoByName").hash;
+    const backup = gqlOperation("SubredditInfoByNameAmqx").hash;
+    const r = fakeReddit({
+      gql: (b) =>
+        b.extensions.persistedQuery.sha256Hash === primary
+          ? { file: "GetSubredditRules-err-unknown-hash" }
+          : { file: "SubredditInfoByName-pics" },
+    });
+    const res = await r.client.run(r.t, "SubredditInfoByName", pics);
+    expect(res.data.subredditInfoByName.name).toBe("pics");
+    const hashes = () =>
+      r.gqlCalls().map((c) => c.extensions.persistedQuery.sha256Hash);
+    expect(hashes()).toEqual([primary, backup]);
+    expect(r.events.map((e) => e.outcome)).toEqual([
+      "hash_dead",
+      "backup_used",
+    ]);
+    await r.client.run(r.t, "SubredditInfoByName", pics);
+    expect(hashes()).toEqual([primary, backup, backup]);
+  });
+
+  it("tries the backup for a write too (a retired hash ran nothing)", async () => {
+    const r = fakeReddit({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: (b) =>
+        b.extensions.persistedQuery.sha256Hash ===
+        gqlOperation("CreateComment").hash
+          ? { file: "GetSubredditRules-err-unknown-hash" }
+          : { body: { data: { createComment: { ok: true } } } },
+    });
+    const res = await r.client.run(r.t, "CreateComment", { input: {} });
+    expect(res.data.createComment.ok).toBe(true);
+    expect(r.gqlCalls().map((c) => c.operationName)).toEqual([
+      "CreateComment",
+      "CreateComment",
+    ]);
+  });
+
+  it("when the backup is retired too, both are remembered", async () => {
+    const r = fakeReddit({
+      gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),
+    });
+    const e = await r.client
+      .run(r.t, "SubredditInfoByName", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlHashError);
+    expect(r.gqlCalls()).toHaveLength(2);
+    expect(
+      gqlRegistryStatus()
+        .deadOps.map((d) => d.op)
+        .sort(),
+    ).toEqual(["SubredditInfoByName", "SubredditInfoByNameAmqx"]);
+  });
+
+  it("an op switched off sends nothing; noBackup keeps its backup out of it", async () => {
+    const r = fakeReddit({});
+    setGqlOverrides({ off: ["GetSubredditRules", "SubredditInfoByName"] });
+    const off = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(off).toBeInstanceOf(GqlHashError);
+    expect(isPreflight(off)).toBe(true);
+    const e = await r.client
+      .run(r.t, "SubredditInfoByName", pics, { noBackup: true })
+      .catch((x) => x);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(0);
+  });
+
+  it("the window's floor: background is deferred before sending, interactive goes", async () => {
+    const r = fakeReddit({});
+    r.window.observe(
+      "cf",
+      { used: 500, remaining: 100, resetSeconds: 300 },
+      200,
+    );
+    const e = await r.client
+      .run(r.t.at("background"), "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(RequestDeferredError);
+    expect(e.retryAfterSeconds).toBe(300);
+    expect(isPreflight(e)).toBe(true);
+    const asked = await r.client
+      .run(r.t, "GetSubredditRules", pics, { priority: "background" })
+      .catch((x) => x);
+    expect(asked).toBeInstanceOf(RequestDeferredError);
+    expect(r.gqlCalls()).toHaveLength(0);
+
+    await r.client.run(r.t.at("visible"), "GetSubredditRules", pics);
+    await r.client.run(r.t.at("interactive"), "GetSubredditRules", pics);
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(r.gqlCalls()).toHaveLength(3);
+  });
+
+  it("sends at the transport view's priority", async () => {
+    const r = fakeReddit({});
+    const spy = jest.spyOn(r.t, "request");
+    await r.client.run(r.t.at("visible"), "GetSubredditRules", pics);
+    const gql = spy.mock.calls.find(([url]) => url.includes("gql-fed"));
+    expect(gql?.[1]?.priority).toBe("visible");
+  });
+
+  it("feeds gql-fed's rate headers to its window, not the shared budget", async () => {
+    const r = fakeReddit({
+      gql: () => ({
+        file: "GetSubredditRules-pics",
+        headers: {
+          "x-ratelimit-used": "590",
+          "x-ratelimit-remaining": "10.0",
+          "x-ratelimit-reset": "120",
+        },
+      }),
+    });
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(r.window.status()).toEqual([
+      { host: "cf", limit: 600, remaining: 10, resetInSec: 120 },
+    ]);
+    expect(r.t.budget.status().fromHeaders).toBe(false);
+    const e = await r.client
+      .run(r.t.at("visible"), "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(RequestDeferredError);
+  });
+
+  it("never resends a write that creates something", async () => {
+    const r = fakeReddit({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({ status: 502, body: "bad gateway" }),
+    });
+    const e = await r.client
+      .run(r.t, "CreateComment", { input: {} })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(e.status).toBe(502);
+    const calls = r.gqlCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].timeoutMs).toBe(20_000);
+
+    // A query (or an idempotent write) is resent as before.
+    const q = fakeReddit({
+      gql: (_b, n) =>
+        n === 0 ? { status: 502 } : { file: "GetSubredditRules-pics" },
+    });
+    await q.client.run(q.t, "GetSubredditRules", pics);
+    expect(q.gqlCalls()).toHaveLength(2);
+  });
+
+  it("refuses a guest a signed-in op with nothing sent, token mint included", async () => {
+    const r = fakeReddit({ jar: {} });
+    const e = await r.client.run(r.t, "GetAccount", {}).catch((x) => x);
+    expect(e).toBeInstanceOf(GqlAuthError);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(0);
+    expect(r.mints()).toBe(0);
+  });
+
+  it("expectUser sends a signed-in op while the adapter is still the guest", async () => {
+    const r = fakeReddit({
+      jar: { reddit_session: SESSION },
+      svc: () => ({ body: { token: USER_TOKEN } }),
+      gql: () => ({
+        body: { data: { identity: { redditor: { id: "t2_me", name: "me" } } } },
+      }),
+    });
+    const res = await r.client.run(r.t, "GetAccount", {}, { expectUser: true });
+    expect(res.data.identity.redditor.name).toBe("me");
+    expect(r.gqlCalls()[0].headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("classifies the answer (a 400 for a bad variable)", async () => {
+    const r = fakeReddit({
+      gql: () => ({ status: 400, file: "GetSubredditRules-err-wrong-type" }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", { name: 123 })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(GqlSchemaError);
+    expect(e.reason).toBe("bad_variables");
+    expect(r.events).toEqual([
+      {
+        kind: "op",
+        op: "GetSubredditRules",
+        outcome: "schema_error",
+        code: "bad_variables",
+      },
+    ]);
+  });
+
+  it("reports each op, outcome and code once", async () => {
+    const r = fakeReddit({
+      gql: () => ({
+        body: {
+          data: { subredditInfoByName: { __typename: "Subreddit" } },
+          errors: [{ message: "one field failed" }],
+        },
+      }),
+    });
+    const res = await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(res.errors).toHaveLength(1);
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    const seen: GqlEvent[] = [];
+    await r.client.run(r.t, "GetSubredditRules", pics, {
+      onEvent: (e) => seen.push(e),
+    });
+    expect(r.events).toEqual([
+      { kind: "op", op: "GetSubredditRules", outcome: "partial_data" },
+    ]);
+    expect(seen).toEqual([]);
+  });
+
+  it("sends a call's events to its own sink", async () => {
+    const r = fakeReddit({
+      gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),
+    });
+    const seen: GqlEvent[] = [];
+    await r.client
+      .run(r.t, "GetSubredditRules", pics, { onEvent: (e) => seen.push(e) })
+      .catch(() => undefined);
+    expect(seen.map((e) => e.outcome)).toEqual(["hash_dead"]);
+    expect(r.events).toEqual([]);
+  });
+});
+
+describe("GqlClient.runRaw", () => {
+  it("is the body as Reddit sent it, whatever it says", async () => {
+    const r = fakeReddit({
+      gql: () => ({ status: 400, file: "GetSubredditRules-err-missing-var" }),
+    });
+    expect(await r.client.runRaw(r.t, "GetSubredditRules", {})).toBe(
+      loadGqlFixture("GetSubredditRules-err-missing-var"),
+    );
+  });
+});

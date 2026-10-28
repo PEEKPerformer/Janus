@@ -1,0 +1,34 @@
+{
+ "_note": "Guest token_v2 claims as minted 2026-10-28 (scp is a base64url zlib-deflated JSON array of OAuth scopes). Signatures not included. The loids, lids, lca and jti values are synthetic.",
+ "guest_with_loid_cookie": {
+  "loid_cookie": "0000000001abc2def3g.2.1793207000000.<sig>",
+  "claims": {
+   "iss": "https://www.reddit.com",
+   "sub": "loid",
+   "exp": 1793293964.704832,
+   "iat": 1793207564.704832,
+   "jti": "TestJtiWithLoidCookie000000000",
+   "cid": "0R-WAMhuoo-MyQ",
+   "lid": "t2_1abc2def3g",
+   "lca": 1793207000000,
+   "scp": "eJxkkVHO3DAIhO_Cs0_Qq1RV5dhkFzU2EeCs9vYVWZON9L8N8GUMk9-Qq2Ilg-RKMFdIgC3TBgl2Iu-XwqOfRO88esGG3RQSFMFa6ZTTY90yCSR4khrLGxJQxW5kLjc6sOWeHwgJGtfCfaXHpU1oGcbido1rWDWuG09q7tW4drbpwvbE-GZntSkVt_WjTPK6UvkUL_rnN7W3juW7_S50ZMOGqvmB3plJCO4sfrrmw99Tk1FsCFa193aSOpZ23q5j0SK0OHd81vPXZjIup2l5Zvt11y8hw1ue1zDqAGasMY8yxpF1zK86gMYVJRtLEN9GIFcuf_2XYL82_Tm4feKH70bc9YbfmoF6LkGc-iVkCH_-DwAQ1eTR",
+   "flo": 1
+  }
+ },
+ "guest_from_empty_jar": {
+  "loid_cookie": null,
+  "claims": {
+   "iss": "https://www.reddit.com",
+   "sub": "loid",
+   "exp": 1793293948.524843,
+   "iat": 1793207548.524842,
+   "jti": "TestJtiFromEmptyJar00000000000",
+   "cid": "0R-WAMhuoo-MyQ",
+   "lid": "t2_9xyz8wvu7t",
+   "lca": 1793207000001,
+   "scp": "eJxkkVHO3DAIhO_Cs0_Qq1RV5dhkFzU2EeCs9vYVWZON9L8N8GUMk9-Qq2Ilg-RKMFdIgC3TBgl2Iu-XwqOfRO88esGG3RQSFMFa6ZTTY90yCSR4khrLGxJQxW5kLjc6sOWeHwgJGtfCfaXHpU1oGcbido1rWDWuG09q7tW4drbpwvbE-GZntSkVt_WjTPK6UvkUL_rnN7W3juW7_S50ZMOGqvmB3plJCO4sfrrmw99Tk1FsCFa193aSOpZ23q5j0SK0OHd81vPXZjIup2l5Zvt11y8hw1ue1zDqAGasMY8yxpF1zK86gMYVJRtLEN9GIFcuf_2XYL82_Tm4feKH70bc9YbfmoF6LkGc-iVkCH_-DwAQ1eTR",
+   "flo": 1
+  }
+ },
+ "token_v2_cookie": "token_v2=<jwt>; Path=/; Domain=reddit.com; Expires=<exp as HTTP date>; HttpOnly; Secure"
+}

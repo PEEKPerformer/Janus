@@ -1,0 +1,426 @@
+import type { AccountRef } from "../../../../core/adapter";
+import { NotAuthenticatedError, NotFoundError } from "../../../../core/errors";
+import type { Post } from "../../../../core/model";
+import { REDDIT_INSTANCE, rid } from "../../mappers/shared";
+import { isFinal, isPreflight } from "../../routeMarks";
+import {
+  RedditTransport,
+  type HttpRequest,
+  type HttpResponse,
+} from "../../transport";
+import { GqlClient } from "../client";
+import type { GqlEvent } from "../context";
+import { __resetGqlRegistryForTests, setGqlOverrides } from "../operations";
+import { GqlRateWindow } from "../rateWindow";
+import { createGqlRuntime, type GqlCtxOptions } from "../runtime";
+import { loadGqlFixture } from "../testing/fixtures";
+import { testJwt } from "../testing/jwt";
+import type { WebToken, WebTokenManager } from "../token";
+
+beforeEach(() => __resetGqlRegistryForTests());
+
+const NOW = 1_793_207_600_000;
+const jwt = (claims: Record<string, unknown>) =>
+  testJwt({ exp: NOW / 1000 + 86_400, iat: NOW / 1000, ...claims });
+const GUEST_TOKEN = jwt({ sub: "loid", lid: "t2_test" });
+const USER_TOKEN = jwt({ sub: "user", lid: "t2_me" });
+const SESSION = testJwt({ sub: "t2_me" });
+
+const GUEST: AccountRef = {
+  id: rid("user", "__guest__"),
+  source: "reddit",
+  instance: REDDIT_INSTANCE,
+  username: "Guest",
+  isGuest: true,
+};
+const ME: AccountRef = {
+  id: rid("user", "me"),
+  source: "reddit",
+  instance: REDDIT_INSTANCE,
+  username: "me",
+  isGuest: false,
+};
+
+type Reply = {
+  file?: string;
+  body?: unknown;
+  status?: number;
+  headers?: Record<string, string>;
+};
+
+const saved = { input: { postId: "t3_0", saveState: "SAVED" } };
+
+/** A runtime over a fake gql-fed + www mint and a cookie jar. */
+function fakeRuntime(opts: {
+  account?: AccountRef;
+  jar?: Record<string, string>;
+  gql?: (n: number) => Reply;
+  svc?: () => Reply;
+  client?: (deps: { account: () => AccountRef }) => GqlClient;
+}) {
+  const jar = new Map(Object.entries(opts.jar ?? {}));
+  const calls: { url: string; req: HttpRequest }[] = [];
+  const events: [GqlEvent, string][] = [];
+  let clock = NOW;
+  const account = opts.account ?? GUEST;
+  const gql = opts.gql ?? (() => ({ file: "GetSubredditRules-pics" }));
+  const svc = opts.svc ?? (() => ({ file: "SvcShredditToken-guest" }));
+
+  const t = new RedditTransport({
+    userAgent: "test-ua",
+    delay: async () => {},
+    now: () => clock,
+    fetchImpl: async (url, req): Promise<HttpResponse> => {
+      calls.push({ url, req });
+      const n = calls.filter((c) => c.url === url).length - 1;
+      const reply: Reply = url.includes("gql-fed")
+        ? gql(n)
+        : url.endsWith("/svc/shreddit/token")
+          ? svc()
+          : { status: 400 };
+      const status = reply.status ?? 200;
+      const text =
+        reply.file !== undefined
+          ? loadGqlFixture(reply.file)
+          : typeof reply.body === "string"
+            ? reply.body
+            : JSON.stringify(reply.body ?? {});
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(reply.headers ?? {}))
+        headers[k.toLowerCase()] = v;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: String(status),
+        url,
+        headers: { get: (h) => headers[h.toLowerCase()] ?? null },
+        text: async () => text,
+        json: async () => JSON.parse(text),
+      };
+    },
+  });
+
+  const runtime = createGqlRuntime({
+    webCookie: async (name) => jar.get(name),
+    clearWebCookie: async (name) => {
+      jar.delete(name);
+    },
+    account: () => account,
+    onEvent: (e, routeOp) => events.push([e, routeOp]),
+    now: () => clock,
+    client: opts.client?.({ account: () => account }),
+  });
+  return {
+    t,
+    runtime,
+    jar,
+    events,
+    calls,
+    gqlCalls: () => calls.filter((c) => c.url.includes("gql-fed")),
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+const ctxOptions = (
+  routeOp: string,
+  extra: Partial<GqlCtxOptions> = {},
+): GqlCtxOptions => ({
+  routeOp,
+  remember: (posts: Post[]) => posts,
+  postMeta: () => undefined,
+  ...extra,
+});
+
+/** A client whose token manager hands out `value` as if it checked it. */
+function clientHanding(value: string) {
+  return ({ account }: { account: () => AccountRef }) => {
+    const token: WebToken = {
+      value,
+      kind: "user",
+      lid: "t2_me",
+      expiresAt: NOW + 86_400_000,
+      accountId: ME.id,
+      epoch: 0,
+    };
+    const tokens = {
+      get: async () => token,
+      refresh: async () => token,
+      userBearer: async () => value,
+      reset: () => {},
+      snapshot: () => ({ mintFailures: 0 }),
+    } as unknown as WebTokenManager;
+    return new GqlClient({
+      tokens,
+      window: new GqlRateWindow(() => NOW),
+      loid: async () => undefined,
+      account,
+    });
+  };
+}
+
+describe("ctx.mutate: the signed-in check", () => {
+  it("a guest sends nothing, even where Reddit would answer ok", async () => {
+    const r = fakeRuntime({
+      jar: { token_v2: GUEST_TOKEN },
+      gql: () => ({ file: "UpdatePostSaveState-guest-silent-ok" }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    const e = await ctx.mutate("UpdatePostSaveState", saved).catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("a guest token (sub loid) for a signed-in account sends nothing", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      gql: () => ({ file: "UpdatePostSaveState-guest-silent-ok" }),
+      client: clientHanding(jwt({ sub: "loid", lid: "t2_me" })),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    const e = await ctx.mutate("UpdatePostSaveState", saved).catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(0);
+  });
+
+  it("a token for another account than reddit_session's sends nothing", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      gql: () => ({ file: "UpdatePostSaveState-guest-silent-ok" }),
+      client: clientHanding(jwt({ sub: "user", lid: "t2_other" })),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    const e = await ctx.mutate("UpdatePostSaveState", saved).catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(0);
+  });
+
+  it("an unreadable reddit_session can't be compared, so it doesn't block", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: "opaque-session-value" },
+      gql: () => ({ body: { data: { updatePostSaveState: { ok: true } } } }),
+      client: clientHanding(USER_TOKEN),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    expect(await ctx.mutate("UpdatePostSaveState", saved)).toEqual({
+      ok: true,
+    });
+  });
+
+  it("a signed-in token for this session: one request, the payload back", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({
+        body: { data: { updatePostSaveState: { ok: true, errors: null } } },
+      }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    const payload = await ctx.mutate("UpdatePostSaveState", saved);
+    expect(payload).toEqual({ ok: true, errors: null });
+    const [call] = r.gqlCalls();
+    expect(JSON.parse(call.req.body!).variables).toEqual(saved);
+    expect(call.req.headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("Reddit's rejection is final", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({
+        body: {
+          data: {
+            updatePostSaveState: {
+              ok: false,
+              fieldErrors: [{ message: "This post is archived" }],
+            },
+          },
+        },
+      }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("write:save"));
+    const e = await ctx.mutate("UpdatePostSaveState", saved).catch((x) => x);
+    expect(e).toBeInstanceOf(NotFoundError);
+    expect(e.message).toBe(
+      "Reddit rejected UpdatePostSaveState: This post is archived",
+    );
+    expect(isFinal(e)).toBe(true);
+  });
+});
+
+describe("ctx", () => {
+  it("runs through the call's transport view and signal", async () => {
+    const r = fakeRuntime({ jar: { token_v2: GUEST_TOKEN } });
+    const ctl = new AbortController();
+    const ctx = r.runtime.ctx(
+      r.t.at("visible"),
+      ctxOptions("community", { signal: ctl.signal }),
+    );
+    const res = await ctx.run("GetSubredditRules", { name: "pics" });
+    expect(res.data.subredditInfoByName.__typename).toBe("Subreddit");
+    expect(r.gqlCalls()[0].req.signal).toBe(ctl.signal);
+    expect(ctx.signal).toBe(ctl.signal);
+  });
+
+  it("tags op events with the call's route op, token events with 'token'", async () => {
+    const r = fakeRuntime({
+      gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
+    await ctx.run("GetSubredditRules", { name: "pics" }).catch(() => undefined);
+    ctx.event({
+      kind: "op",
+      op: "PostComments",
+      outcome: "schema_error",
+      code: "crafted",
+    });
+    expect(r.events.map(([e, op]) => [e.outcome, op])).toEqual([
+      ["token_minted", "token"],
+      ["hash_dead", "community"],
+      ["schema_error", "community"],
+    ]);
+  });
+
+  it("passes the adapter's account, memory and session cache through", async () => {
+    const r = fakeRuntime({ account: ME });
+    const remember = jest.fn((posts: Post[]) => posts);
+    const postMeta = jest.fn(() => ({ sub: "pics" }));
+    const ctx = r.runtime.ctx(
+      r.t,
+      ctxOptions("listing", { remember, postMeta }),
+    );
+    expect(ctx.account()).toBe(ME);
+    ctx.remember([]);
+    expect(remember).toHaveBeenCalledWith([]);
+    expect(ctx.postMeta("x" as never)).toEqual({ sub: "pics" });
+    // Every ctx shares the runtime's session cache.
+    const other = r.runtime.ctx(r.t, ctxOptions("info"));
+    expect(other.cache).toBe(ctx.cache);
+    expect(ctx.now()).toBe(NOW);
+  });
+
+  it("is low on budget when gql-fed's window is", async () => {
+    const r = fakeRuntime({
+      jar: { token_v2: GUEST_TOKEN },
+      gql: () => ({
+        file: "GetSubredditRules-pics",
+        headers: {
+          "x-ratelimit-used": "400",
+          "x-ratelimit-remaining": "200.0",
+          "x-ratelimit-reset": "300",
+        },
+      }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
+    expect(ctx.budgetLow()).toBe(false);
+    await ctx.run("GetSubredditRules", { name: "pics" });
+    expect(ctx.budgetLow()).toBe(true);
+  });
+});
+
+describe("runtime", () => {
+  it("status() shows the token's kind, the window and the registry, never a token", async () => {
+    const r = fakeRuntime({
+      gql: () => ({
+        file: "GetSubredditRules-err-unknown-hash",
+        headers: {
+          "x-ratelimit-used": "5",
+          "x-ratelimit-remaining": "495.0",
+          "x-ratelimit-reset": "354",
+        },
+      }),
+    });
+    setGqlOverrides({ off: ["GetRules"] });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
+    await ctx.run("GetSubredditRules", { name: "pics" }).catch(() => undefined);
+    const status = r.runtime.status();
+    expect(status).toMatchObject({
+      tokenKind: "guest",
+      tokenExpiresInSec: 86_400,
+      mintFailures: 0,
+      window: [{ host: "cf", limit: 500, remaining: 495, resetInSec: 354 }],
+      deadOps: [{ op: "GetSubredditRules", hash8: "31711128" }],
+      offOps: ["GetRules"],
+    });
+    expect(JSON.stringify(status)).not.toMatch(/eyJ/);
+  });
+
+  it("status() after a failed mint says why, still without a token", async () => {
+    const r = fakeRuntime({ svc: () => ({ status: 403, body: "<html>" }) });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
+    await ctx.run("GetSubredditRules", { name: "pics" }).catch(() => undefined);
+    const status = r.runtime.status();
+    expect(status).toMatchObject({
+      mintFailures: 1,
+      lastError: "Reddit didn't issue a web token.",
+    });
+    expect(JSON.stringify(status)).not.toMatch(/eyJ/);
+  });
+
+  it("reset() drops the token and the session caches, keeps the window", async () => {
+    const r = fakeRuntime({
+      gql: () => ({
+        file: "GetSubredditRules-pics",
+        headers: { "x-ratelimit-remaining": "499.0", "x-ratelimit-used": "1" },
+      }),
+    });
+    const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
+    await ctx.run("GetSubredditRules", { name: "pics" });
+    ctx.cache.subredditInfo.set("pics", Promise.resolve(null));
+    r.runtime.reset();
+    expect(r.runtime.status().tokenKind).toBeUndefined();
+    expect(r.runtime.status().window).toHaveLength(1);
+    expect(ctx.cache.subredditInfo.size).toBe(0);
+    // The next call gets a token of its own again (the jar's is reused).
+    await ctx.run("GetSubredditRules", { name: "pics" });
+    expect(r.runtime.status().tokenKind).toBe("guest");
+  });
+
+  it("userBearer() is undefined for a guest, with nothing sent", async () => {
+    const r = fakeRuntime({});
+    expect(await r.runtime.userBearer(r.t)).toBeUndefined();
+    expect(r.calls).toHaveLength(0);
+
+    const me = fakeRuntime({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+    });
+    expect(await me.runtime.userBearer(me.t)).toBe(USER_TOKEN);
+  });
+
+  it("diagnostics() is the response body, with no token in it", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({
+        body: { data: { identity: { echoed: USER_TOKEN } }, errors: [] },
+      }),
+    });
+    const text = await r.runtime.diagnostics(r.t, "GetAccount", {});
+    expect(JSON.parse(text)).toEqual({
+      data: { identity: { echoed: "<token>" } },
+      errors: [],
+    });
+    expect(text).not.toMatch(/eyJ/);
+  });
+
+  it("diagnostics() hands back an error body too, and reports what it saw", async () => {
+    const r = fakeRuntime({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),
+    });
+    const text = await r.runtime.diagnostics(r.t, "GetAccount", {});
+    expect(text).toBe(loadGqlFixture("GetSubredditRules-err-unknown-hash"));
+    expect(r.events.map(([e, op]) => [e.outcome, op])).toEqual([
+      ["hash_dead", "other"],
+    ]);
+  });
+});
