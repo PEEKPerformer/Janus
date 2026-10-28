@@ -72,6 +72,7 @@ import {
   isRouteBlock,
   noteRouteBlocked,
   noteRouteOk,
+  pageFirst,
   routedTransport,
   routeOrder,
   type RouteOp,
@@ -299,19 +300,7 @@ export class RedditAdapter implements SourceAdapter {
       return this.feedFromPage(pageSub!, query, cursor.slice(2), page.signal);
     if (cursor?.startsWith("w:"))
       return this.listingFromWeb(cursor.slice(2), "listing", page.signal);
-    let res: any;
-    try {
-      res = await this.transport.request<any>(
-        withParams(this.feedPath(query), {
-          limit: page.limit ?? 25,
-          after: cursor,
-          sr_detail: "true",
-          t: query.timeWindow,
-        }),
-        { auth: this.auth, signal: page.signal },
-      );
-    } catch (e) {
-      if (!this.webOk("listing", e, page.signal)) throw e;
+    const fromWeb = () => {
       if (pageOk)
         return this.feedFromPage(pageSub!, query, undefined, page.signal);
       // Home, r/all, r/popular, a multi: the reddit.com page at the same
@@ -324,6 +313,30 @@ export class RedditAdapter implements SourceAdapter {
         "listing",
         page.signal,
       );
+    };
+    // "Web pages first" (routes.ts): the page, and the JSON only if it fails.
+    if (!cursor && pageFirst("listing")) {
+      try {
+        return await fromWeb();
+      } catch (e) {
+        if (noFallback(e, page.signal)) throw e;
+      }
+    }
+    let res: any;
+    try {
+      res = await this.transport.request<any>(
+        withParams(this.feedPath(query), {
+          limit: page.limit ?? 25,
+          after: cursor,
+          sr_detail: "true",
+          t: query.timeWindow,
+        }),
+        { auth: this.auth, signal: page.signal },
+      );
+    } catch (e) {
+      if (!this.webOk("listing", e, page.signal) || pageFirst("listing"))
+        throw e;
+      return fromWeb();
     }
     if (res?.reason === "private")
       throw new ForbiddenError("This community is private.");
@@ -405,19 +418,19 @@ export class RedditAdapter implements SourceAdapter {
       sr_detail: "true",
       limit: 1,
     });
+    if (pageFirst("comments")) {
+      try {
+        return await this.postFromWeb(id);
+      } catch (e) {
+        if (noFallback(e)) throw e;
+      }
+    }
     let res: any;
     try {
       res = await this.transport.request<any>(url, { auth: this.auth });
     } catch (e) {
-      if (!this.webOk("comments", e)) throw e;
-      // The post's own web page: the post, and its first comments (kept for
-      // the getComments call that usually follows).
-      const html = await this.webPage(`/comments/${native}/`, "comments");
-      const post = parseListingPartial(html).items[0];
-      if (!post) throw e;
-      const { items } = parseCommentsPartial(html, id);
-      this.webComments.set(id, items);
-      return this.remember([post])[0];
+      if (!this.webOk("comments", e) || pageFirst("comments")) throw e;
+      return this.postFromWeb(id);
     }
     const child = res?.[0]?.data?.children?.[0];
     if (!child) throw new NotFoundError("Post not found.");
@@ -436,6 +449,13 @@ export class RedditAdapter implements SourceAdapter {
       sort: opts.sort,
       limit: opts.limit ?? 100,
     });
+    if (pageFirst("comments")) {
+      try {
+        return await this.commentsFromWeb(postId, opts.sort, opts.signal);
+      } catch (e) {
+        if (noFallback(e, opts.signal)) throw e;
+      }
+    }
     let res: any;
     try {
       res = await this.transport.request<any>(url, {
@@ -443,26 +463,10 @@ export class RedditAdapter implements SourceAdapter {
         signal: opts.signal,
       });
     } catch (e) {
-      // Every JSON host refused: Reddit's own thread page, if we know the
-      // post's subreddit (routes.ts "page").
-      if (!this.webOk("comments", e, opts.signal)) throw e;
-      const sub = this.subOf.get(postId);
-      if (sub)
-        return this.commentsFromPage(postId, sub, opts.sort, opts.signal);
-      // No subreddit known (a deep link): the comments getPost just read
-      // from the post's page, else the page itself.
-      const kept = this.webComments.get(postId);
-      if (kept && !opts.sort) {
-        this.webComments.delete(postId);
-        return { items: kept };
-      }
-      const native = base36(parseId(postId).nativeId);
-      const html = await this.webPage(
-        `/comments/${native}/${opts.sort ? `?sort=${encodeURIComponent(opts.sort)}` : ""}`,
-        "comments",
-        opts.signal,
-      );
-      return { items: parseCommentsPartial(html, postId).items };
+      // Every JSON host refused: Reddit's own thread page (routes.ts "page").
+      if (!this.webOk("comments", e, opts.signal) || pageFirst("comments"))
+        throw e;
+      return this.commentsFromWeb(postId, opts.sort, opts.signal);
     }
     const commentChildren: any[] = res?.[1]?.data?.children ?? [];
     const { comments } = flattenRedditComments(commentChildren, postId);
@@ -533,6 +537,46 @@ export class RedditAdapter implements SourceAdapter {
       nextCursor:
         parsed.next && parsed.items.length ? `w:${parsed.next}` : undefined,
     };
+  }
+
+  /**
+   * A post off its own web page (/comments/<id>/ redirects to the canonical
+   * one), keeping the page's first comments for the getComments call that
+   * usually follows.
+   */
+  private async postFromWeb(id: JanusId): Promise<Post> {
+    const native = base36(parseId(id).nativeId);
+    const html = await this.webPage(`/comments/${native}/`, "comments");
+    const post = parseListingPartial(html).items[0];
+    if (!post) throw new NotFoundError("Post not found.");
+    this.webComments.set(id, parseCommentsPartial(html, id).items);
+    return this.remember([post])[0];
+  }
+
+  /**
+   * A thread's comments from Reddit's web pages: the thread partial when the
+   * post's subreddit is known, else what getPost just read off the post's
+   * page, else that page.
+   */
+  private async commentsFromWeb(
+    postId: JanusId,
+    sort: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Page<Comment>> {
+    const sub = this.subOf.get(postId);
+    if (sub) return this.commentsFromPage(postId, sub, sort, signal);
+    const kept = this.webComments.get(postId);
+    if (kept) {
+      this.webComments.delete(postId);
+      return { items: kept };
+    }
+    const native = base36(parseId(postId).nativeId);
+    const html = await this.webPage(
+      `/comments/${native}/${sort ? `?sort=${encodeURIComponent(sort)}` : ""}`,
+      "comments",
+      signal,
+    );
+    return { items: parseCommentsPartial(html, postId).items };
   }
 
   /** A thread's comments from Reddit's own thread page. */

@@ -27,7 +27,7 @@ const HOST_LABEL: Record<SearchRoute, string> = {
   www: "www",
   oauth: "oauth",
   old: "old",
-  page: "search page",
+  page: "web pages",
 };
 
 type Snapshot = { op: RouteOp; first: SearchRoute; cooling: SearchRoute[] }[];

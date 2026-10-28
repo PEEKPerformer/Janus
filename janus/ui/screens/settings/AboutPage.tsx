@@ -15,14 +15,16 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { useAdapters } from "../../AdapterContext";
 import {
   clearRouteHealth,
+  pagesFirst,
   routeSnapshot,
+  setPagesFirst,
 } from "../../../sources/reddit/routes";
 import {
   routeDetailLabel,
   routeDiagnostics,
   routeValueLabel,
 } from "../../redditRouteStatus";
-import { ActionRow, NavRow } from "../../components/SettingRows";
+import { ActionRow, NavRow, ToggleRow } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { openExternal } from "../../links";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
@@ -77,6 +79,7 @@ export function AboutPage({ navigation }: SettingsPageProps) {
 function RedditRoutesGroup() {
   const { adapters } = useAdapters();
   const [tick, setTick] = useState(0);
+  const [pagesFirstOn, setPagesFirstOn] = useState(pagesFirst);
   const account = adapters.reddit.account.id;
   const snap = React.useMemo(() => routeSnapshot(account), [account, tick]);
   return (
@@ -96,6 +99,18 @@ function RedditRoutesGroup() {
           );
         }}
         testID="about-reddit-routes"
+      />
+      <ToggleRow
+        label="Read web pages first"
+        hint="Search, feeds, threads and profiles come from reddit.com's own pages before its data endpoints"
+        icon="globe-outline"
+        value={pagesFirstOn}
+        onChange={(v) => {
+          setPagesFirst(v);
+          setPagesFirstOn(v);
+          setTick((n) => n + 1);
+        }}
+        testID="about-reddit-pages-first"
       />
       <ActionRow
         title="Retry all hosts"

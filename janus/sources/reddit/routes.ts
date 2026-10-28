@@ -253,7 +253,36 @@ export function isRouteCooling(
 
 /** The configured order for an op (override, else the built-in one). */
 export function routeOrder(op: RouteOp): readonly SearchRoute[] {
-  return overrides[op] ?? DEFAULT_ROUTES[op];
+  const order = overrides[op] ?? DEFAULT_ROUTES[op];
+  return pagesFirst() && order.includes("page")
+    ? ["page", ...order.filter((r) => r !== "page")]
+    : order;
+}
+
+/**
+ * Whether an op reads Reddit's web pages before its JSON hosts: the user's
+ * "web pages first" choice (Settings → About → Reddit hosts), for the ops
+ * that have a page route.
+ */
+export function pageFirst(op: RouteOp): boolean {
+  return routeOrder(op)[0] === "page";
+}
+
+const PAGES_FIRST_KEY = "pref:pagesFirst";
+/** The user's "read Reddit's web pages first" choice. Persisted. */
+export function pagesFirst(): boolean {
+  try {
+    return getStore().get(PAGES_FIRST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function setPagesFirst(on: boolean): void {
+  try {
+    getStore().set(PAGES_FIRST_KEY, on ? "1" : "0");
+  } catch {
+    /* best-effort */
+  }
 }
 
 /**
@@ -315,11 +344,13 @@ export function routeSnapshot(
 
 /** Forget every block and cooldown (Settings → About: "Retry all hosts"). */
 export function clearRouteHealth(): void {
+  const keep = pagesFirst();
   try {
     getStore().clear();
   } catch {
     /* best-effort */
   }
+  if (keep) setPagesFirst(true);
 }
 
 /** Test seam: a store, a clock, and a clean slate. */

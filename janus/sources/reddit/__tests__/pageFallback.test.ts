@@ -8,7 +8,13 @@ import {
   RateLimitError,
 } from "../../../core/errors";
 import { RedditAdapter } from "../reddit-adapter";
-import { __resetRoutesForTests, setRouteOverrides } from "../routes";
+import {
+  __resetRoutesForTests,
+  clearRouteHealth,
+  pagesFirst,
+  setPagesFirst,
+  setRouteOverrides,
+} from "../routes";
 import { rid } from "../mappers/shared";
 import type { RedditTransport } from "../transport";
 
@@ -213,5 +219,43 @@ describe("everything else: the reddit.com page at the same path as the JSON", ()
         adapter.getFeed({ listingType: "home" }, {}),
       ).rejects.toBeInstanceOf(ForbiddenError);
     }
+  });
+});
+
+describe("'Read web pages first'", () => {
+  beforeEach(() => setPagesFirst(true));
+
+  it("feeds read the page before any JSON host", async () => {
+    const { adapter, urls } = adapterWith(() => listingHtml);
+    await adapter.getFeed(
+      { communityId: rid("community", "pics") as JanusId },
+      {},
+    );
+    await adapter.getFeed({ listingType: "home", sort: "best" }, {});
+    expect(urls).toEqual(
+      [
+        "https://www.reddit.com/svc/shreddit/community-more-posts/hot/?name=pics",
+        "https://www.reddit.com/best/",
+      ].map((u) => u),
+    );
+  });
+
+  it("falls back to the JSON when the page is blocked", async () => {
+    const { adapter, urls } = adapterWith((u) =>
+      u.includes(".json")
+        ? { data: { children: [], after: null } }
+        : "<html>You've been blocked by network security.</html>",
+    );
+    await adapter.getFeed({ listingType: "home" }, {});
+    expect(urls[0]).toBe("https://www.reddit.com/hot/");
+    expect(urls[1]).toMatch(/\.json/);
+  });
+
+  it("is remembered, and Retry all hosts keeps it", () => {
+    expect(pagesFirst()).toBe(true);
+    clearRouteHealth();
+    expect(pagesFirst()).toBe(true);
+    setPagesFirst(false);
+    expect(pagesFirst()).toBe(false);
   });
 });
