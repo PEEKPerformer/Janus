@@ -72,6 +72,81 @@ describe("parseNotificationsPartial (reddit.com's notifications page)", () => {
     expect(t?.commentId).toBe("reddit:www.reddit.com:comment:t1_men002");
   });
 
+  it("reads a reply on a profile post, and opens it", () => {
+    const profile = html.replace(
+      /https:\/\/www\.reddit\.com\/r\/testsub\/comments\/1bbbbb1\//g,
+      "https://www.reddit.com/user/someone/comments/1bbbbb1/",
+    );
+    const [reply] = parseNotificationsPartial(profile).items;
+    expect(reply.contextRoute?.params.permalink).toBe(
+      "/user/someone/comments/1bbbbb1/a_thread_title/rep001/?context=1",
+    );
+    const t = notificationTarget(reply);
+    expect(t?.postId).toBe("reddit:www.reddit.com:post:1bbbbb1");
+    expect(t?.commentId).toBe("reddit:www.reddit.com:comment:t1_rep001");
+  });
+
+  describe("a reply that also mentions you (two rows, one comment)", () => {
+    // The mention row names the reply's comment.
+    const both = html.replace(/t1_men002/g, "t1_rep001");
+    const uuid = (n: number) => `00000000-0000-11f1-0000-00000000000${n}`;
+
+    it("is one row: the reply, with both notification ids", () => {
+      const page = parseNotificationsPartial(both);
+      expect(page.items.map((n) => n.kind)).toEqual([
+        "commentReply",
+        "postReply",
+      ]);
+      expect(page.items[0]).toMatchObject({
+        id: `reddit:www.reddit.com:message:${uuid(2)},${uuid(3)}`,
+        dedupKey: "t1_rep001",
+        author: { username: "example_replier" },
+        read: false,
+      });
+      expect(page.unread).toBe(1);
+    });
+
+    it("prefers the reply when the mention comes first", () => {
+      const swapped = both
+        .replace(
+          `notification-id="${uuid(2)}" message-type="COMMENT_REPLY"`,
+          `notification-id="${uuid(2)}" message-type="USERNAME_MENTION"`,
+        )
+        .replace(
+          `notification-id="${uuid(3)}" message-type="USERNAME_MENTION"`,
+          `notification-id="${uuid(3)}" message-type="COMMENT_REPLY"`,
+        );
+      const [row] = parseNotificationsPartial(swapped).items;
+      expect(row).toMatchObject({
+        id: `reddit:www.reddit.com:message:${uuid(2)},${uuid(3)}`,
+        kind: "commentReply",
+        // The reply row's own text and author.
+        author: { username: "mention_author" },
+        body: { text: "hey u/janus_tester, have a look at this" },
+      });
+    });
+
+    it("is the mention when the inbox is filtered to mentions", () => {
+      const [row] = parseNotificationsPartial(both, "mentions").items;
+      expect(row).toMatchObject({
+        id: `reddit:www.reddit.com:message:${uuid(2)},${uuid(3)}`,
+        kind: "mention",
+      });
+      expect(parseNotificationsPartial(both, "replies").items[0].kind).toBe(
+        "commentReply",
+      );
+    });
+
+    it("stays unread while either notification is", () => {
+      const replyRead = both.replace(
+        /(<rpl-inbox-row hoverable) selected( role="none" inaccessibleHref="[^"]*rep001)/,
+        "$1$2",
+      );
+      expect(replyRead).not.toBe(both);
+      expect(parseNotificationsPartial(replyRead).items[0].read).toBe(false);
+    });
+  });
+
   it("follows a next-page partial when the page has one", () => {
     const more = `${html}<faceplate-partial loading="lazy" src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=abc"></faceplate-partial>`;
     expect(parseNotificationsPartial(html).next).toBeUndefined();

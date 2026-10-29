@@ -57,12 +57,16 @@ const text = (html: string | undefined): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** A permalink as the inbox's context route wants it: path + query. */
+/**
+ * A permalink as the inbox's context route wants it: path + query. A
+ * subreddit's post (`/r/<sub>/comments/…`) or a profile's
+ * (`/user/<name>/comments/…`).
+ */
 function pathOf(href: string | undefined): string | undefined {
   if (!href) return undefined;
   try {
     const u = new URL(href, "https://www.reddit.com");
-    return /^\/r\/[^/]+\/comments\//.test(u.pathname)
+    return /^\/(?:r|u|user)\/[^/]+\/comments\//.test(u.pathname)
       ? `${u.pathname}${u.search}`
       : undefined;
   } catch {
@@ -70,16 +74,54 @@ function pathOf(href: string | undefined): string | undefined {
   }
 }
 
+/** The inbox filter a page is read for; it only decides merged rows' kind. */
+export type InboxPageFilter = "all" | "replies" | "mentions";
+
+/** One kept row and the notification ids behind it, in feed order. */
+interface Row {
+  item: Notification;
+  uuids: string[];
+}
+
+/**
+ * A reply that also mentions you arrives as two rows about one comment
+ * (one dedupKey). They become one, as on the app API route: the reply
+ * (the mention when the inbox is filtered to mentions), carrying both
+ * notification ids so marking it read marks both, and unread while either
+ * is.
+ */
+function mergeInto(
+  row: Row,
+  next: Notification,
+  uuid: string,
+  filter: InboxPageFilter,
+): void {
+  const wanted = (n: Notification) =>
+    (n.kind === "mention") === (filter === "mentions");
+  const keep = !wanted(row.item) && wanted(next) ? next : row.item;
+  row.uuids.push(uuid);
+  row.item = {
+    ...keep,
+    id: rid("message", row.uuids.join(",")),
+    read: row.item.read && next.read,
+    createdAt: row.item.createdAt || next.createdAt,
+  };
+}
+
 /**
  * One page of the notifications partial: its replies and mentions in order,
  * how many of them are unread, and the next page's path when there is one.
  */
-export function parseNotificationsPartial(html: string): {
+export function parseNotificationsPartial(
+  html: string,
+  filter: InboxPageFilter = "all",
+): {
   items: Notification[];
   unread: number;
   next?: string;
 } {
-  const items: Notification[] = [];
+  const rows: Row[] = [];
+  const byKey = new Map<string, Row>();
   const seen = new Set<string>();
   for (const m of html.matchAll(
     /<notification-item\s[^>]*>[\s\S]*?<\/notification-item>/g,
@@ -109,7 +151,7 @@ export function parseNotificationsPartial(html: string): {
       attr(row, "inaccessibleHref") ??
         /<a\s[^>]*href="([^"]*)"/.exec(block)?.[1],
     );
-    items.push({
+    const item: Notification = {
       id: rid("message", uuid),
       // The comment's fullname, as the JSON inbox keys the same reply.
       dedupKey: rkey(commentId ?? uuid),
@@ -133,8 +175,16 @@ export function parseNotificationsPartial(html: string): {
         : undefined,
       // Reddit marks a notification read, never unread.
       ext: { source: "reddit", markUnread: false },
-    });
+    };
+    const same = byKey.get(item.dedupKey);
+    if (same) mergeInto(same, item, uuid, filter);
+    else {
+      const row = { item, uuids: [uuid] };
+      byKey.set(item.dedupKey, row);
+      rows.push(row);
+    }
   }
+  const items = rows.map((r) => r.item);
   let next: string | undefined;
   for (const p of html.matchAll(
     /<faceplate-partial\s[^>]*src="(\/svc\/shreddit\/notifications-inbox-content\/[^"]*)"/g,
