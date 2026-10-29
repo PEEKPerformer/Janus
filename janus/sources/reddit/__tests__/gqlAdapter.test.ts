@@ -483,6 +483,18 @@ describe("7b. who the session is", () => {
     // One lookup (its three JSON hosts), for both PMs.
     expect(meCalls(r).length - before).toBe(3);
     expect(r.calls.some((c) => c.url.includes("/api/compose"))).toBe(false);
+
+    // Five minutes on, the next one that needs it asks again.
+    const later = Date.now() + 5 * 60_000 + 1;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await expect(r.adapter.getInbox("messages", {})).rejects.toBeInstanceOf(
+        NotAuthenticatedError,
+      );
+      expect(meCalls(r).length - before).toBe(6);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("keeps its JSON hosts' health where its cooling is read, not the guest's", async () => {
