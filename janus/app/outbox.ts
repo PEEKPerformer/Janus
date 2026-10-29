@@ -14,7 +14,9 @@ import { isConnectivityError } from "../core/errors";
  *    re-voting the same target overwrites the queued entry (last-write-wins).
  *  - COMMENTS are visible in the outbox until sent. A failed send keeps the
  *    entry (with the error) instead of dropping it — a reply written over the
- *    Atlantic is never silently lost, and never double-sent.
+ *    Atlantic is never silently lost, and never double-sent: one that went
+ *    out and got no answer in time may have posted, so it waits for the
+ *    user ({@link sendMayHaveLanded}).
  *
  * Cross-network like everything else: each entry replays through whichever
  * adapter owns its JanusId. MMKV-backed, synchronous reads.
@@ -298,6 +300,23 @@ export function enqueueVote(
   save(entries);
 }
 
+/**
+ * A send that failed in a way that says it may still have reached the
+ * server: it went out and no answer came back in time (a timeout), rather
+ * than a connection that never got through. Sending a new comment again
+ * after one of these can post it twice, so it is never queued or retried
+ * on its own; the user checks the thread first.
+ */
+export function sendMayHaveLanded(e: unknown): boolean {
+  if (!isConnectivityError(e)) return false;
+  const err = e as Error | null;
+  return err?.name === "AbortError" || /timed? ?out/i.test(err?.message ?? "");
+}
+
+/** The outbox's note on a comment {@link sendMayHaveLanded} kept back. */
+export const MAY_HAVE_POSTED =
+  "No answer in time — it may have posted. Check the thread before you send it again.";
+
 let commentSeq = 0;
 
 export function enqueueComment(
@@ -399,15 +418,25 @@ export async function drainOutbox(
         const entries = load();
         const i = entries.findIndex((x) => x.id === entry.id);
         if (i >= 0) {
+          // A comment that got no answer in time may have posted: no
+          // automatic drain sends it again, only the user's "Send now".
+          const mayHavePosted =
+            entry.action.kind === "comment" && sendMayHaveLanded(e);
           // Unreachable says nothing about the action and costs the server
           // nothing: no backoff (the reconnect drain must go right away) and
           // no attempt used — the budget is for answers from the server.
-          const unreachable = isConnectivityError(e);
-          const attempts = (entries[i].attempts ?? 0) + (unreachable ? 0 : 1);
+          const unreachable = isConnectivityError(e) && !mayHavePosted;
+          const attempts = mayHavePosted
+            ? Math.max(MAX_AUTO_ATTEMPTS, (entries[i].attempts ?? 0) + 1)
+            : (entries[i].attempts ?? 0) + (unreachable ? 0 : 1);
           entries[i] = {
             ...entries[i],
             status: "failed",
-            error: e instanceof Error ? e.message : String(e),
+            error: mayHavePosted
+              ? MAY_HAVE_POSTED
+              : e instanceof Error
+                ? e.message
+                : String(e),
             attempts,
             retryAt: unreachable
               ? entries[i].retryAt

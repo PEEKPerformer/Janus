@@ -4,7 +4,7 @@ import type { Comment, Post } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
 import { isConnectivityError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
-import { enqueueComment } from "../../../app/outbox";
+import { enqueueComment, sendMayHaveLanded } from "../../../app/outbox";
 import { bumpUsage } from "../../../app/usageStats";
 import { track, trackError } from "../../../app/analytics";
 import { draftKeys } from "../../../app/drafts";
@@ -40,6 +40,10 @@ export interface ComposerState {
  *    draft (W1). The error clears on the next submit.
  *  - A posted reply plays the success haptic and is handed to `onPosted`,
  *    which scrolls to and flashes it (W32).
+ *  - A reply queues only when it can't have left: offline before sending,
+ *    or a connection that never got through. One that went out and got no
+ *    answer in time may have posted, so it keeps the draft and says to
+ *    check the thread rather than queue a second copy.
  */
 export function useComposer({
   post,
@@ -164,9 +168,13 @@ export function useComposer({
         }
         setComposer(null);
       } catch (e) {
-        // A reply that died to transient connectivity queues instead of
+        // A reply whose connection never got through queues instead of
         // failing — the text is never lost. Edits still surface the error.
-        if (isConnectivityError(e) && composer.mode === "reply") {
+        if (
+          isConnectivityError(e) &&
+          !sendMayHaveLanded(e) &&
+          composer.mode === "reply"
+        ) {
           enqueueComment({
             postId: post.id,
             parentId: composer.targetId,
@@ -178,6 +186,18 @@ export function useComposer({
           return;
         }
         trackError("submit", e);
+        // It went out and no answer came back in time: it may have posted,
+        // and the outbox would send a second copy. The draft stays.
+        if (sendMayHaveLanded(e) && composer.mode === "reply") {
+          const where = post.source === "reddit" ? "Reddit" : adapter.instance;
+          setError({
+            message: `${where} didn't answer — your reply may have posted. Check the thread before you send it again.`,
+            kind: "other",
+            retryable: false,
+            signIn: false,
+          });
+          throw e;
+        }
         // Inline in the composer (above its toolbar), and reject so the
         // composer keeps the draft.
         setError(

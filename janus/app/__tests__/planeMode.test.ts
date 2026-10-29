@@ -360,6 +360,46 @@ describe("outbox", () => {
     expect(reddit.vote).toHaveBeenCalledTimes(2);
   });
 
+  it("a comment that got no answer in time waits for the user: it may have posted", async () => {
+    const submitComment = jest.fn(async () => {
+      throw new NetworkError("Network request timed out");
+    });
+    const reddit = fakeAdapter("reddit", { submitComment });
+    const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
+    const post = "reddit:www.reddit.com:post:a";
+    enqueueComment(
+      { postId: post, parentId: post, markdown: "hi", postTitle: "T" },
+      1,
+    );
+    await drainOutbox(adapterForEntity, "auto", 0);
+    expect(listOutbox()[0]).toMatchObject({
+      status: "failed",
+      attempts: MAX_AUTO_ATTEMPTS,
+    });
+    expect(listOutbox()[0].error).toMatch(/may have posted/);
+    // No automatic drain sends it again, however long it waits…
+    await drainOutbox(adapterForEntity, "auto", 1);
+    await drainOutbox(adapterForEntity, "auto", 10 ** 12);
+    expect(submitComment).toHaveBeenCalledTimes(1);
+    // …only the user's "Send now".
+    await drainOutbox(adapterForEntity, "manual", 2);
+    expect(submitComment).toHaveBeenCalledTimes(2);
+  });
+
+  it("a vote that got no answer in time is sent again as before: repeating it is harmless", async () => {
+    const vote = jest
+      .fn()
+      .mockRejectedValueOnce(new NetworkError("Network request timed out"))
+      .mockResolvedValueOnce({ score: 1, userVote: 1 });
+    const reddit = fakeAdapter("reddit", { vote });
+    const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
+    enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
+    await drainOutbox(adapterForEntity, "auto", 0);
+    await drainOutbox(adapterForEntity, "auto", 1);
+    expect(vote).toHaveBeenCalledTimes(2);
+    expect(outboxCount()).toBe(0);
+  });
+
   it("removeOutboxEntry discards a queued action", () => {
     enqueueVote("reddit:www.reddit.com:post:a", Vote.Up, 1);
     removeOutboxEntry(listOutbox()[0].id);
