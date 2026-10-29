@@ -166,7 +166,9 @@ describe("diffNew", () => {
     );
     expect(r.fresh).toEqual([]);
     expect(r.ledger.seeded).toBe(true);
-    expect(r.ledger.seen.sort()).toEqual(items.map((i) => i.id).sort());
+    expect(r.ledger.seen.sort()).toEqual(
+      items.flatMap((i) => [i.id, i.dedupKey]).sort(),
+    );
   });
 
   it("alerts unread, unseen items of enabled kinds, newest first", () => {
@@ -178,8 +180,8 @@ describe("diffNew", () => {
     ];
     const r = diffNew(items, seeded, DEFAULT_ACCOUNT_PREFS, NOW);
     expect(r.fresh.map((n) => n.dedupKey)).toEqual(["n:1", "n:3"]);
-    // Everything on the page is recorded, read or not.
-    expect(r.ledger.seen).toHaveLength(4);
+    // Everything on the page is recorded, read or not: its id and its key.
+    expect(r.ledger.seen).toHaveLength(8);
   });
 
   it("never alerts the same id twice (ids, not timestamps)", () => {
@@ -215,6 +217,66 @@ describe("diffNew", () => {
     );
     expect(r.fresh).toEqual([]);
     expect(r.ledger.seen).toEqual(expect.arrayContaining([old.id, dm.id]));
+  });
+
+  it("a reply seen through one inbox route isn't fresh through another", () => {
+    // The JSON inbox names a reply by its fullname, the app API by its
+    // notification ids; both key it by the comment.
+    const json = {
+      ...note(1, "commentReply", { source: "reddit" }),
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "message",
+        nativeId: "t1_abc",
+      }),
+      dedupKey: "t1_abc",
+    } as Notification;
+    const gql = {
+      ...json,
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "message",
+        nativeId: "0b5c-uuid",
+      }),
+    } as Notification;
+    const first = diffNew([json], seeded, DEFAULT_ACCOUNT_PREFS, NOW);
+    expect(first.fresh).toEqual([json]);
+    expect(first.ledger.seen).toEqual([json.id, "t1_abc"]);
+    expect(
+      diffNew([gql], first.ledger, DEFAULT_ACCOUNT_PREFS, NOW).fresh,
+    ).toEqual([]);
+    // A group whose id grows (a mention of the same reply arrives) is the
+    // same reply.
+    const grown = {
+      ...gql,
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "message",
+        nativeId: "0b5c-uuid,77aa-uuid",
+      }),
+    } as Notification;
+    const second = diffNew([gql], seeded, DEFAULT_ACCOUNT_PREFS, NOW);
+    expect(second.fresh).toEqual([gql]);
+    expect(
+      diffNew([grown], second.ledger, DEFAULT_ACCOUNT_PREFS, NOW).fresh,
+    ).toEqual([]);
+  });
+
+  it("a ledger written before keys were recorded still dedupes by id", () => {
+    const old = { seen: [note(1, "commentReply").id], seeded: true };
+    expect(
+      diffNew([note(1, "commentReply")], old, DEFAULT_ACCOUNT_PREFS, NOW).fresh,
+    ).toEqual([]);
+  });
+
+  it("alerts once for a reply that arrives as a reply and a mention", () => {
+    const reply = note(1, "commentReply");
+    const mention = { ...note(2, "mention"), dedupKey: reply.dedupKey };
+    const r = diffNew([mention, reply], seeded, DEFAULT_ACCOUNT_PREFS, NOW);
+    expect(r.fresh).toEqual([reply]);
   });
 
   it("caps the seen ring, keeping the newest", () => {

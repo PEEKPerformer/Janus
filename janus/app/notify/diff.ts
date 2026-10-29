@@ -8,7 +8,7 @@ export const MAX_ALERT_AGE_MS = 7 * 24 * 60 * 60_000;
 export interface DiffResult {
   /** Unread, never surfaced, an enabled kind — newest first. */
   fresh: Notification[];
-  /** The ledger to persist: every id on the page recorded as seen. */
+  /** The ledger to persist: every id and key on the page recorded as seen. */
   ledger: AccountLedger;
 }
 
@@ -24,6 +24,12 @@ export interface DiffResult {
  *  - Every id on the page — read or not, enabled kind or not — is recorded, so
  *    flipping a kind on later, or marking something unread yourself, doesn't
  *    alert for old items.
+ *  - Each item is recorded and checked by its id AND its dedupKey: Reddit's
+ *    inbox routes name one reply differently (the JSON inbox by fullname,
+ *    the app API and the notifications page by notification ids, which grow
+ *    when a mention of it arrives) but key it alike, so a route switch never
+ *    re-alerts. Ledgers from before keys were recorded hold ids only, which
+ *    still match. One alert per key on a page, too.
  */
 export function diffNew(
   items: readonly Notification[],
@@ -35,22 +41,31 @@ export function diffNew(
   const nextLedger: AccountLedger = {
     ...ledger,
     seeded: true,
-    seen: addSeen(
-      ledger.seen,
-      oldestFirst.map((n) => n.id),
-    ),
+    seen: addSeen(ledger.seen, oldestFirst.flatMap(marksOf)),
   };
   if (!ledger.seeded) return { fresh: [], ledger: nextLedger };
 
   const seen = new Set(ledger.seen);
+  const alerted = new Set<string>();
   const fresh = items
     .filter((n) => {
-      if (n.read || seen.has(n.id)) return false;
+      if (n.read || marksOf(n).some((m) => seen.has(m))) return false;
       const kind = notifyKindOf(n.kind);
       if (!kind || !prefs[kind]) return false;
       // createdAt 0 = unknown time: let it through.
       return !n.createdAt || now - n.createdAt <= MAX_ALERT_AGE_MS;
     })
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .filter((n) => {
+      const marks = marksOf(n);
+      if (marks.some((m) => alerted.has(m))) return false;
+      for (const m of marks) alerted.add(m);
+      return true;
+    });
   return { fresh, ledger: nextLedger };
+}
+
+/** What the ledger knows an item by: its id, and its dedupKey when it has one. */
+function marksOf(n: Notification): string[] {
+  return n.dedupKey ? [n.id, n.dedupKey] : [n.id];
 }
