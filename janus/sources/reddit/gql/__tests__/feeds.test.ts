@@ -509,6 +509,79 @@ describe("gqlFeed", () => {
     expect(page.nextCursor).toBe("t3_1xhkoze");
   });
 
+  describe("when Reddit says the feed ended (no endCursor)", () => {
+    /** A captured feed page with its endCursor set to `end`. */
+    const ended = (file: string, end: null | "" = null): FakeResponse => {
+      const body = JSON.parse(loadGqlFixture(file));
+      body.data.subredditV3.elements.pageInfo.endCursor = end;
+      return { body };
+    };
+
+    it("hands out no cursor after its last page", async () => {
+      for (const end of [null, ""] as const) {
+        const ctx = fakeGqlCtx({
+          responses: {
+            SubredditFeedSdui: ended("SubredditFeedSdui-pics-hot-page2", end),
+            PostsByIds: postsByIds(),
+          },
+        });
+        const page = await gqlFeed(ctx, sub("pics"), {
+          cursor: parseCursor("t3_1xhkoze"),
+        });
+        expect(keys(page.items)).toEqual(PICS_2);
+        expect(page.nextCursor).toBeUndefined();
+      }
+    });
+
+    it("a short first page that is the whole feed: no top-up, no cursor", async () => {
+      const ctx = fakeGqlCtx({
+        responses: {
+          SubredditFeedSdui: ended("SubredditFeedSdui-pics-hot"),
+          PostsByIds: postsByIds(),
+        },
+      });
+      const page = await gqlFeed(ctx, sub("pics"), {});
+      expect(ctx.calls.map((c) => c.op)).toEqual([
+        "SubredditFeedSdui",
+        "PostsByIds",
+      ]);
+      expect(keys(page.items)).toEqual(PICS_1);
+      expect(page.nextCursor).toBeUndefined();
+    });
+
+    it("a top-up that reaches the end: the end is the top-up's", async () => {
+      const ctx = fakeGqlCtx({
+        responses: {
+          SubredditFeedSdui: (_vars, n) =>
+            n === 0
+              ? "SubredditFeedSdui-pics-hot"
+              : ended("SubredditFeedSdui-pics-hot-page2"),
+          PostsByIds: postsByIds(),
+        },
+      });
+      const page = await gqlFeed(ctx, sub("pics"), {});
+      expect(keys(page.items)).toEqual([...PICS_1, ...PICS_2]);
+      expect(page.nextCursor).toBeUndefined();
+    });
+
+    it("doesn't read past a last page of unavailable posts", async () => {
+      const ctx = fakeGqlCtx({
+        responses: {
+          SubredditFeedSdui: ended("SubredditFeedSdui-pics-hot-page2"),
+          PostsByIds: postsByIds(true),
+        },
+      });
+      const page = await gqlFeed(ctx, sub("pics"), {
+        cursor: parseCursor("t3_1xhkoze"),
+      });
+      expect(page).toEqual({ items: [] });
+      expect(ctx.calls.map((c) => c.op)).toEqual([
+        "SubredditFeedSdui",
+        "PostsByIds",
+      ]);
+    });
+  });
+
   it("ends the feed after five pages with nothing to show", async () => {
     const ctx = fakeGqlCtx({
       responses: {

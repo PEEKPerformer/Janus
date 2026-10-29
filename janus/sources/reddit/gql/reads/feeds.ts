@@ -153,6 +153,9 @@ export async function gqlFeed(
     const first = !page.cursor && n === 0;
     const fetched = await feedPage(after);
     let { edges, ids } = fetched;
+    // Whether Reddit has a page after the last one read (a top-up's, when
+    // one was taken along).
+    let more = fetched.more;
     if (!ids.length) {
       // A banned, private or quarantined subreddit's feed comes back empty
       // (a banned one with only its sort bar). Only the subreddit's own
@@ -178,6 +181,7 @@ export async function gqlFeed(
         const next = await feedPage(b64encode(ids[ids.length - 1]));
         edges = [...edges, ...next.edges];
         ids = [...new Set([...ids, ...next.ids])];
+        more = next.more;
       } catch {
         // Optional: the first page alone is still an answer.
       }
@@ -185,10 +189,14 @@ export async function gqlFeed(
     const posts = await hydrate(ctx, ids, edges, feed.sub);
     // The cursor is the last id, not the endCursor: they're the same on
     // every page with posts, and a banned feed's endCursor is "sortcell".
+    // A page without an endCursor is Reddit saying the feed ends there.
     const last = ids[ids.length - 1];
-    if (posts.length) return { items: posts, nextCursor: last };
+    if (posts.length)
+      return { items: posts, ...(more && { nextCursor: last }) };
     // Every id on the page was unavailable or an ad: read on rather than
-    // hand back an empty page, which the UI takes for the end.
+    // hand back an empty page, which the UI takes for the end, unless
+    // this was the end.
+    if (!more) return { items: [] };
     after = b64encode(last);
   }
   return { items: [] };
