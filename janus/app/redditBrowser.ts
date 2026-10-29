@@ -1134,6 +1134,39 @@ export function browserCsrfToken(
   return engine.csrfToken(origin);
 }
 
+/**
+ * A Reddit app API token, asked for by reddit.com's own page the way its
+ * client does: POST /svc/shreddit/token with the page's csrf_token, which
+ * answers `{token}` in the body. It's the app API's last way to a signed-in
+ * token (sources/reddit/gql/token.ts), for when the app's own mint gets
+ * turned away. Undefined when the page answers without one; the bridge's
+ * own refusals (signed out, a challenge) are thrown as they are.
+ */
+export async function mintTokenInBrowser(bridge: {
+  fetch(
+    url: string,
+    init: BrowserFetchInit,
+  ): Promise<{
+    status: number;
+    text: string;
+  }>;
+  csrfToken(): Promise<string | undefined>;
+}): Promise<string | undefined> {
+  const csrf = (await bridge.csrfToken()) ?? "";
+  const res = await bridge.fetch("https://www.reddit.com/svc/shreddit/token", {
+    method: "POST",
+    body: JSON.stringify({ csrf_token: csrf }),
+    headers: { "Content-Type": "application/json" },
+  });
+  if (res.status < 200 || res.status >= 300) return undefined;
+  try {
+    const token = (JSON.parse(res.text) as { token?: unknown } | null)?.token;
+    return typeof token === "string" && token ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function isBrowserReady(): boolean {
   return engine.isReady();
 }

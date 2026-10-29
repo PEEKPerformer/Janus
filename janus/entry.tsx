@@ -38,6 +38,7 @@ import { setRouteEventHandler } from "./sources/reddit/routes";
 import {
   browserCsrfToken,
   browserFetch,
+  mintTokenInBrowser,
   resetBrowser,
 } from "./app/redditBrowser";
 import type { RedditBrowserBridge } from "./sources/reddit/reddit-adapter";
@@ -101,17 +102,21 @@ if (!DEMO) migrateAiLensPolicy();
  * linger in its store.
  */
 let browserSession: string | undefined;
+/** The hidden browser for the active account; refused signed out. */
+function activeBrowser(): Promise<void> {
+  const account = manager.reddit().account;
+  if (account.isGuest)
+    return Promise.reject(new NotAuthenticatedError("Signed out."));
+  if (browserSession !== undefined && browserSession !== account.id)
+    resetBrowser();
+  browserSession = account.id;
+  return Promise.resolve();
+}
 const redditBrowserBridge: RedditBrowserBridge = {
-  fetch: (url, init) => {
-    const account = manager.reddit().account;
-    if (account.isGuest)
-      return Promise.reject(new NotAuthenticatedError("Signed out."));
-    if (browserSession !== undefined && browserSession !== account.id)
-      resetBrowser();
-    browserSession = account.id;
-    return browserFetch(url, init);
-  },
-  csrfToken: () => browserCsrfToken(),
+  fetch: (url, init) => activeBrowser().then(() => browserFetch(url, init)),
+  // Signed out too: reading the csrf loads the page, where an old session
+  // could linger.
+  csrfToken: () => activeBrowser().then(() => browserCsrfToken()),
 };
 
 // One manager owns every adapter: the single Reddit adapter plus one per Lemmy
@@ -129,6 +134,9 @@ const manager = new AccountManager({
             onRateLimited: reportRateLimit("reddit"),
             // reddit.com itself, for when Reddit turns the app away.
             browser: redditBrowserBridge,
+            // The app API's token, asked for by reddit.com's own page when
+            // the app's own mint is turned away (signed in only).
+            browserMint: () => mintTokenInBrowser(redditBrowserBridge),
           }),
         createLemmy: (instance, jwt) =>
           createLemmyAdapter(instance, jwt, {
