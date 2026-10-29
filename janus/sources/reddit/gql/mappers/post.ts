@@ -78,6 +78,35 @@ function preview(media: any): any {
   return { enabled: true, images: [image] };
 }
 
+/** A GIF clip's MP4 is at most this "p" (its shorter side). */
+const GIF_MAX_P = 720;
+
+/** A rendition's "p": its shorter side, so a portrait clip isn't held to 720 tall. */
+const pOf = (m: any) =>
+  Math.min(m?.dimensions?.width ?? 0, m?.dimensions?.height ?? 0);
+
+/**
+ * The progressive MP4 for `url`: the largest, as the page route picks it.
+ * A GIF clip's is the largest at or below 720p instead (else the
+ * smallest): it autoplays muted in a feed cell, where 1080p costs data for
+ * nothing. These links expire in hours; the HLS playlist, which lasts
+ * about a month, stays in `hlsUrl` either way.
+ */
+function playbackMp4(media: any, gif: boolean): any {
+  const all: any[] = (media.packagedMedia?.playbackMp4s?.permutations ?? [])
+    .map((p: any) => p?.source)
+    .filter((m: any) => m?.url);
+  if (gif) {
+    const bySize = [...all].sort((a, b) => pOf(a) - pOf(b));
+    return bySize.filter((m) => pOf(m) <= GIF_MAX_P).pop() ?? bySize[0];
+  }
+  let best: any;
+  for (const m of all)
+    if (!best || (m.dimensions?.height ?? 0) > (best.dimensions?.height ?? 0))
+      best = m;
+  return best;
+}
+
 /**
  * JSON's `media.reddit_video` from `streaming`: v.redd.it videos, and the
  * copies Reddit transcodes of some redgifs embeds.
@@ -85,17 +114,7 @@ function preview(media: any): any {
 function redditVideo(media: any): any {
   const s = media?.streaming;
   if (!s?.hlsUrl) return undefined;
-  // The largest progressive MP4, as the page route picks it. These expire
-  // in hours; players prefer the HLS playlist, which lasts about a month.
-  let best: any;
-  for (const p of media.packagedMedia?.playbackMp4s?.permutations ?? []) {
-    const m = p?.source;
-    if (
-      m?.url &&
-      (!best || (m.dimensions?.height ?? 0) > (best.dimensions?.height ?? 0))
-    )
-      best = m;
-  }
+  const best = playbackMp4(media, !!s.isGif);
   return {
     hls_url: s.hlsUrl,
     fallback_url: best?.url ?? media.download?.url ?? undefined,

@@ -468,8 +468,9 @@ describe("mapGqlPost matches the JSON route", () => {
 
   it("a redgifs embed Reddit transcoded, as JSON's reddit_video_preview", () => {
     const n = node("t3_1xhty0f");
+    // A GIF clip plays its 720p MP4 (of 220p to 1080p), not the largest.
     const largest = n.media.packagedMedia.playbackMp4s.permutations.find(
-      (p: any) => p.source.dimensions.height === 1080,
+      (p: any) => p.source.dimensions.height === 720,
     ).source.url;
     const post = mapGqlPost(n);
     expect(post).toEqual(
@@ -510,6 +511,57 @@ describe("mapGqlPost matches the JSON route", () => {
       isNSFW: true,
     });
     expect(post.externalLink).toBeUndefined();
+  });
+
+  it("a GIF clip takes the largest MP4 at or below 720p, by its short side", () => {
+    const n = node("t3_1xhty0f");
+    const perms = n.media.packagedMedia.playbackMp4s.permutations;
+    const at = (h: number) =>
+      perms.find((p: any) => p.source.dimensions.height === h).source.url;
+    const clip = (permutations: any[], isGif = true) =>
+      mapGqlPost({
+        ...n,
+        media: {
+          ...n.media,
+          streaming: { ...n.media.streaming, isGif },
+          packagedMedia: { playbackMp4s: { permutations } },
+        },
+      }).media[0];
+    expect(clip(perms)).toMatchObject({
+      url: at(720),
+      hlsUrl: n.media.streaming.hlsUrl,
+      isGif: true,
+    });
+    // Order doesn't matter.
+    expect(clip([...perms].reverse()).url).toBe(at(720));
+    // A portrait clip is 720 wide at "1280p".
+    const portrait = perms.map((p: any) => ({
+      source: {
+        ...p.source,
+        dimensions: {
+          width: p.source.dimensions.height,
+          height: p.source.dimensions.width,
+        },
+      },
+    }));
+    expect(clip(portrait).url).toBe(at(720));
+    // Nothing that small: the smallest there is.
+    const big = perms.filter((p: any) => p.source.dimensions.height > 720);
+    expect(clip(big).url).toBe(at(1080));
+    expect(
+      clip([
+        ...big,
+        {
+          source: {
+            ...big[0].source,
+            url: "https://x/2k.mp4",
+            dimensions: { width: 2560, height: 1440 },
+          },
+        },
+      ]).url,
+    ).toBe(at(1080));
+    // A full video keeps the largest.
+    expect(clip(perms, false).url).toBe(at(1080));
   });
 
   it("a YouTube embed: its still, and no link (as on JSON)", () => {
