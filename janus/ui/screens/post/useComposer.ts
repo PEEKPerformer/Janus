@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Comment, Post } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
-import { isConnectivityError } from "../../../core/errors";
+import { isConnectivityError, NetworkError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
 import { enqueueComment, sendMayHaveLanded } from "../../../app/outbox";
 import { bumpUsage } from "../../../app/usageStats";
@@ -17,6 +17,10 @@ import {
   toastSuccess,
 } from "./feedback";
 
+/** A server error after the request went out: the write may have landed. */
+function serverFailedAfterSend(e: unknown): boolean {
+  return e instanceof NetworkError && (e.status ?? 0) >= 500;
+}
 export interface ComposerState {
   mode: "reply" | "edit";
   targetId: JanusId;
@@ -186,12 +190,18 @@ export function useComposer({
           return;
         }
         trackError("submit", e);
-        // It went out and no answer came back in time: it may have posted,
-        // and the outbox would send a second copy. The draft stays.
-        if (sendMayHaveLanded(e) && composer.mode === "reply") {
+        // It went out and no answer came back in time, or the server failed
+        // after taking it (a 5xx, or Reddit's backend timing out behind its
+        // app API): it may have posted, and sending again could post twice.
+        // The draft stays.
+        const unanswered = sendMayHaveLanded(e);
+        if (
+          (unanswered || serverFailedAfterSend(e)) &&
+          composer.mode === "reply"
+        ) {
           const where = post.source === "reddit" ? "Reddit" : adapter.instance;
           setError({
-            message: `${where} didn't answer — your reply may have posted. Check the thread before you send it again.`,
+            message: `${where} ${unanswered ? "didn't answer" : "had a problem with it"} — your reply may have posted. Check the thread before you send it again.`,
             kind: "other",
             retryable: false,
             signIn: false,

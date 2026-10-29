@@ -115,3 +115,26 @@ it("offline before sending, the reply queues without a request", async () => {
   expect(adapter.submitComment).not.toHaveBeenCalled();
   expect(enqueueComment).toHaveBeenCalledTimes(1);
 });
+
+it("a server failure after sending keeps the draft: it may have posted", async () => {
+  // Reddit's backend timing out behind its app API reads as a 504.
+  const { result } = composerWith(async () => {
+    throw new NetworkError("Reddit's app API failed.", 504);
+  });
+  expect(await submit(result)).toBeInstanceOf(NetworkError);
+  expect(enqueueComment).not.toHaveBeenCalled();
+  expect(result.current.composer).not.toBeNull();
+  expect(result.current.error).toMatchObject({
+    message:
+      "Reddit had a problem with it — your reply may have posted. Check the thread before you send it again.",
+    retryable: false,
+  });
+});
+
+it("a refusal (4xx) keeps the usual error", async () => {
+  const { result } = composerWith(async () => {
+    throw new NetworkError("Bad request", 400);
+  });
+  await submit(result);
+  expect(result.current.error?.message).not.toMatch(/may have posted/);
+});
