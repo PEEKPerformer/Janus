@@ -150,8 +150,9 @@ export interface RequestOptions {
   priority?: RequestPriority;
   /**
    * The response's x-ratelimit-* headers describe another window than the
-   * shared budget's (gql-fed's own): they go here instead, except on a 429,
-   * whose reset the budget's pause needs.
+   * shared budget's (gql-fed's own): they go here instead, and a 429 is
+   * this window's to hold, not a pause of the shared budget. The request
+   * still fails with a RateLimitError.
    */
   rateLimitSink?: (h: RateLimitHeaders | null, status: number) => void;
   /**
@@ -416,18 +417,21 @@ export class RedditTransport {
     // a 429 pauses it (Retry-After, else the window's reset, else a default).
     // A host with its own window (gql-fed) keeps its x-ratelimit-* out of
     // the shared one, which would otherwise flip between two servers'
-    // numbers, except on a 429, whose reset the budget's pause needs.
+    // numbers, and its 429 pauses nothing here: that host's window running
+    // out says nothing about www's. Its sink holds that host back instead.
     const header = (n: string) => res.headers.get(n);
     const sink = options.rateLimitSink;
-    const seen = ctx.report(
-      res.status,
-      sink && res.status !== 429
-        ? (n) => (/^x-ratelimit-/i.test(n) ? null : header(n))
-        : header,
-    );
+    const limits = sink ? parseRateLimitHeaders(header) : null;
+    const seen = sink
+      ? ctx.report(
+          res.status,
+          (n) => (/^x-ratelimit-/i.test(n) ? null : header(n)),
+          { pauseOn429: false },
+        )
+      : ctx.report(res.status, header);
     if (sink)
       try {
-        sink(parseRateLimitHeaders(header), res.status);
+        sink(limits, res.status);
       } catch {
         /* the sink's failure never changes the outcome */
       }
@@ -475,7 +479,9 @@ export class RedditTransport {
         tooLong ||
         attemptNo >= this.opts.maxRetries
       ) {
-        throw new RateLimitError(retryAfter ?? seen.pauseSeconds);
+        throw new RateLimitError(
+          retryAfter ?? (sink ? limits?.resetSeconds : seen.pauseSeconds),
+        );
       }
       await this.backoff(attemptNo, retryAfter);
       return this.attempt<T>(url, options, attemptNo + 1, ctx);

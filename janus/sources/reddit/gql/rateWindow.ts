@@ -11,11 +11,13 @@ import type { GqlHost } from "./operations";
  * here (the transport's rateLimitSink) rather than into the shared Reddit
  * budget, which would otherwise flip between two servers' numbers.
  *
- * The shared budget still schedules every request and owns the 429 pause.
- * This only keeps the app API's own floors, the same as the budget's: a
- * background request needs more than 40 % of the window left, a visible one
- * more than 10 %, an interactive one anything at all. A window it hasn't
- * seen yet, or one that has rolled over, lets everything through.
+ * The shared budget still schedules every request, but a 429 from the app
+ * API doesn't pause it: it empties this window instead, until its reset (a
+ * minute without one), so the app API waits and www goes on. This keeps
+ * the app API's own floors, the same as the budget's: a background request
+ * needs more than 40 % of the window left, a visible one more than 10 %, an
+ * interactive one anything at all. A window it hasn't seen yet, or one that
+ * has rolled over, lets everything through.
  */
 
 const FLOORS: Record<RequestPriority, number> = {
@@ -53,7 +55,10 @@ export class GqlRateWindow {
     if (h?.resetSeconds !== undefined) w.resetAt = now + h.resetSeconds * 1000;
     if (status === 429) {
       w.remaining = 0;
-      w.resetAt ??= now + DEFAULT_RESET_S * 1000;
+      // A 429 must hold the window. With no reset ahead (none sent, or an
+      // earlier window's that has passed), it holds for a minute.
+      if (w.resetAt === undefined || w.resetAt <= now)
+        w.resetAt = now + DEFAULT_RESET_S * 1000;
     }
     this.hosts.set(host, w);
   }

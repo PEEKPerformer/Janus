@@ -36,6 +36,7 @@ const CASES: TransportCase[] = JSON.parse(
 const GQL_CASES = CASES.filter((c) => c.host.includes("gql-fed"));
 
 const GQL = "https://cf.gql-fed.reddit.com/";
+const WWW = "https://www.reddit.com/r/pics/hot.json";
 
 function res(
   status: number,
@@ -183,8 +184,8 @@ describe("rateLimitSink", () => {
     expect(seen).toEqual([[null, 403]]);
   });
 
-  it("leaves a 429's headers to the budget, so its pause matches the reset", async () => {
-    const seen: number[] = [];
+  it("a 429 goes to the sink alone: the shared budget isn't paused or resized", async () => {
+    const seen: [RateLimitHeaders | null, number][] = [];
     const { t } = transport([
       res(429, "{}", {
         "x-ratelimit-used": "600",
@@ -192,16 +193,59 @@ describe("rateLimitSink", () => {
         "x-ratelimit-reset": "42",
       }),
     ]);
-    await expect(
-      t.request(GQL, {
+    const before = t.budget.status();
+    const e: any = await t
+      .request(GQL, {
         parse: "raw",
         priority: "background",
-        rateLimitSink: (_h, status) => seen.push(status),
-      }),
+        rateLimitSink: (h, status) => seen.push([h, status]),
+      })
+      .catch((x) => x);
+    // The request itself still fails as a rate limit, with gql-fed's reset.
+    expect(e).toBeInstanceOf(RateLimitError);
+    expect(e.retryAfterSeconds).toBe(42);
+    expect(seen).toEqual([
+      [{ used: 600, remaining: 0, resetSeconds: 42 }, 429],
+    ]);
+    expect(t.rateLimitedForSeconds()).toBe(0);
+    expect(t.budget.status().limit).toBe(before.limit);
+  });
+
+  it("a 429 without a sink still pauses the shared budget", async () => {
+    const { t } = transport([
+      res(429, "{}", { "x-ratelimit-reset": "42" }, WWW),
+    ]);
+    await expect(
+      t.request(WWW, { priority: "background" }),
     ).rejects.toBeInstanceOf(RateLimitError);
-    expect(seen).toEqual([429]);
     expect(t.rateLimitedForSeconds()).toBe(42);
-    expect(t.budget.status().limit).toBe(600);
+  });
+
+  it("www keeps going at every priority after the app API's 429", async () => {
+    const s = scripted([
+      res(429, "{}", {
+        "x-ratelimit-used": "600",
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "540",
+      }),
+      res(200, "{}", rateHeaders, WWW),
+    ]);
+    // No pacing between starts: the clock here doesn't move.
+    const t = new RedditTransport(
+      { fetchImpl: s.fetchImpl, delay: async () => {}, now: () => 0 },
+      { budget: { visibleSpacingMs: 0, backgroundSpacingMs: 0 } },
+    );
+    await t
+      .request(GQL, {
+        method: "POST",
+        parse: "raw",
+        priority: "background",
+        rateLimitSink: () => {},
+      })
+      .catch(() => undefined);
+    for (const priority of ["interactive", "visible", "background"] as const)
+      await expect(t.request(WWW, { priority })).resolves.toEqual({});
+    expect(s.calls).toHaveLength(4);
   });
 
   it("a sink that throws changes nothing", async () => {

@@ -84,6 +84,30 @@ describe("GqlRateWindow", () => {
     });
   });
 
+  it("a 429 without a reset holds the window even after an old reset has passed", () => {
+    const { w, advance } = windowAt();
+    w.observe("cf", seen(10, 590, 30), 200);
+    advance(45_000); // that window's reset is 15 s gone
+    w.observe("cf", null, 429);
+    expect(w.allow("cf", "interactive")).toEqual({
+      ok: false,
+      retryAfterSeconds: 60,
+    });
+    advance(59_000);
+    expect(w.allow("cf", "interactive")).toMatchObject({ ok: false });
+    advance(1_000);
+    expect(w.allow("cf", "interactive")).toEqual({ ok: true });
+  });
+
+  it("a 429 whose reset says 0 still holds the window a minute", () => {
+    const { w } = windowAt();
+    w.observe("cf", seen(600, 0, 0), 429);
+    expect(w.allow("cf", "interactive")).toEqual({
+      ok: false,
+      retryAfterSeconds: 60,
+    });
+  });
+
   it("counts each host on its own", () => {
     const { w } = windowAt();
     w.observe("cf", seen(590, 10), 200);
