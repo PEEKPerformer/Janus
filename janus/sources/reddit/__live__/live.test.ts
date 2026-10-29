@@ -251,10 +251,14 @@ live("gql route, live (signed out)", () => {
     const depth = Math.max(...comments.items.map((c) => c.depth));
     console.log("thread", comments.items.length, "comments, depth", depth);
     expect(comments.items.length).toBeGreaterThan(20);
-    expect(depth).toBeGreaterThanOrEqual(2);
+    // Replies come inline. How deep depends on the thread: Reddit spreads
+    // the page's 200 comments over many roots on a busy one, and stubs the
+    // rest (seen: depth 1 on a 1,100-comment thread, 2 on others).
+    expect(depth).toBeGreaterThanOrEqual(1);
     const withMore = comments.items.find(
       (c) => c.loadMore?.kind === "reddit-gql",
     );
+    expect(withMore).toBeTruthy();
     console.log("load-more", withMore?.loadMore?.kind ?? "none");
     if (withMore) {
       const more = await adapter.loadMoreComments(post.id, withMore.loadMore!);
