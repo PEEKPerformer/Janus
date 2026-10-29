@@ -7,6 +7,7 @@ import {
   RateLimitError,
 } from "../../../../core/errors";
 import { isFinal, isRefused, isUpstream } from "../../routeMarks";
+import { writeMayFallThrough } from "../../routes";
 import {
   assertMutationOk,
   classifyGqlResponse,
@@ -374,6 +375,116 @@ describe("other statuses and shapes", () => {
       }),
       UPSTREAM,
     );
+  });
+
+  describe("a backend call the router made that failed (SUBREQUEST_HTTP_ERROR)", () => {
+    const subrequest = (message: string, extra: object[] = []) =>
+      body({
+        errors: [
+          {
+            message,
+            extensions: {
+              code: "SUBREQUEST_HTTP_ERROR",
+              service: "graphql-go",
+            },
+          },
+          ...extra,
+        ],
+        data: null,
+      });
+
+    it.each([
+      "HTTP fetch failed from 'graphql-go': 504: Gateway Timeout",
+      "HTTP fetch failed from 'graphql-go': request timed out",
+      "HTTP fetch failed from 'graphql-go': 500: Internal Server Error",
+    ])("may have run: %s is a backend failure, never refused", (message) => {
+      for (const op of ["CreateComment", "PostsByIds"] as const) {
+        const e = expectFailure(
+          classify(op, 200, subrequest(message)),
+          UPSTREAM,
+        );
+        // A comment that may have posted never goes out on another route.
+        expect(writeMayFallThrough(e, false)).toBe(false);
+      }
+    });
+
+    it("is refused when the backend turned the call down (a 4xx)", () => {
+      expectFailure(
+        classify(
+          "CreateComment",
+          200,
+          subrequest("HTTP fetch failed from 'graphql-go': 400: Bad Request"),
+        ),
+        {
+          cls: GqlSchemaError,
+          reason: "validation",
+          refused: true,
+          event: "schema_error",
+        },
+      );
+    });
+
+    it("is refused alongside the router's own validation failure", () => {
+      expectFailure(
+        classify(
+          "CreateComment",
+          200,
+          subrequest("HTTP fetch failed from 'graphql-go': request timed out", [
+            {
+              message: "Cannot query field",
+              extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+            },
+          ]),
+        ),
+        {
+          cls: GqlSchemaError,
+          reason: "validation",
+          refused: true,
+          event: "schema_error",
+        },
+      );
+    });
+
+    it("a backend failure beside a validation error still isn't refused", () => {
+      expectFailure(
+        classify(
+          "CreateComment",
+          200,
+          body({
+            errors: [
+              {
+                message: "Cannot query field",
+                extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+              },
+              { message: "Upstream timeout", extensions: { code: 0 } },
+            ],
+            data: null,
+          }),
+        ),
+        UPSTREAM,
+      );
+    });
+
+    it("on a null root it may have run too, so it's a backend failure", () => {
+      expectFailure(
+        classify(
+          "PostComments",
+          200,
+          body({
+            errors: [
+              {
+                message:
+                  "HTTP fetch failed from 'graphql-go': 504: Gateway Timeout",
+                path: ["postInfoById"],
+                extensions: { code: "SUBREQUEST_HTTP_ERROR" },
+              },
+            ],
+            data: { postInfoById: null },
+          }),
+        ),
+        UPSTREAM,
+      );
+    });
   });
 
   it("refuses FORBIDDEN with no data, and keeps unknown errors unrefused", () => {

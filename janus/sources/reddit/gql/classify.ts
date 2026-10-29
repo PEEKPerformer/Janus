@@ -76,6 +76,17 @@ function isUpstreamItem(e: GqlErrorItem): boolean {
   );
 }
 
+/**
+ * The router's call to a backend service failed ("HTTP fetch failed from
+ * 'graphql-go': 504: Gateway Timeout", "…: request timed out"). The
+ * service may have run the op before it failed; only one that answered a
+ * 4xx turned the call down.
+ */
+function isSubrequestItem(e: GqlErrorItem): boolean {
+  return codeOf(e) === "SUBREQUEST_HTTP_ERROR";
+}
+const subrequestRefused = (e: GqlErrorItem) => /: 4\d\d\b/.test(messageOf(e));
+
 /** The router turned a variable down (wrong type, missing, bad enum). */
 function isVariableItem(e: GqlErrorItem): boolean {
   const code = codeOf(e);
@@ -109,7 +120,10 @@ function fieldFailure(
       error: refused(new GqlForbiddenError(op, "forbidden")),
     };
   if (code === "NOT_FOUND") return { ok: false, error: new NotFoundError() };
-  if (isUpstreamItem(item))
+  if (
+    isUpstreamItem(item) ||
+    (isSubrequestItem(item) && !subrequestRefused(item))
+  )
     return { ok: false, error: upstreamError(), event: "upstream_error" };
   // An input Reddit checked while running the op (a sub that doesn't
   // exist, "Invalid ID(s)"): a real answer, the same on every route.
@@ -171,9 +185,14 @@ function noDataFailure(
       ),
       event: "schema_error",
     };
+  // A backend that failed partway may have run the op, so it is checked
+  // before anything that would call it refused.
+  if (errors.some(isUpstreamItem))
+    return { ok: false, error: upstreamError(), event: "upstream_error" };
+  const subrequests = errors.filter(isSubrequestItem);
   if (
     codes.includes("GRAPHQL_VALIDATION_FAILED") ||
-    codes.includes("SUBREQUEST_HTTP_ERROR")
+    (subrequests.length > 0 && subrequests.every(subrequestRefused))
   )
     return {
       ok: false,
@@ -182,7 +201,10 @@ function noDataFailure(
       ),
       event: "schema_error",
     };
-  if (errors.some(isUpstreamItem))
+  // A backend call that timed out or failed with a 5xx: a write must not
+  // go out again on another route, and a read moves on without counting a
+  // block.
+  if (subrequests.length > 0)
     return { ok: false, error: upstreamError(), event: "upstream_error" };
   return {
     ok: false,
