@@ -800,6 +800,21 @@ describe("the inbox off reddit.com's notifications page", () => {
     expect(mentions.items.map((n) => n.kind)).toEqual(["mention"]);
   });
 
+  it("keeps a reply that also mentions you on the Mentions tab", async () => {
+    // The mention row names the reply's own comment: one row on the page.
+    const both = notificationsHtml.replace(/t1_men002/g, "t1_rep001");
+    const r = signedIn(() => both);
+    const mentions = await r.adapter.getInbox("mentions", {});
+    expect(mentions.items.map((n) => [n.kind, n.dedupKey])).toEqual([
+      ["mention", "t1_rep001"],
+    ]);
+    const replies = await r.adapter.getInbox("replies", {});
+    expect(replies.items.map((n) => n.kind)).toEqual([
+      "commentReply",
+      "postReply",
+    ]);
+  });
+
   it("reads past pages of Reddit's own suggestions, up to 3 more", async () => {
     const next = (n: number) =>
       `<faceplate-partial src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=p${n}"></faceplate-partial>`;

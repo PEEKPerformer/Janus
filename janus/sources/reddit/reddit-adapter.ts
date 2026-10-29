@@ -121,6 +121,7 @@ import { dropSubredditInfo } from "./gql/reads/lookup";
 import {
   notificationsPartialUrl,
   parseNotificationsPartial,
+  type InboxPageFilter,
 } from "./notificationsPage";
 import { challengeAnswer, isChallengePage } from "./webChallenge";
 import {
@@ -2966,11 +2967,12 @@ export class RedditAdapter implements SourceAdapter {
   private async notificationsPage(
     next: string | undefined,
     signal?: AbortSignal,
+    filter: InboxPageFilter = "all",
   ): Promise<ReturnType<typeof parseNotificationsPartial>> {
     if (!this.signedIn) throw preflight(new NotAuthenticatedError());
     const html = await this.webPage(notificationsPartialUrl(next), signal);
     if (!/<notification-item[\s>]/.test(html)) noteEmptyPage("inbox", html);
-    return parseNotificationsPartial(html);
+    return parseNotificationsPartial(html, filter);
   }
 
   /**
@@ -2990,7 +2992,9 @@ export class RedditAdapter implements SourceAdapter {
         : n.kind === "commentReply" || n.kind === "postReply");
     let next = c.cursor?.tag === "w" ? c.cursor.value : undefined;
     for (let followed = 0; followed <= 3; followed++) {
-      const page = await this.notificationsPage(next, c.signal);
+      // The filter decides which row stands for a reply that also mentions
+      // you (the mention, on the Mentions tab).
+      const page = await this.notificationsPage(next, c.signal, filter);
       const items = page.items.filter(wanted);
       if (items.length || !page.next)
         return {
