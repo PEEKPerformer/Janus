@@ -105,6 +105,8 @@ it("a query that timed out hands the read to the next route", async () => {
   const r = guestAdapter(() => new TypeError("Network request timed out"));
   const page = await r.adapter.getFeed({ communityId: pics }, {});
   expect(page.items.length).toBeGreaterThan(0);
+  // One wait of the timeout, not four: the web page is the retry.
+  expect(r.gqlRequests()).toBe(1);
   expect(r.pageRequests()).toBe(1);
 });
 

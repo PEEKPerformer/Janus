@@ -298,6 +298,9 @@ export class GqlClient {
       signal: opts.signal,
       priority,
       idempotent: op.kind === "query" || op.idempotent === true,
+      // A query that times out goes to the next route rather than waiting
+      // out three more timeouts here.
+      resendOnTimeout: op.kind !== "query",
       timeoutMs:
         opts.timeoutMs ??
         op.timeoutMs ??

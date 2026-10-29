@@ -161,6 +161,13 @@ export interface RequestOptions {
    * Default true.
    */
   idempotent?: boolean;
+  /**
+   * false: a timeout fails at once instead of being sent again. For reads
+   * that have another route to try (the app API's): three more waits of
+   * the full timeout would hold the read for well over a minute before the
+   * next route got a turn. Default true.
+   */
+  resendOnTimeout?: boolean;
   /** Per-request timeout (safeFetch's default is 10 s). */
   timeoutMs?: number;
   /**
@@ -404,7 +411,13 @@ export class RedditTransport {
     } catch (e) {
       // Network/timeout. AbortError should propagate, not retry.
       if (e instanceof Error && e.name === "AbortError") throw e;
-      if (mayResend && attemptNo < this.opts.maxRetries) {
+      const timedOut =
+        e instanceof Error && /timed? ?out/i.test(e.message ?? "");
+      if (
+        mayResend &&
+        !(timedOut && options.resendOnTimeout === false) &&
+        attemptNo < this.opts.maxRetries
+      ) {
         await this.backoff(attemptNo);
         return this.attempt<T>(url, options, attemptNo + 1, ctx);
       }

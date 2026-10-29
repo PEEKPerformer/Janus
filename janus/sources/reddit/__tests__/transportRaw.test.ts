@@ -310,6 +310,32 @@ describe("idempotent: false", () => {
   });
 });
 
+describe("resendOnTimeout: false", () => {
+  it("fails a timeout at once, so the next route gets its turn", async () => {
+    const { t, calls } = transport([
+      new Error("Network request timed out"),
+      res(200, "{}"),
+    ]);
+    await expect(
+      t.request(GQL, { method: "POST", parse: "raw", resendOnTimeout: false }),
+    ).rejects.toBeInstanceOf(NetworkError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("still resends a connection that never got through", async () => {
+    const { t, calls } = transport([
+      new Error("Network request failed"),
+      res(200, "{}"),
+    ]);
+    await t.request(GQL, {
+      method: "POST",
+      parse: "raw",
+      resendOnTimeout: false,
+    });
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe("other request options", () => {
   it("passes timeoutMs to the low-level fetch, and only when set", async () => {
     const { t, calls } = transport([res(200, "{}")]);
