@@ -1,6 +1,7 @@
 import {
   ForbiddenError,
   NotAuthenticatedError,
+  NotFoundError,
   ParseError,
 } from "../../../core/errors";
 
@@ -118,6 +119,39 @@ export class GqlForbiddenError extends ForbiddenError {
     super(message ?? FORBIDDEN_MESSAGES[reason]);
     this.op = op;
     this.reason = reason;
+  }
+}
+
+/** One entry of a mutation payload's `errors` or `fieldErrors`. */
+export interface GqlPayloadError {
+  message?: string;
+  code?: string;
+  field?: string;
+  [k: string]: unknown;
+}
+
+/**
+ * Reddit ran the op and said no: a title too long, an id it doesn't know.
+ * The message names the op for logs and tests; `redditReason` is Reddit's
+ * own words for the user (ui/writeErrors.ts), undefined when it gave none.
+ * The payload's `errors` and `fieldErrors` come along, so a write can tell a
+ * captcha from a real refusal by code or field, as Hydra does.
+ */
+export class GqlRejectedError extends NotFoundError {
+  readonly op: string;
+  readonly redditReason?: string;
+  readonly errors: GqlPayloadError[];
+  readonly fieldErrors: GqlPayloadError[];
+  constructor(
+    op: string,
+    redditReason: string | undefined,
+    opts: { errors?: GqlPayloadError[]; fieldErrors?: GqlPayloadError[] } = {},
+  ) {
+    super(`Reddit rejected ${op}: ${redditReason ?? "rejected"}`);
+    this.op = op;
+    this.redditReason = redditReason;
+    this.errors = opts.errors ?? [];
+    this.fieldErrors = opts.fieldErrors ?? [];
   }
 }
 

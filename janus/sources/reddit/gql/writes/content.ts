@@ -15,7 +15,7 @@ import { Vote } from "../../../../core/vote";
 import * as S from "../../mappers/shared";
 import { preflight, refused } from "../../routeMarks";
 import type { GqlCtx } from "../context";
-import { GqlSchemaError } from "../errors";
+import { GqlRejectedError, GqlSchemaError } from "../errors";
 import { mapGqlStandaloneComment } from "../mappers/comment";
 import { asFullname } from "../mappers/shared";
 
@@ -199,10 +199,8 @@ export async function gqlSubmitPost(
       },
     });
   } catch (e) {
-    // Reddit's reason is in the rejection's message (Hydra checks its code
-    // and field too, which the message doesn't carry).
-    if (e instanceof NotFoundError && /captcha/i.test(e.message))
-      throw refused(new ForbiddenError(CAPTCHA));
+    // Hydra's test: "captcha" in any error's code, field or message.
+    if (isCaptcha(e)) throw refused(new ForbiddenError(CAPTCHA));
     throw e;
   }
   const id = payload.post?.id;
@@ -211,6 +209,17 @@ export async function gqlSubmitPost(
   throw new SubmissionPendingError(
     "Posted — Reddit hasn't shown the new post yet.",
   );
+}
+
+/** Reddit wants a captcha solved before it takes this post. */
+function isCaptcha(e: unknown): boolean {
+  if (!(e instanceof NotFoundError)) return false;
+  const items =
+    e instanceof GqlRejectedError ? [...e.fieldErrors, ...e.errors] : [];
+  return [e.message, ...items.map((i) => `${i.code} ${i.field} ${i.message}`)]
+    .join(" ")
+    .toLowerCase()
+    .includes("captcha");
 }
 
 /** A random v4 uuid: Reddit's app tags each submit with one. */

@@ -484,6 +484,32 @@ describe("gqlSubmitPost", () => {
     expect(isFinal(e)).toBe(false);
   });
 
+  it.each([
+    ["code", { code: "BAD_CAPTCHA", message: "Try again" }],
+    ["field", { field: "captchaToken", message: "Required" }],
+  ])("tells a captcha by its %s, as Hydra does", async (_, error) => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        CreateSubredditPost: {
+          body: {
+            data: {
+              createSubredditPost: {
+                ok: false,
+                post: null,
+                errors: null,
+                fieldErrors: [error],
+              },
+            },
+          },
+        },
+      },
+      account: "me",
+    });
+    const e = await gqlSubmitPost(ctx, selfPost).catch((x) => x);
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect(isRefused(e)).toBe(true);
+  });
+
   it("takes a field error as Reddit's final answer, in its words", async () => {
     const ctx = fakeGqlCtx({
       responses: {
@@ -496,6 +522,11 @@ describe("gqlSubmitPost", () => {
     expect(e.message).toBe(
       "Reddit rejected CreateSubredditPost: this is too long (max: 300)",
     );
+    // Reddit's words for the user, and its errors for the caller.
+    expect(e.redditReason).toBe("this is too long (max: 300)");
+    expect(e.fieldErrors).toEqual([
+      expect.objectContaining({ field: "title", code: "TOO_LONG" }),
+    ]);
     expect(isFinal(e)).toBe(true);
   });
 

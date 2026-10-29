@@ -9,6 +9,7 @@ import {
   NotAuthenticatedError,
   RateLimitError,
 } from "../../core/errors";
+import { GqlRejectedError } from "../../sources/reddit/gql/errors";
 
 const lemmy = { source: "lemmy" as const, instance: "lemmy.ml" };
 
@@ -68,6 +69,30 @@ describe("writeErrorInfo (W15)", () => {
         { source: "reddit" },
       ),
     ).toBe("That's too long (max: 300)");
+  });
+
+  it("shows an app API rejection's reason, never the op's name", () => {
+    const e = new GqlRejectedError(
+      "CreateSubredditPost",
+      "this is too long (max: 300)",
+    );
+    expect(e.message).toContain("CreateSubredditPost");
+    const info = writeErrorInfo(e, { source: "reddit", action: "post" });
+    expect(info).toMatchObject({
+      message: "This is too long (max: 300)",
+      kind: "other",
+      retryable: false,
+    });
+    expect(info.message).not.toContain("CreateSubredditPost");
+  });
+
+  it("reads an app API rejection without a reason as gone", () => {
+    const info = writeErrorInfo(new GqlRejectedError("UpdatePost", undefined), {
+      source: "reddit",
+      action: "edit",
+    });
+    expect(info.kind).toBe("notFound");
+    expect(info.message).not.toContain("UpdatePost");
   });
 
   it("never offers a retry for a pending (already-made) submission", () => {

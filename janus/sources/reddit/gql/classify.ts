@@ -10,8 +10,10 @@ import {
   GqlAuthError,
   GqlForbiddenError,
   GqlHashError,
+  GqlRejectedError,
   GqlSchemaError,
   type GqlErrorItem,
+  type GqlPayloadError,
 } from "./errors";
 import type { ResolvedGqlOp } from "./operations";
 
@@ -115,7 +117,14 @@ function fieldFailure(
     return {
       ok: false,
       error: finalAnswer(
-        new NotFoundError(`Reddit rejected ${wire}: ${messageOf(item)}`),
+        new GqlRejectedError(wire, messageOf(item), {
+          errors: [
+            {
+              message: messageOf(item),
+              code: code == null ? undefined : String(code),
+            },
+          ],
+        }),
       ),
     };
   return {
@@ -307,15 +316,23 @@ export function assertMutationOk(
     hasEntries(payload.warnings) ||
     onRoot.length > 0;
   if (!rejected) return payload;
-  const msg: string =
+  const reason: string | undefined =
     payload?.fieldErrors?.find(Boolean)?.message ??
     payload?.errors?.find(Boolean)?.message ??
     payload?.warnings?.find(Boolean)?.message ??
     onRoot[0]?.message ??
-    "rejected";
-  if (/not logged in|user id not found/i.test(msg))
+    undefined;
+  if (reason && /not logged in|user id not found/i.test(reason))
     throw refused(new GqlAuthError(op.name));
   throw finalAnswer(
-    new NotFoundError(`Reddit rejected ${op.operationName}: ${msg}`),
+    new GqlRejectedError(op.operationName, reason || undefined, {
+      errors: payloadErrors(payload?.errors),
+      fieldErrors: payloadErrors(payload?.fieldErrors),
+    }),
   );
+}
+
+/** A payload's error list, without the nulls Reddit leaves in it. */
+function payloadErrors(v: unknown): GqlPayloadError[] {
+  return Array.isArray(v) ? v.filter(isObject) : [];
 }

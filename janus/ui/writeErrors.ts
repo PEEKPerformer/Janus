@@ -254,10 +254,13 @@ export function writeErrorInfo(
   }
 
   // Reddit's rejection text ("Reddit rejected the post: that's too long") is
-  // already human; strip our prefix and pass it through.
-  const reddit = /^Reddit rejected the \w+:\s*(.+)$/i.exec(msg);
-  if (reddit) {
-    const text = reddit[1].trim();
+  // already human; strip our prefix and pass it through. An app API
+  // rejection carries Reddit's words on their own (redditReason), so the
+  // op's name in its message never reaches the user.
+  const reason =
+    redditReason(e) ?? /^Reddit rejected the \w+:\s*(.+)$/i.exec(msg)?.[1];
+  if (reason?.trim()) {
+    const text = reason.trim();
     return {
       message: text.charAt(0).toUpperCase() + text.slice(1),
       kind: "other",
@@ -284,6 +287,15 @@ export function writeErrorInfo(
   // Anything else (including an unrecognised raw code, which reads worse than
   // a generic line) gets the generic, retryable message.
   return { message: generic, kind: "other", retryable: true, signIn: false };
+}
+
+/** Reddit's own reason, as an app API rejection (gql/errors.ts) carries it. */
+function redditReason(e: unknown): string | undefined {
+  const r =
+    e && typeof e === "object" && "redditReason" in e
+      ? (e as { redditReason?: unknown }).redditReason
+      : undefined;
+  return typeof r === "string" ? r : undefined;
 }
 
 export function writeErrorMessage(
