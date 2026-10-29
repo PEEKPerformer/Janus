@@ -1891,6 +1891,10 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getSubscriptions(): Promise<Community[]> {
+    // Signed out every route refuses before sending. Say so in the words
+    // callers have always had, not the app API's own (it would be the one
+    // a guest's order asks first).
+    if (!this.signedIn) throw preflight(new NotAuthenticatedError());
     // Reddit caps each page at 100 and returns an `after` cursor; a single
     // request silently truncates users with more subs (the "some show, some
     // don't" bug). Page through until exhausted (bounded so a misbehaving

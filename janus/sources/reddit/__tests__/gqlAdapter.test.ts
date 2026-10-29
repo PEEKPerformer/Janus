@@ -1376,6 +1376,16 @@ describe("every other read has an app API route", () => {
     expect((await r.adapter.getUnreadCounts()).messages).toBe(0);
   });
 
+  it("signed out, the subscriptions say to sign in, as they always have", async () => {
+    const r = gqlAdapter({
+      gql: { UserSubreddits: "UserSubreddits-synthetic" },
+    });
+    const e = await r.adapter.getSubscriptions().catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(e.message).toBe("This action requires being logged in.");
+    expect(r.calls).toEqual([]);
+  });
+
   it("flairs come off the app API, and a failure is still 'none'", async () => {
     const r = gqlAdapter({
       gql: {
