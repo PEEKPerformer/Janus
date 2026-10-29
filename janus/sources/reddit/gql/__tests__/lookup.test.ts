@@ -121,6 +121,72 @@ describe("gqlSubredditInfo", () => {
   });
 });
 
+describe("lookups other calls share", () => {
+  /** Two ctxs over one session cache, each with its own signal. */
+  function sharing() {
+    const base = infoCtx("SubredditInfoByName-pics");
+    const runs: { op: string; opts: unknown }[] = [];
+    let answer!: () => void;
+    const run = base.run;
+    base.run = (op, vars, opts) => {
+      runs.push({ op, opts });
+      return new Promise<void>((r) => (answer = r)).then(() =>
+        run(op, vars, opts),
+      );
+    };
+    const a = new AbortController();
+    const b = new AbortController();
+    return {
+      runs,
+      answer: () => answer(),
+      a,
+      first: { ...base, signal: a.signal },
+      second: { ...base, signal: b.signal },
+    };
+  }
+
+  it("goes out as shared: no one caller's signal or priority", async () => {
+    const s = sharing();
+    const info = gqlSubredditInfo(s.first, "pics");
+    s.answer();
+    await info;
+    expect(s.runs).toEqual([
+      { op: "SubredditInfoByName", opts: { shared: true } },
+    ]);
+  });
+
+  it("one caller's cancel doesn't fail the others waiting on it", async () => {
+    const s = sharing();
+    const first = gqlSubredditInfo(s.first, "pics");
+    const second = gqlSubredditInfo(s.second, "pics");
+    s.a.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    s.answer();
+    expect(await second).toMatchObject({ __typename: "Subreddit" });
+    // Still kept for the next caller.
+    expect(await gqlSubredditInfo(s.second, "pics")).toBe(await second);
+    expect(s.runs).toHaveLength(1);
+  });
+
+  it("does the same for a user's profile", async () => {
+    const base = fakeGqlCtx({ responses: { UserProfile: "UserProfile-spez" } });
+    const opts: unknown[] = [];
+    const run = base.run;
+    base.run = (op, vars, o) => {
+      opts.push(o);
+      return run(op, vars, o);
+    };
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(
+      gqlUserProfile({ ...base, signal: ctl.signal }, "spez"),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(opts).toEqual([{ shared: true }]);
+    expect(await gqlUserProfile(base, "spez")).toMatchObject({ name: "spez" });
+    expect(opts).toHaveLength(1);
+  });
+});
+
 describe("gqlSubredditId", () => {
   it("is the t5 of a readable community", async () => {
     expect(

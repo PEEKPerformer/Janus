@@ -388,6 +388,48 @@ describe("ctx", () => {
     expect(ctx.signal).toBe(ctl.signal);
   });
 
+  it("runs a shared request at interactive priority, without the call's signal", async () => {
+    const r = fakeRuntime({ jar: { token_v2: GUEST_TOKEN } });
+    const request = jest.spyOn(r.t, "request");
+    const ctl = new AbortController();
+    const ctx = r.runtime.ctx(
+      r.t.at("background"),
+      ctxOptions("info", { signal: ctl.signal }),
+    );
+    await ctx.run("GetSubredditRules", { name: "pics" }, { shared: true });
+    const [, options] = request.mock.calls[0];
+    expect(options).toMatchObject({ priority: "interactive" });
+    expect(options?.signal).toBeUndefined();
+  });
+
+  it("sends shared work through the caller's own transport view (an account switch's hold rides on it)", async () => {
+    const r = fakeRuntime({ jar: {} });
+    // A view like the switch's lease-bound one: every request it is asked
+    // for goes through its own request(), whatever the options.
+    const view = Object.create(r.t) as RedditTransport;
+    const seen: { url: string; priority?: string; signal?: unknown }[] = [];
+    view.request = <T>(
+      url: string,
+      o: Parameters<RedditTransport["request"]>[1] = {},
+    ) => {
+      seen.push({ url, priority: o.priority, signal: o.signal });
+      return r.t.request<T>(url, o);
+    };
+    const ctl = new AbortController();
+    const ctx = r.runtime.ctx(view, ctxOptions("info", { signal: ctl.signal }));
+    await ctx.run("GetSubredditRules", { name: "pics" }, { shared: true });
+    // The token's mint and the request both went through the view.
+    expect(seen.map((c) => c.url)).toEqual([
+      "https://www.reddit.com/svc/shreddit/token",
+      expect.stringContaining("gql-fed"),
+    ]);
+    for (const c of seen) {
+      expect(c.priority).toBe("interactive");
+      expect(c.signal).toBeUndefined();
+    }
+    expect(r.calls).toHaveLength(2);
+  });
+
   it("tags op events with the call's route op, token events with 'token'", async () => {
     const r = fakeRuntime({
       gql: () => ({ file: "GetSubredditRules-err-unknown-hash" }),

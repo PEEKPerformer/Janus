@@ -2,7 +2,7 @@ import { SessionSwitchError } from "../../../core/errors";
 import { b64decode } from "../cursor";
 import { preflight } from "../routeMarks";
 import type { RawResponse, RedditTransport } from "../transport";
-import type { GqlEvent } from "./context";
+import { joinShared, throwIfAborted, type GqlEvent } from "./context";
 import { GqlAuthError, GqlForbiddenError } from "./errors";
 
 /**
@@ -148,6 +148,7 @@ export class TokenRejectedRecentlyError extends Error {
 }
 
 interface MintOptions {
+  /** Ends this caller's wait; a mint others share goes on without it. */
   signal?: AbortSignal;
   expectUser?: boolean;
 }
@@ -199,6 +200,7 @@ export class WebTokenManager {
    * the next session never comes back under this one's key.
    */
   async get(t: RedditTransport, o: MintOptions = {}): Promise<WebToken> {
+    throwIfAborted(o.signal);
     const epoch = this.epoch;
     const acct = this.deps.account();
     const key = o.expectUser ? EXPECT_USER : acct.id;
@@ -206,13 +208,17 @@ export class WebTokenManager {
     const hit = this.fresh(key);
     if (hit) return hit;
     const inFlight = this.pending.get(this.slot(key, epoch));
-    if (inFlight) return inFlight;
+    if (inFlight) return joinShared(inFlight, o.signal);
     const jar = await this.cookie("token_v2");
     this.assertEpoch(epoch);
     const found = await this.fromJar(jar, key, wantUser, epoch);
     if (found) return found;
     this.assertEpoch(epoch);
-    return this.mint(t, key, wantUser, !!jar, o, epoch, "token_minted");
+    throwIfAborted(o.signal);
+    return joinShared(
+      this.mint(t, key, wantUser, !!jar, epoch, "token_minted"),
+      o.signal,
+    );
   }
 
   /**
@@ -225,6 +231,7 @@ export class WebTokenManager {
     failed: WebToken,
     o: MintOptions = {},
   ): Promise<WebToken> {
+    throwIfAborted(o.signal);
     const epoch = this.epoch;
     // The refused token belongs to a session that has ended: whatever
     // asked for it was for that session too.
@@ -232,7 +239,7 @@ export class WebTokenManager {
     const acct = this.deps.account();
     const key = o.expectUser ? EXPECT_USER : acct.id;
     const inFlight = this.pending.get(this.slot(key, epoch));
-    if (inFlight) return inFlight;
+    if (inFlight) return joinShared(inFlight, o.signal);
     const hit = this.fresh(key);
     if (hit && hit.value !== failed.value) return hit;
     if (
@@ -242,7 +249,10 @@ export class WebTokenManager {
       throw new TokenRejectedRecentlyError();
     this.cached.delete(key);
     const wantUser = !!o.expectUser || !acct.isGuest;
-    return this.mint(t, key, wantUser, true, o, epoch, "token_refreshed");
+    return joinShared(
+      this.mint(t, key, wantUser, true, epoch, "token_refreshed"),
+      o.signal,
+    );
   }
 
   /**
@@ -372,15 +382,16 @@ export class WebTokenManager {
   }
 
   /**
-   * One mint per epoch + key at a time; later callers share it. `epoch` is
-   * the caller's: a mint for a session that has ended never starts.
+   * One mint per epoch + key at a time; later callers share it, so it runs
+   * on no caller's signal (each waits with its own, joinShared) and at
+   * interactive priority (`post`). `epoch` is the caller's: a mint for a
+   * session that has ended never starts.
    */
   private mint(
     t: RedditTransport,
     key: string,
     wantUser: boolean,
     clearJar: boolean,
-    o: MintOptions,
     epoch: number,
     outcome: "token_minted" | "token_refreshed",
   ): Promise<WebToken> {
@@ -393,7 +404,6 @@ export class WebTokenManager {
       key,
       wantUser,
       clearJar,
-      o,
       epoch,
       outcome,
     ).finally(() => {
@@ -413,7 +423,6 @@ export class WebTokenManager {
     key: string,
     wantUser: boolean,
     clearJar: boolean,
-    o: MintOptions,
     epoch: number,
     outcome: "token_minted" | "token_refreshed",
   ): Promise<WebToken> {
@@ -433,14 +442,14 @@ export class WebTokenManager {
       const c = tokenClaims(v);
       return !!c && (!wantUser || tokenKind(c) === "user");
     };
-    let value = await this.svcToken(t, live, o.signal);
+    let value = await this.svcToken(t, live);
     live();
     if (!usable(value)) {
       // The first answer may have set a guest token: Hydra's way only mints
       // when the request carries none.
       await this.clear("token_v2");
       live();
-      value = (await this.graphqlMint(t, o.signal)) ?? value;
+      value = (await this.graphqlMint(t)) ?? value;
       live();
     }
     const browserMint = this.deps.browserMint;
@@ -542,7 +551,6 @@ export class WebTokenManager {
   private async svcToken(
     t: RedditTransport,
     live: () => void,
-    signal?: AbortSignal,
   ): Promise<string | undefined> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const csrf = (await this.cookie("csrf_token")) ?? "";
@@ -551,7 +559,6 @@ export class WebTokenManager {
         t,
         "/svc/shreddit/token",
         JSON.stringify({ csrf_token: csrf }),
-        signal,
       );
       if (res.status >= 200 && res.status < 300) return tokenField(res.text);
       // A csrf that doesn't match the cookie: the 400 set a new cookie.
@@ -561,27 +568,28 @@ export class WebTokenManager {
   }
 
   /** Hydra's mint: Reddit refuses the empty body but sets the cookie. */
-  private async graphqlMint(
-    t: RedditTransport,
-    signal?: AbortSignal,
-  ): Promise<string | undefined> {
-    await this.post(t, "/svc/shreddit/graphql", "{}", signal);
+  private async graphqlMint(t: RedditTransport): Promise<string | undefined> {
+    await this.post(t, "/svc/shreddit/graphql", "{}");
     return this.cookie("token_v2");
   }
 
-  /** Through the caller's transport view, so the shared budget covers it. */
+  /**
+   * Through the transport, so the shared budget covers it, but at
+   * interactive priority and with no signal: every caller shares the mint,
+   * so a background caller's low priority can't get it shed for a write
+   * that joined it.
+   */
   private post(
     t: RedditTransport,
     path: string,
     body: string,
-    signal?: AbortSignal,
   ): Promise<RawResponse> {
     return t.request<RawResponse>(`${WWW}${path}`, {
       method: "POST",
       rawBody: body,
       headers: MINT_HEADERS,
       parse: "raw",
-      signal,
+      priority: "interactive",
       idempotent: true,
       timeoutMs: MINT_TIMEOUT_MS,
     });

@@ -26,6 +26,51 @@ export interface GqlRunOptions {
   timeoutMs?: number;
   /** Don't fall back to the op's backup document. */
   noBackup?: boolean;
+  /**
+   * Other calls may join this request (a lookup kept in the session cache).
+   * It goes out at interactive priority and without this call's abort
+   * signal, so one caller's cancel or low priority can't fail the rest; each
+   * caller waits on it with its own signal ({@link joinShared}).
+   */
+  shared?: boolean;
+}
+
+function abortError(): Error {
+  const e = new Error("Request aborted");
+  e.name = "AbortError";
+  return e;
+}
+
+/**
+ * Wait on a request other callers share, until it settles or `signal`
+ * aborts. Aborting ends this caller's wait only: the request goes on for
+ * the others, and what it gets is still kept.
+ */
+export function joinShared<T>(
+  shared: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return shared;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    shared.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+/** An AbortError when `signal` has already aborted. */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
 }
 
 /** What the app API route reports to telemetry (routes.ts maps it). */

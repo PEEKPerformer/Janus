@@ -135,7 +135,16 @@ export function createGqlRuntime(deps: GqlRuntimeDeps): GqlRuntime {
       const call = { signal: opts.signal, onEvent: sink };
       return {
         run(op, variables, o = {}) {
-          return client.run(transport, op, variables, { ...o, ...call });
+          // A request other calls join runs on no one caller's signal or
+          // priority (context.ts, `shared`).
+          return client.run(
+            transport,
+            op,
+            variables,
+            o.shared
+              ? { ...o, onEvent: sink, priority: "interactive" }
+              : { ...o, ...call },
+          );
         },
         async mutate<T = Record<string, unknown>>(
           op: GqlOpName,

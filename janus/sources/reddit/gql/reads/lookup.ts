@@ -4,7 +4,12 @@ import {
   NotFoundError,
 } from "../../../../core/errors";
 import { finalAnswer } from "../../routeMarks";
-import type { GqlCtx, GqlRedditorNode, GqlSubredditInfo } from "../context";
+import {
+  joinShared,
+  type GqlCtx,
+  type GqlRedditorNode,
+  type GqlSubredditInfo,
+} from "../context";
 import { SUBREDDIT_INFO_VARIABLES } from "../vars";
 
 /**
@@ -14,7 +19,10 @@ import { SUBREDDIT_INFO_VARIABLES } from "../vars";
  *
  * Each is kept for the session in `ctx.cache` (after Hydra's
  * api/gql/SubredditAccess.ts): simultaneous lookups share one request, and
- * a failed one is dropped so the next call asks again.
+ * a failed one is dropped so the next call asks again. The shared request
+ * runs on no one caller's signal or priority (`shared`); each caller waits
+ * with its own signal, so a cancelled icon batch doesn't fail the
+ * community read that joined its lookup.
  */
 
 const PROFILE_TTL_MS = 60_000;
@@ -33,16 +41,16 @@ export function gqlSubredditInfo(
   const key = name.toLowerCase();
   const map = ctx.cache.subredditInfo;
   const cached = map.get(key);
-  if (cached) return cached;
+  if (cached) return joinShared(cached, ctx.signal);
   const vars = { ...SUBREDDIT_INFO_VARIABLES, subredditName: name };
   const info = ctx
-    .run<InfoData>("SubredditInfoByName", vars)
+    .run<InfoData>("SubredditInfoByName", vars, { shared: true })
     .then((r) => r.data.subredditInfoByName ?? null);
   map.set(key, info);
   info.catch(() => {
     if (map.get(key) === info) map.delete(key);
   });
-  return info;
+  return joinShared(info, ctx.signal);
 }
 
 /**
@@ -114,17 +122,18 @@ export function gqlUserProfile(
   const key = username.toLowerCase();
   const map = ctx.cache.userProfile;
   const cached = map.get(key);
-  if (cached && ctx.now() - cached.at < PROFILE_TTL_MS) return cached.value;
+  if (cached && ctx.now() - cached.at < PROFILE_TTL_MS)
+    return joinShared(cached.value, ctx.signal);
   const vars = { name: username, includePremiumAvatarTreatment: false };
   const value = ctx
-    .run<ProfileData>("UserProfile", vars)
+    .run<ProfileData>("UserProfile", vars, { shared: true })
     .then((r) => r.data.redditorInfoByName ?? null);
   const entry = { at: ctx.now(), value };
   map.set(key, entry);
   value.catch(() => {
     if (map.get(key) === entry) map.delete(key);
   });
-  return value;
+  return joinShared(value, ctx.signal);
 }
 
 /** A user's `t2_` id. Only an active account has one to act on. */

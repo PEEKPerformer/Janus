@@ -677,9 +677,12 @@ describe("9. a background view", () => {
       .withPriority("background")
       .getFeed({ communityId: pics }, {});
     expect(r.gqlCalls().length).toBeGreaterThan(0);
-    expect(r.calls.map((c) => c.priority)).toEqual(
-      r.calls.map(() => "background"),
-    );
+    // The token's mint is shared by every caller, so it goes out at
+    // interactive priority (gql/token.ts); the reads keep the view's.
+    const mints = r.calls.filter((c) => c.url.includes("/svc/shreddit/"));
+    expect(mints.map((c) => c.priority)).toEqual(["interactive"]);
+    const reads = r.calls.filter((c) => !mints.includes(c));
+    expect(reads.map((c) => c.priority)).toEqual(reads.map(() => "background"));
   });
 });
 

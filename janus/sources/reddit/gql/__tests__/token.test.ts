@@ -251,6 +251,45 @@ describe("WebTokenManager.get", () => {
     expect(www.mints()).toEqual([SVC]);
   });
 
+  it("one caller's cancel doesn't fail the others sharing its mint", async () => {
+    const www = fakeWww({});
+    const release = www.hold();
+    const ctl = new AbortController();
+    const first = www.tokens.get(www.t, { signal: ctl.signal });
+    const second = www.tokens.get(www.t);
+    await tick();
+    ctl.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    release();
+    expect(await second).toMatchObject({ kind: "guest" });
+    // The mint went out without the first caller's signal, and is kept.
+    expect(www.calls[0].req.signal).toBeUndefined();
+    expect(await www.tokens.get(www.t)).toBe(await second);
+    expect(www.mints()).toEqual([SVC]);
+  });
+
+  it("an already-cancelled caller doesn't wait, and starts nothing", async () => {
+    const www = fakeWww({ jar: { token_v2: GUEST_TOKEN } });
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(
+      www.tokens.refresh(www.t, await www.tokens.get(www.t), {
+        signal: ctl.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(www.mints()).toEqual([]);
+  });
+
+  it("mints at interactive priority, whatever view asked first", async () => {
+    const www = fakeWww({});
+    const request = jest.spyOn(www.t, "request");
+    await www.tokens.get(www.t.at("background"));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][1]).toMatchObject({
+      priority: "interactive",
+    });
+  });
+
   it("retries a stale csrf once, with the cookie the 400 just set", async () => {
     const bodies: unknown[] = [];
     const www = fakeWww({
