@@ -534,7 +534,10 @@ describe("runtime", () => {
     });
     const ctx = r.runtime.ctx(r.t, ctxOptions("community"));
     await ctx.run("GetSubredditRules", { name: "pics" });
-    ctx.cache.subredditInfo.set("pics", Promise.resolve(null));
+    ctx.cache.subredditInfo.set("pics", {
+      at: NOW,
+      value: Promise.resolve(null),
+    });
     r.runtime.reset();
     expect(r.runtime.status().tokenKind).toBeUndefined();
     expect(r.runtime.status().window).toHaveLength(1);

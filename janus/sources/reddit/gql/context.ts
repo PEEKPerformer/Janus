@@ -140,8 +140,14 @@ export interface GqlCtx {
  * one is dropped rather than remembered.
  */
 export interface GqlSessionCache {
-  /** Lowercased subreddit name → SubredditInfoByName's root (null: no such sub). */
-  subredditInfo: Map<string, Promise<GqlSubredditInfo | null>>;
+  /**
+   * Lowercased subreddit name → SubredditInfoByName's root (null: no such
+   * sub) and when it was asked. Read back for 5 minutes (reads/lookup.ts).
+   */
+  subredditInfo: Map<
+    string,
+    { at: number; value: Promise<GqlSubredditInfo | null> }
+  >;
   /** Lowercased username → UserProfile's root, kept 60 s. */
   userProfile: Map<
     string,

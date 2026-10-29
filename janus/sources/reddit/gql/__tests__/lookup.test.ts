@@ -121,6 +121,65 @@ describe("gqlSubredditInfo", () => {
   });
 });
 
+describe("how long a community's info is kept", () => {
+  /** A ctx on a clock the test moves, answering `files` in turn. */
+  function clocked(files: string[], budgetLow = false) {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SubredditInfoByName: (_vars, n) => files[Math.min(n, files.length - 1)],
+      },
+      budgetLow,
+    });
+    let t = 1_000_000;
+    ctx.now = () => t;
+    return {
+      ctx,
+      advance: (ms: number) => {
+        t += ms;
+      },
+    };
+  }
+
+  it("asks again after 5 minutes, so a refresh shows new counts", async () => {
+    const { ctx, advance } = clocked(["SubredditInfoByName-pics"]);
+    const first = await gqlSubredditInfo(ctx, "pics");
+    advance(299_999);
+    expect(await gqlSubredditInfo(ctx, "pics")).toBe(first);
+    expect(ctx.calls).toHaveLength(1);
+    advance(1);
+    await gqlSubredditInfo(ctx, "pics");
+    expect(ctx.calls).toHaveLength(2);
+  });
+
+  it("an id lookup takes an older answer that had the id", async () => {
+    const { ctx, advance } = clocked(["SubredditInfoByName-pics"]);
+    await gqlSubredditInfo(ctx, "pics");
+    advance(60 * 60_000);
+    expect(await gqlSubredditId(ctx, "pics")).toBe("t5_2qh0u");
+    expect(ctx.calls).toHaveLength(1);
+  });
+
+  it("an id lookup asks again when the older answer couldn't be acted on", async () => {
+    // Quarantined then, opted in since: the write gets the fresh answer.
+    const { ctx, advance } = clocked([
+      "SubredditInfoByName-quarantined",
+      "SubredditInfoByName-pics",
+    ]);
+    await gqlSubredditInfo(ctx, "TheRedPill");
+    advance(10 * 60_000);
+    expect(await gqlSubredditId(ctx, "TheRedPill")).toBe("t5_2qh0u");
+    expect(ctx.calls).toHaveLength(2);
+  });
+
+  it("an older answer will do while the app API's window is low", async () => {
+    const { ctx, advance } = clocked(["SubredditInfoByName-pics"], true);
+    const first = await gqlSubredditInfo(ctx, "pics");
+    advance(60 * 60_000);
+    expect(await gqlSubredditInfo(ctx, "pics")).toBe(first);
+    expect(ctx.calls).toHaveLength(1);
+  });
+});
+
 describe("lookups other calls share", () => {
   /** Two ctxs over one session cache, each with its own signal. */
   function sharing() {

@@ -17,15 +17,22 @@ import { SUBREDDIT_INFO_VARIABLES } from "../vars";
  * profile and t2 id. Janus ids are names; gql-fed's writes and some reads
  * want the fullname, and feeds need the status to explain an empty page.
  *
- * Each is kept for the session in `ctx.cache` (after Hydra's
- * api/gql/SubredditAccess.ts): simultaneous lookups share one request, and
- * a failed one is dropped so the next call asks again. The shared request
+ * Each is kept in `ctx.cache` (after Hydra's api/gql/SubredditAccess.ts),
+ * a community's info for 5 minutes and a profile for one, until the account
+ * changes: simultaneous lookups share one request, and a failed one is
+ * dropped so the next call asks again. The shared request
  * runs on no one caller's signal or priority (`shared`); each caller waits
  * with its own signal, so a cancelled icon batch doesn't fail the
  * community read that joined its lookup.
  */
 
 const PROFILE_TTL_MS = 60_000;
+/**
+ * A community's info shows its subscriber count, whether you're subscribed
+ * and its access status, so it is asked again after this long: a refresh
+ * then shows what changed. A t5 id never changes (gqlSubredditId).
+ */
+const INFO_TTL_MS = 5 * 60_000;
 
 type InfoData = { subredditInfoByName: GqlSubredditInfo | null };
 type ProfileData = { redditorInfoByName: GqlRedditorNode | null };
@@ -33,24 +40,31 @@ type ProfileData = { redditorInfoByName: GqlRedditorNode | null };
 /**
  * SubredditInfoByName's root: a Subreddit, an UnavailableSubreddit (banned,
  * private, quarantined, gated) or null when there's no such community.
+ * Read back for `maxAgeMs` (5 minutes), or for any age while the app API's
+ * window is low: optional work (icons) only checks that a name was looked
+ * up before, and an older answer shouldn't cost it a request then.
  */
 export function gqlSubredditInfo(
   ctx: GqlCtx,
   name: string,
+  opts: { maxAgeMs?: number } = {},
 ): Promise<GqlSubredditInfo | null> {
   const key = name.toLowerCase();
   const map = ctx.cache.subredditInfo;
   const cached = map.get(key);
-  if (cached) return joinShared(cached, ctx.signal);
+  const maxAge = opts.maxAgeMs ?? INFO_TTL_MS;
+  if (cached && (ctx.now() - cached.at < maxAge || ctx.budgetLow()))
+    return joinShared(cached.value, ctx.signal);
   const vars = { ...SUBREDDIT_INFO_VARIABLES, subredditName: name };
-  const info = ctx
+  const value = ctx
     .run<InfoData>("SubredditInfoByName", vars, { shared: true })
     .then((r) => r.data.subredditInfoByName ?? null);
-  map.set(key, info);
-  info.catch(() => {
-    if (map.get(key) === info) map.delete(key);
+  const entry = { at: ctx.now(), value };
+  map.set(key, entry);
+  value.catch(() => {
+    if (map.get(key) === entry) map.delete(key);
   });
-  return joinShared(info, ctx.signal);
+  return joinShared(value, ctx.signal);
 }
 
 /**
@@ -99,9 +113,15 @@ export async function gqlSubredditId(
   name: string,
   opts: { allowUnavailable?: boolean } = {},
 ): Promise<string> {
-  const info = await gqlSubredditInfo(ctx, name);
-  if (info && (info.__typename === "Subreddit" || opts.allowUnavailable))
-    return info.id;
+  const usable = (i: GqlSubredditInfo | null): i is GqlSubredditInfo =>
+    !!i && (i.__typename === "Subreddit" || !!opts.allowUnavailable);
+  // The id never changes, so an older answer that had a usable one will
+  // do. One that couldn't be acted on is asked again: access changes.
+  const kept = ctx.cache.subredditInfo.get(name.toLowerCase());
+  const old = !!kept && ctx.now() - kept.at >= INFO_TTL_MS;
+  let info = await gqlSubredditInfo(ctx, name, { maxAgeMs: Infinity });
+  if (!usable(info) && old) info = await gqlSubredditInfo(ctx, name);
+  if (usable(info)) return info.id;
   throw gqlAccessError(info, name) ?? new NotFoundError("Community not found.");
 }
 
