@@ -330,10 +330,25 @@ describe("orders with the app API", () => {
       op: "listing",
       first: "page",
       usual: "gql",
+      preferred: "gql",
       cooling: ["gql"],
     });
     const me = routeSnapshot(ME).find((s) => s.op === "search")!;
     expect(me).toMatchObject({ first: "oauth", usual: "oauth" });
+  });
+
+  it("the snapshot's preferred route is the user's pick, where the op has it", () => {
+    setReadPreference("page");
+    const snap = routeSnapshot(ME);
+    const of = (op: string) => snap.find((s) => s.op === op)!;
+    expect(of("listing")).toMatchObject({
+      first: "page",
+      usual: "www",
+      preferred: "page",
+    });
+    // No web page for icons; writes never take the preference.
+    expect(of("info")).toMatchObject({ preferred: "oauth" });
+    expect(of("write")).toMatchObject({ first: "www", preferred: "www" });
   });
 });
 

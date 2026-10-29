@@ -558,12 +558,18 @@ export function routeOrder(
   }
   const read = op as RouteOp;
   const guest = gqlOrders && account !== undefined && isGuestAccountId(account);
-  const base = guest
-    ? (guestOverrides[read] ?? defaultOrder(read, true))
-    : (overrides[read] ?? defaultOrder(read, false));
+  return withPreference(
+    guest
+      ? (guestOverrides[read] ?? defaultOrder(read, true))
+      : (overrides[read] ?? defaultOrder(read, false)),
+  );
+}
+
+/** A read's order with the user's preferred route first, when it has it. */
+function withPreference(order: readonly RouteId[]): readonly RouteId[] {
   const pref = readPreference();
-  if (pref === "auto" || !base.includes(pref)) return base;
-  return [pref, ...base.filter((r) => r !== pref)];
+  if (pref === "auto" || !order.includes(pref)) return order;
+  return [pref, ...order.filter((r) => r !== pref)];
 }
 
 /**
@@ -694,21 +700,30 @@ export function setRouteEventHandler(fn?: (e: RouteEvent) => void): void {
 
 /**
  * Per op: the route a request would try first now, the first route of the
- * built-in order for this session (a guest's isn't www), and the routes
- * cooling.
+ * built-in order for this session (a guest's isn't www), that order's
+ * first with the user's read preference applied (writes ignore it), and
+ * the routes cooling.
  */
-export function routeSnapshot(
-  account: string,
-): { op: RouteOp; first: RouteId; usual: RouteId; cooling: RouteId[] }[] {
+export function routeSnapshot(account: string): {
+  op: RouteOp;
+  first: RouteId;
+  usual: RouteId;
+  preferred: RouteId;
+  cooling: RouteId[];
+}[] {
   const guest = isGuestAccountId(account);
-  return ROUTE_OPS.map((op) => ({
-    op,
-    first: routesToTry(account, op)[0],
-    usual: defaultOrder(op, guest && gqlOrders)[0],
-    cooling: routeOrder(op, account).filter((r) =>
-      isRouteCooling(account, op, r),
-    ),
-  }));
+  return ROUTE_OPS.map((op) => {
+    const builtIn = defaultOrder(op, guest && gqlOrders);
+    return {
+      op,
+      first: routesToTry(account, op)[0],
+      usual: builtIn[0],
+      preferred: (op === "write" ? builtIn : withPreference(builtIn))[0],
+      cooling: routeOrder(op, account).filter((r) =>
+        isRouteCooling(account, op, r),
+      ),
+    };
+  });
 }
 
 /** Forget every block and cooldown (Settings → About: "Retry all hosts"). */

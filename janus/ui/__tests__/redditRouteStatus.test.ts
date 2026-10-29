@@ -9,9 +9,13 @@ import {
 import type { GqlStatus } from "../../sources/reddit/gql/context";
 import { testJwt } from "../../sources/reddit/gql/testing/jwt";
 import {
+  __resetRoutesForTests,
   DEFAULT_ROUTES,
   GUEST_ROUTES,
+  noteRouteBlocked,
   ROUTE_OPS,
+  routeSnapshot,
+  setReadPreference,
   type RouteId,
 } from "../../sources/reddit/routes";
 
@@ -19,6 +23,7 @@ const normal = ROUTE_OPS.map((op) => ({
   op,
   first: DEFAULT_ROUTES[op][0],
   usual: DEFAULT_ROUTES[op][0],
+  preferred: DEFAULT_ROUTES[op][0],
   cooling: [] as RouteId[],
 }));
 
@@ -44,6 +49,7 @@ describe("Reddit routing row", () => {
       op,
       first: GUEST_ROUTES[op][0],
       usual: GUEST_ROUTES[op][0],
+      preferred: GUEST_ROUTES[op][0],
       cooling: [] as RouteId[],
     }));
     expect(routeValueLabel(guest)).toBe("All normal");
@@ -55,11 +61,40 @@ describe("Reddit routing row", () => {
   });
 });
 
+describe("Reddit routing row, the user's own choice", () => {
+  const ME = "reddit:www.reddit.com:user:me";
+  beforeEach(() => __resetRoutesForTests());
+
+  it("'App API' or 'Web pages' first isn't a reroute", () => {
+    const snap = normal.map((s) =>
+      s.op === "listing"
+        ? { ...s, first: "gql" as const, preferred: "gql" as const }
+        : s,
+    );
+    expect(routeValueLabel(snap)).toBe("All normal");
+    // The detail still says where each read goes.
+    expect(routeDetailLabel(snap)).toContain("feeds via app API");
+  });
+
+  it("reads the live snapshot that way, and still counts a real reroute", () => {
+    for (const pref of ["gql", "page"] as const) {
+      setReadPreference(pref);
+      expect(routeValueLabel(routeSnapshot(ME))).toBe("All normal");
+    }
+    setReadPreference("gql");
+    for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", "gql");
+    expect(routeValueLabel(routeSnapshot(ME))).toBe(
+      "1 rerouted · 1 host cooling",
+    );
+  });
+});
+
 describe("Reddit routing row, signed out", () => {
   const guest = ROUTE_OPS.map((op) => ({
     op,
     first: GUEST_ROUTES[op][0],
     usual: GUEST_ROUTES[op][0],
+    preferred: GUEST_ROUTES[op][0],
     cooling: [] as RouteId[],
   }));
 

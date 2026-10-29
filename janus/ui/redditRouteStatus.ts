@@ -31,21 +31,24 @@ const HOST_LABEL: Record<RouteId, string> = {
 
 /**
  * routes.routeSnapshot: per op, the route tried first now, the first route
- * of the session's built-in order, and the routes cooling down.
+ * of the session's built-in order, that order's first with the user's read
+ * preference applied, and the routes cooling down.
  */
 type Snapshot = {
   op: RouteOp;
   first: RouteId;
   usual: RouteId;
+  preferred: RouteId;
   cooling: RouteId[];
 }[];
 
 /**
  * "All normal" or "2 rerouted · 1 host cooling". A reroute is an op off its
- * session's own built-in order, so a guest's usual route isn't one.
+ * session's own built-in order with the user's read preference applied: a
+ * guest's usual route isn't one, and neither is a route the user picked.
  */
 export function routeValueLabel(snap: Snapshot): string {
-  const moved = snap.filter((s) => s.first !== s.usual);
+  const moved = snap.filter((s) => s.first !== s.preferred);
   const cooling = snap.reduce((n, s) => n + s.cooling.length, 0);
   if (!moved.length && !cooling) return "All normal";
   return [
