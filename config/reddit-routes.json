@@ -1,8 +1,5 @@
 {
   "version": 1,
-  "note": "Which Reddit host serves each kind of read (janus/sources/reddit/routes.ts). Installs fetch this every few hours; edit it to reroute without a release. Routes: www, oauth, old (and page, search only). {} = built-in order.",
-  "ops": {
-    "search": ["oauth", "old", "page"],
-    "info": ["oauth", "old", "www"]
-  }
+  "note": "Route orders per op (janus/sources/reddit/routes.ts); installs fetch this every few hours, so edit it to reroute without a release. Routes: www, oauth, old (JSON hosts), gql (Reddit's app API; any op but other), page (reddit.com's web pages; search, listing, comments, user, inbox, write). ops = signed in, guestOps = signed out, write:<endpoint> = one write (else ops.write); old builds read ops only and drop gql from each list, so keep every ops list non-empty without it. gql = app API documents (janus/sources/reddit/gql/operations.ts): hashes {Op: 64-hex} replaces a known op's hash, off [Op] switches an op off and its backup document stays off too, hosts [cf, fastly] orders the hosts. {} = built-in.",
+  "ops": {}
 }

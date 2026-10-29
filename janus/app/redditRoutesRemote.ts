@@ -1,5 +1,6 @@
 import { createMMKV } from "react-native-mmkv";
 
+import { setGqlOverrides } from "../sources/reddit/gql/operations";
 import { setRouteOverrides } from "../sources/reddit/routes";
 
 /**
@@ -10,12 +11,15 @@ import { setRouteOverrides } from "../sources/reddit/routes";
  * fetched on launch and on return to the foreground, at most every 3 hours,
  * as a conditional GET with ETag.
  *
- * Safe by construction: the file can only reorder or drop the hosts the
- * app already knows (www / oauth / old, and the search page). It can't add
- * a URL, a header or anything executable. Anything invalid is ignored, and
- * so is any file over 16 KB. The last good copy is kept, so an offline
- * launch routes the way the last online one did. The request carries no
- * account or usage data; GitHub sees a GET for a public file.
+ * Safe by construction: the file can only reorder or drop the routes the
+ * app already knows (www / oauth / old, Reddit's app API and its web
+ * pages). Its `gql` section can swap a known app API query's hash for a
+ * newer one, switch queries off and order the app API's two hosts; it
+ * can't name a new query, change what a query sends, or add a URL, a
+ * header or anything executable. Anything invalid is ignored, and so is
+ * any file over 16 KB. The last good copy is kept, so an offline launch
+ * routes the way the last online one did. The request carries no account
+ * or usage data; GitHub sees a GET for a public file.
  */
 
 export const ROUTES_URL =
@@ -36,11 +40,25 @@ export interface RemoteFetch {
   }>;
 }
 
+/**
+ * Install a parsed route file: its route orders, and its app API section
+ * (gql/operations.ts), which routes.ts doesn't read. Both halves always go
+ * together, so a stored copy and a fresh one apply the same way.
+ */
+export function applyRoutesFile(parsed: unknown): void {
+  setRouteOverrides(parsed);
+  setGqlOverrides(
+    parsed && typeof parsed === "object"
+      ? (parsed as { gql?: unknown }).gql
+      : undefined,
+  );
+}
+
 /** Apply the last fetched copy (call once at launch, before any request). */
 export function applyStoredRedditRoutes(): void {
   try {
     const raw = store.getString("body");
-    if (raw) setRouteOverrides(JSON.parse(raw));
+    if (raw) applyRoutesFile(JSON.parse(raw));
   } catch {
     /* a bad stored copy just means built-in routes */
   }
@@ -70,7 +88,7 @@ export async function refreshRedditRoutes(
     if (body.length > MAX_BYTES) return "invalid";
     const parsed = JSON.parse(body) as { version?: unknown };
     if (!parsed || parsed.version !== 1) return "invalid";
-    setRouteOverrides(parsed);
+    applyRoutesFile(parsed);
     store.set("body", body);
     const tag = res.headers.get("ETag");
     if (tag) store.set("etag", tag);
