@@ -1,4 +1,9 @@
+import {
+  buildCommentTree,
+  flattenVisible,
+} from "../../../../core/comment-tree";
 import { NotFoundError } from "../../../../core/errors";
+import type { Comment } from "../../../../core/model";
 import { REDDIT_CAPABILITIES } from "../../capabilities";
 import { rid } from "../../mappers/shared";
 import { isFinal, isPreflight, isUpstream } from "../../routeMarks";
@@ -50,6 +55,36 @@ const forestOf = (trees: unknown[], commentCount: number): FakeResponse => ({
     },
   },
 });
+
+/** The rows the thread screen shows, with `collapsed` folded. */
+const rowsOf = (items: Comment[], collapsed: Comment[] = []) =>
+  flattenVisible(buildCommentTree(items), new Set(collapsed.map((c) => c.id)));
+
+/**
+ * The thread ends with exactly one "more comments" row: `lastRoot`'s
+ * continuation, at depth 0, after that root's whole subtree, and still
+ * there when the root is collapsed.
+ */
+function expectOneRootContinuation(items: Comment[], lastRoot: string) {
+  const root = items.find((c) => c.dedupKey === lastRoot)!;
+  for (const collapsed of [[], [root]]) {
+    const rows = rowsOf(items, collapsed);
+    const more = rows.filter((v) => v.continuation);
+    expect(more).toHaveLength(1);
+    expect(rows[rows.length - 1]).toMatchObject({
+      comment: { dedupKey: lastRoot },
+      depth: 0,
+      continuation: true,
+      loadMore: root.continuation,
+    });
+  }
+  // Nothing else carries a further-roots stub.
+  expect(
+    items.filter(
+      (c) => c !== root && (c.continuation || (c.loadMore as any)?.topLevel),
+    ),
+  ).toEqual([]);
+}
 
 const CRAFTED_EVENT = {
   kind: "op",
@@ -141,24 +176,82 @@ describe("gqlComments", () => {
     expect(ctx.events).toEqual([]);
   });
 
-  it("hangs the further roots on the last root with no stub of its own", async () => {
+  it("makes the further roots the last root's continuation", async () => {
     const ctx = fakeGqlCtx({
       responses: { PostComments: "PostComments-politics-top-crafted" },
     });
     const { items } = await gqlComments(ctx, postId, {});
     const roots = items.filter((c) => c.depth === 0);
-    const withRest = items
-      .filter((c) => c.loadMore?.kind === "reddit-gql")
-      .map((c) => c.loadMore as GqlLoadMoreRef)
-      .filter((ref) => ref.topLevel);
-    expect(withRest).toEqual([
-      expect.objectContaining({ missingCount: 219, depth: 0, sort: "TOP" }),
-    ]);
-    // t1_19rrva9o6cj39 is the last root and has no stub.
     expect(roots[roots.length - 1]).toMatchObject({
       dedupKey: "t1_19rrva9o6cj39",
-      loadMore: { topLevel: true, missingCount: 219 },
+      continuation: {
+        kind: "reddit-gql",
+        topLevel: true,
+        missingCount: 219,
+        depth: 0,
+        sort: "TOP",
+      },
     });
+    expect(roots[roots.length - 1].loadMore).toBeUndefined();
+    expectOneRootContinuation(items, "t1_19rrva9o6cj39");
+  });
+
+  it("keeps the further roots when every root has a reply stub (plain page, follow failed)", async () => {
+    // Every root of the plain page has replies behind a stub, so the old
+    // rule (the last root with no stub) found none and dropped the rest.
+    const ctx = fakeGqlCtx({
+      responses: {
+        PostComments: (_vars, n) =>
+          n === 0
+            ? "PostComments-error-missing-var"
+            : n === 1
+              ? "PostComments-big-confidence"
+              : {
+                  body: {
+                    errors: [
+                      {
+                        message: "upstream request timeout",
+                        extensions: { code: "UPSTREAM_TIMEOUT" },
+                      },
+                    ],
+                  },
+                },
+      },
+    });
+    const { items } = await gqlComments(ctx, postId, {});
+    expect(ctx.calls).toHaveLength(3);
+    const last = items.find((c) => c.dedupKey === "t1_19rrajdwsbp7o")!;
+    expect(last.loadMore).toMatchObject({ missingCount: 225, depth: 1 });
+    expect(last.continuation).toMatchObject({
+      topLevel: true,
+      missingCount: 2084,
+      depth: 0,
+    });
+    expectOneRootContinuation(items, "t1_19rrajdwsbp7o");
+    // The root's own replies row comes first, one level in.
+    const rows = rowsOf(items);
+    expect(rows.slice(-2).map((v) => [v.depth, !!v.continuation])).toEqual([
+      [1, false],
+      [0, true],
+    ]);
+  });
+
+  it("hangs the follow's further roots on its last root (plain page)", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        PostComments: (_vars, n) =>
+          n === 0
+            ? "PostComments-error-missing-var"
+            : n === 1
+              ? "PostComments-big-confidence"
+              : "PostComments-big-more-toplevel",
+      },
+    });
+    const { items } = await gqlComments(ctx, postId, {});
+    expect(
+      items.find((c) => c.dedupKey === "t1_19rs1985arr6q")?.continuation,
+    ).toMatchObject({ topLevel: true, missingCount: 412, depth: 0 });
+    expectOneRootContinuation(items, "t1_19rs1985arr6q");
   });
 
   it("takes deleted comments' permalinks from the remembered post", async () => {
@@ -232,6 +325,7 @@ describe("gqlComments", () => {
       "t1_pgsqxdx",
     ]);
     // The follow had no further stub, so nothing hangs as rest.
+    expect(items.filter((c) => c.continuation)).toEqual([]);
     expect(
       items.filter((c) => (c.loadMore as GqlLoadMoreRef)?.topLevel),
     ).toEqual([]);
@@ -253,7 +347,7 @@ describe("gqlComments", () => {
     expect(items).toHaveLength(4);
     expect(items[3]).toMatchObject({
       dedupKey: "t1_19rpdehvd5ebp",
-      loadMore: { topLevel: true, missingCount: 11, sort: "NEW" },
+      continuation: { topLevel: true, missingCount: 11, sort: "NEW" },
     });
   });
 
@@ -433,23 +527,47 @@ describe("gqlMoreComments", () => {
     });
   });
 
-  it("hangs the level's continuation on the last comment at that level", async () => {
+  it("makes the level's rest the continuation of its last comment", async () => {
     const ctx = fakeGqlCtx({
       responses: { PostComments: "PostComments-big-more-nested" },
     });
     const comments = await gqlMoreComments(ctx, postId, nestedRef);
     const last = comments[comments.length - 1];
+    // The rest of t1_19rqw2u4l886a's replies: an `ex` cursor, a sibling
+    // continuation one level in.
     expect(last).toMatchObject({
       dedupKey: "t1_19rsc7qorbm8x",
       depth: 1,
-      loadMore: {
+      continuation: {
         kind: "reddit-gql",
+        cursor: expect.stringMatching(/^commenttree:e8965a52,::0:ex:/),
         missingCount: 4,
         depth: 1,
         parentId: "t1_19rqw2u4l886a",
         sort: "CONFIDENCE",
       },
     });
+    expect(last.loadMore).toBeUndefined();
+    // On screen, under the parent: one row at depth 1 after the last
+    // reply, there while that reply is collapsed too.
+    const parent = {
+      ...comments[0],
+      id: rid("comment", "t1_19rqw2u4l886a"),
+      dedupKey: "t1_19rqw2u4l886a",
+      parentId: undefined,
+      depth: 0,
+      loadMore: undefined,
+      continuation: undefined,
+    } as Comment;
+    for (const collapsed of [[], [last]]) {
+      const rows = rowsOf([parent, ...comments], collapsed);
+      expect(rows.filter((v) => v.continuation)).toHaveLength(1);
+      expect(rows[rows.length - 1]).toMatchObject({
+        comment: { dedupKey: "t1_19rsc7qorbm8x" },
+        depth: 1,
+        continuation: true,
+      });
+    }
     // Comments that have their own stub keep it.
     expect(
       comments.find((c) => c.dedupKey === "t1_19rr1voto9y00")?.loadMore,
@@ -481,11 +599,15 @@ describe("gqlMoreComments", () => {
       undefined,
       undefined,
     ]);
-    // The next "more comments" hangs on the last root with no stub.
-    expect(roots[0]).toMatchObject({
-      dedupKey: "t1_19rrknsa2xhet",
-      loadMore: { topLevel: true, missingCount: 412 },
+    // The next "more comments" is the last root's continuation, though it
+    // has a reply stub of its own.
+    expect(roots[2]).toMatchObject({
+      dedupKey: "t1_19rs1985arr6q",
+      loadMore: { missingCount: 20, depth: 1 },
+      continuation: { topLevel: true, missingCount: 412 },
     });
+    expect(roots[0].loadMore).toBeUndefined();
+    expectOneRootContinuation(comments, "t1_19rs1985arr6q");
   });
 
   it("rebuilds a refused cursor from the parent, once", async () => {

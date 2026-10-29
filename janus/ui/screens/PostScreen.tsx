@@ -71,6 +71,7 @@ import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { MIN_BODY_CHARS } from "../aiPrefetch";
 import type { JanusId } from "../../core/ids";
+import { loadMoreKey } from "../../core/comment-tree";
 import type { Comment, Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { popularEmojiFor } from "../emojiPopular";
@@ -620,21 +621,29 @@ export function PostScreen({ route, navigation }: Props) {
       remove: (c) => latest.current.commentActions.deleteComment(c),
       moderate: (c) => latest.current.mod.openCommentMod(c),
       report: (c) => latest.current.commentActions.report(c),
-      loadMore: (c, ref) =>
-        void latest.current.thread.loadMore(c, ref).then((more) => {
-          // A29: say what arrived and land on the first new reply.
-          if (!more) {
-            announce("Couldn't load replies");
-            return;
-          }
-          announce(
-            more.length
-              ? `Loaded ${spokenQuantity(more.length, "reply", "replies")}`
-              : "No more replies",
-          );
-          const first = more.find((m) => m.parentId === c.id) ?? more[0];
-          if (first) latest.current.focusComment(first.id);
-        }),
+      loadMore: (c, ref, continuation = false) =>
+        void latest.current.thread
+          .loadMore(c, ref, continuation)
+          .then((more) => {
+            // A29: say what arrived and land on the first new reply (or, for
+            // more of a level, the first new comment).
+            const [one, many] = continuation
+              ? ["comment", "comments"]
+              : ["reply", "replies"];
+            if (!more) {
+              announce(`Couldn't load ${many}`);
+              return;
+            }
+            announce(
+              more.length
+                ? `Loaded ${spokenQuantity(more.length, one, many)}`
+                : `No more ${many}`,
+            );
+            const first =
+              (!continuation && more.find((m) => m.parentId === c.id)) ||
+              more[0];
+            if (first) latest.current.focusComment(first.id);
+          }),
     }),
     [],
   );
@@ -750,8 +759,8 @@ export function PostScreen({ route, navigation }: Props) {
         return (
           <LoadMoreCell
             item={item}
-            busy={loadingMore.has(id)}
-            failed={failedMore.has(id)}
+            busy={loadingMore.has(loadMoreKey(item))}
+            failed={failedMore.has(loadMoreKey(item))}
             colorfulRails={rowConfig.colorfulRails}
             actions={rowActions}
           />
@@ -1058,7 +1067,7 @@ export function PostScreen({ route, navigation }: Props) {
     [],
   );
   const keyExtractor = useCallback(
-    (v: ThreadRow) => (v.loadMore ? `more:${v.comment.id}` : v.comment.id),
+    (v: ThreadRow) => (v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id),
     [],
   );
 

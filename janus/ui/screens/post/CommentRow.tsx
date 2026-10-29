@@ -43,7 +43,8 @@ export interface CommentRowActions {
   remove: (c: Comment) => void;
   moderate: (c: Comment) => void;
   report: (c: Comment) => void;
-  loadMore: (c: Comment, ref: LoadMoreRef) => void;
+  /** `continuation`: the row loads more of `c`'s level, not its replies. */
+  loadMore: (c: Comment, ref: LoadMoreRef, continuation?: boolean) => void;
 }
 
 /** Screen-wide row flags — one memoized object, changes rarely. */
@@ -89,7 +90,9 @@ export const LoadMoreCell = React.memo(function LoadMoreCell({
       busy={busy}
       failed={failed}
       colorfulRails={colorfulRails}
-      onPress={() => actions.loadMore(item.comment, item.loadMore!)}
+      onPress={() =>
+        actions.loadMore(item.comment, item.loadMore!, !!item.continuation)
+      }
     />
   );
 });

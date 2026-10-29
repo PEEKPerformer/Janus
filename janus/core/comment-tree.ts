@@ -65,6 +65,49 @@ export interface VisibleComment {
    * subtree was truncated by the server). `comment` carries the parent context.
    */
   loadMore?: LoadMoreRef;
+  /**
+   * The load-more row is `comment`'s continuation: more comments at its own
+   * level (its siblings, or further roots), not its replies.
+   */
+  continuation?: boolean;
+}
+
+/**
+ * The key a load-more row's state (loaded, loading, failed) is kept under:
+ * the comment's id for its replies, `<id>#more` for the rest of its level,
+ * so a comment can have both rows at once. Not an id of anything.
+ */
+export function loadMoreKey(row: {
+  comment: Comment;
+  continuation?: boolean;
+}): JanusId {
+  return row.continuation
+    ? (`${row.comment.id}#more` as JanusId)
+    : row.comment.id;
+}
+
+/**
+ * Hangs `ref`, the rest of a level, as the continuation of the level's last
+ * comment in `comments`: the last at `level.depth` (default `ref.depth`),
+ * under `level.parentId` when one is given. Comments loaded through it
+ * carry their parent (none for roots), so buildCommentTree puts them after
+ * that comment's siblings, where its row was. Returns false when there is
+ * no comment at that level.
+ */
+export function hangContinuation(
+  comments: readonly Comment[],
+  ref: LoadMoreRef,
+  level: { depth?: number; parentId?: JanusId } = {},
+): boolean {
+  const depth = level.depth ?? ref.depth;
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i];
+    if (c.depth !== depth || (level.parentId && c.parentId !== level.parentId))
+      continue;
+    c.continuation = ref;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -72,6 +115,9 @@ export interface VisibleComment {
  * Subtree sizes are memoized in a single O(n) pass so toggling collapse is cheap
  * even on large threads. Comments whose subtree was truncated emit an extra
  * "load more" row (unless their id is in `loadedMore`, e.g. already expanded).
+ * A comment with a continuation emits one more row after that, at its own
+ * depth (unless `loadedMore` has its `loadMoreKey`). It shows while the
+ * comment is collapsed too: it belongs to the level, not the subtree.
  */
 export function flattenVisible(
   forest: CommentNode[],
@@ -110,6 +156,23 @@ export function flattenVisible(
           loadMore: more,
         });
       }
+    }
+    const rest = node.comment.continuation;
+    if (
+      rest &&
+      !loadedMore?.has(
+        loadMoreKey({ comment: node.comment, continuation: true }),
+      )
+    ) {
+      out.push({
+        comment: node.comment,
+        depth,
+        descendantCount: 0,
+        hasChildren: false,
+        collapsed: false,
+        loadMore: rest,
+        continuation: true,
+      });
     }
   };
   forest.forEach((root) => walk(root, 0));

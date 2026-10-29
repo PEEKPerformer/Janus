@@ -48,6 +48,7 @@ import type {
   PostFlairChoice,
 } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
+import { hangContinuation } from "../../core/comment-tree";
 import { Vote } from "../../core/vote";
 import { parseId, buildId, type JanusId } from "../../core/ids";
 import {
@@ -1239,7 +1240,9 @@ export class RedditAdapter implements SourceAdapter {
    * A thread page carries ~25 top-level comments and a "more comments" stub;
    * the JSON thread carries up to 100. Follow the stub (up to 3 more pages,
    * ~100 comments) so a page-sourced thread reads about as deep. A failed
-   * follow-on keeps what's loaded.
+   * follow-on keeps what's loaded. The stub still unfollowed, the failed
+   * one included, is the last root's continuation, so the rest of the
+   * thread stays a tap away.
    */
   private async withTopLevelMore(
     items: Comment[],
@@ -1261,6 +1264,7 @@ export class RedditAdapter implements SourceAdapter {
         break;
       }
     }
+    if (ref) hangContinuation(out, ref);
     return out;
   }
 
@@ -1334,8 +1338,9 @@ export class RedditAdapter implements SourceAdapter {
 
   /**
    * A stub from a page-sourced thread: POST it like reddit.com does. If
-   * Reddit says there are still more of the same parent's replies, hang
-   * that stub on the last reply at the stub's level.
+   * Reddit says the stub's level goes on (more roots, or more of the same
+   * parent's replies), that stub is the continuation of the last comment
+   * at the stub's level.
    */
   private async pageMoreComments(
     postId: JanusId,
@@ -1343,12 +1348,7 @@ export class RedditAdapter implements SourceAdapter {
     signal?: AbortSignal,
   ): Promise<Comment[]> {
     const { items, rest } = await this.postMoreComments(postId, more, signal);
-    if (rest) {
-      const last = [...items]
-        .reverse()
-        .find((c) => c.depth === more.depth && !c.loadMore);
-      if (last) last.loadMore = rest;
-    }
+    if (rest) hangContinuation(items, rest, { depth: more.depth });
     return items;
   }
 

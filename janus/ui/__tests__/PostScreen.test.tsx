@@ -562,6 +562,49 @@ describe("PostScreen", () => {
     );
   });
 
+  it("loads more comments from the row that ends a level, leaving the replies row", async () => {
+    const replies = { kind: "lemmy-subtree", parentId: 10, depth: 1 } as const;
+    const rest = { kind: "count-only", missingCount: 9, depth: 0 } as const;
+    const last = { ...comments[0], loadMore: replies, continuation: rest };
+    const later = mapLemmyComment(
+      {
+        comment: {
+          id: 701,
+          content: "a later root",
+          path: "0.701",
+          published: "2024-01-01T00:00:00Z",
+          ap_id: "https://lemmy.world/comment/701",
+        },
+        creator: { name: "later" },
+        counts: { score: 1 },
+      },
+      post.id,
+      "lemmy.world",
+    );
+    const loadMoreComments = jest.fn(async () => [later]);
+    const adapters = makeAdapters({
+      lemmy: {
+        getComments: async () => ({ items: [last] }),
+        loadMoreComments,
+      },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    await screen.findByText("OP top comment");
+
+    fireEvent.press(screen.getByText("Load 9 more comments"));
+    await waitFor(() =>
+      expect(loadMoreComments).toHaveBeenCalledWith(post.id, rest),
+    );
+    expect(await screen.findByText("a later root")).toBeTruthy();
+    expect(screen.queryByText("Load 9 more comments")).toBeNull();
+    expect(screen.getByText(/Load more replies/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        (globalThis as { __announcements?: string[] }).__announcements,
+      ).toContain("Loaded 1 comment"),
+    );
+  });
+
   it("prompts anonymous users to sign in before commenting", async () => {
     const adapters = makeAdapters({
       lemmy: { getComments: async () => ({ items: comments }) },

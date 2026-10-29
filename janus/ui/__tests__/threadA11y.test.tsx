@@ -82,4 +82,35 @@ describe("LoadMoreRow (A29)", () => {
       screen.getByLabelText("Load 4 more replies, reply level 3"),
     ).toBeTruthy();
   });
+
+  it("names a level's continuation as comments, with no reply level for roots", () => {
+    const item = {
+      depth: 0,
+      comment: { id: "c1" },
+      loadMore: { kind: "count-only", missingCount: 40, depth: 0 },
+      continuation: true,
+    } as unknown as VisibleComment;
+    const r = render(
+      <LoadMoreRow item={item} busy={false} onPress={() => {}} />,
+    );
+    expect(screen.getByLabelText("Load 40 more comments")).toBeTruthy();
+    expect(screen.getByText("Load 40 more comments")).toBeTruthy();
+    r.rerender(<LoadMoreRow item={item} busy onPress={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Loading comments" }),
+    ).toBeTruthy();
+    r.rerender(
+      <LoadMoreRow
+        item={{ ...item, depth: 1 }}
+        busy={false}
+        failed
+        onPress={() => {}}
+      />,
+    );
+    expect(
+      screen.getByLabelText(
+        "Couldn't load comments, double-tap to retry, reply level 2",
+      ),
+    ).toBeTruthy();
+  });
 });

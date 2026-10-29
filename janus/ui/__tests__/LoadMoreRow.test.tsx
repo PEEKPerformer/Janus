@@ -45,4 +45,37 @@ describe("moreLabel", () => {
     );
     expect(moreLabel({ ...ref, tooDeep: true })).toBe("Continue this thread");
   });
+
+  it("calls a continuation's hidden comments comments, never a deeper thread", () => {
+    const ref = {
+      kind: "reddit-gql" as const,
+      cursor: "commenttree:abc",
+      missingCount: 412,
+      depth: 0,
+      topLevel: true,
+    };
+    expect(moreLabel(ref, true)).toBe("Load 412 more comments");
+    expect(moreLabel({ ...ref, missingCount: 1 }, true)).toBe(
+      "Load 1 more comment",
+    );
+    expect(moreLabel({ ...ref, missingCount: 0 }, true)).toBe(
+      "Load more comments",
+    );
+    expect(moreLabel({ ...ref, tooDeep: true }, true)).toBe(
+      "Load 412 more comments",
+    );
+    expect(
+      moreLabel(
+        {
+          kind: "reddit-page",
+          src: "/svc/shreddit/more-comments/pics/t3_x?top-level=1",
+          cursor: "c",
+          missingCount: 0,
+          depth: 0,
+          topLevel: true,
+        },
+        true,
+      ),
+    ).toBe("Load more comments");
+  });
 });

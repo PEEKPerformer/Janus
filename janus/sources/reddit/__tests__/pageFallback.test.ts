@@ -2,6 +2,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import type { JanusId } from "../../../core/ids";
+import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
+import type { Comment } from "../../../core/model";
 import {
   ForbiddenError,
   NotFoundError,
@@ -471,6 +473,122 @@ describe("more replies and more comments, the way reddit.com asks", () => {
     expect(posts[0].opts.rawBody).toContain("csrf_token=tok123");
     expect(posts[0].opts.headers.Origin).toBe("https://www.reddit.com");
     expect(page.items.length).toBeGreaterThan(first);
+  });
+
+  /** The rows the thread screen shows, with `collapsed` folded. */
+  const rowsOf = (items: Comment[], collapsed: Comment[] = []) =>
+    flattenVisible(
+      buildCommentTree(items),
+      new Set(collapsed.map((c) => c.id)),
+    );
+
+  /** Each more-comments answer's comments under fresh ids, as Reddit's would be. */
+  const renamed = (html: string, n: number) =>
+    html.replace(/t1_19r/g, `t1_${n}x19r`);
+
+  it("a page thread keeps the stub it didn't follow as the last root's continuation", async () => {
+    let posted = 0;
+    const { adapter, calls } = postingAdapter((u) =>
+      u.includes(".json")
+        ? new ForbiddenError()
+        : u.includes("/more-comments/")
+          ? renamed(topLevel, ++posted)
+          : commentsHtml,
+    );
+    const { items } = await adapter.getComments(
+      rid("post", "t3_1xguawq") as JanusId,
+      {},
+    );
+    expect(calls.filter((c) => c.opts.method === "POST")).toHaveLength(3);
+    // The third answer's next stub, on its last root, which has a reply
+    // stub of its own.
+    const roots = items.filter((c) => c.depth === 0);
+    const last = roots[roots.length - 1];
+    expect(last.dedupKey).toBe("t1_3x19rqy5otp457m");
+    expect(last.loadMore).toMatchObject({ kind: "reddit-page", depth: 1 });
+    expect(last.continuation).toMatchObject({
+      kind: "reddit-page",
+      topLevel: true,
+      depth: 0,
+      src: expect.stringContaining("rootCommentOffset=8"),
+    });
+    expect(items.filter((c) => c.continuation)).toEqual([last]);
+    for (const collapsed of [[], [last]]) {
+      const rows = rowsOf(items, collapsed);
+      expect(rows.filter((v) => v.continuation)).toHaveLength(1);
+      expect(rows[rows.length - 1]).toMatchObject({
+        comment: { id: last.id },
+        depth: 0,
+        continuation: true,
+      });
+    }
+  });
+
+  it("a page thread whose follow fails keeps that stub to tap", async () => {
+    const { adapter } = postingAdapter((u) =>
+      u.includes(".json") || u.includes("/more-comments/")
+        ? new ForbiddenError()
+        : commentsHtml,
+    );
+    const { items } = await adapter.getComments(
+      rid("post", "t3_1xguawq") as JanusId,
+      {},
+    );
+    const roots = items.filter((c) => c.depth === 0);
+    expect(roots[roots.length - 1].continuation).toMatchObject({
+      kind: "reddit-page",
+      topLevel: true,
+      missingCount: 75,
+    });
+  });
+
+  it("'Load more comments' hangs the next top-level stub on the last root", async () => {
+    const { adapter } = postingAdapter(() => topLevel);
+    const items = await adapter.loadMoreComments(
+      rid("post", "t3_1xh2sk9") as JanusId,
+      {
+        kind: "reddit-page",
+        src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&top-level=1&comments-remaining=90",
+        cursor: "abc",
+        missingCount: 90,
+        depth: 0,
+        topLevel: true,
+      },
+    );
+    // Every root here has a reply stub; the old rule (the last root with
+    // none) dropped the next page of roots.
+    const last = items.filter((c) => c.depth === 0).pop()!;
+    expect(last.dedupKey).toBe("t1_19rqy5otp457m");
+    expect(last.loadMore).toBeDefined();
+    expect(last.continuation).toMatchObject({ topLevel: true, depth: 0 });
+    expect(items.filter((c) => c.continuation)).toEqual([last]);
+  });
+
+  it("'Load N more replies' hangs the rest of those replies on the last of them", async () => {
+    const stub =
+      '<faceplate-partial loading="action" src="/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&amp;startingDepth=1&amp;commentPositionOffset=4&amp;commentParentPositions=5" method="post" slot="children"><input type="hidden" name="cursor" value="Y3Vyc29y"><faceplate-number number="6"></faceplate-number> more replies</faceplate-partial>';
+    const { adapter } = postingAdapter(() => nested + stub);
+    const items = await adapter.loadMoreComments(
+      rid("post", "t3_1xh2sk9") as JanusId,
+      {
+        kind: "reddit-page",
+        src: "/svc/shreddit/more-comments/AskReddit/t3_1xh2sk9?sort=CONFIDENCE&startingDepth=1",
+        cursor: "abc",
+        missingCount: 21,
+        depth: 1,
+      },
+    );
+    expect(items.filter((c) => c.continuation)).toEqual([
+      expect.objectContaining({
+        dedupKey: "t1_19rrayywcmxr6",
+        depth: 1,
+        continuation: expect.objectContaining({
+          cursor: "Y3Vyc29y",
+          missingCount: 6,
+          depth: 1,
+        }),
+      }),
+    ]);
   });
 
   it("'Load N more replies' POSTs the stub and returns the replies", async () => {

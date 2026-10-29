@@ -5,6 +5,7 @@ import type { JanusId } from "../../../core/ids";
 import {
   buildCommentTree,
   flattenVisible,
+  loadMoreKey,
   type VisibleComment,
 } from "../../../core/comment-tree";
 import {
@@ -187,30 +188,41 @@ export function useThreadComments({
     });
   }, []);
 
-  // Comments whose truncated subtree the user has already expanded (hides the
-  // "load more" row), the ids being fetched (spinner), and failed ones (retry).
+  // Load-more rows already expanded (hides the row), being fetched (spinner)
+  // and failed (retry), by loadMoreKey: a comment's replies under its id,
+  // the rest of its level under `<id>#more`, so the two rows never share a
+  // state.
   const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
   const [loadingMore, setLoadingMore] = useState<Set<JanusId>>(new Set());
   const [failedMore, setFailedMore] = useState<Set<JanusId>>(new Set());
   const busyRef = useRef(new Set<JanusId>());
   const loadMore = useCallback(
-    /** Resolves with the loaded comments, or null when busy / failed. */
-    async (parent: Comment, ref: LoadMoreRef): Promise<Comment[] | null> => {
-      if (busyRef.current.has(parent.id)) return null;
-      busyRef.current.add(parent.id);
-      setLoadingMore((prev) => toggled(prev, parent.id, true));
-      setFailedMore((prev) => toggled(prev, parent.id, false));
+    /**
+     * Resolves with the loaded comments, or null when busy / failed.
+     * `continuation` says the row is `parent`'s continuation, not its
+     * replies.
+     */
+    async (
+      parent: Comment,
+      ref: LoadMoreRef,
+      continuation = false,
+    ): Promise<Comment[] | null> => {
+      const key = loadMoreKey({ comment: parent, continuation });
+      if (busyRef.current.has(key)) return null;
+      busyRef.current.add(key);
+      setLoadingMore((prev) => toggled(prev, key, true));
+      setFailedMore((prev) => toggled(prev, key, false));
       try {
         const more = await adapter.loadMoreComments(post.id, ref);
         setExtraComments((prev) => [...prev, ...more]);
-        setLoadedMore((prev) => toggled(prev, parent.id, true));
+        setLoadedMore((prev) => toggled(prev, key, true));
         return more;
       } catch {
-        setFailedMore((prev) => toggled(prev, parent.id, true));
+        setFailedMore((prev) => toggled(prev, key, true));
         return null;
       } finally {
-        busyRef.current.delete(parent.id);
-        setLoadingMore((prev) => toggled(prev, parent.id, false));
+        busyRef.current.delete(key);
+        setLoadingMore((prev) => toggled(prev, key, false));
       }
     },
     [adapter, post.id],

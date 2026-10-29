@@ -7,9 +7,13 @@
  */
 import { act, renderHook } from "@testing-library/react-native";
 import { useThreadSearch } from "../screens/post/useThreadSearch";
-import { flattenAll, mergeComments } from "../screens/post/useThreadComments";
+import {
+  flattenAll,
+  mergeComments,
+  useThreadComments,
+} from "../screens/post/useThreadComments";
 import { useThreadVisit } from "../screens/post/useThreadVisit";
-import { buildCommentTree } from "../../core/comment-tree";
+import { buildCommentTree, loadMoreKey } from "../../core/comment-tree";
 import { indexByIdOf } from "../screens/post/threadNav";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -19,8 +23,9 @@ import {
   recordVisit,
   updateVisitScroll,
 } from "../../app/threadVisits";
-import type { Comment } from "../../core/model";
+import type { Comment, LoadMoreRef } from "../../core/model";
 import type { JanusId } from "../../core/ids";
+import { settle } from "./testUtils";
 
 const post = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
 const mk = (id: number, content: string, path = `0.${id}`): Comment =>
@@ -56,6 +61,104 @@ describe("mergeComments (review #3)", () => {
     expect(mergeComments([a], [mine, mine]).map((c) => c.id)).toEqual([
       a.id,
       mine.id,
+    ]);
+  });
+});
+
+describe("a level's continuation row", () => {
+  const replies: LoadMoreRef = {
+    kind: "lemmy-subtree",
+    parentId: 1,
+    depth: 1,
+  };
+  const rest: LoadMoreRef = { kind: "count-only", missingCount: 9, depth: 0 };
+  const root = { ...mk(1, "last root"), loadMore: replies, continuation: rest };
+  const reply = mk(2, "a reply", "0.1.2");
+  const later = mk(3, "a later root", "0.3");
+
+  const threadWith = (loadMoreComments: jest.Mock) =>
+    renderHook(() =>
+      useThreadComments({
+        post,
+        adapter: {
+          capabilities: { sorts: { comment: [{ id: "Hot", label: "Hot" }] } },
+          getComments: jest.fn(async () => ({ items: [root] })),
+          loadMoreComments,
+        } as any,
+        defaultSortSetting: "hot",
+        rememberCommunitySort: false,
+        collapseAutoModerator: false,
+        focused: true,
+      }),
+    );
+
+  const shape = (
+    rows: { comment: Comment; depth: number; continuation?: boolean }[],
+  ) =>
+    rows.map((v: any) =>
+      v.continuation
+        ? `more@${v.depth}`
+        : v.loadMore
+          ? `replies@${v.depth}`
+          : `${v.comment.body.text}@${v.depth}`,
+    );
+
+  const key = loadMoreKey({ comment: root, continuation: true });
+
+  it("loads under its own key: the replies row is untouched", async () => {
+    const pending: (() => void)[] = [];
+    const loadMoreComments = jest.fn(
+      (_post: JanusId, ref: LoadMoreRef) =>
+        new Promise<Comment[]>((resolve) =>
+          pending.push(() => resolve(ref === rest ? [later] : [reply])),
+        ),
+    );
+    const { result } = threadWith(loadMoreComments);
+    await settle();
+    expect(shape(result.current.visible)).toEqual([
+      "last root@0",
+      "replies@1",
+      "more@0",
+    ]);
+    let done: Promise<Comment[] | null> | undefined;
+    act(() => {
+      done = result.current.loadMore(root, rest, true);
+    });
+    expect(loadMoreComments).toHaveBeenCalledWith(post.id, rest);
+    expect([...result.current.loadingMore]).toEqual([key]);
+    // The replies row isn't the busy one, so it still loads.
+    act(() => {
+      void result.current.loadMore(root, replies);
+    });
+    expect(loadMoreComments).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      pending[0]();
+      await done;
+    });
+    expect([...result.current.loadedMore]).toEqual([key]);
+    expect(shape(result.current.visible)).toEqual([
+      "last root@0",
+      "replies@1",
+      "a later root@0",
+    ]);
+    await act(async () => pending[1]());
+  });
+
+  it("a failed load marks only the continuation row", async () => {
+    const { result } = threadWith(
+      jest.fn(async () => {
+        throw new Error("nope");
+      }),
+    );
+    await settle();
+    await act(async () => {
+      await result.current.loadMore(root, rest, true);
+    });
+    expect([...result.current.failedMore]).toEqual([key]);
+    expect(shape(result.current.visible)).toEqual([
+      "last root@0",
+      "replies@1",
+      "more@0",
     ]);
   });
 });

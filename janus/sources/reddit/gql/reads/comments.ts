@@ -1,8 +1,10 @@
 import type { JanusId } from "../../../../core/ids";
 import { parseId } from "../../../../core/ids";
 import { NotFoundError } from "../../../../core/errors";
+import { hangContinuation } from "../../../../core/comment-tree";
 import type { Comment } from "../../../../core/model";
 import type { Page } from "../../../../core/pagination";
+import { rid } from "../../mappers/shared";
 import { isFinal } from "../../routeMarks";
 import type { GqlCtx } from "../context";
 import { GqlSchemaError } from "../errors";
@@ -130,26 +132,24 @@ const isAbort = (e: unknown, ctx: GqlCtx) =>
   (e as Error)?.name === "AbortError" || !!ctx.signal?.aborted;
 
 /**
- * A continuation stub hangs on the last comment at its level that has no
- * loadMore of its own: there is no "more comments" row in the UI, and its
- * comments carry their parent (or none, for roots), so buildCommentTree
- * places them wherever the row was (as the page route does).
+ * The rest of a response's own level (further roots, or further replies to
+ * the comment a stub was under) is the continuation of the last comment at
+ * that level, whatever stub of its own that comment has.
  */
 function hangRest(comments: Comment[], rest: GqlLoadMoreRef | undefined) {
-  if (!rest) return;
-  const last = [...comments]
-    .reverse()
-    .find((c) => c.depth === rest.depth && !c.loadMore);
-  if (last) last.loadMore = rest;
+  if (rest)
+    hangContinuation(comments, rest, {
+      parentId: rest.parentId ? rid("comment", rest.parentId) : undefined,
+    });
 }
 
 const postFullnameOf = (postId: JanusId) =>
   asFullname("t3_", parseId(postId).nativeId);
 
 /**
- * A thread's first page. There's no pager: the further roots hang on the
- * last root as a `reddit-gql` stub, and each ref carries the sort Reddit
- * applied, so loading more keeps the order.
+ * A thread's first page. There's no pager: the further roots are the last
+ * root's continuation, a `reddit-gql` stub, and each ref carries the sort
+ * Reddit applied, so loading more keeps the order.
  */
 export async function gqlComments(
   ctx: GqlCtx,
@@ -211,7 +211,7 @@ export async function gqlComments(
 
 /**
  * The comments behind one stub, flat, starting at `ref.depth`. If Reddit
- * says the stub's level goes on, that stub hangs on the last of them.
+ * says the stub's level goes on, that stub is the last one's continuation.
  *
  * A stored cursor Reddit refuses (or answers with nothing while the stub
  * promised replies) is rebuilt once from the parent: every reply of it,

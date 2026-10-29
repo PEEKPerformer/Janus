@@ -2,9 +2,11 @@ import {
   buildCommentTree,
   countComments,
   flattenVisible,
+  hangContinuation,
+  loadMoreKey,
   type CommentNode,
 } from "../comment-tree";
-import type { Comment } from "../model";
+import type { Comment, LoadMoreRef } from "../model";
 import { buildId, dedupKey, type JanusId } from "../ids";
 import { Vote } from "../vote";
 
@@ -156,5 +158,115 @@ describe("flattenVisible", () => {
     expect(flattenVisible(forest, new Set(), new Set([a.id]))).toHaveLength(1);
     // Collapsed parents hide the load-more row too.
     expect(flattenVisible(forest, new Set([a.id]))).toHaveLength(1);
+  });
+});
+
+describe("continuations (more comments at a level)", () => {
+  const rest: LoadMoreRef = { kind: "count-only", missingCount: 40, depth: 0 };
+  const replies: LoadMoreRef = {
+    kind: "count-only",
+    missingCount: 3,
+    depth: 1,
+  };
+  const shape = (rows: ReturnType<typeof flattenVisible>) =>
+    rows.map((v) =>
+      v.continuation
+        ? `${v.comment.dedupKey}#more@${v.depth}`
+        : v.loadMore
+          ? `${v.comment.dedupKey}+replies@${v.depth}`
+          : `${v.comment.dedupKey}@${v.depth}`,
+    );
+
+  it("ends the level: after the comment's subtree and its replies row, at its own depth", () => {
+    const a = cmt("a");
+    const b = cmt("b");
+    const b1 = cmt("b1", b.id);
+    b.loadMore = replies;
+    b.continuation = rest;
+    const rows = flattenVisible(buildCommentTree([a, b, b1]), new Set());
+    expect(shape(rows)).toEqual([
+      "a@0",
+      "b@0",
+      "b1@1",
+      "b+replies@1",
+      "b#more@0",
+    ]);
+    expect(rows[4]).toMatchObject({ loadMore: rest, continuation: true });
+    expect(rows[3].continuation).toBeUndefined();
+  });
+
+  it("stays when its comment is collapsed: it belongs to the level", () => {
+    const a = cmt("a");
+    const a1 = cmt("a1", a.id);
+    a.loadMore = replies;
+    a.continuation = rest;
+    const rows = flattenVisible(buildCommentTree([a, a1]), new Set([a.id]));
+    expect(shape(rows)).toEqual(["a@0", "a#more@0"]);
+  });
+
+  it("keeps its loaded state apart from the replies row's", () => {
+    const a = cmt("a");
+    a.loadMore = replies;
+    a.continuation = rest;
+    const forest = buildCommentTree([a]);
+    const more = loadMoreKey({ comment: a, continuation: true });
+    expect(more).toBe(`${a.id}#more`);
+    expect(loadMoreKey({ comment: a })).toBe(a.id);
+    expect(shape(flattenVisible(forest, new Set(), new Set([a.id])))).toEqual([
+      "a@0",
+      "a#more@0",
+    ]);
+    expect(shape(flattenVisible(forest, new Set(), new Set([more])))).toEqual([
+      "a@0",
+      "a+replies@1",
+    ]);
+  });
+
+  it("a nested level's row sits under its parent, before the parent's next sibling", () => {
+    const a = cmt("a");
+    const a1 = cmt("a1", a.id);
+    const a2 = cmt("a2", a.id);
+    const b = cmt("b");
+    a2.continuation = { ...rest, depth: 1 };
+    // Loaded later: a3 names a as its parent, so it lands after a2.
+    const a3 = cmt("a3", a.id);
+    expect(
+      shape(flattenVisible(buildCommentTree([a, a1, a2, b]), new Set())),
+    ).toEqual(["a@0", "a1@1", "a2@1", "a2#more@1", "b@0"]);
+    expect(
+      shape(
+        flattenVisible(
+          buildCommentTree([a, a1, a2, b, a3]),
+          new Set(),
+          new Set([loadMoreKey({ comment: a2, continuation: true })]),
+        ),
+      ),
+    ).toEqual(["a@0", "a1@1", "a2@1", "a3@1", "b@0"]);
+  });
+
+  it("hangContinuation picks the level's last comment, whatever stub it has", () => {
+    const a = cmt("a");
+    const a1 = { ...cmt("a1", a.id), depth: 1 };
+    const b = cmt("b");
+    const b1 = { ...cmt("b1", b.id), depth: 1 };
+    b.loadMore = replies;
+    const flat = [a, a1, b, b1];
+    expect(hangContinuation(flat, rest)).toBe(true);
+    expect(b.continuation).toBe(rest);
+    expect(b.loadMore).toBe(replies);
+    expect(a.continuation).toBeUndefined();
+
+    // Under a given parent only, and at a given depth.
+    const nested = { ...rest, depth: 1 };
+    expect(hangContinuation(flat, nested, { parentId: a.id })).toBe(true);
+    expect(a1.continuation).toBe(nested);
+    expect(b1.continuation).toBeUndefined();
+    const other: LoadMoreRef = { ...replies, depth: 4 };
+    expect(hangContinuation(flat, other, { depth: 1 })).toBe(true);
+    expect(b1.continuation).toBe(other);
+
+    // No comment at that level: nothing to hang it on.
+    expect(hangContinuation(flat, { ...rest, depth: 2 })).toBe(false);
+    expect(hangContinuation([], rest)).toBe(false);
   });
 });

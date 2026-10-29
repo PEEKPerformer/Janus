@@ -367,7 +367,15 @@ export interface Comment extends EntityBase {
   distinguished: "moderator" | "admin" | null;
   depth: number;
   childCount: number;
+  /** This comment's replies the server didn't send. */
   loadMore?: LoadMoreRef;
+  /**
+   * More comments at this comment's own level, after it: further roots
+   * when it is the last root on the page, else further replies to its
+   * parent. Set on the last comment of its level only, so the thread shows
+   * one "more comments" row where the level ends.
+   */
+  continuation?: LoadMoreRef;
   permalinkRoute: Route;
   flair?: Flair;
   ext: SourceExt;

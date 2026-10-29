@@ -6,10 +6,15 @@ import type { LoadMoreRef } from "../../core/model";
 import { useTheme } from "../theme";
 import { INDENT_STEP, MAX_INDENT, railColor } from "./CommentItem";
 
-/** Human label for how many replies are hidden behind a load-more ref. */
-export function moreLabel(ref: LoadMoreRef): string {
+/**
+ * Human label for how many replies are hidden behind a load-more ref. A
+ * continuation (more comments at a level, not one comment's replies) reads
+ * "comments".
+ */
+export function moreLabel(ref: LoadMoreRef, continuation = false): string {
   // Reddit's app API marks replies past its depth limit, as reddit.com does.
-  if (ref.kind === "reddit-gql" && ref.tooDeep) return "Continue this thread";
+  if (!continuation && ref.kind === "reddit-gql" && ref.tooDeep)
+    return "Continue this thread";
   const n =
     ref.kind === "reddit"
       ? ref.childIds.length
@@ -18,12 +23,16 @@ export function moreLabel(ref: LoadMoreRef): string {
           ref.kind === "reddit-gql"
         ? ref.missingCount
         : 0;
-  if (n > 0) return `Load ${n} more ${n === 1 ? "reply" : "replies"}`;
-  return "Load more replies";
+  const [one, many] = continuation
+    ? ["comment", "comments"]
+    : ["reply", "replies"];
+  if (n > 0) return `Load ${n} more ${n === 1 ? one : many}`;
+  return `Load more ${many}`;
 }
 
 /**
- * A "continue thread" row for a comment whose subtree the server truncated.
+ * A "continue thread" row for a comment whose subtree the server truncated,
+ * or (`item.continuation`) for the rest of a level after its last comment.
  * Shares the comment rows' indent + rail so it reads as part of that thread;
  * a failed fetch stays on the row as "Couldn't load — tap to retry".
  */
@@ -43,14 +52,15 @@ export function LoadMoreRow({
 }) {
   const t = useTheme();
   const indent = Math.min(item.depth, MAX_INDENT);
+  const what = item.continuation ? "comments" : "replies";
   const label = failed
     ? "Couldn't load — tap to retry"
     : item.loadMore
-      ? moreLabel(item.loadMore)
+      ? moreLabel(item.loadMore, item.continuation)
       : "Load more replies";
   // Which thread level the hidden replies belong to (A29); the rail shows it
-  // visually. "tap" → "double-tap" for VoiceOver.
-  const spoken = `${failed ? "Couldn't load replies, double-tap to retry" : label}${
+  // visually. Roots aren't a reply level. "tap" → "double-tap" for VoiceOver.
+  const spoken = `${failed ? `Couldn't load ${what}, double-tap to retry` : label}${
     item.depth > 0 ? `, reply level ${item.depth + 1}` : ""
   }`;
   return (
@@ -58,7 +68,7 @@ export function LoadMoreRow({
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button"
-      accessibilityLabel={busy ? `Loading replies` : spoken}
+      accessibilityLabel={busy ? `Loading ${what}` : spoken}
       accessibilityState={{ busy, disabled: busy }}
       style={({ pressed }) => [
         styles.row,
@@ -80,7 +90,7 @@ export function LoadMoreRow({
         <ActivityIndicator
           size="small"
           color={t.colors.accentText}
-          accessibilityLabel="Loading replies"
+          accessibilityLabel={`Loading ${what}`}
         />
       ) : (
         <Ionicons
