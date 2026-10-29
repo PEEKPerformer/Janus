@@ -7,6 +7,7 @@ import { rid, rkey, richText, REDDIT_SOURCE, REDDIT_INSTANCE } from "./shared";
 
 function inboxKind(child: any): NotificationKind {
   if (child.kind === "t4") return "privateMessage";
+  if (child.data?.type === "post_reply") return "postReply";
   const subject = String(child.data?.subject ?? "").toLowerCase();
   if (subject.includes("mention")) return "mention";
   return "commentReply";
@@ -26,7 +27,10 @@ export function mapRedditNotification(child: any): Notification {
     author: author
       ? { id: rid("user", author), username: author, handle: `u/${author}` }
       : undefined,
-    subject: d.subject || d.link_title || undefined,
+    // A reply's or a mention's own subject is only "comment reply" or
+    // "username mention"; the post's title says which thread it's in, as
+    // the app API's inbox does. A private message keeps its subject.
+    subject: (child?.kind === "t1" && d.link_title) || d.subject || undefined,
     body: richText(d.body, d.body_html),
     contextRoute: d.context
       ? {
