@@ -3,6 +3,7 @@ import type { PageCursor } from "../../core/pagination";
 import { parseCursor, type ParsedCursor } from "./cursor";
 import { isFinal, isPreflight, isUpstream } from "./routeMarks";
 import {
+  defaultOrder,
   familyOf,
   isJsonHost,
   isRouteBlock,
@@ -86,6 +87,12 @@ export interface RunnerEnv {
   /** The adapter's account id: health is kept per account. */
   account: string;
   guest: boolean;
+  /**
+   * Reads take the session's built-in order (routes.ts defaultOrder), not
+   * the user's preference or a remote order. Who the session is must be
+   * asked of JSON first: only its answer carries the modhash.
+   */
+  builtInOrder?: boolean;
 }
 
 /** A list's cursor reached a method that has no route left to continue it. */
@@ -121,17 +128,17 @@ export async function runRead<T>(
   const eligible = (f: RouteFamily) =>
     !!impl(f) && (!cursor || (plan.accepts?.[f] ?? DEFAULT_ACCEPTS[f])(cursor));
 
+  const configured = env.builtInOrder
+    ? defaultOrder(plan.op, env.guest)
+    : routeOrder(plan.op, env.account);
   let order: RouteId[];
   if (plan.pinned)
     order = !impl(plan.pinned)
       ? []
       : plan.pinned === "json"
-        ? routeOrder(plan.op, env.account).filter(isJsonHost)
+        ? configured.filter(isJsonHost)
         : [plan.pinned];
-  else
-    order = routeOrder(plan.op, env.account).filter((r) =>
-      eligible(familyOf(r)),
-    );
+  else order = configured.filter((r) => eligible(familyOf(r)));
   if (!order.length) {
     if (cursor) {
       const route: RouteId =

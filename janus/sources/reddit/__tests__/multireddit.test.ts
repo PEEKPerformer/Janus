@@ -14,7 +14,9 @@ function captureAdapter(account?: AccountRef) {
       return {};
     },
   } as unknown as RedditTransport;
-  return { adapter: new RedditAdapter({ transport, account }), calls };
+  // A signed-in session has its modhash: nothing is asked for it first.
+  const auth = account && !account.isGuest ? { modhash: "mh" } : undefined;
+  return { adapter: new RedditAdapter({ transport, account, auth }), calls };
 }
 
 const alice: AccountRef = {

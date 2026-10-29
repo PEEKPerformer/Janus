@@ -5,6 +5,7 @@
  */
 import {
   ExclusiveTimeoutError,
+  heldLease,
   RequestBudget,
   type RequestLease,
 } from "../requestBudget";
@@ -119,5 +120,39 @@ describe("RequestBudget exclusive hold (account switch)", () => {
     });
     await expect(late).rejects.toBeInstanceOf(SessionSwitchError);
     lease.release();
+  });
+
+  it("the holder's own work can carry the hold past an await", async () => {
+    const h = harness();
+    const lease = await h.b.acquireExclusive();
+    // Taken synchronously inside run(), re-entered after the await.
+    const late = lease.run(() => {
+      const hold = heldLease();
+      return (async () => {
+        await Promise.resolve();
+        return hold!(() => h.req("after-await"));
+      })();
+    });
+    await expect(late).resolves.toBe("after-await");
+    // It carries nothing to anyone else, and nothing outside run().
+    await expect(h.req("sneaky")).rejects.toBeInstanceOf(SessionSwitchError);
+    expect(heldLease()).toBeUndefined();
+    lease.release();
+  });
+
+  it("a carried hold lets nothing through under the next switch's", async () => {
+    const h = harness();
+    const first = await h.b.acquireExclusive();
+    const hold = first.run(() => heldLease())!;
+    first.release();
+    // Released: the budget is open to everyone, the carrier included.
+    await expect(hold(() => h.req("after-release"))).resolves.toBe(
+      "after-release",
+    );
+    const second = await h.b.acquireExclusive();
+    await expect(hold(() => h.req("stale"))).rejects.toBeInstanceOf(
+      SessionSwitchError,
+    );
+    second.release();
   });
 });

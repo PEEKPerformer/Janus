@@ -7,6 +7,7 @@ import {
   NetworkError,
   NotAuthenticatedError,
   ParseError,
+  SessionSwitchError,
 } from "../../../core/errors";
 import { SubmissionPendingError } from "../../../core/adapter";
 import type { JanusId } from "../../../core/ids";
@@ -30,13 +31,20 @@ import {
   __resetRoutesForTests,
   noteRouteBlocked,
   setReadPreference,
+  setRouteOverrides,
 } from "../routes";
 import {
   gqlAdapter,
+  harnessToken,
   HARNESS_T2,
   postsByIdsFor,
   redditAccount,
 } from "../testing/gqlHarness";
+import {
+  RedditTransport,
+  type HttpResponse,
+  type RequestOptions,
+} from "../transport";
 
 /**
  * The adapter with Reddit's app API wired (deps.gql), through the real
@@ -373,6 +381,221 @@ describe("7. mint guards", () => {
       r.adapter.restore({ source: "reddit", sessionCookie: "", modhash: "" }),
     ).rejects.toThrow("Your Reddit session expired.");
     expect(r.gqlCalls()).toEqual([]);
+  });
+});
+
+describe("7b. who the session is", () => {
+  const ME_JSON = {
+    kind: "t2",
+    data: { name: "me", modhash: "MH", inbox_count: 0 },
+  };
+  const GET_ACCOUNT = {
+    body: { data: { identity: { redditor: { id: HARNESS_T2, name: "me" } } } },
+  };
+  const NO_MODHASH = {
+    source: "reddit",
+    sessionCookie: "",
+    modhash: "",
+  } as const;
+  const meCalls = (r: ReturnType<typeof gqlAdapter>) =>
+    r.calls.filter((c) => c.url.includes("/user/me/about"));
+
+  /** The jar's session is "me"; JSON answers while `up()`. */
+  const session = (
+    up: () => boolean,
+    json: (url: string, o: RequestOptions) => unknown = () => ({}),
+  ) =>
+    gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: (url, o) => {
+        if (!up()) return new ForbiddenError();
+        if (url.includes("/user/me/about")) return ME_JSON;
+        return json(url, o);
+      },
+      gql: { GetAccount: GET_ACCOUNT },
+    });
+
+  it("is asked of JSON first, whatever the preference or a remote order says", async () => {
+    // Only JSON's answer carries the modhash classic writes and PMs need.
+    setReadPreference("gql");
+    setRouteOverrides({ version: 1, ops: { user: ["gql", "page"] } });
+    const r = session(() => true);
+    const { secret } = await r.adapter.completeLogin({
+      mode: "webview",
+      capturedCookie: "ck",
+    });
+    expect(secret).toEqual({
+      source: "reddit",
+      sessionCookie: "ck",
+      modhash: "MH",
+    });
+    await r.adapter.restore(NO_MODHASH);
+    expect(r.gqlCalls()).toEqual([]);
+    expect(meCalls(r).map((c) => new URL(c.url).host)).toEqual([
+      "www.reddit.com",
+      "www.reddit.com",
+    ]);
+  });
+
+  it("a session the app API restored gets its modhash from JSON when a PM needs it", async () => {
+    let up = false;
+    let composed: RequestOptions | undefined;
+    const r = session(
+      () => up,
+      (url, o) => {
+        if (url.includes("/message/messages"))
+          return { data: { children: [], after: null } };
+        if (url.includes("/api/compose")) composed = o;
+        return { json: { errors: [] } };
+      },
+    );
+    await r.adapter.restore(NO_MODHASH);
+    expect(r.gqlCalls().map((c) => c.op)).toEqual(["GetAccount"]);
+
+    up = true;
+    await r.adapter.sendMessage({
+      to: rid("user", "bob") as JanusId,
+      markdown: "hi",
+    });
+    expect(composed?.auth).toEqual({ modhash: "MH" });
+    // Kept: the messages tab needs it too, and asks nothing more for it.
+    const asked = meCalls(r).length;
+    await expect(r.adapter.getInbox("messages", {})).resolves.toEqual({
+      items: [],
+      nextCursor: undefined,
+    });
+    expect(meCalls(r)).toHaveLength(asked);
+  });
+
+  it("while JSON still refuses, a write doesn't ask it again each time", async () => {
+    const r = session(() => false);
+    await r.adapter.restore(NO_MODHASH);
+    const before = meCalls(r).length;
+    for (let i = 0; i < 2; i++)
+      await expect(
+        r.adapter.sendMessage({
+          to: rid("user", "bob") as JanusId,
+          markdown: "hi",
+        }),
+      ).rejects.toBeInstanceOf(NotAuthenticatedError);
+    // One lookup (its three JSON hosts), for both PMs.
+    expect(meCalls(r).length - before).toBe(3);
+    expect(r.calls.some((c) => c.url.includes("/api/compose"))).toBe(false);
+  });
+});
+
+describe("7c. who the session is, inside an account switch's hold", () => {
+  // AccountManager runs restore and completeLogin inside the request
+  // budget's exclusive hold, which lets through only what the switch
+  // itself asks. Its JSON fallbacks and the app API's token and request
+  // go out after an await: they must still count as the switch's.
+  const ME_ABOUT = {
+    kind: "t2",
+    data: { name: "me", modhash: "MH", inbox_count: 0 },
+  };
+  const NO_MODHASH = {
+    source: "reddit",
+    sessionCookie: "",
+    modhash: "",
+  } as const;
+
+  const respond = (url: string, status: number, body: unknown) =>
+    ({
+      ok: status < 400,
+      status,
+      statusText: "",
+      url,
+      headers: { get: () => null },
+      text: async () =>
+        typeof body === "string" ? body : JSON.stringify(body),
+      json: async () => body,
+    }) as unknown as HttpResponse;
+
+  /** A real transport and budget; JSON's /user/me answers on `meHosts`. */
+  function switching(meHosts: string[]) {
+    const jar = new Map<string, string>([
+      ["reddit_session", testJwt({ sub: HARNESS_T2 })],
+      ["loid", "000000000guestloid.2.1793207000000.sig"],
+      ["csrf_token", "csrf"],
+    ]);
+    const urls: string[] = [];
+    const transport = new RedditTransport(
+      {
+        delay: async () => {},
+        fetchImpl: async (url) => {
+          urls.push(url);
+          if (url.endsWith("/svc/shreddit/token"))
+            return respond(url, 200, { token: harnessToken("user") });
+          if (url.includes("gql-fed"))
+            return respond(url, 200, {
+              data: {
+                identity: { redditor: { id: HARNESS_T2, name: "me" } },
+              },
+            });
+          if (
+            url.includes("/user/me/about") &&
+            meHosts.includes(new URL(url).host.split(".")[0])
+          )
+            return respond(url, 200, ME_ABOUT);
+          return respond(url, 403, "");
+        },
+      },
+      { maxRetries: 0 },
+    );
+    const adapter = new RedditAdapter({
+      transport,
+      webCookie: async (n) => jar.get(n),
+      gql: { clearWebCookie: async (n) => void jar.delete(n) },
+    });
+    return { adapter, transport, urls };
+  }
+
+  it("a refused host hands over to the next one", async () => {
+    const s = switching(["oauth"]);
+    const lease = await s.transport.budget.acquireExclusive();
+    try {
+      const me = await lease.run(() => s.adapter.restore(NO_MODHASH));
+      expect(me.username).toBe("me");
+    } finally {
+      lease.release();
+    }
+    expect(s.urls.map((u) => new URL(u).host)).toEqual([
+      "www.reddit.com",
+      "oauth.reddit.com",
+    ]);
+  });
+
+  it("the app API answers when JSON refuses, its token and request included", async () => {
+    setReadPreference("gql");
+    const s = switching([]);
+    const lease = await s.transport.budget.acquireExclusive();
+    try {
+      const restoring = lease.run(() => s.adapter.restore(NO_MODHASH));
+      // Everyone else is still held off while the switch asks.
+      await expect(
+        s.transport.request("https://www.reddit.com/r/pics/hot.json"),
+      ).rejects.toBeInstanceOf(SessionSwitchError);
+      const me = await restoring;
+      expect(me.username).toBe("me");
+    } finally {
+      lease.release();
+    }
+    expect(s.urls.filter((u) => u.includes("gql-fed"))).toHaveLength(1);
+    expect(s.urls.some((u) => u.endsWith("/svc/shreddit/token"))).toBe(true);
+  });
+
+  it("completeLogin too", async () => {
+    const s = switching([]);
+    const lease = await s.transport.budget.acquireExclusive();
+    try {
+      const { account } = await lease.run(() =>
+        s.adapter.completeLogin({ mode: "webview", capturedCookie: "ck" }),
+      );
+      expect(account).toEqual(redditAccount("me"));
+    } finally {
+      lease.release();
+    }
   });
 });
 

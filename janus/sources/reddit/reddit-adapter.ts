@@ -64,7 +64,12 @@ import {
   type RedditAuth,
   type RequestOptions,
 } from "./transport";
-import { priorityView, type RequestPriority } from "../../core/requestBudget";
+import {
+  heldLease,
+  priorityView,
+  type HeldLease,
+  type RequestPriority,
+} from "../../core/requestBudget";
 import { REDDIT_CAPABILITIES } from "./capabilities";
 import {
   REDDIT_INSTANCE,
@@ -84,6 +89,7 @@ import {
   reportRouteEvent,
   routedTransport,
   type HealthOp,
+  type RoutedOptions,
   type RouteOp,
   type WriteEndpoint,
 } from "./routes";
@@ -167,12 +173,38 @@ function guestAccount(): AccountRef {
 /**
  * Who restore and completeLogin read as. The adapter is still the guest
  * while they ask, but who the session is is a signed-in question: they take
- * the signed-in order (JSON first) and keep their own route health.
+ * the built-in signed-in order (JSON first, whatever the preference or a
+ * remote order says, since only JSON's answer has the modhash) and keep
+ * their own route health.
  */
 const RESTORING: RunnerEnv = {
   account: rid("user", "__restoring__"),
   guest: false,
+  builtInOrder: true,
 };
+
+/**
+ * How long a modhash lookup JSON refused waits before it's asked again
+ * (RedditAdapter.signedInAuth): a blocked JSON mustn't cost a request
+ * per write.
+ */
+const MODHASH_RETRY_MS = 5 * 60_000;
+
+/**
+ * `transport` with every request it sends inside the account switch's
+ * hold `lease`: what restore and completeLogin ask goes out even after an
+ * await. Its priority views stay inside it too.
+ */
+function leaseBound(
+  transport: RedditTransport,
+  lease: HeldLease,
+): RedditTransport {
+  const view = Object.create(transport) as RedditTransport;
+  view.request = <T = unknown>(url: string, options?: RequestOptions) =>
+    lease(() => transport.request<T>(url, options));
+  view.at = (priority) => leaseBound(transport.at(priority), lease);
+  return view;
+}
 
 /**
  * The notification ids an inbox row from the notifications page or the app
@@ -390,10 +422,17 @@ export class RedditAdapter implements SourceAdapter {
   account: AccountRef;
 
   private readonly transport: RedditTransport;
+  /** deps.transport and its routing, for {@link identityTransport}. */
+  private readonly baseTransport: RedditTransport;
+  private readonly routing: RoutedOptions;
   private readonly webCookie: (name: string) => Promise<string | undefined>;
   private readonly browser?: RedditBrowserBridge;
   private readonly csrfToken = () => this.webCookie("csrf_token");
   private auth: RedditAuth;
+  /** The shared modhash lookup in flight (signedInAuth). */
+  private modhashLookup?: Promise<void>;
+  /** A modhash lookup JSON refused: not asked again before this. */
+  private modhashRetryAt = 0;
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -418,12 +457,18 @@ export class RedditAdapter implements SourceAdapter {
     this.gqlRoute = gql;
     // Every JSON read goes through the route table (routes.ts): when Reddit
     // blocks a host for one kind of read, the next host answers.
-    this.transport = routedTransport(deps.transport, () => this.account.id, {
+    this.baseTransport = deps.transport;
+    this.routing = {
       cookie: (name) => this.webCookie(name),
       // The oauth write route's bearer: a signed-in token for this session,
       // not whatever token_v2 the jar holds (a stale or a guest one).
       bearer: gql && (() => gql.userBearer(deps.transport)),
-    });
+    };
+    this.transport = routedTransport(
+      deps.transport,
+      () => this.account.id,
+      this.routing,
+    );
     this.account = deps.account ?? guestAccount();
     this.auth = deps.auth ?? {};
     this.uploadFetch =
@@ -538,7 +583,7 @@ export class RedditAdapter implements SourceAdapter {
    * runner's hosts under the write's own health key. A write that mustn't
    * land twice is never resent by the transport either.
    */
-  private apiPost<T = any>(
+  private async apiPost<T = any>(
     path: string,
     w: { endpoint: WriteEndpoint; idempotent: boolean },
     c: RouteCall,
@@ -547,7 +592,7 @@ export class RedditAdapter implements SourceAdapter {
     return this.transport.request<T>(`${BASE}/api/${path}`, {
       method: "POST",
       requireAuth: true,
-      auth: this.auth,
+      auth: await this.signedInAuth(),
       body,
       parse: "json",
       routes: c.hosts,
@@ -558,7 +603,7 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /** A JSON read's request, sent to the runner's hosts. */
-  private getJson(
+  private async getJson(
     path: string,
     params: Record<string, string | number | undefined>,
     c: RouteCall,
@@ -566,11 +611,64 @@ export class RedditAdapter implements SourceAdapter {
   ): Promise<any> {
     return this.transport.request<any>(withParams(path, params), {
       ...options,
-      auth: this.auth,
+      auth: options.requireAuth ? await this.signedInAuth() : this.auth,
       signal: c.signal,
       routes: c.hosts,
       onRoute: c.onRoute,
     });
+  }
+
+  /**
+   * The auth for a request only a signed-in session may send, with its
+   * modhash. A session the app API restored has none: the first request
+   * that needs one asks JSON's /user/me for it, then it's kept. Callers
+   * meanwhile share that one lookup. When JSON refuses, it isn't asked
+   * again for {@link MODHASH_RETRY_MS} and the request goes without: the
+   * transport refuses it before sending, and the next route takes over.
+   */
+  private async signedInAuth(): Promise<RedditAuth> {
+    if (
+      this.signedIn &&
+      !this.auth.modhash &&
+      Date.now() >= this.modhashRetryAt
+    )
+      await (this.modhashLookup ??= this.lookUpModhash().finally(() => {
+        this.modhashLookup = undefined;
+      }));
+    return this.auth;
+  }
+
+  private async lookUpModhash(): Promise<void> {
+    const account = this.account;
+    try {
+      const me = parseUserMe(
+        await this.transport.request<any>(withParams("/user/me/about", {}), {
+          auth: this.auth,
+          // Shared by whoever needs it: a write may be waiting, so never a
+          // background caller's tier.
+          priority: "interactive",
+        }),
+      );
+      // The session changed meanwhile: the answer is someone else's.
+      if (this.account !== account) return;
+      if (
+        me.modhash &&
+        me.username.toLowerCase() === account.username.toLowerCase()
+      )
+        this.auth = { modhash: me.modhash };
+      else this.modhashRetryAt = Date.now() + MODHASH_RETRY_MS;
+    } catch (e) {
+      // Only a refusal says JSON is closed. A lost signal or a rate limit
+      // doesn't, so the next request that needs it asks again.
+      if (isRouteBlock(e) && this.account === account)
+        this.modhashRetryAt = Date.now() + MODHASH_RETRY_MS;
+    }
+  }
+
+  /** A new session: its modhash, if it has none, may be asked at once. */
+  private forgetModhashLookup(): void {
+    this.modhashLookup = undefined;
+    this.modhashRetryAt = 0;
   }
 
   // --- Feeds ----------------------------------------------------------------
@@ -1390,9 +1488,13 @@ export class RedditAdapter implements SourceAdapter {
   async completeLogin(
     input: LoginInput,
   ): Promise<{ account: AccountRef; secret: SecretBundle }> {
+    // Before the first await: only then is an account switch's hold on the
+    // stack to be taken along.
+    const lease = heldLease();
     // A new session: no token, lookup or cooldown of the last one carries over.
     this.gqlRoute?.reset();
-    const me = await this.me();
+    this.forgetModhashLookup();
+    const me = await this.me(lease);
     if (!me.isLoggedIn || !me.username) {
       throw new NotAuthenticatedError(
         "Reddit login didn't complete — please try again.",
@@ -1409,11 +1511,14 @@ export class RedditAdapter implements SourceAdapter {
 
   /** Rehydrate on launch — the cookie must already be back in the jar (RN side). */
   async restore(secret: SecretBundle): Promise<AccountRef> {
+    // Before the first await, as in completeLogin.
+    const lease = heldLease();
     if (secret.source !== "reddit")
       throw new Error("restore() got a non-reddit secret");
     this.auth = { modhash: secret.modhash };
     this.gqlRoute?.reset();
-    const me = await this.me();
+    this.forgetModhashLookup();
+    const me = await this.me(lease);
     if (!me.isLoggedIn)
       throw new NotAuthenticatedError("Your Reddit session expired.");
     if (me.modhash) this.auth = { modhash: me.modhash };
@@ -1425,18 +1530,35 @@ export class RedditAdapter implements SourceAdapter {
    * Who the cookie jar's session is (restore, completeLogin), asked while
    * the adapter is still the guest. The app API is told to expect a
    * signed-in token: by the adapter's account it would mint a guest one,
-   * whose answer reads as "session expired".
+   * whose answer reads as "session expired". Asked through
+   * {@link identityTransport}.
    */
-  private me(): Promise<ReturnType<typeof parseUserMe>> {
+  private me(lease?: HeldLease): Promise<ReturnType<typeof parseUserMe>> {
+    const self = priorityView(this, "transport", this.identityTransport(lease));
     return this.read<ReturnType<typeof parseUserMe>>(
       {
         op: "user",
         json: async (c) =>
-          parseUserMe(await this.getJson("/user/me/about", {}, c)),
-        gql: this.viaGql("user", (r, ctx) => r.account(ctx)),
+          parseUserMe(await self.getJson("/user/me/about", {}, c)),
+        gql: self.viaGql("user", (r, ctx) => r.account(ctx)),
       },
       RESTORING,
     );
+  }
+
+  /**
+   * The transport {@link me} asks through. Inside an account switch's hold
+   * (AccountManager) only the switch's own requests go out, and `run`
+   * covers only what it issues before its first await. The JSON hosts after
+   * a refused one, and the app API's token and request (which wait on
+   * cookies first), go out later: each re-enters the hold the switch was
+   * in when it called restore or completeLogin.
+   */
+  private identityTransport(lease?: HeldLease): RedditTransport {
+    const base = lease
+      ? leaseBound(this.baseTransport, lease)
+      : this.baseTransport;
+    return routedTransport(base, () => this.account.id, this.routing);
   }
 
   /**
@@ -1451,12 +1573,14 @@ export class RedditAdapter implements SourceAdapter {
     this.auth = { modhash: secret.modhash };
     this.account = account;
     this.gqlRoute?.reset();
+    this.forgetModhashLookup();
     return this.account;
   }
   async logout(): Promise<void> {
     this.auth = {};
     this.account = guestAccount();
     this.gqlRoute?.reset();
+    this.forgetModhashLookup();
   }
   async getCommunity(id: JanusId): Promise<Community> {
     const name = parseId(id).nativeId;
@@ -1614,11 +1738,11 @@ export class RedditAdapter implements SourceAdapter {
       ...more,
       endpoint: "multi",
       idempotent: true,
-      classic: () =>
+      classic: async () =>
         this.transport.request(`${BASE}/api/multi/${path}`, {
           method,
           requireAuth: true,
-          auth: this.auth,
+          auth: await this.signedInAuth(),
           body,
           parse: body ? "json" : "text",
           idempotent: true,
@@ -1636,11 +1760,11 @@ export class RedditAdapter implements SourceAdapter {
       endpoint: kind,
       idempotent: true,
       // Not under /api/, so www only.
-      classic: () =>
+      classic: async () =>
         this.transport.request(`${BASE}/${kind}`, {
           method: "POST",
           requireAuth: true,
-          auth: this.auth,
+          auth: await this.signedInAuth(),
           body: { sr_name: sr, accept: "yes" },
           parse: "text",
           idempotent: true,
@@ -2042,7 +2166,7 @@ export class RedditAdapter implements SourceAdapter {
     try {
       const listing = await this.transport.request<any>(
         withParams(`/user/${me}/submitted`, { limit: 5, sort: "new" }),
-        { requireAuth: true, auth: this.auth },
+        { requireAuth: true, auth: await this.signedInAuth() },
       );
       return new Set(
         (listing?.data?.children ?? [])
@@ -2068,7 +2192,7 @@ export class RedditAdapter implements SourceAdapter {
       try {
         const listing = await this.transport.request<any>(
           withParams(`/user/${me}/submitted`, { limit: 5, sort: "new" }),
-          { requireAuth: true, auth: this.auth },
+          { requireAuth: true, auth: await this.signedInAuth() },
         );
         const hit = (listing?.data?.children ?? []).find(
           (c: any) =>
@@ -2935,7 +3059,7 @@ export class RedditAdapter implements SourceAdapter {
     });
     const res = await this.transport.request<any>(url, {
       requireAuth: true,
-      auth: this.auth,
+      auth: await this.signedInAuth(),
       signal: page.signal,
     });
     const children: any[] = res?.data?.children ?? [];

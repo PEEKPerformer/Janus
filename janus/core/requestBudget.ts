@@ -179,7 +179,8 @@ export interface RequestLease {
   /**
    * Run `fn`; requests it issues SYNCHRONOUSLY (before its first `await`)
    * pass the hold — the switch's own `/user/me` validation. Anything else is
-   * refused until {@link release}.
+   * refused until {@link release}. Work that must ask again after an await
+   * takes the hold along with {@link heldLease}.
    */
   run<T>(fn: () => T): T;
   /** Reopen the budget. Idempotent. */
@@ -196,6 +197,33 @@ export class ExclusiveTimeoutError extends Error {
 
 /** The lease whose `run` is on the stack (requests issued now pass it). */
 let ambientLease: object | null = null;
+
+/** Runs `fn` inside a hold taken earlier: see {@link heldLease}. */
+export type HeldLease = <T>(fn: () => T) => T;
+
+/**
+ * The hold whose `run` is on the stack now, for the holder's own work to
+ * take past its awaits; undefined outside one. The switch's validation
+ * awaits cookies, a token or a refused host before its next request, and
+ * `run` only covers what it issues synchronously. Requests issued inside
+ * the returned function pass that hold, and only that one: once it is
+ * released the budget is open anyway, and under a later hold they are
+ * refused like anyone else's. Take it synchronously, at the start of the
+ * holder's work, and never hand it to anything that outlives that work.
+ */
+export function heldLease(): HeldLease | undefined {
+  const token = ambientLease;
+  if (!token) return undefined;
+  return <T>(fn: () => T): T => {
+    const prev = ambientLease;
+    ambientLease = token;
+    try {
+      return fn();
+    } finally {
+      ambientLease = prev;
+    }
+  };
+}
 
 // --- The budget --------------------------------------------------------------------
 

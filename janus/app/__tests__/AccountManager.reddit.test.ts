@@ -30,6 +30,11 @@ import {
   setOutboxAccountResolver,
 } from "../outbox";
 import { Vote } from "../../core/vote";
+import { testJwt } from "../../sources/reddit/gql/testing/jwt";
+import {
+  __resetRoutesForTests,
+  setReadPreference,
+} from "../../sources/reddit/routes";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -43,6 +48,17 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 const flush = () => new Promise<void>((r) => setImmediate(r));
+
+/** The app API's signed-in token for `who` (a guest's without one). */
+function userToken(who: string | undefined): string {
+  const now = Math.floor(Date.now() / 1000);
+  return testJwt({
+    sub: who ? "user" : "loid",
+    lid: `t2_${who ?? "guestloid"}`,
+    exp: now + 86_400,
+    iat: now,
+  });
+}
 
 // --- The fake world --------------------------------------------------------
 
@@ -80,7 +96,14 @@ interface Sent {
   jar: string | null;
 }
 
-function world() {
+interface WorldOptions {
+  /** JSON hosts that refuse `/user/me/about` (a 403), e.g. "www". */
+  refuseMeOn?: string[];
+  /** Wire Reddit's app API: it answers as the jar's session too. */
+  gql?: boolean;
+}
+
+function world(opts: WorldOptions = {}) {
   const jar = new FakeJar();
   /** Sessions Reddit still honours: cookie -> username. */
   const sessions = new Map<string, string>([
@@ -108,12 +131,23 @@ function world() {
     const gate = [...gates.keys()].find((k) => url.includes(k));
     if (gate) await new Promise<void>((r) => gates.set(gate, r));
     const who = jar.current ? sessions.get(jar.current) : undefined;
-    if (url.includes("/user/me/about"))
+    if (opts.gql && url.endsWith("/svc/shreddit/token"))
+      return json({ token: userToken(who) });
+    if (opts.gql && url.includes("gql-fed"))
+      return json({
+        data: {
+          identity: who ? { redditor: { id: `t2_${who}`, name: who } } : null,
+        },
+      });
+    if (url.includes("/user/me/about")) {
+      if (opts.refuseMeOn?.includes(new URL(url).host.split(".")[0]))
+        return json("", 403);
       return json(
         who
           ? { data: { name: who, modhash: `mh-${who}`, inbox_count: 0 } }
           : { data: {} },
       );
+    }
     return json({ data: { children: [], who: who ?? null } });
   };
 
@@ -127,7 +161,19 @@ function world() {
     { fetchImpl, budget, delay: async () => {} },
     { maxRetries: 0 },
   );
-  const adapter = new RedditAdapter({ transport });
+  const adapter = new RedditAdapter({
+    transport,
+    ...(opts.gql && {
+      // The jar's session cookie names its account, as Reddit's does.
+      webCookie: async (name: string) => {
+        const who = jar.current ? sessions.get(jar.current) : undefined;
+        return name === "reddit_session" && who
+          ? testJwt({ sub: `t2_${who}` })
+          : undefined;
+      },
+      gql: { clearWebCookie: async () => {} },
+    }),
+  });
 
   const lemmyGuest = (instance: string): SourceAdapter =>
     ({
@@ -219,6 +265,7 @@ function seed(
 }
 
 beforeEach(() => {
+  __resetRoutesForTests();
   mockStore.clear();
   clearOutbox();
   FEED_CACHE.clear();
@@ -409,6 +456,47 @@ describe("switchReddit — the serial swap", () => {
       "save:carol",
     ]);
     expect(w.adapter.account.username).toBe("carol");
+  });
+
+  it("a host that refuses the check hands over to the next, inside the hold", async () => {
+    const w = world({ refuseMeOn: ["www"] });
+    seed(w, ["alice", "bob"], "alice");
+    await w.manager.init();
+    w.sent.length = 0;
+    const result = await w.manager.switchReddit("bob");
+    expect(result).toEqual({
+      ok: true,
+      account: expect.objectContaining({ username: "bob" }),
+    });
+    expect(w.sent.map((s) => new URL(s.url).host)).toEqual([
+      "www.reddit.com",
+      "oauth.reddit.com",
+    ]);
+    expect(w.sent.every((s) => s.jar === "sess-bob")).toBe(true);
+  });
+
+  it("with 'App API' first, and JSON refusing, the app API says who it is", async () => {
+    setReadPreference("gql");
+    const w = world({ gql: true, refuseMeOn: ["www", "oauth", "old"] });
+    seed(w, ["alice", "bob"], "alice");
+    await w.manager.init();
+    expect(w.adapter.account.username).toBe("alice");
+    w.sent.length = 0;
+    const result = await w.manager.switchReddit("bob");
+    expect(result).toEqual({
+      ok: true,
+      account: expect.objectContaining({ username: "bob" }),
+    });
+    // JSON was asked first (only its answer has a modhash), then the app
+    // API, its token included: all inside the hold, all as bob.
+    expect(w.sent.map((s) => new URL(s.url).host)).toEqual([
+      "www.reddit.com",
+      "oauth.reddit.com",
+      "www.reddit.com",
+      expect.stringMatching(/gql-fed\.reddit\.com$/),
+    ]);
+    expect(w.sent[2].url).toMatch(/\/svc\/shreddit\/token$/);
+    expect(w.sent.every((s) => s.jar === "sess-bob")).toBe(true);
   });
 
   it("switching to the active account is a no-op; an unknown one is refused", async () => {
