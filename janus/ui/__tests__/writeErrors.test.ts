@@ -7,6 +7,7 @@ import {
   ForbiddenError,
   NetworkError,
   NotAuthenticatedError,
+  NotFoundError,
   RateLimitError,
 } from "../../core/errors";
 import { GqlRejectedError } from "../../sources/reddit/gql/errors";
@@ -86,13 +87,27 @@ describe("writeErrorInfo (W15)", () => {
     expect(info.message).not.toContain("CreateSubredditPost");
   });
 
-  it("reads an app API rejection without a reason as gone", () => {
+  it("says Reddit refused an app API rejection without a reason", () => {
+    // Not "That no longer exists": the thing may well be there.
     const info = writeErrorInfo(new GqlRejectedError("UpdatePost", undefined), {
       source: "reddit",
       action: "edit",
     });
-    expect(info.kind).toBe("notFound");
+    expect(info).toEqual({
+      message: "Reddit refused that",
+      kind: "other",
+      retryable: false,
+      signIn: false,
+    });
     expect(info.message).not.toContain("UpdatePost");
+    // Whitespace for a reason is no reason.
+    expect(
+      writeErrorMessage(new GqlRejectedError("UpdatePost", "  "), {
+        source: "reddit",
+      }),
+    ).toBe("Reddit refused that");
+    // A plain not-found still reads as gone.
+    expect(writeErrorInfo(new NotFoundError("gone")).kind).toBe("notFound");
   });
 
   it("never offers a retry for a pending (already-made) submission", () => {

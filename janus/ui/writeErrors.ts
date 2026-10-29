@@ -16,6 +16,7 @@
 import { InstanceMismatchError, SubmissionPendingError } from "../core/adapter";
 import { JanusError, isConnectivityError } from "../core/errors";
 import type { SourceKind } from "../core/ids";
+import { GqlRejectedError } from "../sources/reddit/gql/errors";
 
 export type WriteAction =
   | "post"
@@ -268,6 +269,15 @@ export function writeErrorInfo(
       signIn: false,
     };
   }
+  // Without its words, an app API rejection is a refusal. It is a
+  // NotFoundError by class, but what was refused may well still be there.
+  if (e instanceof GqlRejectedError)
+    return {
+      message: "Reddit refused that",
+      kind: "other",
+      retryable: false,
+      signIn: false,
+    };
 
   if (e instanceof JanusError && e.code === "FORBIDDEN")
     return {
