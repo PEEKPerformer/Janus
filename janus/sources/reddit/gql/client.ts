@@ -1,4 +1,4 @@
-import { NetworkError } from "../../../core/errors";
+import { NetworkError, SessionSwitchError } from "../../../core/errors";
 import {
   ambientPriority,
   RequestDeferredError,
@@ -280,6 +280,7 @@ export class GqlClient {
     priority: RequestPriority,
   ): Promise<RawResponse> {
     const loid = await this.loidFor(token);
+    this.assertSendable(op, token);
     const res = await transport.request<RawResponse>(GQL_HOST_URLS[host], {
       method: "POST",
       rawBody: JSON.stringify({
@@ -305,6 +306,19 @@ export class GqlClient {
     });
     if (!loid) this.learnLoid(res, token);
     return res;
+  }
+
+  /**
+   * The token about to go out, checked after the last wait before sending:
+   * it is from the session in place (else a SessionSwitchError: a call
+   * started before a logout or a switch never lands under the next one),
+   * and a write or a signed-in read only ever goes with a signed-in token.
+   * A guest token answers some writes `ok: true` while doing nothing.
+   */
+  private assertSendable(op: ResolvedGqlOp, token: WebToken): void {
+    if (!this.tokens.isCurrent(token)) throw new SessionSwitchError();
+    if ((op.kind === "mutation" || op.auth === "user") && token.kind !== "user")
+      throw preflight(new GqlAuthError(op.name));
   }
 
   /** The jar's loid, else one gql-fed named for this token's lid. */

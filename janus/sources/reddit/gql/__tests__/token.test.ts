@@ -402,6 +402,74 @@ describe("WebTokenManager.get", () => {
     expect(await www.tokens.get(www.t)).toMatchObject({ kind: "guest" });
   });
 
+  it("a logout during the jar read: SessionSwitchError, never a guest token for the old account", async () => {
+    // The race harness: get() as a signed-in account; the logout (account
+    // gone, jar cleared, reset) lands while it reads token_v2.
+    let account = ME;
+    const jar = new Map([["reddit_session", SESSION]]);
+    let onTokenRead: (() => void) | undefined;
+    const tokens = new WebTokenManager({
+      webCookie: async (name) => {
+        if (name === "token_v2" && onTokenRead) {
+          const hook = onTokenRead;
+          onTokenRead = undefined;
+          hook();
+        }
+        return jar.get(name);
+      },
+      clearWebCookie: async (name) => {
+        jar.delete(name);
+      },
+      account: () => account,
+      now: () => NOW,
+    });
+    const urls: string[] = [];
+    const t = new RedditTransport({
+      userAgent: "u",
+      delay: async () => {},
+      now: () => NOW,
+      fetchImpl: async (url): Promise<HttpResponse> => {
+        urls.push(url);
+        const text = JSON.stringify({ token: GUEST_TOKEN });
+        return {
+          ok: true,
+          status: 200,
+          statusText: "200",
+          url,
+          headers: { get: () => null },
+          text: async () => text,
+          json: async () => JSON.parse(text),
+        };
+      },
+    });
+    onTokenRead = () => {
+      account = GUEST;
+      jar.clear();
+      tokens.reset();
+    };
+    await expect(tokens.get(t)).rejects.toBeInstanceOf(SessionSwitchError);
+    // Nothing minted for the old session, nothing kept under its key.
+    expect(urls).toEqual([]);
+    account = ME;
+    expect(tokens.snapshot().kind).toBeUndefined();
+  });
+
+  it("a reset between the mint's requests: the next one never goes out", async () => {
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      svc: () => ({ text: loadGqlFixture("SvcShredditToken-guest") }),
+    });
+    const release = www.hold();
+    const pending = www.tokens.get(www.t);
+    await tick();
+    www.tokens.reset();
+    release();
+    await expect(pending).rejects.toBeInstanceOf(SessionSwitchError);
+    // The guest answer from /svc/shreddit/token, and no graphql mint after.
+    expect(www.mints()).toEqual([SVC]);
+  });
+
   it("reset() during a mint: SessionSwitchError, nothing kept", async () => {
     const www = fakeWww({});
     const release = www.hold();
@@ -494,6 +562,36 @@ describe("WebTokenManager.get", () => {
     expect(g).toBeInstanceOf(GqlAuthError);
   });
 
+  it("never takes the hidden browser's token when reddit_session can't be read", async () => {
+    // The hidden browser keeps its own cookies: its token may be another
+    // account's, and with no readable session there is nothing to check it
+    // against.
+    const browserMint = jest.fn(async () => USER_TOKEN);
+    const jars: Record<string, string>[] = [
+      { reddit_session: "12345%2C2026-10-28T00%3A00%3A00%2Cabc" },
+      {},
+    ];
+    for (const jar of jars) {
+      const www = fakeWww({ account: ME, jar, browserMint });
+      const e = await www.tokens.get(www.t).catch((x) => x);
+      expect(e).toBeInstanceOf(GqlAuthError);
+      expect(isPreflight(e)).toBe(true);
+      expect(www.tokens.snapshot().kind).toBeUndefined();
+    }
+    expect(browserMint).not.toHaveBeenCalled();
+  });
+
+  it("refuses the hidden browser's token for another account than reddit_session's", async () => {
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      browserMint: async () => jwt({ sub: "user", lid: "t2_other" }),
+    });
+    const e = await www.tokens.get(www.t).catch((x) => x);
+    expect(e).toMatchObject({ reason: "wrong_account" });
+    expect(isPreflight(e)).toBe(true);
+  });
+
   it("asks the hidden browser last, signed in only", async () => {
     const browserMint = jest.fn(async () => USER_TOKEN);
     const www = fakeWww({
@@ -519,6 +617,17 @@ describe("WebTokenManager.refresh", () => {
     www.advance(10_000);
     await expect(www.tokens.refresh(www.t, token)).rejects.toBeInstanceOf(
       TokenRejectedRecentlyError,
+    );
+    expect(www.mints()).toEqual([SVC]);
+  });
+
+  it("a token from before a reset: SessionSwitchError, nothing minted", async () => {
+    const www = fakeWww({});
+    const token = await www.tokens.get(www.t);
+    www.advance(61_000);
+    www.tokens.reset();
+    await expect(www.tokens.refresh(www.t, token)).rejects.toBeInstanceOf(
+      SessionSwitchError,
     );
     expect(www.mints()).toEqual([SVC]);
   });

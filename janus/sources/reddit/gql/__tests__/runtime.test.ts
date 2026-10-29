@@ -1,5 +1,9 @@
 import type { AccountRef } from "../../../../core/adapter";
-import { NotAuthenticatedError, NotFoundError } from "../../../../core/errors";
+import {
+  NotAuthenticatedError,
+  NotFoundError,
+  SessionSwitchError,
+} from "../../../../core/errors";
 import type { Post } from "../../../../core/model";
 import { REDDIT_INSTANCE, rid } from "../../mappers/shared";
 import { isFinal, isPreflight } from "../../routeMarks";
@@ -15,7 +19,7 @@ import { GqlRateWindow } from "../rateWindow";
 import { createGqlRuntime, type GqlCtxOptions } from "../runtime";
 import { loadGqlFixture } from "../testing/fixtures";
 import { testJwt } from "../testing/jwt";
-import type { WebToken, WebTokenManager } from "../token";
+import { WebTokenManager, type WebToken } from "../token";
 
 beforeEach(() => __resetGqlRegistryForTests());
 
@@ -147,6 +151,7 @@ function clientHanding(value: string) {
     const tokens = {
       get: async () => token,
       refresh: async () => token,
+      isCurrent: () => true,
       userBearer: async () => value,
       reset: () => {},
       snapshot: () => ({ mintFailures: 0 }),
@@ -254,6 +259,94 @@ describe("ctx.mutate: the signed-in check", () => {
     const [call] = r.gqlCalls();
     expect(JSON.parse(call.req.body!).variables).toEqual(saved);
     expect(call.req.headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("a logout between the check and the send: nothing goes out (the race harness)", async () => {
+    let account: AccountRef = ME;
+    const jar = new Map([["reddit_session", SESSION]]);
+    let onTokenRead: (() => void) | undefined;
+    let svcFails = true;
+    const bearers: string[] = [];
+    const reply = (url: string, status: number, body: unknown) => {
+      const text = JSON.stringify(body);
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: String(status),
+        url,
+        headers: { get: () => null },
+        text: async () => text,
+        json: async () => JSON.parse(text),
+      };
+    };
+    const t = new RedditTransport({
+      userAgent: "test-ua",
+      delay: async () => {},
+      now: () => NOW,
+      fetchImpl: async (url, req) => {
+        if (url.endsWith("/svc/shreddit/token"))
+          return svcFails
+            ? reply(url, 500, {})
+            : reply(url, 200, { token: GUEST_TOKEN });
+        if (url.endsWith("/svc/shreddit/graphql")) return reply(url, 400, {});
+        bearers.push(req.headers.Authorization);
+        return reply(url, 200, { data: { updatePostSaveState: { ok: true } } });
+      },
+    });
+    const tokens = new WebTokenManager({
+      webCookie: async (name) => {
+        if (name === "token_v2" && onTokenRead) {
+          const hook = onTokenRead;
+          onTokenRead = undefined;
+          hook();
+        }
+        return jar.get(name);
+      },
+      clearWebCookie: async (name) => {
+        jar.delete(name);
+      },
+      account: () => account,
+      now: () => NOW,
+    });
+    const runtime = createGqlRuntime({
+      webCookie: async (name) => jar.get(name),
+      clearWebCookie: async () => {},
+      account: () => account,
+      onEvent: () => {},
+      now: () => NOW,
+      client: new GqlClient({
+        tokens,
+        window: new GqlRateWindow(() => NOW),
+        loid: async () => undefined,
+        account: () => account,
+        now: () => NOW,
+      }),
+    });
+    // An earlier mint failed, so this account's mint is cooling down; then
+    // a valid user token lands in the jar.
+    await tokens.get(t).catch(() => undefined);
+    jar.set("token_v2", USER_TOKEN);
+    // mutate's check takes the jar's token. Before the send asks again,
+    // another request's refresh drops it (its mint is cooling), and the
+    // logout lands while the send reads the jar.
+    const get = tokens.get.bind(tokens);
+    let gets = 0;
+    tokens.get = async (tt, o) => {
+      if (++gets === 2) {
+        await tokens.refresh(t, await get(tt, o)).catch(() => undefined);
+        onTokenRead = () => {
+          account = GUEST;
+          jar.clear();
+          svcFails = false;
+          runtime.reset();
+        };
+      }
+      return get(tt, o);
+    };
+    const ctx = runtime.ctx(t, ctxOptions("write:save"));
+    const e = await ctx.mutate("UpdatePostSaveState", saved).catch((x) => x);
+    expect(e).toBeInstanceOf(SessionSwitchError);
+    expect(bearers).toEqual([]);
   });
 
   it("Reddit's rejection is final", async () => {

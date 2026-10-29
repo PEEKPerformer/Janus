@@ -23,10 +23,14 @@ import { GqlAuthError, GqlForbiddenError } from "./errors";
  *
  * What keeps it safe:
  *  - A token is kept per account (and epoch), so one account's token never
- *    goes out for another. `reset()` on every account change drops them, and
- *    a mint that resolves after a reset is thrown away.
+ *    goes out for another. `reset()` on every account change drops them;
+ *    a get() or mint a reset overtakes ends in a SessionSwitchError and
+ *    keeps nothing, and the client won't send a token from before one
+ *    (`isCurrent`).
  *  - A signed-in account never uses a guest token: the session behind it
  *    is dead, and every read would quietly be the logged-out one.
+ *  - The hidden browser's token is taken only for reddit_session's
+ *    account, and never when that cookie can't be read.
  *  - Nothing loops: one mint at a time per account, one csrf retry, no
  *    refresh for a token under a minute old (a rejection that soon is the
  *    edge, not the token), and a cooldown of 2, 10, then 30 minutes after
@@ -188,7 +192,12 @@ export class WebTokenManager {
     this.now = deps.now ?? Date.now;
   }
 
-  /** A fresh token for the current account: memory, then the jar, then a mint. */
+  /**
+   * A fresh token for the current account: memory, then the jar, then a
+   * mint. The account it is for is read once, at the start; a reset while
+   * it waits on the jar or a mint is a SessionSwitchError, so a token for
+   * the next session never comes back under this one's key.
+   */
   async get(t: RedditTransport, o: MintOptions = {}): Promise<WebToken> {
     const epoch = this.epoch;
     const acct = this.deps.account();
@@ -196,12 +205,14 @@ export class WebTokenManager {
     const wantUser = !!o.expectUser || !acct.isGuest;
     const hit = this.fresh(key);
     if (hit) return hit;
-    const inFlight = this.pending.get(this.slot(key));
+    const inFlight = this.pending.get(this.slot(key, epoch));
     if (inFlight) return inFlight;
     const jar = await this.cookie("token_v2");
+    this.assertEpoch(epoch);
     const found = await this.fromJar(jar, key, wantUser, epoch);
     if (found) return found;
-    return this.mint(t, key, wantUser, !!jar, o, "token_minted");
+    this.assertEpoch(epoch);
+    return this.mint(t, key, wantUser, !!jar, o, epoch, "token_minted");
   }
 
   /**
@@ -214,9 +225,13 @@ export class WebTokenManager {
     failed: WebToken,
     o: MintOptions = {},
   ): Promise<WebToken> {
+    const epoch = this.epoch;
+    // The refused token belongs to a session that has ended: whatever
+    // asked for it was for that session too.
+    if (failed.epoch !== epoch) throw new SessionSwitchError();
     const acct = this.deps.account();
     const key = o.expectUser ? EXPECT_USER : acct.id;
-    const inFlight = this.pending.get(this.slot(key));
+    const inFlight = this.pending.get(this.slot(key, epoch));
     if (inFlight) return inFlight;
     const hit = this.fresh(key);
     if (hit && hit.value !== failed.value) return hit;
@@ -227,7 +242,7 @@ export class WebTokenManager {
       throw new TokenRejectedRecentlyError();
     this.cached.delete(key);
     const wantUser = !!o.expectUser || !acct.isGuest;
-    return this.mint(t, key, wantUser, true, o, "token_refreshed");
+    return this.mint(t, key, wantUser, true, o, epoch, "token_refreshed");
   }
 
   /**
@@ -243,6 +258,14 @@ export class WebTokenManager {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Whether `token` is from the session now in place (no reset since it was
+   * handed out). One that isn't must not be sent.
+   */
+  isCurrent(token: WebToken): boolean {
+    return token.epoch === this.epoch;
   }
 
   /** The account changed: drop every token, mint and cooldown. */
@@ -275,8 +298,13 @@ export class WebTokenManager {
     };
   }
 
-  private slot(key: string): string {
-    return `${this.epoch}|${key}`;
+  private slot(key: string, epoch: number): string {
+    return `${epoch}|${key}`;
+  }
+
+  /** A reset since `epoch`: the session the caller asked for has ended. */
+  private assertEpoch(epoch: number): void {
+    if (this.epoch !== epoch) throw new SessionSwitchError();
   }
 
   private fresh(key: string): WebToken | undefined {
@@ -301,7 +329,7 @@ export class WebTokenManager {
     const kind = tokenKind(claims);
     const lid = claims.lid ?? "";
     if (!(await this.fits(value, kind, lid, key, wantUser))) return undefined;
-    if (this.epoch !== epoch) throw new SessionSwitchError();
+    this.assertEpoch(epoch);
     const ours = this.minted?.value === value ? this.minted : undefined;
     const token: WebToken = {
       value,
@@ -343,16 +371,21 @@ export class WebTokenManager {
     return lid === sub;
   }
 
-  /** One mint per epoch + key at a time; later callers share it. */
+  /**
+   * One mint per epoch + key at a time; later callers share it. `epoch` is
+   * the caller's: a mint for a session that has ended never starts.
+   */
   private mint(
     t: RedditTransport,
     key: string,
     wantUser: boolean,
     clearJar: boolean,
     o: MintOptions,
+    epoch: number,
     outcome: "token_minted" | "token_refreshed",
   ): Promise<WebToken> {
-    const slot = this.slot(key);
+    if (this.epoch !== epoch) return Promise.reject(new SessionSwitchError());
+    const slot = this.slot(key, epoch);
     const inFlight = this.pending.get(slot);
     if (inFlight) return inFlight;
     const run: Promise<WebToken> = this.mintOnce(
@@ -361,6 +394,7 @@ export class WebTokenManager {
       wantUser,
       clearJar,
       o,
+      epoch,
       outcome,
     ).finally(() => {
       if (this.pending.get(slot) === run) this.pending.delete(slot);
@@ -369,15 +403,22 @@ export class WebTokenManager {
     return run;
   }
 
+  /**
+   * The mint itself, for the session of `epoch`: after each step that
+   * waits, a reset ends it with a SessionSwitchError, so nothing more goes
+   * out for that session and nothing it gets is kept.
+   */
   private async mintOnce(
     t: RedditTransport,
     key: string,
     wantUser: boolean,
     clearJar: boolean,
     o: MintOptions,
+    epoch: number,
     outcome: "token_minted" | "token_refreshed",
   ): Promise<WebToken> {
-    const epoch = this.epoch;
+    const live = () => this.assertEpoch(epoch);
+    live();
     const cooling = this.cooldowns.get(key);
     if (cooling && this.now() < cooling.until)
       throw preflight(
@@ -392,20 +433,37 @@ export class WebTokenManager {
       const c = tokenClaims(v);
       return !!c && (!wantUser || tokenKind(c) === "user");
     };
-    let value = await this.svcToken(t, o.signal);
+    let value = await this.svcToken(t, live, o.signal);
+    live();
     if (!usable(value)) {
       // The first answer may have set a guest token: Hydra's way only mints
       // when the request carries none.
       await this.clear("token_v2");
+      live();
       value = (await this.graphqlMint(t, o.signal)) ?? value;
+      live();
     }
     const browserMint = this.deps.browserMint;
-    if (!usable(value) && wantUser && browserMint)
-      value =
-        (await Promise.resolve()
-          .then(browserMint)
-          .catch(() => undefined)) ?? value;
-    if (this.epoch !== epoch) throw new SessionSwitchError();
+    let fromBrowser = false;
+    // The hidden browser keeps its own cookies, so its token may be another
+    // account's. Like fits(), it is taken only when reddit_session says
+    // whose session the jar holds (compared below).
+    if (
+      !usable(value) &&
+      wantUser &&
+      browserMint &&
+      sessionAccountId(await this.cookie("reddit_session"))
+    ) {
+      live();
+      const minted = await Promise.resolve()
+        .then(browserMint)
+        .catch(() => undefined);
+      if (minted) {
+        value = minted;
+        fromBrowser = true;
+      }
+    }
+    live();
 
     const claims = tokenClaims(value);
     if (!value || claims?.exp === undefined) {
@@ -436,9 +494,11 @@ export class WebTokenManager {
       );
     }
     if (nowUser) {
-      // The hidden browser's store can hold another account than the jar.
+      // The hidden browser's store can hold another account than the jar,
+      // and with no readable session its token can't be checked at all.
       const sub = sessionAccountId(await this.cookie("reddit_session"));
-      if (sub && claims.lid !== sub) {
+      live();
+      if (sub ? claims.lid !== sub : fromBrowser) {
         this.emit({
           kind: "token",
           outcome: "token_failed",
@@ -475,13 +535,18 @@ export class WebTokenManager {
     return token;
   }
 
-  /** The token from `/svc/shreddit/token`'s body, retrying a stale csrf once. */
+  /**
+   * The token from `/svc/shreddit/token`'s body, retrying a stale csrf once.
+   * `live` throws once the session it is for has ended.
+   */
   private async svcToken(
     t: RedditTransport,
+    live: () => void,
     signal?: AbortSignal,
   ): Promise<string | undefined> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const csrf = (await this.cookie("csrf_token")) ?? "";
+      live();
       const res = await this.post(
         t,
         "/svc/shreddit/token",

@@ -1,4 +1,8 @@
-import { isConnectivityError, NetworkError } from "../../../../core/errors";
+import {
+  isConnectivityError,
+  NetworkError,
+  SessionSwitchError,
+} from "../../../../core/errors";
 import { RequestDeferredError } from "../../../../core/requestBudget";
 import { rid } from "../../mappers/shared";
 import { isPreflight, isRefused, isUpstream } from "../../routeMarks";
@@ -25,7 +29,7 @@ import {
 import { GqlRateWindow } from "../rateWindow";
 import { loadGqlFixture } from "../testing/fixtures";
 import { testJwt } from "../testing/jwt";
-import { WebTokenManager } from "../token";
+import { WebTokenManager, type WebToken } from "../token";
 
 beforeEach(() => __resetGqlRegistryForTests());
 
@@ -667,6 +671,78 @@ describe("GqlClient.run", () => {
       .catch(() => undefined);
     expect(seen.map((e) => e.outcome)).toEqual(["hash_dead"]);
     expect(r.events).toEqual([]);
+  });
+});
+
+describe("the token an op goes out with", () => {
+  /**
+   * A client whose token manager hands out `token` as if it had checked it,
+   * and says whether it is from the current session.
+   */
+  function handing(
+    token: Partial<WebToken>,
+    opts: {
+      current?: boolean;
+      account?: { id: string; isGuest: boolean };
+    } = {},
+  ) {
+    const r = fakeReddit({
+      account: opts.account ?? ME,
+      gql: (b) =>
+        b.operationName === "GetSubredditRules"
+          ? { file: "GetSubredditRules-pics" }
+          : { body: { data: { updatePostSaveState: { ok: true } } } },
+    });
+    const handed: WebToken = {
+      value: USER_TOKEN,
+      kind: "user",
+      lid: "t2_me",
+      expiresAt: NOW + 86_400_000,
+      accountId: ME.id,
+      epoch: 0,
+      ...token,
+    };
+    const tokens = {
+      get: async () => handed,
+      refresh: async () => handed,
+      isCurrent: () => opts.current ?? true,
+    } as unknown as WebTokenManager;
+    const client = new GqlClient({
+      tokens,
+      window: new GqlRateWindow(() => NOW),
+      loid: async () => undefined,
+      account: () => opts.account ?? ME,
+    });
+    return { ...r, client };
+  }
+  const saved = { input: { postId: "t3_0", saveState: "SAVED" } };
+
+  it("a guest token never carries a write or a signed-in read", async () => {
+    const r = handing({ value: GUEST_TOKEN, kind: "guest" });
+    for (const [op, vars] of [
+      ["UpdatePostSaveState", saved],
+      ["GetAccount", {}],
+    ] as const) {
+      const e = await r.client.run(r.t, op, vars).catch((x) => x);
+      expect(e).toBeInstanceOf(GqlAuthError);
+      expect(isPreflight(e)).toBe(true);
+    }
+    expect(r.gqlCalls()).toHaveLength(0);
+    // A read anyone may make still goes out with it.
+    await r.client.run(r.t, "GetSubredditRules", pics);
+    expect(r.gqlCalls()).toHaveLength(1);
+  });
+
+  it("a token from before the account changed is never sent", async () => {
+    const r = handing({}, { current: false });
+    for (const [op, vars] of [
+      ["UpdatePostSaveState", saved],
+      ["GetSubredditRules", pics],
+    ] as const) {
+      const e = await r.client.run(r.t, op, vars).catch((x) => x);
+      expect(e).toBeInstanceOf(SessionSwitchError);
+    }
+    expect(r.gqlCalls()).toHaveLength(0);
   });
 });
 
