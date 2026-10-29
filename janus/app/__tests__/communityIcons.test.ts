@@ -23,7 +23,7 @@ const ICON = (name: string) => `https://styles.redditmedia.com/${name}.png`;
 
 type IconsFn = (
   ids: JanusId[],
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; notAsked?: (ids: JanusId[]) => void },
 ) => Promise<Record<string, string | null>>;
 
 function fakeAdapter(impl: IconsFn, instance = "www.reddit.com") {
@@ -264,6 +264,68 @@ describe("community icon resolver", () => {
     await flushBatch();
     expect(tiers).toEqual(["background"]);
     expect(base.getCommunityIcons).toHaveBeenCalledTimes(1);
+  });
+
+  it("ids the adapter didn't get to wait for its next batch, uncached", async () => {
+    // Like Reddit's app API: a few names a call, the rest handed back.
+    const adapter = fakeAdapter(async (ids, opts) => {
+      opts?.notAsked?.(ids.slice(2));
+      return Object.fromEntries(
+        ids.slice(0, 2).map((id) => [id, ICON(id.split(":")[3])]),
+      );
+    });
+    const names = ["a", "b", "c", "d", "e"];
+    const heard = names.map(() => jest.fn());
+    names.forEach((n, i) => requestCommunityIcon(adapter, rid(n), heard[i]));
+    await flushBatch();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(1);
+    expect(heard[0]).toHaveBeenCalledWith(ICON("a"));
+    expect(heard[1]).toHaveBeenCalledWith(ICON("b"));
+    expect(heard[2]).not.toHaveBeenCalled();
+    // Not asked isn't "couldn't tell": nothing is cached for it.
+    expect(peekCommunityIcon(rid("c"))).toBeUndefined();
+
+    // The next batch asks them, once the origin may flush again.
+    jest.advanceTimersByTime(MIN_BATCH_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(adapter.getCommunityIcons.mock.calls[1][0]).toEqual([
+      rid("c"),
+      rid("d"),
+      rid("e"),
+    ]);
+    jest.advanceTimersByTime(MIN_BATCH_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(3);
+    names.forEach((n, i) => expect(heard[i]).toHaveBeenCalledWith(ICON(n)));
+  });
+
+  it("a call that asked nothing at all can't send them round again", async () => {
+    const adapter = fakeAdapter(async (ids, opts) => {
+      opts?.notAsked?.(ids);
+      return {};
+    });
+    const heard = jest.fn();
+    requestCommunityIcon(adapter, rid("a"), heard);
+    await flushBatch();
+    jest.advanceTimersByTime(MIN_BATCH_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith(undefined);
+    expect(peekCommunityIcon(rid("a"))).toEqual({ icon: undefined });
+  });
+
+  it("an id handed back is dropped when its last waiter leaves", async () => {
+    const adapter = fakeAdapter(async (ids, opts) => {
+      opts?.notAsked?.(ids.slice(1));
+      return { [ids[0]]: ICON("a") };
+    });
+    requestCommunityIcon(adapter, rid("a"), jest.fn());
+    const cancel = requestCommunityIcon(adapter, rid("b"), jest.fn());
+    await flushBatch();
+    cancel();
+    jest.advanceTimersByTime(MIN_BATCH_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(adapter.getCommunityIcons).toHaveBeenCalledTimes(1);
   });
 
   it("an adapter without getCommunityIcons resolves to nothing", async () => {

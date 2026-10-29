@@ -1289,6 +1289,25 @@ describe("every other read has an app API route", () => {
     expect(r.jsonCalls()).toEqual([]);
   });
 
+  it("icons past what one app API call asks go back to the caller", async () => {
+    const r = gqlAdapter({
+      gql: { SubredditInfoByName: "SubredditInfoByName-pics" },
+    });
+    const ids = Array.from(
+      { length: 12 },
+      (_, i) => rid("community", `sub${i}`) as JanusId,
+    );
+    const later: JanusId[] = [];
+    const icons = await r.adapter.getCommunityIcons(ids, {
+      notAsked: (x) => later.push(...x),
+    });
+    // One name a request, ten a call: the last two weren't asked at all,
+    // so the resolver's next batch asks them rather than marking them.
+    expect(Object.keys(icons)).toEqual(ids.slice(0, 10));
+    expect(later).toEqual(ids.slice(10));
+    expect(r.gqlCalls()).toHaveLength(10);
+  });
+
   it("community search continues its own g: cursor", async () => {
     const r = gqlAdapter({
       gql: {

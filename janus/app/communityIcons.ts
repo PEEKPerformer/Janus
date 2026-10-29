@@ -25,7 +25,9 @@ import { atPriority } from "../core/requestBudget";
  * Entries carry their own TTL: a known icon lives a week, "has no icon" a
  * day, and a failed/unknown lookup only {@link FAILURE_TTL_MS} so a flaky
  * network can't pin a community iconless — but also can't trigger a refetch
- * on every re-render.
+ * on every re-render. An id the adapter says it didn't look up (Reddit's
+ * app API asks a few names a call) is neither: it waits, uncached, for the
+ * lane's next batch.
  */
 
 export const COMMUNITY_ICON_CACHE: SwrCache = createSwrCache(
@@ -150,8 +152,19 @@ export function seedCommunityIcons(
 
 // --- Network resolution ------------------------------------------------------
 
+/**
+ * SourceAdapter.getCommunityIcons, plus `notAsked`: an adapter that looks
+ * up only some ids a call names the rest there. They're absent from its
+ * result like an id it couldn't tell about, but they were never asked, so
+ * they go to the next batch instead of the failure TTL. Adapters that
+ * always look up every id ignore it.
+ */
+type IconLookup = (
+  ids: JanusId[],
+  opts?: { signal?: AbortSignal; notAsked?: (ids: JanusId[]) => void },
+) => Promise<Record<string, string | null>>;
 type IconAdapter = Pick<SourceAdapter, "source" | "instance"> & {
-  getCommunityIcons?: SourceAdapter["getCommunityIcons"];
+  getCommunityIcons?: IconLookup;
 };
 type Listener = (icon: string | undefined) => void;
 
@@ -208,15 +221,24 @@ async function runBatch(adapter: IconAdapter, batch: Batch) {
   if (live.length === 0 || batch.controller.signal.aborted) return;
   const ids = live.map((k) => pending.get(k)!.id);
   const now = Date.now;
+  const notAsked = new Set<string>();
   try {
     // Cosmetic and deferrable: background tier of the origin's budget.
     const result = await atPriority(adapter, "background").getCommunityIcons!(
       ids,
-      { signal: batch.controller.signal },
+      {
+        signal: batch.controller.signal,
+        notAsked: (later) => {
+          for (const id of later) notAsked.add(communityIconKey(id));
+        },
+      },
     );
     const byKey = new Map<string, string | null>();
     for (const [id, icon] of Object.entries(result ?? {}))
       byKey.set(communityIconKey(id), icon);
+    // A call that looked up nothing at all can't hand its ids back: they'd
+    // go round forever.
+    const progressed = live.some((k) => !notAsked.has(k));
     for (const key of live) {
       const id = pending.get(key)?.id ?? key;
       if (byKey.has(key)) {
@@ -228,6 +250,8 @@ async function runBatch(adapter: IconAdapter, batch: Batch) {
           writeEntry(id, null, NO_ICON_TTL_MS, now());
           settle(key, undefined);
         }
+      } else if (progressed && notAsked.has(key)) {
+        requeue(adapter, key, batch);
       } else {
         writeEntry(id, null, FAILURE_TTL_MS, now());
         settle(key, undefined);
@@ -245,6 +269,41 @@ async function runBatch(adapter: IconAdapter, batch: Batch) {
       settle(key, undefined);
     }
   }
+}
+
+/**
+ * An id the adapter didn't look up goes back in its lane's queue for the
+ * next batch, its waiters still waiting. Only if it is still this batch's:
+ * a waiter that left has dropped it.
+ */
+function requeue(adapter: IconAdapter, key: string, batch: Batch) {
+  const p = pending.get(key);
+  if (p?.batch !== batch) return;
+  p.batch = undefined;
+  const lane = laneFor(adapter);
+  lane.queued.set(key, p);
+  scheduleFlush(lane);
+}
+
+function laneFor(adapter: IconAdapter): Lane {
+  const lk = laneKey(adapter);
+  let lane = lanes.get(lk);
+  if (!lane) {
+    lane = { adapter, queued: new Map() };
+    lanes.set(lk, lane);
+  }
+  return lane;
+}
+
+/** Flush the lane after the coalescing window, and not sooner than its interval. */
+function scheduleFlush(lane: Lane) {
+  if (lane.timer) return;
+  const sinceLast =
+    lane.lastFlushAt === undefined ? Infinity : Date.now() - lane.lastFlushAt;
+  lane.timer = setTimeout(
+    () => flush(lane),
+    Math.max(BATCH_DELAY_MS, MIN_BATCH_INTERVAL_MS - sinceLast),
+  );
 }
 
 function flush(lane: Lane) {
@@ -289,23 +348,10 @@ export function requestCommunityIcon(
   if (!p) {
     p = { id, waiters: new Set() };
     pending.set(key, p);
-    const lk = laneKey(adapter);
-    let lane = lanes.get(lk);
-    if (!lane) {
-      lane = { adapter, queued: new Map() };
-      lanes.set(lk, lane);
-    }
+    const lane = laneFor(adapter);
     lane.adapter = adapter; // latest instance (account switches)
     lane.queued.set(key, p);
-    if (!lane.timer) {
-      const l = lane;
-      const sinceLast =
-        l.lastFlushAt === undefined ? Infinity : Date.now() - l.lastFlushAt;
-      l.timer = setTimeout(
-        () => flush(l),
-        Math.max(BATCH_DELAY_MS, MIN_BATCH_INTERVAL_MS - sinceLast),
-      );
-    }
+    scheduleFlush(lane);
   }
   // Wrap so the same callback can wait on two keys and cancel independently.
   const waiter: Listener = (icon) => onResult(icon);

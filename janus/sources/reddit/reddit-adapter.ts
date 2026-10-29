@@ -184,6 +184,12 @@ const RESTORING: RunnerEnv = {
 };
 
 /**
+ * The most community names one getCommunityIcons call asks the app API:
+ * each is its own request, and icons are optional.
+ */
+const GQL_ICONS_PER_CALL = 10;
+
+/**
  * How long a modhash lookup JSON refused waits before it's asked again
  * (RedditAdapter.signedInAuth): a blocked JSON mustn't cost a request
  * per write.
@@ -1604,11 +1610,14 @@ export class RedditAdapter implements SourceAdapter {
    * Batch icon lookup via `/api/info?sr_name=a,b,c` (≤100 names per call) —
    * one request for a whole profile page, where /r/{name}/about would be one
    * per subreddit. Unknown/banned names are simply absent from the listing,
-   * so they stay absent here (not authoritative).
+   * so they stay absent here (not authoritative). The app API asks one name
+   * a request and {@link GQL_ICONS_PER_CALL} a call: the ids it didn't get
+   * to go to `opts.notAsked`, absent from the result too, for the caller to
+   * ask again (app/communityIcons.ts).
    */
   async getCommunityIcons(
     ids: JanusId[],
-    opts?: { signal?: AbortSignal },
+    opts?: { signal?: AbortSignal; notAsked?: (ids: JanusId[]) => void },
   ): Promise<Record<string, string | null>> {
     const byName = new Map<string, JanusId[]>();
     for (const id of ids) {
@@ -1640,13 +1649,30 @@ export class RedditAdapter implements SourceAdapter {
         }
         return out;
       },
-      // One name a request and at most 10 a call: the first ten here, the
-      // rest on the resolver's next batch.
+      // One name at a time, so it's known which were asked: a budget
+      // running low or a failure stops the call, and the names after it
+      // were never asked, not missing.
       gql: this.viaGql("info", async (r, ctx) => {
-        const icons = await r.communityIcons(ctx, names);
         const out: Record<string, string | null> = {};
-        for (const [name, icon] of Object.entries(icons))
-          for (const id of byName.get(name) ?? []) out[id] = icon;
+        let asked = 0;
+        for (const name of names.slice(0, GQL_ICONS_PER_CALL)) {
+          let icons: Record<string, string | null>;
+          try {
+            icons = await r.communityIcons(ctx, [name]);
+          } catch (e) {
+            // Nothing answered: the runner may ask another route. Else the
+            // ones answered are still worth showing.
+            const aborted =
+              ctx.signal?.aborted || (e as Error | null)?.name === "AbortError";
+            if (!asked || aborted) throw e;
+            break;
+          }
+          asked++;
+          for (const [n, icon] of Object.entries(icons))
+            for (const id of byName.get(n) ?? []) out[id] = icon;
+        }
+        const later = names.slice(asked).flatMap((n) => byName.get(n) ?? []);
+        if (later.length) opts?.notAsked?.(later);
         return out;
       }),
     });
