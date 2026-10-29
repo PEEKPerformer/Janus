@@ -1547,18 +1547,22 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /**
-   * The transport {@link me} asks through. Inside an account switch's hold
-   * (AccountManager) only the switch's own requests go out, and `run`
-   * covers only what it issues before its first await. The JSON hosts after
-   * a refused one, and the app API's token and request (which wait on
-   * cookies first), go out later: each re-enters the hold the switch was
-   * in when it called restore or completeLogin.
+   * The transport {@link me} asks through.
+   *  - Inside an account switch's hold (AccountManager) only the switch's
+   *    own requests go out, and `run` covers only what it issues before
+   *    its first await. The JSON hosts after a refused one, and the app
+   *    API's token and request (which wait on cookies first), go out
+   *    later: each re-enters the hold the switch was in when it called
+   *    restore or completeLogin.
+   *  - Its JSON hosts' health is kept under RESTORING, the account the
+   *    runner reads their cooling under, not the guest's the adapter
+   *    still is.
    */
   private identityTransport(lease?: HeldLease): RedditTransport {
     const base = lease
       ? leaseBound(this.baseTransport, lease)
       : this.baseTransport;
-    return routedTransport(base, () => this.account.id, this.routing);
+    return routedTransport(base, () => RESTORING.account, this.routing);
   }
 
   /**

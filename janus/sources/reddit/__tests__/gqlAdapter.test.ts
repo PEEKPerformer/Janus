@@ -29,6 +29,7 @@ import { rid } from "../mappers/shared";
 import { RedditAdapter } from "../reddit-adapter";
 import {
   __resetRoutesForTests,
+  isRouteCooling,
   noteRouteBlocked,
   setReadPreference,
   setRouteOverrides,
@@ -482,6 +483,25 @@ describe("7b. who the session is", () => {
     // One lookup (its three JSON hosts), for both PMs.
     expect(meCalls(r).length - before).toBe(3);
     expect(r.calls.some((c) => c.url.includes("/api/compose"))).toBe(false);
+  });
+
+  it("keeps its JSON hosts' health where its cooling is read, not the guest's", async () => {
+    const r = gqlAdapter({
+      json: (url) =>
+        url.startsWith("https://www.") ? new ForbiddenError() : ME_JSON,
+    });
+    for (let i = 0; i < 3; i++) {
+      await r.adapter.restore(NO_MODHASH);
+      await r.adapter.logout();
+    }
+    // www refused three times: it cools down for this question alone.
+    r.calls.length = 0;
+    await r.adapter.restore(NO_MODHASH);
+    expect(meCalls(r).map((c) => new URL(c.url).host)).toEqual([
+      "oauth.reddit.com",
+    ]);
+    // The guest's own profile reads never refused anything.
+    expect(isRouteCooling(rid("user", "__guest__"), "user", "www")).toBe(false);
   });
 });
 
