@@ -107,6 +107,40 @@ describe("SearchScreen", () => {
     expect(getTrendingCommunities).toHaveBeenCalled();
   });
 
+  it("labels a Reddit user's total as karma when no comment karma came with it", async () => {
+    const user = (name: string, commentScore?: number): any => ({
+      id: `reddit:www.reddit.com:user:${name}`,
+      dedupKey: name,
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+      username: name,
+      handle: `u/${name}`,
+      postScore: 1500,
+      commentScore,
+      permalinkRoute: { kind: "user" as const, params: {} },
+      ext: { source: "reddit" as const },
+    });
+    const search = jest.fn(async (_q: string, kind: string) => ({
+      // The app API's search: one total. The JSON route's: post karma.
+      items: kind === "users" ? [user("total"), user("split", 20)] : [],
+    }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ reddit: { search } }),
+      initialSource: "reddit",
+    });
+
+    fireEvent.press(screen.getByLabelText("People"));
+    fireEvent.changeText(screen.getByLabelText("Search"), "spez");
+    expect(
+      await screen.findByLabelText("u/total, 1.5 thousand karma"),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("u/split, 1.5 thousand post karma"),
+    ).toBeTruthy();
+    expect(screen.getByText("1.5k karma")).toBeTruthy();
+    expect(screen.getByText("1.5k post karma")).toBeTruthy();
+  });
+
   it("searches both sources in All scope", async () => {
     const redditPost = {
       ...posts[0],

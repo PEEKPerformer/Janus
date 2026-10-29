@@ -199,6 +199,22 @@ describe("suggestions + insertion syntax", () => {
     expect(c.insert).toBe("r/pics");
   });
 
+  it("Reddit karma counts what the route gave (the app API: one total)", () => {
+    const u = userSuggestion(
+      {
+        ...lemmyUser(),
+        source: "reddit",
+        username: "spez",
+        handle: "u/spez",
+        postScore: 1000,
+        commentScore: undefined,
+      } as User,
+      "reddit",
+      "www.reddit.com",
+    );
+    expect(u.detail).toBe("1k karma");
+  });
+
   it("replaces the whole token and puts the caret after a trailing space", () => {
     const text = "hi @bo";
     const tok = lemmy(text)!;

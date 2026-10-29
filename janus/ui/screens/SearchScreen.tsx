@@ -73,6 +73,17 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
     { id: "top", label: "Top", needsTimeWindow: true },
     { id: "new", label: "New" },
   ];
+
+/**
+ * What a user row's count is. Lemmy's is posts. Reddit's is post karma
+ * when comment karma comes alongside (the JSON route), and the account's
+ * whole karma when it doesn't (the app API's search gives one total).
+ */
+export function scoreNoun(u: Pick<User, "source" | "commentScore">): string {
+  if (u.source !== "reddit") return "posts";
+  return u.commentScore === undefined ? "karma" : "post karma";
+}
+
 /**
  * Cross-source search. The scope selector switches between posts, communities
  * (subreddits + Lemmy communities) and people. In "All" feed scope it queries
@@ -402,7 +413,7 @@ export function SearchScreen({ navigation, route }: Props) {
       accessibilityRole="button"
       accessibilityLabel={`${u.handle}${
         u.postScore !== undefined
-          ? `, ${spokenCount(u.postScore)} ${u.source === "reddit" ? "post karma" : "posts"}`
+          ? `, ${spokenCount(u.postScore)} ${scoreNoun(u)}`
           : ""
       }${unified ? `, ${u.source === "reddit" ? "Reddit" : "Lemmy"}` : ""}`}
       accessibilityHint="Opens the profile"
@@ -449,8 +460,7 @@ export function SearchScreen({ navigation, route }: Props) {
             ]}
             numberOfLines={1}
           >
-            {compactNumber(u.postScore)}{" "}
-            {u.source === "reddit" ? "post karma" : "posts"}
+            {compactNumber(u.postScore)} {scoreNoun(u)}
           </Text>
         ) : null}
       </View>
