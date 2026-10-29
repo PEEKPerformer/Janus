@@ -108,20 +108,31 @@ const COMMIT_X = 72;
 const MAX_X = 110;
 
 /**
+ * Whether a row can be marked unread. Rows Reddit's app API or its
+ * notifications page listed can't: Reddit only marks those read.
+ */
+export function canMarkUnread(n: Notification): boolean {
+  return !(n.ext.source === "reddit" && n.ext.markUnread === false);
+}
+
+/**
  * A row with two swipe actions (W22a): leading (drag right) toggles read,
  * trailing (drag left) replies. Built on gesture-handler + Reanimated like
  * SwipeableVoteRow; vertical drags never activate, so the list scrolls freely.
- * The same actions are VoiceOver custom actions on the row itself.
+ * The same actions are VoiceOver custom actions on the row itself. Either
+ * side can be off (`canToggleRead`, `canReply`).
  */
 function SwipeRow({
   children,
   unread,
+  canToggleRead,
   canReply,
   onToggleRead,
   onReply,
 }: {
   children: React.ReactNode;
   unread: boolean;
+  canToggleRead: boolean;
   canReply: boolean;
   onToggleRead: () => void;
   onReply: () => void;
@@ -138,11 +149,8 @@ function SwipeRow({
         .failOffsetY([-10, 10])
         .onUpdate((e) => {
           const x = Math.max(
-            -MAX_X,
-            Math.min(
-              MAX_X,
-              canReply ? e.translationX : Math.max(0, e.translationX),
-            ),
+            canReply ? -MAX_X : 0,
+            Math.min(canToggleRead ? MAX_X : 0, e.translationX),
           );
           tx.value = x;
           const next = x > 0 ? 1 : x < 0 ? -1 : 0;
@@ -154,11 +162,11 @@ function SwipeRow({
           }
         })
         .onEnd(() => {
-          if (tx.value > COMMIT_X) runOnJS(onToggleRead)();
+          if (tx.value > COMMIT_X && canToggleRead) runOnJS(onToggleRead)();
           else if (tx.value < -COMMIT_X && canReply) runOnJS(onReply)();
           tx.value = withSpring(0, SPRING.snappy);
         }),
-    [canReply, onToggleRead, onReply, tx, lastSide],
+    [canToggleRead, canReply, onToggleRead, onReply, tx, lastSide],
   );
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }],
@@ -461,19 +469,18 @@ export function InboxScreen({ navigation }: Props) {
         onPress: () => void openNotification(n),
       });
     }
-    items.push(
-      isRead(n)
-        ? {
-            label: "Mark unread",
-            icon: "mail-unread-outline",
-            onPress: () => void markRead(n, false),
-          }
-        : {
-            label: "Mark read",
-            icon: "mail-open-outline",
-            onPress: () => void markRead(n, true),
-          },
-    );
+    if (!isRead(n))
+      items.push({
+        label: "Mark read",
+        icon: "mail-open-outline",
+        onPress: () => void markRead(n, true),
+      });
+    else if (canMarkUnread(n))
+      items.push({
+        label: "Mark unread",
+        icon: "mail-unread-outline",
+        onPress: () => void markRead(n, false),
+      });
     if (n.author) {
       const author = n.author;
       items.push({
@@ -574,19 +581,23 @@ export function InboxScreen({ navigation }: Props) {
       .filter(Boolean)
       .join(", ")
       .concat(item.body.text ? `. ${spokenExcerpt(item.body.text)}` : "");
+    const canToggleRead = unread || canMarkUnread(item);
     const actions = [
-      { name: "toggleRead", label: unread ? "Mark read" : "Mark unread" },
+      ...(canToggleRead
+        ? [{ name: "toggleRead", label: unread ? "Mark read" : "Mark unread" }]
+        : []),
       ...(target ? [{ name: "reply", label: "Reply" }] : []),
       { name: "menu", label: "More options" },
     ];
     const onAction = (name: string) => {
-      if (name === "toggleRead") void markRead(item, unread);
+      if (name === "toggleRead" && canToggleRead) void markRead(item, unread);
       else if (name === "reply") startReply(item);
       else if (name === "menu") setMenuFor(item);
     };
     return (
       <SwipeRow
         unread={unread}
+        canToggleRead={canToggleRead}
         canReply={!!target}
         onToggleRead={() => void markRead(item, unread)}
         onReply={() => startReply(item)}

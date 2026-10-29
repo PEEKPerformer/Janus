@@ -257,7 +257,8 @@ describe("mapGqlNotification (synthetic)", () => {
             "/r/pics/comments/1abcde/sunset_over_the_bay/lmn0p1q/?context=3",
         },
       },
-      ext: { source: "reddit" },
+      // Reddit has no way to mark it unread.
+      ext: { source: "reddit", markUnread: false },
     });
   });
 

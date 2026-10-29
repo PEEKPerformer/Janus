@@ -131,7 +131,8 @@ export function parseNotificationsPartial(html: string): {
             params: { permalink },
           }
         : undefined,
-      ext: { source: "reddit" },
+      // Reddit marks a notification read, never unread.
+      ext: { source: "reddit", markUnread: false },
     });
   }
   let next: string | undefined;

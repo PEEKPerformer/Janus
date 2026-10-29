@@ -242,6 +242,7 @@ export function mapGqlNotification(
     subject: g.postTitle ?? postTitle ?? SUBJECT[g.kind],
     body: comment?.body.text ? comment.body : S.richText(g.body),
     contextRoute: context ? S.postRoute(context) : undefined,
-    ext: { source: "reddit" },
+    // Reddit marks a notification read, never unread.
+    ext: { source: "reddit", markUnread: false },
   };
 }

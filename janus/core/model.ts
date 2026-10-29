@@ -248,6 +248,11 @@ export interface RedditExt {
    * media. Open it through `getPost` for the full post.
    */
   partial?: boolean;
+  /**
+   * False on an inbox row Reddit has no way to mark unread: one the app API
+   * or the notifications page listed (they only mark read).
+   */
+  markUnread?: false;
 }
 
 /** Why an item is archive-sourced, and where it came from. */

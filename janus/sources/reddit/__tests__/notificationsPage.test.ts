@@ -55,7 +55,8 @@ describe("parseNotificationsPartial (reddit.com's notifications page)", () => {
             "/r/testsub/comments/1bbbbb1/a_thread_title/rep001/?context=1",
         },
       },
-      ext: { source: "reddit" },
+      // Reddit has no way to mark it unread.
+      ext: { source: "reddit", markUnread: false },
     });
   });
 

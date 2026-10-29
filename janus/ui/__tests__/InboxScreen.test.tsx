@@ -249,6 +249,77 @@ describe("InboxScreen", () => {
     );
   });
 
+  describe("a row Reddit can't mark unread (app API or notifications page)", () => {
+    const reddit = {
+      account: {
+        id: buildId({
+          source: "reddit",
+          instance: "www.reddit.com",
+          kind: "user",
+          nativeId: "me",
+        }),
+        source: "reddit" as const,
+        instance: "www.reddit.com",
+        username: "me",
+        isGuest: false,
+      },
+    };
+    const row = (n: string, read: boolean): any => ({
+      ...notif(n, read),
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "message",
+        nativeId: `uuid-${n}`,
+      }),
+      source: "reddit",
+      instance: "www.reddit.com",
+      ext: { source: "reddit", markUnread: false },
+    });
+    const show = (items: any[], markRead = jest.fn(async () => {})) => {
+      const adapters = makeAdapters({
+        reddit: { ...reddit, getInbox: async () => ({ items }), markRead },
+      });
+      renderWithAdapters(<InboxScreen {...props} />, {
+        adapters,
+        initialSource: "reddit",
+        initialScope: "reddit",
+      });
+      return markRead;
+    };
+
+    it("offers no Mark unread in its menu or its VoiceOver actions", async () => {
+      show([row("2", true)]);
+      await screen.findByText("notification 2");
+      const label = /^bob replied to your comment, (?!unread)/;
+      const actions = screen
+        .getByLabelText(label)
+        .props.accessibilityActions.map((a: any) => a.label);
+      expect(actions).not.toContain("Mark unread");
+      expect(actions).toContain("More options");
+      fireEvent(screen.getByLabelText(label), "longPress");
+      expect(await screen.findByText("Copy text")).toBeTruthy();
+      expect(screen.queryByText("Mark unread")).toBeNull();
+    });
+
+    it("still marks it read", async () => {
+      const markRead = show([row("1", false)]);
+      await screen.findByText("notification 1");
+      const label = /^bob replied to your comment, unread,/;
+      expect(
+        screen
+          .getByLabelText(label)
+          .props.accessibilityActions.map((a: any) => a.label),
+      ).toContain("Mark read");
+      fireEvent(screen.getByLabelText(label), "accessibilityAction", {
+        nativeEvent: { actionName: "toggleRead" },
+      });
+      await waitFor(() =>
+        expect(markRead).toHaveBeenCalledWith(row("1", false).id, true),
+      );
+    });
+  });
+
   it("toggles read via the row's swipe action (VoiceOver custom action)", async () => {
     const markRead = jest.fn(async () => {});
     const adapters = makeAdapters({
