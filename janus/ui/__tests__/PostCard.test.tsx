@@ -150,6 +150,43 @@ describe("PostCard", () => {
     expect(screen.getByText("10 votes · Final results", opts)).toBeTruthy();
   });
 
+  it("an open poll with hidden tallies shows no vote count", () => {
+    const pollPost = {
+      ...imagePost,
+      media: [],
+      poll: {
+        options: [
+          { id: "a", text: "Cats" },
+          { id: "b", text: "Dogs" },
+        ],
+        closed: false,
+      },
+    };
+    render(<PostCard post={pollPost} onPress={() => {}} />);
+    const opts = { includeHiddenElements: true } as const;
+    expect(screen.getByText("Open poll", opts)).toBeTruthy();
+    expect(screen.queryByText(/votes?\b/, opts)).toBeNull();
+    expect(screen.queryByText(/%$/, opts)).toBeNull();
+  });
+
+  it("a poll with tallies but no total shares them out by their sum", () => {
+    const pollPost = {
+      ...imagePost,
+      media: [],
+      poll: {
+        options: [
+          { id: "a", text: "Cats", voteCount: 3 },
+          { id: "b", text: "Dogs", voteCount: 1 },
+        ],
+        closed: true,
+      },
+    };
+    render(<PostCard post={pollPost} onPress={() => {}} />);
+    const opts = { includeHiddenElements: true } as const;
+    expect(screen.getByText("75%", opts)).toBeTruthy();
+    expect(screen.getByText("4 votes · Final results", opts)).toBeTruthy();
+  });
+
   it("renders a crosspost's original as a nested card and opens it on tap", () => {
     const original: any = {
       ...imagePost,

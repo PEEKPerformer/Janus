@@ -10,14 +10,17 @@ import type { PollData } from "../../core/model";
  * bars when available; while a poll is open and you haven't voted, Reddit hides
  * per-option counts, so we show the options without bars. Casting a vote needs
  * Reddit's OAuth GraphQL endpoint, which the cookie transport can't reach — so
- * this is deliberately display-only, with an honest note.
+ * this is deliberately display-only, with an honest note. When the total is
+ * unknown too (the app API hides it with the tallies), no vote count shows.
  */
 export function PollView({ poll }: { poll: PollData }) {
   const t = useTheme();
   const counts = poll.options.map((o) => o.voteCount ?? 0);
   const max = Math.max(1, ...counts);
   const haveTallies = poll.options.some((o) => o.voteCount !== undefined);
-  const total = poll.totalVotes;
+  const total =
+    poll.totalVotes ??
+    (haveTallies ? counts.reduce((a, b) => a + b, 0) : undefined);
 
   const status = poll.closed ? "Final results" : "Open poll";
 
@@ -31,7 +34,7 @@ export function PollView({ poll }: { poll: PollData }) {
       {poll.options.map((o) => {
         const picked = o.id === poll.userSelection;
         const pct =
-          haveTallies && total > 0
+          haveTallies && total
             ? Math.round(((o.voteCount ?? 0) / total) * 100)
             : undefined;
         return (
@@ -98,9 +101,15 @@ export function PollView({ poll }: { poll: PollData }) {
       })}
       <Text
         style={[t.type.small, { color: t.colors.textTertiary, marginTop: 8 }]}
-        accessibilityLabel={`${spokenQuantity(total, "vote")}, ${status}`}
+        accessibilityLabel={
+          total === undefined
+            ? status
+            : `${spokenQuantity(total, "vote")}, ${status}`
+        }
       >
-        {compactNumber(total)} vote{total === 1 ? "" : "s"} · {status}
+        {total === undefined
+          ? status
+          : `${compactNumber(total)} vote${total === 1 ? "" : "s"} · ${status}`}
       </Text>
     </View>
   );

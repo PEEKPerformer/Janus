@@ -297,7 +297,8 @@ export interface PollOption {
 
 export interface PollData {
   options: PollOption[];
-  totalVotes: number;
+  /** Absent when unknown: Reddit's app API hides it with the tallies. */
+  totalVotes?: number;
   /** Epoch ms the poll closes; undefined if unknown. */
   endsAt?: number;
   closed: boolean;

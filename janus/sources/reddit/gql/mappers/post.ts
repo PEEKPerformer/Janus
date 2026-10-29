@@ -165,6 +165,31 @@ function gallery(node: any): { gallery_data?: any; media_metadata?: any } {
 }
 
 /**
+ * JSON's `poll_data`. gql has no total, so it is the counts' sum; while the
+ * poll is open and you haven't voted the counts are null, and the total is
+ * left out as unknown (JSON would show a running total there, never 0).
+ */
+function pollData(poll: any): any {
+  const counts = poll.options
+    .map((o: any) => o?.voteCount)
+    .filter((n: unknown): n is number => typeof n === "number");
+  return {
+    options: poll.options.map((o: any) => ({
+      id: o.id,
+      text: enc(o.text ?? ""),
+      vote_count: typeof o.voteCount === "number" ? o.voteCount : undefined,
+    })),
+    total_vote_count: counts.length
+      ? counts.reduce((t: number, n: number) => t + n, 0)
+      : undefined,
+    voting_end_timestamp: poll.votingEndsAt
+      ? (parseGqlTimeMs(poll.votingEndsAt) ?? 0)
+      : undefined,
+    user_selection: poll.selectedOptionId ?? null,
+  };
+}
+
+/**
  * JSON's `link_flair_*` fields from a gql flair (a post's, or a feed's
  * FlairCell, which has the same shape).
  */
@@ -261,26 +286,7 @@ export function gqlPostToRaw(node: any): any {
     media: video ? { reddit_video: video } : undefined,
     ...gallery(node),
     ...rawFlair(node.flair),
-    // gql has no total; JSON shows one even while the poll is open, gql's
-    // counts are null then.
-    poll_data: node.poll?.options
-      ? {
-          options: node.poll.options.map((o: any) => ({
-            id: o.id,
-            text: enc(o.text ?? ""),
-            vote_count:
-              typeof o.voteCount === "number" ? o.voteCount : undefined,
-          })),
-          total_vote_count: node.poll.options.reduce(
-            (t: number, o: any) => t + (o.voteCount ?? 0),
-            0,
-          ),
-          voting_end_timestamp: node.poll.votingEndsAt
-            ? (parseGqlTimeMs(node.poll.votingEndsAt) ?? 0)
-            : undefined,
-          user_selection: node.poll.selectedOptionId ?? null,
-        }
-      : undefined,
+    poll_data: node.poll?.options ? pollData(node.poll) : undefined,
     crosspost_parent: crossposted ? xRoot.id : undefined,
     crosspost_parent_list:
       crossposted && isGqlPost(xRoot) ? [gqlPostToRaw(xRoot)] : undefined,

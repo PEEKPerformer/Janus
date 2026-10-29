@@ -626,14 +626,14 @@ describe("mapGqlPost matches the JSON route", () => {
         // until the poll closes or you vote.
         poll_data: {
           options: n.poll.options.map((o: any) => ({ id: o.id, text: o.text })),
-          total_vote_count: 0,
           voting_end_timestamp: 1793465619437,
           user_selection: null,
         },
       }),
     );
+    // Hidden tallies are an unknown total, not "0 votes".
+    expect(post.poll?.totalVotes).toBeUndefined();
     expect(post.poll).toMatchObject({
-      totalVotes: 0,
       endsAt: 1793465619437,
       userSelection: undefined,
     });
@@ -642,6 +642,28 @@ describe("mapGqlPost matches the JSON route", () => {
       text: "Chinese Man 👨",
       voteCount: undefined,
     });
+  });
+
+  it("a poll with its tallies shown totals them", () => {
+    const n = node("t3_1xhtl0t");
+    const counts = [7, 0, 3];
+    const post = mapGqlPost({
+      ...n,
+      poll: {
+        ...n.poll,
+        selectedOptionId: n.poll.options[0].id,
+        options: n.poll.options.map((o: any, i: number) => ({
+          ...o,
+          voteCount: counts[i] ?? 1,
+        })),
+      },
+    });
+    const total = n.poll.options.reduce(
+      (t: number, _o: unknown, i: number) => t + (counts[i] ?? 1),
+      0,
+    );
+    expect(post.poll?.totalVotes).toBe(total);
+    expect(post.poll?.options[1].voteCount).toBe(0);
   });
 
   it("a post its author deleted", () => {

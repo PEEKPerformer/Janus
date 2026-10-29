@@ -26,7 +26,8 @@ function poll(data: any): PollData | undefined {
       text: decode(o.text ?? ""),
       voteCount: typeof o.vote_count === "number" ? o.vote_count : undefined,
     })),
-    totalVotes: p.total_vote_count ?? 0,
+    totalVotes:
+      typeof p.total_vote_count === "number" ? p.total_vote_count : undefined,
     endsAt,
     closed: endsAt !== undefined ? endsAt < Date.now() : false,
     userSelection:
