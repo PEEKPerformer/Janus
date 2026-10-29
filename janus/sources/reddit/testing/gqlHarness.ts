@@ -5,7 +5,7 @@ import { loadGqlFixture } from "../gql/testing/fixtures";
 import { testJwt } from "../gql/testing/jwt";
 import { GQL_OP_NAMES, gqlOperation, type GqlOpName } from "../gql/operations";
 import { REDDIT_INSTANCE, rid } from "../mappers/shared";
-import { RedditAdapter } from "../reddit-adapter";
+import { RedditAdapter, type RedditUploadFetch } from "../reddit-adapter";
 import { preflight } from "../routeMarks";
 import { setRouteEventHandler, type RouteEvent } from "../routes";
 import type {
@@ -157,6 +157,8 @@ export function gqlAdapter(
     token?: "guest" | "user" | string;
     /** On top of the jar's defaults (loid, csrf_token; reddit_session signed in). */
     cookies?: Record<string, string | undefined>;
+    /** The image upload's POST to S3 (not through the transport). */
+    uploadFetch?: RedditUploadFetch;
   } = {},
 ): {
   adapter: RedditAdapter;
@@ -249,6 +251,7 @@ export function gqlAdapter(
     account: signedIn ? redditAccount() : undefined,
     auth: signedIn && opts.modhash ? { modhash: opts.modhash } : undefined,
     webCookie: async (name) => jar.get(name),
+    uploadFetch: opts.uploadFetch,
     gql: {
       clearWebCookie: async (name) => {
         jar.delete(name);

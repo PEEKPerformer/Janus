@@ -110,6 +110,7 @@ import {
 import type { GqlCtx, GqlEvent, GqlStatus } from "./gql/context";
 import { clearDeadHashes, type GqlOpName } from "./gql/operations";
 import { craftedChildrenCursor } from "./gql/reads/comments";
+import { dropSubredditInfo } from "./gql/reads/lookup";
 import {
   notificationsPartialUrl,
   parseNotificationsPartial,
@@ -316,7 +317,20 @@ function withParams(
 export type RedditUploadFetch = (
   url: string,
   init: { method: string; body: FormData },
-) => Promise<{ ok: boolean; status: number }>;
+) => Promise<{ ok: boolean; status: number; text?: () => Promise<string> }>;
+
+/** The text of an XML element in S3's reply (entities decoded). */
+function xmlText(xml: string, tag: string): string | undefined {
+  const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
+  const v = m?.[1]
+    ?.replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+  return v || undefined;
+}
 
 /** What the adapter needs from the hidden browser engine. */
 export interface RedditBrowserBridge {
@@ -415,7 +429,11 @@ export class RedditAdapter implements SourceAdapter {
     this.uploadFetch =
       deps.uploadFetch ??
       ((url, init) =>
-        fetch(url, init) as Promise<{ ok: boolean; status: number }>);
+        fetch(url, init) as Promise<{
+          ok: boolean;
+          status: number;
+          text(): Promise<string>;
+        }>);
     this.archiveFetch =
       deps.archiveFetch ??
       ((url, init) =>
@@ -1325,15 +1343,27 @@ export class RedditAdapter implements SourceAdapter {
     const rule = opts?.ruleReason?.trim().slice(0, 100);
     // Two reports are two reports.
     const w = { endpoint: "report", idempotent: false } as const;
+    const fullname = parseId(target).nativeId;
+    const g = this.gqlRoute;
     await this.write({
       ...w,
       classic: (c) =>
         this.apiPost("report", w, c, {
           api_type: "json",
-          thing_id: parseId(target).nativeId,
+          thing_id: fullname,
           reason: (reason.trim() || rule || "other").slice(0, 100),
           rule_reason: rule || undefined,
         }),
+      // Last, and unverified signed in: the UI's WebView hand-off follows.
+      gql:
+        g &&
+        ((c) =>
+          g.writes.report(
+            this.gqlCtx("write:report", c.signal),
+            fullname,
+            reason,
+            opts,
+          )),
     });
   }
 
@@ -1534,9 +1564,23 @@ export class RedditAdapter implements SourceAdapter {
 
   async addToMultireddit(id: JanusId, communityId: JanusId): Promise<void> {
     const sr = parseId(communityId).nativeId;
-    await this.multiWrite("PUT", `${parseId(id).nativeId}/r/${sr}`, {
-      model: JSON.stringify({ name: sr }),
-    });
+    const path = parseId(id).nativeId;
+    const g = this.gqlRoute;
+    await this.multiWrite(
+      "PUT",
+      `${path}/r/${sr}`,
+      { model: JSON.stringify({ name: sr }) },
+      {
+        gql:
+          g &&
+          ((c) =>
+            g.writes.addToMulti(
+              this.gqlCtx("write:multi", c.signal),
+              path,
+              sr,
+            )),
+      },
+    );
   }
 
   async removeFromMultireddit(
@@ -1544,7 +1588,16 @@ export class RedditAdapter implements SourceAdapter {
     communityId: JanusId,
   ): Promise<void> {
     const sr = parseId(communityId).nativeId;
-    await this.multiWrite("DELETE", `${parseId(id).nativeId}/r/${sr}`);
+    const path = parseId(id).nativeId;
+    await this.multiWrite("DELETE", `${path}/r/${sr}`, undefined, {
+      // Reddit's app can't remove one (Hydra's Multireddit.ts); reddit.com's
+      // custom feed editor can, by the multireddit's path and t5 ids.
+      web: async () =>
+        this.webGql("CustomFeedRemoveSubreddits", {
+          label: `/${path}/`,
+          subredditIds: [await this.subredditId(sr)],
+        }),
+    });
   }
 
   /**
@@ -1555,8 +1608,10 @@ export class RedditAdapter implements SourceAdapter {
     method: "PUT" | "DELETE",
     path: string,
     body?: RequestOptions["body"],
+    more: Pick<WritePlan<unknown>, "gql" | "web"> = {},
   ): Promise<unknown> {
     return this.write({
+      ...more,
       endpoint: "multi",
       idempotent: true,
       classic: () =>
@@ -1576,6 +1631,7 @@ export class RedditAdapter implements SourceAdapter {
     kind: "quarantine" | "gated",
   ): Promise<void> {
     const sr = parseId(id).nativeId;
+    const g = this.gqlRoute;
     await this.write({
       endpoint: kind,
       idempotent: true,
@@ -1589,7 +1645,14 @@ export class RedditAdapter implements SourceAdapter {
           parse: "text",
           idempotent: true,
         }),
+      gql:
+        g &&
+        ((c) =>
+          g.writes.optIn(this.gqlCtx(`write:${kind}`, c.signal), sr, kind)),
     });
+    // Whichever route opted in, the app API's cached status still says the
+    // community is closed: the feed's next read must ask again.
+    if (g) dropSubredditInfo(this.gqlCtx("community"), sr);
   }
 
   async getCommunityRules(id: JanusId): Promise<CommunityRule[]> {
@@ -1710,13 +1773,25 @@ export class RedditAdapter implements SourceAdapter {
   async setSubscription(id: JanusId, subscribed: boolean): Promise<Community> {
     const name = parseId(id).nativeId;
     const w = { endpoint: "subscribe", idempotent: true } as const;
-    await this.write({
+    const g = this.gqlRoute;
+    // The app API says what the subscription now is; the other routes don't.
+    const state = await this.write<{ subscribed: boolean } | undefined>({
       ...w,
-      classic: (c) =>
-        this.apiPost("subscribe", w, c, {
+      classic: async (c) => {
+        await this.apiPost("subscribe", w, c, {
           action: subscribed ? "sub" : "unsub",
           sr_name: name,
-        }),
+        });
+        return undefined;
+      },
+      gql:
+        g &&
+        ((c) =>
+          g.writes.subscribe(
+            this.gqlCtx("write:subscribe", c.signal),
+            name,
+            subscribed,
+          )),
       web: async () =>
         this.webGql("UpdateSubredditSubscriptions", {
           input: {
@@ -1728,9 +1803,18 @@ export class RedditAdapter implements SourceAdapter {
               },
             ],
           },
-        }),
+        }).then(() => undefined),
     });
-    return this.getCommunity(id);
+    // The session's cached community still has the old subscription.
+    if (g) dropSubredditInfo(this.gqlCtx("community"), name);
+    const community = await this.getCommunity(id);
+    // Reddit's own lists lag behind a change made through the app API, so
+    // the community read back may not show it yet: the write's answer wins.
+    if (!state) return community;
+    return {
+      ...community,
+      subscription: state.subscribed ? "subscribed" : "none",
+    };
   }
 
   /** A community's t5_ id. */
@@ -1853,6 +1937,8 @@ export class RedditAdapter implements SourceAdapter {
     const before =
       kind === "image" ? await this.recentSubmissionNames() : undefined;
     const w = { endpoint: "submit", idempotent: false } as const;
+    const g = this.gqlRoute;
+    let viaGql = false;
     // The new post's fullname, when Reddit says it. Read back only after the
     // write is done: a failed read mustn't send the post down another route.
     const fullname = await this.write<string | undefined>({
@@ -1878,6 +1964,17 @@ export class RedditAdapter implements SourceAdapter {
         }
         return res?.json?.data?.name;
       },
+      // Text, link and image posts, the image by the URL uploadImage gave.
+      gql:
+        g &&
+        (async (c) => {
+          const { postFullname } = await g.writes.submitPost(
+            this.gqlCtx("write:submit", c.signal),
+            input,
+          );
+          viaGql = true;
+          return postFullname;
+        }),
       // A text post can go through reddit.com's own composer (CreatePost);
       // link and image posts have no verified web shape yet.
       web:
@@ -1903,7 +2000,23 @@ export class RedditAdapter implements SourceAdapter {
             }
           : undefined,
     });
-    if (fullname) return this.getPost(rid("post", fullname));
+    if (fullname) {
+      const post = await this.getPost(rid("post", fullname));
+      // Reddit's app takes the flair as `templateId` (Hydra's, in
+      // production); Amqx sends `id`. A post that came back without the
+      // chosen flair says the key is wrong.
+      if (viaGql && input.flairId && !post.flair)
+        this.reportGql(
+          {
+            kind: "op",
+            op: "CreateSubredditPost",
+            outcome: "partial_data",
+            code: "flair",
+          },
+          "write:submit",
+        );
+      return post;
+    }
     if (kind === "image")
       return this.awaitImageSubmission(sr, input.title, before ?? null);
     throw new NotFoundError("Reddit didn't return the new post.");
@@ -2021,16 +2134,31 @@ export class RedditAdapter implements SourceAdapter {
     });
   }
   async editContent(id: JanusId, markdown: string): Promise<Post | Comment> {
+    const fullname = parseId(id).nativeId;
     const w = { endpoint: "editusertext", idempotent: true } as const;
-    const res = await this.write({
+    const g = this.gqlRoute;
+    const out = await this.write<{ res?: any; viaGql?: true }>({
       ...w,
-      classic: (c) =>
-        this.apiPost("editusertext", w, c, {
+      classic: async (c) => ({
+        res: await this.apiPost("editusertext", w, c, {
           api_type: "json",
-          thing_id: parseId(id).nativeId,
+          thing_id: fullname,
           text: markdown,
         }),
+      }),
+      gql:
+        g &&
+        (async (c) => {
+          await g.writes.edit(
+            this.gqlCtx("write:editusertext", c.signal),
+            fullname,
+            markdown,
+          );
+          return { viaGql: true };
+        }),
     });
+    if (out.viaGql) return this.readBackEdit(id);
+    const res = out.res;
     const errs = res?.json?.errors;
     if (Array.isArray(errs) && errs.length) {
       throw new NotFoundError(
@@ -2049,6 +2177,50 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /**
+   * The app API's edit answers only `ok`, so the edited post or comment is
+   * read back. The edit already landed: a read that fails says so, never
+   * "not saved", or the user would edit again.
+   */
+  private async readBackEdit(id: JanusId): Promise<Post | Comment> {
+    try {
+      return parseId(id).nativeId.startsWith("t1_")
+        ? await this.commentById(id)
+        : await this.getPost(id);
+    } catch {
+      throw new SubmissionPendingError(
+        "Saved. Reddit is slow to show the edit.",
+      );
+    }
+  }
+
+  /** One comment by id, outside its thread: /api/info, or the app API. */
+  private commentById(id: JanusId): Promise<Comment> {
+    const fullname = parseId(id).nativeId;
+    const missing = () => new NotFoundError("Couldn't find that comment.");
+    return this.read({
+      op: "info",
+      json: async (c) => {
+        const res = await this.getJson("/api/info", { id: fullname }, c);
+        const thing = (res?.data?.children ?? []).find(
+          (x: any) => x?.kind === "t1",
+        );
+        if (!thing) throw missing();
+        const postId = rid("post", thing.data?.link_id ?? "t3_unknown");
+        const [comment] = flattenRedditComments([thing], postId).comments;
+        if (!comment) throw missing();
+        return comment;
+      },
+      gql: this.viaGql("info", async (r, ctx) => {
+        const [comment] = await r.commentsByIds(ctx, [fullname]);
+        if (!comment) throw missing();
+        // As on the JSON route, a comment carries no out-of-thread context.
+        const { context: _context, ...rest } = comment;
+        return rest;
+      }),
+    });
+  }
+
+  /**
    * W33: Reddit titles are immutable, so `title`/`url` are ignored. The self
    * text goes through /api/editusertext; NSFW and spoiler have their own
    * toggles (/api/marknsfw|unmarknsfw, /api/spoiler|unspoiler). Resolves the
@@ -2056,35 +2228,78 @@ export class RedditAdapter implements SourceAdapter {
    */
   async editPost(input: EditPostInput): Promise<Post> {
     const fullname = parseId(input.id).nativeId;
+    const toggles = input.nsfw !== undefined || input.spoiler !== undefined;
     let edited: Post | undefined;
+    // The body was saved but not read back yet: the toggles still go out.
+    let pending: SubmissionPendingError | undefined;
     if (input.markdown !== undefined) {
-      const r = await this.editContent(input.id, input.markdown);
-      if ("title" in r) edited = r;
+      try {
+        const r = await this.editContent(input.id, input.markdown);
+        if ("title" in r) edited = r;
+      } catch (e) {
+        if (!(e instanceof SubmissionPendingError) || !toggles) throw e;
+        pending = e;
+      }
     }
-    const toggle = async (
-      endpoint: "marknsfw" | "unmarknsfw" | "spoiler" | "unspoiler",
-    ) => {
-      const w = { endpoint, idempotent: true };
+    if (input.nsfw !== undefined) await this.setNsfw(fullname, input.nsfw);
+    if (input.spoiler !== undefined) {
+      const spoiler = input.spoiler;
+      const w = {
+        endpoint: spoiler ? "spoiler" : "unspoiler",
+        idempotent: true,
+      } as const;
       await this.write({
         ...w,
-        classic: (c) => this.apiPost(endpoint, w, c, { id: fullname }),
+        classic: (c) => this.apiPost(w.endpoint, w, c, { id: fullname }),
+        // Reddit's app has no spoiler op; reddit.com's post menu does.
+        web: () =>
+          this.webGql("UpdatePostSpoilerState", {
+            input: {
+              postId: fullname,
+              spoilerState: spoiler ? "SPOILER" : "NONE",
+            },
+          }),
       });
-    };
-    if (input.nsfw !== undefined)
-      await toggle(input.nsfw ? "marknsfw" : "unmarknsfw");
-    if (input.spoiler !== undefined)
-      await toggle(input.spoiler ? "spoiler" : "unspoiler");
-    if (edited && input.nsfw === undefined && input.spoiler === undefined)
-      return edited;
-    return this.getPost(input.id);
+    }
+    if (edited && !toggles) return edited;
+    try {
+      return await this.getPost(input.id);
+    } catch (e) {
+      throw pending ?? e;
+    }
+  }
+
+  /** Mark a post NSFW or not: its author's toggle and its moderators'. */
+  private async setNsfw(fullname: string, nsfw: boolean): Promise<void> {
+    const w = {
+      endpoint: nsfw ? "marknsfw" : "unmarknsfw",
+      idempotent: true,
+    } as const;
+    const g = this.gqlRoute;
+    await this.write({
+      ...w,
+      classic: (c) => this.apiPost(w.endpoint, w, c, { id: fullname }),
+      gql:
+        g &&
+        ((c) =>
+          g.writes.setNsfw(
+            this.gqlCtx(`write:${w.endpoint}`, c.signal),
+            fullname,
+            nsfw,
+          )),
+    });
   }
 
   async deleteContent(id: JanusId): Promise<void> {
     const native = parseId(id).nativeId;
     const w = { endpoint: "del", idempotent: true } as const;
-    await this.write({
+    const g = this.gqlRoute;
+    await this.write<unknown>({
       ...w,
       classic: (c) => this.apiPost("del", w, c, { id: native }),
+      gql:
+        g &&
+        ((c) => g.writes.delete(this.gqlCtx("write:del", c.signal), native)),
       web: () =>
         native.startsWith("t1_")
           ? this.webGql("DeleteComment", { input: { commentId: native } })
@@ -2103,6 +2318,7 @@ export class RedditAdapter implements SourceAdapter {
     if (!this.signedIn) throw new NotAuthenticatedError();
     // A lease nobody uploads to is harmless, so it may be asked twice.
     const w = { endpoint: "media/asset", idempotent: true } as const;
+    const g = this.gqlRoute;
     return this.write({
       ...w,
       classic: async (c) =>
@@ -2113,10 +2329,60 @@ export class RedditAdapter implements SourceAdapter {
           }),
           file,
         ),
+      gql:
+        g &&
+        (async (c) => {
+          const lease = await g.writes.uploadLease(
+            this.gqlCtx("write:media/asset", c.signal),
+            file,
+          );
+          return this.uploadToS3(
+            lease.uploadUrl,
+            lease.fields,
+            file,
+            lease.assetUrl,
+          );
+        }),
       // Reported 403 for cookie sessions (Oct 2026): lease the upload the way
       // reddit.com's composer does.
       web: () => this.webUploadImage(file),
     });
+  }
+
+  /**
+   * The file, multipart-POSTed to an app API lease's S3 slot: every field
+   * the lease gave, in order, then the file (S3 ignores fields after it).
+   * S3's reply names where the image now is (<Location>), which is what a
+   * post takes; when it can't be read, the lease's own guess stands. A
+   * refusal comes with S3's reason (an expired policy, a file too large).
+   */
+  private async uploadToS3(
+    uploadUrl: string,
+    fields: { name: string; value: string }[],
+    file: JanusFile,
+    assetUrl: string,
+  ): Promise<{ url: string }> {
+    const form = new FormData();
+    for (const f of fields) form.append(f.name, f.value);
+    form.append("file", {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType,
+    } as unknown as Blob);
+    const res = await this.uploadFetch(uploadUrl, {
+      method: "POST",
+      body: form,
+    });
+    const text = res.text ? await res.text().catch(() => "") : "";
+    if (!res.ok) {
+      const reason = xmlText(text, "Message");
+      throw new NetworkError(
+        `Image upload failed (HTTP ${res.status})${reason ? `: ${reason}` : "."}`,
+      );
+    }
+    const location = xmlText(text, "Location");
+    // As sent (Hydra posts it so in production), key escapes and all.
+    return { url: location ?? assetUrl };
   }
 
   /** The file, multipart-POSTed to the S3 slot a classic lease granted. */
@@ -2181,7 +2447,7 @@ export class RedditAdapter implements SourceAdapter {
         });
         return;
       case "markNsfw":
-        await post(action.nsfw ? "marknsfw" : "unmarknsfw", {});
+        await this.setNsfw(id, action.nsfw);
         return;
     }
   }
@@ -2332,6 +2598,7 @@ export class RedditAdapter implements SourceAdapter {
       endpoint: blocked ? "block_user" : "unfriend",
       idempotent: true,
     } as const;
+    const g = this.gqlRoute;
     await this.write({
       ...w,
       classic: (c) =>
@@ -2341,6 +2608,14 @@ export class RedditAdapter implements SourceAdapter {
           c,
           blocked ? { name } : { name, type: "enemy" },
         ),
+      gql:
+        g &&
+        ((c) =>
+          g.writes.block(
+            this.gqlCtx(`write:${w.endpoint}`, c.signal),
+            name,
+            blocked,
+          )),
     });
   }
 
@@ -2613,9 +2888,16 @@ export class RedditAdapter implements SourceAdapter {
 
   async markAllRead(): Promise<void> {
     const w = { endpoint: "read_all_messages", idempotent: true } as const;
-    await this.write({
+    const g = this.gqlRoute;
+    await this.write<unknown>({
       ...w,
       classic: (c) => this.apiPost("read_all_messages", w, c),
+      gql:
+        g &&
+        ((c) =>
+          g.writes.markAllRead(
+            this.gqlCtx("write:read_all_messages", c.signal),
+          )),
       web: () =>
         this.webGql("MarkInboxAsRead", {
           input: { types: ["NOTIFICATIONS"] },

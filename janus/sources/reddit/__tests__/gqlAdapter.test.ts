@@ -8,6 +8,7 @@ import {
   NotAuthenticatedError,
   ParseError,
 } from "../../../core/errors";
+import { SubmissionPendingError } from "../../../core/adapter";
 import type { JanusId } from "../../../core/ids";
 import { Vote } from "../../../core/vote";
 import { b64encode } from "../cursor";
@@ -662,6 +663,363 @@ describe("markRead dispatches by id", () => {
       r.adapter.markRead(rid("message", UUID_A), false),
     ).rejects.toBeInstanceOf(CapabilityError);
     expect(r.calls).toEqual([]);
+  });
+});
+
+describe("every write has its routes", () => {
+  /** Signed in, with Reddit's classic API refusing every write and read. */
+  const blocked = (
+    gql: Record<string, any>,
+    more: Partial<Parameters<typeof gqlAdapter>[0]> = {},
+  ) =>
+    gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new ForbiddenError(),
+      gql,
+      web: () => new Error("the web app must not be asked"),
+      ...more,
+    });
+  const webOk = (root: string) =>
+    JSON.stringify({ data: { [root]: { ok: true } } });
+  const opsOf = (r: ReturnType<typeof gqlAdapter>) =>
+    r.gqlCalls().map((c) => c.op);
+
+  it("a report goes to the app API after the classic API, once", async () => {
+    const r = blocked({
+      ReportPost: () => {
+        throw new NetworkError("Request timed out.");
+      },
+    });
+    const e = await r.adapter
+      .reportContent(rid("post", "t3_abc"), "spam")
+      .catch((x) => x);
+    // A report that may have landed isn't sent again anywhere.
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(r.gqlCalls()).toEqual([
+      expect.objectContaining({
+        op: "ReportPost",
+        vars: { input: { postId: "t3_abc", siteRule: "OTHER" } },
+      }),
+    ]);
+  });
+
+  it("a subscribe says what the app API did, though Reddit's lists lag", async () => {
+    const r = blocked({
+      SubredditInfoByName: "SubredditInfoByName-pics",
+      UpdateSubredditSubscriptions: "UpdateSubredditSubscriptions-synthetic-ok",
+    });
+    const community = await r.adapter.setSubscription(pics, true);
+    // The read-back says not subscribed; the write's own answer wins.
+    expect(community.subscription).toBe("subscribed");
+    expect(opsOf(r)).toEqual([
+      "SubredditInfoByName",
+      "UpdateSubredditSubscriptions",
+      // Its cached copy was dropped, so the read-back asked again.
+      "SubredditInfoByName",
+    ]);
+  });
+
+  it("a comment edit is read back through the app API", async () => {
+    const r = blocked({
+      UpdateComment: ok("updateComment"),
+      LiveCommentsByIds: "LiveCommentsByIds-spez",
+    });
+    const out = await r.adapter.editContent(
+      rid("comment", "t1_p1wosm9"),
+      "edited",
+    );
+    expect(out.id).toBe(rid("comment", "t1_p1wosm9"));
+    expect(opsOf(r)).toEqual(["UpdateComment", "LiveCommentsByIds"]);
+  });
+
+  it("an edit that landed but can't be read back is pending, not failed", async () => {
+    const r = blocked({
+      UpdatePost: ok("updatePost"),
+      PostsByIds: () => {
+        throw new NetworkError("Request timed out.");
+      },
+    });
+    const e = await r.adapter
+      .editContent(rid("post", "t3_abc"), "edited")
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(SubmissionPendingError);
+    expect(e.message).toBe("Saved. Reddit is slow to show the edit.");
+    expect(opsOf(r).filter((op) => op === "UpdatePost")).toHaveLength(1);
+  });
+
+  it("a post's NSFW mark goes through the app API, its spoiler through reddit.com", async () => {
+    const web: unknown[] = [];
+    const r = blocked(
+      {
+        UpdatePostNsfwState: ok("updatePostNsfwState"),
+        PostsByIds: postsByIdsFor,
+      },
+      {
+        web: (op, vars) => {
+          web.push([op, vars]);
+          return webOk("updatePostSpoilerState");
+        },
+      },
+    );
+    await r.adapter.editPost({
+      id: rid("post", "t3_1x65iks"),
+      nsfw: true,
+      spoiler: true,
+    });
+    expect(r.gqlCalls()[0]).toMatchObject({
+      op: "UpdatePostNsfwState",
+      vars: { input: { postId: "t3_1x65iks", nsfwState: "NSFW" } },
+    });
+    expect(web).toEqual([
+      [
+        "UpdatePostSpoilerState",
+        { input: { postId: "t3_1x65iks", spoilerState: "SPOILER" } },
+      ],
+    ]);
+  });
+
+  it("the spoiler's web route is the last one: the classic API goes first", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      // The classic writes answer; the reads are refused.
+      json: (url) =>
+        url.includes("/api/") ? { json: {} } : new ForbiddenError(),
+      gql: { PostsByIds: postsByIdsFor },
+      web: () => new Error("the web app must not be asked"),
+    });
+    await r.adapter.editPost({ id: rid("post", "t3_1x65iks"), spoiler: false });
+    expect(r.jsonCalls()[0].url).toBe("https://www.reddit.com/api/unspoiler");
+  });
+
+  it("a moderator's NSFW mark has the app API too", async () => {
+    const r = blocked({ UpdatePostNsfwState: ok("updatePostNsfwState") });
+    await r.adapter.moderate(rid("post", "t3_abc"), {
+      kind: "markNsfw",
+      nsfw: false,
+    });
+    expect(r.gqlCalls()[0].vars).toEqual({
+      input: { postId: "t3_abc", nsfwState: "NONE" },
+    });
+  });
+
+  it("a delete goes to the app API before reddit.com", async () => {
+    const r = blocked({ DeleteComment: ok("deleteComment") });
+    await r.adapter.deleteContent(rid("comment", "t1_abc"));
+    expect(r.gqlCalls()[0]).toMatchObject({
+      op: "DeleteComment",
+      vars: { input: { commentId: "t1_abc" } },
+    });
+  });
+
+  it("a post through the app API is read back, and a lost flair is reported", async () => {
+    const r = blocked({
+      CreateSubredditPost: "CreateSubredditPost-synthetic-ok",
+      PostsByIds: (vars: { ids: string[] }) => {
+        const res = postsByIdsFor(vars) as any;
+        res.body.data.postsInfoByIds[0].flair = null;
+        return res;
+      },
+    });
+    const post = await r.adapter.submitPost({
+      communityId: pics,
+      kind: "self",
+      title: "t",
+      markdown: "b",
+      flairId: "tmpl",
+    });
+    expect(post.id).toBe(rid("post", "t3_1zzzzz"));
+    expect(r.gqlCalls()[0].vars.input.flair).toEqual({ templateId: "tmpl" });
+    expect(r.events).toContainEqual(
+      expect.objectContaining({
+        op: "write:submit",
+        route: "gql",
+        outcome: "partial_data",
+        code: "CreateSubredditPost:flair",
+      }),
+    );
+  });
+
+  it("a post whose flair landed reports nothing", async () => {
+    const r = blocked({
+      CreateSubredditPost: "CreateSubredditPost-synthetic-ok",
+      PostsByIds: postsByIdsFor,
+    });
+    await r.adapter.submitPost({
+      communityId: pics,
+      kind: "self",
+      title: "t",
+      flairId: "tmpl",
+    });
+    expect(r.events.some((e) => e.outcome === "partial_data")).toBe(false);
+  });
+
+  describe("an image through the app API's lease", () => {
+    const image = {
+      uri: "file:///a.jpg",
+      name: "a.jpg",
+      mimeType: "image/jpeg",
+    };
+    const upload = (status: number, text: string) => {
+      const sent: { url: string; fields: [string, unknown][] }[] = [];
+      const uploadFetch = async (url: string, init: { body: FormData }) => {
+        sent.push({ url, fields: [...(init.body as any).entries()] });
+        return { ok: status < 300, status, text: async () => text };
+      };
+      return { sent, uploadFetch };
+    };
+
+    it("posts every field, then the file, and takes S3's Location", async () => {
+      const s3 = upload(
+        201,
+        "<PostResponse><Location>https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images%2Fabc123def456</Location></PostResponse>",
+      );
+      const r = blocked(
+        {
+          BatchCreateMediaUploadLease:
+            "BatchCreateMediaUploadLease-synthetic-ok",
+        },
+        { uploadFetch: s3.uploadFetch },
+      );
+      const out = await r.adapter.uploadImage(image);
+      expect(out.url).toBe(
+        "https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images%2Fabc123def456",
+      );
+      const names = s3.sent[0].fields.map(([n]) => n);
+      expect(names[names.length - 1]).toBe("file");
+      expect(names.slice(0, 2)).toEqual(["acl", "key"]);
+      expect(s3.sent[0].url).toBe(
+        "https://reddit-uploaded-media.s3-accelerate.amazonaws.com",
+      );
+    });
+
+    it("without a readable Location, the lease's own URL", async () => {
+      const s3 = upload(204, "");
+      const r = blocked(
+        {
+          BatchCreateMediaUploadLease:
+            "BatchCreateMediaUploadLease-synthetic-ok",
+        },
+        { uploadFetch: s3.uploadFetch },
+      );
+      const out = await r.adapter.uploadImage(image);
+      expect(out.url).toBe(
+        "https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images/abc123def456",
+      );
+    });
+
+    it("says why S3 refused", async () => {
+      const s3 = upload(
+        400,
+        "<Error><Code>EntityTooLarge</Code><Message>Your proposed upload exceeds the maximum allowed size</Message></Error>",
+      );
+      const r = blocked(
+        {
+          BatchCreateMediaUploadLease:
+            "BatchCreateMediaUploadLease-synthetic-ok",
+        },
+        { uploadFetch: s3.uploadFetch },
+      );
+      const e = await r.adapter.uploadImage(image).catch((x) => x);
+      expect(e).toBeInstanceOf(NetworkError);
+      expect(e.message).toBe(
+        "Image upload failed (HTTP 400): Your proposed upload exceeds the maximum allowed size",
+      );
+    });
+  });
+
+  it("a block looks the user up, then blocks, through the app API", async () => {
+    const r = blocked({
+      UserProfile: "UserProfile-spez",
+      UpdateRedditorBlockState: ok("updateRedditorBlockState"),
+    });
+    await r.adapter.blockUser(rid("user", "spez"), true);
+    expect(r.gqlCalls()[1]).toMatchObject({
+      op: "UpdateRedditorBlockState",
+      vars: { redditorId: "t2_1w72", blockState: "BLOCKED" },
+    });
+  });
+
+  it("a lapsed session's block spends nothing on the app API", async () => {
+    const r = blocked(
+      { UserProfile: "UserProfile-spez" },
+      { token: "guest", web: () => new ForbiddenError() },
+    );
+    await expect(
+      r.adapter.blockUser(rid("user", "spez"), true),
+    ).rejects.toThrow();
+    expect(r.gqlCalls()).toEqual([]);
+  });
+
+  it("mark all read goes to the app API before reddit.com", async () => {
+    const r = blocked({ MarkInboxAsRead: ok("markInboxAsRead") });
+    await r.adapter.markAllRead();
+    expect(r.gqlCalls()[0].vars).toEqual({
+      input: { types: ["NOTIFICATIONS"] },
+    });
+  });
+
+  it("a community joins a multireddit through the app API, by its path", async () => {
+    const r = blocked({
+      SubredditInfoByName: "SubredditInfoByName-pics",
+      AddSubredditsToMultireddit: ok("addSubredditsToMultireddit"),
+    });
+    await r.adapter.addToMultireddit(
+      rid("multireddit", "user/me/m/news"),
+      pics,
+    );
+    expect(r.gqlCalls()[1].vars).toEqual({
+      input: { multiLabel: "/user/me/m/news/", subredditIds: ["t5_2qh0u"] },
+    });
+  });
+
+  it("and leaves it through reddit.com, after the classic API", async () => {
+    const web: unknown[] = [];
+    const r = blocked(
+      { SubredditInfoByName: "SubredditInfoByName-pics" },
+      {
+        web: (op, vars) => {
+          web.push([op, vars]);
+          return webOk("deleteSubredditsFromMultireddit");
+        },
+      },
+    );
+    await r.adapter.removeFromMultireddit(
+      rid("multireddit", "user/me/m/news"),
+      pics,
+    );
+    expect(r.jsonCalls()[0]).toMatchObject({
+      method: "DELETE",
+      url: "https://www.reddit.com/api/multi/user/me/m/news/r/pics",
+    });
+    expect(web).toEqual([
+      [
+        "CustomFeedRemoveSubreddits",
+        { label: "/user/me/m/news/", subredditIds: ["t5_2qh0u"] },
+      ],
+    ]);
+  });
+
+  it("an opt-in through the app API forgets the community's cached status", async () => {
+    const r = blocked({
+      SubredditInfoByName: "SubredditInfoByName-quarantined",
+      UpdateOptInToQuarantinedSubreddit: ok(
+        "updateSubredditQuarantineOptInState",
+      ),
+    });
+    const sub = rid("community", "q") as JanusId;
+    await r.adapter.optInToCommunity(sub, "quarantine");
+    expect(opsOf(r)).toEqual([
+      "SubredditInfoByName",
+      "UpdateOptInToQuarantinedSubreddit",
+    ]);
+    await r.adapter.getCommunity(sub).catch(() => undefined);
+    expect(opsOf(r)).toEqual([
+      "SubredditInfoByName",
+      "UpdateOptInToQuarantinedSubreddit",
+      "SubredditInfoByName",
+    ]);
   });
 });
 
