@@ -115,10 +115,10 @@ describe("RedditAdapter.search: oauth, then old.reddit.com JSON, then Reddit's s
     for (let i = 0; i < 3; i++) await adapter.search("x y", "posts", {});
     const before = urls.length;
     await adapter.search("x y", "posts", {});
-    // Both JSON hosts are cooling: one probe of the first, then the page.
-    expect(urls.slice(before).map((u) => new URL(u).host)).toEqual([
-      "oauth.reddit.com",
-      "www.reddit.com",
+    // Both JSON hosts are cooling: the page answers alone. Their probe
+    // waits behind it and goes out only if the page fails too.
+    expect(urls.slice(before)).toEqual([
+      "https://www.reddit.com/svc/shreddit/search/?q=x+y&type=posts",
     ]);
   });
 

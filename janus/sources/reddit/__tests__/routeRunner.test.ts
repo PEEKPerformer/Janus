@@ -314,7 +314,7 @@ describe("runRead", () => {
     expect(r.tried()).toEqual(["gql"]);
   });
 
-  it("with every route cooling, the first JSON host is still probed", async () => {
+  it("with every route cooling, the order's first route is still probed", async () => {
     for (const route of ["www", "oauth", "gql", "old", "page"] as const)
       for (let i = 0; i < 3; i++)
         noteRouteBlocked(ME.account, "listing", route);
@@ -330,6 +330,35 @@ describe("runRead", () => {
       page: r.page,
     });
     expect(r.tried()).toEqual(["www"]);
+  });
+
+  it("a guest with every route cooling probes the app API, its first route", async () => {
+    for (const route of ["gql", "www", "oauth", "old"] as const)
+      for (let i = 0; i < 3; i++)
+        noteRouteBlocked(GUEST.account, "community", route);
+    const r = routes({ json: () => "json", gql: () => "gql" });
+    await expect(
+      runRead(GUEST, { op: "community", json: r.json, gql: r.gql }),
+    ).resolves.toBe("gql");
+    expect(r.tried()).toEqual(["gql"]);
+  });
+
+  it("with only the JSON hosts cooling, their probe comes after the live routes", async () => {
+    for (const route of ["www", "oauth", "old"] as const)
+      for (let i = 0; i < 3; i++)
+        noteRouteBlocked(ME.account, "listing", route);
+    const r = routes({ json: () => "json", gql: blocked, page: blocked });
+    await expect(
+      runRead(ME, { op: "listing", json: r.json, gql: r.gql, page: r.page }),
+    ).resolves.toBe("json");
+    expect(r.tried()).toEqual(["gql", "page", "www"]);
+
+    // A live route that answers is never held up by the probe.
+    const ok = routes({ json: () => "json", gql: () => "gql" });
+    await expect(
+      runRead(ME, { op: "listing", json: ok.json, gql: ok.gql }),
+    ).resolves.toBe("gql");
+    expect(ok.tried()).toEqual(["gql"]);
   });
 
   it("reports the host that answered a fallback, once", async () => {
