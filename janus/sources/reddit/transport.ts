@@ -213,6 +213,20 @@ export function parseRetryAfter(header: string | null): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
+/**
+ * The request went out and no answer came back in time (safeFetch's
+ * "Network request timed out"), rather than never reaching the server.
+ * Both are connectivity errors to core/errors.ts; this one says the server
+ * may have got the request, and that the network itself may be fine.
+ */
+export function isTimeoutError(e: unknown): boolean {
+  return (
+    e instanceof NetworkError &&
+    e.status === undefined &&
+    /timed? ?out/i.test(e.message)
+  );
+}
+
 const stripQuery = (url: string) => url.split(/[?#]/)[0];
 
 /**

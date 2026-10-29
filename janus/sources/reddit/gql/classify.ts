@@ -232,8 +232,15 @@ export function classifyGqlResponse<T>(
         parseRetryAfter(res.headers["retry-after"] ?? null),
       ),
     };
+  // gql-fed answered, so the network is fine and its backend isn't: a read
+  // moves to the next route without counting a block, and a write stops,
+  // since it may have run.
   if (status >= 500)
-    return { ok: false, error: new NetworkError(`HTTP ${status}`, status) };
+    return {
+      ok: false,
+      error: upstream(new NetworkError(`HTTP ${status}`, status)),
+      event: "upstream_error",
+    };
   if (status === 401)
     return {
       ok: false,

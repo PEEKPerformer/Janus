@@ -1,7 +1,7 @@
-import { NetworkError } from "../../../../core/errors";
+import { isConnectivityError, NetworkError } from "../../../../core/errors";
 import { RequestDeferredError } from "../../../../core/requestBudget";
 import { rid } from "../../mappers/shared";
-import { isPreflight, isRefused } from "../../routeMarks";
+import { isPreflight, isRefused, isUpstream } from "../../routeMarks";
 import {
   RedditTransport,
   type HttpRequest,
@@ -46,6 +46,8 @@ type Reply = {
   body?: unknown;
   status?: number;
   headers?: Record<string, string>;
+  /** The low-level fetch fails with this instead of answering. */
+  error?: Error;
 };
 type GqlBody = { operationName: string; variables: any; extensions: any };
 
@@ -80,6 +82,7 @@ function fakeReddit(opts: {
         : url.endsWith("/svc/shreddit/token")
           ? svc(n)
           : { status: 400, body: "Internal Server Error" };
+      if (reply.error) throw reply.error;
       const status = reply.status ?? 200;
       const text =
         reply.file !== undefined
@@ -539,6 +542,56 @@ describe("GqlClient.run", () => {
     });
     await q.client.run(q.t, "GetSubredditRules", pics);
     expect(q.gqlCalls()).toHaveLength(2);
+  });
+
+  it("a query that times out is a backend failure: the read moves on", async () => {
+    const timedOut = new TypeError("Network request timed out");
+    const r = fakeReddit({ gql: () => ({ error: timedOut }) });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(e.message).toBe("Reddit's app API timed out.");
+    expect(e.status).toBe(504);
+    expect(isUpstream(e)).toBe(true);
+    expect(isConnectivityError(e)).toBe(false);
+
+    // The token step of a query counts too.
+    const mint = fakeReddit({ jar: {}, svc: () => ({ error: timedOut }) });
+    const m = await mint.client
+      .run(mint.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(m.status).toBe(504);
+    expect(isUpstream(m)).toBe(true);
+  });
+
+  it("a connection that failed outright stays a connectivity error", async () => {
+    const r = fakeReddit({
+      gql: () => ({ error: new TypeError("Network request failed") }),
+    });
+    const e = await r.client
+      .run(r.t, "GetSubredditRules", pics)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(e.status).toBeUndefined();
+    expect(isUpstream(e)).toBe(false);
+    expect(isConnectivityError(e)).toBe(true);
+  });
+
+  it("a write that times out stays as it was: it may have landed", async () => {
+    const r = fakeReddit({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({ error: new TypeError("Network request timed out") }),
+    });
+    const e = await r.client
+      .run(r.t, "CreateComment", { input: {} })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NetworkError);
+    expect(e.message).toBe("Network request timed out");
+    expect(e.status).toBeUndefined();
+    expect(isUpstream(e)).toBe(false);
+    expect(r.gqlCalls()).toHaveLength(1);
   });
 
   it("refuses a guest a signed-in op with nothing sent, token mint included", async () => {

@@ -1,10 +1,15 @@
+import { NetworkError } from "../../../core/errors";
 import {
   ambientPriority,
   RequestDeferredError,
   type RequestPriority,
 } from "../../../core/requestBudget";
-import { isPreflight, preflight, refused } from "../routeMarks";
-import type { RawResponse, RedditTransport } from "../transport";
+import { isPreflight, preflight, refused, upstream } from "../routeMarks";
+import {
+  isTimeoutError,
+  type RawResponse,
+  type RedditTransport,
+} from "../transport";
 import { classifyGqlResponse, type Classified } from "./classify";
 import type { GqlEvent, GqlResult, GqlRunOptions } from "./context";
 import { GqlAuthError, GqlForbiddenError, GqlHashError } from "./errors";
@@ -47,6 +52,8 @@ import {
  *    token that new is the edge blocking us, not the token going stale.
  *  - A retired hash is remembered (by hash, for 6 h) and the op's backup
  *    document is tried once. Nothing ran, so this holds for writes too.
+ *  - A query that gets no answer in time is a backend failure, so the read
+ *    moves on (`slowQuery`); a mutation's timeout stays as it is.
  */
 
 const QUERY_TIMEOUT_MS = 25_000;
@@ -184,7 +191,29 @@ export class GqlClient {
       throw preflight(new RequestDeferredError(room.retryAfterSeconds));
     if (op.auth === "user" && !opts.expectUser && this.deps.account().isGuest)
       throw preflight(new GqlAuthError(name));
+    try {
+      return await this.onWire<T>(
+        transport,
+        host,
+        op,
+        variables,
+        opts,
+        priority,
+      );
+    } catch (e) {
+      throw slowQuery(op, e);
+    }
+  }
 
+  /** The token, the request, and one refresh and resend if the answer asks. */
+  private async onWire<T>(
+    transport: RedditTransport,
+    host: ReturnType<typeof gqlHosts>[number],
+    op: ResolvedGqlOp,
+    variables: Record<string, unknown>,
+    opts: GqlCallOptions,
+    priority: RequestPriority,
+  ): Promise<Exchange<T>> {
     const token = await this.tokens.get(transport, {
       signal: opts.signal,
       expectUser: opts.expectUser,
@@ -302,6 +331,19 @@ export class GqlClient {
     if (value && token.lid && loidAccountId(value) === token.lid)
       this.headerLoid = { value, lid: token.lid };
   }
+}
+
+/**
+ * A query that got no answer in time, its token's request included. The
+ * network is most likely up and Reddit slow, so it reads as a backend
+ * failure: the read moves to the next route instead of ending as offline.
+ * A connection that failed outright stays what it is, and so does a
+ * mutation's timeout: it may have landed, and nothing may send it again.
+ */
+function slowQuery(op: ResolvedGqlOp, e: unknown): unknown {
+  return op.kind === "query" && isTimeoutError(e)
+    ? upstream(new NetworkError("Reddit's app API timed out.", 504))
+    : e;
 }
 
 /**

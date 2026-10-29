@@ -287,12 +287,19 @@ describe("guest and error fixtures", () => {
 describe("other statuses and shapes", () => {
   const body = (v: unknown) => JSON.stringify(v);
 
-  it("leaves a 5xx a plain network error", () => {
-    expectFailure(classify("PostsByIds", 502, "Bad gateway"), {
-      cls: NetworkError,
-      refused: false,
-      status: 502,
-    });
+  it("makes a 5xx the transport's retries didn't get past a backend failure", () => {
+    // A read moves to the next route; a write stops, as before.
+    for (const status of [500, 502, 503, 504])
+      for (const op of ["PostsByIds", "CreateComment"] as const) {
+        const e = expectFailure(classify(op, status, "Bad gateway"), {
+          cls: NetworkError,
+          refused: false,
+          upstream: true,
+          event: "upstream_error",
+          status,
+        });
+        expect(writeMayFallThrough(e, false)).toBe(false);
+      }
   });
 
   it("refuses any other non-2xx without data", () => {
