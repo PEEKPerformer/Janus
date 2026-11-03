@@ -143,7 +143,7 @@ import {
   groupConversations,
   threadWith,
 } from "./mappers/message";
-import { flattenRedditComments } from "./mappers/comment";
+import { flattenRedditComments, mapPostedComment } from "./mappers/comment";
 import {
   archiveAuthorContent,
   archiveCommentsByIds,
@@ -2277,10 +2277,15 @@ export class RedditAdapter implements SourceAdapter {
         const thing = res?.json?.data?.things?.[0];
         if (!thing || thing.kind !== "t1")
           throw new NotFoundError("Reddit didn't return the new comment.");
-        const { comments } = flattenRedditComments([thing], input.postId);
-        if (!comments.length)
-          throw new NotFoundError("Could not map the new comment.");
-        return comments[0];
+        return mapPostedComment(thing.data, {
+          postId: input.postId,
+          parentId: parseId(input.parentId).nativeId.startsWith("t1_")
+            ? input.parentId
+            : undefined,
+          markdown: input.markdown,
+          author: this.account.username,
+          now: Date.now(),
+        });
       },
       gql:
         g &&
@@ -2394,7 +2399,9 @@ export class RedditAdapter implements SourceAdapter {
     if (input.markdown !== undefined) {
       try {
         const r = await this.editContent(input.id, input.markdown);
-        if ("title" in r) edited = r;
+        // www answers with its "api-html" render, which maps to a post with
+        // no id or title (see mapPostedComment): read that one back.
+        if ("title" in r && r.id === input.id) edited = r;
       } catch (e) {
         if (!(e instanceof SubmissionPendingError) || !toggles) throw e;
         pending = e;

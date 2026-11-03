@@ -52,7 +52,7 @@ describe("RedditAdapter.editPost (W33)", () => {
   it("edits the self text only, without a refetch", async () => {
     const { adapter, calls } = adapterWith(route);
     const post = await adapter.editPost({
-      id: rid("post", "t3_abc"),
+      id: rid("post", "t3_abc100"),
       markdown: "new body",
       title: "ignored — Reddit titles are fixed",
     });
@@ -60,10 +60,30 @@ describe("RedditAdapter.editPost (W33)", () => {
       expect.stringContaining("/api/editusertext"),
     ]);
     expect(calls[0].body).toMatchObject({
-      thing_id: "t3_abc",
+      thing_id: "t3_abc100",
       text: "new body",
     });
-    expect(post.source).toBe("reddit");
+    expect(post.id).toBe(rid("post", "t3_abc100"));
+  });
+
+  it("reads the post back when www answers with its rendered thing", async () => {
+    // www's "api-html" render: no name, title or body to map.
+    const rendered = {
+      kind: "t3",
+      data: { id: "t3_abc100", content: "&lt;div&gt;…&lt;/div&gt;" },
+    };
+    const { adapter, calls } = adapterWith((url) =>
+      url.includes("/api/editusertext")
+        ? { json: { errors: [], data: { things: [rendered] } } }
+        : route(url),
+    );
+    const post = await adapter.editPost({
+      id: rid("post", "t3_abc100"),
+      markdown: "new body",
+    });
+    expect(calls.map((c) => c.url)[1]).toContain("/comments/");
+    expect(post.id).toBe(rid("post", "t3_abc100"));
+    expect(post.title).toBe("A self post about & things");
   });
 
   it("toggles NSFW and spoiler through their own endpoints, then refetches", async () => {

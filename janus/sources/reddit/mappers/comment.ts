@@ -1,5 +1,6 @@
 import type { Comment, LoadMoreRef } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
+import { Vote } from "../../../core/vote";
 import * as S from "./shared";
 
 function distinguished(d: any): "moderator" | "admin" | null {
@@ -113,5 +114,72 @@ export function flattenRedditComments(
   return {
     comments: out,
     topLevelMore: rootMore ? moreToRef(rootMore.data, 0) : undefined,
+  };
+}
+
+/**
+ * The comment `/api/comment` just created, from the `things[0].data` it
+ * answers with. Over oauth that's the JSON comment. www (cookie + modhash)
+ * answers with its "api-html" render instead: `id` is the fullname,
+ * `contentText` the markdown, `contentHTML` the HTML, and there's no
+ * `name`, author, score or date. Mapped as a listing comment it had no
+ * author, and drawing it crashed the app.
+ *
+ * What Reddit leaves out comes from what was sent: the signed-in author, the
+ * markdown, just now, upvoted. `parentId` always comes from the request: a
+ * lone thing has no tree around it.
+ */
+export function mapPostedComment(
+  data: any,
+  sent: {
+    postId: JanusId;
+    /** The comment replied to; undefined for a top-level comment. */
+    parentId?: JanusId;
+    markdown: string;
+    /** The signed-in account's username. */
+    author: string;
+    now: number;
+  },
+): Comment {
+  if (typeof data?.name === "string" && typeof data?.author === "string") {
+    const [full] = flattenRedditComments(
+      [{ kind: "t1", data }],
+      sent.postId,
+    ).comments;
+    if (full) return { ...full, parentId: sent.parentId };
+  }
+  const named = [data?.name, data?.id].find(
+    (v): v is string => typeof v === "string" && v.startsWith("t1_"),
+  );
+  // Reddit's ids have no underscore after the prefix, so a made-up one can't
+  // collide with a real comment.
+  const fullname = named ?? `t1_local_${sent.now.toString(36)}`;
+  const text =
+    typeof data?.contentText === "string" && data.contentText
+      ? data.contentText
+      : sent.markdown;
+  const html =
+    typeof data?.contentHTML === "string" ? data.contentHTML : undefined;
+  return {
+    id: S.rid("comment", fullname),
+    dedupKey: S.rkey(fullname),
+    source: "reddit",
+    instance: S.REDDIT_INSTANCE,
+    postId: sent.postId,
+    parentId: sent.parentId,
+    author: S.authorRef(sent.author),
+    body: S.richText(text, html),
+    createdAt: sent.now,
+    score: 1,
+    scoreHidden: false,
+    userVote: Vote.Up,
+    saved: false,
+    isOP: false,
+    isStickied: false,
+    distinguished: null,
+    depth: 0,
+    childCount: 0,
+    permalinkRoute: S.postRoute(""),
+    ext: { source: "reddit", distinguished: null },
   };
 }

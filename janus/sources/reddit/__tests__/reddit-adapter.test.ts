@@ -232,6 +232,108 @@ describe("RedditAdapter writes", () => {
     });
     expect(comment.body.text).toBe("hello");
     expect(comment.dedupKey).toBe("t1_new");
+    expect(comment.parentId).toBeUndefined();
+  });
+
+  // www (cookie + modhash) answers /api/comment with its "api-html" render
+  // (r2's CommentJsonTemplate.get_rendered): the fullname as `id`, the
+  // markdown as `contentText`, and no name, author, score or date. Mapped as
+  // a listing comment it had no author, and drawing it crashed the app.
+  const wwwReply = {
+    kind: "t1",
+    data: {
+      id: "t1_newc1",
+      content: '&lt;div class="thing id-t1_newc1"&gt;…&lt;/div&gt;',
+      contentText: "my **reply**",
+      contentHTML:
+        '&lt;div class="md"&gt;&lt;p&gt;my &lt;strong&gt;reply&lt;/strong&gt;&lt;/p&gt;&lt;/div&gt;',
+      link: "t3_abc100",
+      parent: "t1_c100",
+      replies: "",
+    },
+  };
+
+  it("submitComment maps www's rendered answer as the signed-in user's reply", async () => {
+    const { adapter } = authedWriteAdapter({
+      "/api/comment": { json: { errors: [], data: { things: [wwwReply] } } },
+    });
+    const before = Date.now();
+    const comment = await adapter.submitComment({
+      postId: rid("post", "t3_abc100"),
+      parentId: rid("comment", "t1_c100"),
+      markdown: "my **reply**",
+    });
+    expect(comment.id).toBe(rid("comment", "t1_newc1"));
+    expect(comment.dedupKey).toBe("t1_newc1");
+    expect(comment.author.username).toBe("me");
+    expect(comment.author.handle).toBe("u/me");
+    expect(comment.body.markdown).toBe("my **reply**");
+    expect(comment.body.html).toContain("<strong>reply</strong>");
+    expect(comment.parentId).toBe(rid("comment", "t1_c100"));
+    expect(comment.postId).toBe(rid("post", "t3_abc100"));
+    expect(comment.createdAt).toBeGreaterThanOrEqual(before);
+    expect(comment.userVote).toBe(Vote.Up);
+    expect(comment.score).toBe(1);
+  });
+
+  it("submitComment keeps a top-level comment top-level and sent text when www omits it", async () => {
+    const { adapter } = authedWriteAdapter({
+      "/api/comment": {
+        json: {
+          errors: [],
+          data: {
+            things: [
+              {
+                kind: "t1",
+                data: { id: "t1_top1", link: "t3_abc100", parent: "t3_abc100" },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const comment = await adapter.submitComment({
+      postId: rid("post", "t3_abc100"),
+      parentId: rid("post", "t3_abc100"),
+      markdown: "top level",
+    });
+    expect(comment.id).toBe(rid("comment", "t1_top1"));
+    expect(comment.parentId).toBeUndefined();
+    expect(comment.body.markdown).toBe("top level");
+    expect(comment.author.username).toBe("me");
+  });
+
+  it("submitComment hangs a JSON reply under the comment it answers", async () => {
+    const { adapter } = authedWriteAdapter({
+      "/api/comment": {
+        json: {
+          errors: [],
+          data: {
+            things: [
+              {
+                kind: "t1",
+                data: {
+                  name: "t1_new2",
+                  author: "me",
+                  body: "a reply",
+                  parent_id: "t1_c100",
+                  link_id: "t3_abc100",
+                  created: 1000,
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const comment = await adapter.submitComment({
+      postId: rid("post", "t3_abc100"),
+      parentId: rid("comment", "t1_c100"),
+      markdown: "a reply",
+    });
+    expect(comment.dedupKey).toBe("t1_new2");
+    expect(comment.parentId).toBe(rid("comment", "t1_c100"));
+    expect(comment.createdAt).toBe(1_000_000);
   });
 
   it("submitComment surfaces Reddit's error array as a typed error", async () => {
