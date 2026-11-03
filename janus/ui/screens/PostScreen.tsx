@@ -69,6 +69,7 @@ import { LinkMenuHost } from "../components/Markdown";
 import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
+import { RenderGuard } from "../components/RenderGuard";
 import { MIN_BODY_CHARS } from "../aiPrefetch";
 import type { JanusId } from "../../core/ids";
 import { loadMoreKey } from "../../core/comment-tree";
@@ -770,41 +771,47 @@ export function PostScreen({ route, navigation }: Props) {
       const queuedVote = outboxV >= 0 ? queuedVoteFor(id) : null;
       const note = notes.get(id);
       return (
-        <CommentRow
-          item={item}
-          actions={rowActions}
-          config={rowConfig}
-          voteState={withQueuedVote(
-            { vote: item.comment.userVote, score: item.comment.score },
-            votes.get(id),
-            queuedVote,
-          )}
-          votePending={queuedVote !== null}
-          saved={savedMap.get(id) ?? item.comment.saved}
-          deleted={deletedIds.has(id)}
-          bodyOverride={
-            removedComments.has(id)
-              ? "*[removed by a moderator]*"
-              : editedBodies.get(id)
-          }
-          recoveredText={rec?.text}
-          recoveredReason={rec?.provenance.reason}
-          isNew={commentIsNew(item.comment)}
-          searchHit={matchSet.has(id) || id === flashId}
-          currentMatch={id === currentMatchId}
-          tag={
-            tagsVersion >= 0
-              ? getUserTag(item.comment.author.handle)
-              : undefined
-          }
-          muted={mutedOf(item.comment)}
-          aiVerdict={verdict}
-          aiTreatment={verdict ? treatmentFor(verdict, aiPolicy) : "label"}
-          aiRevealed={revealed.has(id)}
-          aiStatus={note && !note.chip ? note.text : undefined}
-          aiChipNote={note?.chip ? note.text : undefined}
-          a11yFocus={a11yFocus?.id === id ? a11yFocus.n : 0}
-        />
+        <RenderGuard
+          surface="thread"
+          what="this comment"
+          resetKey={item.comment}
+        >
+          <CommentRow
+            item={item}
+            actions={rowActions}
+            config={rowConfig}
+            voteState={withQueuedVote(
+              { vote: item.comment.userVote, score: item.comment.score },
+              votes.get(id),
+              queuedVote,
+            )}
+            votePending={queuedVote !== null}
+            saved={savedMap.get(id) ?? item.comment.saved}
+            deleted={deletedIds.has(id)}
+            bodyOverride={
+              removedComments.has(id)
+                ? "*[removed by a moderator]*"
+                : editedBodies.get(id)
+            }
+            recoveredText={rec?.text}
+            recoveredReason={rec?.provenance.reason}
+            isNew={commentIsNew(item.comment)}
+            searchHit={matchSet.has(id) || id === flashId}
+            currentMatch={id === currentMatchId}
+            tag={
+              tagsVersion >= 0
+                ? getUserTag(item.comment.author.handle)
+                : undefined
+            }
+            muted={mutedOf(item.comment)}
+            aiVerdict={verdict}
+            aiTreatment={verdict ? treatmentFor(verdict, aiPolicy) : "label"}
+            aiRevealed={revealed.has(id)}
+            aiStatus={note && !note.chip ? note.text : undefined}
+            aiChipNote={note?.chip ? note.text : undefined}
+            a11yFocus={a11yFocus?.id === id ? a11yFocus.n : 0}
+          />
+        </RenderGuard>
       );
     },
     [
