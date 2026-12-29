@@ -1,11 +1,5 @@
 import React, { useMemo } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -19,6 +13,7 @@ import { radius, spacing, useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
+import { FailedAccounts, OlderFooter } from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { showToast } from "../components/Toast";
@@ -29,6 +24,22 @@ import type { Conversation } from "../../core/model";
 import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
+
+/**
+ * One person's conversation as two pages show it. Each page groups its own
+ * messages by who they're with, so an older page brings the same person back
+ * with an older message: the newer one stays, and unread ones add up.
+ */
+export function mergeConversations(
+  held: Conversation,
+  next: Conversation,
+): Conversation {
+  // The same last message on both is one page read twice, not more unread.
+  if (held.lastMessage.id === next.lastMessage.id) return next;
+  const newest =
+    next.lastMessage.createdAt > held.lastMessage.createdAt ? next : held;
+  return { ...newest, unreadCount: held.unreadCount + next.unreadCount };
+}
 
 /**
  * Cross-account direct-message inbox: every signed-in identity's conversation
@@ -50,6 +61,7 @@ export function MessagesScreen({ navigation }: Props) {
     () =>
       signedIn.map((a) => ({
         key: `${a.source}:${a.instance}`,
+        origin: { source: a.source, instance: a.instance },
         fetch: (page) => a.getConversations(page),
       })),
     [signedIn],
@@ -60,6 +72,8 @@ export function MessagesScreen({ navigation }: Props) {
     (c) => c.id,
     (c) => c.lastMessage.createdAt,
     [sources.map((s) => s.key).join("|")],
+    undefined,
+    mergeConversations,
   );
 
   const header = (
@@ -212,6 +226,13 @@ export function MessagesScreen({ navigation }: Props) {
         data={convos.items}
         keyExtractor={(c) => c.id}
         renderItem={renderItem}
+        ListHeaderComponent={
+          <FailedAccounts
+            failures={convos.partialFailures}
+            onRetry={convos.refresh}
+            onSignIn={requestLogin}
+          />
+        }
         ListEmptyComponent={
           <EmptyView
             title="No messages"
@@ -223,16 +244,7 @@ export function MessagesScreen({ navigation }: Props) {
         onEndReachedThreshold={0.6}
         refreshing={convos.refreshing}
         onRefresh={convos.refresh}
-        ListFooterComponent={
-          convos.loadingMore ? (
-            <ActivityIndicator
-              color={t.colors.accentText}
-              style={{ marginVertical: 20 }}
-            />
-          ) : (
-            <View style={{ height: 20 }} />
-          )
-        }
+        ListFooterComponent={<OlderFooter feed={convos} what="messages" />}
         contentContainerStyle={{
           ...readable,
           paddingBottom: insets.bottom + 24,

@@ -21,6 +21,7 @@ import {
   reportConnectivitySuccess,
 } from "../app/offline";
 import { JanusError } from "../core/errors";
+import type { SourceKind } from "../core/ids";
 import { runAtPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
@@ -71,6 +72,8 @@ export function useOffline(): boolean {
 export interface AggregateSource<T> {
   /** Stable key (e.g. "reddit:www.reddit.com") for per-source cursor tracking. */
   key: string;
+  /** Whose source this is, so a failure can be named (`partialFailures`). */
+  origin?: { source: SourceKind; instance: string };
   fetch: (page: PageRequest) => Promise<Page<T>>;
 }
 
@@ -807,8 +810,32 @@ export function useFeed<T>(
 
 const NO_FAILURES: SourceFailure[] = [];
 
+/** {@link useAggregateFeed}'s page-1 disk cache. */
+export interface AggregateCacheOptions<T> {
+  cache: SwrCache;
+  key: string | null;
+  /**
+   * What to paint when nothing is cached under `key` yet: rows already on the
+   * device that belong in this list (the inbox's unread ones, out of its All
+   * tab). The refetch replaces them.
+   */
+  seed?: () => T[] | null;
+}
+
+/** {@link useAggregateFeed}'s state: a feed, plus its runaway guard. */
+export interface AggregateFeedState<T> extends FeedState<T> {
+  /**
+   * The runaway guard (see {@link AUTO_CHAIN_GAP_MS}) stopped paging with
+   * more to load. A list too short to scroll never asks again by itself, so
+   * the screen offers a button that calls {@link loadMoreNow}.
+   */
+  morePaused: boolean;
+  /** Load the next page because the reader asked: past the guard. */
+  loadMoreNow: () => void;
+}
+
 function readAggregateCache<T>(
-  opts: { cache: SwrCache; key: string | null } | undefined,
+  opts: AggregateCacheOptions<T> | undefined,
 ): T[] | null {
   if (!opts?.key) return null;
   // Any live entry paints (the store's own max age bounds it).
@@ -830,8 +857,11 @@ function readAggregateCache<T>(
  *  - The merged list is re-sorted by `sortDesc` (newest first) and de-duped by
  *    `keyOf` on every change, so cross-source interleaving stays correct across
  *    page boundaries.
+ *  - An item that comes back on a later page goes through `merge` (default:
+ *    the later copy wins).
  *  - First-page error only latches when EVERY source failed; a single source
- *    failing still shows the others (best-effort, like the search screen).
+ *    failing still shows the others, and is named in `partialFailures`.
+ *  - The same runaway guard as useFeed: see {@link AggregateFeedState}.
  */
 export function useAggregateFeed<T>(
   sources: AggregateSource<T>[],
@@ -843,8 +873,9 @@ export function useAggregateFeed<T>(
    * instantly and is replaced wholesale when the refetch lands. Must change
    * together with `deps`; `key: null` disables it.
    */
-  cache?: { cache: SwrCache; key: string | null },
-): FeedState<T> {
+  cache?: AggregateCacheOptions<T>,
+  merge?: (held: T, next: T) => T,
+): AggregateFeedState<T> {
   const cacheRef = useRef(cache);
   cacheRef.current = cache;
   const [boot] = useState(() => readAggregateCache<T>(cache));
@@ -856,6 +887,10 @@ export function useAggregateFeed<T>(
   const [error, setError] = useState<Error>();
   const [loadMoreError, setLoadMoreError] = useState<Error>();
   const [atEnd, setAtEnd] = useState(false);
+  const [partialFailures, setPartialFailures] =
+    useState<SourceFailure[]>(NO_FAILURES);
+  const [revalidating, setRevalidating] = useState(false);
+  const [morePaused, setMorePaused] = useState(false);
 
   // Per-source cursor; a key absent from the map means "not yet at end".
   const cursors = useRef<Map<string, PageCursor | undefined>>(new Map());
@@ -865,6 +900,23 @@ export function useAggregateFeed<T>(
   const genRef = useRef(0);
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
+  const keyOfRef = useRef(keyOf);
+  keyOfRef.current = keyOf;
+  const mergeRef = useRef(merge);
+  mergeRef.current = merge;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const atEndRef = useRef(false);
+  // The list a pull-to-refresh replaces, put back when nobody answers it.
+  const before = useRef<{
+    cursors: Map<string, PageCursor | undefined>;
+    done: Set<string>;
+    merged: Map<string, T>;
+    atEnd: boolean;
+  } | null>(null);
+  // Runaway auto-pagination guard (see AUTO_CHAIN_GAP_MS).
+  const lastMoreEnd = useRef(-Infinity);
+  const moreChain = useRef(0);
 
   const recompute = useCallback(() => {
     const list = [...merged.current.values()].sort(
@@ -876,12 +928,24 @@ export function useAggregateFeed<T>(
 
   const run = useCallback(
     async (mode: "initial" | "refresh" | "more" | "revalidate") => {
-      if (mode === "more" && (inFlight.current || atEnd)) return;
+      if (mode === "more") {
+        if (inFlight.current || atEndRef.current) return;
+        moreChain.current =
+          Date.now() - lastMoreEnd.current < AUTO_CHAIN_GAP_MS
+            ? moreChain.current + 1
+            : 0;
+        if (moreChain.current >= MAX_AUTO_CHAIN) {
+          setMorePaused(true);
+          return;
+        }
+        setMorePaused(false);
+      }
       const gen = genRef.current;
       const cacheKey = mode === "more" ? null : (cacheRef.current?.key ?? null);
       inFlight.current = true;
       if (mode === "initial") setLoading(true);
       if (mode === "refresh") setRefreshing(true);
+      if (mode === "revalidate") setRevalidating(true);
       if (mode === "more") {
         setLoadingMore(true);
         setLoadMoreError(undefined);
@@ -906,18 +970,37 @@ export function useAggregateFeed<T>(
 
       let anyOk = false;
       let firstErr: Error | undefined;
-      for (const r of settled) {
+      const failed: SourceFailure[] = [];
+      for (const [i, r] of settled.entries()) {
         if (r.status === "fulfilled") {
           anyOk = true;
           const { key, page } = r.value;
-          for (const item of page.items) merged.current.set(keyOf(item), item);
+          for (const item of page.items) {
+            const id = keyOfRef.current(item);
+            const held = merged.current.get(id);
+            merged.current.set(
+              id,
+              held !== undefined && mergeRef.current
+                ? mergeRef.current(held, item)
+                : item,
+            );
+          }
           cursors.current.set(key, page.nextCursor);
           if (page.nextCursor === undefined) done.current.add(key);
-        } else if (!firstErr) {
-          firstErr =
-            r.reason instanceof Error ? r.reason : new Error(String(r.reason));
+          continue;
         }
+        const reason =
+          r.reason instanceof Error ? r.reason : new Error(String(r.reason));
+        firstErr ??= reason;
+        const { key, origin } = active[i];
+        if (origin)
+          failed.push({ key, ...origin, guest: false, error: reason });
       }
+      // Every source still paging was asked this time, so what failed now is
+      // the whole list: a source that answered (or had finished) is fine. A
+      // later page nobody answered is the footer's to say (loadMoreError).
+      if (mode !== "more" || anyOk)
+        setPartialFailures(failed.length ? failed : NO_FAILURES);
       // Offline inference: any source answering proves connectivity.
       if (anyOk) reportOutcome();
       else if (firstErr) reportOutcome(firstErr);
@@ -926,6 +1009,21 @@ export function useAggregateFeed<T>(
       // load-more then starts from page 1 again, de-duplicated by keyOf).
       if (mode === "revalidate" && !anyOk) {
         inFlight.current = false;
+        setRevalidating(false);
+        return;
+      }
+      // Nor does a failed pull-to-refresh empty the list it was meant to
+      // renew: it stays, pages on from where it was, and `error` says why.
+      const held = before.current;
+      if (mode === "refresh" && !anyOk && held && itemsRef.current.length) {
+        cursors.current = held.cursors;
+        done.current = held.done;
+        merged.current = held.merged;
+        atEndRef.current = held.atEnd;
+        setAtEnd(held.atEnd);
+        setError(firstErr);
+        inFlight.current = false;
+        setRefreshing(false);
         return;
       }
       const list = recompute();
@@ -934,36 +1032,61 @@ export function useAggregateFeed<T>(
       const allDone =
         sourcesRef.current.length > 0 &&
         sourcesRef.current.every((s) => done.current.has(s.key));
+      atEndRef.current = allDone;
       setAtEnd(allDone);
       if (mode === "more") {
         if (!anyOk && firstErr) setLoadMoreError(firstErr);
       } else if (!anyOk && firstErr) {
         setError(firstErr);
       }
+      if (mode === "more") lastMoreEnd.current = Date.now();
       inFlight.current = false;
       setLoading(false);
       setRefreshing(false);
       setLoadingMore(false);
+      setRevalidating(false);
     },
-    [atEnd, keyOf, recompute],
+    [recompute],
   );
 
   const resetAndLoad = useCallback(
     (mode: "initial" | "refresh") => {
       genRef.current++;
       inFlight.current = false;
+      if (mode === "initial") before.current = null;
+      // (Pulled again mid-refresh: there is only the first list to go back to.)
+      else if (merged.current.size || !before.current)
+        before.current = {
+          cursors: cursors.current,
+          done: done.current,
+          merged: merged.current,
+          atEnd: atEndRef.current,
+        };
       cursors.current = new Map();
       done.current = new Set();
       merged.current = new Map();
+      lastMoreEnd.current = -Infinity;
+      moreChain.current = 0;
+      atEndRef.current = false;
       setAtEnd(false);
+      setMorePaused(false);
+      setLoadMoreError(undefined);
+      // The load this replaces ends without tidying up after itself.
+      setLoadingMore(false);
+      setRevalidating(false);
       if (mode === "initial") {
         const first = bootPending.current;
         bootPending.current = false;
         const cached =
-          first && boot ? boot : readAggregateCache<T>(cacheRef.current);
+          first && boot
+            ? boot
+            : (readAggregateCache<T>(cacheRef.current) ??
+              cacheRef.current?.seed?.() ??
+              null);
         setError(undefined);
-        setLoadMoreError(undefined);
-        if (cached) {
+        setPartialFailures(NO_FAILURES);
+        setRefreshing(false);
+        if (cached?.length) {
           // Paint the cached page 1 now; the refetch replaces it wholesale.
           if (!first || !boot) setItems(cached);
           setLoading(false);
@@ -983,6 +1106,11 @@ export function useAggregateFeed<T>(
 
   const refresh = useCallback(() => resetAndLoad("refresh"), [resetAndLoad]);
   const loadMore = useCallback(() => run("more"), [run]);
+  const loadMoreNow = useCallback(() => {
+    lastMoreEnd.current = -Infinity;
+    moreChain.current = 0;
+    return run("more");
+  }, [run]);
 
   return {
     items,
@@ -992,8 +1120,11 @@ export function useAggregateFeed<T>(
     error,
     loadMoreError,
     atEnd,
-    partialFailures: NO_FAILURES,
+    partialFailures,
+    revalidating,
+    morePaused,
     refresh,
     loadMore,
+    loadMoreNow,
   };
 }

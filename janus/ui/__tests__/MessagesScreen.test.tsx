@@ -1,5 +1,5 @@
 import React from "react";
-import { screen, fireEvent } from "@testing-library/react-native";
+import { act, screen, fireEvent } from "@testing-library/react-native";
 import { MessagesScreen } from "../screens/MessagesScreen";
 import { ToastProvider } from "../components/Toast";
 import {
@@ -94,5 +94,109 @@ describe("MessagesScreen", () => {
         "Conversation with bob@lemmy.world, 2 unread, lemmy.world, 5 minutes ago. See you tomorrow",
       ),
     ).toBeTruthy();
+  });
+
+  const conversation = (
+    who: string,
+    message: string,
+    createdAt: number,
+    unreadCount = 0,
+  ): any => {
+    const id = buildId({
+      source: "lemmy",
+      instance: "lemmy.world",
+      kind: "user",
+      nativeId: who,
+    });
+    const person = { id, handle: who, username: who };
+    return {
+      id,
+      source: "lemmy",
+      instance: "lemmy.world",
+      correspondent: person,
+      unreadCount,
+      lastMessage: {
+        id: `m-${who}-${createdAt}`,
+        source: "lemmy",
+        instance: "lemmy.world",
+        read: unreadCount === 0,
+        createdAt,
+        from: person,
+        to: person,
+        body: { text: message },
+        fromMe: false,
+      },
+    };
+  };
+  const listProps = () =>
+    screen.UNSAFE_root.find(
+      (n: { props: Record<string, any> }) =>
+        typeof n.props.onEndReached === "function",
+    ).props;
+
+  it("an older page never rewinds a conversation to an old message", async () => {
+    const now = Date.now();
+    const getConversations = jest.fn(async (page: any) =>
+      page.cursor === 2
+        ? { items: [conversation("bob", "from last month", now - 9e6, 1)] }
+        : {
+            items: [conversation("bob", "newest from bob", now - 1000, 2)],
+            nextCursor: 2,
+          },
+    );
+    const adapters = makeAdapters({ lemmy: { ...me, getConversations } });
+    renderWithAdapters(<MessagesScreen {...props} />, { adapters });
+    await screen.findByText("newest from bob");
+    await act(async () => listProps().onEndReached());
+    expect(getConversations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("from last month")).toBeNull();
+    // Unread ones on both pages count.
+    expect(
+      screen.getByLabelText(/^Conversation with bob, 3 unread/),
+    ).toBeTruthy();
+  });
+
+  it("says which account it couldn't check, and tries again on a tap", async () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const reddit = {
+      account: {
+        ...me.account,
+        id: buildId({
+          source: "reddit",
+          instance: "www.reddit.com",
+          kind: "user",
+          nativeId: "me",
+        }),
+        source: "reddit" as const,
+        instance: "www.reddit.com",
+      },
+    };
+    let down = true;
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getConversations: async () => ({
+          items: [conversation("bob", "hello", 1000)],
+        }),
+      },
+      reddit: {
+        ...reddit,
+        getConversations: async () => {
+          if (down) throw new NetworkError("Network request timed out");
+          return { items: [] };
+        },
+      },
+    });
+    renderWithAdapters(<MessagesScreen {...props} />, { adapters });
+    await screen.findByText("hello");
+    down = false;
+    fireEvent.press(
+      screen.getByRole("button", {
+        name: "Couldn't check Reddit — tap to retry",
+      }),
+    );
+    await settle();
+    expect(screen.queryByTestId("failed-accounts")).not.toBeOnTheScreen();
+    expect(screen.getByText("hello")).toBeTruthy();
   });
 });
