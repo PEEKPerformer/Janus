@@ -200,6 +200,35 @@ describe("3. a guest's search", () => {
     );
   });
 
+  it("a multireddit's search never reaches the search page, which can't keep to it", async () => {
+    let refuse = false;
+    const r = gqlAdapter({
+      gql: {
+        SearchPosts: () =>
+          refuse
+            ? { status: 403, body: "" }
+            : "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    const communityIds = [
+      rid("community", "sneakers") as JanusId,
+      rid("community", "u_spez") as JanusId,
+    ];
+    await r.adapter.search("killshot 2", "posts", { communityIds });
+    // Commas alone: Reddit drops a name that follows a space.
+    expect(r.gqlCalls()[0].vars.filters).toEqual([
+      { key: "subreddit_names", value: "sneakers,u_spez" },
+    ]);
+    refuse = true;
+    await expect(
+      r.adapter.search("killshot 2", "posts", { communityIds }),
+    ).rejects.toThrow();
+    expect(r.calls.some((c) => c.url.includes("/svc/shreddit/search"))).toBe(
+      false,
+    );
+  });
+
   it("comments are searched on the app API alone, and only by it", async () => {
     const r = gqlAdapter({
       gql: {

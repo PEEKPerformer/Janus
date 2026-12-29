@@ -107,7 +107,9 @@ export async function searchPages<T>(
  *  - `time_range`, lower case, with the sorts that take a window, and never
  *    "all" (Reddit's default);
  *  - `subreddit_names` for a community search, except r/all and r/popular,
- *    which Reddit would take literally and find nothing in.
+ *    which Reddit would take literally and find nothing in. Several (a
+ *    multireddit's) are separated by commas alone: Reddit drops a name that
+ *    follows a space.
  */
 export function searchPostsVariables(
   q: string,

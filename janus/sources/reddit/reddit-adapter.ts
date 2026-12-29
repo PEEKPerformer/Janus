@@ -3578,6 +3578,7 @@ export class RedditAdapter implements SourceAdapter {
       sort?: string;
       timeWindow?: string;
       communityId?: JanusId;
+      communityIds?: JanusId[];
     } & PageRequest,
   ): Promise<Page<any>> {
     if (kind === "communities") {
@@ -3623,9 +3624,13 @@ export class RedditAdapter implements SourceAdapter {
         accepts: { gql: (c) => c.tag === "g" },
       });
     // In-community search restricts to one subreddit via /r/{sub}/search + restrict_sr.
+    // A multireddit is its communities, named together: "a+b" in that path.
+    const several = opts.communityIds?.map((id) => parseId(id).nativeId);
+    // With nobody named, it would cover all of Reddit.
+    if (several && !several.length) return { items: [] };
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId
-      : undefined;
+      : several?.join("+");
     return this.read<Page<Post>>({
       op: "search",
       cursor,
@@ -3635,12 +3640,13 @@ export class RedditAdapter implements SourceAdapter {
         r.searchPosts(ctx, q, {
           sort: opts.sort,
           timeWindow: opts.timeWindow,
-          communityName: sub,
+          communityName: several?.join(",") ?? sub,
           cursor: c.cursor,
           limit: opts.limit,
         }),
       ),
-      page: (c) => this.searchFromPage(q, sub, opts, c),
+      // The search page is only known to keep to one community.
+      page: several ? undefined : (c) => this.searchFromPage(q, sub, opts, c),
       // A page cursor names the route that made it ("j:" JSON, "g:" the
       // app API, "p:" the search page), so load-more stays on that route:
       // mid-pagination one route's offset means nothing to another. An

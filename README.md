@@ -104,8 +104,9 @@ conversation across both networks at once.
   from anywhere pushes it with native swipe-back instead of dumping you at the
   root feed.
 - **Search** — posts, comments, communities and people, across every network at
-  once. A found comment opens its thread at that comment. Your own Reddit
-  profile also lists what you upvoted, downvoted and hid.
+  once, or just the community or multireddit you're reading. A found comment
+  opens its thread at that comment. Your own Reddit profile also lists what you
+  upvoted, downvoted and hid.
 - **iPad** — compact on phones; feed + post side by side from 700 pt; from
   1024 pt a persistent sidebar (the drawer as a column) + feed + post. Sheets
   become centered cards.

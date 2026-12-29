@@ -525,6 +525,46 @@ describe("SearchScreen", () => {
     expect(world).not.toHaveBeenCalled();
   });
 
+  it("searching inside a multireddit asks Reddit for its communities' posts", async () => {
+    const reddit = jest.fn(async () => ({ items: posts }));
+    const lemmy = jest.fn(async () => ({ items: [] }));
+    const multireddit: any = {
+      id: "reddit:www.reddit.com:multireddit:user/me/m/news",
+      source: "reddit",
+      instance: "www.reddit.com",
+      name: "News",
+      communities: [{ id: "reddit:c:a" }, { id: "reddit:c:b" }],
+    };
+    renderWithAdapters(
+      <SearchScreen
+        navigation={mockNavigation as any}
+        route={mockRoute({ multireddit }) as any}
+      />,
+      {
+        adapters: makeAdapters({
+          reddit: { search: reddit },
+          lemmy: { search: lemmy },
+        }),
+        initialScope: "all",
+      },
+    );
+    expect(screen.getByText("Searching in News")).toBeTruthy();
+    expect(screen.queryByLabelText("People")).toBeNull();
+    fireEvent.changeText(screen.getByLabelText("Search"), "cats");
+    await screen.findByText("A local image post");
+    expect(reddit).toHaveBeenCalledWith(
+      "cats",
+      "posts",
+      expect.objectContaining({
+        communityIds: ["reddit:c:a", "reddit:c:b"],
+        communityId: undefined,
+      }),
+    );
+    expect(lemmy).not.toHaveBeenCalled();
+    // A watch can't remember a multireddit, so it isn't offered.
+    expect(screen.queryByLabelText("Watch this search")).toBeNull();
+  });
+
   it("keeps the last results up while the next search runs", async () => {
     let answer: (v: { items: unknown[] }) => void = () => {};
     const search = jest

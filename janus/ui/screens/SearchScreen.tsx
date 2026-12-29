@@ -146,6 +146,14 @@ export function SearchScreen({ navigation, route }: Props) {
 
   // When opened with a community, the search is scoped to it (posts only).
   const inCommunity = route.params?.community ?? null;
+  // Or with a multireddit: to the communities in it, on Reddit alone.
+  const inMulti = route.params?.multireddit ?? null;
+  const within = inCommunity ?? inMulti;
+  const withinName = inCommunity?.handle ?? inMulti?.name;
+  const multiIds = useMemo(
+    () => inMulti?.communities.map((c) => c.id),
+    [inMulti],
+  );
 
   const [scope, setScope] = useState<Scope>("posts");
   // `query` is the SETTLED query (updated SEARCH_DEBOUNCE_MS after typing
@@ -226,8 +234,8 @@ export function SearchScreen({ navigation, route }: Props) {
     void initSavedSearches().then(() => setWatchVersion((v) => v + 1));
   }, []);
 
-  const mixed = !inCommunity && feedScope === "all";
-  const effectiveScope: Scope = inCommunity ? "posts" : scope;
+  const mixed = !within && feedScope === "all";
+  const effectiveScope: Scope = within ? "posts" : scope;
   const sortMeta = SEARCH_SORTS.find((s) => s.id === sort);
   const showSorts = effectiveScope === "posts";
   // Inside Hacker News there's no "Hot" to offer; elsewhere every source has
@@ -241,11 +249,11 @@ export function SearchScreen({ navigation, route }: Props) {
   const q = query.trim();
   const typed = q.length >= MIN_SEARCH_CHARS;
 
-  // Who gets asked for posts, comments and people. In-community search asks
-  // only the community's own instance: a Lemmy community's id means nothing
+  // Who gets asked for posts, comments and people. Search inside a community
+  // asks only its own instance: a Lemmy community's id means nothing
   // elsewhere.
   const sources = useMemo<SourceAdapter[]>(() => {
-    if (inCommunity) return [adapterForEntity(inCommunity)];
+    if (within) return [adapterForEntity(within)];
     const lemmy = lemmyAdapters.filter((a) => !a.account.isGuest);
     if (!lemmy.some((a) => a.instance === adapters.lemmy.instance))
       lemmy.push(adapters.lemmy);
@@ -254,20 +262,22 @@ export function SearchScreen({ navigation, route }: Props) {
       ...(feedScope === "reddit" ? [] : lemmy),
       ...(feedScope === "all" && hn ? [hn] : []),
     ];
-  }, [inCommunity, adapterForEntity, adapters, lemmyAdapters, feedScope, hn]);
+  }, [within, adapterForEntity, adapters, lemmyAdapters, feedScope, hn]);
   // Results name their network when they can come from more than one place.
   const showSource =
     mixed ||
     sources.length > 1 ||
-    (feedScope === "lemmy" && lemmyAdapters.length > 1 && !inCommunity);
+    (feedScope === "lemmy" && lemmyAdapters.length > 1 && !within);
 
-  // A post query (2+ chars) can be saved as a cross-network watch.
+  // A post query (2+ chars) can be saved as a cross-network watch. A watch
+  // knows one community, not a multireddit's.
   const watchSource: WatchSource = inCommunity
     ? inCommunity.source
     : feedScope === "all"
       ? "all"
       : feedScope;
-  const canWatch = effectiveScope === "posts" && query.trim().length >= 2;
+  const canWatch =
+    effectiveScope === "posts" && !inMulti && query.trim().length >= 2;
   const watched =
     canWatch &&
     (void watchVersion, isWatched(query, watchSource, inCommunity?.id));
@@ -316,6 +326,7 @@ export function SearchScreen({ navigation, route }: Props) {
     sort: showSorts ? sort : undefined,
     timeWindow: showSorts && sortMeta?.needsTimeWindow ? timeWindow : undefined,
     communityId: inCommunity?.id,
+    communityIds: multiIds,
     enabled: effectiveScope !== "communities",
     onSettled: (view: SearchView<Post | Comment | User>) =>
       report(
@@ -393,19 +404,16 @@ export function SearchScreen({ navigation, route }: Props) {
   // there; so can a plain word read as what the tab is looking for, which
   // still works while Reddit is refusing to search.
   const address = useMemo(
-    () => (inCommunity ? null : parseJump(query, manager.defaultLemmy)),
-    [query, inCommunity, manager.defaultLemmy],
+    () => (within ? null : parseJump(query, manager.defaultLemmy)),
+    [query, within, manager.defaultLemmy],
   );
   const jumpTarget =
     address ??
-    (inCommunity ||
-    effectiveScope === "posts" ||
-    onComments ||
-    feedScope === "lemmy"
+    (within || effectiveScope === "posts" || onComments || feedScope === "lemmy"
       ? null
       : redditJump(query, effectiveScope === "users" ? "user" : "community"));
-  const placeholder = inCommunity
-    ? `Search ${inCommunity.handle}`
+  const placeholder = within
+    ? `Search ${withinName}`
     : scope === "communities"
       ? mixed
         ? "Search communities"
@@ -594,8 +602,8 @@ export function SearchScreen({ navigation, route }: Props) {
           ? "Find people across your sources."
           : onComments
             ? "Find something somebody said, and the thread it's in."
-            : inCommunity
-              ? `Search for posts in ${inCommunity.handle}.`
+            : within
+              ? `Search for posts in ${withinName}.`
               : "Search for posts across your selected sources."
       }
       onSearch={searchFor}
@@ -644,7 +652,7 @@ export function SearchScreen({ navigation, route }: Props) {
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {/* A21: the rotor's screen heading (the bar holds a field, not a title). */}
       <Text accessibilityRole="header" style={visuallyHidden}>
-        {inCommunity ? `Search ${inCommunity.handle}` : "Search"}
+        {within ? `Search ${withinName}` : "Search"}
       </Text>
       {/* Same chrome as ScreenHeader (bgElevated, hairline, 26pt "Back"
           chevron, minHeight 44) — the title slot holds the search field. */}
@@ -714,7 +722,7 @@ export function SearchScreen({ navigation, route }: Props) {
                 setQuery(draft.current);
                 // An address leads somewhere; any other link is as likely
                 // meant as "who has posted this?".
-                const to = inCommunity
+                const to = within
                   ? null
                   : parseJump(draft.current, manager.defaultLemmy);
                 if (to && (to.kind !== "link" || to.post)) jump.go(to);
@@ -770,12 +778,12 @@ export function SearchScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      {inCommunity ? (
+      {within ? (
         <View style={[styles.inComm, { borderBottomColor: t.colors.border }]}>
           <Ionicons
-            name={sourceIcon(inCommunity.source)}
+            name={sourceIcon(within.source)}
             size={t.iconSize.xs}
-            color={sourceInk(t.colors, inCommunity.source)}
+            color={sourceInk(t.colors, within.source)}
             accessible={false}
           />
           <Text
@@ -785,7 +793,7 @@ export function SearchScreen({ navigation, route }: Props) {
             ]}
             numberOfLines={1}
           >
-            Searching in {inCommunity.handle}
+            Searching in {withinName}
           </Text>
         </View>
       ) : (

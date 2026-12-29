@@ -1,7 +1,7 @@
 import { createDemoRedditAdapter, DEMO_REDDIT_POSTS } from "..";
 import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
 import { GatedContentError } from "../../../core/errors";
-import type { Comment } from "../../../core/model";
+import type { Comment, Post } from "../../../core/model";
 
 const post = DEMO_REDDIT_POSTS.find((p) => p.id.endsWith("demo1"))!;
 
@@ -77,4 +77,21 @@ it("comment search finds what was said, and which thread it's in", async () => {
   const [hit] = items as Comment[];
   expect(hit.context?.postTitle).toBeTruthy();
   expect((await a.getPost(hit.postId)).id).toBe(hit.postId);
+});
+
+it("a multireddit whose feed and search keep to its communities", async () => {
+  const a = createDemoRedditAdapter();
+  const [multi] = await a.getMultireddits!();
+  const names = multi.communities.map((c) => c.name);
+  expect(names).toHaveLength(2);
+  const feed = await a.getFeed({ multiId: multi.id }, {});
+  expect(new Set(feed.items.map((p) => p.community.name))).toEqual(
+    new Set(names),
+  );
+  const search = async (communityIds?: (typeof multi.id)[]) =>
+    (await a.search("the", "posts", { communityIds })).items as Post[];
+  const everywhere = await search();
+  const inside = await search(multi.communities.map((c) => c.id));
+  expect(inside.length).toBeLessThan(everywhere.length);
+  expect(inside.every((p) => names.includes(p.community.name))).toBe(true);
 });

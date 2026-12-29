@@ -8,7 +8,7 @@ import { IconButton } from "../../components/IconButton";
 import { InboxButton } from "../../components/InboxButton";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { isAccountSource } from "../../../core/ids";
-import type { Community } from "../../../core/model";
+import type { Community, Multireddit } from "../../../core/model";
 import type { FeedRouteCaps } from "./feedRoute";
 import type { FeedNavigation } from "./types";
 
@@ -17,6 +17,8 @@ export interface FeedHeaderProps {
   navigation: FeedNavigation;
   /** The community this feed is scoped to, if any. */
   community: Community | null;
+  /** The multireddit it's showing, if any: search stays inside it. */
+  multi?: Multireddit | null;
   title: string;
   subtitle: string;
   /** The subtitle as spoken (counts spelled out); defaults to `subtitle`. */
@@ -56,6 +58,7 @@ export function FeedHeader({
   caps,
   navigation,
   community,
+  multi,
   title,
   subtitle,
   subtitleA11y,
@@ -101,11 +104,22 @@ export function FeedHeader({
       {onOpenSort ? sortButton : null}
       <IconButton
         icon="search"
-        label={community ? `Search in ${community.handle}` : "Search"}
+        label={
+          community || multi
+            ? `Search in ${community?.handle ?? multi!.name}`
+            : "Search"
+        }
         glyphSize={22}
         testID="feed-search"
         onPress={() =>
-          navigation.navigate("Search", community ? { community } : undefined)
+          navigation.navigate(
+            "Search",
+            community
+              ? { community }
+              : multi
+                ? { multireddit: multi }
+                : undefined,
+          )
         }
       />
       {showInbox ? (

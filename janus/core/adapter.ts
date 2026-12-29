@@ -543,6 +543,12 @@ export interface SourceAdapter {
       timeWindow?: TimeWindow;
       /** Restrict a post search to one community (in-community search). */
       communityId?: JanusId;
+      /**
+       * Restrict a post search to these communities, a multireddit's; only
+       * when capabilities.supportsMultireddits. None of them finds nothing.
+       * Every page needs the same ones.
+       */
+      communityIds?: JanusId[];
     } & PageRequest,
   ): Promise<Page<Post | Comment | Community | User>>;
 

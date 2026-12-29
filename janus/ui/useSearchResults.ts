@@ -60,6 +60,7 @@ export function useSearchResults<K extends Kind>({
   sort,
   timeWindow,
   communityId,
+  communityIds,
   enabled = true,
   onSettled,
 }: {
@@ -70,6 +71,8 @@ export function useSearchResults<K extends Kind>({
   sort?: string;
   timeWindow?: TimeWindow;
   communityId?: JanusId;
+  /** A multireddit's. */
+  communityIds?: JanusId[];
   enabled?: boolean;
   /** Every source has answered or failed. */
   onSettled?: (view: SearchView<Hit<K>>) => void;
@@ -83,6 +86,7 @@ export function useSearchResults<K extends Kind>({
           sort,
           timeWindow,
           communityId,
+          communityIds,
           // The account too: signing in changes what a source answers.
           sources.map((a) => `${a.source}:${a.instance}:${a.account.id}`),
         ])
@@ -114,6 +118,7 @@ export function useSearchResults<K extends Kind>({
             sort,
             timeWindow,
             communityId,
+            communityIds,
           }) as Promise<Page<T>>,
         {
           change: (view) => {
