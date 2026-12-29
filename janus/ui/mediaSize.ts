@@ -22,7 +22,8 @@ import { peekImageAspect, rememberImageAspect } from "./imageAspectCache";
  * cached thumbnail as a progressive placeholder:
  *
  * - Reddit: the smallest `variants[]` entry with `width >= targetPx`.
- * - Lemmy pictrs (`/pictrs/image/…`): `?thumbnail=<px>&format=webp`.
+ * - Lemmy pictrs (`/pictrs/image/…`, or an instance's image proxy):
+ *   `?thumbnail=<px>&format=webp`.
  * - imgur direct images: the `l` (640) / `h` (1024) size suffix.
  * - Otherwise the original `url` (images) or the poster `thumbnailUrl` (video).
  *
@@ -92,9 +93,12 @@ export function gridSource(
   const url = isHttpUrl(media.url) ? media.url : undefined;
   const px = Math.min(MAX_SIZED_PX, Math.max(1, Math.round(targetPx)));
   const small = px <= SMALL_TARGET_PX;
+  // Lemmy sends an image post's own URL as its thumbnail: as a "placeholder"
+  // that would download the original beside the sized copy.
+  const lowRes = thumb !== url ? thumb : undefined;
   const withPlaceholder = (uri: string | undefined): SizedSource | undefined =>
     uri
-      ? { uri, placeholder: thumb && thumb !== uri ? thumb : undefined }
+      ? { uri, placeholder: lowRes && lowRes !== uri ? lowRes : undefined }
       : undefined;
   const fromPack = !!opts.offline && !!opts.packed;
 
@@ -103,12 +107,15 @@ export function gridSource(
     if (fromPack) return withPlaceholder(thumb);
     const v = pickVariant(media.variants, px);
     if (v) return withPlaceholder(v.uri);
-    if (thumb && isPictrsUrl(thumb))
-      return withPlaceholder(pictrsSized(thumb, px));
+    if (thumb && isPictrsUrl(thumb)) return { uri: pictrsSized(thumb, px) };
     return withPlaceholder(thumb);
   }
 
   if (media.kind !== "image" && media.kind !== "gallery") {
+    // A link's preview is stored full size too (often 1200-2500px wide).
+    // No placeholder: that would be the full-size file again.
+    if (thumb && !fromPack && isPictrsUrl(thumb))
+      return { uri: pictrsSized(thumb, px) };
     return withPlaceholder(thumb ?? url);
   }
 

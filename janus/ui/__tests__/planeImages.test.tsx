@@ -139,6 +139,16 @@ describe('"Not in your pack" placeholder', () => {
     expect(imageNodes()).toHaveLength(1);
   });
 
+  it("online, a resized Lemmy copy that fails falls back to the original", () => {
+    render(<PostCard post={imagePost} onPress={() => {}} />);
+    expect(imageNodes()[0].props.source.uri).toMatch(/thumbnail=\d+/);
+    fail();
+    expect(imageNodes()[0].props.source.uri).toBe(image.url);
+    // Nothing left to try: the slot stays as it is.
+    fail();
+    expect(imageNodes()[0].props.source.uri).toBe(image.url);
+  });
+
   it("compact thumbnails get the glyph-only placeholder", () => {
     render(<PostCard post={imagePost} onPress={() => {}} compact />);
     act(() => __setOffline(true));

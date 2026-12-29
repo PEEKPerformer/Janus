@@ -270,12 +270,13 @@ export const PostCard = React.memo(function PostCard({
       ? gridSource(video, compact ? compactPx : fullPx, { offline, packed })
       : undefined;
   const videoPoster = videoPosterSrc?.uri;
+  // A Lemmy link's preview is stored full size: ask for a thumbnail of it.
+  const linkThumbUri =
+    link && isHttpUrl(link.thumbnailUrl)
+      ? gridSource(link, compactPx, { offline, packed })?.uri
+      : undefined;
   // Compact thumbnail: the media's own still, else a crosspost/link preview.
-  const compactThumbUri =
-    imageUri ??
-    videoPoster ??
-    crossThumb ??
-    (isHttpUrl(link?.thumbnailUrl) ? link!.thumbnailUrl : undefined);
+  const compactThumbUri = imageUri ?? videoPoster ?? crossThumb ?? linkThumbUri;
   const compactThumbPlaceholder = imageUri
     ? imageSrc?.placeholder
     : videoPoster
@@ -894,9 +895,9 @@ export const PostCard = React.memo(function PostCard({
             },
           ]}
         >
-          {isHttpUrl(link.thumbnailUrl) ? (
+          {linkThumbUri ? (
             <Image
-              source={{ uri: link.thumbnailUrl }}
+              source={{ uri: linkThumbUri }}
               style={styles.linkThumb}
               contentFit="cover"
             />

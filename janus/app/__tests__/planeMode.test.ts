@@ -455,6 +455,18 @@ describe("imageUrlsFor", () => {
     } as Partial<Post>);
     expect(imageUrlsFor(post)).toEqual(["https://img/1"]);
   });
+
+  it("a Lemmy image whose thumbnail is the original packs one sized copy", () => {
+    const url = "https://lemmy.ml/pictrs/image/a.jpeg";
+    const image = {
+      kind: "image" as const,
+      url,
+      thumbnailUrl: url,
+      isNSFW: false,
+    };
+    const post = rPost("a", { media: [image], thumbnail: image });
+    expect(imageUrlsFor(post)).toEqual([`${url}?thumbnail=1080&format=webp`]);
+  });
 });
 
 describe("runPack", () => {

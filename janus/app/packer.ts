@@ -310,10 +310,16 @@ export function packImageTargets(
     if (!seen) out.push({ url, original: m.url });
     else seen.original ??= m.url;
   };
-  push(post.thumbnail?.thumbnailUrl ?? post.thumbnail?.url);
+  // Lemmy sends an image post's own URL as its thumbnail. The packed still
+  // answers for it (see `original`), so don't download the full-size file too.
+  const pushThumb = (m: MediaItem) => {
+    if (m.kind !== "image" || m.thumbnailUrl !== m.url) push(m.thumbnailUrl);
+  };
+  if (post.thumbnail?.thumbnailUrl) pushThumb(post.thumbnail);
+  else push(post.thumbnail?.url);
   let galleryUsed = 0;
   for (const m of post.media) {
-    push(m.thumbnailUrl);
+    pushThumb(m);
     if (m.kind === "image") pushStill(m);
     else if (m.kind === "gallery" && galleryUsed < galleryCap) {
       pushStill(m);

@@ -5,8 +5,15 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
 import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openExternal } from "../../links";
+import { gridSource, targetPixels } from "../../mediaSize";
+import { usePackImage } from "../../usePackImage";
+import { useOffline } from "../../hooks";
+import { isPackedPost } from "../../../app/offlinePack";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
+
+/** Preview thumbnail edge (pt). */
+const THUMB = 72;
 
 /**
  * The article card for a link post (T22): OpenGraph title + description +
@@ -16,13 +23,22 @@ import { showLinkMenu } from "../../components/Markdown";
 export function LinkCard({ post, url }: { post: Post; url: string }) {
   const t = useTheme();
   const og = post.openGraph;
-  const thumb = [
-    og?.image,
-    post.thumbnail?.url,
-    post.thumbnail?.thumbnailUrl,
-    post.media.find((m) => m.kind === "image" || m.kind === "link")
-      ?.thumbnailUrl,
-  ].find((u) => isHttpUrl(u));
+  const offline = useOffline();
+  // A link item's own `url` is the article, never a picture of it.
+  const preview = post.media.find(
+    (m) =>
+      m.kind === "image" || (m.kind === "link" && isHttpUrl(m.thumbnailUrl)),
+  );
+  const img = usePackImage(
+    isHttpUrl(og?.image)
+      ? og!.image
+      : preview &&
+          gridSource(preview, targetPixels(THUMB), {
+            offline,
+            packed: offline && isPackedPost(post.id),
+          })?.uri,
+  );
+  const thumb = img.missing ? undefined : img.uri;
   const host = og?.siteName || hostname(url);
   return (
     <Pressable
@@ -44,6 +60,7 @@ export function LinkCard({ post, url }: { post: Post; url: string }) {
       {thumb ? (
         <Image
           source={{ uri: thumb }}
+          onError={img.onError}
           style={[
             styles.thumb,
             { borderRadius: t.radius.sm, backgroundColor: t.colors.skeleton },
@@ -107,7 +124,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     minHeight: 44,
   },
-  thumb: { width: 72, height: 72 },
+  thumb: { width: THUMB, height: THUMB },
   thumbEmpty: { alignItems: "center", justifyContent: "center" },
   text: { flex: 1, marginHorizontal: 10 },
 });
