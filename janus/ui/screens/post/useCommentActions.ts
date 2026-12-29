@@ -20,7 +20,7 @@ import { track } from "../../../app/analytics";
 import { ensureArchiveConsent } from "../../archiveConsent";
 import { commentShareUrl } from "../../links";
 import { openReportFor } from "../../reportFlow";
-import { markdownToPlainText } from "../../components/Markdown";
+import { markdownToCopyText } from "../../components/Markdown";
 import { toastFailed, toastSignIn, toastSuccess } from "./feedback";
 import { noteUsage, noteVote } from "../../../app/usageStats";
 
@@ -226,7 +226,7 @@ export function useCommentActions({
   }, []);
   const copy = useCallback(
     (c: Comment) => {
-      void Clipboard.setStringAsync(markdownToPlainText(bodyOf(c))).then(() =>
+      void Clipboard.setStringAsync(markdownToCopyText(bodyOf(c))).then(() =>
         toastSuccess("Copied"),
       );
     },
