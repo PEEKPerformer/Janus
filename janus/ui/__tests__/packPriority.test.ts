@@ -46,3 +46,48 @@ describe("buildPackDeps request tier", () => {
     ).toBe("visible");
   });
 });
+
+describe("buildPackDeps filters", () => {
+  const community = "reddit:www.reddit.com:community:politics";
+  const post = (over: object = {}) =>
+    ({
+      title: "Post",
+      body: {},
+      isNSFW: false,
+      community: { id: community, handle: "r/politics" },
+      author: { id: "reddit:www.reddit.com:user:bob", handle: "u/bob" },
+      ...over,
+    }) as never;
+  const excludeWith = (over: object) => {
+    const any = fakeAdapter("any").adapter;
+    return buildPackDeps(
+      {
+        adapters: { reddit: any, lemmy: any },
+        adapterForEntity: () => any,
+        settings: { ...DEFAULT_SETTINGS, ...over },
+      } as never,
+      getPackPrefs(),
+    ).exclude!;
+  };
+
+  it("leaves out what the feed would hide", () => {
+    const nsfw = excludeWith({ hideNsfw: true });
+    expect(nsfw(post({ isNSFW: true }), { pickedCommunity: false })).toBe(true);
+    expect(nsfw(post(), { pickedCommunity: false })).toBe(false);
+  });
+
+  it("a community you muted and also picked for the pack keeps its posts", () => {
+    const muted = excludeWith({
+      filters: {
+        keywords: ["spoiler"],
+        mutedCommunities: [community],
+        mutedUsers: [],
+      },
+    });
+    expect(muted(post(), { pickedCommunity: false })).toBe(true);
+    expect(muted(post(), { pickedCommunity: true })).toBe(false);
+    expect(
+      muted(post({ title: "Spoiler ahead" }), { pickedCommunity: true }),
+    ).toBe(true);
+  });
+});

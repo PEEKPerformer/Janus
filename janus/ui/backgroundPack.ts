@@ -6,6 +6,7 @@ import { File } from "expo-file-system";
 import { useAdapters, type AdapterMap } from "./AdapterContext";
 import { useSettings } from "./SettingsContext";
 import { showToast } from "./components/Toast";
+import { isFiltered } from "./postFilters";
 import type { SourceAdapter } from "../core/adapter";
 import type { SourceKind } from "../core/ids";
 import type { JanusSettings } from "../app/settingsStore";
@@ -152,6 +153,12 @@ export function buildPackDeps(
     isOffline,
     savedSources: (ctx.signedIn ?? []).map(tier),
     accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),
+    exclude: (post, { pickedCommunity }) =>
+      isFiltered(post, {
+        filters: settings.filters,
+        hideNsfw: settings.hideNsfw,
+        inCommunity: pickedCommunity,
+      }),
     // Through the shared lane (speculative tier), never beside it: Low Power,
     // thermal and background holds apply, twins dedupe with the feed's
     // prefetch, and a held lane skips the garnish instead of stalling the pack.

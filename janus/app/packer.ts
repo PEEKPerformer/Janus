@@ -261,6 +261,15 @@ export interface PackDeps {
   feedWindowFor?: (communityId: string) => Promise<TimeWindow | undefined>;
   /** Signed-in account ids — set to seed the page-1 feed cache. */
   accountIds?: readonly string[];
+  /**
+   * A post the user's filters keep out of feeds (muted, a filtered keyword,
+   * hidden NSFW). Asked of posts from the home feed and from communities, so
+   * a pack doesn't spend its size on threads the offline feed won't show.
+   * Read Later, Saved and followed series are the user's own picks and are
+   * never asked. `pickedCommunity`: the post is in a community the pack was
+   * told to include, whose own mute shouldn't empty it.
+   */
+  exclude?: (post: Post, where: { pickedCommunity: boolean }) => boolean;
   /** Posts per source in the feed snapshot. */
   feedLimit?: number;
   /** Max gallery images packed per post (thumbnails always pack). */
@@ -351,31 +360,57 @@ export function estimatePackTotal(
   return n;
 }
 
+/** Pages past the usual number a listing may cost to replace excluded posts. */
+const EXCLUDE_EXTRA_PAGES = 3;
+/** Smallest page asked for while replacing them: one post is a whole request. */
+const EXCLUDE_MIN_PAGE = 25;
+
+export interface PackPage {
+  /** The posts to pack. */
+  items: Post[];
+  /** The listing as the server sent it, excluded posts and all. */
+  raw: Post[];
+  nextCursor?: string | number;
+}
+
 /**
  * Up to `limit` posts from one listing, paging at the source's cap — a single
  * `limit: 100` request is rejected by Lemmy (max 50), which used to sink the
- * whole Lemmy side of a 100-post snapshot.
+ * whole Lemmy side of a 100-post snapshot. Posts `exclude` turns down don't
+ * count toward the limit; a few more pages are read to make up for them, but
+ * not without end (a listing that's all excluded would page forever).
  */
 export async function fetchPostsUpTo(
   adapter: SourceAdapter,
   query: FeedQuery,
   limit: number,
   pace: () => Promise<void> = async () => {},
-): Promise<{ items: Post[]; nextCursor?: string | number }> {
+  exclude?: (post: Post) => boolean,
+): Promise<PackPage> {
   const cap = SOURCE_PAGE_CAP[adapter.source] ?? 50;
+  const raw: Post[] = [];
   const items: Post[] = [];
   let cursor: string | number | undefined;
+  let extraPages = 0;
   while (items.length < limit) {
+    // Short only because of exclusions: that's a page this listing wouldn't
+    // have cost otherwise.
+    const extra = raw.length >= limit;
+    if (extra && ++extraPages > EXCLUDE_EXTRA_PAGES) break;
+    const want = limit - items.length;
     const page = await adapter.getFeed(query, {
-      limit: Math.min(cap, limit - items.length),
+      limit: Math.min(cap, extra ? Math.max(want, EXCLUDE_MIN_PAGE) : want),
       ...(cursor !== undefined ? { cursor } : {}),
     });
-    items.push(...page.items);
+    raw.push(...page.items);
+    items.push(
+      ...(exclude ? page.items.filter((p) => !exclude(p)) : page.items),
+    );
     cursor = page.nextCursor as string | number | undefined;
     if (cursor === undefined || page.items.length === 0) break;
     if (items.length < limit) await pace();
   }
-  return { items: items.slice(0, limit), nextCursor: cursor };
+  return { items: items.slice(0, limit), raw, nextCursor: cursor };
 }
 
 /**
@@ -506,9 +541,10 @@ async function fetchListings(
   limit: number,
   pace: () => Promise<void>,
   guard: RateLimitGuard,
-): Promise<{ items: Post[]; nextCursor?: string | number }[]> {
+  exclude?: (post: Post) => boolean,
+): Promise<PackPage[]> {
   const each = Math.floor(limit / listings.length);
-  const pages: { items: Post[]; nextCursor?: string | number }[] = [];
+  const pages: PackPage[] = [];
   for (const [i, l] of listings.entries()) {
     const n = i === 0 ? limit - each * (listings.length - 1) : each;
     if (n <= 0) continue;
@@ -524,6 +560,7 @@ async function fetchListings(
           },
           n,
           pace,
+          exclude,
         ),
       ),
     );
@@ -578,6 +615,9 @@ async function collectTargets(
   const keepStale: FailedGather[] = [];
   let unreachable = 0;
   const stopped = () => deps.shouldStop?.() === true;
+  const { exclude } = deps;
+  const excludeIn = (pickedCommunity: boolean) =>
+    exclude && ((p: Post) => exclude(p, { pickedCommunity }));
   const gather = (title: string) =>
     deps.onProgress?.({
       phase: "gather",
@@ -721,6 +761,7 @@ async function collectTargets(
           scope.communityLimit ?? 25,
           () => deps.sleep(deps.paceMs),
           deps.guard,
+          excludeIn(true),
         );
         for (const post of interleavePosts(pages.map((p) => p.items)))
           targets.push({ post, origin: "community" });
@@ -741,7 +782,9 @@ async function collectTargets(
               sort,
               timeWindow,
             }),
-            pages[0],
+            // Unfiltered: the screen applies the filters itself, and they
+            // can change while the page is cached.
+            { items: pages[0].raw, nextCursor: pages[0].nextCursor },
             deps.now(),
           );
       } catch (e) {
@@ -772,6 +815,7 @@ async function collectTargets(
           deps.feedLimit,
           () => deps.sleep(deps.paceMs),
           deps.guard,
+          excludeIn(false),
         );
         for (const post of interleavePosts(pages.map((p) => p.items)))
           targets.push({ post, origin: "feed" });
