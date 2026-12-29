@@ -39,7 +39,9 @@ import { a11yActionProps } from "../a11y";
 import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
 import { imageDetails, type ImageDetails } from "../imageViewer";
+import { isVideoLink } from "../videoHosts";
 import { InlineVideo } from "./InlineVideo";
+import { PlayBadge } from "./PlayBadge";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
@@ -874,6 +876,9 @@ export const PostCard = React.memo(function PostCard({
               transition={150}
             />
           )}
+          {isLinkPost && !obscured && isVideoLink(externalUrl) ? (
+            <PlayBadge testID="post-card-video-link" />
+          ) : null}
           {obscured && !packImg.missing ? (
             <View
               style={[

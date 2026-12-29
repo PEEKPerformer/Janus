@@ -349,6 +349,20 @@ export const DEMO_REDDIT_POSTS: Post[] = [
       demoPicture("coastfour", 1200, 1600),
     ].map((m) => ({ ...m, kind: "gallery" as const })),
   }),
+  // A video that lives elsewhere: its still, with a play button.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo42",
+    title: "Big Buck Bunny in 4K, straight from the Blender Foundation",
+    community: "videos",
+    author: "night_owl_dev",
+    ageMs: 3.2 * HOUR,
+    score: 9_900,
+    comments: 204,
+    thumbSeed: "bunnymeadow",
+    externalLink: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+  }),
   // Much taller than a screen: the shape of a long screenshot.
   demoPost({
     source: "reddit",

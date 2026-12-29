@@ -3,13 +3,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
-import { radius, useTheme } from "../theme";
+import { useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
 import { useReduceMotion, isReduceMotionOn } from "../motion";
 import { noteUsage } from "../../app/usageStats";
 import { takeVoice, useOnStage } from "../mediaStage";
 import { usePackImage } from "../usePackImage";
+import { PlayBadge } from "./PlayBadge";
 import { VideoSurface, videoSource } from "./VideoSurface";
 import {
   AUDIBLE_MIXING,
@@ -153,13 +154,7 @@ export function InlineVideo({
           </Text>
         </View>
       ) : (
-        <View style={styles.playWrap} pointerEvents="none">
-          <View
-            style={[styles.playBadge, { backgroundColor: t.colors.mediaScrim }]}
-          >
-            <Ionicons name="play" size={26} color={t.colors.onMedia} />
-          </View>
-        </View>
+        <PlayBadge />
       )}
     </Pressable>
   );
@@ -190,7 +185,6 @@ function ActiveVideo({
     p.play();
   });
   const [paused, setPaused] = useState(false);
-  const t = useTheme();
   // Sound on: tapped to play, or autoplayed and unmuted in the player.
   const [audible, setAudible] = useState(!silent);
   // Set down when Janus stops it, up again when it next plays. Only its own
@@ -286,15 +280,7 @@ function ActiveVideo({
       style={StyleSheet.absoluteFill}
     >
       {video}
-      {paused ? (
-        <View style={styles.playWrap} pointerEvents="none">
-          <View
-            style={[styles.playBadge, { backgroundColor: t.colors.mediaScrim }]}
-          >
-            <Ionicons name="play" size={26} color={t.colors.onMedia} />
-          </View>
-        </View>
-      ) : null}
+      {paused ? <PlayBadge /> : null}
     </Pressable>
   );
 }
@@ -302,19 +288,6 @@ function ActiveVideo({
 const styles = StyleSheet.create({
   // Video letterboxing is black in both schemes (by design, not a token).
   frame: { width: "100%", overflow: "hidden", backgroundColor: MEDIA_BLACK },
-  playWrap: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingLeft: 3,
-  },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
