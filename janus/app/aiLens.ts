@@ -158,7 +158,7 @@ export function unjudgeableReason(
  */
 const scratch = new Set<string>();
 export function markScratchText(text: string): void {
-  scratch.add(text.trim());
+  scratch.add(judgedText(text));
 }
 
 /** Test seam: forget the in-memory memo, unjudgeable marks and scratch set. */
@@ -169,13 +169,26 @@ export function __resetAiLensMemory(): void {
   writesSinceCapCheck = 0;
 }
 
+const IMAGE_MD = /!\[[^\]]*\]\([^)]*\)/g;
+
+/**
+ * What the detector judges of a post or comment: its words, without its
+ * pictures. A signed image URL is some 90 tokens on its own, so a reply that
+ * is only a photo would be long enough to get a verdict on that URL. Keys,
+ * length checks and the check itself all go through here, so they agree on
+ * what the text is. Without a picture it's the trimmed text.
+ */
+export function judgedText(text: string): string {
+  return (text.includes("![") ? text.replace(IMAGE_MD, "") : text).trim();
+}
+
 export function textKey(text: string, modelSha = ""): string {
   // Normalize before hashing so EVERY cache path keys identically. The
   // prefetcher trims comment bodies but the thread view reads them raw; with
   // trailing whitespace (common in Reddit/Lemmy markdown) the two produced
   // different keys and a prefetched verdict was never found — comments
   // silently lost their chip. Trim once here and no caller can diverge.
-  const norm = text.trim();
+  const norm = judgedText(text);
   // FNV-1a x2 with different seeds — cheap, stable, collision-safe enough
   // for a verdict cache (a collision shows a wrong cached verdict, not harm).
   let h1 = 0x811c9dc5;
@@ -317,7 +330,7 @@ export async function detectAi(
   const { tokenizer, engine, modelSha } = deps;
   // Match the cache key's normalization (see textKey) so the windows we
   // tokenize correspond exactly to what we store the verdict under.
-  text = text.trim();
+  text = judgedText(text);
   // The speed test's salted texts: timed, never cached or counted.
   const isScratch = scratch.delete(text);
   if (!isScratch) {

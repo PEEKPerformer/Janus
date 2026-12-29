@@ -233,6 +233,24 @@ describe("CommentItem + AI Lens treatments", () => {
     expect(screen.queryByText("AI?")).toBeNull();
   });
 
+  it("doesn't count pictures towards a comment's length", () => {
+    const photo = `![](https://preview.redd.it/a.jpeg?s=${"0".repeat(200)})`;
+    const photoRow = {
+      ...rootRow,
+      comment: { ...rootRow.comment, body: { text: `mine ${photo}` } },
+    };
+    render(
+      <CommentItem
+        item={photoRow}
+        onToggle={() => {}}
+        onReply={() => {}}
+        showActionBar
+        onCheckWriting={() => {}}
+      />,
+    );
+    expect(screen.queryByText("AI?")).toBeNull();
+  });
+
   it("offers the manual AI? button once the comment is long enough", () => {
     const longRow = {
       ...rootRow,

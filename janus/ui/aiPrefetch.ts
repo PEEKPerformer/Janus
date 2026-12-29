@@ -10,6 +10,7 @@ import {
 } from "../app/contentCaches";
 import {
   cachedVerdict,
+  judgedText,
   noteUnjudgeable,
   unjudgeableReason,
 } from "../app/aiLens";
@@ -107,6 +108,11 @@ export const PREFETCH_DEPTH = {
 
 export const MIN_BODY_CHARS = 180; // shorter text is refused by the detector anyway
 
+/** Is there enough writing here for the detector? Pictures don't count. */
+export function longEnoughToJudge(text: string | null | undefined): boolean {
+  return judgedText(text ?? "").length >= MIN_BODY_CHARS;
+}
+
 export function createAiPrefetcher(deps: PrefetchDeps) {
   const seenPosts = new Set<string>();
   const seenThreads = new Set<string>();
@@ -121,7 +127,7 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
     onShed: () => void,
     subject: AiStrikeSubject | null = null,
   ) => {
-    if (text.length < MIN_BODY_CHARS) return;
+    if (!longEnoughToJudge(text)) return;
     const hit = cachedVerdict(text, deps.modelSha);
     if (hit) {
       // Background judging feeds auto-mute strikes too (opt-in; a no-op

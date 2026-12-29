@@ -19,7 +19,7 @@ import { noteAiVerdict, subjectFromPost } from "../../../app/aiLensAutoMute";
 import { getPangramState } from "../../../app/pangramModel";
 import { resolveCommentSort } from "../../../app/commentSortResolve";
 import type { FeedEntry } from "../../../app/crosspostCollapse";
-import { createAiPrefetcher, MIN_BODY_CHARS } from "../../aiPrefetch";
+import { createAiPrefetcher, longEnoughToJudge } from "../../aiPrefetch";
 import type { Post } from "../../../core/model";
 import type { AdapterForEntity } from "./types";
 
@@ -192,9 +192,7 @@ export function useFeedAiLens({
     )
       return false;
     const text = post.body?.text?.trim() ?? "";
-    return (
-      text.length >= MIN_BODY_CHARS && unjudgeableReason(text, aiSha) === null
-    );
+    return longEnoughToJudge(text) && unjudgeableReason(text, aiSha) === null;
   };
 
   return {

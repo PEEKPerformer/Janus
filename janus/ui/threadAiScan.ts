@@ -1,5 +1,5 @@
 import type { Comment } from "../core/model";
-import type { AiLensResult } from "../app/aiLens";
+import { judgedText, type AiLensResult } from "../app/aiLens";
 import { isAiJobCancelled } from "../app/aiLensQueue";
 
 /**
@@ -57,7 +57,8 @@ export interface ThreadScanDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-const usable = (c: Comment) => (c.body.text ?? "").trim().length > 0;
+/** Something to judge: a comment that is only a picture has no words. */
+const usable = (c: Comment) => judgedText(c.body.text ?? "").length > 0;
 
 /** The default scan order: roots by score desc, then replies by score desc. */
 export function scanCandidates(comments: Comment[], cap = THREAD_SCAN_CAP) {

@@ -38,7 +38,7 @@ import { JText } from "./JText";
 import type { UserTag } from "../../app/userTags";
 import { chipLabelFor, type AiTreatment } from "../../app/aiLensPolicy";
 import { AiLensChip, aiChipInk } from "./AiLensChip";
-import { MIN_BODY_CHARS } from "../aiPrefetch";
+import { longEnoughToJudge } from "../aiPrefetch";
 import { userColor } from "../userColors";
 
 /** Indent levels before depth stops adding margin (rails still change colour). */
@@ -385,7 +385,7 @@ export const CommentItem = React.memo(function CommentItem({
   const showAiChip = !!aiChip && (isHumanChip || aiTreatment !== "none");
   // The detector refuses text below MIN_BODY_CHARS, so don't offer the manual
   // "AI?" check on a comment too short to ever get a verdict.
-  const judgeable = (comment.body.text?.trim().length ?? 0) >= MIN_BODY_CHARS;
+  const judgeable = longEnoughToJudge(comment.body.text);
   const muteVeil =
     !collapsed && !deleted && !aiRevealed && muted ? muted : null;
   const aiVeil =

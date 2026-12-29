@@ -70,7 +70,7 @@ import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { RenderGuard } from "../components/RenderGuard";
-import { MIN_BODY_CHARS } from "../aiPrefetch";
+import { longEnoughToJudge } from "../aiPrefetch";
 import type { JanusId } from "../../core/ids";
 import { loadMoreKey } from "../../core/comment-tree";
 import type { Comment, Post } from "../../core/model";
@@ -971,7 +971,7 @@ export function PostScreen({ route, navigation }: Props) {
           canCheckWriting:
             ai.aiLensOn &&
             !verdicts.has(menuComment.id) &&
-            (menuComment.body.text?.trim().length ?? 0) >= MIN_BODY_CHARS,
+            longEnoughToJudge(menuComment.body.text),
           hasText: !!commentActions.bodyOf(menuComment).trim(),
         },
         {

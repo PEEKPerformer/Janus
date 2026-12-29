@@ -149,6 +149,16 @@ describe("createAiPrefetcher", () => {
     expect(getComments).not.toHaveBeenCalled();
   });
 
+  it("pictures don't make a text long enough to judge", async () => {
+    const { deps, ran } = makeDeps();
+    const photo = `![](https://preview.redd.it/a.jpeg?s=${"0".repeat(200)})`;
+    await createAiPrefetcher(deps)([
+      post("p", { body: { text: `mine ${photo}` } } as Partial<Post>),
+      post("q", { body: { text: `${LONG} ${photo}` } } as Partial<Post>),
+    ]);
+    expect(ran.map((r) => r.text.slice(0, 4))).toEqual(["xxxx"]);
+  });
+
   it("remembers too-short and failed texts so rows stop 'judging…' (and they don't re-queue)", async () => {
     const SHORTISH = "y".repeat(200); // ≥ MIN_BODY_CHARS, < 48 tokens
     const BROKEN = "z".repeat(300);
