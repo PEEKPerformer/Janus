@@ -33,7 +33,8 @@ export function QuickSwitchSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  onAddAccount: (source: "reddit" | "lemmy") => void;
+  /** `instance`: the Lemmy server to sign in to, when a row names one. */
+  onAddAccount: (source: "reddit" | "lemmy", instance?: string) => void;
   /** Optional Settings row at the bottom. */
   onOpenSettings?: () => void;
 }) {
@@ -160,12 +161,9 @@ export function QuickSwitchSheet({
             accessibilityLabel={`${a.username} on ${a.instance}, session expired`}
             hint="Opens Lemmy sign-in"
             accessory={<SourcePill source="lemmy" instance={a.instance} />}
-            onPress={() =>
-              closeThen(() => {
-                changeLemmyInstance(a.instance); // the login opens on this one
-                onAddAccount("lemmy");
-              })
-            }
+            // Not changeLemmyInstance: closing the login must leave the
+            // posting default and the feeds as they were.
+            onPress={() => closeThen(() => onAddAccount("lemmy", a.instance))}
             testID={`lemmy-lapsed-${a.instance}`}
           />
         ))}

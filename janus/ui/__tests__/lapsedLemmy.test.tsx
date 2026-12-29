@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
-import { AdapterProvider } from "../AdapterContext";
+import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { ToastProvider } from "../components/Toast";
 import { SettingsProvider } from "../SettingsContext";
 import { QuickSwitchSheet } from "../components/QuickSwitchSheet";
@@ -12,8 +12,11 @@ import { lid } from "../../sources/lemmy/mappers";
 import { makeAdapters, mockNavigation } from "./testUtils";
 
 /** A Lemmy account whose session ended: named, not just "Guest". */
-async function renderWithLapsed(ui: React.ReactElement) {
-  const manager = AccountManager.fromAdapters(makeAdapters());
+async function renderWithLapsed(
+  ui: React.ReactElement,
+  adapters: Parameters<typeof AccountManager.fromAdapters>[0] = makeAdapters(),
+) {
+  const manager = AccountManager.fromAdapters(adapters);
   let gone = false;
   jest.spyOn(manager, "lapsedLemmy").mockImplementation((instance) =>
     gone
@@ -56,10 +59,13 @@ it("Accounts & Instances names it, and can forget it", async () => {
   expect(screen.getByLabelText("lemmy.world, guest")).toBeTruthy();
 });
 
-it("the account switcher offers to sign in to it again", async () => {
+it("the account switcher offers to sign in to it again, and changes nothing else", async () => {
   const onAddAccount = jest.fn();
+  const seen = new Set<string>();
   function Harness() {
     const [visible, setVisible] = useState(true);
+    const { lemmyInstance, accountVersion } = useAdapters();
+    seen.add(`${lemmyInstance} ${accountVersion}`);
     return (
       <QuickSwitchSheet
         visible={visible}
@@ -68,12 +74,19 @@ it("the account switcher offers to sign in to it again", async () => {
       />
     );
   }
-  await renderWithLapsed(<Harness />);
+  const { reddit, lemmy } = makeAdapters();
+  await renderWithLapsed(<Harness />, {
+    reddit,
+    lemmy: [lemmy, { ...lemmy, instance: "hexbear.net" }],
+  });
   expect(screen.queryByText(/No Lemmy account yet/)).toBeNull();
   await act(async () => {
     fireEvent.press(
-      screen.getByLabelText("alice on lemmy.world, session expired"),
+      screen.getByLabelText("alice on hexbear.net, session expired"),
     );
   });
-  expect(onAddAccount).toHaveBeenCalledWith("lemmy");
+  // The server goes along with the request. The posting default stays, and
+  // the feeds aren't reloaded, in case you close the login again.
+  expect(onAddAccount).toHaveBeenCalledWith("lemmy", "hexbear.net");
+  expect([...seen]).toEqual(["lemmy.world 0"]);
 });

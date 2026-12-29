@@ -2123,6 +2123,9 @@ function CommunityDrawerImpl({
       <QuickSwitchSheet
         visible={switchOpen}
         onClose={() => setSwitchOpen(false)}
+        // An expired Lemmy account's row also names its server, as a second
+        // argument. requestLogin can't open on one yet; night/settings adds
+        // that. When merging it: with a server, requestLogin(s, server).
         onAddAccount={(s) => choose(() => requestLogin(s))}
         onOpenSettings={
           onOpenSettings ? () => choose(onOpenSettings) : undefined
