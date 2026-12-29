@@ -318,6 +318,11 @@ export interface RedditExt {
    */
   viewerUnknown?: true;
   /**
+   * The same for a comment, which does show your vote there but not whether
+   * you saved it.
+   */
+  savedUnknown?: true;
+  /**
    * False on an inbox row Reddit has no way to mark unread: one the app API
    * or the notifications page listed (they only mark read).
    */

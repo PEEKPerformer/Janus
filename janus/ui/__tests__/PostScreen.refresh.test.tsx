@@ -22,6 +22,7 @@ import {
   lemmyListFixture,
 } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { NetworkError, RateLimitError } from "../../core/errors";
+import { Vote } from "../../core/vote";
 import type { Comment, Post } from "../../core/model";
 
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories can't use imports */
@@ -233,6 +234,55 @@ it("the sort chip spins while the sort you picked loads", async () => {
   await t.answer(comments);
   expect(screen.queryByLabelText("Loading comments")).toBeNull();
 });
+
+it.each([
+  ["pulling down", undefined],
+  ["filling in a feed's bare row", true],
+])(
+  "a web page can't show your vote or save: %s keeps both",
+  async (_, partial) => {
+    const yours = {
+      ...post,
+      source: "reddit",
+      instance: "www.reddit.com",
+      id: "reddit:www.reddit.com:post:t3_yours",
+      ext: { source: "reddit", partial },
+      userVote: Vote.Up,
+      saved: true,
+      score: 40,
+    } as unknown as Post;
+    renderWithAdapters(
+      <SettingsProvider initial={settings}>
+        <PostScreen
+          navigation={mockNavigation as any}
+          route={mockRoute({ post: yours }) as any}
+        />
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({
+          reddit: {
+            account: { username: "me", isGuest: false } as never,
+            getPost: async () =>
+              ({
+                ...yours,
+                ext: { source: "reddit", viewerUnknown: true },
+                userVote: Vote.None,
+                saved: false,
+                score: 57,
+              }) as Post,
+          },
+        }),
+      },
+    );
+    await screen.findByText("No comments yet");
+    if (!partial) await pull();
+    expect(await screen.findByLabelText(/57 points/)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Upvote").props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("Remove from saved")).toBeTruthy();
+  },
+);
 
 it("a search result that was only a title gets its text once the post is read", async () => {
   const thin = {

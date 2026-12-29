@@ -138,13 +138,23 @@ const rowKeyOf = (v: ThreadRow): string =>
 const FLASH_MS = 2000;
 
 /**
+ * `latest`, with your vote and save from `post` when it came off a web page
+ * that can't show them: its blanks would switch both off.
+ */
+function withViewer(post: Post, latest: Post): Post {
+  if (latest.ext.source !== "reddit" || !latest.ext.viewerUnknown)
+    return latest;
+  return { ...latest, userVote: post.userVote, saved: post.saved };
+}
+
+/**
  * `post` as it is now, from a refresh. The community and pictures stay the
  * copy's on screen: they don't change, and the listing it was opened from
  * can know more of them (icons, sizes) than the thread's answer does.
  */
 function withNews(post: Post, latest: Post): Post {
   return {
-    ...latest,
+    ...withViewer(post, latest),
     community: post.community,
     ...(post.media.length > 0 &&
       latest.editedAt === post.editedAt && {
@@ -178,7 +188,7 @@ export function PostScreen({ route, navigation }: Props) {
     adapterForEntity(routePost)
       .getPost(routePost.id)
       .then((full) => {
-        if (alive) setCompleted(full);
+        if (alive) setCompleted(withViewer(routePost, full));
       })
       .catch(() => {});
     return () => {

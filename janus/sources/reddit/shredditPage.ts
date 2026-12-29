@@ -1352,6 +1352,7 @@ function toComments(scan: Scan, postId: JanusId, baseDepth: number): Comment[] {
   const { comments } = flattenRedditComments(scan.roots.map(raw), postId);
   const byId = new Map(scan.all.map((r) => [rid("comment", r.fullname), r]));
   for (const c of comments) {
+    c.ext = { ...c.ext, source: "reddit", savedUnknown: true };
     const r = byId.get(c.id);
     if (!r) continue;
     c.depth = r.depth ?? c.depth + baseDepth;

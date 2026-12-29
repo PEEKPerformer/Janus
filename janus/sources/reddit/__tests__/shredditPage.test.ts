@@ -305,6 +305,10 @@ describe("parseCommentsPartial (comment tree page)", () => {
       ["t1_19rqpajyo6s0w", undefined, 0, 1],
       ["t1_19rqphqebzzvk", "t1_19rqpajyo6s0w", 1, 1],
     ]);
+    // The page never says which ones you saved.
+    expect(items.map((c) => c.ext)).toEqual(
+      items.map(() => expect.objectContaining({ savedUnknown: true })),
+    );
     expect(items[0]).toMatchObject({
       id: commentId("t1_19rqi8q02hkdd"),
       dedupKey: "t1_19rqi8q02hkdd",

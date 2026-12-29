@@ -22,7 +22,7 @@ import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples"
 import { buildId } from "../../core/ids";
 import { ForbiddenError, RateLimitError } from "../../core/errors";
 import { Vote } from "../../core/vote";
-import type { Comment } from "../../core/model";
+import type { Comment, RedditExt } from "../../core/model";
 
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories can't use imports */
 jest.mock("@shopify/flash-list", () => {
@@ -169,6 +169,36 @@ it("a refresh shows a comment's score as it is now, not as it was when you voted
   now.mockImplementation(() => at + 5 * 60_000);
   await act(async () => (globalThis as any).__pull.onRefresh());
   expect(label()).toContain("57 points");
+  now.mockRestore();
+});
+
+it.each([
+  ["outlives a page that can't show saves", true, true],
+  ["gives way to a page that says it's gone", undefined, false],
+])("a save from a while ago %s", async (_, savedUnknown, kept) => {
+  const now = jest.spyOn(Date, "now");
+  let served = comment(1, "one");
+  const over = {
+    getComments: async () => ({ items: [served] }),
+    getPost: async () => post,
+    save: async () => {},
+  };
+  const view = open(over);
+  const isSaved = () => label().includes("saved");
+  await screen.findByText("one");
+  await press("Comment actions");
+  await press("Save");
+  expect(isSaved()).toBe(true);
+
+  const at = Date.now();
+  now.mockImplementation(() => at + 5 * 60_000);
+  served = { ...served, ext: { source: "reddit", savedUnknown } as RedditExt };
+  await act(async () => (globalThis as any).__pull.onRefresh());
+  expect(isSaved()).toBe(kept);
+  view.unmount();
+  open(over);
+  expect(isSaved()).toBe(kept);
+  await settle();
   now.mockRestore();
 });
 
