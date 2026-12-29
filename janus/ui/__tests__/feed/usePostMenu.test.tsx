@@ -7,6 +7,10 @@ import type { Post } from "../../../core/model";
 import { openReportFor } from "../../reportFlow";
 import { showToast } from "../../components/Toast";
 import { isPostSeen, isSeen, markPostsSeen } from "../../../app/seenPosts";
+import {
+  __resetThreadSeries,
+  isFollowedSeries,
+} from "../../../app/threadSeries";
 import { Vote } from "../../../core/vote";
 
 jest.mock("../../reportFlow", () => ({ openReportFor: jest.fn() }));
@@ -41,7 +45,6 @@ function setup(
     muteCommunity: jest.fn(),
     muteUser: jest.fn(),
     openMultiPicker: jest.fn(async () => {}),
-    onSeriesChanged: jest.fn(),
     openAuthor: jest.fn(),
     hidePost: jest.fn(),
     allowDownvote: over.allowDownvote,
@@ -95,7 +98,8 @@ describe("usePostMenu", () => {
     byLabel("Mute bob").onPress();
     expect(deps.muteUser).toHaveBeenCalledWith(post);
     act(() => byLabel("Follow thread series").onPress());
-    expect(deps.onSeriesChanged).toHaveBeenCalled();
+    expect(isFollowedSeries(post.community.id, post.title)).toBe(true);
+    __resetThreadSeries();
   });
 
   it("a signed-in reporter gets Report; Reddit multireddits need a signed-in Reddit", () => {

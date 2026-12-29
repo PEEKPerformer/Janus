@@ -113,21 +113,38 @@ export async function runWatch(
   };
 }
 
-/** What decides "new" for a watch: when it was made, and what it has shown. */
-export type WatchBaseline = Pick<SavedSearch, "seenIds" | "createdAt">;
+/**
+ * What decides "new" for a watch: when it was made and last looked at, and
+ * what it has shown.
+ */
+export type WatchBaseline = Pick<
+  SavedSearch,
+  "seenIds" | "createdAt" | "lastCheckedAt"
+>;
+
+const onHn = (id: string): boolean => id.startsWith("hn:");
 
 /**
  * Ids in `results` that are news to this watch — the "N new" count: posted
  * since you made it, and not shown to you yet. Whatever already existed when
- * the watch was made is a result, not news.
+ * the watch was made is a result, not news. A watch can also be older than
+ * its Hacker News (switched on since): until it has shown something from
+ * there, what was posted before you last looked isn't news either.
  */
 export function unseenIds(
   watch: WatchBaseline,
   results: readonly { id: string; createdAt: number }[],
 ): string[] {
   const seen = new Set(watch.seenIds);
+  const hnSince = watch.seenIds.some(onHn)
+    ? watch.createdAt
+    : Math.max(watch.createdAt, watch.lastCheckedAt);
   return results
-    .filter((r) => r.createdAt > watch.createdAt && !seen.has(r.id))
+    .filter(
+      (r) =>
+        r.createdAt > (onHn(r.id) ? hnSince : watch.createdAt) &&
+        !seen.has(r.id),
+    )
     .map((r) => r.id);
 }
 

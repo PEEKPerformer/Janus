@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 
 import { markSeen } from "../../../app/seenPosts";
 import {
   seriesForCommunity,
+  seriesVersion,
+  subscribeSeries,
   titleMatchesSeries,
   type FollowedSeries,
 } from "../../../app/threadSeries";
@@ -22,14 +24,12 @@ export function useFollowedSeries({
   communityAdapter,
   adapterForEntity,
   items,
-  seriesVersion,
   openPost,
 }: {
   community: Community | null;
   communityAdapter: SourceAdapter | null;
   adapterForEntity: AdapterForEntity;
   items: Post[];
-  seriesVersion: number;
   openPost: (post: Post) => void;
 }): {
   followedHere: FollowedSeries[];
@@ -37,9 +37,11 @@ export function useFollowedSeries({
   openSeries: (s: FollowedSeries) => Promise<void>;
 } {
   const [openingSeries, setOpeningSeries] = useState<string | null>(null);
+  // The Briefing and an open thread can follow or drop one too.
+  const version = useSyncExternalStore(subscribeSeries, seriesVersion);
   const followedHere = useMemo(
     () => (community ? seriesForCommunity(community.id) : []),
-    [community?.id, seriesVersion],
+    [community?.id, version],
   );
   const openSeries = async (s: FollowedSeries) => {
     if (openingSeries) return;

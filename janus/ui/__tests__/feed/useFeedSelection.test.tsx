@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react-native";
 
 import { useFeedSelection } from "../../screens/feed/useFeedSelection";
 import { useFeedSource } from "../../screens/feed/useFeedSource";
+import { useCommunityFollow } from "../../screens/feed/useCommunityFollow";
 import { __resetOffline, __setOffline } from "../../../app/offline";
 import { recordCommunityVisit } from "../../../app/communityAffinity";
 import { cachedCommunity } from "../../../app/communityAbout";
@@ -51,7 +52,7 @@ describe("useFeedSelection", () => {
       useFeedSelection({
         routeCommunity: fav,
         defaultFeed: "subscribed",
-        adapterForEntity: jest.fn() as any,
+        adapterForEntity: gated().adapterForEntity as any,
       }),
     );
     expect(result.current.community).toBe(fav);
@@ -80,6 +81,38 @@ describe("useFeedSelection", () => {
     );
     // The next tap on it doesn't ask again.
     expect(cachedCommunity(fav.id)).toEqual(g.full);
+  });
+
+  it("another account asks for itself whether it follows it", async () => {
+    const as = (name: string, subscription: string) =>
+      makeMockAdapter("lemmy", {
+        account: { ...makeMockAdapter("lemmy").account, id: name },
+        getCommunity: async () => ({ ...fav, subscription }),
+      } as any);
+    const alice = as("alice", "subscribed");
+    const bob = as("bob", "none");
+    const { result, rerender } = renderHook(
+      ({ adapter }: { adapter: typeof alice }) => {
+        const { community } = useFeedSelection({
+          routeCommunity: { ...fav, subscription: "subscribed" },
+          defaultFeed: "all",
+          adapterForEntity: () => adapter,
+        });
+        return { community, ...useCommunityFollow(community, adapter) };
+      },
+      { initialProps: { adapter: alice } },
+    );
+    await act(async () => {});
+    expect(result.current.following).toBe(true);
+    rerender({ adapter: bob });
+    // Not alice's answer while it's being asked.
+    expect(result.current.following).toBe(false);
+    await act(async () => {});
+    expect(result.current.community).toMatchObject({ subscription: "none" });
+    expect(result.current.following).toBe(false);
+    rerender({ adapter: alice });
+    await act(async () => {});
+    expect(result.current.following).toBe(true);
   });
 
   it("a failed lookup keeps the community open", async () => {

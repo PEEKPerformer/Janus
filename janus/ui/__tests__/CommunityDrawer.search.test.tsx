@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { CommunityDrawer, JUMP_SETTLE_MS } from "../components/CommunityDrawer";
 import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
 import type { SourceAdapter } from "../../core/adapter";
+import { NetworkError } from "../../core/errors";
 import type { JanusId } from "../../core/ids";
 import type { Community } from "../../core/model";
 import { makeAdapters, renderWithAdapters } from "./testUtils";
@@ -60,6 +61,10 @@ function open(
   subs: Community[],
   search: Search = async () => ({ items: [] }),
   setSubscription: SourceAdapter["setSubscription"] = async () => subs[0],
+  others: {
+    searchCommunities?: Search;
+    hn?: Partial<SourceAdapter>;
+  } = {},
 ) {
   const props = {
     open: true,
@@ -82,7 +87,11 @@ function open(
         searchCommunities: search,
         setSubscription,
       },
-      lemmy: { searchCommunities: async () => ({ items: [] }) },
+      lemmy: {
+        searchCommunities:
+          others.searchCommunities ?? (async () => ({ items: [] })),
+      },
+      hn: others.hn,
     }),
     initialScope: "all",
   });
@@ -181,6 +190,32 @@ describe("CommunityDrawer search", () => {
     expect(await screen.findByText("Go to r/obscuresub")).toBeTruthy();
   });
 
+  it("a search that didn't get through isn't 'no match', Hacker News on or not", async () => {
+    const down = async () => {
+      throw new NetworkError("offline");
+    };
+    const hn = { searchCommunities: async () => ({ items: [] }) };
+    open([sub("privacy")], down, undefined, { searchCommunities: down, hn });
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("linux");
+    expect(
+      await screen.findByText(
+        "Couldn't search communities. Check your connection.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/No other communities match/)).toBeNull();
+  });
+
+  it("says which network couldn't be searched when the others found nothing", async () => {
+    open([sub("privacy")], async () => {
+      throw new Error("refused");
+    });
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("linux");
+    expect(await screen.findByText("Couldn't search Reddit.")).toBeTruthy();
+    expect(screen.queryByText(/No other communities match/)).toBeNull();
+  });
+
   it("a result can be followed in place, and joins your communities", async () => {
     const setSubscription = jest.fn(async () => sub("linuxmint"));
     const props = open(
@@ -203,6 +238,23 @@ describe("CommunityDrawer search", () => {
         name: "linuxmint",
         subscription: "subscribed",
       }),
+    );
+  });
+
+  it("one you follow that only the server matched is still listed", async () => {
+    const props = open([sub("privacy")], async () => ({
+      items: [sub("autos")],
+    }));
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("cars");
+    fireEvent.press(await screen.findByLabelText("Follow r/autos"));
+    await act(async () => {});
+    // Its + goes, the row doesn't.
+    expect(screen.queryByLabelText("Follow r/autos")).toBeNull();
+    expect(screen.queryByText(/No other communities match/)).toBeNull();
+    fireEvent.press(screen.getByLabelText("r/autos on reddit"));
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "autos", subscription: "subscribed" }),
     );
   });
 

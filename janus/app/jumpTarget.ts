@@ -12,7 +12,7 @@ export type JumpTarget =
   | { kind: "community"; source: "lemmy"; name: string; host: string }
   | { kind: "user"; source: "reddit"; name: string }
   | { kind: "user"; source: "lemmy"; name: string; host: string }
-  /** A pasted link we can't name (a post, a share link, another site). */
+  /** A pasted link we can't name: to a post (or a comment), or another site. */
   | { kind: "link"; url: string; post: boolean };
 
 const SUBREDDIT = /^[A-Za-z0-9]\w{1,20}$/;
@@ -40,8 +40,11 @@ export function parseJump(
       !/\/s\/\w/.test(url)
     )
       return { kind: t.kind, source: "reddit", name: t.name };
+    // A share link stands for a post, and a Lemmy comment opens in one.
     const post =
       t?.kind === "post" ||
+      t?.kind === "share" ||
+      t?.kind === "comment" ||
       (t?.kind === "hn" && t.link.kind === "item") ||
       /^https?:\/\/redd\.it\//i.test(url);
     return { kind: "link", url, post };

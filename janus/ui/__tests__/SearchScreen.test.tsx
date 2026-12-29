@@ -19,6 +19,7 @@ import { SettingsProvider } from "../SettingsContext";
 import { AccountManager } from "../../app/AccountManager";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { RateLimitError } from "../../core/errors";
+import { setInAppUrlRouter } from "../links";
 import type { Community } from "../../core/model";
 import {
   renderWithAdapters,
@@ -226,6 +227,26 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
     expect(screen.getByText("Go to r/spez")).toBeTruthy();
     await settle();
+  });
+
+  it("Return on a pasted share link opens it, and isn't a search", async () => {
+    const opened: string[] = [];
+    setInAppUrlRouter(async (url) => !!opened.push(url));
+    const search = jest.fn(async () => ({ items: [] }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ reddit: { search } }),
+      initialSource: "reddit",
+    });
+    const url = "https://www.reddit.com/r/pics/s/Ab12Cd";
+    const input = screen.getByTestId("search-input");
+    fireEvent.changeText(input, url);
+    fireEvent(input, "submitEditing");
+    await settle();
+    expect(opened).toEqual([url]);
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    await settle();
+    expect(screen.queryByText(url)).toBeNull(); // nor a recent one
+    setInAppUrlRouter(null);
   });
 
   it("an address found after you opened something else stays shut", async () => {
@@ -537,6 +558,53 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByLabelText("Retry"));
     // Popular in both places, listed once.
     expect(await screen.findByText("trendingcomm")).toBeTruthy();
+  });
+
+  it("with Hacker News on, everyone else failing is still a failure", async () => {
+    const down = async () => {
+      throw new RateLimitError(30);
+    };
+    const others = {
+      getTrendingCommunities: down,
+      searchCommunities: down,
+    };
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        lemmy: others,
+        reddit: others,
+        hn: {
+          getTrendingCommunities: async () => [],
+          searchCommunities: async () => ({ items: [] }),
+        },
+      }),
+      initialScope: "all",
+    });
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(await screen.findByText("Couldn't load communities")).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText("Search"), "linux");
+    expect(await screen.findByText("Couldn't search")).toBeTruthy();
+    expect(screen.queryByText(/Hacker News only/)).toBeNull();
+    expect(screen.queryByText("No results")).toBeNull();
+  });
+
+  it("only names Hacker News as still showing when one of its lists is", async () => {
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: {
+          searchCommunities: async () => {
+            throw new RateLimitError(30);
+          },
+        },
+        lemmy: {
+          searchCommunities: async () => ({ items: [techCommunity as any] }),
+        },
+        hn: { searchCommunities: async () => ({ items: [] }) },
+      }),
+      initialScope: "all",
+    });
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    fireEvent.changeText(screen.getByLabelText("Search"), "tech");
+    expect(await screen.findByText(/Showing Lemmy only/)).toBeTruthy();
   });
 
   it("post results act like the feed's: pictures, long press, your filters", async () => {
