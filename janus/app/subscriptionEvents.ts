@@ -1,5 +1,5 @@
 import type { Community } from "../core/model";
-import { patchCachedSubscription } from "./communityAbout";
+import { patchCachedSubscription, withSubscription } from "./communityAbout";
 
 /**
  * A tiny process-wide "your subscriptions changed" signal.
@@ -16,7 +16,11 @@ import { patchCachedSubscription } from "./communityAbout";
 export interface SubscriptionChange {
   communityId: string;
   subscribed: boolean;
-  /** The community, when the emitter has it — lets listeners insert the row optimistically. */
+  /**
+   * The community, when the emitter has it — lets listeners insert the row
+   * optimistically. Listeners get it with the change applied, whatever the
+   * emitter's copy said.
+   */
   community?: Community;
 }
 
@@ -27,9 +31,15 @@ const listeners = new Set<Listener>();
 /** Announce a follow/unfollow. Call after the adapter call succeeded. */
 export function emitSubscriptionChanged(change: SubscriptionChange): void {
   patchCachedSubscription(change.communityId, change.subscribed);
+  const heard = change.community
+    ? {
+        ...change,
+        community: withSubscription(change.community, change.subscribed),
+      }
+    : change;
   for (const fn of Array.from(listeners)) {
     try {
-      fn(change);
+      fn(heard);
     } catch {
       /* one bad listener must not starve the rest */
     }

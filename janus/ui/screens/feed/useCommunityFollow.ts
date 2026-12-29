@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { track } from "../../../app/analytics";
+import { subscriptionOf } from "../../../app/communityAbout";
 import {
   emitSubscriptionChanged,
   onSubscriptionChanged,
@@ -15,6 +16,8 @@ import type { Community } from "../../../core/model";
  * optimistic, with a per-instance busy guard. A change is broadcast on the
  * shared `subscriptionEvents` bus so the drawer/picker patch their lists
  * (D11), and heard from it: following on About must show on the feed under it.
+ * It starts from the last change made here, not just from `community`, which
+ * can be a search result from before you followed it.
  *
  * `toggleFollow` is a fresh closure every render.
  */
@@ -30,11 +33,9 @@ export function useCommunityFollow(
   const [following, setFollowing] = useState(false);
   const followBusy = useRef(false);
   useEffect(() => {
+    const now = community ? subscriptionOf(community) : "none";
     // Pending = you asked and the other instance hasn't confirmed yet.
-    setFollowing(
-      community?.subscription === "subscribed" ||
-        community?.subscription === "pending",
-    );
+    setFollowing(now === "subscribed" || now === "pending");
   }, [community?.id, community?.subscription]);
   useEffect(
     () =>

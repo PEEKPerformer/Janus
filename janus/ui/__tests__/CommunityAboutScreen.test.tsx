@@ -71,7 +71,11 @@ describe("CommunityAboutScreen", () => {
     await act(async () => {});
     expect(setSubscription).toHaveBeenCalledWith(community.id, true);
     expect(heard).toEqual([
-      { communityId: community.id, subscribed: true, community },
+      {
+        communityId: community.id,
+        subscribed: true,
+        community: { ...community, subscription: "subscribed" },
+      },
     ]);
     off();
     // Reopened within the refetch floor, it paints the stored copy.

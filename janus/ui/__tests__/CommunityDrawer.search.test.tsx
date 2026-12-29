@@ -1,7 +1,9 @@
 import React from "react";
+import { Alert } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 
 import { CommunityDrawer, JUMP_SETTLE_MS } from "../components/CommunityDrawer";
+import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
 import type { SourceAdapter } from "../../core/adapter";
 import type { JanusId } from "../../core/ids";
 import type { Community } from "../../core/model";
@@ -98,7 +100,10 @@ const order = (texts: string[]) =>
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-beforeEach(() => mockScrollToOffset.mockClear());
+beforeEach(() => {
+  mockScrollToOffset.mockClear();
+  COMMUNITY_ABOUT_CACHE.removeWhere(() => true);
+});
 
 describe("CommunityDrawer search", () => {
   it("a new query, and clearing it, start the list at the top", async () => {
@@ -178,7 +183,7 @@ describe("CommunityDrawer search", () => {
 
   it("a result can be followed in place, and joins your communities", async () => {
     const setSubscription = jest.fn(async () => sub("linuxmint"));
-    open(
+    const props = open(
       [sub("privacy")],
       async () => ({ items: [sub("linuxmint")] }),
       setSubscription,
@@ -191,6 +196,34 @@ describe("CommunityDrawer search", () => {
     expect(screen.queryByLabelText("Follow r/linuxmint")).toBeNull();
     await act(async () => {});
     expect(setSubscription).toHaveBeenCalledWith(sub("linuxmint").id, true);
+    // It opens as one you follow, not as the search result it was.
+    fireEvent.press(screen.getByLabelText("r/linuxmint on reddit"));
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "linuxmint",
+        subscription: "subscribed",
+      }),
+    );
+  });
+
+  it("one you just left can be followed again from the same results", async () => {
+    const confirm = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation((_t, _m, buttons) => buttons?.[1].onPress?.());
+    const mint = { ...sub("linuxmint"), subscription: "subscribed" as const };
+    open([sub("privacy"), mint], async () => ({ items: [mint] }));
+    await screen.findByLabelText("r/linuxmint on reddit");
+    await type("linux");
+    await act(() => new Promise<void>((r) => setTimeout(r, 350)));
+    expect(screen.queryByLabelText("Follow r/linuxmint")).toBeNull();
+    fireEvent(
+      screen.getByLabelText("r/linuxmint on reddit"),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "unfollow" } },
+    );
+    await act(async () => {});
+    expect(screen.getByLabelText("Follow r/linuxmint")).toBeTruthy();
+    confirm.mockRestore();
   });
 
   it("a refused follow puts the result back", async () => {

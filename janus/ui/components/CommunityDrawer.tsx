@@ -72,6 +72,7 @@ import {
   type FavoriteEntry,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import { subscriptionOf, withSubscription } from "../../app/communityAbout";
 import {
   loadHistoryRanking,
   subscribeHistory,
@@ -807,7 +808,7 @@ function CommunityDrawerImpl({
     const change = (subscribed: boolean) => ({
       communityId: com.id,
       subscribed,
-      ...(subscribed ? { community: com } : null),
+      ...(subscribed ? { community: withSubscription(com, true) } : null),
     });
     playHaptic("light");
     patch(change(next));
@@ -863,7 +864,7 @@ function CommunityDrawerImpl({
     !!com &&
     !subsById.has(com.id) &&
     !isCommunitySnapshot(com) &&
-    com.subscription !== "subscribed" &&
+    subscriptionOf(com) !== "subscribed" &&
     !adapterForEntity(com).account.isGuest;
 
   const promptNewGroup = (seed?: CommunityRowData) => {
