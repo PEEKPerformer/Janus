@@ -324,41 +324,65 @@ export function nestedFailure(
   return item ? fieldFailure(op, op, item, true).error : undefined;
 }
 
-const hasEntries = (v: unknown) => Array.isArray(v) && v.some((x) => x != null);
-
 /**
  * A mutation's payload, or why Reddit rejected it (after Hydra's assertOk).
  * The write reached Reddit, so a rejection is final; only "not logged in"
  * is refused, since nothing ran.
+ *
+ * `ok` alone decides, as it does for Hydra. An `ok` can come with errors
+ * beside it, from a field of the answer Reddit couldn't fill in (the new
+ * comment's flair, say) as much as from a warning: the write landed all the
+ * same, and calling it a failure would have the user post it again.
  */
 export function assertMutationOk(
   op: ResolvedGqlOp,
   result: GqlResult<any>,
 ): Record<string, unknown> {
   const payload = result.data?.[op.root];
-  const onRoot = result.errors.filter((e) => e.path?.[0] === op.root);
-  const rejected =
-    !isObject(payload) ||
-    payload.ok !== true ||
-    hasEntries(payload.errors) ||
-    hasEntries(payload.fieldErrors) ||
-    hasEntries(payload.warnings) ||
-    onRoot.length > 0;
-  if (!rejected) return payload;
+  if (isObject(payload) && payload.ok === true) return payload;
+  const onRoot = result.errors.find((e) => e.path?.[0] === op.root);
+  throw rejection(op, payload, onRoot?.message);
+}
+
+/** Why a payload that isn't `ok` was rejected, in Reddit's words if any. */
+function rejection(
+  op: ResolvedGqlOp,
+  payload: any,
+  onRoot?: string,
+): GqlAuthError | GqlRejectedError {
   const reason: string | undefined =
     payload?.fieldErrors?.find(Boolean)?.message ??
     payload?.errors?.find(Boolean)?.message ??
     payload?.warnings?.find(Boolean)?.message ??
-    onRoot[0]?.message ??
+    onRoot ??
     undefined;
   if (reason && /not logged in|user id not found/i.test(reason))
-    throw refused(new GqlAuthError(op.name));
-  throw finalAnswer(
+    return refused(new GqlAuthError(op.name));
+  return finalAnswer(
     new GqlRejectedError(op.operationName, reason || undefined, {
       errors: payloadErrors(payload?.errors),
       fieldErrors: payloadErrors(payload?.fieldErrors),
     }),
   );
+}
+
+/**
+ * The rejection inside a payload that said `ok` all the same, or undefined
+ * when it names no error. For a write whose result is missing too: a post
+ * Reddit turned down can come back this way (Hydra's SubmitPost.ts reads
+ * the errors before the `ok`).
+ */
+export function payloadRejection(
+  op: ResolvedGqlOp,
+  payload: { errors?: unknown; fieldErrors?: unknown },
+): Error | undefined {
+  const listed = [
+    ...payloadErrors(payload.fieldErrors),
+    ...payloadErrors(payload.errors),
+  ];
+  return listed.some((e) => e.message || e.code)
+    ? rejection(op, payload)
+    : undefined;
 }
 
 /** A payload's error list, without the nulls Reddit leaves in it. */
