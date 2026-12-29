@@ -103,6 +103,24 @@ describe("parseShareUrl — Reddit", () => {
       });
   });
 
+  it("a list of comments, with no post in it, is whose it is", () => {
+    for (const url of [
+      "https://www.reddit.com/user/spez/comments/",
+      "https://www.reddit.com/user/spez/comments/?sort=top",
+      "https://www.reddit.com/r/u_spez/comments/",
+    ])
+      expect(parseShareUrl(url)).toEqual({
+        kind: "user",
+        source: "reddit",
+        name: "spez",
+      });
+    expect(parseShareUrl("https://www.reddit.com/r/pics/comments/")).toEqual({
+      kind: "community",
+      source: "reddit",
+      name: "pics",
+    });
+  });
+
   it("reads a u_ community as the person's profile", () => {
     expect(parseShareUrl("https://www.reddit.com/r/u_spez")).toEqual({
       kind: "user",

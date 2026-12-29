@@ -88,7 +88,8 @@ function parseRedditUrl(
   if (head === "r" && name) {
     // A profile post's community is `u_<name>`.
     const profile = /^u_(.+)$/i.exec(name)?.[1];
-    if (view === "comments") return redditPost(rest, name);
+    // Without an id it's a list of comments: the community (or person) it is.
+    if (view === "comments" && rest[0]) return redditPost(rest, name);
     if (view === "s" && rest[0])
       return {
         kind: "share",
@@ -122,7 +123,7 @@ function parseRedditUrl(
     };
   }
   if ((head === "u" || head === "user") && name && name !== "me") {
-    if (view === "comments") return redditPost(rest);
+    if (view === "comments" && rest[0]) return redditPost(rest);
     // A custom feed, not a person.
     if (view === "m") return null;
     return { kind: "user", source: "reddit", name };
