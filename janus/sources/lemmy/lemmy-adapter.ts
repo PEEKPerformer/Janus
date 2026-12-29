@@ -347,6 +347,8 @@ export class LemmyAdapter implements SourceAdapter {
       sort?: string;
     } & PageRequest,
   ): Promise<Page<Comment>> {
+    if (opts.parentId)
+      return { items: await this.conversation(postId, opts.parentId, opts) };
     const maxDepth = opts.maxDepth ?? TREE_DEPTH;
     const rows = await this.commentRows(
       postId,
@@ -419,6 +421,60 @@ export class LemmyAdapter implements SourceAdapter {
         };
     }
     return items;
+  }
+
+  /**
+   * One comment where it was said: its replies, the comments it answers up
+   * to the root, and what else is under that root. Lemmy has no call for the
+   * way up, but the comment's own path names it, and one more request brings
+   * the root's whole subtree. In one too big for that, the missing comments
+   * above are read one by one, the nearest first.
+   */
+  private async conversation(
+    postId: JanusId,
+    commentId: JanusId,
+    opts: { sort?: string; signal?: AbortSignal },
+  ): Promise<Comment[]> {
+    const native = Number(parseId(commentId).nativeId);
+    const under = (parent_id: number) =>
+      this.commentRows(
+        postId,
+        { parent_id, max_depth: TREE_DEPTH, sort: opts.sort ?? "Hot" },
+        opts.signal,
+      );
+    const own = await under(native);
+    const it = own.find((cv) => cv?.comment?.id === native);
+    if (!it) throw new NotFoundError("Comment not found.");
+    const above = String(it.comment.path).split(".").slice(1, -1).map(Number);
+    const rows = new Map<number, any>();
+    const add = (cvs: any[]) => {
+      for (const cv of cvs)
+        if (!rows.has(cv.comment.id)) rows.set(cv.comment.id, cv);
+    };
+    let cut = own.length >= TREE_CAP;
+    if (above.length) {
+      const tree = await under(above[0]).catch(() => []);
+      add(tree);
+      cut ||= !tree.length || tree.length >= TREE_CAP;
+      const gaps = above.filter((id) => !rows.has(id)).slice(-TREE_DEPTH);
+      const found = await Promise.all(
+        gaps.map((id) =>
+          this.fetchJson(this.url("/comment", { id }), {
+            headers: this.authHeaders(),
+            signal: opts.signal,
+          }).then(
+            (res) => res?.comment_view,
+            () => undefined,
+          ),
+        ),
+      );
+      add(found.filter((cv) => cv?.comment?.id));
+    }
+    add(own);
+    return this.threadComments(postId, [...rows.values()], {
+      deepest: TREE_DEPTH,
+      cut,
+    });
   }
 
   async loadMoreComments(

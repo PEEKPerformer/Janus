@@ -350,6 +350,9 @@ function unreadablePage(what: "post" | "posts" | "comments"): ParseError {
   return new ParseError(`Janus couldn't read the ${what} on Reddit's page.`);
 }
 
+/** Comments shown above one opened on its own, the most Reddit gives. */
+const CONTEXT = 8;
+
 function withParams(
   path: string,
   params: Record<string, string | number | undefined>,
@@ -887,6 +890,8 @@ export class RedditAdapter implements SourceAdapter {
       sort?: string;
     } & PageRequest,
   ): Promise<Page<Comment>> {
+    if (opts.parentId)
+      return { items: await this.conversation(postId, opts.parentId, opts) };
     return this.read<Page<Comment>>({
       op: "comments",
       signal: opts.signal,
@@ -904,6 +909,61 @@ export class RedditAdapter implements SourceAdapter {
         r.comments(ctx, postId, { sort: opts.sort, limit: opts.limit }),
       ),
       page: (c) => this.commentsFromWeb(postId, opts.sort, c.signal),
+    });
+  }
+
+  /**
+   * One comment where it was said: up to {@link CONTEXT} comments above it,
+   * topmost first, and its replies. It's what reddit.com shows for a link to
+   * a comment, and one request on every route.
+   */
+  private conversation(
+    postId: JanusId,
+    commentId: JanusId,
+    opts: { sort?: string; signal?: AbortSignal },
+  ): Promise<Comment[]> {
+    const post = base36(parseId(postId).nativeId);
+    const fullname = parseId(commentId).nativeId;
+    const path = `/comments/${post}/comment/${fullname.replace(/^t1_/, "")}`;
+    const has = (items: Comment[]) => items.some((c) => c.id === commentId);
+    return this.read<Comment[]>({
+      op: "comments",
+      signal: opts.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          path,
+          { context: CONTEXT, sort: opts.sort },
+          c,
+        );
+        const top: any[] = res?.[1]?.data?.children ?? [];
+        const { comments } = flattenRedditComments(top, postId);
+        // Deleted without a trace, or removed: Reddit sends the post alone.
+        if (!has(comments)) throw new NotFoundError("Comment not found.");
+        // Where the topmost one hangs, for a thread that has its parent.
+        const parent: unknown = top.find((t) => t.kind === "t1")?.data
+          ?.parent_id;
+        if (typeof parent === "string" && parent.startsWith("t1_"))
+          comments[0].parentId = rid("comment", parent);
+        return comments;
+      },
+      gql: this.viaGql("comments", (r, ctx) =>
+        r.conversation(ctx, postId, fullname, {
+          sort: opts.sort,
+          parents: CONTEXT,
+        }),
+      ),
+      page: async (c) => {
+        const html = await this.webPage(
+          `${path}/?context=${CONTEXT}`,
+          c.signal,
+        );
+        const { items } = parseCommentsPartial(html, postId);
+        if (!has(items)) {
+          noteEmptyPage("comments", html);
+          throw unreadablePage("comments");
+        }
+        return items;
+      },
     });
   }
 

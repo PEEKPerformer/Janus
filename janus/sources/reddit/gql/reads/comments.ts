@@ -4,7 +4,7 @@ import { NotFoundError } from "../../../../core/errors";
 import { hangContinuation } from "../../../../core/comment-tree";
 import type { Comment } from "../../../../core/model";
 import type { Page } from "../../../../core/pagination";
-import { rid } from "../../mappers/shared";
+import { rid, rkey } from "../../mappers/shared";
 import { isFinal } from "../../routeMarks";
 import type { GqlCtx } from "../context";
 import { GqlSchemaError } from "../errors";
@@ -264,6 +264,39 @@ export async function gqlMoreComments(
     sort: ref.sort ?? forest?.appliedSort,
   });
   hangRest(comments, rest);
+  return comments;
+}
+
+/**
+ * One comment with up to `parents` of the comments above it, topmost first,
+ * and its replies, as the app opens a link to a comment (after Hydra's
+ * api/gql/PostDetail.ts). What else each of them has is a stub on it.
+ */
+export async function gqlConversation(
+  ctx: GqlCtx,
+  postId: JanusId,
+  commentFullname: string,
+  opts: { sort?: string; parents: number },
+): Promise<Comment[]> {
+  const gone = () => new NotFoundError("Comment not found.");
+  if (!COMMENT_FULLNAME.test(commentFullname)) throw gone();
+  const forest = await readForest(ctx, {
+    ...postCommentsVariables(postFullnameOf(postId), { sort: opts.sort }),
+    focusedCommentContext: {
+      commentId: commentFullname,
+      isFocusedThreadOnly: true,
+      minDeepCommentParents: opts.parents,
+    },
+    numParents: opts.parents,
+  }).catch((e) => {
+    throw postGone(e);
+  });
+  const { comments } = mapGqlComments(forest.trees ?? [], {
+    postId,
+    postPermalink: ctx.postMeta(postId)?.permalink,
+    sort: forest.appliedSort,
+  });
+  if (!comments.some((c) => c.dedupKey === rkey(commentFullname))) throw gone();
   return comments;
 }
 

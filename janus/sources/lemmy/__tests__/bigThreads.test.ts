@@ -13,10 +13,11 @@ import {
   countComments,
   flattenVisible,
 } from "../../../core/comment-tree";
-import { CapabilityError } from "../../../core/errors";
+import { CapabilityError, NotFoundError } from "../../../core/errors";
 import type { Comment, LoadMoreRef } from "../../../core/model";
 
 const postId = lid("lemmy.world", "post", 100);
+const id = (n: number) => lid("lemmy.world", "comment", n);
 
 interface Node {
   id: number;
@@ -35,7 +36,7 @@ function thread(pairs: [number, number?][], hidden: number[] = []): Node[] {
   });
 }
 
-function server(nodes: Node[]) {
+function server(nodes: Node[], opts: { fail?: (url: string) => boolean } = {}) {
   const template = lemmyCommentsFixture.comments[0];
   const under = (n: Node, parent: string) =>
     n.path === parent || n.path.startsWith(`${parent}.`);
@@ -57,6 +58,7 @@ function server(nodes: Node[]) {
   const urls: string[] = [];
   const fetchJson: FetchJson = async (url) => {
     urls.push(url);
+    if (opts.fail?.(url)) throw new Error("503");
     const q = Object.fromEntries(
       (url.split("?")[1] ?? "").split("&").map((p) => p.split("=")),
     );
@@ -229,6 +231,50 @@ describe("root comments Lemmy left out", () => {
     ]);
     // …which says it's missing one.
     expect(gaps(items)).toEqual({ 1: 1 });
+  });
+});
+
+describe("one comment, where it was said (parentId)", () => {
+  it("brings its replies, what it answers and the rest of the conversation", async () => {
+    const { adapter, urls } = server(
+      thread([[1], [2, 1], [3, 2], [4, 3], [5, 1], [9]]),
+    );
+    const { items } = await adapter.getComments(postId, { parentId: id(3) });
+    expect(items.map(native).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(buildCommentTree(items)).toHaveLength(1);
+    expect(gaps(items)).toEqual({});
+    expect(urls).toHaveLength(2);
+  });
+
+  it("a root needs one request", async () => {
+    const { adapter, urls } = server(thread([[1], [2, 1], [9]]));
+    const { items } = await adapter.getComments(postId, { parentId: id(1) });
+    expect(items.map(native)).toEqual([1, 2]);
+    expect(urls).toHaveLength(1);
+  });
+
+  it("deeper than a tree goes: the way up is read comment by comment", async () => {
+    const { adapter } = server(thread(chain(1, 14)));
+    const { items } = await adapter.getComments(postId, { parentId: id(13) });
+    // Root to reply, with nothing missing in between.
+    const [root] = buildCommentTree(items);
+    expect(root.comment.id).toBe(id(1));
+    expect(countComments([root])).toBe(15);
+  });
+
+  it("the way up not loading still leaves the comment", async () => {
+    const { adapter } = server(thread([[1], [2, 1], [3, 2], [4, 3]]), {
+      fail: (url) => !url.includes("parent_id=3"),
+    });
+    const { items } = await adapter.getComments(postId, { parentId: id(3) });
+    expect(items.map(native)).toEqual([3, 4]);
+  });
+
+  it("one that's gone is not found", async () => {
+    const { adapter } = server(thread([[1], [2, 1]], [2]));
+    await expect(
+      adapter.getComments(postId, { parentId: id(2) }),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
