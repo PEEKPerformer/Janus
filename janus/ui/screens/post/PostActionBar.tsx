@@ -9,7 +9,7 @@ import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
 
 /**
- * The post footer (T4): vote · comment count (opens the composer, or shows a
+ * The post footer (T4): vote · share of upvotes · comment count (opens the composer, or shows a
  * lock when replies are closed) · Save · Share. Everything else lives in the
  * nav bar's More menu.
  */
@@ -17,6 +17,7 @@ export function PostActionBar({
   score,
   vote,
   scoreHidden,
+  upvoteRatio,
   allowDownvote,
   canVote,
   commentCount,
@@ -33,6 +34,8 @@ export function PostActionBar({
   /** The vote is queued in the outbox (offline), not yet sent. */
   votePending?: boolean;
   scoreHidden: boolean;
+  /** 0–1, when known: "92%" after the score. */
+  upvoteRatio?: number;
   allowDownvote: boolean;
   /** False on archived threads (the vote control is hidden). */
   canVote: boolean;
@@ -46,6 +49,10 @@ export function PostActionBar({
   onShare: () => void;
 }) {
   const t = useTheme();
+  const upvoted =
+    scoreHidden || upvoteRatio === undefined
+      ? null
+      : Math.round(upvoteRatio * 100);
   return (
     <View
       style={[
@@ -78,6 +85,18 @@ export function PostActionBar({
           {scoreHidden ? "•" : `↑ ${compactNumber(score)}`}
         </JText>
       )}
+      {upvoted !== null ? (
+        <JText
+          variant="small"
+          tone="tertiary"
+          numberOfLines={1}
+          accessibilityLabel={`${upvoted} percent upvoted`}
+          testID="post-upvote-ratio"
+          style={{ marginLeft: t.spacing.xs, flexShrink: 1 }}
+        >
+          {upvoted}%
+        </JText>
+      ) : null}
       <Pressable
         onPress={onReply}
         testID="post-reply"

@@ -24,8 +24,24 @@ const sequential = nodesOf("PostsByIds-sequential");
 const node = (id: string) =>
   [...variety, ...sequential].find((n) => n?.id === id);
 
+/**
+ * A `t3` with the upvote ratio both routes give, taken from the fixture (the
+ * crossposted post's sits in its own node).
+ */
+const withRatio = (data: any): object => ({
+  upvote_ratio:
+    node(data.name)?.upvoteRatio ??
+    [...variety, ...sequential].find(
+      (n) => n?.crosspostRoot?.post?.id === data.name,
+    )?.crosspostRoot.post.upvoteRatio,
+  ...data,
+  ...(data.crosspost_parent_list && {
+    crosspost_parent_list: data.crosspost_parent_list.map(withRatio),
+  }),
+});
+
 /** What the JSON route makes of a `t3`'s data. */
-const json = (data: object) => mapPost({ kind: "t3", data });
+const json = (data: object) => mapPost({ kind: "t3", data: withRatio(data) });
 
 /** A gql MediaSource as a JSON preview size. */
 const px = (m: any) => ({

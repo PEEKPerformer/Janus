@@ -154,6 +154,7 @@ function demoPost(f: Fix): Post {
     createdAt: NOW - f.ageMs,
     score: f.score,
     scoreHidden: false,
+    upvoteRatio: 0.9 + (f.comments % 10) / 100,
     userVote: Vote.None,
     commentCount: f.comments,
     saved: false,

@@ -14,7 +14,12 @@ const post: Post = {
 const PICTURE = "https://preview.redd.it/a.png?width=640&s=x";
 const COVERED = /image, hidden\. Double-tap to reveal\./;
 
-async function show(over: Partial<Post>, blurNsfw = true, blurSpoilers = true) {
+async function show(
+  over: Partial<Post>,
+  blurNsfw = true,
+  blurSpoilers = true,
+  allowDownvote = true,
+) {
   renderWithAdapters(
     <PostHeader
       post={{ ...post, ...over }}
@@ -26,7 +31,7 @@ async function show(over: Partial<Post>, blurNsfw = true, blurSpoilers = true) {
       vote={Vote.None}
       score={1}
       saved={false}
-      allowDownvote
+      allowDownvote={allowDownvote}
       canVote
       replyLocked={false}
       aiLensOn={false}
@@ -68,5 +73,25 @@ describe("pictures in the text of a post you have blurred", () => {
     screen.unmount();
     await show({});
     expect(screen.queryByLabelText(COVERED)).toBeNull();
+  });
+});
+
+describe("how much of the voting is upvotes", () => {
+  it("stands beside the score", async () => {
+    await show({ upvoteRatio: 0.917 });
+    expect(screen.getByText("92%")).toBeTruthy();
+    expect(screen.getByLabelText("92 percent upvoted")).toBeTruthy();
+  });
+
+  it("stays out while it's unknown, hidden, or can only be 100%", async () => {
+    const ratio = () => screen.queryByTestId("post-upvote-ratio");
+    await show({ upvoteRatio: undefined });
+    expect(ratio()).toBeNull();
+    screen.unmount();
+    await show({ upvoteRatio: 0.917, scoreHidden: true });
+    expect(ratio()).toBeNull();
+    screen.unmount();
+    await show({ upvoteRatio: 1 }, true, true, false);
+    expect(ratio()).toBeNull();
   });
 });

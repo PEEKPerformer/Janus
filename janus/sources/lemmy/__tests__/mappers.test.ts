@@ -73,6 +73,14 @@ describe("mapLemmyPost", () => {
     expect(post.createdAt).toBe(Date.parse("2024-05-01T12:00:00Z"));
   });
 
+  it("works out the upvotes' share of the votes, when there are any", () => {
+    const withCounts = (counts: object) =>
+      mapLemmyPost({ ...localPost, counts }, INSTANCE).upvoteRatio;
+    expect(withCounts({ score: 6, upvotes: 9, downvotes: 3 })).toBe(0.75);
+    expect(withCounts({ score: 0, upvotes: 0, downvotes: 0 })).toBeUndefined();
+    expect(withCounts({ score: 5 })).toBeUndefined();
+  });
+
   it("maps a remote link post with instance-qualified handles", () => {
     const post = mapLemmyPost(remotePost, INSTANCE);
     expect(post.community.handle).toBe("news@beehaw.org"); // remote community
