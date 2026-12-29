@@ -42,6 +42,7 @@ export function useThreadSearch({
   byId,
   indexById,
   collapsed,
+  repliesHidden,
   expand,
   scrollTo,
   currentIndex,
@@ -52,6 +53,8 @@ export function useThreadSearch({
   byId: ReadonlyMap<string, Comment>;
   indexById: ReadonlyMap<string, number>;
   collapsed: Set<JanusId>;
+  /** Shown themselves, with their replies folded. */
+  repliesHidden?: ReadonlySet<JanusId>;
   expand: (ids: string[]) => void;
   scrollTo: (index: number, viewPosition?: number) => void;
   currentIndex: () => number;
@@ -83,8 +86,10 @@ export function useThreadSearch({
   const goTo = useCallback(
     (id: string) => {
       // The hit itself may be folded too (its body is what matched).
-      const hidden = [id, ...ancestorIds(id, byId)].filter((a) =>
-        collapsed.has(a as JanusId),
+      const hidden = [id, ...ancestorIds(id, byId)].filter(
+        (a) =>
+          collapsed.has(a as JanusId) ||
+          (a !== id && repliesHidden?.has(a as JanusId)),
       );
       if (hidden.length) {
         pendingRef.current = id;
@@ -94,7 +99,7 @@ export function useThreadSearch({
       const idx = indexById.get(id);
       if (idx != null) scrollTo(idx, 0.2);
     },
-    [byId, collapsed, expand, indexById, scrollTo],
+    [byId, collapsed, repliesHidden, expand, indexById, scrollTo],
   );
   useEffect(() => {
     const id = pendingRef.current;

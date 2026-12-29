@@ -80,6 +80,37 @@ describe("NEW chip (review #1)", () => {
   });
 });
 
+describe("landing after a fold", () => {
+  it("puts a comment at a given height once the rows have changed, at once", () => {
+    const scrollToIndex = jest.fn();
+    const hook = renderHook(
+      ({ rows: r }: { rows: VisibleComment[] }) => useThreadNavigation(r),
+      { initialProps: { rows } },
+    );
+    hook.result.current.listRef.current = {
+      scrollToIndex,
+      getLayout: (i: number) => ({ y: i * 100 }),
+      getFirstItemOffset: () => 300,
+    } as never;
+    act(() => hook.result.current.onScrollY(1200));
+    expect(hook.result.current.placeOf(10)).toBe(100);
+    hook.result.current.landOn("c12", 80);
+    hook.rerender({ rows });
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    hook.rerender({ rows: [...rows.slice(0, 5), ...rows.slice(12)] });
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenLastCalledWith({
+      index: 5,
+      animated: false,
+      viewPosition: 0,
+      viewOffset: -80,
+    });
+    // Once: later changes leave the reader alone.
+    hook.rerender({ rows: rows.slice(3) });
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("collapse correction (review #10)", () => {
   it("collapsing the first viewable row (scrolled into) scrolls to its header", () => {
     const { hook, scrollToIndex, viewable } = setup();

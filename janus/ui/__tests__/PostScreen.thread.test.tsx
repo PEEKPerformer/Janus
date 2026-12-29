@@ -24,6 +24,7 @@ import {
   makeMockAdapter,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import {
@@ -36,6 +37,11 @@ import type { SourceAdapter } from "../../core/adapter";
 import type { Comment, Post } from "../../core/model";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
 import * as am from "../../app/aiLensAutoMute";
+import {
+  initThreadVisits,
+  recordVisit,
+  updateVisitScroll,
+} from "../../app/threadVisits";
 import { setAutoMuteEnabled } from "../../app/aiLensPolicy";
 
 type FlashApi = {
@@ -57,6 +63,7 @@ jest.mock("@shopify/flash-list", () => {
         (globalThis as any).__flash.scrollToIndex(a),
       scrollToOffset: (a: unknown) =>
         (globalThis as any).__flash.scrollToOffset(a),
+      getLayout: (i: number) => ({ y: i * 100, height: 100 }),
     }));
     (globalThis as any).__flash.props = props;
     const { data = [], renderItem, keyExtractor } = props;
@@ -256,6 +263,159 @@ describe("jump button (T8)", () => {
   });
 });
 
+describe("where the jump button is", () => {
+  const open = async (settings: Partial<JanusSettings>) => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings,
+    });
+    await screen.findByText("OP top comment");
+  };
+
+  it("can be hidden", async () => {
+    await open({ jumpButton: "hidden" });
+    expect(screen.queryByTestId("jump-fab")).toBeNull();
+  });
+
+  it("moves to the other side and still jumps", async () => {
+    await open({});
+    const actions = () =>
+      screen
+        .getByTestId("jump-fab")
+        .props.accessibilityActions.map((a: any) => a.name);
+    expect(actions()).toContain("Move to the left");
+    fireEvent(screen.getByTestId("jump-fab"), "accessibilityAction", {
+      nativeEvent: { actionName: "Move to the left" },
+    });
+    expect(actions()).toContain("Move to the right");
+    fireEvent.press(screen.getByTestId("jump-fab"));
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+});
+
+describe("fold thread", () => {
+  const shown = () =>
+    flash().props!.data.map(
+      (r: any) => `${r.comment.body.text}${r.collapsed ? " (folded)" : ""}`,
+    );
+  const fold = async () => {
+    // Rows: 0 = c10 (root), 1 = c11 (its reply), 2 = c12 (root).
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[1]);
+    fireEvent.press(await screen.findByLabelText("Fold thread"));
+  };
+  const open = async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+    });
+    await screen.findByText("OP top comment");
+  };
+
+  it("deep in one, folds it up to the top and brings the next to where you were", async () => {
+    await open();
+    const [root, reply, next] = shown();
+    act(() => {
+      flash().props!.onScroll({ nativeEvent: { contentOffset: { y: 20 } } });
+      flash().props!.onViewableItemsChanged({
+        viewableItems: [{ index: 0 }, { index: 1 }, { index: 2 }],
+      });
+    });
+    await fold();
+    expect(shown()).toEqual([`${root} (folded)`, next]);
+    expect(shown()).not.toContain(reply);
+    // The reply was 100 - 20 below the top: that's where the next one goes.
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith({
+      index: 1,
+      animated: false,
+      viewPosition: 0,
+      viewOffset: -80,
+    });
+    expect((globalThis as any).__announcements).toContain("Thread folded");
+  });
+
+  it("with its top-level comment in view, nothing scrolls", async () => {
+    await open();
+    const before = flash().scrollToIndex.mock.calls.length;
+    await fold();
+    expect(shown()[0]).toMatch(/\(folded\)$/);
+    expect(flash().scrollToIndex.mock.calls.length).toBe(before);
+  });
+
+  it("the last one comes back to its own line", async () => {
+    await open();
+    act(() => {
+      flash().props!.onViewableItemsChanged({ viewableItems: [{ index: 2 }] });
+    });
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[2]);
+    fireEvent.press(await screen.findByLabelText("Fold thread"));
+    expect(shown()[2]).toMatch(/\(folded\)$/);
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 2, viewPosition: 0 }),
+    );
+  });
+});
+
+describe("replies that start folded", () => {
+  it("open where you are, without going back up to the comment's start", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings: { startRepliesFolded: true },
+    });
+    const top = await screen.findByText("OP top comment");
+    expect(screen.queryByText("A reply")).toBeNull();
+    // Read down to its last line: it's the first row, its top off the screen.
+    act(() => {
+      flash().props!.onViewableItemsChanged({ viewableItems: [{ index: 0 }] });
+    });
+    fireEvent.press(top);
+    expect(screen.getByText("A reply")).toBeTruthy();
+    expect(flash().scrollToIndex).not.toHaveBeenCalled();
+    // Folding it from there still brings its line back (T9).
+    fireEvent.press(top);
+    expect(screen.queryByText("A reply")).toBeNull();
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+
+  it("don't take you to where you were when more of it was open", async () => {
+    await initThreadVisits();
+    recordVisit(worldPost, Date.now() - 60_000);
+    updateVisitScroll(worldPost.id, 9000);
+    const open = async (startRepliesFolded: boolean) => {
+      flash().scrollToOffset.mockClear();
+      const view = renderPost(worldPost, {
+        adapters: makeAdapters({
+          lemmy: { getComments: async () => ({ items: comments }) },
+        }),
+        settings: { startRepliesFolded },
+      });
+      await screen.findByText("OP top comment");
+      await settle();
+      // The restore waits a moment for the rows to be laid out.
+      await act(() => new Promise<void>((done) => setTimeout(done, 200)));
+      const [to] = flash().scrollToOffset.mock.calls;
+      // You read on, and leave.
+      updateVisitScroll(worldPost.id, 1500);
+      view.unmount();
+      return to?.[0].offset;
+    };
+    // Read in full, on another day or before you turned this on.
+    expect(await open(true)).toBeUndefined();
+    // Left and opened again: it has what you opened, so the place is right.
+    expect(await open(true)).toBe(1500);
+    expect(await open(false)).toBe(1500);
+    expect(await open(true)).toBeUndefined();
+  });
+});
+
 describe("find in thread (T19)", () => {
   const automod = mapLemmyComment(
     {
@@ -312,6 +472,31 @@ describe("find in thread (T19)", () => {
     await waitFor(() =>
       expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
         expect.objectContaining({ index: 4 }),
+      ),
+    );
+  });
+
+  it("reaches a hit under replies that start folded", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: {
+          getComments: async () => ({ items: [...comments, automod, buried] }),
+        },
+      }),
+      settings: { startRepliesFolded: true },
+    });
+    await screen.findByText("OP top comment");
+    // Only the top level, each with its count.
+    expect(screen.getAllByText("1 reply")).toHaveLength(2);
+    expect(screen.queryByText("a needle under the bot")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Search comments"));
+    fireEvent.changeText(screen.getByLabelText("Find in thread"), "needle");
+    expect(await screen.findByText("a needle under the bot")).toBeTruthy();
+    // The other one stays folded.
+    expect(screen.getAllByText("1 reply")).toHaveLength(1);
+    await waitFor(() =>
+      expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: 3 }),
       ),
     );
   });

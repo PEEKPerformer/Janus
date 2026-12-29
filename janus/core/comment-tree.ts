@@ -66,6 +66,7 @@ export function keepSameRows(
       old.descendantCount === v.descendantCount &&
       old.hasChildren === v.hasChildren &&
       old.collapsed === v.collapsed &&
+      old.repliesHidden === v.repliesHidden &&
       old.loadMore === v.loadMore &&
       old.continuation === v.continuation
       ? old
@@ -87,6 +88,8 @@ export interface VisibleComment {
   descendantCount: number;
   hasChildren: boolean;
   collapsed: boolean;
+  /** Its replies are folded away, the comment itself isn't. */
+  repliesHidden?: boolean;
   /**
    * When set, this row is a "load more replies" affordance for `comment` (whose
    * subtree was truncated by the server). `comment` carries the parent context.
@@ -220,11 +223,13 @@ export function filledRows(
  * A comment with a continuation emits one more row after that, at its own
  * depth (unless `loadedMore` has its `loadMoreKey`). It shows while the
  * comment is collapsed too: it belongs to the level, not the subtree.
+ * One in `repliesHidden` shows itself but nothing under it.
  */
 export function flattenVisible(
   forest: CommentNode[],
   collapsed: Set<JanusId>,
   loadedMore?: Set<JanusId>,
+  repliesHidden?: ReadonlySet<JanusId>,
 ): VisibleComment[] {
   const sizes = new Map<JanusId, number>();
   const measure = (node: CommentNode): number => {
@@ -238,14 +243,16 @@ export function flattenVisible(
   const out: VisibleComment[] = [];
   const walk = (node: CommentNode, depth: number) => {
     const isCollapsed = collapsed.has(node.comment.id);
+    const hidesReplies = !isCollapsed && !!repliesHidden?.has(node.comment.id);
     out.push({
       comment: node.comment,
       depth,
       descendantCount: sizes.get(node.comment.id) ?? 0,
       hasChildren: node.replies.length > 0,
       collapsed: isCollapsed,
+      ...(hidesReplies && { repliesHidden: true }),
     });
-    if (!isCollapsed) {
+    if (!isCollapsed && !hidesReplies) {
       for (const child of node.replies) walk(child, depth + 1);
       const more = node.comment.loadMore;
       if (more && !loadedMore?.has(node.comment.id)) {

@@ -26,6 +26,14 @@ import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { newestAt } from "../../liveThread";
+import {
+  foldedAsBefore,
+  foldedIn,
+  foldsIn,
+  noteStart,
+  rememberFolds,
+  unopenedIn,
+} from "./threadFolds";
 import { useLiveThread } from "./useLiveThread";
 import { toastRefreshFailed } from "./feedback";
 
@@ -45,7 +53,7 @@ function toggled<T>(set: Set<T>, id: T, on: boolean): Set<T> {
 /**
  * The thread's comment data: sort (default + remembered per community), the
  * cache-first fetch, locally-added comments, live mode, the built tree,
- * collapse state, load-more paging, and the AutoModerator auto-collapse.
+ * collapse state (remembered for the session), and load-more paging.
  *
  * Comments are textual and re-read constantly (History / Read Later / watches /
  * scroll-restore all reopen threads). The shared cache (also bulk-warmed by
@@ -59,6 +67,7 @@ export function useThreadComments({
   defaultSortSetting,
   rememberCommunitySort,
   collapseAutoModerator,
+  startRepliesFolded = false,
   focused,
   onRefreshed,
   beforeInsert,
@@ -69,6 +78,8 @@ export function useThreadComments({
   defaultSortSetting: string;
   rememberCommunitySort: boolean;
   collapseAutoModerator: boolean;
+  /** Open with only the top-level comments (as set when the thread opened). */
+  startRepliesFolded?: boolean;
   /** Screen focus — live mode only polls while focused. */
   focused: boolean;
   /** A pull-to-refresh brought new comments (the post may have changed too). */
@@ -292,22 +303,73 @@ export function useThreadComments({
     if (live) closeConversation();
   }, [live, closeConversation]);
 
-  const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
-  const toggleCollapsed = useCallback((id: JanusId) => {
-    setCollapsed((prev) => toggled(prev, id, !prev.has(id)));
+  // What you folded and opened here, kept for the session (threadFolds). How
+  // comments start (AutoModerator's folded) is worked out under it, so a
+  // refresh or a late arrival can't undo a choice.
+  const [folds, setFolds] = useState(() => foldsIn(post.id));
+  const collapsed = useMemo(
+    () => foldedIn(roots, folds, { autoModerator: collapseAutoModerator }),
+    [roots, folds, collapseAutoModerator],
+  );
+  // One conversation is there to be read whole.
+  const [startFolded] = useState(startRepliesFolded);
+  const foldReplies = startFolded && !conversation;
+  const [sameRows] = useState(() => !startFolded || foldedAsBefore(post.id));
+  useEffect(() => noteStart(post.id, startFolded), [post.id, startFolded]);
+  const repliesHidden = useMemo(
+    () => (foldReplies ? unopenedIn(roots, folds, collapsed) : EMPTY),
+    [foldReplies, roots, folds, collapsed],
+  );
+  const foldState = useRef({ folds, collapsed, repliesHidden });
+  foldState.current = { folds, collapsed, repliesHidden };
+  const fold = useCallback(
+    (ids: readonly JanusId[], on: boolean) => {
+      const next = new Map(foldState.current.folds);
+      for (const id of ids) next.set(id, on);
+      foldState.current.folds = next;
+      rememberFolds(post.id, next);
+      setFolds(next);
+    },
+    [post.id],
+  );
+  /** As of the last tap, drawn yet or not. Its replies alone count too. */
+  const isFolded = useCallback((id: JanusId) => {
+    const now = foldState.current;
+    return (
+      now.folds.get(id) ?? (now.collapsed.has(id) || now.repliesHidden.has(id))
+    );
   }, []);
-  const setCollapsedFor = useCallback((id: JanusId, on: boolean) => {
-    setCollapsed((prev) => toggled(prev, id, on));
-  }, []);
+  const toggleCollapsed = useCallback(
+    (id: JanusId) => fold([id], !isFolded(id)),
+    [fold, isFolded],
+  );
+  const setCollapsedFor = useCallback(
+    (id: JanusId, on: boolean) => fold([id], on),
+    [fold],
+  );
   /** Expand every id given (a search hit's collapsed ancestors). */
-  const expand = useCallback((ids: string[]) => {
-    setCollapsed((prev) => {
-      if (!ids.some((id) => prev.has(id as JanusId))) return prev;
-      const next = new Set(prev);
-      for (const id of ids) next.delete(id as JanusId);
-      return next;
-    });
-  }, []);
+  const expand = useCallback(
+    (ids: string[]) => {
+      const shut = (ids as JanusId[]).filter(isFolded);
+      if (shut.length) fold(shut, false);
+    },
+    [fold, isFolded],
+  );
+  /**
+   * What's under these is to be seen in a thread that starts folded, now and
+   * once there is something. One you folded yourself stays folded.
+   */
+  const showUnder = useCallback(
+    (ids: readonly string[]) => {
+      if (!startFolded) return;
+      const now = foldState.current;
+      const unset = (ids as readonly JanusId[]).filter(
+        (id) => !now.folds.has(id) && !now.collapsed.has(id),
+      );
+      if (unset.length) fold(unset, false);
+    },
+    [startFolded, fold],
+  );
 
   // Load-more rows being fetched (spinner) and failed (retry), by key, as in
   // loadedMore.
@@ -353,6 +415,8 @@ export function useThreadComments({
             );
         }
         beforeInsertRef.current?.();
+        // You asked for these: they don't start folded.
+        if (startFolded && !continuation) fold([parent.id], false);
         addComments(fresh);
         setLoadedMore((prev) => toggled(prev, key, true));
         hideFilled(more, shown);
@@ -365,7 +429,7 @@ export function useThreadComments({
         setLoadingMore((prev) => toggled(prev, key, false));
       }
     },
-    [adapter, post.id, addComments, hideFilled],
+    [adapter, post.id, addComments, hideFilled, startFolded, fold],
   );
 
   const rowsRef = useRef<VisibleComment[]>([]);
@@ -373,27 +437,10 @@ export function useThreadComments({
     () =>
       (rowsRef.current = keepSameRows(
         rowsRef.current,
-        flattenVisible(roots, collapsed, loadedMore),
+        flattenVisible(roots, collapsed, loadedMore, repliesHidden),
       )),
-    [roots, collapsed, loadedMore],
+    [roots, collapsed, loadedMore, repliesHidden],
   );
-
-  // Optionally start AutoModerator's top-level comment collapsed — seeded once
-  // per post, so the user can still expand it and it won't re-collapse.
-  const autoModSeeded = useRef<string | null>(null);
-  useEffect(() => {
-    if (!collapseAutoModerator || roots.length === 0) return;
-    if (autoModSeeded.current === post.id) return;
-    autoModSeeded.current = post.id;
-    const botIds = roots
-      .filter(
-        (r) => r.comment.author.username?.toLowerCase() === "automoderator",
-      )
-      .map((r) => r.comment.id);
-    if (botIds.length) {
-      setCollapsed((prev) => new Set([...prev, ...botIds]));
-    }
-  }, [roots, collapseAutoModerator, post.id]);
 
   // Pull-to-refresh, of whichever is on screen: the thread, or one
   // conversation. What's there stays up until the answer comes, and the
@@ -519,9 +566,14 @@ export function useThreadComments({
     roots,
     visible,
     collapsed,
+    /** Not collapsed, but showing none of their replies yet. */
+    repliesHidden,
+    /** It opened as tall as you left it: where you were is where it was. */
+    sameRows,
     toggleCollapsed,
     setCollapsedFor,
     expand,
+    showUnder,
     loadedMore,
     loadingMore,
     failedMore,

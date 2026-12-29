@@ -241,6 +241,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["best", "top", "new", "old", "controversial", "hot", "order"],
   },
   {
+    id: "comments.repliesFolded",
+    label: "Start with replies folded",
+    page: "comments",
+    keywords: ["collapse", "children", "top-level", "fold", "threads"],
+  },
+  {
     id: "comments.automod",
     label: "Collapse AutoModerator",
     page: "comments",
@@ -263,6 +269,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Colorful thread lines",
     page: "comments",
     keywords: ["depth", "indent", "nesting", "rails", "colour", "color"],
+  },
+  {
+    id: "comments.jumpButton",
+    label: "Jump button",
+    page: "comments",
+    keywords: ["next comment", "floating", "arrow", "left", "right", "hide"],
   },
   // Groups
   {
@@ -300,7 +312,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Comment swipe actions",
     page: "gestures",
     highlight: "Comment swipes",
-    keywords: ["swipe", "gesture", "reply", "collapse", "upvote", "downvote"],
+    keywords: [
+      "swipe",
+      "gesture",
+      "reply",
+      "collapse",
+      "fold thread",
+      "upvote",
+      "downvote",
+    ],
   },
   {
     id: "gestures.reset",

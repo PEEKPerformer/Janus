@@ -4,7 +4,7 @@ import { useSettings } from "../../SettingsContext";
 import { SettingsGroup } from "../../components/ListGroup";
 import { PickerRow, ToggleRow } from "../../components/SettingRows";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
-import { COMMENT_SORTS } from "./options";
+import { COMMENT_SORTS, JUMP_BUTTON_PLACES } from "./options";
 
 /** Comments — how threads open and read. */
 export function CommentsPage({ navigation }: SettingsPageProps) {
@@ -23,6 +23,12 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
       <SettingsGroup footer="OP's name keeps the accent color.">
+        <ToggleRow
+          label="Start with replies folded"
+          hint="Threads open with only the top-level comments. Tap one for its replies."
+          value={settings.startRepliesFolded}
+          onChange={(v) => set({ startRepliesFolded: v })}
+        />
         <ToggleRow
           label="Collapse AutoModerator"
           hint="Start AutoModerator and bot comments collapsed."
@@ -46,6 +52,14 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
           hint="Give each commenter a stable color so the same person is easy to follow."
           value={settings.colorizeUsernames}
           onChange={(v) => set({ colorizeUsernames: v })}
+        />
+      </SettingsGroup>
+      <SettingsGroup footer="In a thread, tap it for the next top-level comment and hold it for the one before. You can also drag it to the other side.">
+        <PickerRow
+          label="Jump button"
+          value={settings.jumpButton}
+          options={JUMP_BUTTON_PLACES}
+          onChange={(v) => set({ jumpButton: v })}
         />
       </SettingsGroup>
     </SettingsPageLayout>

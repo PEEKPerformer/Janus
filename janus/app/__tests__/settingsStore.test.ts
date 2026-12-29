@@ -98,6 +98,23 @@ describe("coerceSettings", () => {
     expect(s.swipe.leftShort).toBe(DEFAULT_SWIPE.leftShort); // 7 rejected
   });
 
+  it("threads open unfolded unless you ask", () => {
+    expect(coerceSettings({}).startRepliesFolded).toBe(false);
+    expect(
+      coerceSettings({ startRepliesFolded: "yes" }).startRepliesFolded,
+    ).toBe(false);
+    expect(
+      coerceSettings({ startRepliesFolded: true }).startRepliesFolded,
+    ).toBe(true);
+  });
+
+  it("keeps the jump button on the right unless it was moved or hidden", () => {
+    expect(coerceSettings({}).jumpButton).toBe("right");
+    expect(coerceSettings({ jumpButton: "middle" }).jumpButton).toBe("right");
+    for (const place of ["left", "hidden"])
+      expect(coerceSettings({ jumpButton: place }).jumpButton).toBe(place);
+  });
+
   it("defaults the feed view to list and rejects unknown views", () => {
     expect(coerceSettings({}).defaultFeedView).toBe("list");
     expect(coerceSettings({ defaultFeedView: "gallery" }).defaultFeedView).toBe(

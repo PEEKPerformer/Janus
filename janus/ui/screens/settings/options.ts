@@ -10,6 +10,7 @@ import type {
   FeedMix,
   FeedMode,
   FeedView,
+  JumpButtonPlace,
   LinkHandling,
   PostLayout,
   SwipeActionId,
@@ -41,6 +42,12 @@ export const COMMENT_SORTS: readonly ChoiceOption<string>[] = [
   { id: "old", label: "Old" },
   { id: "controversial", label: "Controversial" },
 ].map((o) => ({ ...o, icon: sortIcon(o.id) }));
+
+export const JUMP_BUTTON_PLACES: readonly ChoiceOption<JumpButtonPlace>[] = [
+  { id: "right", label: "Right" },
+  { id: "left", label: "Left" },
+  { id: "hidden", label: "Hidden" },
+];
 
 export const TIME_WINDOWS: readonly ChoiceOption<TimeWindow>[] = [
   { id: "hour", label: "Past hour" },

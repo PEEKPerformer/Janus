@@ -21,6 +21,7 @@ import { FiltersPage } from "../screens/settings/FiltersPage";
 import { PrivacyPage } from "../screens/settings/PrivacyPage";
 import { SensitivePage } from "../screens/settings/SensitivePage";
 import { GesturesPage } from "../screens/settings/GesturesPage";
+import { CommentsPage } from "../screens/settings/CommentsPage";
 import {
   AppearancePage,
   PREVIEW_POST,
@@ -626,6 +627,28 @@ describe("Sensitive Content", () => {
   });
 });
 
+describe("Comments", () => {
+  it("can have threads start with their replies folded", async () => {
+    await renderPage(<CommentsPage navigation={nav} />);
+    const row = screen.getByRole("switch", {
+      name: "Start with replies folded",
+    });
+    expect(row.props.accessibilityState).toMatchObject({ checked: false });
+    fireEvent.press(row);
+    expect(current.startRepliesFolded).toBe(true);
+  });
+
+  it("moves or hides the jump button", async () => {
+    await renderPage(<CommentsPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Jump button"));
+    fireEvent.press(screen.getByLabelText("Left"));
+    expect(current.jumpButton).toBe("left");
+    fireEvent.press(screen.getByLabelText("Jump button"));
+    fireEvent.press(screen.getByLabelText("Hidden"));
+    expect(current.jumpButton).toBe("hidden");
+  });
+});
+
 describe("Gestures", () => {
   it("remaps a slot from a picker and resets to defaults", async () => {
     await renderPage(<GesturesPage navigation={nav} />);
@@ -641,7 +664,7 @@ describe("Gestures", () => {
     expect(screen.getByText(/Posts in feeds/)).toBeTruthy();
     // T27: comments have their own slots, which can also reply/collapse.
     fireEvent.press(screen.getByLabelText("Short left swipe on comments"));
-    fireEvent.press(screen.getByLabelText("Collapse thread"));
+    fireEvent.press(screen.getByLabelText(/^Fold thread/));
     expect(current.commentSwipe.leftShort).toBe("collapseThread");
   });
 });

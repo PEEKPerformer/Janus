@@ -83,6 +83,13 @@ afterEach(async () => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  // What was folded in a thread, kept for the session.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/ui/screens/post/threadFolds").__resetFolds();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
   // VoiceOver mocks (jest.setup.js) and the a11y helper's module state.
   if (Array.isArray(globalThis.__announcements))
     globalThis.__announcements.length = 0;

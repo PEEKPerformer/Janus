@@ -118,6 +118,7 @@ export const CommentRow = React.memo(function CommentRow({
   recoveredText,
   recoveredReason,
   isNew,
+  newReplies = 0,
   searchHit,
   currentMatch,
   tag,
@@ -141,6 +142,8 @@ export const CommentRow = React.memo(function CommentRow({
   recoveredText?: string;
   recoveredReason?: ArchiveProvenance["reason"];
   isNew: boolean;
+  /** Of the replies still folded under it. */
+  newReplies?: number;
   searchHit: boolean;
   currentMatch: boolean;
   tag?: UserTag;
@@ -200,6 +203,7 @@ export const CommentRow = React.memo(function CommentRow({
         onRecover={config.canRecover ? actions.recover : undefined}
         deleted={deleted}
         isNew={isNew}
+        newReplies={newReplies}
         searchHit={searchHit}
         currentMatch={currentMatch}
         tag={tag}

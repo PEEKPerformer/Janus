@@ -264,6 +264,7 @@ export function PostScreen({ route, navigation }: Props) {
     defaultSortSetting: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
     collapseAutoModerator: settings.collapseAutoModerator,
+    startRepliesFolded: settings.startRepliesFolded,
     focused,
   });
   // O4: replies queued offline show in place, greyed, until the outbox sends
@@ -276,6 +277,19 @@ export function PostScreen({ route, navigation }: Props) {
     () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
     [thread.visible, pendingReplies, thread.byId],
   );
+  // One you queued is shown even when threads start with replies folded, as a
+  // posted one is: under "12 replies" it would look lost, and it may need a
+  // tap. The branch stays open for the server's copy of it.
+  const { byId, showUnder } = thread;
+  useEffect(() => {
+    showUnder(
+      pendingReplies.flatMap(({ comment: { parentId } }) =>
+        parentId && byId.has(parentId)
+          ? [parentId, ...ancestorIds(parentId, byId)]
+          : [],
+      ),
+    );
+  }, [pendingReplies, byId, showUnder]);
   const askPending = useCallback(
     (entryId: string) => {
       const entry = pendingReplies.find((p) => p.entry.id === entryId)?.entry;
@@ -362,6 +376,9 @@ export function PostScreen({ route, navigation }: Props) {
     me,
     liveNewIds: thread.liveNewIds,
     visible: rows,
+    roots: thread.roots,
+    repliesHidden: thread.repliesHidden,
+    resume: thread.sameRows,
     scrollToOffset: (offset) =>
       nav.listRef.current?.scrollToOffset({ offset, animated: false }),
     scrollYRef: nav.scrollYRef,
@@ -382,6 +399,7 @@ export function PostScreen({ route, navigation }: Props) {
     byId: thread.byId,
     indexById: nav.indexById,
     collapsed: thread.collapsed,
+    repliesHidden: thread.repliesHidden,
     expand: thread.expand,
     scrollTo: nav.scrollTo,
     currentIndex: nav.currentIndex,
@@ -522,8 +540,10 @@ export function PostScreen({ route, navigation }: Props) {
   );
   const revealComment = useCallback(
     (id: string, viewPosition = 0.2) => {
-      const hidden = ancestorIds(id, thread.byId).filter((a) =>
-        thread.collapsed.has(a as JanusId),
+      const hidden = ancestorIds(id, thread.byId).filter(
+        (a) =>
+          thread.collapsed.has(a as JanusId) ||
+          thread.repliesHidden.has(a as JanusId),
       );
       if (hidden.length) thread.expand(hidden);
       const idx = hidden.length ? undefined : nav.indexById.get(id);
@@ -532,7 +552,14 @@ export function PostScreen({ route, navigation }: Props) {
         setFlashId(id);
       } else pendingFocus.current = { id, viewPosition };
     },
-    [thread.byId, thread.collapsed, thread.expand, nav.indexById, nav.scrollTo],
+    [
+      thread.byId,
+      thread.collapsed,
+      thread.repliesHidden,
+      thread.expand,
+      nav.indexById,
+      nav.scrollTo,
+    ],
   );
   useEffect(() => {
     const p = pendingFocus.current;
@@ -607,10 +634,10 @@ export function PostScreen({ route, navigation }: Props) {
       // T9: collapsing a comment you've scrolled into brings its header back.
       // That scroll is the motion then; otherwise the rows below slide.
       const idx = nav.indexById.get(id);
-      const scrolled =
-        !thread.collapsed.has(id) &&
-        idx != null &&
-        nav.correctAfterCollapse(idx);
+      // Replies that start folded are opened by the same tap: you've read down
+      // to them, and they come in right below.
+      const opening = thread.collapsed.has(id) || thread.repliesHidden.has(id);
+      const scrolled = !opening && idx != null && nav.correctAfterCollapse(idx);
       if (!scrolled) prepareFold();
       playHaptic("light");
       thread.toggleCollapsed(id);
@@ -621,12 +648,37 @@ export function PostScreen({ route, navigation }: Props) {
     (c: Comment) => {
       const up = ancestorIds(c.id, thread.byId);
       const rootId = (up.length ? up[up.length - 1] : c.id) as JanusId;
-      const idx = nav.indexById.get(rootId);
-      if (idx == null || !nav.correctAfterCollapse(idx)) prepareFold();
+      if (thread.collapsed.has(rootId)) return;
+      const root = nav.indexById.get(rootId) ?? -1;
+      const at = nav.indexById.get(c.id) ?? root;
+      const nextIndex = nav.rootIndices.find((i) => i > root);
+      const next = nextIndex == null ? null : rows[nextIndex].comment;
+      if (next && root <= nav.currentIndex()) {
+        // It starts above the screen, so folding it would leave you in some
+        // later thread. The next one comes to where this comment is, with the
+        // folded one's line in view above it: that's the way back.
+        const y = Math.max(t.hit, Math.min(nav.placeOf(at), windowHeight / 3));
+        prepareFold({
+          key: next.id,
+          y,
+          from: nav.scrollYRef.current,
+          header: nav.listRef.current?.getFirstItemOffset?.() ?? 0,
+        });
+        nav.landOn(next.id, y);
+      }
+      // In view, the ones below move up to it by themselves.
+      else if (!nav.correctAfterCollapse(root)) prepareFold();
       thread.setCollapsedFor(rootId, true);
       playHaptic("light");
+      // VoiceOver was on a comment that's gone now.
+      announce("Thread folded");
+      focusComment(next?.id ?? rootId);
     },
-    [thread, nav, prepareFold],
+    [thread, nav, rows, prepareFold, focusComment, t.hit, windowHeight],
+  );
+  const moveJumpButton = useCallback(
+    (side: "left" | "right") => set({ jumpButton: side }),
+    [set],
   );
   const openProfile = useCallback(
     (c: Comment) =>
@@ -857,7 +909,7 @@ export function PostScreen({ route, navigation }: Props) {
   } = commentActions;
   const { verdicts, notes, revealed, aiPolicy } = ai;
   const { matchSet, currentMatchId } = search;
-  const { commentIsNew } = visit;
+  const { commentIsNew, newUnder } = visit;
   const { loadingMore, failedMore } = thread;
   const removedComments = mod.removedComments;
   // Muted authors' comments fold into a tappable stub ("Muted by AI Lens —
@@ -930,6 +982,7 @@ export function PostScreen({ route, navigation }: Props) {
             recoveredText={rec?.text}
             recoveredReason={rec?.provenance.reason}
             isNew={commentIsNew(item.comment)}
+            newReplies={item.repliesHidden ? newUnder.get(id) : undefined}
             searchHit={matchSet.has(id) || id === flashId}
             currentMatch={id === currentMatchId}
             tag={
@@ -962,6 +1015,7 @@ export function PostScreen({ route, navigation }: Props) {
       removedComments,
       editedBodies,
       commentIsNew,
+      newUnder,
       matchSet,
       flashId,
       currentMatchId,
@@ -1048,7 +1102,7 @@ export function PostScreen({ route, navigation }: Props) {
       />
       <CommentsToolbar
         commentCount={post.commentCount}
-        newCount={visit.newIndices.length}
+        newCount={visit.newCount}
         sortLabel={sortLabel}
         sortId={thread.commentSort}
         canSort={thread.commentSorts.length > 1}
@@ -1092,6 +1146,7 @@ export function PostScreen({ route, navigation }: Props) {
         menuComment,
         {
           depth: menuComment.parentId ? 1 : 0,
+          folded: thread.collapsed.has(menuComment.id),
           vote: effectiveVote(menuComment, votes).vote,
           saved: savedMap.get(menuComment.id) ?? menuComment.saved,
           allowDownvote,
@@ -1328,18 +1383,22 @@ export function PostScreen({ route, navigation }: Props) {
           style={styles.floatingNew}
         >
           <Chip
-            label={`${visit.newIndices.length} new`}
+            label={`${visit.newCount} new`}
             trailingIcon="arrow-down"
             selected
             onPress={jumpNew}
-            accessibilityLabel={`${visit.newIndices.length} new comments. Jump to the next one`}
+            accessibilityLabel={`${visit.newCount} new comments. Jump to the next one`}
             testID="floating-new"
           />
         </Reveal>
       </View>
-      {nav.rootIndices.length > 1 && !composer.composer ? (
+      {nav.rootIndices.length > 1 &&
+      !composer.composer &&
+      settings.jumpButton !== "hidden" ? (
         <JumpFab
           bottom={insets.bottom + 24}
+          side={settings.jumpButton}
+          onMove={moveJumpButton}
           onNext={() => nav.jumpRoot(1)}
           onPrev={() => nav.jumpRoot(-1)}
         />

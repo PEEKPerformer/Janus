@@ -14,7 +14,11 @@ import {
   useThreadComments,
 } from "../screens/post/useThreadComments";
 import { useThreadVisit } from "../screens/post/useThreadVisit";
-import { buildCommentTree, loadMoreKey } from "../../core/comment-tree";
+import {
+  buildCommentTree,
+  flattenVisible,
+  loadMoreKey,
+} from "../../core/comment-tree";
 import { indexByIdOf } from "../screens/post/threadNav";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -394,5 +398,221 @@ describe("live mode", () => {
     expect(say).toHaveBeenCalledWith("1 new comment");
     unmount();
     say.mockRestore();
+  });
+});
+
+describe("folded comments", () => {
+  const root = mk(81, "a root");
+  const reply = mk(82, "its reply", "0.81.82");
+  const bot = {
+    ...mk(83, "the rules", "0.83"),
+    author: { ...root.author, username: "AutoModerator" },
+  } as Comment;
+  const open = (
+    opts: {
+      id?: string;
+      getComments?: jest.Mock;
+      loadMoreComments?: jest.Mock;
+      bot?: boolean;
+      repliesFolded?: boolean;
+    } = {},
+  ) =>
+    renderHook(() =>
+      useThreadComments({
+        post: { ...post, id: `${post.id}-${opts.id ?? "folds"}` as JanusId },
+        adapter: {
+          capabilities: { sorts: { comment: [{ id: "Hot", label: "Hot" }] } },
+          getComments:
+            opts.getComments ??
+            jest.fn(async () => ({ items: [root, reply, bot] })),
+          loadMoreComments: opts.loadMoreComments,
+        } as any,
+        defaultSortSetting: "hot",
+        rememberCommunitySort: false,
+        collapseAutoModerator: !!opts.bot,
+        startRepliesFolded: opts.repliesFolded,
+        focused: true,
+      }),
+    );
+  const texts = (hook: ReturnType<typeof open>) =>
+    hook.result.current.visible.map(
+      (v) =>
+        `${v.comment.body.text}${v.collapsed ? " (folded)" : ""}${
+          v.repliesHidden ? ` +${v.descendantCount}` : ""
+        }`,
+    );
+
+  it("stay folded through a refresh and when you come back", async () => {
+    const newer = mk(84, "a newer root", "0.84");
+    const getComments = jest
+      .fn()
+      .mockResolvedValueOnce({ items: [root, reply, bot] })
+      .mockResolvedValue({ items: [newer, root, reply, bot] });
+    const first = open({ getComments });
+    await settle();
+    act(() => first.result.current.toggleCollapsed(root.id));
+    expect(texts(first)).toEqual(["a root (folded)", "the rules"]);
+    act(() => first.result.current.refresh());
+    await settle();
+    expect(texts(first)).toEqual([
+      "a newer root",
+      "a root (folded)",
+      "the rules",
+    ]);
+    first.unmount();
+
+    const again = open({ getComments });
+    await settle();
+    expect(texts(again)).toContain("a root (folded)");
+    act(() => again.result.current.toggleCollapsed(root.id));
+    expect(texts(again)).toContain("its reply");
+    again.unmount();
+    // Another thread has its own.
+    const other = open({ id: "other" });
+    await settle();
+    expect(texts(other)).toEqual(["a root", "its reply", "the rules"]);
+  });
+
+  it("AutoModerator's starts folded, and stays open once you opened it", async () => {
+    const first = open({ bot: true });
+    await settle();
+    expect(texts(first)).toContain("the rules (folded)");
+    act(() => first.result.current.expand([root.id, bot.id]));
+    expect(texts(first)).toContain("the rules");
+    first.unmount();
+    const again = open({ bot: true });
+    await settle();
+    expect(texts(again)).toEqual(["a root", "its reply", "the rules"]);
+  });
+
+  it("start with only the top-level comments, when you want that", async () => {
+    const deeper = mk(85, "a deeper reply", "0.81.82.85");
+    const later = mk(86, "a later root", "0.86");
+    const underLater = mk(87, "under the later one", "0.86.87");
+    const getComments = jest
+      .fn()
+      .mockResolvedValueOnce({ items: [root, reply, deeper, bot] })
+      .mockResolvedValue({
+        items: [root, reply, deeper, bot, later, underLater],
+      });
+    const hook = open({ getComments, repliesFolded: true, bot: true });
+    await settle();
+    // AutoModerator's own setting still folds the whole comment.
+    expect(texts(hook)).toEqual(["a root +2", "the rules (folded)"]);
+    // Opened, folded and opened again: as any other comment.
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    expect(texts(hook).slice(0, 3)).toEqual([
+      "a root",
+      "its reply",
+      "a deeper reply",
+    ]);
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    expect(texts(hook)[0]).toBe("a root (folded)");
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    // What turns up later starts folded; what you opened stays open.
+    act(() => hook.result.current.refresh());
+    await settle();
+    expect(texts(hook)).toEqual([
+      "a root",
+      "its reply",
+      "a deeper reply",
+      "the rules (folded)",
+      "a later root +1",
+    ]);
+    // A search hit or a link opens its way.
+    act(() => hook.result.current.expand([later.id]));
+    expect(texts(hook)).toContain("under the later one");
+  });
+
+  it("AutoModerator's folded comment isn't also one that hides its replies", async () => {
+    const thanks = mk(89, "thanks, bot", "0.83.89");
+    const getComments = jest.fn(async () => ({
+      items: [root, reply, bot, thanks],
+    }));
+    const hook = open({ getComments, repliesFolded: true, bot: true });
+    await settle();
+    // What's new under it isn't counted, as without the setting: only the
+    // others say so (see "what's new under replies that start folded").
+    expect([...hook.result.current.repliesHidden]).toEqual([root.id]);
+    expect(texts(hook)).toEqual(["a root +1", "the rules (folded)"]);
+    act(() => hook.result.current.toggleCollapsed(bot.id));
+    expect(texts(hook)).toEqual(["a root +1", "the rules", "thanks, bot"]);
+  });
+
+  it("replies you asked for don't start folded, and a conversation opens whole", async () => {
+    const more: LoadMoreRef = { kind: "lemmy-subtree", parentId: 1, depth: 1 };
+    const cut = { ...root, loadMore: more };
+    const getComments = jest.fn(async (_id: JanusId, q: any) => ({
+      items: q.parentId
+        ? [mk(90, "elsewhere", "0.90"), mk(91, "said there", "0.90.91")]
+        : [cut, bot],
+    }));
+    const hook = open({
+      getComments: getComments as jest.Mock,
+      loadMoreComments: jest.fn(async () => [reply]),
+      repliesFolded: true,
+    });
+    await settle();
+    await act(async () => {
+      await hook.result.current.loadMore(cut, more);
+    });
+    expect(texts(hook).slice(0, 2)).toEqual(["a root", "its reply"]);
+    await act(async () => {
+      await hook.result.current.openConversation(mk(91, "").id);
+    });
+    expect(texts(hook)).toEqual(["elsewhere", "said there"]);
+  });
+
+  it("in a thread of 1500, folding one draws one row again", async () => {
+    // 100 threads of 15, each reply under the one before it.
+    const big = Array.from({ length: 1500 }, (_, i) => {
+      const n = 1000 + i;
+      const top = n - (i % 15);
+      const path = Array.from({ length: (i % 15) + 1 }, (_, d) => top + d);
+      return mk(n, `c${n}`, `0.${path.join(".")}`);
+    });
+    const hook = open({ getComments: jest.fn(async () => ({ items: big })) });
+    await settle();
+    const before = new Set(hook.result.current.visible);
+    expect(before.size).toBe(1500);
+    act(() => hook.result.current.setCollapsedFor(big[15].id, true));
+    const after = hook.result.current.visible;
+    expect(after).toHaveLength(1500 - 14);
+    expect(after.filter((v) => !before.has(v))).toEqual([
+      expect.objectContaining({ collapsed: true, descendantCount: 14 }),
+    ]);
+  });
+
+  it("what's new under replies that start folded is counted on the comment they answer", () => {
+    const old = { ...root, createdAt: 1_000 };
+    const was = { ...reply, createdAt: 2_000 };
+    const live = mk(88, "just said", "0.81.82.88");
+    const top = mk(89, "a new root", "0.89");
+    const roots = buildCommentTree([old, was, live, top]);
+    const none = new Set<JanusId>();
+    const props = (repliesHidden: ReadonlySet<JanusId>) => ({
+      post,
+      excludeNsfw: false,
+      me: null,
+      liveNewIds: new Set<string>([live.id, top.id]),
+      visible: flattenVisible(roots, none, none, repliesHidden),
+      roots,
+      repliesHidden,
+      scrollToOffset: jest.fn(),
+      scrollYRef: { current: 0 },
+    });
+    const hook = renderHook(
+      (p: ReturnType<typeof props>) => useThreadVisit(p),
+      {
+        initialProps: props(new Set([old.id])),
+      },
+    );
+    expect([...hook.result.current.newUnder]).toEqual([[old.id, 1]]);
+    expect(hook.result.current.newIndices).toEqual([0, 1]);
+    expect(hook.result.current.newCount).toBe(2);
+    // Opened, the new one is a row of its own.
+    hook.rerender(props(none));
+    expect(hook.result.current.newIndices).toEqual([2, 3]);
+    expect(hook.result.current.newCount).toBe(2);
   });
 });
