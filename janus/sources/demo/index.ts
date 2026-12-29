@@ -713,6 +713,11 @@ const FORMAT_COMMENTS: Record<string, { author: string; body: string }[]> = {
       body: `Emoji in a line ![blob](${pic("blob", 96, 96)} "emoji blob") and a picture that isn't there:\n\n![Missing](https://example.com/missing.png)`,
     },
   ],
+  // The icebergs, in !science: two comments that are gone, with who took them.
+  "9005": [
+    { author: "two_faced_fan", body: "[removed]" },
+    { author: "touched_grass_once", body: "[deleted]" },
+  ],
 };
 
 function demoComments(post: Post): Comment[] {

@@ -61,6 +61,7 @@ import {
   handle,
   lemmyTime,
   markdown,
+  commentBody,
   LEMMY_SOURCE,
 } from "./mappers";
 import { readEmojiCache, writeEmojiCache } from "./emojiCache";
@@ -1204,7 +1205,7 @@ export class LemmyAdapter implements SourceAdapter {
           }
         : undefined,
       subject: r.post?.name,
-      body: markdown(c.content),
+      body: commentBody(c),
       contextRoute: {
         source: LEMMY_SOURCE,
         instance: this.instance,
@@ -1238,7 +1239,7 @@ export class LemmyAdapter implements SourceAdapter {
           }
         : undefined,
       subject: m.post?.name,
-      body: markdown(c.content),
+      body: commentBody(c),
       contextRoute: {
         source: LEMMY_SOURCE,
         instance: this.instance,

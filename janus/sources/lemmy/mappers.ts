@@ -81,6 +81,16 @@ export function markdown(content?: string | null): RichText {
   return { markdown: content, text: content };
 }
 
+/**
+ * A comment's text. Lemmy blanks what a moderator removed or the author
+ * deleted and says so in a flag; the rest of the app knows the markers
+ * Reddit puts in the text itself. An admin still gets the words.
+ */
+export function commentBody(c: any): RichText {
+  if (c.content) return markdown(c.content);
+  return markdown(c.removed ? "[removed]" : c.deleted ? "[deleted]" : "");
+}
+
 function authorRef(instance: string, person: any): AuthorRef {
   return {
     id: lid(instance, "user", person.id),
@@ -254,7 +264,7 @@ export function mapLemmyComment(
       ? lid(instance, "comment", parentNativeId)
       : undefined,
     author: authorRef(instance, cv.creator),
-    body: markdown(c.content),
+    body: commentBody(c),
     createdAt: lemmyTime(c.published),
     editedAt: c.updated ? lemmyTime(c.updated) : undefined,
     score: cv.counts?.score ?? 0,

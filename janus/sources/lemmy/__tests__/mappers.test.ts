@@ -15,6 +15,7 @@ import {
   lemmyCommentsFixture,
 } from "../__fixtures__/lemmySamples";
 import { Vote } from "../../../core/vote";
+import { missingReason } from "../../../ui/components/CommentItem";
 
 const INSTANCE = "lemmy.world";
 const [localPost, remotePost] = lemmyListFixture.posts;
@@ -203,6 +204,32 @@ describe("mapLemmyComment", () => {
   it("instance-qualifies a remote commenter's handle", () => {
     expect(c12.author.handle).toBe("dave@beehaw.org");
     expect(c12.dedupKey).toBe("https://beehaw.org/comment/12");
+  });
+});
+
+describe("a comment that's gone", () => {
+  const gone = (flags: object) => {
+    const cv = lemmyCommentsFixture.comments[1];
+    return mapLemmyComment(
+      { ...cv, comment: { ...cv.comment, content: "", ...flags } },
+      lid(INSTANCE, "post", 1001),
+      INSTANCE,
+    );
+  };
+
+  it("says who took it away, as a Reddit one does", () => {
+    // Lemmy sends "" and a flag; the row is told by its text.
+    const removed = gone({ removed: true });
+    expect(removed.body.text).toBe("[removed]");
+    expect(missingReason(removed)).toBe("moderator");
+    const deleted = gone({ deleted: true });
+    expect(deleted.body.text).toBe("[deleted]");
+    expect(missingReason(deleted)).toBe("author");
+  });
+
+  it("an admin, who is still sent the words, reads them", () => {
+    const seen = gone({ removed: true, content: "spam" });
+    expect(seen.body.text).toBe("spam");
   });
 });
 
