@@ -1,6 +1,12 @@
 import React from "react";
-import { StyleSheet } from "react-native";
-import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
+import {
+  act,
+  render,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react-native";
 import { PostCard } from "../components/PostCard";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
@@ -537,6 +543,108 @@ describe("PostCard split-view selection (I4)", () => {
     expect(state().selected).toBeFalsy();
     rerender(<PostCard post={linkPost} onPress={() => {}} selected />);
     expect(state().selected).toBe(true);
+  });
+});
+
+describe("PostCard: what the picture is", () => {
+  const image = imagePost.media[0];
+  const gallery: Post = {
+    ...imagePost,
+    media: [
+      { ...image, kind: "gallery" },
+      { ...image, kind: "gallery", url: "https://i.redd.it/2.jpg" },
+      { ...image, kind: "gallery", url: "https://i.redd.it/3.jpg" },
+    ],
+  };
+  const article: Post = {
+    ...imagePost,
+    externalLink: "https://www.example.com/story",
+  };
+  const badgeText = (id: string, text: string) =>
+    within(screen.getByTestId(id)).getByText(text);
+
+  it.each([true, false])(
+    "a gallery shows its count (compact=%s)",
+    (compact) => {
+      const view = render(
+        <PostCard post={gallery} onPress={() => {}} compact={compact} />,
+      );
+      expect(badgeText("post-card-gallery-badge", "3")).toBeTruthy();
+      view.unmount();
+      render(
+        <PostCard post={imagePost} onPress={() => {}} compact={compact} />,
+      );
+      expect(screen.queryByTestId("post-card-gallery-badge")).toBeNull();
+      expect(screen.queryByTestId("post-card-link-badge")).toBeNull();
+    },
+  );
+
+  it("a link's picture names the site it leads to", () => {
+    const opts = { includeHiddenElements: true } as const;
+    const cards = render(<PostCard post={article} onPress={() => {}} />);
+    expect(badgeText("post-card-link-badge", "example.com")).toBeTruthy();
+    cards.unmount();
+    render(<PostCard post={article} onPress={() => {}} compact />);
+    // 60pt of thumbnail holds the glyph; the site goes by the author.
+    expect(screen.getByTestId("post-card-link-badge")).toBeTruthy();
+    expect(screen.getByText("example.com · alice", opts)).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "a still of a GIF says GIF (compact=%s)",
+    (compact) => {
+      const gif = { ...imagePost, media: [{ ...image, isGif: true }] };
+      render(<PostCard post={gif} onPress={() => {}} compact={compact} />);
+      expect(screen.getByText("GIF")).toBeTruthy();
+      expect(screen.getByTestId("post-card").props.accessibilityLabel).toMatch(
+        /\. GIF\. /,
+      );
+    },
+  );
+
+  describe("on a phone 440 wide", () => {
+    const before = Dimensions.get("window");
+    const size = (w: number, h: number) =>
+      act(() =>
+        Dimensions.set({
+          window: { width: w, height: h, scale: 3, fontScale: 1 },
+          screen: { width: w, height: h, scale: 3, fontScale: 1 },
+        }),
+      );
+    beforeEach(() => size(440, 956));
+    afterEach(() => size(before.width, before.height));
+
+    const shaped = (aspectRatio: number): Post => ({
+      ...imagePost,
+      media: [{ ...image, width: undefined, height: undefined, aspectRatio }],
+    });
+    /** How tall the picture is drawn: its shape, up to the cap. */
+    const drawnHeight = () => {
+      const node = screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" && "blurRadius" in n.props,
+      )[0];
+      const st = StyleSheet.flatten(node.props.style);
+      return Math.min(382 / st.aspectRatio, st.maxHeight);
+    };
+
+    it("a 3:4 photo shows whole (it was cut to 360pt)", () => {
+      render(<PostCard post={shaped(3 / 4)} onPress={() => {}} />);
+      expect(drawnHeight()).toBeGreaterThanOrEqual(509);
+      expect(screen.queryByTestId("post-card-cut-off")).toBeNull();
+    });
+
+    it("a taller one is cut, and says there's more", () => {
+      const tall = render(<PostCard post={shaped(0.46)} onPress={() => {}} />);
+      // Leaves room for the title and the votes.
+      expect(drawnHeight()).toBeLessThan(956 * 0.63);
+      expect(screen.getByTestId("post-card-cut-off")).toBeTruthy();
+      tall.unmount();
+      // A blurred one only says what it is.
+      const nsfw = { ...shaped(0.46), isNSFW: true };
+      render(<PostCard post={nsfw} onPress={() => {}} />);
+      expect(screen.queryByTestId("post-card-cut-off")).toBeNull();
+    });
   });
 });
 

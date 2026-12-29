@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type AccessibilityActionInfo,
 } from "react-native";
 import { Image } from "expo-image";
@@ -13,6 +14,7 @@ import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
 import {
   gridSource,
+  isGifMedia,
   measureAspectOnLoad,
   mediaAspectRatio,
   targetPixels,
@@ -23,6 +25,7 @@ import { useQueuedVote } from "../outboxPending";
 import { useIsSeen, useViewerPost } from "../postState";
 import { Icon } from "./Icon";
 import { usePackImage } from "../usePackImage";
+import { MediaBadge } from "./MediaBadge";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import { useSettings } from "../SettingsContext";
 import {
@@ -157,6 +160,7 @@ export const PostCard = React.memo(function PostCard({
   const hold = { onLongPress, delayLongPress: 300 };
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
+  const { height: winH } = useWindowDimensions();
   // Reactive: a memoized card already on screen re-picks its source when
   // connectivity drops or returns.
   const offline = useOffline();
@@ -246,7 +250,8 @@ export const PostCard = React.memo(function PostCard({
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
   // placeholder, so images sharpen in place and offline packs still render.
   const compactPx = targetPixels(COMPACT_THUMB);
-  const fullPx = targetPixels(winW - 2 * (t.spacing.md + t.spacing.lg) - 2);
+  const cardW = winW - 2 * (t.spacing.md + t.spacing.lg) - 2;
+  const fullPx = targetPixels(cardW);
   const imageSrc = image
     ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
     : undefined;
@@ -281,6 +286,15 @@ export const PostCard = React.memo(function PostCard({
   );
   const isLinkPost = isHttpUrl(externalUrl);
   const isVideo = !!videoUri && !isLinkPost;
+  // Where a link post leads. Its picture would otherwise pass for a photo.
+  const linkHost = isLinkPost ? hostname(externalUrl!) : undefined;
+  const isGallery = galleryImages.length > 1;
+  // A GIF drawn as a still (or, in Compact, any clip that is one).
+  const isGif = video ? !!video.isGif : !!image && isGifMedia(image);
+  // Cards: a portrait picture shows whole up to 3:4, as long as the title and
+  // votes still fit on screen with it. What's cut off beyond that says so.
+  const maxImageH = Math.min((cardW * 4) / 3, winH * 0.62);
+  const cutOff = !!imageAspect && cardW / imageAspect > maxImageH * 1.05;
   const videoPosterSrc = imageSrc
     ? imageSrc
     : video
@@ -367,10 +381,12 @@ export const PostCard = React.memo(function PostCard({
       : "Video"
     : isLinkPost
       ? `Link to ${hostname(externalUrl!)}`
-      : galleryImages.length > 1
+      : isGallery
         ? `Gallery, ${galleryImages.length} images`
         : imageUri
-          ? "Image"
+          ? isGif
+            ? "GIF"
+            : "Image"
           : post.poll
             ? "Poll"
             : crossPost
@@ -578,6 +594,10 @@ export const PostCard = React.memo(function PostCard({
     </View>
   );
 
+  // Compact has no room for a link's chip, so its site goes by the author.
+  const byline =
+    compact && linkHost ? `${linkHost} · ${post.author.handle}` : undefined;
+
   // Your vote, at a glance: the score takes the vote colour.
   const scoreColor =
     post.userVote === Vote.Up
@@ -658,7 +678,7 @@ export const PostCard = React.memo(function PostCard({
         ]}
         numberOfLines={1}
       >
-        {post.author.handle}
+        {byline ?? post.author.handle}
       </Text>
     </View>
   );
@@ -759,14 +779,39 @@ export const PostCard = React.memo(function PostCard({
                     color={t.colors.onMedia}
                   />
                 </View>
-              ) : isVideo ? (
+              ) : isVideo && !isGif ? (
                 <View style={styles.compactPlay} pointerEvents="none">
-                  <Ionicons
-                    name="play"
-                    size={t.iconSize.sm}
-                    color={t.colors.onMedia}
-                  />
+                  <View
+                    style={[
+                      styles.compactPlayDisc,
+                      { backgroundColor: t.colors.mediaScrim },
+                    ]}
+                  >
+                    <Ionicons
+                      name="play"
+                      size={t.iconSize.xs}
+                      color={t.colors.onMedia}
+                    />
+                  </View>
                 </View>
+              ) : null}
+              {packImg.missing ? null : isLinkPost ? (
+                <MediaBadge
+                  compact
+                  corner="bottomRight"
+                  icon="link"
+                  testID="post-card-link-badge"
+                />
+              ) : isGallery ? (
+                <MediaBadge
+                  compact
+                  corner="bottomRight"
+                  icon="copy-outline"
+                  label={String(galleryImages.length)}
+                  testID="post-card-gallery-badge"
+                />
+              ) : isGif && !obscured ? (
+                <MediaBadge compact corner="bottomRight" label="GIF" />
               ) : null}
             </Pressable>
           ) : link ? (
@@ -854,6 +899,7 @@ export const PostCard = React.memo(function PostCard({
                 styles.image,
                 {
                   aspectRatio: clampRatio(imageAspect),
+                  maxHeight: maxImageH,
                   borderRadius: t.radius.md,
                 },
               ]}
@@ -872,6 +918,7 @@ export const PostCard = React.memo(function PostCard({
                 styles.image,
                 {
                   aspectRatio: clampRatio(imageAspect),
+                  maxHeight: maxImageH,
                   borderRadius: t.radius.md,
                   backgroundColor: t.colors.skeleton,
                 },
@@ -903,6 +950,31 @@ export const PostCard = React.memo(function PostCard({
                 {obscureLabel} · tap to view
               </Text>
             </View>
+          ) : null}
+          {isGallery && !isLinkPost ? (
+            <MediaBadge
+              corner="topRight"
+              icon="copy-outline"
+              label={String(galleryImages.length)}
+              testID="post-card-gallery-badge"
+            />
+          ) : null}
+          {packImg.missing ? null : linkHost ? (
+            <MediaBadge
+              corner="bottomLeft"
+              icon="link"
+              label={linkHost}
+              testID="post-card-link-badge"
+            />
+          ) : isGif && !obscured ? (
+            <MediaBadge corner="bottomLeft" label="GIF" />
+          ) : cutOff && !obscured ? (
+            <MediaBadge
+              corner="bottomRight"
+              icon="expand-outline"
+              label="Full image"
+              testID="post-card-cut-off"
+            />
           ) : null}
         </Pressable>
       ) : link ? (
@@ -1026,7 +1098,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  image: { width: "100%", maxHeight: 360 },
+  image: { width: "100%" },
   obscure: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
@@ -1062,6 +1134,13 @@ const styles = StyleSheet.create({
   },
   compactObscure: {
     ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compactPlayDisc: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
