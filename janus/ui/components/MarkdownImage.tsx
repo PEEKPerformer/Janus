@@ -17,6 +17,7 @@ import { peekImageAspect, rememberImageAspect } from "../imageAspectCache";
 import { aspectFromUrl, isAnimatedImage, widthFromUrl } from "../imageUrls";
 import { playHaptic } from "../haptics";
 import { useReduceMotion } from "../motion";
+import { usePackImage } from "../usePackImage";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
 
@@ -28,6 +29,17 @@ const GIF_MAX_HEIGHT = 220;
 const SMALL_PX = 240;
 /** Wide enough for a phone at 3x; the viewer loads the original. */
 const INLINE_PX = 1080;
+
+const calledGif = (alt: string) => /^gif$/i.test(alt.trim());
+
+/**
+ * The copy of a picture that is drawn in the text. pictrs resizes on request
+ * (a still only: a resized GIF stops moving). A pack stores this very copy.
+ */
+export function inlineCopy(uri: string, alt: string): string {
+  const still = !isAnimatedImage(uri) && !calledGif(alt);
+  return still && isPictrsUrl(uri) ? pictrsSized(uri, INLINE_PX) : uri;
+}
 
 /**
  * How wide the pictures under SMALL_PX turned out to be, by address. Their
@@ -91,12 +103,10 @@ export function MarkdownImage({
     () => peekImageAspect(uri) ?? aspectFromUrl(uri),
   );
   const [smallWidth, setSmallWidth] = useState(() => peekSmallWidth(uri));
-  const gif = isAnimatedImage(uri) || /^gif$/i.test(alt.trim());
-  // pictrs resizes on request (a still only: a resized GIF stops moving).
-  const [source, setSource] = useState<string | null>(() =>
-    !gif && isPictrsUrl(uri) ? pictrsSized(uri, INLINE_PX) : uri,
-  );
-  const named = /^gif$/i.test(alt.trim()) ? "" : alt.trim();
+  const gif = isAnimatedImage(uri) || calledGif(alt);
+  // Offline, a post's own pictures are in its pack; its comments' aren't.
+  const img = usePackImage(inlineCopy(uri, alt));
+  const named = calledGif(alt) ? "" : alt.trim();
   const label = named || (gif ? "GIF" : "Image");
 
   // Its caption stays covered with it: that can give a spoiler away too.
@@ -136,13 +146,18 @@ export function MarkdownImage({
       </Pressable>
     );
 
-  if (!source)
+  if (img.missing || img.failed)
     return (
       <Pressable
-        onPress={() => void openExternal(href ?? uri)}
+        // The browser couldn't load it offline either.
+        onPress={img.missing ? null : () => void openExternal(href ?? uri)}
         onLongPress={() => showLinkMenu(href ?? uri)}
-        accessibilityRole="link"
-        accessibilityLabel={`${label} didn't load. Open in browser`}
+        accessibilityRole={img.missing ? "image" : "link"}
+        accessibilityLabel={
+          img.missing
+            ? `${label}, not in your pack`
+            : `${label} didn't load. Open in browser`
+        }
         style={[
           styles.row,
           {
@@ -154,7 +169,7 @@ export function MarkdownImage({
         ]}
       >
         <Icon
-          name="image-outline"
+          name={img.missing ? "cloud-offline-outline" : "image-outline"}
           size={t.iconSize.sm}
           color={t.colors.textTertiary}
         />
@@ -165,8 +180,16 @@ export function MarkdownImage({
             { color: t.colors.textSecondary },
           ]}
         >
-          {`${label} didn't load. `}
-          <Text style={{ color: t.colors.accentText }}>Open in browser</Text>
+          {img.missing ? (
+            `${label} · not in your pack`
+          ) : (
+            <>
+              {`${label} didn't load. `}
+              <Text style={{ color: t.colors.accentText }}>
+                Open in browser
+              </Text>
+            </>
+          )}
         </Text>
       </Pressable>
     );
@@ -181,7 +204,7 @@ export function MarkdownImage({
       onPress={() =>
         href
           ? void openLink(href)
-          : openImageViewer([uri], 0, [source], named ? [named] : undefined)
+          : openImageViewer([uri], 0, [img.uri!], named ? [named] : undefined)
       }
       onLongPress={() => showLinkMenu(href ?? uri)}
       accessibilityRole={href ? "link" : "imagebutton"}
@@ -189,7 +212,7 @@ export function MarkdownImage({
       style={{ width: "100%", maxWidth }}
     >
       <ExpoImage
-        source={{ uri: source }}
+        source={{ uri: img.uri }}
         style={{
           width: "100%",
           aspectRatio: shape,
@@ -209,7 +232,7 @@ export function MarkdownImage({
           if (width < SMALL_PX) rememberSmallWidth(uri, width);
           setSmallWidth(width < SMALL_PX ? width : undefined);
         }}
-        onError={() => setSource(source === uri ? null : uri)}
+        onError={img.onError}
       />
     </Pressable>
   );

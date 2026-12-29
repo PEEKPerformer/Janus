@@ -1,5 +1,13 @@
 import React from "react";
-import { act, render, renderHook, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react-native";
+import { buildPackDeps } from "../backgroundPack";
+import { Markdown, picturesIn } from "../components/Markdown";
 import { CrosspostCard } from "../components/CrosspostCard";
 import { PostCard } from "../components/PostCard";
 import { GalleryGrid } from "../components/GalleryGrid";
@@ -10,10 +18,18 @@ import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { __resetOffline, __setOffline } from "../../app/offline";
-import { beginPack, clearPack, upsertPackedItem } from "../../app/offlinePack";
+import {
+  beginPack,
+  clearPack,
+  getPackedItem,
+  upsertPackedItem,
+} from "../../app/offlinePack";
+import { packImageTargets, runPack } from "../../app/packer";
+import { getPackPrefs } from "../../app/packPrefs";
 import {
   __setPackImageFs,
   clearPackImages,
+  packImageFileUri,
   storePackImage,
   type PackImageFs,
 } from "../../app/packImages";
@@ -24,7 +40,7 @@ import {
 } from "../screens/post/useThreadComments";
 import { ReelScreen, reelSlides } from "../screens/ReelScreen";
 import type { Post } from "../../core/model";
-import { renderWithAdapters, settle } from "./testUtils";
+import { makeAdapters, renderWithAdapters, settle } from "./testUtils";
 
 jest.mock("../../app/communityPrefs", () => ({
   getCommunitySort: jest.fn(async () => undefined),
@@ -266,6 +282,78 @@ describe('"Not in your pack" placeholder', () => {
     expect(
       screen.getByLabelText("Image 1 of 3, not in your pack"),
     ).toBeTruthy();
+  });
+});
+
+describe("pictures in the text", () => {
+  const ONE = "https://i.redd.it/one.png";
+  const TWO = "https://lemmy.world/pictrs/image/two.png";
+  const MOVES = "https://lemmy.world/pictrs/image/moves.gif";
+  const body = [
+    `Look:\n\n![one](${ONE})`,
+    `> ![two](${TWO})`,
+    `::: spoiler More\n![gif](${MOVES})\n:::`,
+  ].join("\n\n");
+
+  it("a post's own are packed as they are drawn", async () => {
+    const post: Post = {
+      ...imagePost,
+      externalLink: undefined,
+      media: [],
+      thumbnail: undefined,
+      body: { text: body },
+    };
+    const adapters = makeAdapters({
+      lemmy: { getFeed: async () => ({ items: [post] }) },
+    });
+    await runPack(
+      { readLater: false, series: false, feedSnapshot: true },
+      buildPackDeps(
+        {
+          adapters,
+          adapterForEntity: () => adapters.lemmy,
+          settings: DEFAULT_SETTINGS,
+        },
+        getPackPrefs(),
+        { sleep: async () => {} },
+      ),
+    );
+    expect(getPackedItem(post.id)).toMatchObject({
+      status: "packed",
+      imagesPacked: 3,
+    });
+    render(<Markdown source={body} />);
+    act(() => __setOffline(true));
+    fireEvent.press(screen.getByLabelText("Spoiler: More"));
+    expect(imageNodes()).toHaveLength(3);
+    for (const n of imageNodes())
+      expect(n.props.source.uri).toMatch(/^file:\/\/\/docs/);
+    // The viewer, which asks for the originals, has them too.
+    for (const uri of [ONE, TWO, MOVES])
+      expect(packImageFileUri(uri)).toBeDefined();
+  });
+
+  it("stay within the cap, and the post's own picture packs once", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      url: `https://i.redd.it/${i}.png`,
+    }));
+    const post: Post = { ...imagePost, media: [], thumbnail: undefined };
+    expect(packImageTargets(post, 3, many)).toEqual(many.slice(0, 3));
+    const own = packImageTargets(imagePost);
+    expect(
+      packImageTargets(imagePost, 10, picturesIn(`![](${image.url})`)),
+    ).toEqual(own);
+  });
+
+  it("a comment's say so offline, and load once you're back", () => {
+    render(<Markdown source={`![cat](${TWO})`} />);
+    act(() => __setOffline(true));
+    fail(); // the small copy
+    fail(); // the original
+    expect(screen.getByText("cat · not in your pack")).toBeTruthy();
+    expect(screen.queryByText(/Open in browser/)).toBeNull();
+    act(() => __setOffline(false));
+    expect(imageNodes()[0].props.source.uri).toMatch(/thumbnail=1080/);
   });
 });
 

@@ -21,8 +21,11 @@ import { openLink, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { playHaptic } from "../haptics";
 import { useReduceMotion } from "../motion";
+import type { PackImageTarget } from "../../app/packer";
 import {
   blocksOf,
+  parseBlocks,
+  tokenizeInline,
   tokensOf,
   type Block,
   type InlineToken,
@@ -34,7 +37,7 @@ import {
 } from "../markdownText";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
-import { MarkdownImage, type Obscured } from "./MarkdownImage";
+import { inlineCopy, MarkdownImage, type Obscured } from "./MarkdownImage";
 
 export { parseBlocks, tokenizeInline } from "../markdownParser";
 export {
@@ -449,6 +452,32 @@ function pictureOf(
   const inner = pictureOf(tok.children[0]);
   // A thumbnail linked to its own full size just opens the full size.
   return inner && { ...inner, href: tok.url };
+}
+
+/**
+ * The pictures a text draws, in order, as the pack stores them: the copy that
+ * is drawn, and the original when that's a resize of it.
+ */
+export function picturesIn(source: string): PackImageTarget[] {
+  const out: PackImageTarget[] = [];
+  const visit = (blocks: Block[]) => {
+    for (const b of blocks) {
+      if (b.type === "quote" || b.type === "spoiler") visit(b.blocks);
+      else if (b.type === "list") b.items.forEach(visit);
+      else if (b.type === "paragraph")
+        // Not the remembered parse: a pack would push out what's on screen.
+        for (const tok of tokenizeInline(b.text)) {
+          const picture = pictureOf(tok);
+          if (!picture) continue;
+          const url = inlineCopy(picture.uri, picture.alt);
+          out.push(
+            url === picture.uri ? { url } : { url, original: picture.uri },
+          );
+        }
+    }
+  };
+  visit(parseBlocks(source));
+  return out;
 }
 
 /** The emoji of a paragraph that is nothing else (and not a wall of them). */

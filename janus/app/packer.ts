@@ -279,6 +279,8 @@ export interface PackDeps {
   feedLimit?: number;
   /** Max gallery images packed per post (thumbnails always pack). */
   galleryCap?: number;
+  /** The pictures a post's text draws, which pack up to the same cap. */
+  bodyImages?: (markdown: string) => PackImageTarget[];
   /** Delay between API-bound steps. */
   paceMs?: number;
   /**
@@ -307,11 +309,13 @@ export interface PackImageTarget {
  * Images worth packing for a post: its thumbnail, every media thumbnail,
  * stills, and gallery images up to the cap. Stills pack screen-sized
  * (`original` names the full-size URL they stand in for). Videos pack only
- * their poster frame — an HLS stream can't be cached as a file.
+ * their poster frame — an HLS stream can't be cached as a file. `inText`: the
+ * pictures its text draws (deps.bodyImages), which take the same cap.
  */
 export function packImageTargets(
   post: Post,
   galleryCap = 10,
+  inText: PackImageTarget[] = [],
 ): PackImageTarget[] {
   const out: PackImageTarget[] = [];
   const http = (u?: string): u is string => !!u && /^https?:/i.test(u);
@@ -341,6 +345,12 @@ export function packImageTargets(
       pushStill(m);
       galleryUsed++;
     }
+  }
+  for (const pic of inText.slice(0, galleryCap)) {
+    const whole = pic.original ?? pic.url;
+    // Not twice, when the text shows the post's own picture again.
+    if (!out.some((t) => t.url === pic.url || (t.original ?? t.url) === whole))
+      out.push(pic);
   }
   return out;
 }
@@ -1094,7 +1104,8 @@ async function packTargets(
     let imagesInterrupted = false;
     let imagesBudgetCut = false;
     if (scope.includeImages !== false) {
-      for (const img of packImageTargets(post, full.galleryCap ?? 10)) {
+      const inText = deps.bodyImages?.(post.body?.text ?? "");
+      for (const img of packImageTargets(post, full.galleryCap ?? 10, inText)) {
         if (stopped()) {
           imagesInterrupted = true;
           break;
