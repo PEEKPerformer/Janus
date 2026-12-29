@@ -46,6 +46,7 @@ import { useSettings } from "../SettingsContext";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { useSearchResults } from "../useSearchResults";
 import type { SearchView } from "../searchRun";
+import { everywhereLabel } from "../runWatch";
 import { track } from "../../app/analytics";
 import { parseJump, redditJump } from "../../app/jumpTarget";
 import {
@@ -377,7 +378,7 @@ export function SearchScreen({ navigation, route }: Props) {
       : scope === "users"
         ? "Search people"
         : mixed
-          ? `Search Reddit + Lemmy${hn ? " + HN" : ""}`
+          ? `Search ${everywhereLabel(hn)}`
           : feedScope === "reddit"
             ? "Search Reddit"
             : "Search Lemmy";

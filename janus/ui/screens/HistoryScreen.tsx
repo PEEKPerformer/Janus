@@ -24,7 +24,7 @@ import {
   spokenRelativeTime,
 } from "../format";
 import { IconButton } from "../components/IconButton";
-import { spokenSource } from "../spokenExcerpt";
+import { spokenHome } from "../spokenExcerpt";
 import { sourceTint } from "../sourceLook";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -181,7 +181,8 @@ export function HistoryScreen({ navigation }: Props) {
             onPress={() => open(item)}
             accessibilityRole="button"
             // A36: content, not "Open …" (the role already says it's tappable).
-            accessibilityLabel={`${item.title}. ${item.community}, ${spokenSource(
+            accessibilityLabel={`${item.title}. ${spokenHome(
+              item.community,
               item.source,
             )}, visited ${spokenRelativeTime(item.visitedAt)}, ${spokenQuantity(
               item.commentCount,

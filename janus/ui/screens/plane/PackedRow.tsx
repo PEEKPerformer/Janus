@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 import { useTheme, spacing } from "../../theme";
 import { compactNumber, spokenQuantity } from "../../format";
 import { sourceTint } from "../../sourceLook";
-import { sourceName, type SourceKind } from "../../../core/ids";
+import type { SourceKind } from "../../../core/ids";
+import { spokenHome } from "../../spokenExcerpt";
 import { Icon } from "../../components/Icon";
 import { JText } from "../../components/JText";
 import type { RowPosition } from "../../components/ListRow";
@@ -62,7 +63,7 @@ export function PackedRow({
       onLongPress={onLongPress}
       delayLongPress={300}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}. ${sourceName(item.source as SourceKind)}, ${item.community}, ${spokenQuantity(item.commentCount, "comment")}${
+      accessibilityLabel={`${item.title}. ${spokenHome(item.community, item.source)}, ${spokenQuantity(item.commentCount, "comment")}${
         note ? `. ${note}` : ""
       }`}
       accessibilityHint="Opens the packed thread"

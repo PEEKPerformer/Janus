@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
+import { useHackerNews } from "../useHackerNews";
 import { usePostHits, watchPlace } from "../usePostHits";
 import { usePostListMenu } from "../usePostListMenu";
 import { radius, spacing, useTheme } from "../theme";
@@ -20,6 +21,8 @@ import { spokenExcerpt } from "../spokenExcerpt";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
+  adaptersForWatch,
+  everywhereLabel,
   runWatch,
   runCommentWatch,
   unseenIds,
@@ -55,10 +58,12 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
+  const hn = useHackerNews();
   const list = usePostListMenu(navigation);
   const ctx: WatchAdapters = {
     reddit: adapters.reddit,
     lemmy: adapters.lemmy,
+    hn,
     adapterForEntity,
   };
 
@@ -168,7 +173,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               : undefined
           }
           onRetry={() => load(watch)}
-          sourceLabel={watch.communityHandle ?? "Reddit + Lemmy"}
+          sourceLabel={watch.communityHandle ?? everywhereLabel(hn)}
         />
       ) : rows === null ? (
         <LoadingView
@@ -236,8 +241,13 @@ export function WatchResultsScreen({ route, navigation }: Props) {
                       { color: t.colors.textTertiary, marginLeft: 6 },
                     ]}
                   >
-                    {item.scoreHidden ? "•" : compactNumber(item.score)} ·{" "}
-                    {relativeTime(item.createdAt)}
+                    {/* Hacker News shows nobody else a comment's points. */}
+                    {item.source === "hn"
+                      ? null
+                      : item.scoreHidden
+                        ? "• "
+                        : `${compactNumber(item.score)} `}
+                    · {relativeTime(item.createdAt)}
                   </Text>
                 </View>
                 <View style={{ marginTop: 3 }} pointerEvents="none">
@@ -272,9 +282,9 @@ export function WatchResultsScreen({ route, navigation }: Props) {
                   icon="cloud-offline-outline"
                   message={describePartialFailures(
                     failures,
-                    (["reddit", "lemmy"] as const).filter(
-                      (k) => !failures.some((f) => f.source === k),
-                    ),
+                    adaptersForWatch(watch, ctx)
+                      .map((a) => a.source)
+                      .filter((k) => !failures.some((f) => f.source === k)),
                   )}
                   secondaryAction={{
                     label: "Retry",

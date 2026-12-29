@@ -14,13 +14,16 @@ import {
  * Resolve which adapters a watch fans out over, then run its query as a
  * newest-first post search on each and merge — newest across sources first.
  * Cross-network falls straight out of the adapter interface: a global watch
- * hits Reddit and the focused Lemmy instance; a community watch hits just that
+ * hits Reddit, the focused Lemmy instance and (while it's on) Hacker News,
+ * like the search it was made from; a community watch hits just that
  * community's origin. Pure given its adapters, so it's easy to test.
  */
 export interface WatchAdapters {
   reddit: SourceAdapter;
   /** The focused Lemmy adapter (back-compat single-source view). */
   lemmy: SourceAdapter;
+  /** `useHackerNews()`: null while it's switched off. */
+  hn?: SourceAdapter | null;
   adapterForEntity: (e: {
     source: SourceKind;
     instance: string;
@@ -44,8 +47,12 @@ export function adaptersForWatch(
   if (search.source === "lemmy") return [ctx.lemmy];
   if (search.source === "hn")
     return [ctx.adapterForEntity({ source: "hn", instance: HN_INSTANCE })];
-  return [ctx.reddit, ctx.lemmy];
+  return [ctx.reddit, ctx.lemmy, ...(ctx.hn ? [ctx.hn] : [])];
 }
+
+/** Who a global search or watch asks: "Reddit + Lemmy", and HN while it's on. */
+export const everywhereLabel = (hn: unknown): string =>
+  `Reddit + Lemmy${hn ? " + HN" : ""}`;
 
 /** Search sorts are lowercase, except Lemmy's PascalCase — pick "newest". */
 function newestSort(adapter: SourceAdapter): string {

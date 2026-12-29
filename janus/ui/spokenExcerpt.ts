@@ -28,3 +28,9 @@ export function spokenSource(source: string, instance?: string): string {
   if (source === "lemmy" && instance) return instance;
   return sourceName(source as SourceKind);
 }
+
+/** "r/pics, Reddit"; a Hacker News post's community is already its name. */
+export function spokenHome(community: string, source: string): string {
+  const from = spokenSource(source);
+  return community === from ? from : `${community}, ${from}`;
+}

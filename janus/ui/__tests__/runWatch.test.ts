@@ -1,5 +1,6 @@
 import {
   adaptersForWatch,
+  everywhereLabel,
   runWatch,
   runCommentWatch,
   filterCommentsByQuery,
@@ -23,7 +24,7 @@ const search = (over: Partial<SavedSearch>): SavedSearch => ({
 const post = (id: string, createdAt: number, dedupKey?: string) =>
   ({ id, createdAt, dedupKey, title: "t" }) as any;
 
-function fakeAdapter(source: "reddit" | "lemmy", items: any[]) {
+function fakeAdapter(source: "reddit" | "lemmy" | "hn", items: any[]) {
   return {
     source,
     search: jest.fn(async () => ({ items, nextCursor: undefined })),
@@ -43,6 +44,19 @@ describe("adaptersForWatch (routing)", () => {
     expect(adaptersForWatch(search({ source: "all" }), ctx)).toEqual([
       reddit,
       lemmy,
+    ]);
+  });
+
+  it("and Hacker News while it's switched on", () => {
+    const hn = fakeAdapter("hn", []);
+    const asked = (source: SavedSearch["source"], on: unknown) =>
+      adaptersForWatch(search({ source }), { ...ctx, hn: on as never });
+    expect(asked("all", hn)).toEqual([reddit, lemmy, hn]);
+    expect(asked("all", null)).toEqual([reddit, lemmy]);
+    expect(asked("lemmy", hn)).toEqual([lemmy]);
+    expect([everywhereLabel(hn), everywhereLabel(null)]).toEqual([
+      "Reddit + Lemmy + HN",
+      "Reddit + Lemmy",
     ]);
   });
 

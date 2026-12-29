@@ -14,12 +14,14 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
+import { useHackerNews } from "../useHackerNews";
 import { spacing, useTheme } from "../theme";
 import { relativeTime, spokenRelativeTime } from "../format";
 import { a11yActionProps } from "../a11y";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
+  everywhereLabel,
   runWatch,
   runCommentWatch,
   unseenIds,
@@ -40,13 +42,13 @@ import { sourceName } from "../../core/ids";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Watches">;
 
-const scopeLabel = (s: SavedSearch): string => {
+const scopeLabel = (s: SavedSearch, everywhere: string): string => {
   if (s.kind === "comments") {
     return `${s.communityHandle ?? "thread"} · ${s.seriesLabel ?? "comments"}`;
   }
   return (
     s.communityHandle ??
-    (s.source === "all" ? "Reddit + Lemmy" : sourceName(s.source))
+    (s.source === "all" ? everywhere : sourceName(s.source))
   );
 };
 
@@ -64,17 +66,20 @@ type Check =
  * Saved searches — each watch re-runs on focus and badges how many results are
  * NEW since you last opened it. The in-app, no-server take on keyword alerts
  * (live-thread polling pointed at a search). Cross-network: a watch's count
- * spans Reddit and Lemmy together.
+ * spans Reddit, Lemmy and Hacker News together.
  */
 export function WatchesScreen({ navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
+  const hn = useHackerNews();
   const ctx: WatchAdapters = {
     reddit: adapters.reddit,
     lemmy: adapters.lemmy,
+    hn,
     adapterForEntity,
   };
+  const everywhere = everywhereLabel(hn);
 
   // Read when a check lands: a post you muted isn't news.
   const { settings: now } = useSettings();
@@ -135,7 +140,7 @@ export function WatchesScreen({ navigation }: Props) {
         }),
       );
     },
-    [adapters.reddit, adapters.lemmy],
+    [adapters.reddit, adapters.lemmy, hn],
   );
 
   // Re-check every time the screen regains focus (in-app polling).
@@ -226,7 +231,7 @@ export function WatchesScreen({ navigation }: Props) {
                 `Watch for ${item.query}`,
                 n ? `${n} new` : undefined,
                 problem,
-                scopeLabel(item),
+                scopeLabel(item, everywhere),
                 item.lastCheckedAt
                   ? `checked ${spokenRelativeTime(item.lastCheckedAt)}`
                   : "not checked yet",
@@ -266,7 +271,7 @@ export function WatchesScreen({ navigation }: Props) {
                   ]}
                   numberOfLines={1}
                 >
-                  {scopeLabel(item)} ·{" "}
+                  {scopeLabel(item, everywhere)} ·{" "}
                   {problem ??
                     (item.lastCheckedAt
                       ? `checked ${relativeTime(item.lastCheckedAt)}`
@@ -312,7 +317,7 @@ export function WatchesScreen({ navigation }: Props) {
           loaded ? (
             <EmptyView
               title="No saved searches"
-              detail="Run a search, then tap the bell to watch it. New matches across Reddit and Lemmy show up here."
+              detail="Run a search, then tap the bell to watch it. New matches show up here."
               icon="notifications-outline"
               action={{
                 label: "Search",

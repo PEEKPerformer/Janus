@@ -90,6 +90,20 @@ describe("WatchesScreen", () => {
     ).toBeTruthy();
   });
 
+  it("asks Hacker News too, and says so, while it's on", async () => {
+    addSearch({ query: "cats", source: "all" }, MADE);
+    const story = { ...fresh, id: "hn:news.ycombinator.com:post:7" };
+    list(
+      makeAdapters({
+        lemmy: answers([old]),
+        reddit: answers([]),
+        hn: answers([story]),
+      }),
+    );
+    expect(await screen.findByText("1 new")).toBeTruthy();
+    expect(screen.getByText(/^Reddit \+ Lemmy \+ HN ·/)).toBeTruthy();
+  });
+
   it("names the source that didn't answer when the other did", async () => {
     addSearch({ query: "cats", source: "all" }, MADE);
     list(makeAdapters({ lemmy: answers([old]), reddit: refuses() }));

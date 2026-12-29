@@ -1,4 +1,4 @@
-import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
+import { spokenExcerpt, spokenHome, spokenSource } from "../spokenExcerpt";
 
 describe("spokenExcerpt", () => {
   it("strips markdown punctuation and collapses whitespace", () => {
@@ -27,5 +27,8 @@ describe("spokenExcerpt", () => {
     expect(spokenSource("reddit", "www.reddit.com")).toBe("Reddit");
     expect(spokenSource("lemmy", "lemmy.world")).toBe("lemmy.world");
     expect(spokenSource("lemmy")).toBe("Lemmy");
+    expect(spokenHome("r/pics", "reddit")).toBe("r/pics, Reddit");
+    // Not "Hacker News, Hacker News".
+    expect(spokenHome("Hacker News", "hn")).toBe("Hacker News");
   });
 });

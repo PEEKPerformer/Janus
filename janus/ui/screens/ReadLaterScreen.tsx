@@ -22,7 +22,7 @@ import {
   spokenRelativeTime,
 } from "../format";
 import { a11yActionProps } from "../a11y";
-import { spokenSource } from "../spokenExcerpt";
+import { spokenHome } from "../spokenExcerpt";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
@@ -154,7 +154,8 @@ export function ReadLaterScreen({ navigation }: Props) {
               accessibilityRole="button"
               // A36: content, not "Open …". The row hides its nested Remove
               // button from VoiceOver, so removal is a custom action.
-              accessibilityLabel={`${item.title}. ${item.community}, ${spokenSource(
+              accessibilityLabel={`${item.title}. ${spokenHome(
+                item.community,
                 item.source,
               )}, added ${spokenRelativeTime(item.addedAt)}, ${spokenQuantity(
                 item.commentCount,
