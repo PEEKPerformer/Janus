@@ -6,6 +6,7 @@ import {
   type StoredAccount,
 } from "../accountStore";
 import { registerAccountCache } from "../accountCaches";
+import { cachedCommunity, rememberCommunity } from "../communityAbout";
 import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import type {
   SourceAdapter,
@@ -13,6 +14,7 @@ import type {
   SecretBundle,
 } from "../../core/adapter";
 import { buildId, type SourceKind } from "../../core/ids";
+import type { Community } from "../../core/model";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -232,6 +234,22 @@ describe("login / logout lifecycle", () => {
     const { mgr: mgr2 } = makeManager("ok");
     await mgr2.init();
     expect(mgr2.accounts().map((a) => a.instance)).toContain("lemmygrad.ml");
+  });
+
+  it("signing in drops the community copies read as a guest", async () => {
+    const { mgr } = makeManager("ok");
+    await mgr.init();
+    const community = {
+      id: "lemmy:lemmygrad.ml:community:7",
+      subscription: "none",
+    } as unknown as Community;
+    rememberCommunity(community);
+    expect(cachedCommunity(community.id)).toEqual(community);
+    await mgr.onLoginSuccess(lemmyAccount("lemmygrad.ml").ref, {
+      source: "lemmy",
+      jwt: "fresh",
+    });
+    expect(cachedCommunity(community.id)).toBeNull();
   });
 
   it("logging out reverts the adapter to guest and forgets the account", async () => {
