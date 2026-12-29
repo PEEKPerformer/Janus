@@ -20,7 +20,7 @@ import {
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { buildId } from "../../core/ids";
-import { ForbiddenError } from "../../core/errors";
+import { ForbiddenError, RateLimitError } from "../../core/errors";
 import { Vote } from "../../core/vote";
 import type { Comment } from "../../core/model";
 
@@ -170,6 +170,104 @@ it("a refresh shows a comment's score as it is now, not as it was when you voted
   await act(async () => (globalThis as any).__pull.onRefresh());
   expect(label()).toContain("57 points");
   now.mockRestore();
+});
+
+describe("a vote from a while ago, when the comment shown is from before it", () => {
+  const start = Date.now();
+  let now: jest.SpyInstance;
+  const minutesLater = (n: number) =>
+    now.mockImplementation(() => start + n * 60_000);
+  beforeEach(() => {
+    now = jest.spyOn(Date, "now");
+    minutesLater(0);
+  });
+  afterEach(() => now.mockRestore());
+  const upvoted = { userVote: Vote.Up, score: 57 };
+  const vote = async () => ({ userVote: Vote.Up, score: 11 });
+  const pull = () => act(async () => (globalThis as any).__pull.onRefresh());
+  const sortBy = async (name: string) => {
+    fireEvent.press(screen.getAllByLabelText(/^Sort comments/)[0]);
+    await act(async () => fireEvent.press(await screen.findByLabelText(name)));
+  };
+
+  it("outlives a refresh that fails, and leaving after it", async () => {
+    let limited = false;
+    const over = {
+      getComments: async () => {
+        if (limited) throw new RateLimitError(60);
+        return { items: [comment(1, "one")] };
+      },
+      vote,
+    };
+    const view = open(over);
+    await screen.findByText("one");
+    await press("Upvote comment");
+    minutesLater(5);
+    limited = true;
+    await pull();
+    expect(screen.getByText(/^Rate-limited/)).toBeTruthy();
+    expect(label()).toContain("11 points");
+    view.unmount();
+    open(over);
+    expect(label()).toContain("11 points");
+    await settle();
+  });
+
+  it("outlives a refresh whose page doesn't have that reply", async () => {
+    const one = {
+      ...comment(1, "one"),
+      loadMore: { kind: "lemmy-subtree", parentId: 1, depth: 1 } as const,
+    };
+    const reply = { ...comment(2, "two", "erin"), parentId: one.id, depth: 1 };
+    open({
+      getComments: async () => ({ items: [one] }),
+      getPost: async () => post,
+      loadMoreComments: async () => [reply],
+      vote,
+    });
+    await screen.findByText("one");
+    await press("Load more replies, reply level 2");
+    await act(async () =>
+      fireEvent.press(screen.getAllByLabelText("Upvote comment")[1]),
+    );
+    expect(label("erin")).toContain("11 points");
+    minutesLater(5);
+    await pull();
+    expect(label("erin")).toContain("11 points");
+  });
+
+  it("is in the first sort's page too, once another sort's has it", async () => {
+    const getComments = jest.fn(async (_id: string, o: { sort?: string }) => ({
+      items: [{ ...comment(1, "one"), ...(o.sort === "New" && upvoted) }],
+    }));
+    open({ getComments, vote });
+    await screen.findByText("one");
+    await press("Upvote comment");
+    minutesLater(1.5);
+    await sortBy("New");
+    expect(label()).toContain("57 points");
+    await sortBy("Top");
+    expect(getComments).toHaveBeenCalledTimes(2);
+    expect(label()).toContain("57 points");
+    expect(
+      screen.getByLabelText("Upvote comment").props.accessibilityState,
+    ).toMatchObject({ selected: true });
+  });
+
+  it("is in the page the thread opens from, left under another sort", async () => {
+    const over = {
+      getComments: async () => ({ items: [comment(1, "one")] }),
+      vote,
+    };
+    const view = open(over);
+    await screen.findByText("one");
+    await press("Upvote comment");
+    await sortBy("New");
+    view.unmount();
+    open(over);
+    expect(label()).toContain("11 points");
+    await settle();
+  });
 });
 
 it("opened again from the cached page, the thread still has what you did", async () => {

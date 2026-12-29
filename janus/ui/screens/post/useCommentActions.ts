@@ -283,21 +283,33 @@ export function useCommentActions({
   );
 
   /**
-   * A fresh page came in: it has your votes and saves in it by now, and the
-   * scores as they are, so stop showing the ones from when you voted. The
-   * newest stay (see PAGE_LAG_MS), as do votes still on their way or queued.
+   * A fresh page came in. The comments in it have your votes and saves by
+   * now, and the scores as they are, so stop showing the ones from when you
+   * voted. The newest stay (see PAGE_LAG_MS), as do votes still on their way
+   * or queued, and anything on a comment the page doesn't have. Returns what
+   * the page says of the ones let go, for the thread's other copies of them.
    */
-  const forgetOld = useCallback(() => {
-    const old = (id: JanusId) =>
-      Date.now() - (touched.current.get(id) ?? 0) > PAGE_LAG_MS &&
-      !sending.current.has(id) &&
-      queuedVoteFor(id) === null;
-    const pruned = <T>(prev: Map<JanusId, T>) => {
-      const next = new Map([...prev].filter(([id]) => !old(id)));
-      return next.size === prev.size ? prev : next;
-    };
-    setVotes(pruned);
-    setSaved(pruned);
+  const forgetOld = useCallback((page: readonly Comment[]) => {
+    const settled = new Map<JanusId, Partial<Comment>>();
+    for (const c of page) {
+      if (!votesRef.current.has(c.id) && !savedRef.current.has(c.id)) continue;
+      const recent =
+        Date.now() - (touched.current.get(c.id) ?? 0) <= PAGE_LAG_MS;
+      if (recent || sending.current.has(c.id) || queuedVoteFor(c.id) !== null)
+        continue;
+      settled.set(c.id, {
+        userVote: c.userVote,
+        score: c.score,
+        saved: c.saved,
+      });
+    }
+    if (settled.size) {
+      const without = <T>(prev: Map<JanusId, T>) =>
+        new Map([...prev].filter(([id]) => !settled.has(id)));
+      setVotes(without);
+      setSaved(without);
+    }
+    return settled;
   }, []);
 
   /** What you changed here, for the copy of the thread that's kept. */

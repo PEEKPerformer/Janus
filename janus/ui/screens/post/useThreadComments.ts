@@ -29,6 +29,9 @@ import { toastRefreshFailed } from "./feedback";
 
 const EMPTY = new Set<JanusId>();
 
+/** What is now true of some comments, by id. */
+type CommentChanges = ReadonlyMap<JanusId, Partial<Comment>>;
+
 function toggled<T>(set: Set<T>, id: T, on: boolean): Set<T> {
   if (set.has(id) === on) return set;
   const next = new Set(set);
@@ -387,32 +390,67 @@ export function useThreadComments({
     } else if (latest.current.tell)
       toastRefreshFailed(loadError, () => latest.current.refresh());
   }, [refreshing, networkLoads, loadError, resetLive]);
+  /** Rewrites this thread's cached pages, whatever sort they were read in. */
+  const updateCached = useCallback(
+    (changes: CommentChanges, mine: readonly Comment[] = []) => {
+      const now = Date.now();
+      for (const sort of new Set([
+        effectiveSort,
+        ...commentSorts.map((s) => s.id),
+      ])) {
+        const key = commentsCacheKey(post.source, post.id, sort);
+        const hit = COMMENTS_CACHE.read<Page<Comment>>(
+          key,
+          now,
+          COMMENTS_TTL_MS,
+        );
+        if (!hit) continue;
+        const { items } = hit.value;
+        const ids = new Set(mergeComments(items, mine).map((c) => c.id));
+        // A reply to a comment that page doesn't have would sit there alone.
+        const placed = mine.filter((c) => !c.parentId || ids.has(c.parentId));
+        const next = withChanges(mergeComments(items, placed), changes);
+        if (next === items) continue;
+        // No newer than it was: it's still refetched when it would have been.
+        COMMENTS_CACHE.write(
+          key,
+          { ...hit.value, items: next },
+          now - hit.ageMs,
+        );
+      }
+    },
+    [post.source, post.id, effectiveSort, commentSorts],
+  );
   /**
-   * Put what you did here into the cached page, on the way out. Opened again
-   * within minutes, or on a plane, the thread comes from that page: without
+   * Put what you did here into the cached pages, on the way out. Opened again
+   * within minutes, or on a plane, the thread comes from one of them: without
    * this your reply was missing from it and your votes were gone.
    */
   const keepChanges = useCallback(
-    (changes: ReadonlyMap<JanusId, Partial<Comment>>) => {
+    (changes: CommentChanges) => {
       const mine = posted.current;
-      if (!changes.size && !mine.length) return;
-      const now = Date.now();
-      const hit = COMMENTS_CACHE.read<Page<Comment>>(
-        cacheKey,
-        now,
-        COMMENTS_TTL_MS,
-      );
-      if (!hit) return;
-      const all = mergeComments(hit.value.items, mine);
-      const ids = new Set(all.map((c) => c.id));
-      const items = all
-        // A reply to a comment that page doesn't have would sit there alone.
-        .filter((c) => !c.parentId || !mine.includes(c) || ids.has(c.parentId))
-        .map((c) => (changes.has(c.id) ? { ...c, ...changes.get(c.id) } : c));
-      // No newer than it was: it's still refetched when it would have been.
-      COMMENTS_CACHE.write(cacheKey, { ...hit.value, items }, now - hit.ageMs);
+      if (changes.size || mine.length) updateCached(changes, mine);
     },
-    [cacheKey],
+    [updateCached],
+  );
+  /**
+   * Have every other copy of these comments say the same: the ones loaded on
+   * their own, an open conversation's, and the cached pages of other sorts.
+   * Whichever is shown next would otherwise be from before your vote.
+   */
+  const updateCopies = useCallback(
+    (changes: CommentChanges) => {
+      if (!changes.size) return;
+      setExtraComments((prev) => withChanges(prev, changes));
+      setConversation((prev) => {
+        const items = prev && withChanges(prev.items, changes);
+        return prev && items && items !== prev.items
+          ? { ...prev, items }
+          : prev;
+      });
+      updateCached(changes);
+    },
+    [updateCached],
   );
 
   // Another sort is another request; the old one's answer won't come.
@@ -441,6 +479,7 @@ export function useThreadComments({
     addComments,
     addPosted,
     keepChanges,
+    updateCopies,
     /** The comment whose conversation is shown instead of the thread. */
     conversation: conversation?.id ?? null,
     openConversation,
@@ -513,6 +552,24 @@ export function mergeComments(
     out.push(c);
   }
   return out;
+}
+
+/** `items` with `changes` made; the same array when they all were already. */
+function withChanges(items: Comment[], changes: CommentChanges): Comment[] {
+  let changed = false;
+  const next = items.map((c) => {
+    const change = changes.get(c.id);
+    if (
+      !change ||
+      (Object.keys(change) as (keyof Comment)[]).every(
+        (k) => c[k] === change[k],
+      )
+    )
+      return c;
+    changed = true;
+    return { ...c, ...change };
+  });
+  return changed ? next : items;
 }
 
 /** The whole tree flattened with nothing collapsed — for full-tree search. */

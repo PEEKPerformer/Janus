@@ -405,10 +405,13 @@ export function PostScreen({ route, navigation }: Props) {
   // Fresh comments carry your settled votes; leaving puts the others, your
   // replies and your edits into the copy the thread reopens from.
   const { forgetOld, changes: commentChanges } = commentActions;
-  const { networkLoads } = thread.comments;
+  const { networkLoads, error: loadError, data: page } = thread.comments;
+  const { updateCopies } = thread;
   useEffect(() => {
-    if (networkLoads > 0) forgetOld();
-  }, [networkLoads, forgetOld]);
+    // One that failed left the earlier comments up, from before your votes.
+    if (networkLoads > 0 && !loadError && page)
+      updateCopies(forgetOld(page.items));
+  }, [networkLoads]);
   const onLeave = useRef<() => void>(() => {});
   onLeave.current = () => thread.keepChanges(commentChanges());
   useEffect(() => () => onLeave.current(), []);
