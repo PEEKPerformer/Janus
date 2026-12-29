@@ -5,7 +5,7 @@ import {
   ParseError,
   RateLimitError,
 } from "../../../core/errors";
-import { preflight } from "../routeMarks";
+import { isPreflight, preflight } from "../routeMarks";
 import {
   COOLDOWN_BASE_MS,
   COOLDOWN_MAX_MS,
@@ -325,6 +325,12 @@ describe("orders with the app API", () => {
       "oauth",
       "page",
     ]);
+    expect(routeOrder("write:save", ME)).toEqual([
+      "www",
+      "gql",
+      "oauth",
+      "page",
+    ]);
     // Signed out only the guest orders apply, and guests don't write.
     expect(routeOrder("search", GUEST)).toEqual(["page", "gql"]);
     expect(routeOrder("listing", GUEST)).toEqual(["gql", "page"]);
@@ -446,7 +452,7 @@ describe("Read Reddit through", () => {
     ]);
     // An op without the app API keeps its order.
     expect(routeOrder("other", ME)).toEqual(["www", "oauth", "old"]);
-    expect(routeOrder("write:vote", ME)).toEqual([
+    expect(routeOrder("write:comment", ME)).toEqual([
       "www",
       "oauth",
       "gql",
@@ -603,6 +609,27 @@ describe("routedWrite", () => {
     expect(calls[1].opts.headers?.Authorization).toBe("Bearer fresh");
   });
 
+  it("with no modhash, www is passed over and oauth still asked", async () => {
+    const noModhash = { method: "POST", requireAuth: true, auth: {} };
+    const { routed, calls } = writer(() => ({}), {
+      bearer: async () => "fresh",
+    });
+    await routed.request("https://www.reddit.com/api/compose", noModhash);
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://oauth.reddit.com/api/compose",
+    ]);
+    expect(calls[0].opts.headers?.Authorization).toBe("Bearer fresh");
+
+    // Nor a session to make a token from: nothing goes out.
+    const out = writer(() => ({}), { bearer: async () => undefined });
+    const e = await out.routed
+      .request("https://www.reddit.com/api/compose", noModhash)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(out.calls).toEqual([]);
+  });
+
   it("with no token, oauth is skipped without a mark against it", async () => {
     const first = new ForbiddenError("www said no");
     const { routed, calls } = writer(() => first, {
@@ -633,6 +660,65 @@ describe("routedWrite", () => {
         })
         .catch(() => {});
     expect(isRouteCooling(ME, "write:multi", "www")).toBe(true);
+  });
+
+  it.each([
+    [
+      "to log in",
+      {
+        json: { errors: [["USER_REQUIRED", "Please log in to do that.", ""]] },
+      },
+    ],
+    [
+      "to solve a captcha",
+      { json: { errors: [["BAD_CAPTCHA", "care to try these again?", "c"]] } },
+    ],
+    ["its form failed", { jquery: [], success: false }],
+  ])(
+    "a 200 from www that says %s sends the message to oauth, once",
+    async (_, said) => {
+      const { routed, calls } = writer(
+        (u) => (u.startsWith("https://www.") ? said : { json: { errors: [] } }),
+        { bearer: async () => "fresh" },
+      );
+      const send = (answered: string[]) =>
+        routed.request("https://www.reddit.com/api/compose", {
+          method: "POST",
+          ...signedIn,
+          idempotent: false,
+          onRoute: (h) => answered.push(h),
+        });
+      const answered: string[] = [];
+      await expect(send(answered)).resolves.toEqual({ json: { errors: [] } });
+      const hosts = () => calls.map((c) => new URL(c.url).host);
+      expect(hosts()).toEqual(["www.reddit.com", "oauth.reddit.com"]);
+      expect(answered).toEqual(["oauth"]);
+
+      // It counts against www: after three the next message starts at oauth.
+      await send(answered);
+      await send(answered);
+      expect(isRouteCooling(ME, "write:compose", "www")).toBe(true);
+      calls.length = 0;
+      await send(answered);
+      expect(hosts()).toEqual(["oauth.reddit.com"]);
+    },
+  );
+
+  it("Reddit's no to the message itself is www's answer: oauth isn't asked", async () => {
+    const no = {
+      json: {
+        errors: [["USER_DOESNT_EXIST", "that user doesn't exist", "to"]],
+      },
+    };
+    const { routed, calls } = writer(() => no, { bearer: async () => "fresh" });
+    await expect(
+      routed.request("https://www.reddit.com/api/compose", {
+        method: "POST",
+        ...signedIn,
+        idempotent: false,
+      }),
+    ).resolves.toBe(no);
+    expect(calls).toHaveLength(1);
   });
 
   it("never resends a write that mustn't land twice after an answer it can't read", async () => {

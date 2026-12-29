@@ -598,6 +598,22 @@ describe("GqlClient.run", () => {
     expect(r.gqlCalls()).toHaveLength(1);
   });
 
+  it("a vote that times out isn't held for three more: once, and on to www", async () => {
+    const r = fakeReddit({
+      account: ME,
+      jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
+      gql: () => ({ error: new TypeError("Network request timed out") }),
+    });
+    const e = await r.client
+      .run(r.t, "UpdatePostVoteState", { input: {} })
+      .catch((x) => x);
+    // Harmless to repeat, so the next route gets it. Should that refuse, it's
+    // a lost connection to the vote's caller, which sends it later.
+    expect(isUpstream(e)).toBe(true);
+    expect(isConnectivityError(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(1);
+  });
+
   it("refuses a guest a signed-in op with nothing sent, token mint included", async () => {
     const r = fakeReddit({ jar: {} });
     const e = await r.client.run(r.t, "GetAccount", {}).catch((x) => x);

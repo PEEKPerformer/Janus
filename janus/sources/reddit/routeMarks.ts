@@ -68,7 +68,8 @@ export function finalAnswer<E extends Error>(e: E): E {
 /**
  * Reddit's backend failed behind a working route (gql "internal error",
  * code 0, UPSTREAM_TIMEOUT). Reads try the next route without counting a
- * block; writes stop, because the write may have landed.
+ * block. The write may have landed, so only one that's harmless to repeat (a
+ * vote) does the same.
  */
 export function upstream<E extends Error>(e: E): E {
   return mark(e, "upstream");

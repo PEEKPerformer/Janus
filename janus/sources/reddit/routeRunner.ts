@@ -1,4 +1,9 @@
-import { ForbiddenError, NetworkError, ParseError } from "../../core/errors";
+import {
+  ForbiddenError,
+  NetworkError,
+  ParseError,
+  RateLimitError,
+} from "../../core/errors";
 import type { PageCursor } from "../../core/pagination";
 import { parseCursor, type ParsedCursor } from "./cursor";
 import { isFinal, isPreflight, isUpstream } from "./routeMarks";
@@ -243,6 +248,9 @@ export async function runWrite<T>(
 
   let first: unknown;
   let skipped: unknown;
+  // Reddit's backend failed on it: it may have run, so that is what the
+  // user hears, not that another route refused it.
+  let failed: unknown;
   for (const seg of segments(tryList)) {
     if (plan.signal?.aborted) throw abortError();
     let answered: JsonHost | undefined;
@@ -265,13 +273,21 @@ export async function runWrite<T>(
         skipped ??= e;
         continue;
       }
-      if (seg.family !== "json" && isRouteBlock(e))
+      // The app API's "forbidden" is about this post or comment (an archived
+      // one, say), from a route that works: the next vote starts there again.
+      if (seg.family !== "json" && isRouteBlock(e) && codeOf(e) !== "forbidden")
         noteRouteBlocked(env.account, key, seg.family, codeOf(e));
-      if (!writeMayFallThrough(e, plan.idempotent, plan.signal)) throw e;
+      // The app API has a rate window of its own: www's may have room, and
+      // a vote or a save that goes there too does no harm.
+      const ownWindow =
+        seg.family === "gql" && plan.idempotent && e instanceof RateLimitError;
+      if (!ownWindow && !writeMayFallThrough(e, plan.idempotent, plan.signal))
+        throw e;
+      if (isUpstream(e)) failed ??= e;
       first ??= e;
     }
   }
-  throw first ?? skipped;
+  throw failed ?? first ?? skipped;
 }
 
 /**

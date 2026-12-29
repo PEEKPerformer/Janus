@@ -15,6 +15,7 @@ import {
   isRefused,
   isUpstream,
   preflight,
+  refused,
 } from "./routeMarks";
 import type { RedditTransport, RequestOptions } from "./transport";
 
@@ -227,9 +228,34 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
   other: ["www", "oauth", "old"],
   // Classic /api/* with the cookie, then oauth.reddit.com with the session's
   // own token_v2 as bearer, then the app API, then the web app's GraphQL /
-  // forms (adapter).
+  // forms (adapter). A few writes ask the app API first: APP_FIRST_WRITES.
   write: ["www", "oauth", "gql", "page"],
 };
+
+/**
+ * The writes that ask the app API first: votes, saves, subscriptions and
+ * the opt-ins to a quarantined or gated community.
+ *  - Hydra has sent them there, and nowhere else, since 28 Oct 2026, with the
+ *    documents and variables Janus sends.
+ *  - They are what an account does most, one tap each. A closed www costs
+ *    each a refused request, and a session with no modhash a lookup before
+ *    it, on the window every read shares; the app API has its own.
+ *  - Sending one twice changes nothing, so a refusal or a failure there can
+ *    still go to www: a wrong guess costs a request, never a wrong result.
+ *  - www answers an opt-in with a web page, whether it took it or not. The
+ *    app API says.
+ * A comment, a post, a report keep the classic order: they mustn't land
+ * twice, and the first route's answer is the one that matters.
+ */
+const APP_FIRST_WRITES: ReadonlySet<string> = new Set<WriteKey>([
+  "write:vote",
+  "write:save",
+  "write:unsave",
+  "write:subscribe",
+  "write:quarantine",
+  "write:gated",
+]);
+const APP_FIRST_ORDER: readonly RouteId[] = ["gql", "www", "oauth", "page"];
 
 /**
  * Built-in order, signed out. Every `.json` answers a guest 403, so the app
@@ -333,9 +359,12 @@ export function noFallback(e: unknown, signal?: AbortSignal): boolean {
  *    redirect, an app API request its router turned away);
  *  - a 2xx Reddit answered with something unreadable may have landed, so
  *    only a write that's harmless to repeat (a vote, a save) moves on;
- *  - a timeout, lost signal, rate limit or 5xx may have landed and never
- *    moves on, and neither does an answer about the write itself (Reddit
- *    rejected the comment).
+ *  - so may one the app API's backend failed on, or that got no answer
+ *    there in time: the app API leads for those writes, and its trouble
+ *    mustn't take them down with it;
+ *  - lost signal, a rate limit (runWrite has the app API's), or www's
+ *    timeout or 5xx never moves on, and neither does an answer about the
+ *    write itself (Reddit rejected the comment).
  * Lives here rather than in routeRunner.ts so routedWrite can use it
  * without an import cycle.
  */
@@ -346,9 +375,11 @@ export function writeMayFallThrough(
 ): boolean {
   if (signal?.aborted || (e as Error)?.name === "AbortError") return false;
   if (isPreflight(e)) return true;
-  if (isFinal(e) || noFallback(e, signal)) return false;
-  // Reddit's backend failed partway: the write may have run.
-  if (isUpstream(e)) return false;
+  if (isFinal(e)) return false;
+  // Reddit's backend failed partway, or the app API never answered: the
+  // write may have run. Asked first, since that timeout reads as lost signal.
+  if (isUpstream(e)) return idempotent;
+  if (noFallback(e, signal)) return false;
   if (isRefused(e)) return true;
   if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
     return true;
@@ -559,8 +590,9 @@ export function isRouteCooling(
  * The configured order for an op: a remote override, else the built-in
  * one, for the account's session (signed out has its own). Reads put the
  * user's preferred route first when the op has it. A write uses its own
- * remote order, else the one for every write, and ignores the preference:
- * the first route of a write is the one that matters.
+ * remote order, else the remote one for every write, else its built-in one,
+ * and ignores the preference: the first route of a write is the one that
+ * matters.
  */
 export function routeOrder(
   op: RouteOp | WriteKey,
@@ -570,7 +602,9 @@ export function routeOrder(
     return (
       (op === "write" ? undefined : overrides[op]) ??
       overrides.write ??
-      defaultOrder("write", false)
+      (gqlOrders && APP_FIRST_WRITES.has(op)
+        ? APP_FIRST_ORDER
+        : defaultOrder("write", false))
     );
   }
   const read = op as RouteOp;
@@ -924,6 +958,35 @@ const SAME_ORIGIN_HEADERS = {
 };
 
 /**
+ * A classic write a host answered with a 200 and didn't run: it read the
+ * session as signed out, wants a captcha, or its form failed
+ * (`success: false`, from the writes that don't take `api_type`). Nothing was
+ * written, so the next host or route may send it. Reddit's other errors are
+ * about what was sent, and each write reads those itself (reddit-adapter.ts).
+ */
+function classicRefusal(answer: unknown): Error | undefined {
+  const res = answer as
+    | { json?: { errors?: unknown }; success?: unknown }
+    | null
+    | undefined;
+  const errs = res?.json?.errors;
+  const codes = Array.isArray(errs) ? errs.map((e) => e?.[0]) : [];
+  if (codes.includes("USER_REQUIRED"))
+    return refused(new NotAuthenticatedError());
+  // Worded as a rejection, so the user reads it (ui/writeErrors.ts).
+  // Reddit's own words here ("care to try these again?") don't say what
+  // to do.
+  if (codes.includes("BAD_CAPTCHA"))
+    return refused(
+      new ForbiddenError(
+        "Reddit rejected the request: Reddit wants a captcha for it. Use reddit.com instead.",
+      ),
+    );
+  if (res?.success === false) return refused(new ForbiddenError());
+  return undefined;
+}
+
+/**
  * A classic write (POST www /api/*): www with the cookie + modhash, then
  * oauth.reddit.com with the same form and the session's own `token_v2` as
  * bearer (no modhash). Reports say it takes classic writes that www turns
@@ -931,11 +994,15 @@ const SAME_ORIGIN_HEADERS = {
  * "write:compose", …; `options.routeKey`, else the endpoint in the URL):
  * /api/compose 401ing for cookies (reported Oct 2026) mustn't send votes
  * elsewhere. A write moves to oauth only when www provably didn't take it
- * ({@link writeMayFallThrough}): a timeout, lost signal or rate limit
+ * ({@link writeMayFallThrough}, or a 200 that says so,
+ * {@link classicRefusal}): a timeout, lost signal or rate limit
  * never resends one that may have landed, and neither does an unreadable
  * answer to a write that mustn't happen twice (`idempotent: false`). The
  * app API and the web app, the routes after these, are the adapter's (they
  * need to know what the write means).
+ *
+ * A session with no modhash to be had skips www, which wants one, and still
+ * asks oauth: a private message has no other route.
  */
 async function routedWrite<T>(
   inner: RedditTransport,
@@ -951,12 +1018,13 @@ async function routedWrite<T>(
   // A write not named in WRITE_ENDPOINTS gets the order every write has.
   const key = (options.routeKey ?? `write:${endpoint}`) as WriteKey;
   const plain = plainOptions(options);
-  // Signed out there's nothing to route: the transport's own refusal.
-  if (options.requireAuth && !options.auth?.modhash)
-    return inner.request<T>(url, plain);
+  const modhash = !options.requireAuth || !!options.auth?.modhash;
   const order = (options.routes ?? routeOrder(key, who)).filter(
-    (r): r is "www" | "oauth" => r === "www" || r === "oauth",
+    (r): r is "www" | "oauth" =>
+      (r === "www" && modhash) || (r === "oauth" && (modhash || !!opts.bearer)),
   );
+  // Signed out there's nothing to route: the transport's own refusal.
+  if (!modhash && !order.length) return inner.request<T>(url, plain);
   const live = order.filter((r) => !isRouteCooling(who, key, r));
   const routes = live.length ? live : order.slice(0, 1);
   if (!routes.length)
@@ -984,6 +1052,9 @@ async function routedWrite<T>(
           headers: { ...plain.headers, Authorization: `Bearer ${token}` },
         });
       }
+      // Before the host counts as working: the next one gets the write.
+      const unsent = classicRefusal(res);
+      if (unsent) throw unsent;
       noteRouteOk(who, key, route);
       options.onRoute?.(route);
       if (i > 0 && !options.routes)

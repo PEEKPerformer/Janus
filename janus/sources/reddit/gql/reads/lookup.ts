@@ -6,6 +6,7 @@ import {
   type GqlRedditorNode,
   type GqlSubredditInfo,
 } from "../context";
+import { asFullname } from "../mappers/shared";
 import { SUBREDDIT_INFO_VARIABLES } from "../vars";
 
 /**
@@ -128,10 +129,14 @@ export function gqlDenied(
   return gqlAccessError(info, name);
 }
 
+/** The user behind a profile's `u_<name>`: no community's name starts so. */
+export const profileUser = (name: string): string | undefined =>
+  /^u_(.+)$/i.exec(name)?.[1];
+
 /**
- * A community's `t5_` id. Writes need a readable Subreddit; the opt-ins
- * pass `allowUnavailable`, since a quarantined or gated sub is exactly what
- * they're for.
+ * A community's `t5_` id, or that of a user's profile (`u_<name>`). Writes
+ * need a readable Subreddit; the opt-ins pass `allowUnavailable`, since a
+ * quarantined or gated sub is exactly what they're for.
  */
 export async function gqlSubredditId(
   ctx: GqlCtx,
@@ -140,6 +145,8 @@ export async function gqlSubredditId(
 ): Promise<string> {
   const usable = (i: GqlSubredditInfo | null): i is GqlSubredditInfo =>
     !!i && (i.__typename === "Subreddit" || !!opts.allowUnavailable);
+  const user = profileUser(name);
+  if (user) return gqlProfileId(ctx, user);
   // The id never changes, so an older answer that had a usable one will
   // do. One that couldn't be acted on is asked again: access changes.
   const kept = ctx.cache.subredditInfo.get(name.toLowerCase());
@@ -181,6 +188,11 @@ export function gqlUserProfile(
   return joinShared(value, ctx.signal);
 }
 
+/** Forget a user's profile (after a block changes what it says). */
+export function dropUserProfile(ctx: GqlCtx, username: string): void {
+  ctx.cache.userProfile.delete(username.toLowerCase());
+}
+
 /** A user's `t2_` id. Only an active account has one to act on. */
 export async function gqlRedditorId(
   ctx: GqlCtx,
@@ -188,5 +200,20 @@ export async function gqlRedditorId(
 ): Promise<string> {
   const node = await gqlUserProfile(ctx, username);
   if (node?.__typename === "Redditor" && node.id) return node.id;
+  throw new NotFoundError("User not found.");
+}
+
+/**
+ * The `t5_` id of a user's own profile, which is what a multireddit lists
+ * it by. SubredditInfoByName doesn't know profiles, and UserProfile gives
+ * the profile without its id.
+ */
+async function gqlProfileId(ctx: GqlCtx, username: string): Promise<string> {
+  const { data } = await ctx.run("GetProfilePostFlairTemplates", {
+    username,
+    range: "ALL",
+  });
+  const id: unknown = data.redditorInfoByName?.profileInfo?.id;
+  if (typeof id === "string" && id) return asFullname("t5_", id);
   throw new NotFoundError("User not found.");
 }

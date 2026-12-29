@@ -661,6 +661,25 @@ describe("gqlSubmitPost", () => {
     expect(isFinal(e)).toBe(true);
   });
 
+  it("reads an ok with an error in it and no post as turned down, as Hydra does", async () => {
+    const answer = (extra: object) =>
+      fakeGqlCtx({
+        responses: { CreateSubredditPost: ok("createSubredditPost", extra) },
+        account: "me",
+      });
+    const errors = [
+      { code: "SUBMIT_VALIDATION_FLAIR_REQUIRED", message: "Pick a flair" },
+    ];
+    const e = await gqlSubmitPost(answer({ errors }), selfPost).catch((x) => x);
+    expect(isFinal(e)).toBe(true);
+    expect(e.message).toBe("Reddit rejected CreateSubredditPost: Pick a flair");
+    // With its post named, it's up.
+    const made = answer({ errors, post: { id: "t3_new" } });
+    expect(await gqlSubmitPost(made, selfPost)).toMatchObject({
+      postFullname: "t3_new",
+    });
+  });
+
   it("calls a post Reddit made but didn't name pending, never an error to retry", async () => {
     const ctx = fakeGqlCtx({
       responses: { CreateSubredditPost: ok("createSubredditPost") },

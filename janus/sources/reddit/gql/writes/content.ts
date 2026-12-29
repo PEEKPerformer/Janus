@@ -15,10 +15,12 @@ import { Vote } from "../../../../core/vote";
 import { bodyText } from "../../mappers/bodyMedia";
 import * as S from "../../mappers/shared";
 import { preflight, refused } from "../../routeMarks";
+import { payloadRejection } from "../classify";
 import type { GqlCtx } from "../context";
 import { GqlRejectedError, GqlSchemaError } from "../errors";
 import { mapGqlStandaloneComment } from "../mappers/comment";
 import { asFullname } from "../mappers/shared";
+import { gqlOperation } from "../operations";
 
 /**
  * Comments, posts, edits, deletes, image leases and reports through
@@ -155,10 +157,15 @@ export async function gqlDelete(ctx: GqlCtx, fullname: string): Promise<void> {
     });
 }
 
-type SubmitPayload = { post?: { id?: unknown } | null };
+type SubmitPayload = {
+  post?: { id?: unknown } | null;
+  errors?: unknown;
+  fieldErrors?: unknown;
+};
 
+/** Worded as a rejection, so the user reads it (ui/writeErrors.ts). */
 const CAPTCHA =
-  "Reddit wants a captcha for this post. Post it from reddit.com instead.";
+  "Reddit rejected the post: Reddit wants a captcha for it. Post it from reddit.com instead.";
 
 /**
  * A text, link, image or gallery post, with the flags Reddit's app sends
@@ -168,8 +175,9 @@ const CAPTCHA =
  *
  * A captcha is refused, not final: nothing was posted, so the web route may
  * try. Any other rejection (a title too long, a link the community doesn't
- * allow) is Reddit's answer about the post, and stops there. A post Reddit
- * made but didn't name is pending, never an error, so it isn't posted twice.
+ * allow) is Reddit's answer about the post, and stops there, an `ok` with an
+ * error in it and no post included. A post Reddit made but didn't name is
+ * pending, never an error, so it isn't posted twice.
  */
 export async function gqlSubmitPost(
   ctx: GqlCtx,
@@ -193,8 +201,8 @@ export async function gqlSubmitPost(
         : input.kind === "image"
           ? { image: { url: input.imageRef ?? input.url ?? "" } }
           : { link: { url: input.url ?? "" } };
-  const send = (captions: boolean) =>
-    ctx.mutate<SubmitPayload>("CreateSubredditPost", {
+  const send = async (captions: boolean) => {
+    const made = await ctx.mutate<SubmitPayload>("CreateSubredditPost", {
       input: {
         subredditName: parseId(input.communityId).nativeId,
         title: input.title,
@@ -215,6 +223,12 @@ export async function gqlSubmitPost(
           : null),
       },
     });
+    const turnedDown =
+      !made.post?.id &&
+      payloadRejection(gqlOperation("CreateSubredditPost"), made);
+    if (turnedDown) throw turnedDown;
+    return made;
+  };
   const captioned = pictures.some((p) => p.caption?.trim());
   let captionsDropped: true | undefined;
   let payload: SubmitPayload;

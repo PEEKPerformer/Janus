@@ -69,6 +69,7 @@ const QUERY_VARS: Partial<Record<GqlOpName, Record<string, unknown>>> = {
   },
   ExploreFeedSdui: { includeCarouselRecommendations: true },
   UserProfile: { name: "spez", includePremiumAvatarTreatment: false },
+  GetProfilePostFlairTemplates: { username: "spez", range: "ALL" },
   SubmittedPostsFeedSdui: { username: "spez", sort: "NEW" },
   SubmittedComments: { name: "spez", sort: "NEW", pageSize: 1 },
   GetPostFlairSettings: { subredditName: "pics" },
@@ -92,6 +93,7 @@ const MUTATION_VARS: Partial<Record<GqlOpName, Record<string, unknown>>> = {
   UpdateSubredditSubscriptions: {
     input: { inputs: [{ subredditId: "t5_0", subscribeState: "NONE" }] },
   },
+  UpdateProfileFollowState: { input: { accountId: "t2_0", state: "NONE" } },
   UpdateRedditorBlockState: { redditorId: "t2_0", blockState: "NONE" },
   CreateSubredditPost: {
     input: {

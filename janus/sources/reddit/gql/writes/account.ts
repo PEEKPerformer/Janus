@@ -1,10 +1,11 @@
 import { NotFoundError } from "../../../../core/errors";
-import { finalAnswer } from "../../routeMarks";
+import { finalAnswer, isFinal, refused } from "../../routeMarks";
 import type { GqlCtx } from "../context";
 import {
   dropSubredditInfo,
   gqlRedditorId,
   gqlSubredditId,
+  profileUser,
 } from "../reads/lookup";
 
 /**
@@ -30,14 +31,22 @@ type SubscriptionsPayload = {
  * Join or leave a community, by its t5 id. The new state is the payload's
  * `state`: its `subreddit.isSubscribed` is from before the change, and
  * Reddit's own lists can lag behind it for a while.
+ *
+ * A profile among the subscriptions (`u_<name>`) is followed by its own op,
+ * as Reddit's app does it: the lookup by name doesn't know profiles.
  */
 export async function gqlSubscribe(
   ctx: GqlCtx,
   name: string,
   subscribed: boolean,
 ): Promise<{ subscribed: boolean }> {
+  const user = profileUser(name);
+  if (user) return followUser(ctx, user, subscribed);
   await ctx.assertSignedIn("UpdateSubredditSubscriptions");
-  const subredditId = await gqlSubredditId(ctx, name);
+  // A community that has since been banned or made private can still be left.
+  const subredditId = await gqlSubredditId(ctx, name, {
+    allowUnavailable: !subscribed,
+  }).catch(unknownHere);
   const payload = await ctx.mutate<SubscriptionsPayload>(
     "UpdateSubredditSubscriptions",
     {
@@ -50,8 +59,9 @@ export async function gqlSubscribe(
   );
   const result = payload.payloads?.[0];
   // A guest token, or an id Reddit doesn't know, still gets `ok: true`,
-  // just with no community: nothing changed.
-  if (result?.ok !== true || !result.subreddit)
+  // just with no community: nothing changed. An answer with no payload at
+  // all has only its `ok` to go by, which is all Hydra checks.
+  if (result && (result.ok === false || !result.subreddit))
     throw finalAnswer(
       new NotFoundError(
         "Reddit rejected UpdateSubredditSubscriptions: no community changed",
@@ -59,10 +69,32 @@ export async function gqlSubscribe(
     );
   return {
     subscribed:
-      typeof result.state === "string"
+      typeof result?.state === "string"
         ? result.state === "SUBSCRIBED"
         : subscribed,
   };
+}
+
+/**
+ * No id for that name (a suspended user, a renamed community). Nothing was
+ * written yet, and the classic API goes by the name itself: it may try.
+ */
+function unknownHere(e: unknown): never {
+  throw e instanceof NotFoundError && !isFinal(e) ? refused(e) : e;
+}
+
+/** Follow or unfollow a user's profile, by their t2 id (Hydra's User.ts). */
+async function followUser(
+  ctx: GqlCtx,
+  username: string,
+  follow: boolean,
+): Promise<{ subscribed: boolean }> {
+  await ctx.assertSignedIn("UpdateProfileFollowState");
+  const accountId = await gqlRedditorId(ctx, username).catch(unknownHere);
+  await ctx.mutate("UpdateProfileFollowState", {
+    input: { accountId, state: follow ? "FOLLOWED" : "NONE" },
+  });
+  return { subscribed: follow };
 }
 
 /**
@@ -117,9 +149,10 @@ export async function gqlMarkAllRead(ctx: GqlCtx): Promise<void> {
 }
 
 /**
- * Add a community to one of the account's multireddits. Reddit names the
- * multireddit by its path with both slashes (`/user/<me>/m/<name>/`), which
- * is how Hydra passes its own path; whether a bare path works is unverified.
+ * Add a community, or a user's profile (`u_<name>`), to one of the
+ * account's multireddits. Reddit names the multireddit by its path with both
+ * slashes (`/user/<me>/m/<name>/`), which is how Hydra passes its own path;
+ * whether a bare path works is unverified.
  */
 export async function gqlAddToMulti(
   ctx: GqlCtx,

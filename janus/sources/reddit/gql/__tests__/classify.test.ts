@@ -316,6 +316,30 @@ describe("other statuses and shapes", () => {
     expect(e).toBeInstanceOf(ParseError);
   });
 
+  it("a mutation nulled by a field below its root ran: it's never sent again", () => {
+    // The comment is up; one field of it couldn't be read back. The code is
+    // about that field, so a "forbidden" there refuses nothing.
+    for (const data of [{ createComment: null }, null])
+      for (const code of ["NOT_AUTHENTICATED", "FORBIDDEN", "NOT_FOUND", 0]) {
+        const errors = [
+          {
+            message: "no",
+            path: ["createComment", "commentInfo", "authorInfo"],
+            extensions: { code },
+          },
+        ];
+        const res = classify("CreateComment", 200, body({ data, errors }));
+        const e = expectFailure(res, {
+          cls: GqlSchemaError,
+          reason: "no_data",
+          refused: false,
+          event: "schema_error",
+        });
+        expect(writeMayFallThrough(e, false)).toBe(false);
+        expect(writeMayFallThrough(e, true)).toBe(true);
+      }
+  });
+
   it("reads JSON whatever the content type", () => {
     const res = classify(
       "PostsByIds",
@@ -683,26 +707,49 @@ describe("assertMutationOk", () => {
         ),
       ),
     ).toBe("Reddit rejected UpdatePost: Title too long");
-    // ok: true is not enough with errors, field errors or warnings beside it.
-    for (const [extra, reason] of [
-      [{ errors: [{ message: "upstream error" }] }, "upstream error"],
-      [{ fieldErrors: [{ message: "bad" }] }, "bad"],
-      [{ warnings: [{ message: "ignored" }] }, "ignored"],
-    ] as const)
-      expect(
-        rejection(() => assertMutationOk(op(), result({ ok: true, ...extra }))),
-      ).toBe(`Reddit rejected UpdatePost: ${reason}`);
     rejection(() => assertMutationOk(op(), result(null)));
     expect(
       rejection(() =>
         assertMutationOk(
           op(),
-          result({ ok: true }, [
+          result({ ok: false }, [
             { message: "Invalid input", path: ["updatePost"] },
           ]),
         ),
       ),
     ).toBe("Reddit rejected UpdatePost: Invalid input");
+  });
+
+  it("takes ok as landed, whatever comes beside it", () => {
+    for (const extra of [
+      { errors: [{ message: "couldn't load the flair" }] },
+      { fieldErrors: [{ message: "bad" }] },
+      { warnings: [{ message: "ignored" }] },
+    ])
+      expect(
+        assertMutationOk(op(), result({ ok: true, ...extra })),
+      ).toMatchObject({ ok: true });
+    // One field of the new comment failed to load: the comment is up.
+    const res = classify(
+      "CreateComment",
+      200,
+      JSON.stringify({
+        data: {
+          createComment: { ok: true, commentInfo: { authorFlair: null } },
+        },
+        errors: [
+          {
+            message: "internal error",
+            path: ["createComment", "commentInfo", "authorFlair"],
+            extensions: { code: 0 },
+          },
+        ],
+      }),
+    );
+    if (!res.ok) throw res.error;
+    expect(
+      assertMutationOk(gqlOperation("CreateComment"), res.result),
+    ).toMatchObject({ ok: true });
   });
 
   it("names the document by its wire name", () => {

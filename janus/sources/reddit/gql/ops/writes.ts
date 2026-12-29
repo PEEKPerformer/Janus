@@ -93,6 +93,14 @@ export const WRITE_OPS = {
     root: "updateSubredditSubscriptions",
     idempotent: true,
   },
+  // A profile is followed by its account, not by the profile's own t5 id.
+  UpdateProfileFollowState: {
+    hash: "5b5bcb2267013236e67b37c4a7341a157467777c2de5599bfed135ed8ea30eba",
+    kind: "mutation",
+    auth: "user",
+    root: "updateProfileFollowState",
+    idempotent: true,
+  },
   UpdateRedditorBlockState: {
     hash: "86c22ca218ee5ea71e5b6304f6546482d568afcbd4cf194b0631b787ab87075c",
     kind: "mutation",

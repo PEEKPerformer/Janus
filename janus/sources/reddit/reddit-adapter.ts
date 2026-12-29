@@ -83,6 +83,7 @@ import {
   rkey,
   richText,
   communityRef,
+  communityRoute,
   subredditIcon,
 } from "./mappers/shared";
 import { decode as decodeEntities } from "html-entities";
@@ -137,7 +138,7 @@ import {
   craftedChildrenCursor,
   craftedRootsCursor,
 } from "./gql/reads/comments";
-import { dropSubredditInfo } from "./gql/reads/lookup";
+import { dropSubredditInfo, dropUserProfile } from "./gql/reads/lookup";
 import {
   notificationsPartialUrl,
   parseNotificationsPartial,
@@ -504,7 +505,7 @@ export interface RedditAdapterDeps {
   browser?: RedditBrowserBridge;
   account?: AccountRef;
   auth?: RedditAuth;
-  /** Multipart upload fetch (defaults to global fetch); injectable for tests. */
+  /** Multipart upload fetch (the app's is index.ts'; else global fetch). */
   uploadFetch?: RedditUploadFetch;
   /**
    * Plain fetch for public archive providers (Arctic Shift / PullPush) — NOT
@@ -1427,6 +1428,9 @@ export class RedditAdapter implements SourceAdapter {
     if (failed || !created) {
       const reason = /data-action-info-reason="([^"]*)"/.exec(html)?.[1];
       if (/NOT_AUTHENTICATED/.test(html)) throw new NotAuthenticatedError();
+      // Neither a refusal nor the comment: it may well be up (outbox.ts).
+      if (!failed)
+        throw new ParseError("Reddit didn't return the new comment.");
       throw new NotFoundError(
         `Reddit rejected the comment${reason ? `: ${reason}` : "."}`,
       );
@@ -1758,13 +1762,20 @@ export class RedditAdapter implements SourceAdapter {
     const g = this.gqlRoute;
     await this.write({
       ...w,
-      classic: (c) =>
-        this.apiPost("report", w, c, {
+      classic: async (c) => {
+        const res = await this.apiPost("report", w, c, {
           api_type: "json",
           thing_id: fullname,
           reason: (reason.trim() || rule || "other").slice(0, 100),
           rule_reason: rule || undefined,
-        }),
+        });
+        // A 200 all the same when Reddit didn't take it.
+        const errs = res?.json?.errors;
+        if (Array.isArray(errs) && errs.length)
+          throw new NotFoundError(
+            `Reddit rejected the report: ${errs[0]?.[1] ?? "unknown error"}`,
+          );
+      },
       // Last, and unverified signed in: the UI's WebView hand-off follows.
       gql:
         g &&
@@ -2120,15 +2131,22 @@ export class RedditAdapter implements SourceAdapter {
       ...more,
       endpoint: "multi",
       idempotent: true,
-      classic: async () =>
-        this.transport.request(`${BASE}/api/multi/${path}`, {
+      classic: async () => {
+        const out = await this.transport.request(`${BASE}/api/multi/${path}`, {
           method,
           requireAuth: true,
           auth: await this.signedInAuth(),
           body,
           parse: body ? "json" : "text",
           idempotent: true,
-        }),
+        });
+        // A removal answers with nothing. A web page is a wall in its place.
+        if (typeof out === "string" && /^\s*</.test(out))
+          throw new ParseError(
+            "Reddit sent a web page where data was expected.",
+          );
+        return out;
+      },
     });
   }
 
@@ -2335,7 +2353,25 @@ export class RedditAdapter implements SourceAdapter {
     });
     // The session's cached community still has the old subscription.
     if (g) dropSubredditInfo(this.gqlCtx("community"), name);
-    const community = await this.getCommunity(id);
+    // The change is made whatever becomes of this read (a private community
+    // just left, a followed profile): a failed one is never "couldn't join".
+    const community = await this.getCommunity(id).catch(
+      (): Community => ({
+        id,
+        dedupKey: rkey(name),
+        source: "reddit",
+        instance: REDDIT_INSTANCE,
+        name,
+        handle: `r/${name}`,
+        subscriberCount: 0,
+        subscription: subscribed ? "subscribed" : "none",
+        isNSFW: false,
+        isModerator: false,
+        postingRestrictedToMods: false,
+        permalinkRoute: communityRoute(name),
+        ext: { source: "reddit" },
+      }),
+    );
     // Reddit's own lists lag behind a change made through the app API, so
     // the community read back may not show it yet: the write's answer wins.
     if (!state) return community;
@@ -2537,7 +2573,7 @@ export class RedditAdapter implements SourceAdapter {
               });
               const postId = (out.post as { id?: string } | undefined)?.id;
               if (!postId)
-                throw new NotFoundError("Reddit didn't return the new post.");
+                throw new ParseError("Reddit didn't return the new post.");
               return postId;
             }
           : undefined,
@@ -2550,8 +2586,9 @@ export class RedditAdapter implements SourceAdapter {
         );
       throw e;
     });
+    // No error and no post: it may well be up, and the user is told so.
     if (!fullname && kind !== "image")
-      throw new NotFoundError("Reddit didn't return the new post.");
+      throw new ParseError("Reddit didn't return the new post.");
     const post = fullname
       ? await this.readBackPost(rid("post", fullname))
       : await this.awaitImageSubmission(sr, input.title, before, !!body);
@@ -2684,8 +2721,9 @@ export class RedditAdapter implements SourceAdapter {
           );
         }
         const thing = res?.json?.data?.things?.[0];
+        // No error and no comment: it may well be up (outbox.ts).
         if (!thing || thing.kind !== "t1")
-          throw new NotFoundError("Reddit didn't return the new comment.");
+          throw new ParseError("Reddit didn't return the new comment.");
         return mapPostedComment(thing.data, {
           postId: input.postId,
           parentId: parseId(input.parentId).nativeId.startsWith("t1_")
@@ -3212,6 +3250,8 @@ export class RedditAdapter implements SourceAdapter {
             blocked,
           )),
     });
+    // The app API's cached profile still says what it was.
+    if (g) dropUserProfile(this.gqlCtx("user"), name);
   }
 
   // --- Public-archive recovery ----------------------------------------------

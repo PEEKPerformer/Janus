@@ -8,9 +8,14 @@ import {
   NetworkError,
   NotAuthenticatedError,
   NotFoundError,
+  ParseError,
   RateLimitError,
 } from "../../core/errors";
-import { GqlRejectedError } from "../../sources/reddit/gql/errors";
+import {
+  GqlRejectedError,
+  GqlSchemaError,
+} from "../../sources/reddit/gql/errors";
+import { redirected, refused } from "../../sources/reddit/routeMarks";
 
 const lemmy = { source: "lemmy" as const, instance: "lemmy.ml" };
 
@@ -110,6 +115,19 @@ describe("writeErrorInfo (W15)", () => {
     expect(writeErrorInfo(new NotFoundError("gone")).kind).toBe("notFound");
   });
 
+  it("says it's a captcha Reddit wants, whichever class carries it", () => {
+    const captcha = new ForbiddenError(
+      "Reddit rejected the request: Reddit wants a captcha for it. Use reddit.com instead.",
+    );
+    for (const action of ["message", "comment", "post"] as const)
+      expect(writeErrorInfo(captcha, { source: "reddit", action })).toEqual({
+        message: "Reddit wants a captcha for it. Use reddit.com instead.",
+        kind: "other",
+        retryable: false,
+        signIn: false,
+      });
+  });
+
   it("a new post, comment or message that got no answer may exist", () => {
     const timedOut = new NetworkError("Network request timed out");
     expect(
@@ -148,6 +166,20 @@ describe("writeErrorInfo (W15)", () => {
         action: "post",
       }),
     ).toBe("The instance couldn't create the post");
+  });
+
+  it("an answer it can't read may stand for a comment that posted", () => {
+    const say = (e: Error) =>
+      writeErrorInfo(e, { source: "reddit", action: "comment" }).kind;
+    expect(say(new ParseError("a web page"))).toBe("mayHaveSent");
+    expect(say(new GqlSchemaError("CreateComment", "not_json"))).toBe(
+      "mayHaveSent",
+    );
+    // These never ran: it can be sent again.
+    expect(say(redirected(new ParseError("a login wall")))).toBe("other");
+    expect(
+      say(refused(new GqlSchemaError("CreateComment", "bad_variables"))),
+    ).toBe("other");
   });
 
   it("never offers a retry for a pending (already-made) submission", () => {

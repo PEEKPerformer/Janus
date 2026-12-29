@@ -26,7 +26,7 @@ import {
 } from "../../app/outbox";
 import { __setOffline } from "../../app/offline";
 import { Vote } from "../../core/vote";
-import { NetworkError } from "../../core/errors";
+import { NetworkError, ParseError } from "../../core/errors";
 import { buildId } from "../../core/ids";
 import type { SourceAdapter } from "../../core/adapter";
 import type { Comment, Post } from "../../core/model";
@@ -379,6 +379,23 @@ describe("PostScreen: queued replies and votes", () => {
     expect(listOutbox()).toHaveLength(0);
     expect(screen.queryByText("written on the plane")).toBeNull();
     alert.mockRestore();
+  });
+
+  it("one answered with something unreadable is never sent again by itself", async () => {
+    const submitComment = jest.fn(async () => {
+      throw new ParseError("Reddit sent a web page where data was expected.");
+    });
+    enqueueComment({
+      postId: post.id,
+      parentId: post.id,
+      markdown: "written on the plane",
+      postTitle: post.title,
+    });
+    const adapter = { account: me, submitComment } as unknown as SourceAdapter;
+    await drainOutbox(() => adapter);
+    await drainOutbox(() => adapter);
+    expect(submitComment).toHaveBeenCalledTimes(1);
+    expect(listOutbox()[0]).toMatchObject({ maybeSent: true });
   });
 
   it("a post vote queued earlier shows as cast and pending when the thread reopens", async () => {
