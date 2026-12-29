@@ -317,6 +317,19 @@ describe("FeedScreen after hours away", () => {
     },
   );
 
+  it("the pill counts only posts this feed would show", async () => {
+    let items = posts;
+    renderFeed(async (_, page) => ({ items: page.cursor ? [] : items }), {
+      filters: { ...DEFAULT_SETTINGS.filters, keywords: ["spoiler"] },
+    });
+    await screen.findByText("A local image post");
+    scrollTo(900);
+    items = [fresh(1), { ...fresh(2), title: "Finale spoiler" }, ...posts];
+    later(8 * 3600_000);
+    await comeBack();
+    expect(await screen.findByText("1 new post")).toBeTruthy();
+  });
+
   it("at the top but touched meanwhile: the card under the finger stays put", async () => {
     let answer: (p: Page<Post>) => void = () => {};
     let first = true;

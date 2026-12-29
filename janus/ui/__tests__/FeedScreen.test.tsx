@@ -1,5 +1,5 @@
 import React from "react";
-import { TextInput } from "react-native";
+import { Alert, TextInput } from "react-native";
 import {
   screen,
   fireEvent,
@@ -622,12 +622,13 @@ describe("FeedScreen — integration wiring", () => {
   });
 
   it("a signed-in source that fails shows the rest and a quiet banner, not an error", async () => {
+    const redditFeed = jest.fn(async () => {
+      throw new ForbiddenError();
+    });
     const adapters = makeAdapters({
       reddit: {
         account: signedInAccount("reddit"),
-        getFeed: async () => {
-          throw new ForbiddenError();
-        },
+        getFeed: redditFeed,
       } as any,
       lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
     });
@@ -642,6 +643,18 @@ describe("FeedScreen — integration wiring", () => {
     expect(await screen.findByText("A local image post")).toBeTruthy();
     expect(screen.getByTestId("feed-partial-failure")).toBeTruthy();
     expect(screen.queryByText("Access blocked")).toBeNull();
+
+    // Tapping it spells the problem out and offers another go.
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    fireEvent.press(screen.getByText(/^Reddit isn't loading/));
+    const [title, , buttons] = alert.mock.lastCall!;
+    alert.mockRestore();
+    expect(title).toBe("Some sources didn't load");
+    const before = redditFeed.mock.calls.length;
+    await act(async () =>
+      buttons!.find((b) => b.text === "Try again")!.onPress!(),
+    );
+    expect(redditFeed).toHaveBeenCalledTimes(before + 1);
 
     fireEvent.press(screen.getByTestId("feed-partial-failure-dismiss"));
     expect(screen.queryByTestId("feed-partial-failure")).toBeNull();

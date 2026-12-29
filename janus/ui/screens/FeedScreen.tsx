@@ -60,6 +60,7 @@ import { SplitDetailPane } from "./feed/SplitDetailPane";
 import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
+import { filterByFlair } from "../flairFilter";
 import { isFiltered } from "../postFilters";
 import { isSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
@@ -177,8 +178,11 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     manager,
     reddit: adapters.reddit,
     canSwap: swapGate.canSwap,
+    // Called when a page lands, so `flair` (below) is there by then.
     wouldShow: (p) =>
-      !isFiltered(p, settings) && !(settings.hideSeenPosts && isSeen(p.id)),
+      !isFiltered(p, settings) &&
+      !(settings.hideSeenPosts && isSeen(p.id)) &&
+      filterByFlair([p], flair.activeFlair).length > 0,
   });
   useFeedReturn({ navigation, rearm: swapGate.rearm, catchUp: feed.catchUp });
   const labels = deriveFeedLabels({ ...sel, ...src, feedScope });
@@ -340,6 +344,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
       redditGuestBlocked={failureBanner.redditGuestBlocked}
       count={failureBanner.count}
       onSignIn={() => requestLogin("reddit")}
+      onRetry={feed.refresh}
       onDismiss={failureBanner.dismiss}
     />
   ) : null;

@@ -1,9 +1,15 @@
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect } from "react";
+import { Pressable, StyleSheet } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 
 import { useTheme } from "../../theme";
 import { useAnnounce } from "../../a11y";
 import { playHaptic } from "../../haptics";
+import { SPRING } from "../../motion";
 import { JText } from "../../components/JText";
 import { Icon } from "../../components/Icon";
 import { SHADOW_COLOR } from "../../mediaColors";
@@ -24,8 +30,17 @@ export function NewPostsPill({
   const t = useTheme();
   const label = `${count} new ${count === 1 ? "post" : "posts"}`;
   useAnnounce(label);
+  // Drops in from under the header rather than blinking on over a card.
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    shown.value = withSpring(1, SPRING.snappy);
+  }, [shown]);
+  const dropIn = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    transform: [{ translateY: (shown.value - 1) * DROP }],
+  }));
   return (
-    <View style={styles.wrap} pointerEvents="box-none">
+    <Animated.View style={[styles.wrap, dropIn]} pointerEvents="box-none">
       <Pressable
         onPress={() => {
           playHaptic("selection");
@@ -55,9 +70,12 @@ export function NewPostsPill({
           {label}
         </JText>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
+
+/** How far the pill travels in, in points. */
+const DROP = 28;
 
 const styles = StyleSheet.create({
   wrap: {
