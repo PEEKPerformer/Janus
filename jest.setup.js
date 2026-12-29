@@ -145,6 +145,7 @@ jest.mock("expo-video", () => {
     play: jest.fn(),
     pause: jest.fn(),
     replace: jest.fn(),
+    replaceAsync: jest.fn(async () => {}),
     release: jest.fn(),
     addListener: jest.fn(() => ({ remove: jest.fn() })),
     muted: false,

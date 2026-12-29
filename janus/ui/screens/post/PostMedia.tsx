@@ -120,7 +120,15 @@ export function PostMedia({
         <InlineVideo
           key={post.id}
           uri={videoUri}
-          poster={imageUri ?? video?.thumbnailUrl}
+          fallbackUri={isHttpUrl(video?.url) ? video!.url : undefined}
+          poster={
+            imageUri ??
+            // The feed's rendition; `thumbnailUrl` is the source's smallest.
+            gridSource(video!, targetPixels(width - 32), {
+              offline,
+              packed: offline && isPackedPost(post.id),
+            })?.uri
+          }
           aspectRatio={video?.aspectRatio ?? 1.4}
           obscured={settingObscured}
           obscureLabel={obscureLabel}

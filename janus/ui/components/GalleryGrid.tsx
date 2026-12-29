@@ -60,6 +60,7 @@ import {
   type PreviewSource,
 } from "../galleryPlayback";
 import { PressableScale } from "./PressableScale";
+import { videoSource } from "./VideoSurface";
 import { JText } from "./JText";
 import { EmptyView, ListSkeleton } from "./StateViews";
 
@@ -831,7 +832,7 @@ function PreviewVideo({
   height: number;
   onReady: () => void;
 }) {
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useVideoPlayer(videoSource(uri), (p) => {
     p.muted = true;
     p.loop = true;
     // Never interrupts the user's music, never keeps the screen awake.

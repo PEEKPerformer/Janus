@@ -821,6 +821,7 @@ export const PostCard = React.memo(function PostCard({
             key={post.id}
             itemId={post.id}
             uri={videoUri!}
+            fallbackUri={isHttpUrl(video?.url) ? video!.url : undefined}
             poster={videoPoster}
             aspectRatio={clampRatio(video?.aspectRatio)}
             obscured={obscured}

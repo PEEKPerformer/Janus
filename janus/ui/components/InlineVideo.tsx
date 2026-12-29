@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer } from "expo-video";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
 import { useReduceMotion, isReduceMotionOn } from "../motion";
 import { noteUsage } from "../../app/usageStats";
 import { takeVoice, useOnStage } from "../mediaStage";
+import { usePackImage } from "../usePackImage";
+import { VideoSurface, videoSource } from "./VideoSurface";
 import {
   AUDIBLE_MIXING,
   holdPlaybackSession,
@@ -36,6 +38,7 @@ import {
  */
 export function InlineVideo({
   uri,
+  fallbackUri,
   poster,
   aspectRatio = 1.2,
   obscured = false,
@@ -46,6 +49,8 @@ export function InlineVideo({
 }: {
   /** HLS (.m3u8) or progressive mp4 URL. */
   uri: string;
+  /** The other rendition, tried when `uri` won't play. */
+  fallbackUri?: string;
   poster?: string;
   aspectRatio?: number;
   obscured?: boolean;
@@ -80,6 +85,8 @@ export function InlineVideo({
     if (active && !gif) noteUsage("videosPlayed");
   }, [active, gif]);
 
+  const still = usePackImage(isHttpUrl(poster) ? poster : undefined);
+
   // Something started by itself is never shown past a cover (the blur setting
   // turned on under a playing GIF).
   if (active && (!obscured || userStarted.current)) {
@@ -90,7 +97,14 @@ export function InlineVideo({
           { aspectRatio: ratio, borderRadius: t.radius.md },
         ]}
       >
-        <ActiveVideo uri={uri} muted={autoplay} gif={gif} itemId={itemId} />
+        <ActiveVideo
+          uri={uri}
+          fallbackUri={fallbackUri}
+          poster={poster}
+          muted={autoplay}
+          gif={gif}
+          itemId={itemId}
+        />
       </View>
     );
   }
@@ -112,9 +126,10 @@ export function InlineVideo({
         },
       ]}
     >
-      {isHttpUrl(poster) ? (
+      {still.uri && !still.missing ? (
         <Image
-          source={{ uri: poster }}
+          source={{ uri: still.uri }}
+          onError={still.onError}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           blurRadius={obscured ? 55 : 0}
@@ -153,17 +168,21 @@ export function InlineVideo({
 /** The mounted player — only ever rendered while watching. */
 function ActiveVideo({
   uri,
+  fallbackUri,
+  poster,
   muted = false,
   gif = false,
   itemId,
 }: {
   uri: string;
+  fallbackUri?: string;
+  poster?: string;
   muted?: boolean;
   gif?: boolean;
   itemId?: string;
 }) {
   const silent = muted || gif;
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useVideoPlayer(videoSource(uri), (p) => {
     p.loop = silent; // autoplayed (muted) clips and gifs loop
     p.muted = silent;
     // A muted clip must never stop the user's music.
@@ -238,12 +257,15 @@ function ActiveVideo({
   }, [standDown, player]);
 
   const video = (
-    <VideoView
+    <VideoSurface
       player={player}
+      uri={uri}
+      fallbackUri={fallbackUri}
+      poster={poster}
+      posterFit="cover"
+      playing={!standDown && !paused}
+      controls={!gif}
       style={StyleSheet.absoluteFill}
-      contentFit="contain"
-      fullscreenOptions={{ enable: !gif }}
-      nativeControls={!gif}
     />
   );
   if (!gif) return video;
