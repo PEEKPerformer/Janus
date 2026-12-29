@@ -72,6 +72,8 @@ function preview(media: any): any {
   if (!source) return undefined;
   const image: any = {
     source,
+    // Not in JSON's preview, but the same thing said about the same image.
+    alt_text: still.altText ? enc(still.altText) : undefined,
     resolutions: STILL_SIZES.map((k) => size(still[k])).filter(Boolean),
   };
   const mp4 = media?.animated?.mp4_source ?? media?.animated?.mp4_xxxlarge;
@@ -176,7 +178,7 @@ function gallery(node: any): { gallery_data?: any; media_metadata?: any } {
       items: items.map((it: any) => ({
         media_id: it.media.id ?? String(it.id),
         id: Number(it.id) || it.id,
-        caption: it.caption ?? undefined,
+        caption: it.caption ? enc(it.caption) : undefined,
         outbound_url: it.outboundUrl ?? undefined,
       })),
     },

@@ -175,6 +175,21 @@ describe("mapGqlPost matches the JSON route", () => {
     expect(post.thumbnail?.kind).toBe("gallery");
   });
 
+  it("a gallery's captions and links, and a picture's alt text", () => {
+    const n = structuredClone(node("t3_1xhsecz"));
+    n.gallery.items[0].caption = "Before &para; after";
+    n.gallery.items[0].outboundUrl = "https://shop.example/a?b=1&para=2";
+    const [first, second] = mapGqlPost(n).media;
+    expect(first).toMatchObject({
+      caption: "Before &para; after",
+      linkUrl: "https://shop.example/a?b=1&para=2",
+    });
+    expect(second).not.toHaveProperty("caption");
+    const image = structuredClone(node("t3_1xhfx4e"));
+    image.media.still.altText = "A carved pumpkin";
+    expect(mapGqlPost(image).media[0].alt).toBe("A carved pumpkin");
+  });
+
   it("a gallery with a body", () => {
     const n = node("t3_1xhty02");
     const post = mapGqlPost(n);

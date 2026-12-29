@@ -456,6 +456,77 @@ describe("where a link post leads", () => {
   });
 });
 
+describe("a gallery's captions and links", () => {
+  const image = (id: string, over: object = {}) => ({
+    [id]: {
+      id,
+      status: "valid",
+      e: "Image",
+      s: { u: `https://preview.redd.it/${id}.jpg?s=1`, x: 800, y: 600 },
+      p: [{ u: `https://preview.redd.it/${id}.jpg?w=108`, x: 108, y: 81 }],
+      ...over,
+    },
+  });
+  const gallery = (items: object[], media_metadata: object) =>
+    mapPost({
+      data: {
+        ...linkChild.data,
+        url: "https://www.reddit.com/gallery/g1",
+        is_gallery: true,
+        gallery_data: { items },
+        media_metadata,
+      },
+    }).media;
+
+  it("come with each picture", () => {
+    const [a, b, c] = gallery(
+      [
+        {
+          media_id: "a",
+          caption: "Before &amp; after ",
+          outbound_url: "https://shop.example/a",
+        },
+        { media_id: "b", caption: "", outbound_url: "javascript:alert(1)" },
+        { media_id: "c" },
+      ],
+      { ...image("c"), ...image("b"), ...image("a") },
+    );
+    expect(a).toMatchObject({
+      url: "https://preview.redd.it/a.jpg?s=1",
+      caption: "Before & after",
+      linkUrl: "https://shop.example/a",
+    });
+    for (const m of [b, c]) {
+      expect(m).not.toHaveProperty("caption");
+      expect(m).not.toHaveProperty("linkUrl");
+    }
+  });
+
+  it("in the gallery's order: small pictures and repeats kept, failed ones not", () => {
+    const urls = gallery(
+      [
+        { media_id: "a" },
+        { media_id: "tiny" },
+        { media_id: "gone" },
+        { media_id: "a" },
+      ],
+      {
+        // A picture inside the text, not in the gallery.
+        ...image("intext"),
+        ...image("a"),
+        // Reddit makes no smaller sizes of a picture under 108 px.
+        ...image("tiny", { p: undefined }),
+        gone: { id: "gone", status: "failed" },
+      },
+    ).map((m) => m.url);
+    expect(urls).toEqual([
+      "https://preview.redd.it/a.jpg?s=1",
+      "https://preview.redd.it/tiny.jpg?s=1",
+      "https://preview.redd.it/a.jpg?s=1",
+    ]);
+  });
+});
+
 describe("rawPlaylist", () => {
   it("asks for a v.redd.it playlist by its uncached name, without the query", () => {
     expect(

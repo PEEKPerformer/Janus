@@ -211,6 +211,7 @@ export function extractMedia(data: any): ExtractedMedia {
         width: r.width,
         height: r.height,
       }));
+      const alt = img.alt_text ? { alt: decode(img.alt_text) } : {};
       const source = img.source
         ? {
             uri: decode(img.source.url),
@@ -236,6 +237,7 @@ export function extractMedia(data: any): ExtractedMedia {
           variants: variants.length ? variants : undefined,
           isGif: true,
           isNSFW,
+          ...alt,
         });
         continue;
       }
@@ -251,6 +253,7 @@ export function extractMedia(data: any): ExtractedMedia {
           videoItem.variants = variants;
         if (!videoItem.aspectRatio && source.width && source.height)
           videoItem.aspectRatio = source.width / source.height;
+        Object.assign(videoItem, alt);
         continue;
       }
       media.push({
@@ -265,19 +268,25 @@ export function extractMedia(data: any): ExtractedMedia {
         thumbnailUrl: variants[0]?.uri,
         variants,
         isNSFW,
+        ...alt,
       });
     }
   }
 
-  // Gallery (media_metadata ordered by gallery_data).
+  // Gallery: gallery_data's items, in order, each with its asset in
+  // media_metadata (which also lists pictures inside the text). A picture
+  // that failed or is still processing has no sizes and no source.
   const galleryItems = data.gallery_data?.items;
   if (galleryItems?.length && data.media_metadata) {
-    const order: Record<string, number> = {};
-    galleryItems.forEach((it: any, i: number) => (order[it.media_id] = i));
-    const entries = Object.values<any>(data.media_metadata)
-      .filter((m: any) => m.p)
-      .sort((a: any, b: any) => (order[a.id] ?? 0) - (order[b.id] ?? 0));
-    for (const m of entries) {
+    for (const item of galleryItems) {
+      const m = data.media_metadata[item?.media_id];
+      if (!m) continue;
+      const caption = item.caption ? decode(item.caption).trim() : "";
+      const linkUrl = httpUrl(item.outbound_url);
+      const said = {
+        ...(caption && { caption }),
+        ...(linkUrl && { linkUrl }),
+      };
       const sizes = (m.p ?? []).map((p: any) => ({
         uri: decode(p.u),
         width: p.x,
@@ -297,6 +306,7 @@ export function extractMedia(data: any): ExtractedMedia {
           variants: sizes,
           isGif: true,
           isNSFW,
+          ...said,
         });
         continue;
       }
@@ -314,6 +324,7 @@ export function extractMedia(data: any): ExtractedMedia {
         thumbnailUrl: sizes[0]?.uri,
         variants: sizes,
         isNSFW,
+        ...said,
       });
     }
   }
