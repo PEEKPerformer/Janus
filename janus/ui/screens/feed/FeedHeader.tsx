@@ -156,7 +156,7 @@ export function FeedHeader({
           : onOpenDrawerSearch
       }
       titleAccessibilityLabel={
-        listOnly
+        listOnly && caps.titleAction === "about"
           ? undefined
           : `${title}, ${subtitleA11y ?? subtitle}. ${
               caps.titleAction === "about"

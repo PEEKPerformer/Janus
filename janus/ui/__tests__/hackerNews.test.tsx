@@ -284,6 +284,13 @@ describe("a section", () => {
     expect(screen.queryByLabelText(/New post|Compose/)).toBeNull();
   });
 
+  it("is a list even if feeds open as a gallery: it has no pictures", async () => {
+    mount(feed(await section("ask")), {
+      settings: { defaultFeedView: "gallery" },
+    });
+    expect(await screen.findByText(ASK)).toBeTruthy();
+  });
+
   it("opens from the drawer in place, like a community", async () => {
     mount(feed(), { lemmy: { getFeed: lemmyFeed } });
     expect(await screen.findByText(lemmyPost.title)).toBeTruthy();
@@ -333,6 +340,8 @@ describe("a section", () => {
       } as unknown as MoreMenuInput).map((i) => i.label);
     expect(labels([])).toContain("Share");
     expect(labels([])).not.toContain("About");
+    expect(labels([])).toContain("Compact");
+    expect(labels([])).not.toContain("Gallery");
     expect(labels([]).some((l) => l.startsWith("Mute"))).toBe(false);
     expect(labels(communityMuteIdsFor(filters, ask))).toContain(
       "Unmute Ask HN",

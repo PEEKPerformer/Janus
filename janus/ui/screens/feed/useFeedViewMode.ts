@@ -72,7 +72,9 @@ export function useFeedViewMode({
   const own = viewKey
     ? (views[viewKey] ?? peekCommunityView(viewKey))
     : homeFeedView;
-  const viewMode: ViewMode = own ?? defaultFeedView ?? "list";
+  // Hacker News has no pictures: its gallery would be an empty grid.
+  const viewMode: ViewMode =
+    community?.source === "hn" ? "list" : (own ?? defaultFeedView ?? "list");
   const applyView = useCallback(
     (next: ViewMode) => {
       if (viewKey) {

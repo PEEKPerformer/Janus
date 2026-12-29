@@ -151,14 +151,19 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
       testID: "feed-layout-compact",
       onPress: () => chooseLayout("compact"),
     },
-    {
-      label: "Gallery",
-      icon: "grid-outline",
-      selected: layout === "gallery",
-      hint: "Feed layout",
-      testID: "feed-layout-gallery",
-      onPress: () => chooseLayout("gallery"),
-    },
+    // Hacker News has no pictures to fill one with.
+    ...(community?.source === "hn"
+      ? []
+      : [
+          {
+            label: "Gallery",
+            icon: "grid-outline" as const,
+            selected: layout === "gallery",
+            hint: "Feed layout",
+            testID: "feed-layout-gallery",
+            onPress: () => chooseLayout("gallery"),
+          },
+        ]),
     {
       label: "Hide read posts",
       icon: "checkmark-done-outline",
