@@ -619,6 +619,19 @@ describe("RedditAdapter writes", () => {
     expect(calls[0].form).toMatchObject({ to: "bob", text: "yo" });
   });
 
+  it("sendMessage throws when Reddit answers 200 with a refusal", async () => {
+    const { adapter } = authedWriteAdapter({
+      "/api/compose": {
+        json: {
+          errors: [["USER_DOESNT_EXIST", "that user doesn't exist", "to"]],
+        },
+      },
+    });
+    await expect(
+      adapter.sendMessage({ to: rid("user", "bobb"), markdown: "yo" }),
+    ).rejects.toThrow("Reddit rejected the message: that user doesn't exist");
+  });
+
   it("search returns posts from /search", async () => {
     const listing = {
       kind: "Listing",

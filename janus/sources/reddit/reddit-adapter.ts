@@ -3504,13 +3504,21 @@ export class RedditAdapter implements SourceAdapter {
     const w = { endpoint: "compose", idempotent: false } as const;
     await this.write({
       ...w,
-      classic: (c) =>
-        this.apiPost("compose", w, c, {
+      classic: async (c) => {
+        const res = await this.apiPost("compose", w, c, {
           api_type: "json",
           to: parseId(input.to).nativeId,
           subject: input.subject?.trim().slice(0, 100) || "message",
           text: input.markdown,
-        }),
+        });
+        // A 200 all the same: nobody by that name, or they don't take
+        // messages from you.
+        const errs = res?.json?.errors;
+        if (Array.isArray(errs) && errs.length)
+          throw new NotFoundError(
+            `Reddit rejected the message: ${errs[0]?.[1] ?? "unknown error"}`,
+          );
+      },
     });
   }
   /** Raw `/message/messages` thread listing → flat, mapped DirectMessage[]. */
