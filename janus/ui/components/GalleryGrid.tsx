@@ -10,6 +10,8 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -173,6 +175,7 @@ export function GalleryGrid({
   ListFooterComponent,
   emptyComponent,
   contentBottomInset = 24,
+  onScroll,
 }: {
   posts: Post[];
   onPressPost: (post: Post) => void;
@@ -209,6 +212,7 @@ export function GalleryGrid({
   /** Replaces "No images in this feed" (e.g. your filters hid every post). */
   emptyComponent?: React.ReactElement | null;
   contentBottomInset?: number;
+  onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const { settings } = useSettings();
   const offline = useOffline();
@@ -223,7 +227,7 @@ export function GalleryGrid({
   const cells = useMemo(() => galleryCells(posts), [posts]);
   const listRef = useRef<FlashListRef<GalleryCell>>(null);
   // "Your Janus": distance scrolled + posts that came into view.
-  const odometer = useScrollOdometer("gallery");
+  const odometer = useScrollOdometer("gallery", onScroll);
   const countSeen = useViewableCounter<GalleryCell>(
     (c) => c.post.id,
     (c) => notePostsSeen(c.post.source),

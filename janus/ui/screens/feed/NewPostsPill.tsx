@@ -2,6 +2,8 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { useTheme } from "../../theme";
+import { useAnnounce } from "../../a11y";
+import { playHaptic } from "../../haptics";
 import { JText } from "../../components/JText";
 import { Icon } from "../../components/Icon";
 import { SHADOW_COLOR } from "../../mediaColors";
@@ -21,10 +23,14 @@ export function NewPostsPill({
 }) {
   const t = useTheme();
   const label = `${count} new ${count === 1 ? "post" : "posts"}`;
+  useAnnounce(label);
   return (
     <View style={styles.wrap} pointerEvents="box-none">
       <Pressable
-        onPress={onPress}
+        onPress={() => {
+          playHaptic("selection");
+          onPress();
+        }}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint="Shows the latest posts at the top"

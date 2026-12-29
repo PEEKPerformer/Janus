@@ -20,7 +20,7 @@ import {
   reportConnectivityFailure,
   reportConnectivitySuccess,
 } from "../app/offline";
-import { JanusError } from "../core/errors";
+import { GatedContentError, JanusError } from "../core/errors";
 import { runAtPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
@@ -29,6 +29,7 @@ import { hasSeenHint, subscribeHints } from "../app/hints";
 import {
   AggregateFeedError,
   isFeedConnectivityError,
+  rateLimitInfo,
   type SourceFailure,
 } from "./feedFailures";
 
@@ -306,6 +307,18 @@ export interface FeedState<T> {
   morePaused?: boolean;
   /** `loadMore` because the reader asked: starts a fresh automatic run. */
   loadMoreNow?: () => void;
+  /**
+   * The reader came back to this feed (the app returned to the foreground, a
+   * post on top was closed). If its latest page 1 is past the cache's
+   * `freshMs`, refetch it behind the list; an error screen tries again.
+   * Costs nothing otherwise, and nothing without `cache`.
+   */
+  catchUp?: () => void;
+  /**
+   * `refresh` without the spinner: the list stays put, and `canSwap` decides
+   * whether the fresh page replaces it or waits behind {@link applyPending}.
+   */
+  refreshQuietly?: () => void;
   /** Showing the disk-cached page 1 (not yet replaced by a fresh fetch). */
   fromCache?: boolean;
   /** A background refetch of page 1 is in flight over the cached page. */
@@ -338,6 +351,8 @@ export interface FeedState<T> {
  *   user isn't engaged (default: always), it replaces the list; otherwise it's
  *   held (`pendingCount`/`applyPending`) so nothing moves under the reader.
  * - Every successful page-1 fetch writes through. `key: null` disables it.
+ * - A list left on screen goes stale too: `catchUp()` applies the same rules
+ *   to it when the reader returns after `freshMs`.
  */
 export interface FeedPageCacheOptions<T> {
   cache: SwrCache;
@@ -347,6 +362,11 @@ export interface FeedPageCacheOptions<T> {
   paintStale?: boolean;
   /** Item identity, for "new posts" counting and load-more de-duplication. */
   keyOf: (item: T) => string;
+  /**
+   * Would the list show this item? Fresh posts the reader's filters hide
+   * aren't counted as new. Default: yes.
+   */
+  wouldShow?: (item: T) => boolean;
   /**
    * May fresh data replace the painted cache right now? Default: yes —
    * unless the reader has already loaded more pages past the cached one
@@ -396,6 +416,9 @@ function readCachedPage<T>(
  */
 export const AUTO_CHAIN_GAP_MS = 1000;
 export const MAX_AUTO_CHAIN = 3;
+
+/** An error screen isn't retried by `catchUp` within this long of failing. */
+export const CATCH_UP_RETRY_MS = 60_000;
 
 /** What to persist as page 1: the page's own cache cursor when it has one
  * (aggregate feeds: a failed source is cached as "retry", not exhausted). */
@@ -513,6 +536,8 @@ export function useFeed<T>(
   surfaceRef.current = analyticsSurface;
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const errorRef = useRef(error);
+  errorRef.current = error;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   // The cache key this generation reads/writes, and its unpainted stale page.
@@ -523,6 +548,10 @@ export function useFeed<T>(
   // cursor — whose page the landing revalidation would then throw away.
   const revalidation = useRef<Promise<void> | null>(null);
   const moreQueued = useRef(false);
+  // When the latest page 1 was fetched (the cached one's time while that's
+  // what is showing; a held page counts), and when the last attempt failed.
+  const fetchedAt = useRef(0);
+  const failedAt = useRef(0);
   // Pages appended past page 1 since the list was (re)built.
   const extraPages = useRef(0);
   // Runaway auto-pagination guard (see AUTO_CHAIN_GAP_MS).
@@ -559,7 +588,11 @@ export function useFeed<T>(
   }, []);
 
   const run = useCallback(
-    async (mode: "initial" | "refresh" | "more" | "revalidate") => {
+    async (
+      mode: "initial" | "refresh" | "more" | "revalidate",
+      /** A revalidation the reader asked for: say so if it fails. */
+      asked = false,
+    ) => {
       if (mode === "more") {
         if (moreQueued.current) return;
         let waited = false;
@@ -624,6 +657,7 @@ export function useFeed<T>(
         const done = new Promise<void>((r) => (settle = r));
         revalidation.current = done;
         setRevalidating(true);
+        setRefreshError(undefined);
         try {
           // Refreshing what's on screen behind a painted cache: `visible`
           // tier of the request budget (behind the reader's own requests).
@@ -636,6 +670,7 @@ export function useFeed<T>(
           if (key && cacheRef.current)
             cacheRef.current.cache.write(key, cacheablePage(page), Date.now());
           if (gen !== genRef.current) return;
+          fetchedAt.current = Date.now();
           const canSwap =
             cacheRef.current?.canSwap?.() ?? extraPages.current === 0;
           if (canSwap) {
@@ -643,10 +678,12 @@ export function useFeed<T>(
             return;
           }
           // The reader is engaged: hold the fresh page, count what's new.
-          const keyOf = cacheRef.current?.keyOf;
+          const { keyOf, wouldShow } = cacheRef.current ?? {};
           const have = new Set(keyOf ? itemsRef.current.map(keyOf) : []);
           const count = keyOf
-            ? page.items.filter((i) => !have.has(keyOf(i))).length
+            ? page.items.filter(
+                (i) => !have.has(keyOf(i)) && (wouldShow?.(i) ?? true),
+              ).length
             : 0;
           setPending(count > 0 ? { page, count } : null);
           setRevalidating(false);
@@ -654,7 +691,13 @@ export function useFeed<T>(
           reportOutcome(e);
           report(null, e);
           // The cached page stays; load-more / pull-to-refresh still work.
-          if (gen === genRef.current) setRevalidating(false);
+          if (gen !== genRef.current) return;
+          setRevalidating(false);
+          // Behind a page from minutes ago that's not worth a word. Behind
+          // last night's, the reader should know it isn't this morning's.
+          const freshMs = cacheRef.current?.freshMs ?? Infinity;
+          if (asked || Date.now() - fetchedAt.current >= freshMs)
+            setRefreshError(e instanceof Error ? e : new Error(String(e)));
         } finally {
           if (revalidation.current === done) revalidation.current = null;
           settle();
@@ -683,6 +726,7 @@ export function useFeed<T>(
         if (key && cacheRef.current)
           cacheRef.current.cache.write(key, cacheablePage(page), Date.now());
         if (gen !== genRef.current) return; // stale generation — discard
+        if (mode !== "more") fetchedAt.current = Date.now();
         extraPages.current = mode === "more" ? extraPages.current + 1 : 0;
         cursorRef.current = page.nextCursor;
         atEndRef.current = page.nextCursor === undefined;
@@ -722,6 +766,7 @@ export function useFeed<T>(
         report(null, e);
         if (gen !== genRef.current) return;
         const err = e instanceof Error ? e : new Error(String(e));
+        if (mode !== "more") failedAt.current = Date.now();
         // A stale cached page beats an error screen (never over a list).
         const stale = mode === "initial" ? staleRef.current : null;
         if (mode === "more") setLoadMoreError(err);
@@ -775,6 +820,7 @@ export function useFeed<T>(
         bootPending.current = false;
         const hit =
           first && bootHit ? bootHit : readCachedPage(cacheRef.current);
+        fetchedAt.current = hit ? Date.now() - hit.ageMs : 0;
         if (hit?.paint) {
           // Paint page 1 from disk now; refetch it behind the scenes.
           cursorRef.current = hit.page.nextCursor;
@@ -822,6 +868,28 @@ export function useFeed<T>(
     lastMoreEnd.current = -Infinity;
     return run("more");
   }, [run]);
+  const refreshQuietly = useCallback(() => {
+    if (inFlight.current || revalidation.current) return;
+    void run("revalidate", true);
+  }, [run]);
+  const catchUp = useCallback(() => {
+    const c = cacheRef.current;
+    // Not this list's cache yet (its reload is about to run), or none at all
+    // (offline: the pack doesn't go stale by itself).
+    if (!c?.key || c.key !== keyRef.current) return;
+    if (inFlight.current || moreQueued.current || revalidation.current) return;
+    const now = Date.now();
+    const failed = errorRef.current;
+    if (failed && itemsRef.current.length === 0) {
+      // A gate needs an answer, not a retry; a rate limit needs its wait.
+      if (failed instanceof GatedContentError) return;
+      const wait = (rateLimitInfo(failed)?.retryAfterSeconds ?? 0) * 1000;
+      if (now - failedAt.current >= Math.max(CATCH_UP_RETRY_MS, wait))
+        resetAndLoad("refresh");
+      return;
+    }
+    if (now - fetchedAt.current >= c.freshMs) void run("revalidate");
+  }, [run, resetAndLoad]);
   const applyPending = useCallback(() => {
     const held = pendingRef.current;
     if (!held) return;
@@ -843,6 +911,8 @@ export function useFeed<T>(
     loadMore,
     morePaused,
     loadMoreNow,
+    catchUp,
+    refreshQuietly,
     fromCache,
     revalidating,
     pendingCount: pending?.count ?? 0,

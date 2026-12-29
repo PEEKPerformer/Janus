@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 import { patchCachedFeedPosts } from "../../../app/feedCache";
+import { onForeground } from "../../../app/foregroundClock";
 import type { Post } from "../../../core/model";
 import type { ViewMode, VoteOverlay } from "./types";
 
@@ -13,18 +14,22 @@ export interface FeedSwapGate {
   canSwap: () => boolean;
   /** The list's scroll handler (tracks the offset; no re-renders). */
   onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
-  /** Any touch on the feed body (the grid has no scroll callback). */
+  /** Any touch on the feed body: a finger is there, nothing may move. */
   onTouchStart: () => void;
   /** A new list is on screen (another feed, or a held page applied). */
   reset: () => void;
+  /** The reader just came back, or asked for fresh posts: earlier touches
+   * don't count. The scroll offset does. */
+  rearm: () => void;
 }
 
 /**
  * When the disk-cached page 1 is on screen and the fresh one lands, swap it
  * in only if nobody's reading yet: the screen is focused (not under a pushed
- * post or the Reel) and the list is still at the top — for the grid, which
- * reports no scroll offset, untouched. Otherwise the fresh page is held
- * behind the "N new posts" pill. Refs only: nothing here re-renders.
+ * post or the Reel), the list is still at the top, and it hasn't been touched
+ * since it appeared (a swap a second after launch would change the card under
+ * the finger). Otherwise the fresh page is held behind the "N new posts"
+ * pill. Refs only: nothing here re-renders.
  */
 export function useFeedSwapGate(
   navigation: { isFocused?: () => boolean },
@@ -32,15 +37,15 @@ export function useFeedSwapGate(
 ): FeedSwapGate {
   const scrollY = useRef(0);
   const touched = useRef(false);
-  const latest = useRef({ navigation, viewMode });
-  latest.current = { navigation, viewMode };
-  const canSwap = useCallback(() => {
-    const { navigation: nav, viewMode: mode } = latest.current;
-    if (typeof nav.isFocused === "function" && !nav.isFocused()) return false;
-    return mode === "gallery"
-      ? !touched.current
-      : scrollY.current <= SWAP_TOP_SLOP;
-  }, []);
+  const latest = useRef(navigation);
+  latest.current = navigation;
+  const canSwap = useCallback(
+    () =>
+      isFocused(latest.current) &&
+      !touched.current &&
+      scrollY.current <= SWAP_TOP_SLOP,
+    [],
+  );
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollY.current = e.nativeEvent.contentOffset.y;
   }, []);
@@ -51,12 +56,63 @@ export function useFeedSwapGate(
     scrollY.current = 0;
     touched.current = false;
   }, []);
-  return { canSwap, onScroll, onTouchStart, reset };
+  const rearm = useCallback(() => {
+    touched.current = false;
+  }, []);
+  // List ⇄ gallery is a different list, mounted at its top.
+  useEffect(() => reset(), [viewMode, reset]);
+  return { canSwap, onScroll, onTouchStart, reset, rearm };
+}
+
+type Focusable = { isFocused?: () => boolean };
+const isFocused = (nav: Focusable) =>
+  typeof nav.isFocused !== "function" || nav.isFocused();
+
+/**
+ * Coming back to a feed that's been sitting there: the phone was locked
+ * overnight with Janus in memory, or a long thread was open on top. The feed
+ * catches up (one request, only past FEED_FRESH_MS), silently if it's still
+ * at the top, else behind the "N new posts" pill.
+ *
+ * Only the screen being looked at asks when the app returns; the ones under
+ * it ask when you get back to them, so a stack of feeds never fires several
+ * Reddit requests at once.
+ */
+export function useFeedReturn({
+  navigation,
+  rearm,
+  catchUp,
+}: {
+  navigation: Focusable & {
+    addListener?: (event: "focus", fn: () => void) => () => void;
+  };
+  rearm: () => void;
+  catchUp: (() => void) | undefined;
+}): void {
+  const latest = useRef({ rearm, catchUp });
+  latest.current = { rearm, catchUp };
+  useEffect(() => {
+    const offForeground = onForeground(() => {
+      if (!isFocused(navigation)) return;
+      latest.current.rearm();
+      latest.current.catchUp?.();
+    });
+    // No rearm here: closing a post you opened from this list isn't a fresh
+    // look at it, so new posts wait in the pill.
+    const offFocus = navigation.addListener?.("focus", () =>
+      latest.current.catchUp?.(),
+    );
+    return () => {
+      offForeground();
+      offFocus?.();
+    };
+  }, [navigation]);
 }
 
 /**
  * Keeps the feed's disk cache honest while it's on screen:
- * - a new list (`listGen`) re-arms the swap gate (it starts at the top);
+ * - a new list (`listGen`, or one that replaces the skeleton) re-arms the
+ *   swap gate (it starts at the top);
  * - a swipe vote/save is written into the cached page 1, so a relaunch
  *   within the TTL doesn't resurrect the old vote before revalidation.
  * Called after the feed and vote overlay exist; its effects run last.
@@ -64,16 +120,18 @@ export function useFeedSwapGate(
 export function useFeedCacheSync({
   cacheKey,
   listGen,
+  loading,
   gate,
   voteOverlay,
 }: {
   cacheKey: string | null;
   listGen: number | undefined;
+  loading?: boolean;
   gate: FeedSwapGate;
   voteOverlay: Record<string, VoteOverlay>;
 }): void {
   const { reset } = gate;
-  useEffect(() => reset(), [listGen, cacheKey, reset]);
+  useEffect(() => reset(), [listGen, cacheKey, loading, reset]);
 
   const written = useRef<Record<string, VoteOverlay>>({});
   useEffect(() => {

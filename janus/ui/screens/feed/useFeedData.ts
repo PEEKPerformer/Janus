@@ -48,6 +48,8 @@ export interface FeedDataInput {
    * now (the reader isn't engaged)? Omitted = always.
    */
   canSwap?: () => boolean;
+  /** Do the reader's filters let this post through ("N new posts" counts)? */
+  wouldShow?: (p: Post) => boolean;
 }
 
 export interface FeedData extends FeedState<Post> {
@@ -92,6 +94,7 @@ export function useFeedData({
   manager,
   reddit,
   canSwap,
+  wouldShow,
 }: FeedDataInput): FeedData {
   // Feed-blend weights — only bites when the pool actually mixes Reddit + Lemmy.
   const mixWeight = (source: SourceAdapter["source"]): number => {
@@ -246,6 +249,7 @@ export function useFeedData({
       freshMs: FEED_FRESH_MS,
       revalidateAfterMs: FEED_REVALIDATE_MIN_MS,
       keyOf: postKey,
+      wouldShow,
       canSwap,
     },
   );

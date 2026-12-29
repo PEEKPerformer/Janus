@@ -99,7 +99,7 @@ export interface FeedBodyProps {
   hidden?: HiddenPosts;
   /**
    * The page-1 cache's swap gate: how far the list is scrolled, and whether
-   * the grid was touched (see useFeedSwapGate).
+   * it was touched (see useFeedSwapGate).
    */
   engagement?: {
     onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -283,6 +283,7 @@ export function FeedBody({
           ListFooterComponent={footer}
           emptyComponent={emptyReason}
           contentBottomInset={bottomInset}
+          onScroll={engagement?.onScroll}
         />
         {pill}
       </View>

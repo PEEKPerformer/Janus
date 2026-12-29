@@ -26,7 +26,11 @@ import { useFeedSidebar } from "./feed/useFeedSidebar";
 import { useFeedSort } from "./feed/useFeedSort";
 import { useFeedViewMode } from "./feed/useFeedViewMode";
 import { useFeedData } from "./feed/useFeedData";
-import { useFeedCacheSync, useFeedSwapGate } from "./feed/useFeedCache";
+import {
+  useFeedCacheSync,
+  useFeedReturn,
+  useFeedSwapGate,
+} from "./feed/useFeedCache";
 import { useCommunityFollow } from "./feed/useCommunityFollow";
 import { useDownvotePermissions } from "./feed/useDownvotePermissions";
 import { useFeedLocalStores } from "./feed/useFeedLocalStores";
@@ -54,6 +58,8 @@ import { SplitDetailPane } from "./feed/SplitDetailPane";
 import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
+import { isFiltered } from "../postFilters";
+import { isSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
 import { InboxDigestCard } from "../components/InboxDigestCard";
 
@@ -162,7 +168,10 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     manager,
     reddit: adapters.reddit,
     canSwap: swapGate.canSwap,
+    wouldShow: (p) =>
+      !isFiltered(p, settings) && !(settings.hideSeenPosts && isSeen(p.id)),
   });
+  useFeedReturn({ navigation, rearm: swapGate.rearm, catchUp: feed.catchUp });
   const labels = deriveFeedLabels({ ...sel, ...src, feedScope });
 
   const follow = useCommunityFollow(community, communityAdapter);
@@ -265,7 +274,12 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // A refresh that failed outright, over posts that are still there: a toast.
   useRefreshFailure({
     error: feed.refreshError,
-    retry: feed.refresh,
+    // Quietly: a pull-to-refresh spinner started from here would shove a
+    // scrolled list down, then cut it back to page 1.
+    retry: () => {
+      swapGate.rearm();
+      feed.refreshQuietly?.();
+    },
     navigation,
   });
   // At most one promo card (root-only, except the gallery offer).
@@ -282,6 +296,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   useFeedCacheSync({
     cacheKey: feed.cacheKey,
     listGen: feed.listGen,
+    loading: feed.loading,
     gate: swapGate,
     voteOverlay: votes.voteOverlay,
   });
