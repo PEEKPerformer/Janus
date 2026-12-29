@@ -87,10 +87,16 @@ describe("parseBlocks", () => {
       type: "paragraph",
       text: "A paragraph line one line two",
     });
-    expect(blocks[2]).toEqual({ type: "quote", text: "a quote" });
+    expect(blocks[2]).toEqual({
+      type: "quote",
+      blocks: [{ type: "paragraph", text: "a quote" }],
+    });
     expect(blocks[3]).toEqual({
       type: "list",
-      items: ["one", "two"],
+      items: [
+        [{ type: "paragraph", text: "one" }],
+        [{ type: "paragraph", text: "two" }],
+      ],
       ordered: false,
     });
     expect(blocks[4]).toEqual({ type: "code", text: "code();" });
@@ -101,7 +107,10 @@ describe("parseBlocks", () => {
     const blocks = parseBlocks("1. first\n2. second");
     expect(blocks[0]).toEqual({
       type: "list",
-      items: ["first", "second"],
+      items: [
+        [{ type: "paragraph", text: "first" }],
+        [{ type: "paragraph", text: "second" }],
+      ],
       ordered: true,
     });
   });

@@ -1,249 +1,84 @@
 /**
- * A small, dependency-free markdown renderer. Both sources feed it markdown
- * (Reddit selftext + Lemmy content are both markdown), so one renderer serves
- * the whole app. Handles paragraphs, headings, blockquotes, bullet/numbered
- * lists, fenced code, GFM pipe tables, and inline bold/italic/strikethrough/
- * code/links/images, Reddit `>!spoilers!<` and `^superscript`. Parser
- * functions are exported for unit testing.
+ * The markdown renderer for both networks' posts, comments and messages.
+ * janus/ui/markdownParser.ts reads the text (one parser for both dialects),
+ * this file draws it: paragraphs, headings, nested quotes and lists, code,
+ * tables, spoilers, links and pictures. The spoken and copied forms live in
+ * janus/ui/markdownText.ts; both are re-exported here for their callers.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  ActionSheetIOS,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import * as Clipboard from "expo-clipboard";
 import { radius, useTheme, withAlpha, type Theme } from "../theme";
-import { openLink, openExternal, isHttpUrl } from "../links";
+import { openLink, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { playHaptic } from "../haptics";
-import { ActionSheet } from "./ActionSheet";
-import { showToast } from "./Toast";
+import {
+  blocksOf,
+  tokensOf,
+  type Block,
+  type InlineToken,
+} from "../markdownParser";
+import {
+  flattenForPreview,
+  tableA11yHeader,
+  tableA11yRow,
+} from "../markdownText";
+import { Icon } from "./Icon";
+import { showLinkMenu } from "./LinkMenu";
+import { MarkdownImage } from "./MarkdownImage";
 
-export type InlineToken =
-  | { type: "text"; content: string }
-  | { type: "bold"; content: string }
-  | { type: "italic"; content: string }
-  | { type: "strike"; content: string }
-  | { type: "superscript"; content: string }
-  | { type: "spoiler"; content: string }
-  | { type: "code"; content: string }
-  | { type: "link"; content: string; url: string }
-  // Lemmy/Hexbear custom emoji: `![shortcode](url "emoji shortcode")`.
-  | { type: "emoji"; content: string; url: string }
-  // Any other markdown image `![alt](url)`.
-  | { type: "image"; content: string; url: string };
-
-// Image `![alt](url "title")` is matched FIRST (its leading `!` precedes the
-// link `[..](..)` form). Underscore emphasis is intentionally NOT supported so
-// snake_case identifiers don't italicize mid-word. Bare URLs greedily match to
-// whitespace, then trailing punctuation / unbalanced parens are trimmed off.
-// Trailing groups (7-9) add GFM strikethrough, Reddit `>!spoiler!<`, and
-// Reddit superscript `^(text)` / `^word`.
-const INLINE_RE =
-  /(!\[[^\]]*\]\([^)]+\))|(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)]+\))|(\*[^*\s][^*]*\*)|(https?:\/\/[^\s]+)|(~~[^~]+~~)|(>!.+?!<)|(\^\([^)]+\)|\^[^\s)]+)/g;
-
-/** Split an image's inner `(url "optional title")` into url + title. */
-function parseImageInner(inner: string): { url: string; title?: string } {
-  const m = /^(\S+)(?:\s+"([^"]*)")?\s*$/.exec(inner.trim());
-  if (!m) return { url: inner.trim() };
-  return { url: m[1], title: m[2] };
-}
-
-function trimBareUrl(raw: string): string {
-  let url = raw.replace(/[.,;:!?]+$/, "");
-  while (
-    url.endsWith(")") &&
-    url.split("(").length - 1 < url.split(")").length - 1
-  ) {
-    url = url.slice(0, -1);
-  }
-  return url;
-}
-
-export function tokenizeInline(text: string): InlineToken[] {
-  const tokens: InlineToken[] = [];
-  let last = 0;
-  let m: RegExpExecArray | null;
-  INLINE_RE.lastIndex = 0;
-  while ((m = INLINE_RE.exec(text)) !== null) {
-    if (m.index > last)
-      tokens.push({ type: "text", content: text.slice(last, m.index) });
-    const raw = m[0];
-    if (m[1]) {
-      const img = /!\[([^\]]*)\]\(([^)]+)\)/.exec(raw)!;
-      const alt = img[1];
-      const { url, title } = parseImageInner(img[2]);
-      // Lemmy marks custom emoji with a `"emoji <shortcode>"` title.
-      if (title && /^emoji(\s|$)/i.test(title)) {
-        tokens.push({
-          type: "emoji",
-          content: alt || title.replace(/^emoji\s*/i, ""),
-          url,
-        });
-      } else {
-        tokens.push({ type: "image", content: alt, url });
-      }
-    } else if (m[2]) tokens.push({ type: "code", content: raw.slice(1, -1) });
-    else if (m[3]) tokens.push({ type: "bold", content: raw.slice(2, -2) });
-    else if (m[4]) {
-      const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(raw)!;
-      tokens.push({ type: "link", content: link[1], url: link[2] });
-    } else if (m[5]) tokens.push({ type: "italic", content: raw.slice(1, -1) });
-    else if (m[6]) {
-      const url = trimBareUrl(raw);
-      tokens.push({ type: "link", content: url, url });
-      const suffix = raw.slice(url.length);
-      if (suffix) tokens.push({ type: "text", content: suffix });
-    } else if (m[7]) tokens.push({ type: "strike", content: raw.slice(2, -2) });
-    else if (m[8]) tokens.push({ type: "spoiler", content: raw.slice(2, -2) });
-    else if (m[9]) {
-      const inner = raw.startsWith("^(") ? raw.slice(2, -1) : raw.slice(1);
-      tokens.push({ type: "superscript", content: inner });
-    }
-    last = m.index + raw.length;
-  }
-  if (last < text.length)
-    tokens.push({ type: "text", content: text.slice(last) });
-  return tokens;
-}
+export { parseBlocks, tokenizeInline } from "../markdownParser";
+export {
+  flattenForPreview,
+  linkSpokenName,
+  markdownLinks,
+  markdownSpoilers,
+  markdownToCopyText,
+  markdownToPlainText,
+  tableA11yHeader,
+  tableA11yRow,
+} from "../markdownText";
+export { LinkMenuHost, showLinkMenu } from "./LinkMenu";
 
 /** Heading sizes relative to the (font-scaled) body size, so they track Dynamic Type. */
 const HEADING_SCALE: Record<number, number> = { 1: 1.33, 2: 1.2, 3: 1.07 };
 
-export type TableAlign = "left" | "center" | "right";
+/** A bare URL longer than this is cut: three lines of query say nothing. */
+const MAX_URL_CHARS = 60;
 
-export type Block =
-  | { type: "heading"; level: number; text: string }
-  | { type: "quote"; text: string }
-  | { type: "code"; text: string }
-  | { type: "list"; items: string[]; ordered: boolean }
-  | { type: "table"; header: string[]; align: TableAlign[]; rows: string[][] }
-  | { type: "hr" }
-  | { type: "paragraph"; text: string };
-
-/** Split a GFM table row into trimmed cells, dropping the outer pipes. */
-function splitRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+/** A link's own words, or its URL when that's all it has, cut if it's long. */
+export function displayUrl(url: string): string {
+  if (url.length <= MAX_URL_CHARS || !/^(?:https?:\/\/|www\.)\S+$/i.test(url))
+    return url;
+  const bare = url.replace(/^https?:\/\/(?:www\.)?/i, "");
+  return bare.length <= MAX_URL_CHARS
+    ? bare
+    : `${bare.slice(0, MAX_URL_CHARS - 1)}…`;
 }
 
-/**
- * A `|---|:--:|--:|` divider line under a table header. Requires a pipe so a
- * bare `---` (horizontal rule) under a paragraph isn't mistaken for a table.
- */
-function isTableSeparator(line: string): boolean {
-  return (
-    line.includes("-") &&
-    line.includes("|") &&
-    /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line)
-  );
+function renderTokens(
+  tokens: InlineToken[],
+  t: Theme,
+  color: string,
+): React.ReactNode[] {
+  return tokens.map((tok, idx) => renderToken(tok, idx, t, color));
 }
 
-function cellAlign(sep: string): TableAlign {
-  const s = sep.trim();
-  const l = s.startsWith(":");
-  const r = s.endsWith(":");
-  return l && r ? "center" : r ? "right" : "left";
-}
-
-export function parseBlocks(src: string): Block[] {
-  const lines = src.replace(/\r\n/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  let i = 0;
-  let para: string[] = [];
-  const flush = () => {
-    if (para.length) {
-      blocks.push({ type: "paragraph", text: para.join(" ").trim() });
-      para = [];
-    }
-  };
-  while (i < lines.length) {
-    const line = lines[i];
-    if (line.trim() === "") {
-      flush();
-      i++;
-      continue;
-    }
-    if (line.startsWith("```")) {
-      flush();
-      const buf: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].startsWith("```"))
-        buf.push(lines[i++]);
-      i++; // closing fence
-      blocks.push({ type: "code", text: buf.join("\n") });
-      continue;
-    }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (heading) {
-      flush();
-      blocks.push({
-        type: "heading",
-        level: heading[1].length,
-        text: heading[2],
-      });
-      i++;
-      continue;
-    }
-    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
-      flush();
-      blocks.push({ type: "hr" });
-      i++;
-      continue;
-    }
-    if (line.startsWith(">")) {
-      flush();
-      const buf: string[] = [];
-      while (i < lines.length && lines[i].startsWith(">"))
-        buf.push(lines[i++].replace(/^>\s?/, ""));
-      blocks.push({ type: "quote", text: buf.join(" ") });
-      continue;
-    }
-    // GFM table: a header row, then a |---|---| separator, then body rows.
-    if (
-      line.includes("|") &&
-      i + 1 < lines.length &&
-      isTableSeparator(lines[i + 1])
-    ) {
-      flush();
-      const header = splitRow(line);
-      const align = splitRow(lines[i + 1]).map(cellAlign);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
-        rows.push(splitRow(lines[i]));
-        i++;
-      }
-      blocks.push({ type: "table", header, align, rows });
-      continue;
-    }
-    const listMatch = /^\s*([-*+]|\d+\.)\s+/.test(line);
-    if (listMatch) {
-      flush();
-      const ordered = /^\s*\d+\./.test(line);
-      const items: string[] = [];
-      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
-        items.push(lines[i++].replace(/^\s*([-*+]|\d+\.)\s+/, ""));
-      }
-      blocks.push({ type: "list", items, ordered });
-      continue;
-    }
-    para.push(line);
-    i++;
-  }
-  flush();
-  return blocks;
+/** What a token wraps: its nested tokens, or just its text. */
+function inside(
+  tok: InlineToken & { children?: InlineToken[] },
+  t: Theme,
+  color: string,
+): React.ReactNode {
+  return tok.children ? renderTokens(tok.children, t, color) : tok.content;
 }
 
 function renderToken(
@@ -252,120 +87,179 @@ function renderToken(
   t: Theme,
   color: string,
 ): React.ReactNode {
-  if (tok.type === "bold")
-    return (
-      <Text key={idx} style={{ fontWeight: "700", color }}>
-        {tok.content}
-      </Text>
-    );
-  if (tok.type === "italic")
-    return (
-      <Text key={idx} style={{ fontStyle: "italic", color }}>
-        {tok.content}
-      </Text>
-    );
-  if (tok.type === "strike")
-    return (
-      <Text key={idx} style={{ textDecorationLine: "line-through", color }}>
-        {tok.content}
-      </Text>
-    );
-  if (tok.type === "superscript")
-    // RN Text has no real vertical-align; approximate a footnote with a
-    // smaller glyph (Reddit superscript is mostly tiny disclaimers anyway).
-    return (
-      <Text
-        key={idx}
-        style={{ fontSize: Math.round(t.type.small.fontSize * 0.85), color }}
-      >
-        {tok.content}
-      </Text>
-    );
-  if (tok.type === "spoiler")
-    return <SpoilerText key={idx} content={tok.content} color={color} t={t} />;
-  if (tok.type === "code")
-    return (
-      <Text
-        key={idx}
-        style={{
-          fontFamily: "SpaceMono",
-          fontSize: t.type.meta.fontSize,
-          color: t.colors.accentText,
-        }}
-      >
-        {tok.content}
-      </Text>
-    );
-  if (tok.type === "link" || tok.type === "image")
-    return (
-      <Text
-        key={idx}
-        accessibilityRole="link"
-        accessibilityLabel={
-          tok.type === "image" ? `Image: ${tok.content || "open"}` : undefined
-        }
-        accessibilityHint="Long-press for link options"
-        style={{ color: t.colors.accentText, textDecorationLine: "underline" }}
-        onPress={() => {
-          void openLink(tok.url);
-        }}
-        onLongPress={() => showLinkMenu(tok.url)}
-      >
-        {tok.type === "image" ? (
-          <>
-            <Ionicons
-              name="image-outline"
-              size={t.type.body.fontSize}
-              color={t.colors.accentText}
-            />{" "}
-            {tok.content || "image"}
-          </>
-        ) : (
-          tok.content
-        )}
-      </Text>
-    );
-  if (tok.type === "emoji")
-    return (
-      <ExpoImage
-        key={idx}
-        source={{ uri: tok.url }}
-        style={styles.emoji}
-        // expo-image is skipped by VoiceOver unless `accessible` (A36).
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={`${tok.content.replace(/_/g, " ")} emoji`}
-        contentFit="contain"
-        cachePolicy="memory-disk"
-      />
-    );
-  return (
-    <Text key={idx} style={{ color }}>
-      {tok.content}
-    </Text>
-  );
+  switch (tok.type) {
+    case "bold":
+      return (
+        <Text key={idx} style={{ fontWeight: "700", color }}>
+          {inside(tok, t, color)}
+        </Text>
+      );
+    case "italic":
+      return (
+        <Text key={idx} style={{ fontStyle: "italic", color }}>
+          {inside(tok, t, color)}
+        </Text>
+      );
+    case "strike":
+      return (
+        <Text key={idx} style={{ textDecorationLine: "line-through", color }}>
+          {inside(tok, t, color)}
+        </Text>
+      );
+    case "superscript":
+      // RN Text has no real vertical-align; approximate a footnote with a
+      // smaller glyph (Reddit superscript is mostly tiny disclaimers anyway).
+      return (
+        <Text
+          key={idx}
+          style={{ fontSize: Math.round(t.type.small.fontSize * 0.85), color }}
+        >
+          {inside(tok, t, color)}
+        </Text>
+      );
+    case "spoiler":
+      return <SpoilerText key={idx} tok={tok} color={color} t={t} />;
+    case "code":
+      return (
+        <Text
+          key={idx}
+          style={{
+            fontFamily: "SpaceMono",
+            fontSize: t.type.meta.fontSize,
+            color: t.colors.accentText,
+          }}
+        >
+          {tok.content}
+        </Text>
+      );
+    case "link":
+      return (
+        <Text
+          key={idx}
+          accessibilityRole="link"
+          accessibilityHint="Long-press for link options"
+          style={{
+            color: t.colors.accentText,
+            textDecorationLine: "underline",
+          }}
+          onPress={() => void openLink(tok.url)}
+          onLongPress={() => showLinkMenu(tok.url)}
+        >
+          {tok.children
+            ? renderTokens(tok.children, t, t.colors.accentText)
+            : displayUrl(tok.content)}
+        </Text>
+      );
+    case "image":
+      return <ImageChip key={idx} tok={tok} t={t} />;
+    case "emoji":
+      return <InlineEmoji key={idx} tok={tok} t={t} />;
+    default:
+      return (
+        <Text key={idx} style={{ color }}>
+          {tok.content}
+        </Text>
+      );
+  }
 }
 
 function Inline({ text, t, color }: { text: string; t: Theme; color: string }) {
+  return <>{renderTokens(tokensOf(text), t, color)}</>;
+}
+
+/** Custom emoji and Reddit emotes: text-sized, or larger when on their own. */
+function InlineEmoji({
+  tok,
+  t,
+  scale = 1.35,
+}: {
+  tok: Extract<InlineToken, { type: "emoji" }>;
+  t: Theme;
+  scale?: number;
+}) {
+  // An image in a line of text doesn't follow Dynamic Type by itself.
+  const { fontScale } = useWindowDimensions();
+  const size = Math.round(t.type.body.fontSize * scale * (fontScale || 1));
   return (
-    <>
-      {tokenizeInline(text).map((tok, idx) => renderToken(tok, idx, t, color))}
-    </>
+    <ExpoImage
+      source={{ uri: tok.url }}
+      style={{ width: size, height: size }}
+      // expo-image is skipped by VoiceOver unless `accessible` (A36).
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${tok.content.replace(/_/g, " ")} emoji`}
+      contentFit="contain"
+      cachePolicy="memory-disk"
+    />
+  );
+}
+
+/**
+ * A picture where there's no room to draw one (a table cell, a heading, a
+ * clamped preview), or one whose address never resolved.
+ */
+function ImageChip({
+  tok,
+  t,
+}: {
+  tok: Extract<InlineToken, { type: "image" }>;
+  t: Theme;
+}) {
+  const real = isHttpUrl(tok.url);
+  const color = real ? t.colors.accentText : t.colors.textTertiary;
+  const name = tok.content.trim();
+  return (
+    <Text
+      accessibilityRole={real ? "link" : undefined}
+      accessibilityLabel={`Image: ${name || (real ? "open" : "unavailable")}`}
+      accessibilityHint={real ? "Long-press for link options" : undefined}
+      style={{ color, textDecorationLine: real ? "underline" : "none" }}
+      onPress={
+        real
+          ? () =>
+              openImageViewer(
+                [tok.url],
+                0,
+                undefined,
+                name ? [name] : undefined,
+              )
+          : undefined
+      }
+      onLongPress={real ? () => showLinkMenu(tok.url) : undefined}
+    >
+      <Ionicons
+        name="image-outline"
+        size={t.type.body.fontSize}
+        color={color}
+      />{" "}
+      {name || "image"}
+    </Text>
   );
 }
 
 /** Reddit `>!spoiler!<` — a blacked-out bar that reveals its text on tap. */
 function SpoilerText({
-  content,
+  tok,
   color,
   t,
 }: {
-  content: string;
+  tok: InlineToken;
   color: string;
   t: Theme;
 }) {
   const [revealed, setRevealed] = useState(false);
-  if (revealed) return <Text style={{ color }}>{content}</Text>;
+  if (revealed)
+    // The tint stays, so it's still clear which words were the spoiler.
+    return (
+      <Text
+        style={{
+          color,
+          backgroundColor: withAlpha(t.colors.textTertiary, 0.18),
+        }}
+      >
+        {inside(tok, t, color)}
+      </Text>
+    );
   // Unrevealed: the bar is drawn from no-break spaces, NOT the hidden text in
   // a transparent colour — VoiceOver reads a paragraph's whole string, so the
   // real text would be spoken (A8). Roughly the text's width, capped.
@@ -376,7 +270,7 @@ function SpoilerText({
       accessibilityLabel="Spoiler, double-tap to reveal"
       style={{ color, backgroundColor: t.colors.textTertiary }}
     >
-      {spoilerBar(content)}
+      {spoilerBar(tok.content)}
     </Text>
   );
 }
@@ -466,116 +360,9 @@ function MarkdownTable({
 
 const TABLE_COL_WIDTH = 120;
 
-/** VoiceOver label for a table's header row: its shape, then the headers. */
-export function tableA11yHeader(
-  block: Extract<Block, { type: "table" }>,
-): string {
-  const n = block.rows.length;
-  const cols = block.header.length;
-  return `Table, ${cols} ${cols === 1 ? "column" : "columns"}, ${n} ${
-    n === 1 ? "row" : "rows"
-  }. ${block.header.map(inlineToPlain).join(", ")}`;
-}
-
-/** VoiceOver label for body row `ri`: each cell paired with its header. */
-export function tableA11yRow(
-  block: Extract<Block, { type: "table" }>,
-  ri: number,
-): string {
-  const row = block.rows[ri] ?? [];
-  const cells = block.header.map((h, j) => {
-    const head = inlineToPlain(h).trim();
-    const val = inlineToPlain(row[j] ?? "").trim() || "empty";
-    return head ? `${head}: ${val}` : val;
-  });
-  return `Row ${ri + 1}. ${cells.join(", ")}`;
-}
-
-/** A real, collapsible inline image — replaces the old "🖼 image" text link. */
-function MarkdownImage({ uri, alt }: { uri: string; alt: string }) {
-  const t = useTheme();
-  const [collapsed, setCollapsed] = useState(false);
-  const [ratio, setRatio] = useState(1.6);
-  const label = alt?.trim() || "Image";
-
-  return (
-    <View style={{ marginVertical: t.spacing.sm }}>
-      <Pressable
-        onPress={() => setCollapsed((c) => !c)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: !collapsed }}
-        accessibilityLabel={
-          collapsed ? `Show image: ${label}` : `Hide image: ${label}`
-        }
-        style={[
-          styles.imgHeader,
-          {
-            backgroundColor: t.colors.bgElevated,
-            borderColor: t.colors.border,
-          },
-        ]}
-      >
-        <Ionicons
-          name="image-outline"
-          size={t.iconSize.xs}
-          color={t.colors.textTertiary}
-        />
-        <Text
-          style={[
-            t.type.small,
-            { color: t.colors.textSecondary, flex: 1, marginLeft: 6 },
-          ]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-        <Ionicons
-          name={collapsed ? "chevron-down" : "chevron-up"}
-          size={t.iconSize.sm}
-          color={t.colors.textTertiary}
-        />
-      </Pressable>
-      {!collapsed ? (
-        <Pressable
-          onPress={() =>
-            openImageViewer(
-              [uri],
-              0,
-              undefined,
-              alt?.trim() ? [label] : undefined,
-            )
-          }
-          accessibilityRole="imagebutton"
-          accessibilityLabel={`Open image: ${label}`}
-        >
-          <ExpoImage
-            source={{ uri }}
-            style={{
-              width: "100%",
-              aspectRatio: ratio,
-              borderBottomLeftRadius: t.radius.sm,
-              borderBottomRightRadius: t.radius.sm,
-              backgroundColor: t.colors.skeleton,
-            }}
-            contentFit="contain"
-            transition={120}
-            onLoad={(e) => {
-              const { width, height } = e.source ?? {};
-              if (width && height)
-                setRatio(Math.min(Math.max(width / height, 0.5), 2.2));
-            }}
-          />
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /**
- * Render a paragraph, splitting standalone markdown images out as real
- * (collapsible) image blocks while keeping surrounding text inline. Images on
- * their own line — the common case in posts/comments — become actual images
- * instead of a "🖼 image" link.
+ * A paragraph. Pictures get a line of their own between the runs of text
+ * around them, and a paragraph of nothing but a few emoji is drawn large.
  */
 function BlockText({
   text,
@@ -588,60 +375,87 @@ function BlockText({
   color: string;
   topMargin: number;
 }) {
-  const tokens = tokenizeInline(text);
-  const hasImage = tokens.some((tok) => tok.type === "image");
-  if (!hasImage) {
+  const tokens = tokensOf(text);
+  const emoji = loneEmoji(tokens);
+  if (emoji)
+    return (
+      <View style={[styles.emojiRow, { marginTop: topMargin }]}>
+        {emoji.map((tok, idx) => (
+          <InlineEmoji key={idx} tok={tok} t={t} scale={2.8} />
+        ))}
+      </View>
+    );
+  if (!tokens.some((tok) => pictureOf(tok)))
     return (
       <Text style={[t.type.body, { color, marginTop: topMargin }]}>
-        {tokens.map((tok, idx) => renderToken(tok, idx, t, color))}
+        {renderTokens(tokens, t, color)}
       </Text>
     );
-  }
-  // Interleave text runs and image blocks.
+  // Interleave text runs and pictures.
   const out: React.ReactNode[] = [];
   let run: InlineToken[] = [];
-  let part = 0;
   const flush = () => {
-    if (run.length) {
-      const tokensForRun = run;
-      out.push(
-        <Text key={`t${part}`} style={[t.type.body, { color }]}>
-          {tokensForRun.map((tok, idx) => renderToken(tok, idx, t, color))}
-        </Text>,
-      );
-      run = [];
-      part += 1;
-    }
+    const words = trimRun(run);
+    run = [];
+    if (!words.length) return;
+    out.push(
+      <Text key={`t${out.length}`} style={[t.type.body, { color }]}>
+        {renderTokens(words, t, color)}
+      </Text>,
+    );
   };
-  tokens.forEach((tok, idx) => {
-    if (tok.type === "image" && isHttpUrl(tok.url)) {
-      flush();
-      out.push(
-        <MarkdownImage key={`img${idx}`} uri={tok.url} alt={tok.content} />,
-      );
-    } else {
+  for (const tok of tokens) {
+    const picture = pictureOf(tok);
+    if (!picture) {
       run.push(tok);
+      continue;
     }
-  });
+    flush();
+    out.push(
+      <MarkdownImage
+        // By address: the composer's live preview changes it in place.
+        key={`${out.length}:${picture.uri}`}
+        {...picture}
+      />,
+    );
+  }
   flush();
   return <View style={{ marginTop: topMargin }}>{out}</View>;
 }
 
-/**
- * One-paragraph text for a clamped preview: block markers (quote `>`,
- * heading `#`, list bullets) are dropped per line before the lines are
- * joined — otherwise "> quoted" shows up as a literal "> quoted" mid-line.
- */
-export function flattenForPreview(source: string): string {
-  return source
-    .split("\n")
-    .map((l) =>
-      l.replace(/^\s{0,3}(?:(?:>\s?)+|#{1,6}\s+|[-*+]\s+|\d+\.\s+)/, ""),
-    )
-    .filter((l) => !/^\s*(?:```|~~~)/.test(l))
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+/** The picture a token stands for: an image, or a link around just one. */
+function pictureOf(
+  tok: InlineToken,
+): { uri: string; alt: string; href?: string } | null {
+  if (tok.type === "image")
+    return isHttpUrl(tok.url) ? { uri: tok.url, alt: tok.content } : null;
+  if (tok.type !== "link" || tok.children?.length !== 1) return null;
+  const inner = pictureOf(tok.children[0]);
+  // A thumbnail linked to its own full size just opens the full size.
+  return inner && { ...inner, href: tok.url };
+}
+
+/** The emoji of a paragraph that is nothing else (and not a wall of them). */
+function loneEmoji(
+  tokens: InlineToken[],
+): Extract<InlineToken, { type: "emoji" }>[] | null {
+  const emoji = tokens.filter((tok) => tok.type === "emoji");
+  if (!emoji.length || emoji.length > 4) return null;
+  return tokens.every((tok) => tok.type === "emoji" || !tok.content.trim())
+    ? emoji
+    : null;
+}
+
+/** A run of text between pictures, without the space that separated them. */
+function trimRun(run: InlineToken[]): InlineToken[] {
+  const out = [...run];
+  const first = out[0];
+  if (first?.type === "text")
+    out[0] = { type: "text", content: first.content.trimStart() };
+  const last = out[out.length - 1];
+  if (last?.type === "text")
+    out[out.length - 1] = { type: "text", content: last.content.trimEnd() };
+  return out.filter((tok) => tok.type !== "text" || tok.content);
 }
 
 /** The theme seen by markdown drawn on an accent fill (see `onAccent`). */
@@ -660,11 +474,195 @@ function onAccentTheme(t: Theme): Theme {
   };
 }
 
+/** How a level of markdown is drawn; handed down to nested blocks. */
+interface BlockStyle {
+  t: Theme;
+  /** The app's own theme, for panels that keep it on an accent fill. */
+  base: Theme;
+  color: string;
+  /** Bulleted lists around this one, which pick the bullet. */
+  bullets?: number;
+}
+
+const BULLETS = ["•", "◦", "▪"];
+
+function Blocks({ blocks, ...style }: { blocks: Block[] } & BlockStyle) {
+  return <>{blocks.map((b, i) => renderBlock(b, i, style))}</>;
+}
+
+function renderBlock(b: Block, i: number, style: BlockStyle): React.ReactNode {
+  const { t, base, color, bullets = 0 } = style;
+  switch (b.type) {
+    case "heading":
+      return (
+        <Text
+          key={i}
+          accessibilityRole="header"
+          style={{
+            fontWeight: "700",
+            color,
+            marginTop: i ? t.spacing.md : 0,
+            marginBottom: t.spacing.xs,
+            fontSize: Math.round(
+              t.type.body.fontSize * (HEADING_SCALE[b.level] ?? 1),
+            ),
+          }}
+        >
+          <Inline text={b.text} t={t} color={color} />
+        </Text>
+      );
+    case "code":
+      return (
+        <View
+          key={i}
+          style={[
+            styles.codeBlock,
+            {
+              backgroundColor: t.colors.bgElevated,
+              borderColor: t.colors.border,
+              borderRadius: t.radius.sm,
+            },
+          ]}
+        >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <Text
+              style={{
+                fontFamily: "SpaceMono",
+                fontSize: t.type.meta.fontSize,
+                // Its own bgElevated panel: the base ink, even on accent.
+                color: base.colors.textSecondary,
+              }}
+            >
+              {b.text}
+            </Text>
+          </ScrollView>
+        </View>
+      );
+    case "quote":
+      return (
+        <View
+          key={i}
+          style={[styles.quote, { borderLeftColor: t.colors.accent }]}
+        >
+          <Blocks {...style} blocks={b.blocks} color={t.colors.textSecondary} />
+        </View>
+      );
+    case "table":
+      return <MarkdownTable key={i} block={b} t={t} color={color} />;
+    case "hr":
+      return (
+        <View
+          key={i}
+          style={[styles.hr, { backgroundColor: t.colors.border }]}
+        />
+      );
+    case "list": {
+      const first = b.start ?? 1;
+      // Room for the widest number, so the text of every item lines up.
+      const digits = String(first + b.items.length - 1).length;
+      const markerWidth = Math.max(
+        22,
+        Math.ceil(t.type.body.fontSize * (0.62 * digits + 0.6)),
+      );
+      return (
+        <View key={i} style={{ marginVertical: t.spacing.xs }}>
+          {b.items.map((item, j) => (
+            <View key={j} style={styles.listRow}>
+              <Text
+                style={[
+                  t.type.body,
+                  { color: t.colors.textSecondary, minWidth: markerWidth },
+                ]}
+              >
+                {b.ordered
+                  ? `${first + j}.`
+                  : BULLETS[Math.min(bullets, BULLETS.length - 1)]}
+              </Text>
+              <View style={styles.listItem}>
+                <Blocks
+                  {...style}
+                  blocks={item}
+                  bullets={b.ordered ? bullets : bullets + 1}
+                />
+              </View>
+            </View>
+          ))}
+        </View>
+      );
+    }
+    case "spoiler":
+      return <SpoilerBlock key={i} block={b} style={style} />;
+    default:
+      return (
+        <BlockText
+          key={i}
+          text={b.text}
+          t={t}
+          color={color}
+          topMargin={i ? t.spacing.sm : 0}
+        />
+      );
+  }
+}
+
+/** Lemmy's `::: spoiler Title`: the title, and the rest once you ask for it. */
+function SpoilerBlock({
+  block,
+  style,
+}: {
+  block: Extract<Block, { type: "spoiler" }>;
+  style: BlockStyle;
+}) {
+  const [open, setOpen] = useState(false);
+  const { t, base } = style;
+  // Its own panel, like code: the app's ink, even on an accent bubble.
+  const c = base.colors;
+  return (
+    <View
+      style={[
+        styles.spoiler,
+        {
+          backgroundColor: c.bgElevated,
+          borderColor: c.border,
+          borderRadius: t.radius.sm,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={() => {
+          playHaptic("selection");
+          setOpen((o) => !o);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={block.title ? `Spoiler: ${block.title}` : "Spoiler"}
+        accessibilityHint={open ? "Hides it again" : "Shows what's hidden"}
+        style={[styles.spoilerHeader, { minHeight: t.hit }]}
+      >
+        <Icon
+          name={open ? "chevron-down" : "chevron-forward"}
+          size={t.iconSize.sm}
+          color={c.textTertiary}
+        />
+        <Text style={[t.type.label, styles.spoilerTitle, { color: c.text }]}>
+          {block.title || "Spoiler"}
+        </Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.spoilerBody}>
+          <Blocks {...style} t={base} blocks={block.blocks} color={c.text} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /**
- * Memoized: a comment row re-rendering for an unrelated reason (a vote, a
- * search keystroke) never re-parses its body. Callers inside recycled list
- * cells should pass `key={comment.id}` so per-instance state (a revealed
- * spoiler, a hidden image) can't leak into the next comment the cell shows.
+ * Memoized, and the parse behind it is remembered (markdownParser.ts): a
+ * comment row re-rendering for an unrelated reason (a vote, a search
+ * keystroke) never re-parses its body. Callers inside recycled list cells
+ * should pass `key={comment.id}` so per-instance state (a revealed spoiler,
+ * a hidden image) can't leak into the next comment the cell shows.
  */
 export const Markdown = React.memo(function Markdown({
   source,
@@ -688,10 +686,6 @@ export const Markdown = React.memo(function Markdown({
     [base, onAccent],
   );
   const textColor = color ?? t.colors.text;
-  const blocks = useMemo(
-    () => (numberOfLines || !source?.trim() ? [] : parseBlocks(source)),
-    [source, numberOfLines],
-  );
   if (!source?.trim()) return null;
 
   // Collapsed preview: one paragraph, clamped.
@@ -708,321 +702,13 @@ export const Markdown = React.memo(function Markdown({
 
   return (
     <View>
-      {blocks.map((b, i) => {
-        if (b.type === "heading")
-          return (
-            <Text
-              key={i}
-              accessibilityRole="header"
-              style={{
-                fontWeight: "700",
-                color: textColor,
-                marginTop: i ? t.spacing.md : 0,
-                marginBottom: t.spacing.xs,
-                fontSize: Math.round(
-                  t.type.body.fontSize * (HEADING_SCALE[b.level] ?? 1),
-                ),
-              }}
-            >
-              <Inline text={b.text} t={t} color={textColor} />
-            </Text>
-          );
-        if (b.type === "code")
-          return (
-            <View
-              key={i}
-              style={[
-                styles.codeBlock,
-                {
-                  backgroundColor: t.colors.bgElevated,
-                  borderColor: t.colors.border,
-                  borderRadius: t.radius.sm,
-                },
-              ]}
-            >
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <Text
-                  style={{
-                    fontFamily: "SpaceMono",
-                    fontSize: t.type.meta.fontSize,
-                    // Its own bgElevated panel: the base ink, even on accent.
-                    color: base.colors.textSecondary,
-                  }}
-                >
-                  {b.text}
-                </Text>
-              </ScrollView>
-            </View>
-          );
-        if (b.type === "quote")
-          return (
-            <View
-              key={i}
-              style={[styles.quote, { borderLeftColor: t.colors.accent }]}
-            >
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.textSecondary, fontStyle: "italic" },
-                ]}
-              >
-                <Inline text={b.text} t={t} color={t.colors.textSecondary} />
-              </Text>
-            </View>
-          );
-        if (b.type === "table")
-          return <MarkdownTable key={i} block={b} t={t} color={textColor} />;
-        if (b.type === "hr")
-          return (
-            <View
-              key={i}
-              style={[styles.hr, { backgroundColor: t.colors.border }]}
-            />
-          );
-        if (b.type === "list")
-          return (
-            <View key={i} style={{ marginVertical: t.spacing.xs }}>
-              {b.items.map((it, j) => (
-                <View key={j} style={styles.listRow}>
-                  <Text
-                    style={[
-                      t.type.body,
-                      { color: t.colors.textSecondary, width: 22 },
-                    ]}
-                  >
-                    {b.ordered ? `${j + 1}.` : "•"}
-                  </Text>
-                  <Text style={[t.type.body, { color: textColor, flex: 1 }]}>
-                    <Inline text={it} t={t} color={textColor} />
-                  </Text>
-                </View>
-              ))}
-            </View>
-          );
-        return (
-          <BlockText
-            key={i}
-            text={b.text}
-            t={t}
-            color={textColor}
-            topMargin={i ? t.spacing.sm : 0}
-          />
-        );
-      })}
+      <Blocks blocks={blocksOf(source)} t={t} base={base} color={textColor} />
     </View>
   );
 });
 
-// ---------------------------------------------------------------------------
-// Plain text (VoiceOver labels, copy)
-// ---------------------------------------------------------------------------
-
-function inlineToPlain(text: string): string {
-  return tokenizeInline(text)
-    .map((tok) => {
-      if (tok.type === "spoiler") return "spoiler";
-      if (tok.type === "image") return `image: ${tok.content || "untitled"}`;
-      if (tok.type === "emoji") return `:${tok.content}:`;
-      return tok.content;
-    })
-    .join("");
-}
-
-/**
- * Markdown → readable plain text for a VoiceOver label: formatting dropped,
- * links read as their text, spoilers as "spoiler" (never their content),
- * images as "image: alt". Blocks are separated by a sentence break.
- */
-export function markdownToPlainText(src: string): string {
-  if (!src?.trim()) return "";
-  const parts: string[] = [];
-  for (const b of parseBlocks(src)) {
-    if (b.type === "hr") continue;
-    if (b.type === "code") parts.push(b.text);
-    else if (b.type === "list")
-      parts.push(b.items.map(inlineToPlain).join(", "));
-    else if (b.type === "table")
-      parts.push(
-        [b.header, ...b.rows]
-          .map((r) => r.map(inlineToPlain).join(", "))
-          .join(". "),
-      );
-    else parts.push(inlineToPlain(b.text));
-  }
-  return parts
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(Boolean)
-    .join(". ");
-}
-
-/** A link or image found in a markdown body (for VoiceOver custom actions). */
-export interface MarkdownLink {
-  kind: "link" | "image";
-  /** The link text / image alt ("" when the image has none). */
-  text: string;
-  url: string;
-}
-
-/** Every inline-bearing string of a block (paragraph, list items, cells…). */
-function blockInlineTexts(b: Block): string[] {
-  switch (b.type) {
-    case "heading":
-    case "quote":
-    case "paragraph":
-      return [b.text];
-    case "list":
-      return b.items;
-    case "table":
-      return [...b.header, ...b.rows.flat()];
-    default:
-      return [];
-  }
-}
-
-/**
- * The links and images in a markdown body, in reading order, de-duplicated by
- * URL. A comment row is one VoiceOver element, so these become its "Open
- * link: …" custom actions (A7). Custom emoji are not links.
- */
-export function markdownLinks(src: string): MarkdownLink[] {
-  if (!src?.trim()) return [];
-  const out: MarkdownLink[] = [];
-  const seen = new Set<string>();
-  for (const b of parseBlocks(src)) {
-    for (const text of blockInlineTexts(b)) {
-      for (const tok of tokenizeInline(text)) {
-        if (tok.type !== "link" && tok.type !== "image") continue;
-        if (seen.has(tok.url)) continue;
-        seen.add(tok.url);
-        out.push({ kind: tok.type, text: tok.content, url: tok.url });
-      }
-    }
-  }
-  return out;
-}
-
-/** The `>!spoiler!<` texts in a markdown body, in reading order. */
-export function markdownSpoilers(src: string): string[] {
-  if (!src?.trim()) return [];
-  const out: string[] = [];
-  for (const b of parseBlocks(src))
-    for (const text of blockInlineTexts(b))
-      for (const tok of tokenizeInline(text))
-        if (tok.type === "spoiler") out.push(tok.content);
-  return out;
-}
-
-/** Short spoken name for a link: its text, or the URL's host when bare. */
-export function linkSpokenName(l: MarkdownLink): string {
-  const text = l.text.trim();
-  if (text && text !== l.url) return text;
-  const m = /^https?:\/\/(?:www\.)?([^/?#]+)/i.exec(l.url);
-  return m ? m[1] : l.url;
-}
-
-// ---------------------------------------------------------------------------
-// Link long-press menu (Open · Copy link · Share)
-// ---------------------------------------------------------------------------
-
-type LinkMenuOpener = (url: string) => void;
-/** Mounted hosts, oldest first; the newest one handles the long-press. */
-const linkMenuHosts: LinkMenuOpener[] = [];
-
-/**
- * Long-press on a markdown link. Shown by the most recently mounted
- * {@link LinkMenuHost}; without one (a screen that doesn't mount a host),
- * falls back to the native iOS action sheet so the gesture always works.
- */
-export function showLinkMenu(url: string): void {
-  playHaptic("medium");
-  const host = linkMenuHosts[linkMenuHosts.length - 1];
-  if (host) {
-    host(url);
-    return;
-  }
-  ActionSheetIOS.showActionSheetWithOptions(
-    {
-      title: url,
-      options: ["Open", "Copy link", "Share", "Cancel"],
-      cancelButtonIndex: 3,
-    },
-    (i) =>
-      runLinkAction(
-        i === 0 ? "open" : i === 1 ? "copy" : i === 2 ? "share" : null,
-        url,
-      ),
-  );
-}
-
-function runLinkAction(
-  action: "open" | "copy" | "share" | null,
-  url: string,
-): void {
-  if (action === "open") void openExternal(url);
-  else if (action === "copy")
-    void Clipboard.setStringAsync(url).then(() =>
-      showToast({
-        message: "Link copied",
-        icon: "checkmark-circle",
-        tone: "success",
-      }),
-    );
-  else if (action === "share")
-    void Share.share({ url, message: url }).catch(() => {});
-}
-
-/** Renders the design-system ActionSheet for markdown link long-presses. */
-export function LinkMenuHost() {
-  const [url, setUrl] = useState<string | null>(null);
-  const [shown, setShown] = useState("");
-  useEffect(() => {
-    const open: LinkMenuOpener = (u) => {
-      setShown(u);
-      setUrl(u);
-    };
-    linkMenuHosts.push(open);
-    return () => {
-      const i = linkMenuHosts.indexOf(open);
-      if (i >= 0) linkMenuHosts.splice(i, 1);
-    };
-  }, []);
-  return (
-    <ActionSheet
-      visible={url !== null}
-      title={shown}
-      onClose={() => setUrl(null)}
-      items={[
-        {
-          label: "Open link",
-          icon: "open-outline",
-          onPress: () => runLinkAction("open", shown),
-        },
-        {
-          label: "Copy link",
-          icon: "copy-outline",
-          onPress: () => runLinkAction("copy", shown),
-        },
-        {
-          label: "Share link",
-          icon: "share-outline",
-          onPress: () => runLinkAction("share", shown),
-        },
-      ]}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
-  emoji: { width: 20, height: 20 },
-  imgHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: radius.sm,
-    borderTopRightRadius: radius.sm,
-  },
+  emojiRow: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   codeBlock: {
     padding: 10,
     borderWidth: StyleSheet.hairlineWidth,
@@ -1045,4 +731,14 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginVertical: 2,
   },
+  listItem: { flex: 1 },
+  spoiler: { borderWidth: StyleSheet.hairlineWidth, marginVertical: 6 },
+  spoilerHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  spoilerTitle: { flex: 1, marginLeft: 6 },
+  spoilerBody: { paddingHorizontal: 12, paddingBottom: 12 },
 });
