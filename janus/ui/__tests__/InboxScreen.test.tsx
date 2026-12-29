@@ -1,5 +1,11 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { State, type PanGesture } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import { InboxScreen } from "../screens/InboxScreen";
 import { ToastProvider } from "../components/Toast";
 import {
@@ -339,6 +345,59 @@ describe("InboxScreen", () => {
     await waitFor(() =>
       expect(markRead).toHaveBeenCalledWith(notif("1", false).id, true),
     );
+  });
+
+  describe("dragging a row", () => {
+    const mount = async () => {
+      const markRead = jest.fn(async () => {});
+      renderWithAdapters(<InboxScreen {...props} />, {
+        adapters: makeAdapters({
+          lemmy: {
+            ...signedIn,
+            getInbox: async () => ({ items: [notif("1", false)] }),
+            markRead,
+          },
+        }),
+      });
+      await screen.findByText("notification 1");
+      return markRead;
+    };
+
+    it("marks it read on letting go, not when the system cuts the drag short", async () => {
+      const markRead = await mount();
+      const release = (state: typeof State.END | typeof State.CANCELLED) =>
+        act(() =>
+          fireGestureHandler(getByGestureTestId("inbox-swipe"), [
+            { state: State.BEGAN, translationX: 0 },
+            { state: State.ACTIVE, translationX: 80 },
+            { translationX: 80 },
+            { state, translationX: 80 },
+          ]),
+        );
+      release(State.CANCELLED);
+      expect(markRead).not.toHaveBeenCalled();
+      release(State.END);
+      await waitFor(() =>
+        expect(markRead).toHaveBeenCalledWith(notif("1", false).id, true),
+      );
+    });
+
+    it("lights up once letting go would do it, and leaves the edge to swipe back", async () => {
+      await mount();
+      const fill = () =>
+        StyleSheet.flatten(
+          screen.getByTestId("inbox-swipe-backing", {
+            includeHiddenElements: true,
+          }).props.style,
+        ).backgroundColor;
+      const pan = getByGestureTestId("inbox-swipe") as PanGesture;
+      expect(pan.config.hitSlop).toEqual({ left: -32 });
+      const atRest = fill();
+      act(() => pan.handlers.onUpdate!({ translationX: 40 } as never));
+      expect(fill()).toBe(atRest);
+      act(() => pan.handlers.onUpdate!({ translationX: 80 } as never));
+      expect(fill()).not.toBe(atRest);
+    });
   });
 
   it("replies in place, with the owning account, without opening the post", async () => {

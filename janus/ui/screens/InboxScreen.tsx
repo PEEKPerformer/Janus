@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
@@ -106,6 +112,8 @@ export const KIND_LABEL: Record<NotificationKind, string> = {
 const ACTIVATE_X = 14;
 const COMMIT_X = 72;
 const MAX_X = 110;
+// The left edge is iOS's swipe back's, as in a thread.
+const EDGE_BACK = 32;
 
 /**
  * Whether a row can be marked unread. Rows Reddit's app API or its
@@ -141,12 +149,22 @@ function SwipeRow({
   const tx = useSharedValue(0);
   const lastSide = useSharedValue(0);
   const [side, setSide] = useState<"leading" | "trailing" | null>(null);
+  // Far enough that letting go does it: the backing takes the accent and it
+  // ticks, as a vote does.
+  const armed = useSharedValue(false);
+  const [lit, setLit] = useState(false);
+  const onArm = useCallback((on: boolean) => {
+    setLit(on);
+    if (on) playHaptic("selection");
+  }, []);
 
   const gesture = useMemo(
     () =>
       Gesture.Pan()
+        .withTestId("inbox-swipe")
         .activeOffsetX([-ACTIVATE_X, ACTIVATE_X])
         .failOffsetY([-10, 10])
+        .hitSlop({ left: -EDGE_BACK })
         .onUpdate((e) => {
           const x = Math.max(
             canReply ? -MAX_X : 0,
@@ -160,17 +178,45 @@ function SwipeRow({
               next > 0 ? "leading" : next < 0 ? "trailing" : null,
             );
           }
+          const on = Math.abs(x) > COMMIT_X;
+          if (on !== armed.value) {
+            armed.value = on;
+            runOnJS(onArm)(on);
+          }
         })
-        .onEnd(() => {
-          if (tx.value > COMMIT_X && canToggleRead) runOnJS(onToggleRead)();
-          else if (tx.value < -COMMIT_X && canReply) runOnJS(onReply)();
-          tx.value = withSpring(0, SPRING.snappy);
+        .onEnd((e, finished) => {
+          // Cancelled (a call, a notification pulled down) isn't letting go.
+          const x = finished ? e.translationX : 0;
+          if (x > COMMIT_X && canToggleRead) runOnJS(onToggleRead)();
+          else if (x < -COMMIT_X && canReply) runOnJS(onReply)();
+          armed.value = false;
+          // The colour stays until the row is home, and the row carries on
+          // with the finger's speed.
+          tx.value = withSpring(
+            0,
+            { ...SPRING.snappy, velocity: e.velocityX },
+            (home) => {
+              if (home) runOnJS(setLit)(false);
+            },
+          );
         }),
-    [canToggleRead, canReply, onToggleRead, onReply, tx, lastSide],
+    [
+      canToggleRead,
+      canReply,
+      onToggleRead,
+      onReply,
+      onArm,
+      tx,
+      lastSide,
+      armed,
+    ],
   );
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }],
   }));
+  // The icon is of what you did, not of what a second swipe would undo.
+  const wasUnread = useRef(unread);
+  if (!lit) wasUnread.current = unread;
 
   return (
     <View>
@@ -179,13 +225,11 @@ function SwipeRow({
           StyleSheet.absoluteFill,
           styles.swipeBg,
           {
-            backgroundColor:
-              side === "trailing"
-                ? t.colors.accentActive
-                : t.colors.cardPressed,
+            backgroundColor: lit ? t.colors.accentActive : t.colors.cardPressed,
             justifyContent: side === "trailing" ? "flex-end" : "flex-start",
           },
         ]}
+        testID="inbox-swipe-backing"
         accessible={false}
         importantForAccessibility="no-hide-descendants"
       >
@@ -193,12 +237,12 @@ function SwipeRow({
           name={
             side === "trailing"
               ? "arrow-undo"
-              : unread
+              : wasUnread.current
                 ? "mail-open-outline"
                 : "mail-unread-outline"
           }
           size={t.iconSize.lg}
-          color={side === "trailing" ? t.colors.onAccent : t.colors.text}
+          color={lit ? t.colors.onAccent : t.colors.textSecondary}
         />
       </View>
       <GestureDetector gesture={gesture}>
