@@ -1,8 +1,14 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import React from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { render, fireEvent, screen } from "@testing-library/react-native";
-import { NavigationContext } from "@react-navigation/native";
+import {
+  NavigationContext,
+  NavigationRouteContext,
+} from "@react-navigation/native";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { MODAL_ROUTES } from "../modalRoutes";
 
 function withNav(nav: { canGoBack: () => boolean; goBack: () => void }) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
@@ -108,5 +114,64 @@ describe("ScreenHeader", () => {
     const s = Object.assign({}, ...[bar.props.style].flat(3).filter(Boolean));
     expect(s.minHeight).toBe(44);
     expect(s.height).toBeUndefined();
+  });
+});
+
+describe("the status bar", () => {
+  const ROUTES = ["Feed", "Reel", "Post", "Profile"].map((name) => ({
+    key: `${name}-1`,
+    name,
+  }));
+  /** The header's top padding on `name`, with everything before it below. */
+  const paddingOn = (name: string, routes = ROUTES) => {
+    const nav = {
+      canGoBack: () => false,
+      goBack: jest.fn(),
+      getState: () => ({ routes }),
+    };
+    const { unmount } = render(
+      <NavigationContext.Provider value={nav as never}>
+        <NavigationRouteContext.Provider value={{ key: `${name}-1`, name }}>
+          <ScreenHeader title="Title" testID="header" />
+        </NavigationRouteContext.Provider>
+      </NavigationContext.Provider>,
+    );
+    const { paddingTop } = StyleSheet.flatten(
+      screen.getByTestId("header").props.style,
+    );
+    unmount();
+    return paddingTop;
+  };
+  beforeEach(() => {
+    jest
+      .spyOn(
+        jest.requireMock("react-native-safe-area-context"),
+        "useSafeAreaInsets",
+      )
+      .mockReturnValue({ top: 59, bottom: 34, left: 0, right: 0 });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("is padded for, except in the sheets iOS stacks on a modal", () => {
+    expect(paddingOn("Feed")).toBe(59);
+    // The comments opened from the Reel, and a profile opened from those.
+    expect(paddingOn("Post")).toBe(0);
+    expect(paddingOn("Profile")).toBe(0);
+    expect(
+      paddingOn(
+        "Post",
+        ROUTES.filter((r) => r.name !== "Reel"),
+      ),
+    ).toBe(59);
+  });
+
+  it("MODAL_ROUTES are the ones JanusApp presents as modals", () => {
+    const app = readFileSync(join(__dirname, "../JanusApp.tsx"), "utf8");
+    const modal = app
+      .split("<Stack.Screen")
+      .slice(1)
+      .filter((el) => /presentation: "\w*[mM]odal"/.test(el))
+      .map((el) => /name="(\w+)"/.exec(el)![1]);
+    expect(new Set(modal)).toEqual(MODAL_ROUTES);
   });
 });
