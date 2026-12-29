@@ -1,10 +1,18 @@
 import type { SourceAdapter } from "../core/adapter";
 import { isConnectivityError } from "../core/errors";
+import { parseId, type JanusId } from "../core/ids";
 import type { Post } from "../core/model";
 import type { Vote } from "../core/vote";
 import { track } from "./analytics";
 import { isOffline } from "./offline";
-import { dropQueuedVote, enqueueVote, queuedVoteFor } from "./outbox";
+import {
+  dropQueuedVote,
+  enqueueVote,
+  onOutboxVoteSent,
+  queuedVoteFor,
+  removeOutboxEntry,
+  type OutboxEntry,
+} from "./outbox";
 import { createPostIdStore } from "./postIdStore";
 import { noteUsage, noteVote } from "./usageStats";
 
@@ -36,7 +44,7 @@ export interface PostViewerState {
 
 /**
  * What the server has while a write of yours is unanswered or queued: that
- * write falls back to this if it's refused.
+ * write falls back to this if it's refused, or discarded unsent.
  */
 interface Settled {
   vote: Vote;
@@ -58,6 +66,8 @@ interface Entry {
   /** The latest vote / save sent, so an older one's answer is ignored. */
   voteSeq: number;
   saveSeq: number;
+  /** The latest vote put in the outbox; `voteSeq` when that's this one. */
+  queuedSeq: number;
   /** When the server answered; Infinity while unanswered or queued. */
   voteAt: number;
   saveAt: number;
@@ -69,6 +79,7 @@ const FRESH: Entry = {
   settled: { vote: 0, saved: false },
   voteSeq: 0,
   saveSeq: 0,
+  queuedSeq: 0,
   voteAt: 0,
   saveAt: 0,
 };
@@ -114,10 +125,11 @@ export function viewerAccountsChanged(): void {
   if (entries.size > 0) changed();
 }
 
-function keyOf(postId: string): string {
-  let account: string | null = null;
+/** `as`: the account it's about, when that isn't who's looking right now. */
+function keyOf(postId: string, as?: string): string {
+  let account: string | null = as ?? null;
   try {
-    account = accountResolver?.(postId) ?? null;
+    account ??= accountResolver?.(postId) ?? null;
   } catch {
     /* an id with no origin: shared, like a guest's */
   }
@@ -229,6 +241,7 @@ export async function castPostVote(
     track("vote", { source: post.source, target: "post", dir: vote });
   }
   const queue = (): WriteOutcome => {
+    entries.set(key, { ...(entries.get(key) ?? FRESH), queuedSeq: mine });
     if (post.title) enqueueVote(post.id, vote, Date.now(), post.title);
     else enqueueVote(post.id, vote);
     return { status: "queued" };
@@ -236,9 +249,10 @@ export async function castPostVote(
   if (isOffline()) return queue();
   try {
     const res = await adapter.vote(post.id, vote);
-    // Sent live: a vote queued earlier must not replay over this one.
-    dropQueuedVote(post.id);
     const now = entries.get(key) ?? FRESH;
+    // Sent live: a vote queued earlier must not replay over this one. (One
+    // queued since is newer, and still has to go.)
+    if (now.queuedSeq < mine) dropQueuedVote(post.id);
     if (now.voteSeq !== mine) {
       // Voted again meanwhile: this answer is about the older vote. Remember
       // it as the server's, in case the newer one is refused.
@@ -261,7 +275,19 @@ export async function castPostVote(
     if (now.voteSeq !== mine) return { status: "superseded" };
     // Transient connectivity (garage, tunnel): keep it, send it later.
     if (isConnectivityError(error)) return queue();
-    entries.set(key, withoutVote(now));
+    // An earlier vote still waiting to send is what was on screen before.
+    const waiting = queuedVoteFor(post.id);
+    entries.set(
+      key,
+      waiting === null
+        ? withoutVote(now)
+        : {
+            ...now,
+            vote: waiting,
+            score: now.score + (waiting - (now.vote ?? 0)),
+            queuedSeq: mine,
+          },
+    );
     changed();
     return { status: "failed", error };
   }
@@ -280,6 +306,46 @@ function withoutVote(e: Entry): Entry {
     score: score ?? e.score + (vote - (e.vote ?? 0)),
     voteAt: Date.now(),
   };
+}
+
+/**
+ * The outbox sent a queued vote: it's on the server now, so it's kept here
+ * like one sent live. After a relaunch the outbox was all that knew of it,
+ * and it would vanish from the open thread as it went through.
+ */
+onOutboxVoteSent(({ target, vote, score, accountId }) => {
+  if (parseId(target as JanusId).kind !== "post") return;
+  const key = keyOf(target, accountId);
+  const now = entries.get(key) ?? FRESH;
+  const queued = queuedVoteFor(target);
+  // Voted again since, live or into the queue: that vote stands.
+  const newer =
+    now.vote !== undefined &&
+    (now.queuedSeq !== now.voteSeq || (queued !== null && queued !== vote));
+  entries.set(
+    key,
+    newer
+      ? { ...now, settled: { ...now.settled, vote, score } }
+      : { ...now, vote, score: score ?? now.score, voteAt: Date.now() },
+  );
+  if (!newer) changed();
+});
+
+/**
+ * Discard an action waiting in the outbox. A vote is taken back everywhere it
+ * shows, since it will never be sent.
+ */
+export function discardOutboxEntry(entry: OutboxEntry): void {
+  if (entry.action.kind === "vote") {
+    const key = keyOf(entry.action.target, entry.account?.id);
+    const e = entries.get(key);
+    // Unless you voted again since, and that one went out live.
+    if (e && e.voteAt === Infinity && e.queuedSeq === e.voteSeq) {
+      entries.set(key, withoutVote(e));
+      changed();
+    }
+  }
+  removeOutboxEntry(entry.id);
 }
 
 /**
@@ -366,9 +432,8 @@ export function noteServerPosts(
     if (!e) continue;
     let next = e;
     if (e.vote !== undefined && queuedVoteFor(p.id) === null) {
-      if (e.voteAt === Infinity) {
-        // Queued when last seen, and since sent by the outbox: from now on
-        // it's settled.
+      if (e.voteAt === Infinity && e.queuedSeq === e.voteSeq) {
+        // It left the outbox without word: from now on it's settled.
         next = { ...next, voteAt: Date.now() };
       } else if (
         e.voteAt + LISTING_LAG_MS < requestedAt &&

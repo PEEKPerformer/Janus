@@ -7,6 +7,7 @@ import { join } from "path";
 import {
   __resetViewerPosts,
   castPostVote,
+  discardOutboxEntry,
   hiddenPostCount,
   hidePosts,
   isPostHidden,
@@ -19,7 +20,15 @@ import {
   withViewerState,
 } from "../viewerPosts";
 import { __setOffline } from "../offline";
-import { enqueueVote, queuedVoteFor, removeOutboxEntry } from "../outbox";
+import {
+  clearOutbox,
+  drainOutbox,
+  enqueueVote,
+  listOutbox,
+  queuedVoteFor,
+  removeOutboxEntry,
+  setOutboxAccountResolver,
+} from "../outbox";
 import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
@@ -59,6 +68,7 @@ let now = 1_800_000_000_000;
 beforeEach(() => {
   now = 1_800_000_000_000;
   jest.spyOn(Date, "now").mockImplementation(() => now);
+  clearOutbox();
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -230,6 +240,64 @@ describe("answers", () => {
     expect(queuedVoteFor(ID)).toBe(Vote.Up);
   });
 
+  it("an older vote's late answer doesn't unqueue the newer one", async () => {
+    const p = copy();
+    const up = deferred<unknown>();
+    const first = castPostVote(
+      votes(() => up.promise),
+      p,
+      Vote.Up,
+    );
+    await castPostVote(
+      votes(() => Promise.reject(new NetworkError("down"))),
+      p,
+      Vote.Down,
+    );
+    up.resolve({ userVote: Vote.Up });
+    expect(await first).toEqual({ status: "superseded" });
+    expect(queuedVoteFor(ID)).toBe(Vote.Down);
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Down, score: 9 });
+  });
+
+  it("a vote sent live unqueues the one before it, even if a third follows", async () => {
+    __setOffline(true);
+    const p = copy();
+    await castPostVote(taken, p, Vote.Up);
+    __setOffline(false);
+    const down = deferred<unknown>();
+    const second = castPostVote(
+      votes(() => down.promise),
+      p,
+      Vote.Down,
+    );
+    const third = deferred<unknown>();
+    const last = castPostVote(
+      votes(() => third.promise),
+      p,
+      Vote.None,
+    );
+    down.resolve({ userVote: Vote.Down });
+    await second;
+    expect(queuedVoteFor(ID)).toBeNull();
+    third.reject(new NotAuthenticatedError());
+    await last;
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Down, score: 9 });
+  });
+
+  it("a refusal with an earlier vote still queued goes back to that one", async () => {
+    __setOffline(true);
+    const p = copy();
+    await castPostVote(taken, p, Vote.Up);
+    __setOffline(false);
+    await castPostVote(
+      votes(() => Promise.reject(new NotAuthenticatedError())),
+      p,
+      Vote.Down,
+    );
+    expect(queuedVoteFor(ID)).toBe(Vote.Up);
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Up, score: 11 });
+  });
+
   it("a vote queued before a relaunch still shows", () => {
     enqueueVote(ID, Vote.Down);
     __resetViewerPosts();
@@ -237,6 +305,103 @@ describe("answers", () => {
       userVote: Vote.Down,
       score: 9,
     });
+  });
+});
+
+describe("votes in the outbox", () => {
+  const drain = (adapter: unknown = { ...taken, account: { isGuest: true } }) =>
+    drainOutbox(() => adapter as any);
+
+  it("one queued before a relaunch stays yours once it's sent", async () => {
+    enqueueVote(ID, Vote.Up);
+    __resetViewerPosts();
+    const p = copy();
+    // What a screen shows each time it's told to look again.
+    const seen: Vote[] = [];
+    const off = subscribeViewerPosts(() =>
+      seen.push(viewerStateOf(p).userVote),
+    );
+    await drain();
+    off();
+    expect(seen).toEqual([Vote.Up]);
+    expect(queuedVoteFor(ID)).toBeNull();
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Up, score: 11 });
+    // The feed refetching beside it can still have the page from before.
+    noteServerPosts([copy()], now);
+    expect(viewerStateOf(p).userVote).toBe(Vote.Up);
+  });
+
+  it("is kept for the account that queued it", async () => {
+    const alice = { id: "lemmy:lemmy.world:user:alice", label: "alice" };
+    setOutboxAccountResolver(() => alice);
+    enqueueVote(ID, Vote.Up);
+    setOutboxAccountResolver(null);
+    let me = alice.id;
+    setViewerAccountResolver(() => me);
+    await drain({ ...taken, account: { ...alice, isGuest: false } });
+    expect(viewerStateOf(copy()).userVote).toBe(Vote.Up);
+    me = "lemmy:lemmy.world:user:bob";
+    expect(viewerStateOf(copy()).userVote).toBe(Vote.None);
+  });
+
+  it("a vote queued while the older one is going out stays, and stays queued", async () => {
+    __setOffline(true);
+    const p = copy();
+    await castPostVote(taken, p, Vote.Up);
+    const up = deferred<unknown>();
+    const draining = drain({
+      ...votes(() => up.promise),
+      account: { isGuest: true },
+    });
+    await castPostVote(taken, p, Vote.Down);
+    up.resolve({ userVote: Vote.Up });
+    await draining;
+    expect(queuedVoteFor(ID)).toBe(Vote.Down);
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Down, score: 9 });
+    // Discarded, it's the older one that the server has.
+    discardOutboxEntry(listOutbox()[0]);
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Up, score: 11 });
+  });
+
+  it("a queued comment vote is the thread's own business", async () => {
+    const fn = jest.fn();
+    enqueueVote("lemmy:lemmy.world:comment:1", Vote.Up);
+    const off = subscribeViewerPosts(fn);
+    await drain();
+    off();
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("discarding one takes it back, on copies that counted it too", async () => {
+    __setOffline(true);
+    const p = copy();
+    await castPostVote(taken, p, Vote.Up);
+    const kept = withViewerState(p);
+    const fn = jest.fn();
+    const off = subscribeViewerPosts(fn);
+    discardOutboxEntry(listOutbox()[0]);
+    off();
+    expect(fn).toHaveBeenCalled();
+    expect(listOutbox()).toEqual([]);
+    expect(withViewerState(p)).toBe(p);
+    expect(viewerStateOf(kept)).toMatchObject({
+      userVote: Vote.None,
+      score: 10,
+    });
+  });
+
+  it("discarding one you've since voted over leaves the newer vote", async () => {
+    __setOffline(true);
+    const p = copy();
+    await castPostVote(taken, p, Vote.Up);
+    __setOffline(false);
+    void castPostVote(
+      votes(() => new Promise(() => {})),
+      p,
+      Vote.Down,
+    );
+    discardOutboxEntry(listOutbox()[0]);
+    expect(viewerStateOf(p)).toMatchObject({ userVote: Vote.Down, score: 9 });
   });
 });
 
@@ -311,6 +476,19 @@ describe("catching up with the server", () => {
       userVote: Vote.None,
       saved: true,
     });
+  });
+
+  it("a vote still being sent isn't settled by a page that comes first", async () => {
+    const p = copy();
+    void castPostVote(
+      votes(() => new Promise(() => {})),
+      p,
+      Vote.Up,
+    );
+    noteServerPosts([copy()], now);
+    now += 10 * MIN;
+    noteServerPosts([copy()], now);
+    expect(viewerStateOf(p).userVote).toBe(Vote.Up);
   });
 
   it("a queued vote is yours until it's sent, and for a while after", async () => {

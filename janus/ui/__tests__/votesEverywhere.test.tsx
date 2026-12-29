@@ -9,6 +9,7 @@ import { PostCard } from "../components/PostCard";
 import { useVoteOverlay } from "../screens/feed/useVoteOverlay";
 import { usePostActions } from "../screens/post/usePostActions";
 import { makeMockAdapter } from "./testUtils";
+import { drainOutbox, enqueueVote } from "../../app/outbox";
 import { hidePosts } from "../../app/viewerPosts";
 import { useUnhidden } from "../postState";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
@@ -83,6 +84,25 @@ it("from the thread to the feed, and to a card in any other list", async () => {
     saved: true,
   });
   expect(screen.getByLabelText(/99 points, downvoted.*saved/)).toBeTruthy();
+});
+
+it("a thread open as its queued vote is sent keeps it, without the clock", async () => {
+  const { adapter, vote } = signedIn();
+  // Cast before a relaunch: only the outbox knows of it.
+  enqueueVote(post.id, Vote.Up);
+  const open = thread(adapter, post);
+  expect(open.result.current).toMatchObject({
+    vote: Vote.Up,
+    score: 101,
+    votePending: true,
+  });
+  await act(async () => void (await drainOutbox(() => adapter)));
+  expect(vote).toHaveBeenCalledWith(post.id, Vote.Up);
+  expect(open.result.current).toMatchObject({
+    vote: Vote.Up,
+    score: 101,
+    votePending: false,
+  });
 });
 
 it("with a post hidden, a vote doesn't rebuild the list; another hide does", async () => {

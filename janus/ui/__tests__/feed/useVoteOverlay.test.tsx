@@ -9,6 +9,7 @@ import type { Post } from "../../../core/model";
 jest.mock("../../../app/outbox", () => ({
   enqueueVote: jest.fn(),
   dropQueuedVote: jest.fn(),
+  onOutboxVoteSent: jest.fn(),
   queuedVoteFor: jest.fn(() => null),
 }));
 jest.mock("../../../app/offline", () => ({ isOffline: jest.fn(() => false) }));
