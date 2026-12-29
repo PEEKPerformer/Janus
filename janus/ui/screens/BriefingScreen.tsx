@@ -43,7 +43,7 @@ import {
   type FollowedSeries,
 } from "../../app/threadSeries";
 import { isOffline } from "../../app/offline";
-import type { CommunityRef } from "../../core/model";
+import type { Comment, CommunityRef } from "../../core/model";
 import type { JanusId } from "../../core/ids";
 import { ForbiddenError, NotFoundError } from "../../core/errors";
 import { initSavedSearches } from "../../app/savedSearches";
@@ -73,6 +73,9 @@ const communityRefOf = (s: FollowedSeries): CommunityRef => ({
   name: s.communityHandle.replace(/^[!@]?(r\/|c\/)?/i, "").split("@")[0],
   handle: s.communityHandle,
 });
+
+/** Hacker News shows nobody else a comment's points; Reddit hides new ones'. */
+const scoreless = (c: Comment): boolean => c.source === "hn" || c.scoreHidden;
 
 /** Why a card has no news to give, or nothing when it was checked. */
 function troubleWith(b: SeriesBriefing): string | null {
@@ -421,7 +424,10 @@ export function BriefingScreen({ navigation }: Props) {
         {b.topNew.length > 0 ? (
           <View style={{ marginTop: spacing.sm }}>
             <SectionHeader
-              title="Top new threads"
+              // With no scores to go by they're only the newest.
+              title={
+                b.topNew.every(scoreless) ? "New comments" : "Top new threads"
+              }
               inset={false}
               first
               style={styles.cardSection}
@@ -438,10 +444,9 @@ export function BriefingScreen({ navigation }: Props) {
                 }
                 accessibilityRole="button"
                 // A36: the comment itself, not a content-free description.
-                accessibilityLabel={`${c.author.handle}, ${spokenQuantity(
-                  c.score,
-                  "point",
-                )}, ${spokenRelativeTime(c.createdAt)}. ${spokenExcerpt(
+                accessibilityLabel={`${c.author.handle}, ${
+                  scoreless(c) ? "" : `${spokenQuantity(c.score, "point")}, `
+                }${spokenRelativeTime(c.createdAt)}. ${spokenExcerpt(
                   c.body.text,
                   280,
                 )}`}
@@ -449,14 +454,18 @@ export function BriefingScreen({ navigation }: Props) {
                 style={[styles.topNewRow, { borderTopColor: t.colors.border }]}
               >
                 <View style={styles.topNewMeta}>
-                  <Text style={[t.type.label, { color: t.colors.accentText }]}>
-                    ▲{compactNumber(c.score)}
-                  </Text>
+                  {scoreless(c) ? null : (
+                    <Text
+                      style={[
+                        t.type.label,
+                        { color: t.colors.accentText, marginRight: 6 },
+                      ]}
+                    >
+                      ▲{compactNumber(c.score)}
+                    </Text>
+                  )}
                   <Text
-                    style={[
-                      t.type.small,
-                      { color: t.colors.textSecondary, marginLeft: 6 },
-                    ]}
+                    style={[t.type.small, { color: t.colors.textSecondary }]}
                     numberOfLines={1}
                   >
                     {c.author.handle}

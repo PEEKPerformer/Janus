@@ -58,7 +58,10 @@ const DAILY = "Daily Question Thread - June 10, 2026";
 const follow = (title: string, at: number) =>
   followSeries({ title, source: "reddit", community: COMMUNITY }, at);
 
-async function renderScreen(reddit: Partial<SourceAdapter>) {
+async function renderScreen(
+  reddit: Partial<SourceAdapter>,
+  hn?: Partial<SourceAdapter>,
+) {
   renderWithAdapters(
     <ToastProvider>
       <BriefingScreen
@@ -66,7 +69,7 @@ async function renderScreen(reddit: Partial<SourceAdapter>) {
         route={mockRoute() as never}
       />
     </ToastProvider>,
-    { adapters: makeAdapters({ reddit }) },
+    { adapters: makeAdapters({ reddit, hn }) },
   );
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
@@ -170,6 +173,51 @@ describe("Briefing", () => {
       fireEvent.press(screen.getByText("Undo"));
       expect(labels()).toEqual(ALL);
     });
+  });
+
+  it("gives no points for comments whose score isn't shown", async () => {
+    const ask = {
+      id: "hn:news.ycombinator.com:community:ask",
+      handle: "Ask HN",
+    };
+    const title = "Ask HN: Who is hiring? (December 2026)";
+    followSeries({ title, source: "hn", community: ask }, 2);
+    follow(DAILY, 1);
+    const comment = (source: string, name: string, score: number) => ({
+      id: `${source}:${name}`,
+      source,
+      score,
+      scoreHidden: source === "hn",
+      createdAt: Date.now() - 60_000,
+      author: { handle: name },
+      body: { text: "hello" },
+    });
+    await renderScreen(
+      {
+        ...online(),
+        getComments: async () => ({ items: [comment("reddit", "u/bo", 7)] }),
+      } as never,
+      {
+        search: async () => ({
+          items: [
+            {
+              ...(post(title, "x") as object),
+              id: "hn:news.ycombinator.com:post:1",
+              source: "hn",
+              instance: "news.ycombinator.com",
+              community: ask,
+            },
+          ],
+        }),
+        getComments: async () => ({ items: [comment("hn", "ada", 0)] }),
+      } as never,
+    );
+    expect(screen.getByText("New comments")).toBeTruthy();
+    expect(screen.getByLabelText(/^ada, 1 minute ago\. hello/)).toBeTruthy();
+    // Reddit's still have theirs.
+    expect(screen.getByText("Top new threads")).toBeTruthy();
+    expect(screen.getAllByText(/▲/)).toHaveLength(1);
+    expect(screen.getByLabelText(/^u\/bo, 7 points, /)).toBeTruthy();
   });
 
   it("the ⋯ button has the same menu; opening the community pushes it", async () => {
