@@ -1125,8 +1125,23 @@ export function useAggregateFeed<T>(
       for (const item of news) merged.current.set(id(item), item);
       const list = recompute();
       const c = cacheRef.current;
-      if (c?.key)
-        c.cache.write(c.key, { items: list.slice(0, 50) }, Date.now());
+      if (c?.key) {
+        // Added to the saved page, not written over it: what you read since
+        // it was saved is marked there (patchInboxReadState) and not here.
+        const saved = c.cache.read<{ items: T[] }>(
+          c.key,
+          Date.now(),
+          Number.MAX_SAFE_INTEGER,
+        )?.value?.items;
+        const page = new Map(
+          (Array.isArray(saved) ? saved : list).map((item) => [id(item), item]),
+        );
+        for (const item of news) page.set(id(item), item);
+        const items = [...page.values()]
+          .sort((a, b) => sortDesc(b) - sortDesc(a))
+          .slice(0, 50);
+        c.cache.write(c.key, { items }, Date.now());
+      }
       return added;
     },
     [recompute],

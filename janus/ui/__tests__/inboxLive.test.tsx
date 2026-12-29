@@ -24,7 +24,12 @@ import { InboxScreen } from "../screens/InboxScreen";
 import { MessagesScreen } from "../screens/MessagesScreen";
 import { MessageThreadScreen } from "../screens/MessageThreadScreen";
 import { ToastProvider } from "../components/Toast";
-import { patchInboxReadState, unreadKey } from "../../app/userCaches";
+import {
+  INBOX_CACHE,
+  inboxKey,
+  patchInboxReadState,
+  unreadKey,
+} from "../../app/userCaches";
 import type { PollResult } from "../../app/notify/poller";
 import type { FreshItem } from "../../app/notify/types";
 import type { Notification, NotificationKind } from "../../core/model";
@@ -179,6 +184,60 @@ it("an open inbox takes what the poller found, without asking again", async () =
   );
   expect(screen.getAllByText("text 2")).toHaveLength(1);
   expect(getInbox).toHaveBeenCalledTimes(1);
+});
+
+it("what you read stays read on disk when a poll brings someone else's", async () => {
+  const redditId = buildId({
+    source: "reddit",
+    instance: "www.reddit.com",
+    kind: "user",
+    nativeId: "me",
+  });
+  const mine = note("1", "commentReply", { createdAt: 1000 });
+  const lemmyMarkRead = jest.fn(async () => {});
+  const adapters = makeAdapters({
+    lemmy: {
+      ...me,
+      getInbox: async () => ({ items: [mine] }),
+      markRead: lemmyMarkRead,
+    },
+    reddit: {
+      account: {
+        ...me.account,
+        id: redditId,
+        source: "reddit",
+        instance: "www.reddit.com",
+      },
+      getInbox: async () => ({ items: [] }),
+    },
+  });
+  renderWithAdapters(
+    <InboxScreen
+      navigation={mockNavigation as any}
+      route={mockRoute(undefined) as any}
+    />,
+    { adapters },
+  );
+  fireEvent(
+    await screen.findByLabelText(/^bob replied to your comment, unread/),
+    "accessibilityAction",
+    { nativeEvent: { actionName: "toggleRead" } },
+  );
+  await settle();
+  expect(lemmyMarkRead).toHaveBeenCalledWith(mine.id, true);
+  // Lemmy has nothing unread now, so only Reddit's page was read.
+  await act(async () =>
+    publishPoll(poll([note("2", "mention", { source: "reddit" })])),
+  );
+  const saved = INBOX_CACHE.read<{ items: Notification[] }>(
+    inboxKey([redditId, me.account.id], "all"),
+    Date.now(),
+    Number.MAX_SAFE_INTEGER,
+  )!.value.items;
+  expect(saved.map((n) => [n.body.text, n.read])).toEqual([
+    ["text 2", false],
+    ["text 1", true],
+  ]);
 });
 
 describe("Messages", () => {
