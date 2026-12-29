@@ -1112,8 +1112,17 @@ async function packTargets(
         try {
           let measured: number | null;
           if (deps.storeImage) {
-            measured = await deps.storeImage(img.url, post.id, img.original);
-            stored.push(img.url);
+            let url = img.url;
+            try {
+              measured = await deps.storeImage(url, post.id, img.original);
+            } catch (e) {
+              // A server can refuse a resize and still send the whole file
+              // (usePackImage falls back the same way).
+              if (!img.original || stopped() || deps.isOffline?.()) throw e;
+              url = img.original;
+              measured = await deps.storeImage(url, post.id);
+            }
+            stored.push(url);
           } else {
             // expo-image's cache is keyed by URL and renders ask for the
             // original, so this fallback still prefetches the original.
