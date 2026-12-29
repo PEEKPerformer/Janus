@@ -226,6 +226,37 @@ describe("PostCard", () => {
     expect(onOpenPost).toHaveBeenCalledWith(original);
   });
 
+  it("a compact crosspost's picture opens the original, blurred by its flags", () => {
+    const original = {
+      ...imagePost,
+      id: "reddit:www.reddit.com:post:orig",
+      isNSFW: true,
+    } as Post;
+    const wrapper = {
+      ...imagePost,
+      id: "reddit:www.reddit.com:post:xpost",
+      media: [],
+      ext: { source: "reddit", crossPost: original },
+    } as unknown as Post;
+    const onOpenPost = jest.fn();
+    render(
+      <PostCard
+        post={wrapper}
+        onPress={() => {}}
+        onOpenPost={onOpenPost}
+        compact
+      />,
+    );
+    const blurred = screen.UNSAFE_root.findAll(
+      (n: { type: unknown; props: Record<string, any> }) =>
+        typeof n.type === "string" && "blurRadius" in n.props,
+    )[0];
+    expect(blurred.props.blurRadius).toBeGreaterThan(0);
+    // It used to do nothing at all.
+    fireEvent.press(screen.getByLabelText("Open original post"));
+    expect(onOpenPost).toHaveBeenCalledWith(original);
+  });
+
   it("compact video thumb opens the post on tap", () => {
     const onPress = jest.fn();
     const videoPost = {

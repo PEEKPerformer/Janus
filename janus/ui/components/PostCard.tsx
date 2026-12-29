@@ -337,6 +337,9 @@ export const PostCard = React.memo(function PostCard({
     } else if (galleryImages.length) {
       if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
+    } else {
+      // Compact shows a crosspost's picture, which belongs to the original.
+      openCrossPost();
     }
   };
   const followLink = (url: string) => {
@@ -349,12 +352,23 @@ export const PostCard = React.memo(function PostCard({
     onOpenPost(crossPost);
   };
   const thumbA11y =
-    (isVideo ? "Play video" : isLinkPost ? "Open link" : "View image") +
+    (isVideo
+      ? "Play video"
+      : isLinkPost
+        ? "Open link"
+        : galleryImages.length || !crossPost
+          ? "View image"
+          : "Open original post") +
     (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
+  const blurs = (p: Pick<Post, "isNSFW" | "isSpoiler">) =>
+    (p.isNSFW && settings.blurNsfw) || (p.isSpoiler && settings.blurSpoilers);
   const obscured =
-    (post.isNSFW && settings.blurNsfw) ||
-    (post.isSpoiler && settings.blurSpoilers);
+    blurs(post) ||
+    // Compact draws the original's picture for a crosspost: its flags count.
+    (compact && !!crossPost && compactThumbUri === crossThumb
+      ? blurs(crossPost)
+      : false);
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
   // The text is only given away by a spoiler; "NSFW" on the card is warning
   // enough for words.
