@@ -582,29 +582,57 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     ]);
   });
 
-  it("reads on past posts the filters hide, so the pack still gets its count", async () => {
-    let n = 0;
-    // Every other post is hidden.
-    const reddit = adapter("reddit", {
-      getFeed: jest.fn(async (_q: unknown, page: { limit: number }) => ({
-        items: Array.from({ length: page.limit }, () => rPost(`p${n++}`)),
-        nextCursor: `t3_${n}`,
-      })),
+  describe("posts the filters hide", () => {
+    /** p0, p1, p2, … for as long as anyone asks. */
+    const endless = (source: "reddit" | "lemmy") => {
+      let n = 0;
+      return adapter(source, {
+        getFeed: jest.fn(async (_q: unknown, page: { limit: number }) => ({
+          items: Array.from({ length: page.limit }, () => rPost(`p${n++}`)),
+          nextCursor: `t3_${n}`,
+        })),
+      });
+    };
+    const hides = (rest: number, every: number) => (p: Post) =>
+      Number(p.id.split(":p").pop()) % every === rest;
+    const limits = (a: any) =>
+      a.getFeed.mock.calls.map((c: any[]) => c[1].limit);
+
+    it("costs no request to replace a few", async () => {
+      const reddit = endless("reddit");
+      const page = await fetchPostsUpTo(reddit, {}, 8, undefined, hides(4, 9));
+      expect(page.items).toHaveLength(8);
+      expect(page.items.some(hides(4, 9))).toBe(false);
+      expect(limits(reddit)).toEqual([25]);
+      // The cursor continues what was read, hidden and spare posts included.
+      expect(page.raw).toHaveLength(25);
+      expect(page.nextCursor).toBe("t3_25");
     });
-    const odd = (p: Post) => Number(p.id.split(":p").pop()) % 2 === 1;
-    const page = await fetchPostsUpTo(reddit, {}, 30, undefined, odd);
-    expect(page.items).toHaveLength(30);
-    expect(page.items.some(odd)).toBe(false);
-    // One full page, then make-up pages of a sensible size.
-    expect(reddit.getFeed.mock.calls.map((c: any[]) => c[1].limit)).toEqual([
-      30, 25, 25,
-    ]);
-    // The cursor continues what was read, hidden posts included.
-    expect(page.raw).toHaveLength(80);
-    expect(page.nextCursor).toBe("t3_80");
+
+    it("isn't worth a request when the listing is nearly full", async () => {
+      // The biggest pages there are: no room for spares.
+      const reddit = endless("reddit");
+      const lemmy = endless("lemmy");
+      const few = hides(4, 9);
+      const [r, l] = [
+        await fetchPostsUpTo(reddit, {}, 100, undefined, few),
+        await fetchPostsUpTo(lemmy, {}, 100, undefined, few),
+      ];
+      expect(limits(reddit)).toEqual([100]);
+      expect(limits(lemmy)).toEqual([50, 50]);
+      expect(r.items).toHaveLength(89);
+      expect(l.items).toHaveLength(89);
+    });
+
+    it("reads one page on when half of them are", async () => {
+      const reddit = endless("reddit");
+      const page = await fetchPostsUpTo(reddit, {}, 30, undefined, hides(1, 2));
+      expect(page.items).toHaveLength(30);
+      expect(limits(reddit)).toEqual([40, 25]);
+    });
   });
 
-  it("gives up on a listing the filters hide whole, after a few pages", async () => {
+  it("gives up on a listing the filters hide whole, after one more page", async () => {
     const reddit = adapter("reddit", {
       getFeed: jest.fn(async () => ({
         items: Array.from({ length: 25 }, (_, i) => rPost(`x${i}`)),
@@ -613,7 +641,7 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     });
     const page = await fetchPostsUpTo(reddit, {}, 25, undefined, () => true);
     expect(page.items).toEqual([]);
-    expect(reddit.getFeed).toHaveBeenCalledTimes(4);
+    expect(reddit.getFeed).toHaveBeenCalledTimes(2);
   });
 
   it("filters the home feed and communities, never your own picks, and caches the page unfiltered", async () => {
