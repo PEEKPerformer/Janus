@@ -3,6 +3,9 @@ import { act, renderHook } from "@testing-library/react-native";
 import { useFeedSelection } from "../../screens/feed/useFeedSelection";
 import { useFeedSource } from "../../screens/feed/useFeedSource";
 import { __resetOffline, __setOffline } from "../../../app/offline";
+import { recordCommunityVisit } from "../../../app/communityAffinity";
+import { cachedCommunity } from "../../../app/communityAbout";
+import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
 import { makeMockAdapter } from "../testUtils";
 import type { Community, Multireddit } from "../../../core/model";
 
@@ -22,7 +25,12 @@ const fav = {
 function gated() {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const full = { ...fav, subscriberCount: 5 } as Community;
+  const full = {
+    ...fav,
+    subscriberCount: 5,
+    subscription: "subscribed",
+    isNSFW: true,
+  } as Community;
   const getCommunity = jest.fn(async () => {
     await gate;
     return full;
@@ -31,7 +39,11 @@ function gated() {
   return { adapterForEntity: () => adapter, release, full, getCommunity };
 }
 
-afterEach(() => __resetOffline());
+afterEach(() => {
+  __resetOffline();
+  COMMUNITY_ABOUT_CACHE.removeWhere(() => true);
+  jest.clearAllMocks();
+});
 
 describe("useFeedSelection", () => {
   it("starts on the route's community and the default mode", () => {
@@ -44,6 +56,62 @@ describe("useFeedSelection", () => {
     );
     expect(result.current.community).toBe(fav);
     expect(result.current.mode).toBe("subscribed");
+  });
+
+  it("a tapped name opens at once and fills in when the lookup lands", async () => {
+    const g = gated();
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: fav,
+        defaultFeed: "all",
+        adapterForEntity: g.adapterForEntity as any,
+      }),
+    );
+    expect(result.current.community).toBe(fav);
+    expect(recordCommunityVisit).not.toHaveBeenCalled();
+    await act(async () => g.release());
+    expect(result.current.community).toBe(g.full);
+    expect(g.getCommunity).toHaveBeenCalledTimes(1);
+    // One visit, to the community as looked up (its own spelling and flags).
+    expect(recordCommunityVisit).toHaveBeenCalledTimes(1);
+    expect(recordCommunityVisit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: g.full.id, nsfw: true }),
+      expect.any(Number),
+    );
+    // The next tap on it doesn't ask again.
+    expect(cachedCommunity(fav.id)).toEqual(g.full);
+  });
+
+  it("a failed lookup keeps the community open", async () => {
+    const getCommunity = jest.fn(async () => {
+      throw new Error("refused");
+    });
+    const adapter = makeMockAdapter("lemmy", { getCommunity } as any);
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: fav,
+        defaultFeed: "all",
+        adapterForEntity: () => adapter,
+      }),
+    );
+    await act(async () => {});
+    expect(getCommunity).toHaveBeenCalledTimes(1);
+    expect(result.current.community).toBe(fav);
+  });
+
+  it("a favorite is selected right away, before its lookup", async () => {
+    const g = gated();
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: null,
+        defaultFeed: "all",
+        adapterForEntity: g.adapterForEntity as any,
+      }),
+    );
+    act(() => result.current.selectFavorite(fav));
+    expect(result.current.community).toMatchObject({ id: fav.id });
+    await act(async () => g.release());
+    expect(result.current.community).toBe(g.full);
   });
 
   it("a favorite that resolves after another pick is dropped", async () => {
@@ -62,7 +130,7 @@ describe("useFeedSelection", () => {
     expect(result.current.mode).toBe("local");
   });
 
-  it("clearCommunity doesn't bump the sequence: a pending favorite still lands", async () => {
+  it("a lookup that lands after clearCommunity doesn't bring it back", async () => {
     const g = gated();
     const { result } = renderHook(() =>
       useFeedSelection({
@@ -74,7 +142,7 @@ describe("useFeedSelection", () => {
     act(() => result.current.selectFavorite(fav));
     act(() => result.current.clearCommunity());
     await act(async () => g.release());
-    expect(result.current.community).toBe(g.full);
+    expect(result.current.community).toBeNull();
   });
 
   it("offline opens the snapshot without hydrating", () => {
@@ -90,6 +158,7 @@ describe("useFeedSelection", () => {
     act(() => result.current.selectFavorite(fav));
     expect(g.getCommunity).not.toHaveBeenCalled();
     expect(result.current.community).toMatchObject({ id: fav.id });
+    expect(recordCommunityVisit).toHaveBeenCalledTimes(1);
   });
 
   it("selections are exclusive; 'subscribed' switches the mode", () => {
@@ -109,6 +178,33 @@ describe("useFeedSelection", () => {
     act(() => result.current.selectCommunity("subscribed"));
     expect(result.current.group).toBeNull();
     expect(result.current.mode).toBe("subscribed");
+  });
+
+  it("a picked custom feed follows its stored copy, and goes with it", () => {
+    const feed = (name: string) => ({
+      id: "g1",
+      name: "Privacy",
+      members: [{ source: "reddit" as const, name }],
+    });
+    const { result, rerender } = renderHook(
+      ({ groups }: { groups?: any[] }) =>
+        useFeedSelection({
+          routeCommunity: null,
+          defaultFeed: "all",
+          adapterForEntity: jest.fn() as any,
+          groups,
+        }),
+      { initialProps: { groups: undefined as any } },
+    );
+    act(() => result.current.selectGroup(feed("privacy")));
+    expect(result.current.group?.members).toHaveLength(1);
+    // Edited on its own page.
+    const edited = feed("degoogle");
+    rerender({ groups: [edited] });
+    expect(result.current.group).toBe(edited);
+    // Deleted: the default feed, not a ghost.
+    rerender({ groups: [] });
+    expect(result.current.group).toBeNull();
   });
 
   it("drawer callbacks are stable across renders", () => {

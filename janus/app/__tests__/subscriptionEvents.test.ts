@@ -2,6 +2,7 @@ import {
   emitSubscriptionChanged,
   onSubscriptionChanged,
 } from "../subscriptionEvents";
+import type { Community } from "../../core/model";
 
 describe("subscriptionEvents", () => {
   it("fans out to every listener until unsubscribed", () => {
@@ -17,6 +18,19 @@ describe("subscriptionEvents", () => {
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(2);
     offB();
+  });
+
+  it("hands on the community as it is after the change", () => {
+    const heard = jest.fn();
+    const off = onSubscriptionChanged(heard);
+    const community = { id: "x", subscription: "none" } as Community;
+    emitSubscriptionChanged({ communityId: "x", subscribed: true, community });
+    expect(heard).toHaveBeenCalledWith({
+      communityId: "x",
+      subscribed: true,
+      community: { id: "x", subscription: "subscribed" },
+    });
+    off();
   });
 
   it("a throwing listener doesn't starve the others", () => {

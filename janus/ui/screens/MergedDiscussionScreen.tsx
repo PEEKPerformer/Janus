@@ -1,12 +1,32 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Pressable,
+  RefreshControl,
+  Share,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { Comment, Post } from "../../core/model";
 import { sourceName, type JanusId, type SourceKind } from "../../core/ids";
+import type { Page } from "../../core/pagination";
+import {
+  COMMENTS_CACHE,
+  COMMENTS_TTL_MS,
+  commentsCacheKey,
+} from "../../app/contentCaches";
+import { defaultCommentSortFor } from "../../app/commentSortResolve";
+import { isOffline } from "../../app/offline";
 import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
@@ -24,6 +44,11 @@ import {
   type VisibleComment,
 } from "../../core/comment-tree";
 import { useReadableInsets } from "../layout";
+import { playHaptic } from "../haptics";
+import { commentShareUrl } from "../links";
+import { ActionSheet } from "../components/ActionSheet";
+import { toastRefreshFailed } from "./post/feedback";
+import { FoldRow, useFoldMotion } from "./post/foldMotion";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MergedDiscussion">;
 
@@ -88,14 +113,19 @@ export function sectionRows(
   return rows;
 }
 
+const rowKeyOf = (r: Row) => r.key;
+
 /**
  * The whole web's take on one thing. When the same link/image is posted across
  * Reddit and Lemmy, this shows every community's discussion in one scroll, each
  * comment tagged by where it lives — without faking a single merged tree (those
  * are genuinely separate conversations with separate id-spaces). Read + collapse
  * here; tap a section header to jump into that post to vote or reply on its home
- * network. Virtualized (one FlashList over sections + comments), and each
- * section loads — and fails, with its own Retry — independently.
+ * network, or hold a comment to open its thread right there. Virtualized (one
+ * FlashList over sections + comments), and each section loads — and fails, with
+ * its own Retry — independently. Sections share the thread screen's cached
+ * pages, so a discussion you just read costs no request here, nor one you open
+ * from here.
  */
 export function MergedDiscussionScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
@@ -106,42 +136,73 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
   const lead = posts[0];
   const [filter, setFilter] = useState<Filter>("all");
   const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
-  const toggle = useCallback(
-    (id: JanusId) =>
-      setCollapsed((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      }),
-    [],
-  );
 
-  const [sections, setSections] = useState<Record<string, SectionState>>(() =>
-    Object.fromEntries(posts.map((p) => [p.id, { status: "loading" }])),
-  );
-  const load = useCallback(
+  /** A discussion's page as its thread would ask for it, and the cached copy. */
+  const pageOf = useCallback(
     (p: Post) => {
-      setSections((s) => ({ ...s, [p.id]: { status: "loading" } }));
-      adapterForEntity(p)
-        .getComments(p.id, {})
-        .then((page) =>
-          setSections((s) => ({
-            ...s,
-            [p.id]: { status: "ok", comments: page.items },
-          })),
-        )
-        .catch(() =>
-          setSections((s) => ({ ...s, [p.id]: { status: "error" } })),
-        );
+      const adapter = adapterForEntity(p);
+      const sort = defaultCommentSortFor(
+        adapter.capabilities.sorts.comment,
+        settings.defaultCommentSort,
+      );
+      const key = commentsCacheKey(p.source, p.id, sort);
+      const hit = COMMENTS_CACHE.read<Page<Comment>>(
+        key,
+        Date.now(),
+        COMMENTS_TTL_MS,
+      );
+      return { adapter, sort, key, hit };
     },
-    [adapterForEntity],
+    [adapterForEntity, settings.defaultCommentSort],
+  );
+  const [sections, setSections] = useState<Record<string, SectionState>>(() =>
+    Object.fromEntries(
+      posts.map((p): [string, SectionState] => {
+        const { hit } = pageOf(p);
+        return [
+          p.id,
+          hit
+            ? { status: "ok", comments: hit.value.items }
+            : { status: "loading" },
+        ];
+      }),
+    ),
+  );
+  /** Resolves with what went wrong, if comments are up but couldn't be
+   * refreshed. `again` asks the network whatever the cache holds. */
+  const load = useCallback(
+    async (p: Post, again = false): Promise<unknown> => {
+      const show = (state: SectionState) =>
+        setSections((s) => ({ ...s, [p.id]: state }));
+      const { adapter, sort, key, hit } = pageOf(p);
+      if (hit && !again && (hit.fresh || isOffline())) return;
+      if (!hit) show({ status: "loading" });
+      try {
+        const page = await adapter.getComments(p.id, {
+          sort: sort || undefined,
+        });
+        COMMENTS_CACHE.write(key, page, Date.now());
+        show({ status: "ok", comments: page.items });
+      } catch (e) {
+        if (hit) return e;
+        show({ status: "error" });
+      }
+    },
+    [pageOf],
   );
   const postKey = posts.map((p) => p.id).join(",");
   useEffect(() => {
-    posts.forEach(load);
+    for (const p of posts) void load(p);
     // One load per post set; retries go through `load` directly.
   }, [postKey]);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    const failed = await Promise.all(posts.map((p) => load(p, true)));
+    setRefreshing(false);
+    const error = failed.find(Boolean);
+    if (error) toastRefreshFailed(error, () => void refresh());
+  }, [postKey, load]);
 
   const sourcesPresent = useMemo(
     () => Array.from(new Set(posts.map((p) => p.source))),
@@ -173,6 +234,23 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
     return out;
   }, [posts, filter, sections, collapsed]);
 
+  const listRef = useRef<FlashListRef<Row>>(null);
+  const fold = useFoldMotion(listRef, rows, rowKeyOf);
+  const { prepare: prepareFold } = fold;
+  const toggle = useCallback(
+    (id: JanusId) => {
+      prepareFold();
+      playHaptic("light");
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    },
+    [prepareFold],
+  );
+
   const openPost = useCallback(
     (p: Post) => navigation.navigate("Post", { post: p }),
     [navigation],
@@ -187,7 +265,18 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
     [navigation],
   );
 
-  const renderItem = ({ item }: { item: Row }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuComment, setMenuComment] = useState<Comment | null>(null);
+  const openMenu = useCallback((c: Comment) => {
+    playHaptic("medium");
+    setMenuComment(c);
+    setMenuOpen(true);
+  }, []);
+  const menuPost = menuComment
+    ? posts.find((p) => p.id === menuComment.postId)
+    : undefined;
+
+  const renderRow = ({ item }: { item: Row }) => {
     switch (item.type) {
       case "title":
         return (
@@ -232,7 +321,8 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
               {item.post.community.handle}
             </JText>
             <JText variant="small" tone="tertiary">
-              {compactNumber(item.post.commentCount)} comments
+              {compactNumber(item.post.commentCount)}{" "}
+              {item.post.commentCount === 1 ? "comment" : "comments"}
             </JText>
             <Ionicons
               name="open-outline"
@@ -271,6 +361,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
             item={item.vc}
             onToggle={toggle}
             onAuthorPress={openAuthor}
+            onOpenMenu={openMenu}
             colorizeAuthor={settings.colorizeUsernames}
             colorfulRails={settings.colorfulThreadLines}
           />
@@ -317,12 +408,59 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
       ) : null}
 
       <FlashList
+        ref={listRef}
         data={rows}
-        keyExtractor={(r) => r.key}
+        keyExtractor={rowKeyOf}
+        onCommitLayoutEffect={fold.onCommit}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={t.colors.accentText}
+          />
+        }
         getItemType={(r) => r.type}
         extraData={`${settings.colorizeUsernames}-${settings.colorfulThreadLines}`}
-        renderItem={renderItem}
+        renderItem={(row) => (
+          <FoldRow rowKey={rowKeyOf(row.item)} motion={fold.motion}>
+            {renderRow(row)}
+          </FoldRow>
+        )}
         contentContainerStyle={{ ...readable, paddingBottom: 40 }}
+      />
+      <ActionSheet
+        visible={menuOpen}
+        title={menuComment ? `Comment by ${menuComment.author.handle}` : ""}
+        items={
+          menuComment && menuPost
+            ? [
+                {
+                  label: "Open in the full discussion",
+                  subtitle: `${menuPost.community.handle}. Vote and reply there.`,
+                  icon: "open-outline",
+                  onPress: () =>
+                    navigation.navigate("Post", {
+                      post: menuPost,
+                      focusCommentId: menuComment.id,
+                    }),
+                },
+                {
+                  label: `View ${menuComment.author.handle}`,
+                  icon: "person-outline",
+                  onPress: () => openAuthor(menuComment),
+                },
+                {
+                  label: "Share comment",
+                  icon: "share-outline",
+                  onPress: () => {
+                    const url = commentShareUrl(menuComment);
+                    void Share.share({ url, message: url }).catch(() => {});
+                  },
+                },
+              ]
+            : []
+        }
+        onClose={() => setMenuOpen(false)}
       />
     </View>
   );

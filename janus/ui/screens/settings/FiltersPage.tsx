@@ -1,6 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
+import { useAdapters } from "../../AdapterContext";
+import { setBlocked, useBlockedVersion } from "../../blockUser";
 import { useSettings } from "../../SettingsContext";
 import { useSearchField } from "../../useSearchField";
 import { singleLineInputType, useTheme } from "../../theme";
@@ -9,7 +11,10 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { Button } from "../../components/Button";
 import { IconButton } from "../../components/IconButton";
+import { CommunityPicker } from "../../components/CommunityPicker";
+import { useMuteActions } from "../feed/useMuteActions";
 import {
+  ActionRow,
   NavRow,
   SettingRowShell,
   ToggleRow,
@@ -18,6 +23,8 @@ import { showToast } from "../../components/Toast";
 import { describeMute } from "../../postFilters";
 import { useAutoMuteActions, useAutoMuteSnapshot } from "../../aiAutoMute";
 import { autoMuteRecordFor } from "../../../app/aiLensAutoMute";
+import { listBlocked } from "../../../app/blockedUsers";
+import { accountLabel } from "../../../app/notify/poller";
 import type { JanusId } from "../../../core/ids";
 import type { PostFilters } from "../../../app/settingsStore";
 import {
@@ -31,8 +38,9 @@ type MuteList = "mutedCommunities" | "mutedUsers";
 /**
  * Muted & Filtered (S2, S18) — keyword filters with an inline add field and
  * undoable removal, then muted communities and users named by their real
- * handles (r/privacy, asklemmy@lemmy.ml) with the right network icon. All of it
- * is local to this device: nothing here blocks anyone server-side.
+ * handles (r/privacy, asklemmy@lemmy.ml) with the right network icon. Those are
+ * local to this device. Below them, the people you blocked from Janus: a block
+ * is the network's own, so undoing one here undoes it there.
  */
 export function FiltersPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
@@ -44,6 +52,17 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   // Re-render when the auto-mute ledger changes (labels, review count).
   const autoMute = useAutoMuteSnapshot();
   const { unmute: unmuteAuto } = useAutoMuteActions();
+
+  const [picking, setPicking] = useState(false);
+  const { mute } = useMuteActions({ filters: f, set });
+
+  const { manager } = useAdapters();
+  useBlockedVersion();
+  const blockedPeople = manager
+    .signedInAdapters()
+    .flatMap((adapter) =>
+      listBlocked(adapter.account.id).map((person) => ({ adapter, person })),
+    );
 
   const patchFilters = (fn: (f: PostFilters) => Partial<PostFilters>) =>
     set((s) => ({ filters: { ...s.filters, ...fn(s.filters) } }));
@@ -145,116 +164,175 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   };
 
   return (
-    <SettingsPageLayout title="Muted & Filtered" navigation={navigation}>
-      <SettingsGroup
-        first
-        header="Keywords"
-        footer={
-          f.wholeWords
-            ? "Hides posts whose title or text contains a keyword as a whole word, on Reddit and every Lemmy instance."
-            : 'Hides posts whose title or text contains a keyword anywhere — "art" also hides "party". Turn on whole words to stop that.'
-        }
-      >
-        <SettingRowShell>
-          <View style={styles.addRow}>
-            <TextInput
-              {...keyword.inputProps}
-              onSubmitEditing={addKeyword}
-              placeholder="Add keyword…"
-              placeholderTextColor={t.colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              submitBehavior="submit"
-              accessibilityLabel="Add a keyword filter"
-              testID="keyword-input"
-              style={[
-                singleLineInputType(t.type.body),
-                { minHeight: 33 },
-                styles.input,
-                { color: t.colors.text },
-              ]}
-            />
-            <Button
-              title="Add"
-              size="sm"
-              variant="ghost"
-              disabled={!keyword.query.trim()}
-              onPress={addKeyword}
-              accessibilityLabel="Add keyword"
-              testID="keyword-add"
-            />
-          </View>
-        </SettingRowShell>
-        {f.keywords.map((k) => (
-          <ListRow
-            key={`kw-${k}`}
-            icon="text-outline"
-            title={k}
-            accessibilityLabel={`Keyword ${k}`}
-            accessory={
-              <IconButton
-                icon="remove-circle"
-                tone="danger"
-                size="sm"
-                label={`Remove keyword ${k}`}
-                onPress={() => removeKeyword(k)}
+    <View style={styles.fill}>
+      <SettingsPageLayout title="Muted & Filtered" navigation={navigation}>
+        <SettingsGroup
+          first
+          header="Keywords"
+          footer={
+            f.wholeWords
+              ? "Hides posts whose title or text contains a keyword as a whole word, on Reddit and every Lemmy instance."
+              : 'Hides posts whose title or text contains a keyword anywhere — "art" also hides "party". Turn on whole words to stop that.'
+          }
+        >
+          <SettingRowShell>
+            <View style={styles.addRow}>
+              <TextInput
+                {...keyword.inputProps}
+                onSubmitEditing={addKeyword}
+                placeholder="Add keyword…"
+                placeholderTextColor={t.colors.textTertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                submitBehavior="submit"
+                accessibilityLabel="Add a keyword filter"
+                testID="keyword-input"
+                style={[
+                  singleLineInputType(t.type.body),
+                  { minHeight: 33 },
+                  styles.input,
+                  { color: t.colors.text },
+                ]}
               />
-            }
-          />
-        ))}
-        <ToggleRow
-          label="Match whole words only"
-          value={!!f.wholeWords}
-          onChange={(v) => patchFilters(() => ({ wholeWords: v }))}
-          testID="toggle-whole-words"
-        />
-      </SettingsGroup>
-
-      <SettingsGroup
-        header="Muted communities"
-        footer={
-          f.mutedCommunities.length
-            ? undefined
-            : "Mute a community from a post's ⋯ menu."
-        }
-      >
-        {f.mutedCommunities.map((id) => muteRow("mutedCommunities", id))}
-      </SettingsGroup>
-
-      <SettingsGroup
-        header="Muted users"
-        footer={
-          (f.mutedUsers.length ? "" : "Mute someone from a post's ⋯ menu. ") +
-          "Only on this device — muting hides posts here; it doesn't block anyone on Reddit or Lemmy."
-        }
-      >
-        {f.mutedUsers.map((id) => muteRow("mutedUsers", id))}
-      </SettingsGroup>
-
-      {autoMute.enabled ||
-      autoMute.muted.length ||
-      autoMute.suggested.length ||
-      autoMute.allow.length ? (
-        <SettingsGroup footer="People AI Lens muted after repeated high-confidence AI posts, with the evidence — unmute or keep each one.">
-          <NavRow
-            icon="sparkles-outline"
-            title="Auto-muted by AI Lens"
-            value={
-              autoMute.muted.length + autoMute.suggested.length
-                ? String(autoMute.muted.length + autoMute.suggested.length)
-                : undefined
-            }
-            onPress={() => openSettingsPage(navigation, "aiAutoMute")}
-            testID="filters-ai-automute"
+              <Button
+                title="Add"
+                size="sm"
+                variant="ghost"
+                disabled={!keyword.query.trim()}
+                onPress={addKeyword}
+                accessibilityLabel="Add keyword"
+                testID="keyword-add"
+              />
+            </View>
+          </SettingRowShell>
+          {f.keywords.map((k) => (
+            <ListRow
+              key={`kw-${k}`}
+              icon="text-outline"
+              title={k}
+              accessibilityLabel={`Keyword ${k}`}
+              accessory={
+                <IconButton
+                  icon="remove-circle"
+                  tone="danger"
+                  size="sm"
+                  label={`Remove keyword ${k}`}
+                  onPress={() => removeKeyword(k)}
+                />
+              }
+            />
+          ))}
+          <ToggleRow
+            label="Match whole words only"
+            value={!!f.wholeWords}
+            onChange={(v) => patchFilters(() => ({ wholeWords: v }))}
+            testID="toggle-whole-words"
           />
         </SettingsGroup>
+
+        <SettingsGroup
+          header="Muted communities"
+          footer={
+            f.mutedCommunities.length
+              ? undefined
+              : "Hides a community's posts wherever they turn up. A post's ⋯ menu can mute its community, too."
+          }
+        >
+          {f.mutedCommunities.map((id) => muteRow("mutedCommunities", id))}
+          <ActionRow
+            icon="add-circle-outline"
+            title="Mute a community…"
+            onPress={() => setPicking(true)}
+            testID="filters-mute-community"
+          />
+        </SettingsGroup>
+
+        <SettingsGroup
+          header="Muted users"
+          footer={
+            (f.mutedUsers.length
+              ? ""
+              : "Mute someone from their profile, a comment's menu or a post's ⋯ menu. ") +
+            "Only on this device — muting hides posts here; it doesn't block anyone on Reddit or Lemmy."
+          }
+        >
+          {f.mutedUsers.map((id) => muteRow("mutedUsers", id))}
+        </SettingsGroup>
+
+        {blockedPeople.length > 0 ? (
+          <SettingsGroup
+            header="Blocked people"
+            footer="Blocked from Janus, on Reddit or your Lemmy instance. Blocks you made on their websites aren't listed."
+          >
+            {blockedPeople.map(({ adapter, person }) => (
+              <ListRow
+                key={`${adapter.account.id}|${person.id}`}
+                icon="ban-outline"
+                iconTint={
+                  adapter.source === "reddit" ? t.colors.reddit : t.colors.lemmy
+                }
+                title={person.handle}
+                subtitle={`Blocked by ${accountLabel(adapter)}`}
+                accessibilityLabel={`${person.handle}, blocked by ${accountLabel(adapter)}`}
+                accessory={
+                  <Button
+                    title="Unblock"
+                    variant="ghost"
+                    size="sm"
+                    accessibilityLabel={`Unblock ${person.handle}`}
+                    onPress={() =>
+                      void setBlocked(
+                        adapter,
+                        { id: person.id as JanusId, handle: person.handle },
+                        false,
+                      )
+                    }
+                  />
+                }
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
+
+        {autoMute.enabled ||
+        autoMute.muted.length ||
+        autoMute.suggested.length ||
+        autoMute.allow.length ? (
+          <SettingsGroup footer="People AI Lens muted after repeated high-confidence AI posts, with the evidence — unmute or keep each one.">
+            <NavRow
+              icon="sparkles-outline"
+              title="Auto-muted by AI Lens"
+              value={
+                autoMute.muted.length + autoMute.suggested.length
+                  ? String(autoMute.muted.length + autoMute.suggested.length)
+                  : undefined
+              }
+              onPress={() => openSettingsPage(navigation, "aiAutoMute")}
+              testID="filters-ai-automute"
+            />
+          </SettingsGroup>
+        ) : null}
+      </SettingsPageLayout>
+
+      {picking ? (
+        <CommunityPicker
+          scope="all"
+          title="Mute a community"
+          onSelect={(sel) => {
+            setPicking(false);
+            if (sel && sel !== "subscribed")
+              mute("mutedCommunities", sel.id, sel.handle);
+          }}
+          onClose={() => setPicking(false)}
+        />
       ) : null}
-    </SettingsPageLayout>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   addRow: { flexDirection: "row", alignItems: "center" },
   input: { flex: 1, paddingVertical: 6, marginRight: 8 },
 });

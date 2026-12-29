@@ -1285,11 +1285,16 @@ describe("FeedScreen — Community route (X2)", () => {
     fireEvent.press(
       screen.getAllByText("technology", { includeHiddenElements: true })[0],
     );
-    await waitFor(() =>
-      expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
-        community: tech,
+    // At once, on what the card knows; the pushed screen looks up the rest.
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community: expect.objectContaining({
+        id: tech.id,
+        source: "lemmy",
+        instance: "lemmy.world",
+        handle: "technology",
       }),
-    );
+    });
+    expect(getCommunity).not.toHaveBeenCalled();
     expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
       "Feed",
       expect.anything(),
@@ -1298,17 +1303,10 @@ describe("FeedScreen — Community route (X2)", () => {
 
   it("a double tap on a card's community pushes ONE Community screen", async () => {
     mockNavigation.push.mockClear();
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    const getCommunity = jest.fn(async () => {
-      await gate;
-      return tech;
-    });
     renderWithAdapters(<FeedScreen {...feedProps} />, {
       adapters: makeAdapters({
         lemmy: {
           getFeed: async () => ({ items: posts, nextCursor: undefined }),
-          getCommunity,
         },
       }),
       initialSource: "lemmy",
@@ -1319,9 +1317,7 @@ describe("FeedScreen — Community route (X2)", () => {
     })[0];
     fireEvent.press(name);
     fireEvent.press(name);
-    await act(async () => release());
-    await waitFor(() => expect(mockNavigation.push).toHaveBeenCalledTimes(1));
-    expect(getCommunity).toHaveBeenCalledTimes(1);
+    expect(mockNavigation.push).toHaveBeenCalledTimes(1);
   });
 
   it("unmounting sheds only this screen's AI prefetch jobs (owner-scoped)", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SourceAdapter, ModAction } from "../../../core/adapter";
 import type { Comment, Post } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
@@ -59,6 +59,14 @@ export function useModeration({
   );
   const [postPinned, setPostPinned] = useState(post.isStickied);
   const [postRemoved, setPostRemoved] = useState(post.isRemoved);
+  // The post was read again (pull-to-refresh): someone may have acted on it.
+  const { interactionStatus, isStickied, isRemoved } = post;
+  useEffect(
+    () => setPostLocked(interactionStatus === "locked"),
+    [interactionStatus],
+  );
+  useEffect(() => setPostPinned(isStickied), [isStickied]);
+  useEffect(() => setPostRemoved(isRemoved), [isRemoved]);
   const [removedComments, setRemovedComments] = useState<Set<JanusId>>(
     new Set(),
   );

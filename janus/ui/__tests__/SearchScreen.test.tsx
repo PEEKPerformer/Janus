@@ -1,10 +1,29 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { Keyboard, Text } from "react-native";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react-native";
+import { FlashList } from "@shopify/flash-list";
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SearchScreen } from "../screens/SearchScreen";
+import { AdapterProvider } from "../AdapterContext";
+import { SettingsProvider } from "../SettingsContext";
+import { AccountManager } from "../../app/AccountManager";
+import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { RateLimitError } from "../../core/errors";
+import type { Community } from "../../core/model";
 import {
   renderWithAdapters,
   makeAdapters,
+  makeMockAdapter,
   mockNavigation,
   mockRoute,
   settle,
@@ -18,6 +37,15 @@ const posts = lemmyListFixture.posts.map((pv: unknown) =>
 const props = {
   navigation: mockNavigation as any,
   route: mockRoute(undefined) as any,
+};
+
+const techCommunity = {
+  id: "lemmy:lemmy.world:community:7",
+  source: "lemmy",
+  instance: "lemmy.world",
+  name: "technology",
+  handle: "technology",
+  subscriberCount: 9000,
 };
 
 describe("SearchScreen", () => {
@@ -50,10 +78,8 @@ describe("SearchScreen", () => {
       permalinkRoute: { kind: "community" as const, params: {} },
       ext: { source: "lemmy" as const, apId: "x", local: true },
     };
-    const search = jest.fn(async (_q: string, kind: string) => ({
-      items: kind === "communities" ? [community] : [],
-    }));
-    const adapters = makeAdapters({ lemmy: { search } });
+    const searchCommunities = jest.fn(async () => ({ items: [community] }));
+    const adapters = makeAdapters({ lemmy: { searchCommunities } });
     renderWithAdapters(<SearchScreen {...props} />, {
       adapters,
       initialScope: "lemmy",
@@ -62,11 +88,7 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByLabelText("Communities"));
     fireEvent.changeText(screen.getByLabelText("Search"), "cats");
     expect(await screen.findByText("cats@lemmy.world")).toBeTruthy();
-    expect(search).toHaveBeenCalledWith(
-      "cats",
-      "communities",
-      expect.anything(),
-    );
+    expect(searchCommunities).toHaveBeenCalledWith("cats", expect.anything());
 
     // A36: the row says what it is (handle + spoken members), not "Open …".
     fireEvent.press(
@@ -76,6 +98,533 @@ describe("SearchScreen", () => {
     expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
       community,
     });
+  });
+
+  it("switching tabs with results up never draws one kind of row as another", async () => {
+    const community: any = {
+      id: "lemmy:lemmy.world:community:1",
+      dedupKey: "dk",
+      source: "lemmy",
+      instance: "lemmy.world",
+      name: "cats",
+      handle: "cats@lemmy.world",
+      subscriberCount: 1234,
+    };
+    const user: any = {
+      id: "lemmy:lemmy.world:user:9",
+      dedupKey: "u9",
+      source: "lemmy",
+      instance: "lemmy.world",
+      username: "catlady",
+      handle: "catlady@lemmy.world",
+      postScore: 3,
+    };
+    const search = jest.fn(async (_q: string, kind: string) => ({
+      items: kind === "users" ? [user] : posts,
+    }));
+    const searchCommunities = jest.fn(async () => ({ items: [community] }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search, searchCommunities } as any }),
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByLabelText("Search"), "cats");
+    await screen.findByText("A local image post");
+    const row = {
+      Posts: "A local image post",
+      Communities: "cats@lemmy.world",
+      People: "catlady@lemmy.world",
+    };
+    // Both ways round: community/user rows drawn as post cards used to throw.
+    for (const tab of [
+      "Communities",
+      "Posts",
+      "People",
+      "Posts",
+      "Communities",
+      "People",
+    ] as const) {
+      fireEvent.press(screen.getByRole("tab", { name: tab }));
+      for (const [other, text] of Object.entries(row))
+        if (other !== tab) expect(screen.queryByText(text)).toBeNull();
+      expect(await screen.findByText(row[tab])).toBeTruthy();
+    }
+    // Coming back to a tab doesn't ask again.
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(searchCommunities).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a result on the first tap, with the keyboard still up", async () => {
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    const search = jest.fn(async () => ({ items: posts }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search } }),
+      initialScope: "lemmy",
+    });
+    expect(screen.getByTestId("search-input").props.autoFocus).toBe(true);
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    const row = await screen.findByText("A local image post");
+    // RN's default ("never") eats the first touch to hide the keyboard.
+    const list = screen.UNSAFE_getByType(FlashList);
+    expect(list.props.keyboardShouldPersistTaps).toBe("handled");
+    fireEvent.press(row);
+    expect(dismiss).toHaveBeenCalled();
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Post", {
+      post: posts[0],
+    });
+    dismiss.mockRestore();
+  });
+
+  it("opened with a query, shows its results without raising the keyboard", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    renderWithAdapters(
+      <SearchScreen {...props} route={mockRoute({ query: "cats" }) as any} />,
+      {
+        adapters: makeAdapters({ lemmy: { search } }),
+        initialScope: "lemmy",
+      },
+    );
+    expect(screen.getByTestId("search-input").props.autoFocus).toBe(false);
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+  });
+
+  it("goes straight to a typed address, even while search is refused", async () => {
+    mockNavigation.push.mockClear();
+    mockNavigation.navigate.mockClear();
+    const search = jest.fn(async () => {
+      throw new RateLimitError(30);
+    });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ reddit: { search } }),
+      initialSource: "reddit",
+    });
+    const input = screen.getByTestId("search-input");
+    fireEvent.changeText(input, "r/pics");
+    fireEvent.press(await screen.findByText("Go to r/pics"));
+    await settle();
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community: expect.objectContaining({
+        id: "reddit:www.reddit.com:community:pics",
+        handle: "r/pics",
+      }),
+    });
+    // Return goes there too.
+    fireEvent.changeText(input, "u/spez");
+    fireEvent(input, "submitEditing");
+    await settle();
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Profile", {
+      userId: "reddit:www.reddit.com:user:spez",
+      source: "reddit",
+      handle: "u/spez",
+    });
+    // A plain word is only an address on the tab that says what it names.
+    fireEvent.changeText(input, "spez");
+    await waitFor(() =>
+      expect(screen.queryAllByTestId("jump-row").length).toBe(0),
+    );
+    fireEvent.press(screen.getByRole("tab", { name: "People" }));
+    expect(screen.getByText("Go to u/spez")).toBeTruthy();
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(screen.getByText("Go to r/spez")).toBeTruthy();
+    await settle();
+  });
+
+  it("an address found after you opened something else stays shut", async () => {
+    const answers: ((found: object) => void)[] = [];
+    const resolveRemoteUrl = () => new Promise((r) => answers.push(r));
+    const Stack = createNativeStackNavigator();
+    const ref = createNavigationContainerRef<any>();
+    renderWithAdapters(
+      <NavigationContainer ref={ref}>
+        <Stack.Navigator>
+          <Stack.Screen name="Search" component={SearchScreen as any} />
+          <Stack.Screen name="Post">{() => <Text>The post</Text>}</Stack.Screen>
+          <Stack.Screen name="Profile">
+            {() => <Text>The profile</Text>}
+          </Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            search: async () => ({ items: posts }),
+            resolveRemoteUrl,
+          } as any,
+        }),
+        initialScope: "lemmy",
+      },
+    );
+    const alice = { kind: "user", id: "lemmy:lemmy.world:user:4" };
+    fireEvent.changeText(
+      screen.getByTestId("search-input"),
+      "@alice@some.host",
+    );
+    const row = await screen.findByText("A local image post");
+    fireEvent.press(screen.getByText("Go to @alice@some.host"));
+    await settle();
+    fireEvent.press(row);
+    expect(await screen.findByText("The post")).toBeTruthy();
+    await act(async () => answers[0](alice));
+    expect(screen.queryByText("The profile")).toBeNull();
+
+    // Waited for, it opens.
+    await act(async () => ref.goBack());
+    fireEvent.press(screen.getByText("Go to @alice@some.host"));
+    await settle();
+    await act(async () => answers[1](alice));
+    expect(screen.getByText("The profile")).toBeTruthy();
+  });
+
+  it("loads the next page at the end of the list, and says when there's no more", async () => {
+    const second = { ...posts[0], id: "p2", dedupKey: "p2", title: "Page two" };
+    const search = jest.fn(async (_q: string, _k: string, page: any) =>
+      page.cursor
+        ? { items: [second] }
+        : { items: posts, nextCursor: "cursor-2" },
+    );
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search } as any }),
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    await screen.findByText("A local image post");
+    expect(screen.queryByText("No more results")).toBeNull();
+    act(() => screen.UNSAFE_getByType(FlashList).props.onEndReached());
+    expect(await screen.findByText("Page two")).toBeTruthy();
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    expect(search).toHaveBeenLastCalledWith(
+      "cats",
+      "posts",
+      expect.objectContaining({ cursor: "cursor-2", sort: "relevance" }),
+    );
+    expect(screen.getByText("No more results")).toBeTruthy();
+  });
+
+  /** Signed in on lemmy.world (the one being browsed) and hexbear.net. */
+  function withHexbear(ui: React.ReactElement, search: Record<string, any>) {
+    const signedIn = (instance: string, answer: any) =>
+      makeMockAdapter("lemmy", {
+        instance,
+        account: {
+          ...makeMockAdapter("lemmy").account,
+          id: `lemmy:${instance}:user:1` as any,
+          isGuest: false,
+        },
+        search: answer,
+      });
+    const manager = AccountManager.fromAdapters({
+      reddit: makeMockAdapter("reddit"),
+      lemmy: [
+        signedIn("lemmy.world", search.world),
+        signedIn("hexbear.net", search.hexbear),
+      ],
+    });
+    return render(
+      <AdapterProvider
+        manager={manager}
+        initialSource="lemmy"
+        initialScope="lemmy"
+      >
+        {ui}
+      </AdapterProvider>,
+    );
+  }
+
+  it("asks every Lemmy account, not just the instance being browsed", async () => {
+    const theirs = {
+      ...posts[0],
+      id: "lemmy:hexbear.net:post:5",
+      dedupKey: "hex",
+      instance: "hexbear.net",
+      title: "Only on hexbear",
+    };
+    const world = jest.fn(async () => ({ items: posts }));
+    const hexbear = jest.fn(async () => ({ items: [theirs] }));
+    withHexbear(<SearchScreen {...props} />, { world, hexbear });
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    expect(await screen.findByText("Only on hexbear")).toBeTruthy();
+    expect(screen.getByText("A local image post")).toBeTruthy();
+  });
+
+  it("searching inside a community asks the instance it came from", async () => {
+    const community = {
+      id: "lemmy:hexbear.net:community:12",
+      source: "lemmy",
+      instance: "hexbear.net",
+      name: "chat",
+      handle: "chat",
+    };
+    const world = jest.fn(async () => ({ items: posts }));
+    const hexbear = jest.fn(async () => ({ items: posts }));
+    withHexbear(
+      <SearchScreen {...props} route={mockRoute({ community }) as any} />,
+      { world, hexbear },
+    );
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    await screen.findByText("A local image post");
+    expect(hexbear).toHaveBeenCalledWith(
+      "cats",
+      "posts",
+      expect.objectContaining({ communityId: community.id }),
+    );
+    // Community 12 is someone else's on lemmy.world.
+    expect(world).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last results up while the next search runs", async () => {
+    let answer: (v: { items: unknown[] }) => void = () => {};
+    const search = jest
+      .fn()
+      .mockResolvedValueOnce({ items: posts })
+      .mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search } as any }),
+      initialScope: "lemmy",
+    });
+    const input = screen.getByTestId("search-input");
+    fireEvent.changeText(input, "cat");
+    await screen.findByText("A local image post");
+    fireEvent.changeText(input, "cats");
+    expect(await screen.findByLabelText("Searching")).toBeTruthy();
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
+    await act(async () => answer({ items: [] }));
+    expect(screen.getByText("No results")).toBeTruthy();
+  });
+
+  it("a late network's best hit goes on top in view, or below once you scroll", async () => {
+    const hit = (source: "reddit" | "lemmy", handle: string) =>
+      ({
+        ...techCommunity,
+        id: `${source}:x:community:${handle}`,
+        source,
+        name: handle.replace("r/", ""),
+        handle,
+      }) as unknown as Community;
+    let answer: (v: { items: Community[] }) => void = () => {};
+    const searchCommunities = () =>
+      new Promise<{ items: Community[] }>((r) => (answer = r));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: { searchCommunities },
+        lemmy: {
+          searchCommunities: async () => ({
+            items: [hit("lemmy", "linuxfans")],
+          }),
+        },
+      }),
+      initialScope: "all",
+    });
+    const order = () =>
+      screen
+        .getAllByText(/^(r\/linux|linuxfans)$/)
+        .map((n) => n.props.children);
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    fireEvent.changeText(screen.getByTestId("search-input"), "linux");
+    await screen.findByText("linuxfans");
+    const list = screen.UNSAFE_getByType(FlashList);
+    // On by default, it scrolls past anything that lands above the first row.
+    expect(list.props.maintainVisibleContentPosition).toEqual({
+      disabled: true,
+    });
+    act(() => list.props.onScrollBeginDrag());
+    await act(async () => answer({ items: [hit("reddit", "r/linux")] }));
+    expect(order()).toEqual(["linuxfans", "r/linux"]);
+  });
+
+  it("asking again after a failure is searching, not 'No results'", async () => {
+    let answer: (v: { items: any[] }) => void = () => {};
+    const failsOnce = () =>
+      jest
+        .fn()
+        .mockRejectedValueOnce(new Error("down"))
+        .mockImplementation(() => new Promise((r) => (answer = r)));
+    // People: Lemmy finds nobody and Reddit fails, so only Reddit is asked.
+    const search = failsOnce();
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: { search } as any,
+        lemmy: {
+          searchCommunities: failsOnce(),
+          search: async () => ({ items: [] }),
+        } as any,
+      }),
+      initialScope: "all",
+    });
+    const input = screen.getByTestId("search-input");
+    fireEvent.press(screen.getByRole("tab", { name: "People" }));
+    fireEvent.changeText(input, "cats");
+    expect(await screen.findByText("No results")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Searching…")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
+    await act(async () => answer({ items: [] }));
+    expect(screen.getByText("No results")).toBeTruthy();
+
+    // Communities: nobody answered.
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(await screen.findByText("Couldn't search")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Searching…")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
+    await act(async () => answer({ items: [techCommunity] }));
+    expect(screen.getByText("technology")).toBeTruthy();
+  });
+
+  it("remembers what you searched for, and searches it again on a tap", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    const adapters = makeAdapters({ lemmy: { search } });
+    const first = renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    const input = screen.getByTestId("search-input");
+    // Paused on, but never meant: not kept.
+    fireEvent.changeText(input, "ca");
+    await screen.findByText("A local image post");
+    fireEvent.changeText(input, "cats");
+    fireEvent(input, "submitEditing");
+    fireEvent.changeText(input, "cats in hats");
+    await waitFor(() =>
+      expect(search).toHaveBeenLastCalledWith(
+        "cats in hats",
+        "posts",
+        expect.anything(),
+      ),
+    );
+    fireEvent.press(await screen.findByText("A local image post"));
+    await settle();
+    first.unmount();
+
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters,
+      initialScope: "lemmy",
+    });
+    expect(screen.getByText("Recent")).toBeTruthy();
+    expect(
+      screen
+        .getAllByLabelText(/^Search for /)
+        .map((n) => n.props.accessibilityLabel),
+    ).toEqual(["Search for cats in hats", "Search for cats"]);
+    fireEvent.press(
+      screen.getByLabelText("Remove cats in hats from recent searches"),
+    );
+    fireEvent.press(screen.getByText("cats"));
+    expect(screen.getByTestId("search-input").props.defaultValue).toBe("cats");
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    fireEvent.press(await screen.findByLabelText("Clear"));
+    expect(screen.queryByText("Recent")).toBeNull();
+  });
+
+  it("the Communities tab says why it's empty when trending fails, and retries", async () => {
+    let fail = true;
+    const trending = async () => {
+      if (fail) throw new RateLimitError(30);
+      return [
+        { ...techCommunity, handle: "trendingcomm" },
+      ] as unknown as Community[];
+    };
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        lemmy: { getTrendingCommunities: trending },
+        reddit: { getTrendingCommunities: trending },
+      }),
+      initialScope: "all",
+    });
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(await screen.findByText("Couldn't load communities")).toBeTruthy();
+    fail = false;
+    fireEvent.press(screen.getByLabelText("Retry"));
+    // Popular in both places, listed once.
+    expect(await screen.findByText("trendingcomm")).toBeTruthy();
+  });
+
+  it("post results act like the feed's: pictures, long press, your filters", async () => {
+    mockNavigation.navigate.mockClear();
+    const hidden = {
+      ...posts[0],
+      id: "h",
+      dedupKey: "h",
+      title: "Spoilers ahead",
+    };
+    const search = jest.fn(async () => ({ items: [...posts, hidden] }));
+    renderWithAdapters(
+      <SettingsProvider
+        initial={{
+          ...DEFAULT_SETTINGS,
+          filters: { ...DEFAULT_SETTINGS.filters, keywords: ["spoilers"] },
+        }}
+      >
+        <SearchScreen {...props} />
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({ lemmy: { search } }),
+        initialScope: "lemmy",
+      },
+    );
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    const title = await screen.findByText("A local image post");
+    expect(screen.queryByText("Spoilers ahead")).toBeNull();
+    fireEvent.press(screen.getByText("1 post hidden by your filters"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "filters",
+    });
+    fireEvent.press(
+      screen.getAllByLabelText(/^View image/, {
+        includeHiddenElements: true,
+      })[0],
+    );
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith(
+      "ImageViewer",
+      expect.objectContaining({ index: 0 }),
+    );
+    fireEvent(title, "longPress");
+    expect(await screen.findByText("Copy link")).toBeTruthy();
+    expect(screen.getByText(`Mute ${posts[0].community.handle}`)).toBeTruthy();
+  });
+
+  it("Keep looking shows it's at work, and offers a retry when it fails", async () => {
+    const found = (id: string, title: string) => ({
+      ...posts[0],
+      id,
+      dedupKey: id,
+      title,
+    });
+    const pages: { ok: (p: any) => void; fail: (e: Error) => void }[] = [];
+    const search = jest.fn((_q: string, _k: string, page: any) =>
+      page.cursor
+        ? new Promise((ok, fail) => pages.push({ ok, fail }))
+        : Promise.resolve({
+            items: [found("h", "Spoilers ahead")],
+            nextCursor: "more",
+          }),
+    );
+    renderWithAdapters(
+      <SettingsProvider
+        initial={{
+          ...DEFAULT_SETTINGS,
+          filters: { ...DEFAULT_SETTINGS.filters, keywords: ["spoilers"] },
+        }}
+      >
+        <SearchScreen {...props} />
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({ lemmy: { search } as any }),
+        initialScope: "lemmy",
+      },
+    );
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    fireEvent.press(await screen.findByText("Keep looking"));
+    await settle();
+    expect(screen.getByTestId("feed-footer-loading")).toBeTruthy();
+    expect(screen.queryByText("Keep looking")).toBeNull();
+    await act(async () => pages[0].fail(new Error("down")));
+    fireEvent.press(screen.getByTestId("feed-footer-retry"));
+    await settle();
+    expect(screen.getByTestId("feed-footer-loading")).toBeTruthy();
+    await act(async () => pages[1].ok({ items: [found("p", "Cats at last")] }));
+    expect(screen.getByText("Cats at last")).toBeTruthy();
+    expect(screen.queryByText("Everything found is hidden")).toBeNull();
   });
 
   it("shows trending communities in the Communities tab before typing", async () => {

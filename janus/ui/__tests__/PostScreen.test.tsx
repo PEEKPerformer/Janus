@@ -116,20 +116,19 @@ describe("PostScreen", () => {
   });
 
   it("tapping the community pushes the Community route (back returns here)", async () => {
-    const full = { ...post.community, subscriberCount: 10 } as any;
-    const getCommunity = jest.fn(async () => full);
     const adapters = makeAdapters({
-      lemmy: { getComments: async () => ({ items: [] }), getCommunity },
+      lemmy: { getComments: async () => ({ items: [] }) },
     });
     renderWithAdapters(<PostScreen {...props} />, { adapters });
     await screen.findByText("No comments yet");
     fireEvent.press(screen.getByLabelText(`Open ${post.community.handle}`));
-    await waitFor(() =>
-      expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
-        community: full,
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community: expect.objectContaining({
+        id: post.community.id,
+        handle: post.community.handle,
+        source: "lemmy",
       }),
-    );
-    expect(getCommunity).toHaveBeenCalledWith(post.community.id);
+    });
     expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
       "Feed",
       expect.anything(),

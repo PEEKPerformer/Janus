@@ -66,6 +66,7 @@ import {
   toCommunity,
   toPost,
   toUser,
+  type Reply,
 } from "./mappers";
 
 const PAGE = 30;
@@ -86,6 +87,8 @@ const MAX_SINGLE_READS = 60;
 const MAX_SINGLE_ROOTS = 30;
 /** Comments so new that only the official API has them yet. */
 const MAX_FRESH = 20;
+/** Comments read above a linked one, for what it answers. */
+const MAX_ABOVE = 10;
 /** Threads opened per tap on "more comments". */
 const MAX_MORE = 15;
 
@@ -320,41 +323,89 @@ export class HnAdapter implements SourceAdapter {
     postId: JanusId,
     opts: { parentId?: JanusId; sort?: string } & PageRequest,
   ): Promise<Page<Comment>> {
-    const root = hnNumber(opts.parentId ?? postId);
     const init = { signal: opts.signal };
+    if (opts.parentId)
+      return {
+        items: await this.conversation(postId, hnNumber(opts.parentId), init),
+      };
+    const root = hnNumber(postId);
     const [bulk, official] = await Promise.allSettled([
       this.api.tree(root, init),
       this.api.item(root, init),
     ]);
     const item = official.status === "fulfilled" ? official.value : null;
     const kids = item?.kids ?? [];
-    const parent = opts.parentId ? root : undefined;
-    const depth = parent ? 1 : 0;
     if (bulk.status === "rejected") {
       if (isFinal(bulk.reason) || !item) throw asError(bulk.reason);
-      if (!parent) this.notePoster(root, item.by);
-      return {
-        items: await this.readSingly(postId, kids, depth, parent, init),
-      };
+      this.notePoster(root, item.by);
+      return { items: await this.readSingly(postId, kids, 0, undefined, init) };
     }
     const tree = bulk.value;
-    if (!parent) this.notePoster(root, tree.author ?? item?.by);
+    this.notePoster(root, tree.author ?? item?.by);
     const children = [
       ...(tree.children ?? []),
       ...(await this.readFresh(tree, kids, init)),
     ];
     const replies = flattenTree(
       byRank(children, kids),
-      depth,
-      parent,
+      0,
+      undefined,
       opts.sort === "new"
         ? newestFirst
         : opts.sort === "old"
           ? oldestFirst
           : undefined,
     );
-    const op = this.posters.get(hnNumber(postId));
+    const op = this.posters.get(root);
     return { items: replies.map((r) => toComment(r, postId, op)) };
+  }
+
+  /**
+   * One comment with its replies, under what it answers. Only asked for when
+   * the thread came without it, so what's above it is read singly.
+   */
+  private async conversation(
+    postId: JanusId,
+    id: number,
+    init: FetchJsonInit,
+  ): Promise<Comment[]> {
+    const post = hnNumber(postId);
+    const above: FirebaseItem[] = [];
+    const item = await this.api.item(id, init);
+    if (!nodeOf(item) && !item?.kids?.length)
+      throw new NotFoundError("That comment is gone from Hacker News.");
+    for (
+      let up = item?.parent;
+      up && up !== post && above.length < MAX_ABOVE;
+      up = above[0].parent
+    ) {
+      const next = await this.api.item(up, init).catch(() => null);
+      if (!next) break;
+      above.unshift(next);
+    }
+    const parentOf = (i: FirebaseItem | null) =>
+      i?.parent && i.parent !== post ? i.parent : undefined;
+    const op = this.posters.get(post);
+    const out = above.map((i, depth) =>
+      toComment(replyOf(i, parentOf(i), depth), postId, op),
+    );
+    try {
+      const tree = await this.api.tree(id, init);
+      const under = flattenTree([tree], above.length, parentOf(item));
+      out.push(...under.map((r) => toComment(r, postId, op)));
+    } catch (e) {
+      if (isFinal(e)) throw e;
+      out.push(
+        ...(await this.readSingly(
+          postId,
+          [id],
+          above.length,
+          parentOf(item),
+          init,
+        )),
+      );
+    }
+    return out;
   }
 
   private notePoster(post: number, author?: string | null): void {
@@ -412,15 +463,7 @@ export class HnAdapter implements SourceAdapter {
         const kids = item?.kids ?? [];
         if (!item || (!nodeOf(item) && !kids.length)) return;
         const comment = toComment(
-          {
-            id: item.id,
-            author: item.text ? item.by : null,
-            html: item.dead ? null : item.text,
-            at: item.time,
-            parent: level[i].parent,
-            depth: d,
-            below: kids.length,
-          },
+          replyOf(item, level[i].parent, d),
           postId,
           op,
         );
@@ -706,6 +749,23 @@ function byRank(children: AlgoliaItem[], kids: number[]): AlgoliaItem[] {
   const rank = new Map(kids.map((id, i) => [id, i]));
   const of = (item: AlgoliaItem) => rank.get(item.id) ?? kids.length;
   return [...children].sort((a, b) => of(a) - of(b));
+}
+
+/** A comment from the official API, by itself. */
+function replyOf(
+  item: FirebaseItem,
+  parent: number | undefined,
+  depth: number,
+): Reply {
+  return {
+    id: item.id,
+    author: item.text ? item.by : null,
+    html: item.dead ? null : item.text,
+    at: item.time,
+    parent,
+    depth,
+    below: item.kids?.length ?? 0,
+  };
 }
 
 /** A comment from the official API as Algolia would have it, less replies. */

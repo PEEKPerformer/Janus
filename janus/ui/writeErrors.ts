@@ -14,6 +14,7 @@
  * `writeErrorMessage(e, ctx)` is the string-only shorthand.
  */
 import { InstanceMismatchError, SubmissionPendingError } from "../core/adapter";
+import { sendMayHaveLanded, serverFailedAfterSend } from "../app/outbox";
 import { JanusError, isConnectivityError } from "../core/errors";
 import type { SourceKind } from "../core/ids";
 import { GqlRejectedError } from "../sources/reddit/gql/errors";
@@ -44,6 +45,8 @@ export type WriteErrorKind =
   | "banned"
   | "wrongAccount"
   | "pending"
+  /** It went out and nothing came back: it may exist. Never resend blindly. */
+  | "mayHaveSent"
   | "notFound"
   | "other";
 
@@ -65,6 +68,21 @@ const VERB: Record<WriteAction, string> = {
   report: "send the report",
   upload: "upload the image",
   delete: "delete it",
+};
+
+/**
+ * Writes that make something new, so sending one twice makes two. When the
+ * answer is lost, these say it may be there and where to look; the others
+ * (an edit, a report, an upload) are harmless to send again.
+ */
+const MAY_HAVE_SENT: Partial<Record<WriteAction, string>> = {
+  post: "your post may be up. Check your profile before you post it again.",
+  comment:
+    "your comment may have posted. Check the thread before you send it again.",
+  reply:
+    "your reply may have posted. Check the thread before you send it again.",
+  message:
+    "your message may have been sent. Check the conversation before you send it again.",
 };
 
 /**
@@ -186,6 +204,22 @@ export function writeErrorInfo(
       retryable: false,
       signIn: true,
     };
+  const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  const code = msg ? lemmyCode(msg) : undefined;
+  // Before "offline": a timeout has no status either, but the request went
+  // out. A server error that names its reason did answer, and is below.
+  const maybe = ctx.action && MAY_HAVE_SENT[ctx.action];
+  const unanswered = sendMayHaveLanded(e);
+  if (
+    maybe &&
+    (unanswered || (serverFailedAfterSend(e) && !(code && LEMMY_CODES[code])))
+  )
+    return {
+      message: `${where(ctx)} ${unanswered ? "didn't answer" : "had a problem with it"} — ${maybe}`,
+      kind: "mayHaveSent",
+      retryable: false,
+      signIn: false,
+    };
   if (isConnectivityError(e))
     return {
       message: `You're offline — couldn't ${VERB[action]}`,
@@ -194,7 +228,6 @@ export function writeErrorInfo(
       signIn: false,
     };
 
-  const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "";
   const status =
     e && typeof e === "object" && "status" in e
       ? (e as { status?: number }).status
@@ -229,7 +262,6 @@ export function writeErrorInfo(
     }
   }
 
-  const code = msg ? lemmyCode(msg) : undefined;
   if (code && LEMMY_CODES[code]) {
     const hit = LEMMY_CODES[code];
     if (hit.kind === "auth")

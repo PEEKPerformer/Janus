@@ -6,6 +6,7 @@ import { RedditAdapter } from "../reddit-adapter";
 import type { RedditTransport } from "../transport";
 import { rid } from "../mappers/shared";
 import { SubmissionPendingError } from "../../../core/adapter";
+import { NetworkError } from "../../../core/errors";
 import { buildId } from "../../../core/ids";
 
 const account = {
@@ -55,6 +56,23 @@ describe("RedditAdapter.reportContent rule_reason (W17)", () => {
     const { adapter, calls } = adapterWith(() => ({}));
     await adapter.reportContent(rid("post", "t3_a"), "Spam");
     expect(calls[0].body.rule_reason).toBeUndefined();
+  });
+});
+
+describe("RedditAdapter.submitPost reading the new post back", () => {
+  it("a post that can't be read back is pending, never a failure to retry", async () => {
+    const { adapter } = adapterWith((url) => {
+      if (url.includes("/api/submit"))
+        return { json: { errors: [], data: { name: "t3_new" } } };
+      throw new NetworkError("Network request timed out");
+    });
+    await expect(
+      adapter.submitPost({
+        communityId: rid("community", "pics"),
+        title: "Hello",
+        kind: "self",
+      }),
+    ).rejects.toBeInstanceOf(SubmissionPendingError);
   });
 });
 

@@ -1,6 +1,8 @@
 import React from "react";
 import { StyleSheet, type ViewStyle } from "react-native";
 import { render, fireEvent, screen } from "@testing-library/react-native";
+import * as Reanimated from "react-native-reanimated";
+import { SPRING } from "../motion";
 import { Vote } from "../../core/vote";
 import type { VisibleComment } from "../../core/comment-tree";
 import { CommentItem } from "../components/CommentItem";
@@ -635,5 +637,25 @@ describe("CommentItem VoiceOver (A5/A7/A9/A31)", () => {
       "focus",
     );
     jest.useRealTimers();
+  });
+});
+
+describe("your vote on a comment", () => {
+  it("points the way you voted, and lands with a bounce", () => {
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const voted = (vote: Vote, score: number) => (
+      <CommentItem
+        item={rootRow}
+        onToggle={() => {}}
+        voteState={{ vote, score }}
+      />
+    );
+    const { rerender } = render(voted(Vote.None, 9));
+    expect(screen.getByText("↑ 9")).toBeTruthy();
+    rerender(voted(Vote.Down, 8));
+    // Colour alone used to tell a downvote from an upvote.
+    expect(screen.getByText("↓ 8")).toBeTruthy();
+    expect(spring).toHaveBeenCalledWith(1, SPRING.playful);
+    spring.mockRestore();
   });
 });

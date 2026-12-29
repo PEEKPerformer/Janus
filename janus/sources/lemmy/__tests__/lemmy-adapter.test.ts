@@ -7,6 +7,8 @@ import {
 import { lid, mapLemmyComment } from "../mappers";
 import { buildCommentTree, countComments } from "../../../core/comment-tree";
 import { Vote } from "../../../core/vote";
+import type { JanusId } from "../../../core/ids";
+import type { PageCursor } from "../../../core/pagination";
 
 function fixtureAdapter(jwt?: string) {
   const urls: string[] = [];
@@ -494,6 +496,107 @@ describe("LemmyAdapter", () => {
       expect(page.items[0].read).toBe(false);
       expect(page.items[0].author?.handle).toBe("bob");
       expect(page.items[0].id).toBe(lid("lemmy.world", "message", "reply:1"));
+    });
+
+    it("getInbox tells a comment on your post from a reply to your comment", async () => {
+      const reply = (id: number, path?: string) => ({
+        comment_reply: { id, read: false },
+        comment: { id, content: "hi", path },
+        post: { id: 9, name: "The Post" },
+      });
+      const { adapter } = writeAdapter({
+        "/user/replies": {
+          replies: [reply(5, "0.5"), reply(6, "0.5.6"), reply(7)],
+        },
+      });
+      const page = await adapter.getInbox("replies", { limit: 25 });
+      const kinds = Object.fromEntries(
+        page.items.map((n) => [n.contextRoute?.params?.commentId, n.kind]),
+      );
+      expect(kinds).toEqual({
+        "5": "postReply",
+        "6": "commentReply",
+        "7": "commentReply",
+      });
+    });
+
+    it("getInbox asks for unread replies and mentions, and no messages", async () => {
+      const { adapter, calls } = writeAdapter({
+        "/user/replies": {
+          replies: [{ comment_reply: { id: 1, read: false }, comment: {} }],
+        },
+        "/user/mention": { mentions: [] },
+      });
+      const page = await adapter.getInbox("unread", { limit: 25 });
+      expect(page.items).toHaveLength(1);
+      expect(page.nextCursor).toBeUndefined();
+      expect(calls.map((c) => c.url)).toEqual([
+        expect.stringMatching(/\/user\/replies.*unread_only=true/),
+        expect.stringMatching(/\/user\/mention.*unread_only=true/),
+      ]);
+    });
+
+    it("getInbox misses no unread reply when some are read between pages", async () => {
+      let unread = Array.from({ length: 80 }, (_, i) => i + 1);
+      const pages: number[] = [];
+      const fetchJson: FetchJson = async (url, init) => {
+        if (init?.body) {
+          const { comment_reply_id } = JSON.parse(init.body);
+          unread = unread.filter((id) => id !== comment_reply_id);
+          return {};
+        }
+        if (!url.includes("/user/replies")) return { mentions: [] };
+        const page = Number(new URL(url).searchParams.get("page"));
+        pages.push(page);
+        return {
+          replies: unread
+            .slice((page - 1) * 25, page * 25)
+            .map((id) => ({ comment_reply: { id, read: false }, comment: {} })),
+        };
+      };
+      const adapter = new LemmyAdapter({
+        instance: "lemmy.world",
+        fetchJson,
+        jwt: "JWT",
+      });
+      const listed = new Set<JanusId>();
+      const read = (from: number, to: number) =>
+        Promise.all(
+          [...listed].slice(from, to).map((id) => adapter.markRead(id, true)),
+        );
+      let cursor: PageCursor | undefined;
+      const next = async () => {
+        const page = await adapter.getInbox("unread", { limit: 25, cursor });
+        for (const n of page.items) listed.add(n.id);
+        cursor = page.nextCursor;
+      };
+      await next();
+      await next();
+      // More than one page's worth, then a few.
+      await read(0, 30);
+      await next();
+      expect(listed.size).toBe(55);
+      await read(30, 35);
+      while (cursor !== undefined) await next();
+      expect(listed.size).toBe(80);
+      // Nothing read since: straight on to the next page.
+      expect(pages).toEqual([1, 2, 1, 1, 2]);
+    });
+
+    it("getInbox leaves out the messages you sent", async () => {
+      const pm = (id: number, creator: number) => ({
+        private_message: { id, read: false, content: `pm ${id}` },
+        creator: { id: creator, name: `user${creator}`, local: true },
+      });
+      const { adapter } = writeAdapter({
+        "/private_message/list": { private_messages: [pm(1, 7), pm(2, 42)] },
+      });
+      adapter.account = {
+        ...adapter.account,
+        id: lid("lemmy.world", "user", 7),
+      };
+      const page = await adapter.getInbox("messages", { limit: 25 });
+      expect(page.items.map((n) => n.author?.username)).toEqual(["user42"]);
     });
 
     it("markRead routes by the encoded notification type", async () => {

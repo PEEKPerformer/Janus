@@ -4,6 +4,11 @@ import type { SavedSearch } from "../app/savedSearches";
 import { parseId, type SourceKind, type JanusId } from "../core/ids";
 import { resolveSeriesEdition } from "../app/seriesResolve";
 import { HN_INSTANCE } from "../sources/hn/ids";
+import {
+  AggregateFeedError,
+  sourceFailure,
+  type SourceFailure,
+} from "./feedFailures";
 
 /**
  * Resolve which adapters a watch fans out over, then run its query as a
@@ -47,11 +52,21 @@ function newestSort(adapter: SourceAdapter): string {
   return adapter.source === "lemmy" ? "New" : "new";
 }
 
+export interface WatchRun {
+  posts: Post[];
+  /** Sources that couldn't be searched while another answered. */
+  failures: SourceFailure[];
+}
+
+/**
+ * Throws when NO source could be searched: "nothing new" is only true of a
+ * check that happened.
+ */
 export async function runWatch(
   search: SavedSearch,
   ctx: WatchAdapters,
   limit = 25,
-): Promise<Post[]> {
+): Promise<WatchRun> {
   const adapters = adaptersForWatch(search, ctx);
   const settled = await Promise.allSettled(
     adapters.map((a) =>
@@ -64,6 +79,13 @@ export async function runWatch(
       }),
     ),
   );
+  const failures = settled.flatMap((r, i) =>
+    r.status === "rejected" ? [sourceFailure(adapters[i], r.reason)] : [],
+  );
+  if (failures.length === adapters.length)
+    throw failures.length === 1
+      ? failures[0].error
+      : new AggregateFeedError(failures);
   const posts: Post[] = settled.flatMap((r) =>
     r.status === "fulfilled"
       ? (r.value.items.filter((i) => "title" in i) as Post[])
@@ -71,23 +93,35 @@ export async function runWatch(
   );
   // Newest across sources first; de-dupe federated echoes by dedupKey.
   const seen = new Set<string>();
-  return posts
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .filter((p) => {
-      const k = p.dedupKey ?? p.id;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
+  return {
+    posts: posts
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .filter((p) => {
+        const k = p.dedupKey ?? p.id;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }),
+    failures,
+  };
 }
 
-/** Ids in `results` this watch hasn't shown you yet — the "N new" count. */
+/** What decides "new" for a watch: when it was made, and what it has shown. */
+export type WatchBaseline = Pick<SavedSearch, "seenIds" | "createdAt">;
+
+/**
+ * Ids in `results` that are news to this watch — the "N new" count: posted
+ * since you made it, and not shown to you yet. Whatever already existed when
+ * the watch was made is a result, not news.
+ */
 export function unseenIds(
-  seenIds: string[],
-  results: readonly { id: string }[],
+  watch: WatchBaseline,
+  results: readonly { id: string; createdAt: number }[],
 ): string[] {
-  const seen = new Set(seenIds);
-  return results.filter((r) => !seen.has(r.id)).map((r) => r.id);
+  const seen = new Set(watch.seenIds);
+  return results
+    .filter((r) => r.createdAt > watch.createdAt && !seen.has(r.id))
+    .map((r) => r.id);
 }
 
 /** Comments whose body contains the query (case-insensitive), newest first. */
@@ -113,7 +147,8 @@ export interface CommentWatchResult {
  * (so it follows r/churning's daily as it rotates), fetch its comments, and
  * keep the ones matching the keyword. Falls back to the thread the watch was
  * created from if the series search comes up empty. Single-community by
- * nature, but works the same on a subreddit or a Lemmy community.
+ * nature, but works the same on a subreddit or a Lemmy community. Throws when
+ * the comments can't be read; a missing `post` only costs the way in.
  */
 export async function runCommentWatch(
   search: SavedSearch,
@@ -128,16 +163,17 @@ export async function runCommentWatch(
 
   // Resolve the newest edition of the series.
   let postId = search.postId;
+  let edition: Post | null = null;
   const { seriesKey, seriesLabel } = search;
   if (seriesKey && seriesLabel) {
     try {
-      const newest = await resolveSeriesEdition(
+      edition = await resolveSeriesEdition(
         adapter,
         search.communityId,
         seriesLabel,
         seriesKey,
       );
-      if (newest) postId = newest.id;
+      if (edition) postId = edition.id;
     } catch {
       /* fall back to the stored postId */
     }
@@ -145,11 +181,11 @@ export async function runCommentWatch(
   if (!postId) return { post: null, matches: [] };
 
   const [post, comments] = await Promise.all([
-    adapter.getPost(postId as JanusId).catch(() => null),
+    // The series search already returned the edition whole.
+    edition ?? adapter.getPost(postId as JanusId).catch(() => null),
     adapter
       .getComments(postId as JanusId, { sort: newestSort(adapter) })
-      .then((p) => p.items)
-      .catch(() => [] as Comment[]),
+      .then((p) => p.items),
   ]);
   return { post, matches: filterCommentsByQuery(comments, search.query) };
 }

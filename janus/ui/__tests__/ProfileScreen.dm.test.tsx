@@ -12,7 +12,7 @@ import {
   mockRoute,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
-import { NotAuthenticatedError } from "../../core/errors";
+import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import { SettingsProvider } from "../SettingsContext";
 
 const redditUser = buildId({
@@ -117,5 +117,26 @@ describe("ProfileScreen DMs", () => {
     ).toBeTruthy();
     expect(screen.getByText("Sign in")).toBeTruthy();
     expect(mockNavigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it("a send that got no answer leads to the conversation, not a resend", async () => {
+    renderProfile({
+      sendMessage: async () => {
+        throw new NetworkError("Network request timed out");
+      },
+    });
+    fireEvent.press(await screen.findByLabelText("Message u/alice"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "hello");
+    fireEvent.press(screen.getByLabelText("Send"));
+    expect(
+      await screen.findByText(
+        /^Reddit didn't answer — your message may have been sent\./,
+      ),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText("Open conversation"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      "MessageThread",
+      expect.objectContaining({ correspondentId: redditUser }),
+    );
   });
 });

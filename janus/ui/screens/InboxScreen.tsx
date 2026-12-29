@@ -1,7 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -17,11 +23,17 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
 import { useTheme } from "../theme";
-import { SPRING } from "../motion";
+import { SPRING, useReduceMotion } from "../motion";
 import { playHaptic } from "../haptics";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
+import {
+  FailedAccounts,
+  failedNames,
+  OlderFooter,
+  useSignInAgain,
+} from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Button } from "../components/Button";
@@ -30,16 +42,22 @@ import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { CommentComposer } from "../components/CommentComposer";
 import { showToast } from "../components/Toast";
 import { relativeTime, spokenRelativeTime } from "../format";
-import { a11yActionProps } from "../a11y";
+import { a11yActionProps, announce } from "../a11y";
+import { onInboxPoll } from "../inboxLive";
+import type { PollResult } from "../../app/notify/poller";
+import { getNotifyPrefs } from "../../app/notify/prefs";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
-import { writeErrorInfo } from "../writeErrors";
+import { queuedReplyMessage, sendReply } from "../sendReply";
+import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
 import { draftKeys } from "../../app/drafts";
 import {
   INBOX_CACHE,
   inboxKey,
   patchInboxReadState,
+  type CachedInboxPage,
 } from "../../app/userCaches";
+import type { InboxView } from "../../core/adapter";
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
 import { useReadableInsets } from "../layout";
@@ -91,6 +109,25 @@ const AI_LENS_KINDS: ReadonlySet<NotificationKind> = new Set([
   "postReply",
   "mention",
 ]);
+
+/** Within this of the top, new rows scroll into view as they land. */
+const NEAR_TOP = 120;
+
+/** Does the tab `filter` list this one? DMs are on their own screen. */
+function inView(n: Notification, filter: Filter): boolean {
+  if (n.kind === "privateMessage") return false;
+  if (filter === "unread") return !n.read;
+  if (filter === "mentions") return n.kind === "mention";
+  if (filter === "replies")
+    return n.kind === "commentReply" || n.kind === "postReply";
+  return true;
+}
+
+/** "1 new reply", "3 new replies". */
+function countOf(n: number, what: "notification" | "reply" | "mention") {
+  const many = what === "reply" ? "replies" : `${what}s`;
+  return `${n} new ${n === 1 ? what : many}`;
+}
 
 /** Plain-language verb phrase per kind (W21) — never the internal enum name. */
 export const KIND_LABEL: Record<NotificationKind, string> = {
@@ -217,7 +254,12 @@ function SwipeRow({
  */
 export function InboxScreen({ navigation }: Props) {
   // "Your Janus" distance scrolled.
-  const odometer = useScrollOdometer("inbox");
+  const scrollY = useRef(0);
+  const odometer = useScrollOdometer("inbox", (e) => {
+    scrollY.current = e.nativeEvent.contentOffset?.y ?? 0;
+  });
+  const listRef = useRef<FlashListRef<Notification>>(null);
+  const reduceMotion = useReduceMotion();
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -238,8 +280,7 @@ export function InboxScreen({ navigation }: Props) {
   const [menuFor, setMenuFor] = useState<Notification | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const [replyTo, setReplyTo] = useState<Notification | null>(null);
-  const [replyError, setReplyError] = useState<string>();
-  const [replyErrorSignIn, setReplyErrorSignIn] = useState(false);
+  const [replyError, setReplyError] = useState<WriteErrorInfo>();
   const [replying, setReplying] = useState(false);
   const [messagesUnread, setMessagesUnread] = useState(0);
 
@@ -248,39 +289,101 @@ export function InboxScreen({ navigation }: Props) {
 
     [manager, accountVersion],
   );
-  const fetchFilter = filter === "unread" ? "all" : filter;
+  // DMs have their own conversation screen: the inbox is activity (replies,
+  // mentions, mod), and Unread asks each server for its unread part.
+  const view: InboxView = filter === "all" ? "activity" : filter;
   const sources = useMemo<AggregateSource<Notification>[]>(
     () =>
       signedIn.map((a) => ({
         key: `${a.source}:${a.instance}`,
-        // "messages" filter is intentionally excluded here — DMs have their own
-        // conversation screen. The inbox is activity (replies/mentions/mod).
+        origin: { source: a.source, instance: a.instance },
         fetch: (page) =>
-          a.getInbox(fetchFilter, page).then((p) => ({
+          a.getInbox(view, page).then((p) => ({
             ...p,
             items: p.items.filter((n) => n.kind !== "privateMessage"),
           })),
       })),
-    [signedIn, fetchFilter],
+    [signedIn, view],
   );
+  const accountIds = signedIn.map((a) => a.account.id);
 
   // Page 1 paints from disk (per account set + filter), then refetches.
   const inbox = useAggregateFeed<Notification>(
     sources,
     (n) => n.id,
     (n) => n.createdAt,
-    [sources.map((s) => s.key).join("|"), fetchFilter],
+    [accountIds.join("|"), filter],
     {
       cache: INBOX_CACHE,
-      key:
-        signedIn.length > 0
-          ? inboxKey(
-              signedIn.map((a) => a.account.id),
-              fetchFilter,
-            )
+      key: signedIn.length > 0 ? inboxKey(accountIds, filter) : null,
+      // The unread rows of the All page (its disk copy follows what you
+      // read) paint the Unread tab while the servers answer.
+      seed: () =>
+        filter === "unread"
+          ? (INBOX_CACHE.read<CachedInboxPage<Notification>>(
+              inboxKey(accountIds, "all"),
+              Date.now(),
+              Number.MAX_SAFE_INTEGER,
+            )?.value.items.filter((n) => !n.read) ?? null)
           : null,
     },
   );
+
+  const signInAgain = useSignInAgain(inbox);
+
+  // The poller reads the inbox every couple of minutes. What it finds goes
+  // into this list, with no request of its own, where a toast would go on
+  // another screen.
+  const { lay } = inbox;
+  const onPolled = (r: PollResult) => {
+    setMessagesUnread(r.unread.messages);
+    const polled = r.accounts.flatMap((a) => a.items ?? []);
+    // Reddit's inbox routes give one reply different ids; its key is the same.
+    const held = new Map(inbox.items.map((n) => [n.dedupKey, n.id]));
+    const news = lay(
+      polled.filter(
+        (n) => inView(n, filter) && (held.get(n.dedupKey) ?? n.id) === n.id,
+      ),
+    ).filter((n) => !n.read);
+    // Under a thread it only keeps up; the poller's toast does the telling.
+    if (navigation.isFocused?.() === false) return;
+    const showTop = () =>
+      listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
+    // The list holds its place as rows land above it. At the top that would
+    // hide them; further down it's what you want, with a way up.
+    const atTop = scrollY.current < NEAR_TOP;
+    if (news.length > 0 && atTop) {
+      announce(countOf(news.length, "notification"));
+      requestAnimationFrame(showTop);
+    }
+    // On Mentions, a new reply isn't in the list, and the poller leaves
+    // telling you about it to this screen.
+    const elsewhere = getNotifyPrefs().inAppBanners
+      ? r.fresh.filter((f) => f.kind !== "messages" && !inView(f.item, filter))
+      : [];
+    const above = atTop ? 0 : news.length;
+    if (above + elsewhere.length === 0) return;
+    showToast({
+      message:
+        above > 0
+          ? countOf(above + elsewhere.length, "notification")
+          : countOf(
+              elsewhere.length,
+              elsewhere[0].kind === "mentions" ? "mention" : "reply",
+            ),
+      icon: "notifications-outline",
+      action: {
+        label: "Show",
+        onPress: () => {
+          if (elsewhere.length > 0) setFilter("all");
+          requestAnimationFrame(showTop);
+        },
+      },
+    });
+  };
+  const onPolledRef = useRef(onPolled);
+  onPolledRef.current = onPolled;
+  useEffect(() => onInboxPoll((r) => onPolledRef.current(r)), []);
 
   // W23: the Messages button carries the DM count the inbox doesn't list.
   const loadMessageCount = useCallback(async () => {
@@ -416,7 +519,6 @@ export function InboxScreen({ navigation }: Props) {
   const startReply = (n: Notification) => {
     if (!notificationTarget(n)) return;
     setReplyError(undefined);
-    setReplyErrorSignIn(false);
     setReplyTo(n);
   };
   const replyTarget = replyTo ? notificationTarget(replyTo) : null;
@@ -425,13 +527,22 @@ export function InboxScreen({ navigation }: Props) {
     setReplying(true);
     setReplyError(undefined);
     try {
-      await adapterOf(replyTo).submitComment({
+      const sent = await sendReply(adapterOf(replyTo), {
         postId: replyTarget.postId,
         parentId: replyTarget.commentId ?? replyTarget.postId,
         markdown,
+        postTitle: replyTo.subject ?? "Reply from your inbox",
       });
-      void markRead(replyTo, true);
       setReplyTo(null);
+      if (sent.queued) {
+        showToast({
+          message: queuedReplyMessage(sent),
+          icon: "cloud-upload-outline",
+          tone: "warning",
+        });
+        return;
+      }
+      void markRead(replyTo, true);
       playHaptic("success");
       showToast({
         message: "Reply sent",
@@ -439,13 +550,13 @@ export function InboxScreen({ navigation }: Props) {
         tone: "success",
       });
     } catch (e) {
-      const info = writeErrorInfo(e, {
-        source: replyTo.source,
-        instance: replyTo.instance,
-        action: "reply",
-      });
-      setReplyError(info.message);
-      setReplyErrorSignIn(info.signIn);
+      setReplyError(
+        writeErrorInfo(e, {
+          source: replyTo.source,
+          instance: replyTo.instance,
+          action: "reply",
+        }),
+      );
       // Reject so the composer keeps the draft — even if it was already
       // closed (Cancel → Save draft) while this was in flight.
       throw e;
@@ -548,6 +659,34 @@ export function InboxScreen({ navigation }: Props) {
       ? // Keep rows you just read in place (dimmed) until the next refresh.
         inbox.items.filter((n) => !n.read || readOverride.get(n.id) === false)
       : inbox.items;
+
+  // A page can hold nothing for this tab with more behind it, and a list with
+  // no rows can't be scrolled for the next one. The guard in useAggregateFeed
+  // bounds this.
+  const keepLooking =
+    visible.length === 0 &&
+    !inbox.loading &&
+    !inbox.refreshing &&
+    !inbox.atEnd &&
+    !inbox.morePaused &&
+    !inbox.loadMoreError &&
+    inbox.partialFailures.length === 0 &&
+    !inbox.error &&
+    signedIn.length > 0;
+  const checking =
+    !!inbox.revalidating ||
+    inbox.refreshing ||
+    inbox.loadingMore ||
+    keepLooking;
+  const askNext =
+    keepLooking && !inbox.loadingMore && !inbox.revalidating
+      ? inbox.loadMore
+      : null;
+  // inbox.items: a new array per landed page re-arms this even when
+  // loadingMore went true and back within one render.
+  useEffect(() => {
+    askNext?.();
+  }, [askNext, inbox.items]);
 
   // AI Lens chips on replies/mentions (cache reads; "Everywhere" judges).
   const ai = useAiLensVerdicts(
@@ -711,6 +850,48 @@ export function InboxScreen({ navigation }: Props) {
         }.`
       : "No new notifications.";
 
+  const failed = inbox.partialFailures;
+  // An empty list is only good news once every account has answered and
+  // there's no more to read.
+  const empty = checking ? (
+    <ListSkeleton variant="row" />
+  ) : failed.length > 0 ? (
+    <EmptyView
+      title="Nothing else new"
+      detail="Your other accounts are caught up."
+      icon="checkmark-done-outline"
+    />
+  ) : !inbox.atEnd ? (
+    <EmptyView
+      title="Nothing recent"
+      detail="Your latest notifications have none. There may be older ones."
+      icon="notifications-outline"
+    />
+  ) : filter === "replies" || filter === "mentions" ? (
+    <EmptyView
+      title={filter === "replies" ? "No replies yet" : "No mentions yet"}
+      detail={
+        filter === "replies"
+          ? "Replies to your posts and comments show up here."
+          : "When someone names you in a thread, it shows up here."
+      }
+      icon={filter === "replies" ? "chatbubble-ellipses-outline" : "at-outline"}
+    />
+  ) : (
+    <EmptyView
+      title="All caught up"
+      detail={caughtUpDetail}
+      icon="checkmark-done-outline"
+      action={
+        messagesUnread > 0
+          ? {
+              label: "Open Messages",
+              onPress: () => navigation.navigate("Messages"),
+            }
+          : undefined
+      }
+    />
+  );
   let body: React.ReactNode;
   if (signedIn.length === 0)
     body = (
@@ -722,44 +903,44 @@ export function InboxScreen({ navigation }: Props) {
       />
     );
   else if (inbox.loading) body = <ListSkeleton variant="row" />;
-  else if (inbox.error && inbox.items.length === 0)
-    body = <ErrorView error={inbox.error} onRetry={inbox.refresh} />;
+  else if (
+    (inbox.error && inbox.items.length === 0) ||
+    // Nobody answered, and nothing saved to show instead.
+    (visible.length === 0 && !checking && failed.length >= signedIn.length)
+  )
+    body = (
+      <ErrorView
+        error={inbox.error ?? failed[0].error}
+        onRetry={inbox.refresh}
+        sourceLabel={failedNames(failed) || undefined}
+      />
+    );
   else
     body = (
       <FlashList
+        ref={listRef}
         data={visible}
         keyExtractor={(n) => n.id}
         onScroll={odometer.onScroll}
         scrollEventThrottle={odometer.scrollEventThrottle}
         extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}:${aiKey}`}
         renderItem={renderItem}
-        ListEmptyComponent={
-          <EmptyView
-            title="All caught up"
-            detail={caughtUpDetail}
-            icon="checkmark-done-outline"
-            action={
-              messagesUnread > 0
-                ? {
-                    label: "Open Messages",
-                    onPress: () => navigation.navigate("Messages"),
-                  }
-                : undefined
-            }
+        ListHeaderComponent={
+          <FailedAccounts
+            failures={failed}
+            onRetry={inbox.refresh}
+            onSignIn={signInAgain}
           />
         }
+        ListEmptyComponent={empty}
         onEndReached={inbox.loadMore}
         onEndReachedThreshold={0.6}
         refreshing={inbox.refreshing}
         onRefresh={inbox.refresh}
         ListFooterComponent={
-          inbox.loadingMore ? (
-            <ActivityIndicator
-              color={t.colors.accentText}
-              style={{ marginVertical: 20 }}
-            />
-          ) : (
-            <View style={{ height: 20 }} />
+          // (The skeleton of an empty list already says it's loading.)
+          visible.length === 0 && checking ? null : (
+            <OlderFooter feed={inbox} what="notifications" />
           )
         }
         contentContainerStyle={{
@@ -812,9 +993,9 @@ export function InboxScreen({ navigation }: Props) {
           draftKey={draftKeys.reply(
             replyTarget.commentId ?? replyTarget.postId,
           )}
-          error={replyError}
+          error={replyError?.message}
           errorAction={
-            replyErrorSignIn
+            replyError?.signIn
               ? {
                   label: "Sign in",
                   onPress: () => {
@@ -822,7 +1003,16 @@ export function InboxScreen({ navigation }: Props) {
                     requestLogin(replyTo.source);
                   },
                 }
-              : undefined
+              : replyError?.kind === "mayHaveSent"
+                ? {
+                    // Where it would be. The draft stays with that comment.
+                    label: "Open thread",
+                    onPress: () => {
+                      setReplyTo(null);
+                      void openNotification(replyTo);
+                    },
+                  }
+                : undefined
           }
           onSubmit={submitReply}
           onCancel={() => setReplyTo(null)}

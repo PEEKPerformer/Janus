@@ -12,6 +12,7 @@ import {
 } from "./testUtils";
 import { buildId } from "../../core/ids";
 import {
+  addFailedMessage,
   draftKeys,
   writeCommentDraft,
   peekCommentDraft,
@@ -284,6 +285,94 @@ describe("MessageThreadScreen", () => {
     sendMessage.mockImplementation(async () => {});
     fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
     await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
+  });
+
+  it("one that got no answer may have been sent: a tap never resends it", async () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const key = draftKeys.dm("lemmy", "lemmy.world", corr);
+    const sendMessage = jest.fn(async (): Promise<void> => {
+      throw new NetworkError("lemmy.world timed out.");
+    });
+    const history = jest.fn(
+      async (): Promise<{ items: any[] }> => ({
+        items: [],
+      }),
+    );
+    const adapters = makeAdapters({
+      lemmy: { ...me, getMessageThread: history, sendMessage },
+    });
+    const first = renderWithAdapters(<MessageThreadScreen {...props} />, {
+      adapters,
+    });
+    fireEvent.changeText(await screen.findByLabelText("Message text"), "hey");
+    fireEvent.press(screen.getByLabelText("Send message"));
+    const note = await screen.findByText(
+      "May have been sent · Tap for options",
+      { includeHiddenElements: true },
+    );
+    expect(screen.queryByText("Not delivered · Tap to retry")).toBeNull();
+    fireEvent.press(note);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    // Sending it again is there, as a choice.
+    expect(await screen.findByText("Send again")).toBeTruthy();
+    first.unmount();
+
+    // Back later: the server has it, so the kept copy is gone for good.
+    history.mockResolvedValue({
+      items: [{ ...dm("pm:77", "hey", true), createdAt: Date.now() }],
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
+    expect(screen.getAllByText("hey")).toHaveLength(1);
+    expect(screen.queryByText(/May have been sent/)).toBeNull();
+  });
+
+  it.each([
+    ["a failed one", false],
+    ["one that may have been sent", true],
+  ])("sending %s again later shows it once", async (_which, maybeSent) => {
+    // Written ten minutes ago, on an earlier visit.
+    addFailedMessage(draftKeys.dm("lemmy", "lemmy.world", corr), {
+      id: "local:old",
+      text: "still on for today?",
+      ts: Date.now() - 10 * 60_000,
+      maybeSent,
+    });
+    const onServer: any[] = [
+      { ...dm("pm:1", "see you", false), createdAt: Date.now() - 5 * 60_000 },
+    ];
+    const sendMessage = jest.fn(async () => {
+      onServer.push({
+        ...dm("pm:2", "still on for today?", true),
+        createdAt: Date.now(),
+      });
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [...onServer] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await screen.findByText("see you");
+    if (maybeSent) {
+      fireEvent.press(
+        screen.getByText("May have been sent · Tap for options", {
+          includeHiddenElements: true,
+        }),
+      );
+      fireEvent.press(await screen.findByText("Send again"));
+    } else fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    // The server's copy arrives, stamped when it was sent.
+    fireEvent.press(await screen.findByLabelText("Check for new messages"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId(`dm-bubble-${onServer[1].id}`),
+      ).toBeOnTheScreen(),
+    );
+    expect(screen.getAllByText("still on for today?")).toHaveLength(1);
   });
 });
 

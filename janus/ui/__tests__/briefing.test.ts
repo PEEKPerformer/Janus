@@ -108,16 +108,19 @@ describe("buildBriefing", () => {
     follow();
     const post = edition("today", 5);
     recordVisit(post, 100);
-    addSearch({
-      kind: "comments",
-      query: "amex",
-      source: "reddit",
-      communityId: COMMUNITY,
-      communityHandle: "r/churning",
-      seriesKey: seriesKeyForTitle(TITLE),
-      seriesLabel: "Daily Question Thread",
-      postId: post.id,
-    });
+    addSearch(
+      {
+        kind: "comments",
+        query: "amex",
+        source: "reddit",
+        communityId: COMMUNITY,
+        communityHandle: "r/churning",
+        seriesKey: seriesKeyForTitle(TITLE),
+        seriesLabel: "Daily Question Thread",
+        postId: post.id,
+      },
+      10, // made before either comment
+    );
     const seen = comment("old", "amex offer", 5, 50);
     const fresh = comment("new", "new amex datapoint", 9, 150);
     const { ctx } = ctxWith(post, [seen, fresh]);

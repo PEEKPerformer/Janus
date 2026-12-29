@@ -16,6 +16,8 @@ import {
   AlphabetScrubber,
   CommunityDrawer,
   JUMP_SETTLE_MS,
+  useDrawerMotion,
+  type DrawerMotion,
 } from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters, settle } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
@@ -266,6 +268,32 @@ describe("CommunityDrawer", () => {
     await settle();
   });
 
+  it("a new custom feed opens on its page, to be filled (and is selected)", async () => {
+    const prompt = jest.spyOn(Alert, "prompt").mockImplementation(() => {});
+    const onEditGroup = jest.fn();
+    const { props } = renderDrawer({ onEditGroup });
+    fireEvent.press(screen.getByLabelText("New custom feed"));
+    fireEvent.press(await screen.findByText("Cross-source feed"));
+    const answer = prompt.mock.calls.at(-1)![2] as (v: string) => unknown;
+    await act(async () => void (await answer("Cooking")));
+    expect(props.onSelectGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Cooking", members: [] }),
+    );
+    const [made] = (props.onSelectGroup as jest.Mock).mock.calls[0];
+    expect(onEditGroup).toHaveBeenCalledWith(made.id);
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+    prompt.mockRestore();
+  });
+
+  it("a custom feed's menu leads to the same page", async () => {
+    const onEditGroup = jest.fn();
+    renderDrawer({ onEditGroup });
+    fireEvent(screen.getByLabelText("Privacy group"), "longPress");
+    fireEvent.press(screen.getByText("Edit communities"));
+    expect(onEditGroup).toHaveBeenCalledWith("g1");
+    await settle();
+  });
+
   it("guests get sign-in prompts instead of Subscribed / an empty list (D15/D18)", async () => {
     renderDrawer();
     expect(screen.queryByLabelText("Subscribed feed")).toBeNull();
@@ -344,6 +372,16 @@ describe("CommunityDrawer", () => {
     expect(props.onSelectCommunity).toHaveBeenCalledWith(
       expect.objectContaining({ name: "technology" }),
     );
+  });
+
+  it("Return opens a custom feed when that's all that matches", async () => {
+    const { props } = renderDrawer({}, { adapters: signedInLemmy([]) });
+    await screen.findByText(/Communities you follow/);
+    const input = screen.getByLabelText("Jump to community");
+    await typeJump(input, "privac");
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
+    await settle();
   });
 
   it("Return during the search debounce never opens the previous query's result", async () => {
@@ -627,7 +665,7 @@ describe("CommunityDrawer", () => {
     await settle();
   });
 
-  it("long-press → Unsubscribe confirms, calls the adapter and drops the row (D14)", async () => {
+  it("long-press → Unfollow confirms, calls the adapter and drops the row (D14)", async () => {
     const sub = lemmyCom("privacy");
     const setSubscription = jest.fn(async () => sub);
     const adapters = makeAdapters({
@@ -649,7 +687,7 @@ describe("CommunityDrawer", () => {
     );
     expect(screen.getByText("About community")).toBeTruthy();
     expect(screen.getByText("Add to custom feed…")).toBeTruthy();
-    fireEvent.press(screen.getByText("Unsubscribe"));
+    fireEvent.press(screen.getByText("Unfollow"));
     await waitFor(() =>
       expect(setSubscription).toHaveBeenCalledWith(sub.id, false),
     );
@@ -824,6 +862,53 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("CommunityDrawer before it's first opened", () => {
+  const hidden = { includeHiddenElements: true };
+
+  it("draws itself from the phone's stored lists, asking nobody", async () => {
+    jest.useFakeTimers();
+    try {
+      const getSubscriptions = jest.fn(async () => [lemmyCom("privacy")]);
+      const getMultireddits = jest.fn(async () => []);
+      SUBSCRIPTIONS_CACHE.write(
+        subscriptionsCacheKey([redditUser.id, lemmyUser.id]),
+        [lemmyCom("linux")],
+        Date.now() - SWR_REVALIDATE_FLOOR_MS - 1,
+      );
+      const adapters = makeAdapters({
+        lemmy: { account: lemmyUser, getSubscriptions },
+        reddit: { account: redditUser, getSubscriptions, getMultireddits },
+      });
+      renderDrawer({ open: false, onSelectMulti: jest.fn() }, { adapters });
+      expect(screen.queryByLabelText("All feed", hidden)).toBeNull();
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(screen.getByLabelText("All feed", hidden)).toBeTruthy();
+      expect(
+        screen.getByLabelText("linux on lemmy.world", hidden),
+      ).toBeTruthy();
+      expect(getSubscriptions).not.toHaveBeenCalled();
+      expect(getMultireddits).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an edge swipe right after launch pulls out a drawn panel", async () => {
+    let motion!: DrawerMotion;
+    function Host() {
+      motion = useDrawerMotion(false, () => {});
+      return <CommunityDrawer {...baseProps()} open={false} motion={motion} />;
+    }
+    renderWithAdapters(<Host />);
+    expect(screen.queryByLabelText("All feed", hidden)).toBeNull();
+    act(() => motion.onPull.current());
+    expect(screen.getByLabelText("All feed", hidden)).toBeTruthy();
+    await settle();
   });
 });
 

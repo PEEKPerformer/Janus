@@ -91,4 +91,12 @@ describe("moreLabel", () => {
       ),
     ).toBe("Load more comments");
   });
+
+  it("counts what Lemmy left out", () => {
+    const ref = { kind: "lemmy-subtree" as const, parentId: 1, depth: 1 };
+    expect(moreLabel({ ...ref, missingCount: 4 })).toBe("Load 4 more replies");
+    expect(
+      moreLabel({ kind: "lemmy-roots", page: 7, shown: [], depth: 0 }, true),
+    ).toBe("Load more comments");
+  });
 });

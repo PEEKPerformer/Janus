@@ -6,6 +6,7 @@ import {
   unseenIds,
   type WatchAdapters,
 } from "../runWatch";
+import { AggregateFeedError } from "../feedFailures";
 import type { SavedSearch } from "../../app/savedSearches";
 
 const search = (over: Partial<SavedSearch>): SavedSearch => ({
@@ -78,7 +79,8 @@ describe("runWatch (merge + sort + dedupe)", () => {
       adapterForEntity: jest.fn(),
     };
     const out = await runWatch(search({ source: "all" }), ctx);
-    expect(out.map((p) => p.id)).toEqual(["r1", "l1", "r2"]);
+    expect(out.posts.map((p) => p.id)).toEqual(["r1", "l1", "r2"]);
+    expect(out.failures).toEqual([]);
     // Each adapter asked for newest-first in its own dialect.
     expect(reddit.search).toHaveBeenCalledWith(
       "q",
@@ -92,10 +94,11 @@ describe("runWatch (merge + sort + dedupe)", () => {
     );
   });
 
-  it("survives one source failing (still returns the other's hits)", async () => {
+  it("survives one source failing, and names it", async () => {
     const reddit = fakeAdapter("reddit", [post("r1", 10)]);
     const lemmy = {
       source: "lemmy",
+      instance: "lemmy.world",
       search: jest.fn(async () => {
         throw new Error("down");
       }),
@@ -105,15 +108,46 @@ describe("runWatch (merge + sort + dedupe)", () => {
       lemmy,
       adapterForEntity: jest.fn(),
     });
-    expect(out.map((p) => p.id)).toEqual(["r1"]);
+    expect(out.posts.map((p) => p.id)).toEqual(["r1"]);
+    expect(out.failures).toMatchObject([
+      { source: "lemmy", instance: "lemmy.world", error: { message: "down" } },
+    ]);
+  });
+
+  it("throws when no source answered: that isn't 'no matches'", async () => {
+    const dead = (source: "reddit" | "lemmy") =>
+      ({
+        source,
+        instance: source === "reddit" ? "www.reddit.com" : "lemmy.world",
+        search: jest.fn(async () => {
+          throw new Error(`${source} down`);
+        }),
+      }) as any;
+    const ctx: WatchAdapters = {
+      reddit: dead("reddit"),
+      lemmy: dead("lemmy"),
+      adapterForEntity: jest.fn(),
+    };
+    await expect(runWatch(search({ source: "reddit" }), ctx)).rejects.toThrow(
+      "reddit down",
+    );
+    const all = await runWatch(search({ source: "all" }), ctx).catch((e) => e);
+    expect(all).toBeInstanceOf(AggregateFeedError);
+    expect(all.failures).toHaveLength(2);
   });
 });
 
 describe("unseenIds (the 'N new' diff)", () => {
   it("returns only ids not already seen", () => {
     const results = [post("a", 3), post("b", 2), post("c", 1)];
-    expect(unseenIds(["b"], results)).toEqual(["a", "c"]);
-    expect(unseenIds(["a", "b", "c"], results)).toEqual([]);
+    const watch = (seenIds: string[]) => search({ seenIds });
+    expect(unseenIds(watch(["b"]), results)).toEqual(["a", "c"]);
+    expect(unseenIds(watch(["a", "b", "c"]), results)).toEqual([]);
+  });
+
+  it("what was already posted when the watch was made isn't new", () => {
+    const results = [post("after", 30), post("at", 20), post("before", 10)];
+    expect(unseenIds(search({ createdAt: 20 }), results)).toEqual(["after"]);
   });
 });
 
@@ -185,6 +219,23 @@ describe("runCommentWatch (r/churning datapoint feed)", () => {
     expect(edition?.id).toBe("today");
     // …and only datapoint comments survive, newest first.
     expect(matches.map((c) => c.id)).toEqual(["c1", "c3"]);
+  });
+
+  it("throws when the thread's comments can't be read", async () => {
+    const reddit = {
+      source: "reddit",
+      search: jest.fn(async () => ({ items: [today] })),
+      getComments: jest.fn(async () => {
+        throw new Error("refused");
+      }),
+    } as any;
+    await expect(
+      runCommentWatch(watch(), {
+        reddit,
+        lemmy: {} as any,
+        adapterForEntity: jest.fn(() => reddit),
+      }),
+    ).rejects.toThrow("refused");
   });
 
   it("falls back to the stored thread if the series search fails", async () => {

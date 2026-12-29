@@ -26,6 +26,7 @@ import type {
   ResolvedRemote,
   ModAction,
   ReportOptions,
+  InboxView,
   UnreadCounts,
 } from "../../core/adapter";
 import { InstanceMismatchError } from "../../core/adapter";
@@ -41,6 +42,7 @@ import type {
   LoadMoreRef,
 } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
+import { hangContinuation, missingReplies } from "../../core/comment-tree";
 import { Vote } from "../../core/vote";
 import { parseId, buildId, dedupKey, type JanusId } from "../../core/ids";
 import {
@@ -74,6 +76,19 @@ import {
   writeSiteInfo,
   type LemmySiteInfo,
 } from "./siteCache";
+
+/** Levels a comment tree is asked for, the most Lemmy's own site asks. */
+const TREE_DEPTH = 8;
+/** Comments Lemmy sends of a tree, whatever `limit` says; it has no page 2. */
+const TREE_CAP = 300;
+/** Comments a page of the flat list holds at most. */
+const PAGE_CAP = 50;
+/** New roots one "Load more comments" is after, and the pages it may read. */
+const ROOTS_A_TAP = 20;
+const ROOT_PAGES = 4;
+/** …while it has found none yet, and how many of those it asks for at once. */
+const ROOT_SEARCH_PAGES = 24;
+const PAGES_AT_ONCE = 4;
 
 /** Public URL for a pict-rs upload result. */
 export function pictrsUrl(instance: string, file: string): string {
@@ -212,6 +227,8 @@ export class LemmyAdapter implements SourceAdapter {
   /** Last failed blocking /site load (fail open without hammering). */
   private siteFailedAt = 0;
   private customEmojis?: import("../../core/model").CustomEmoji[]; // cached from /site
+  /** Replies and mentions marked read so far: they move the unread pages. */
+  private markedRead = 0;
 
   constructor(deps: LemmyAdapterDeps) {
     this.instance = deps.instance;
@@ -336,42 +353,227 @@ export class LemmyAdapter implements SourceAdapter {
       sort?: string;
     } & PageRequest,
   ): Promise<Page<Comment>> {
+    if (opts.parentId)
+      return { items: await this.conversation(postId, opts.parentId, opts) };
+    const maxDepth = opts.maxDepth ?? TREE_DEPTH;
+    const rows = await this.commentRows(
+      postId,
+      {
+        max_depth: maxDepth,
+        sort: opts.sort ?? "Hot",
+        limit: opts.limit ?? 50,
+      },
+      opts.signal,
+    );
+    // Already flat with `path`; the mapper derives parentId/depth and the core
+    // CommentTree builder nests them — same path as Reddit.
+    const items = this.threadComments(postId, rows, { deepest: maxDepth - 1 });
+    // Lemmy sends a thread's roots before any reply, so a full answer of
+    // nothing but roots is one that ran out before the roots did.
+    if (rows.length >= TREE_CAP && items.every((c) => c.depth === 0))
+      hangContinuation(items, {
+        kind: "lemmy-roots",
+        page: Math.floor(TREE_CAP / PAGE_CAP) + 1,
+        shown: rows.map((cv) => cv.comment.id),
+        sort: opts.sort,
+        depth: 0,
+      });
+    return { items };
+  }
+
+  /** CommentViews of a post, as `/comment/list` sends them. */
+  private async commentRows(
+    postId: JanusId,
+    params: Record<string, string | number | undefined>,
+    signal?: AbortSignal,
+  ): Promise<any[]> {
     const res = await this.fetchJson(
       this.url("/comment/list", {
         post_id: parseId(postId).nativeId,
-        max_depth: opts.maxDepth ?? 8,
-        sort: opts.sort ?? "Hot",
         type_: "All",
-        limit: opts.limit ?? 50,
+        ...params,
       }),
-      { headers: this.authHeaders(), signal: opts.signal },
+      { headers: this.authHeaders(), signal },
     );
-    const comments: any[] = res?.comments ?? [];
-    // Already flat with `path`; the mapper derives parentId/depth and the core
-    // CommentTree builder nests them — same path as Reddit.
-    return {
-      items: comments.map((cv) => mapLemmyComment(cv, postId, this.instance)),
-    };
+    return res?.comments ?? [];
   }
+
+  /**
+   * Rows as comments, with a "load more" on each whose replies were left
+   * out. Lemmy says how many replies a comment has, not that it dropped
+   * some, and it drops them for two reasons: they are deeper than the
+   * request asked for (`deepest`, its last level), or the answer was `cut`
+   * at its cap, which can be anywhere. Any other gap is a removed comment or
+   * one by someone you blocked, and loading it would bring nothing.
+   */
+  private threadComments(
+    postId: JanusId,
+    rows: any[],
+    {
+      deepest,
+      cut = rows.length >= TREE_CAP,
+    }: { deepest: number; cut?: boolean },
+  ): Comment[] {
+    const items = rows.map((cv) => mapLemmyComment(cv, postId, this.instance));
+    const missing = missingReplies(items);
+    for (const c of items) {
+      const missingCount = missing.get(c.id);
+      if (missingCount && (cut || c.depth >= deepest))
+        c.loadMore = {
+          kind: "lemmy-subtree",
+          parentId: Number(parseId(c.id).nativeId),
+          depth: c.depth + 1,
+          missingCount,
+        };
+    }
+    return items;
+  }
+
+  /**
+   * One comment where it was said: its replies, the comments it answers up
+   * to the root, and what else is under that root. Lemmy has no call for the
+   * way up, but the comment's own path names it, and one more request brings
+   * the root's whole subtree. In one too big for that, the missing comments
+   * above are read one by one, the nearest first.
+   */
+  private async conversation(
+    postId: JanusId,
+    commentId: JanusId,
+    opts: { sort?: string; signal?: AbortSignal },
+  ): Promise<Comment[]> {
+    const native = Number(parseId(commentId).nativeId);
+    const under = (parent_id: number) =>
+      this.commentRows(
+        postId,
+        { parent_id, max_depth: TREE_DEPTH, sort: opts.sort ?? "Hot" },
+        opts.signal,
+      );
+    const own = await under(native);
+    const it = own.find((cv) => cv?.comment?.id === native);
+    if (!it) throw new NotFoundError("Comment not found.");
+    const above = String(it.comment.path).split(".").slice(1, -1).map(Number);
+    const rows = new Map<number, any>();
+    const add = (cvs: any[]) => {
+      for (const cv of cvs)
+        if (!rows.has(cv.comment.id)) rows.set(cv.comment.id, cv);
+    };
+    let cut = own.length >= TREE_CAP;
+    if (above.length) {
+      const tree = await under(above[0]).catch(() => []);
+      add(tree);
+      cut ||= !tree.length || tree.length >= TREE_CAP;
+      const gaps = above.filter((id) => !rows.has(id)).slice(-TREE_DEPTH);
+      const found = await Promise.all(
+        gaps.map((id) =>
+          this.fetchJson(this.url("/comment", { id }), {
+            headers: this.authHeaders(),
+            signal: opts.signal,
+          }).then(
+            (res) => res?.comment_view,
+            () => undefined,
+          ),
+        ),
+      );
+      add(found.filter((cv) => cv?.comment?.id));
+    }
+    add(own);
+    return this.threadComments(postId, [...rows.values()], {
+      deepest: TREE_DEPTH,
+      cut,
+    });
+  }
+
+  /** Where a "Load more comments" that found nothing yet had got to. */
+  private readonly rootsSearched = new WeakMap<LoadMoreRef, number>();
 
   async loadMoreComments(
     postId: JanusId,
     more: LoadMoreRef,
   ): Promise<Comment[]> {
+    if (more.kind === "lemmy-roots") return this.moreRoots(postId, more);
     if (more.kind !== "lemmy-subtree") {
       throw new CapabilityError("loadMoreComments expects a lemmy LoadMoreRef");
     }
-    const res = await this.fetchJson(
-      this.url("/comment/list", {
-        post_id: parseId(postId).nativeId,
-        parent_id: more.parentId,
-        max_depth: 8,
-        type_: "All",
-      }),
-      { headers: this.authHeaders() },
-    );
-    const comments: any[] = res?.comments ?? [];
-    return comments.map((cv) => mapLemmyComment(cv, postId, this.instance));
+    const rows = await this.commentRows(postId, {
+      parent_id: more.parentId,
+      max_depth: TREE_DEPTH,
+    });
+    // `max_depth` counts from the parent, which is one level above the ref.
+    return this.threadComments(postId, rows, {
+      deepest: more.depth - 1 + TREE_DEPTH,
+    });
+  }
+
+  /**
+   * A big thread's further roots, off the flat list (`/comment/list` without
+   * `max_depth`), which mixes every level together. New roots are kept, with
+   * the replies that came along under them; the other rows are replies to
+   * comments elsewhere in the thread, which have their own "load more".
+   *
+   * The list repeats the roots already shown and their replies first, so in a
+   * talkative thread the next root can be many pages on. A tap stops after
+   * {@link ROOT_PAGES} once it has any, and goes on up to
+   * {@link ROOT_SEARCH_PAGES} until then, a few at a time. Still nothing is a
+   * failure and not the end: the row stays, and the next tap goes on from
+   * there.
+   */
+  private async moreRoots(
+    postId: JanusId,
+    more: Extract<LoadMoreRef, { kind: "lemmy-roots" }>,
+  ): Promise<Comment[]> {
+    const shown = new Set(more.shown);
+    const rows = new Map<number, any>();
+    const roots: number[] = [];
+    let page = this.rootsSearched.get(more) ?? more.page;
+    let read = 0;
+    let ended = false;
+    const goOn = () =>
+      !ended &&
+      roots.length < ROOTS_A_TAP &&
+      read < (roots.length ? ROOT_PAGES : ROOT_SEARCH_PAGES);
+    while (goOn()) {
+      // One page is often enough: only a search that goes on asks for more.
+      const n = roots.length
+        ? 1
+        : Math.min(read + 1, PAGES_AT_ONCE, ROOT_SEARCH_PAGES - read);
+      const pages = await Promise.all(
+        Array.from({ length: n }, (_, i) =>
+          this.commentRows(postId, {
+            sort: more.sort ?? "Hot",
+            limit: PAGE_CAP,
+            page: page + i,
+          }),
+        ),
+      );
+      read += n;
+      page += n;
+      for (const cv of pages.flat()) {
+        const { id, path } = cv.comment;
+        if (rows.has(id) || shown.has(id)) continue;
+        rows.set(id, cv);
+        if (String(path).split(".").length === 2) roots.push(id);
+      }
+      ended = pages.some((got) => got.length < PAGE_CAP);
+      if (!roots.length) this.rootsSearched.set(more, page);
+    }
+    if (!ended && !roots.length)
+      throw new NotFoundError("No further comments found yet.");
+    const kept = new Set(roots);
+    const wanted = [...rows.values()].filter((cv) => {
+      const [, root, ...rest] = String(cv.comment.path).split(".").map(Number);
+      return kept.has(root) && rest.every((id) => rows.has(id));
+    });
+    const items = this.threadComments(postId, wanted, {
+      deepest: 0,
+      cut: true,
+    });
+    if (!ended)
+      hangContinuation(items, {
+        ...more,
+        page,
+        shown: [...more.shown, ...roots],
+      });
+    return items;
   }
 
   // --- Communities ----------------------------------------------------------
@@ -1139,55 +1341,59 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async getInbox(
-    filter: "all" | "replies" | "mentions" | "messages",
+    filter: InboxView,
     page: PageRequest,
   ): Promise<Page<Notification>> {
     this.requireJwt();
-    const pageNum = typeof page.cursor === "number" ? page.cursor : 1;
     const limit = page.limit ?? 25;
-    const items: Notification[] = [];
-    const want = (k: typeof filter) => filter === "all" || filter === k;
-
-    if (want("replies")) {
-      const res = await this.fetchJson(
-        this.url("/user/replies", {
-          sort: "New",
-          unread_only: "false",
+    let pageNum = typeof page.cursor === "number" ? page.cursor : 1;
+    // The server numbers the pages of what's unread NOW: read ten of page 1
+    // and the first ten of page 2 move up into it. So an unread cursor also
+    // says how many had been marked read when it was given out, and the next
+    // page is asked for that much earlier. (A row met twice has the same id.)
+    const marked = this.markedRead;
+    if (filter === "unread" && typeof page.cursor === "string") {
+      const [next, markedThen] = page.cursor.split("/").map(Number);
+      const since = Math.max(0, marked - markedThen);
+      pageNum = Math.max(1, next - Math.ceil(since / limit));
+    }
+    const activity = filter === "activity" || filter === "unread";
+    const want = (k: "replies" | "mentions" | "messages") =>
+      filter === "all" || filter === k || (activity && k !== "messages");
+    const list = async (path: string, query: { sort?: string } = {}) =>
+      this.fetchJson(
+        this.url(path, {
+          ...query,
+          unread_only: filter === "unread" ? "true" : "false",
           page: pageNum,
           limit,
         }),
         { headers: this.authHeaders(), signal: page.signal },
       );
-      for (const r of res?.replies ?? []) items.push(this.mapReply(r));
-    }
-    if (want("mentions")) {
-      const res = await this.fetchJson(
-        this.url("/user/mention", {
-          sort: "New",
-          unread_only: "false",
-          page: pageNum,
-          limit,
-        }),
-        { headers: this.authHeaders(), signal: page.signal },
-      );
-      for (const m of res?.mentions ?? []) items.push(this.mapMention(m));
-    }
-    if (want("messages")) {
-      const res = await this.fetchJson(
-        this.url("/private_message/list", {
-          unread_only: "false",
-          page: pageNum,
-          limit,
-        }),
-        { headers: this.authHeaders(), signal: page.signal },
-      );
-      for (const pm of res?.private_messages ?? []) items.push(this.mapPm(pm));
-    }
-    items.sort((a, b) => b.createdAt - a.createdAt);
-    return {
-      items,
-      nextCursor: items.length >= limit ? pageNum + 1 : undefined,
-    };
+    // Asked together: one after another tripled the wait for page 1.
+    const [replies, mentions, messages] = await Promise.all([
+      want("replies") ? list("/user/replies", { sort: "New" }) : null,
+      want("mentions") ? list("/user/mention", { sort: "New" }) : null,
+      want("messages") ? list("/private_message/list") : null,
+    ]);
+    // The list of private messages holds the ones you sent, too. Those aren't
+    // news, though one they haven't opened yet says it's unread.
+    const received = (messages?.private_messages ?? []).filter(
+      (pm: any) => pm?.creator?.id !== this.myUserId,
+    );
+    const items: Notification[] = [
+      ...(replies?.replies ?? []).map((r: any) => this.mapReply(r)),
+      ...(mentions?.mentions ?? []).map((m: any) => this.mapMention(m)),
+      ...received.map((pm: any) => this.mapPm(pm)),
+    ];
+    items.sort((x, y) => y.createdAt - x.createdAt);
+    const full = [
+      replies?.replies,
+      mentions?.mentions,
+      messages?.private_messages,
+    ].some((rows) => (rows?.length ?? 0) >= limit);
+    const next = filter === "unread" ? `${pageNum + 1}/${marked}` : pageNum + 1;
+    return { items, nextCursor: full ? next : undefined };
   }
 
   private mapReply(r: any): Notification {
@@ -1197,7 +1403,12 @@ export class LemmyAdapter implements SourceAdapter {
       dedupKey: dedupKey(c.ap_id ?? `reply:${r.comment_reply?.id}`),
       source: "lemmy",
       instance: this.instance,
-      kind: "commentReply",
+      // A comment straight on your post has the path "0.<id>"; one under
+      // your comment is longer (Voyager tells them apart the same way).
+      kind:
+        String(c.path ?? "").split(".").length === 2
+          ? "postReply"
+          : "commentReply",
       read: !!r.comment_reply?.read,
       createdAt: lemmyTime(c.published),
       author: r.creator
@@ -1287,17 +1498,25 @@ export class LemmyAdapter implements SourceAdapter {
     const raw = parseId(id).nativeId; // "reply:N" | "mention:N" | "pm:N"
     const [type, num] = raw.split(":");
     const n = Number(num);
-    if (type === "reply")
-      await this.authedPost("/comment/mark_as_read", {
-        comment_reply_id: n,
-        read,
-      });
-    else if (type === "mention")
-      await this.authedPost("/user/mention/mark_as_read", {
-        person_mention_id: n,
-        read,
-      });
-    else if (type === "pm")
+    if (type === "reply" || type === "mention") {
+      // Counted as it goes out: a page asked for meanwhile already lacks it.
+      if (read) this.markedRead++;
+      try {
+        if (type === "reply")
+          await this.authedPost("/comment/mark_as_read", {
+            comment_reply_id: n,
+            read,
+          });
+        else
+          await this.authedPost("/user/mention/mark_as_read", {
+            person_mention_id: n,
+            read,
+          });
+      } catch (e) {
+        if (read) this.markedRead--;
+        throw e;
+      }
+    } else if (type === "pm")
       await this.authedPost("/private_message/mark_as_read", {
         private_message_id: n,
         read,

@@ -15,10 +15,13 @@ import {
   DEMO_USERS,
   DEMO_RULES,
   DEMO_DM_CORRESPONDENT,
+  DEMO_ANSWER_MS,
   DEMO_LEMMY_INSTANCE,
 } from "..";
 import { FEED_FRESH_MS, feedReturnMs } from "../../../app/feedCache";
 import { buildId } from "../../../core/ids";
+import { notificationTarget } from "../../../app/inboxTarget";
+import { sendMayHaveLanded } from "../../../app/outbox";
 import { NetworkError } from "../../../core/errors";
 import type { Comment, Community, Post, User } from "../../../core/model";
 import { parseShareUrl } from "../../../app/deepLinks";
@@ -230,6 +233,21 @@ describe("demo adapters: writes for composer QA", () => {
   });
 });
 
+describe("demo messages", () => {
+  it("one is unread until it's opened, and a message sent gets an answer", async () => {
+    const a = createDemoLemmyAdapter("lemmy.world");
+    const [convo] = (await a.getConversations({})).items;
+    expect(convo.unreadCount).toBe(1);
+    await a.markRead(convo.lastMessage.id, true);
+    expect((await a.getConversations({})).items[0].unreadCount).toBe(0);
+    await settle(a.sendMessage({ to: convo.id, markdown: "Like this?" }));
+    await jest.advanceTimersByTimeAsync(DEMO_ANSWER_MS);
+    const [after] = (await a.getConversations({})).items;
+    expect(after.lastMessage.fromMe).toBe(false);
+    expect(after.unreadCount).toBe(1);
+  });
+});
+
 describe("demo failure switch", () => {
   it("an armed write fails once with a network error, then Retry succeeds", async () => {
     const a = createDemoLemmyAdapter("lemmy.world");
@@ -275,6 +293,19 @@ describe("demo failure switch", () => {
     expect(pendingDemoFailures("submit")).toBe(0);
     await settle(a.searchCommunities("demo:reset", {}));
     expect(pendingDemoFailures("upload")).toBe(0);
+  });
+
+  it("a write can be refused, or left without an answer", async () => {
+    const a = createDemoRedditAdapter();
+    const send = () =>
+      settle(a.sendMessage({ to: a.account.id, markdown: "hi" })).catch(
+        (e: unknown) => e,
+      );
+    runDemoCommand("demo:fail-message");
+    expect(sendMayHaveLanded(await send())).toBe(false);
+    runDemoCommand("demo:no-answer");
+    expect(sendMayHaveLanded(await send())).toBe(true);
+    expect(await send()).toBeUndefined();
   });
 });
 
@@ -412,5 +443,32 @@ describe("demo pictures", () => {
     expect(some((m) => m.alt)).toBe(true);
     expect(some((m) => (m.aspectRatio ?? 1) < 0.3)).toBe(true);
     expect(all.some((p) => p.isSpoiler && p.media.length)).toBe(true);
+  });
+});
+
+describe("demo inbox", () => {
+  it("has unread rows on fixture posts that can be read", async () => {
+    for (const [a, posts] of [
+      [createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE), DEMO_LEMMY_POSTS],
+      [createDemoRedditAdapter(), DEMO_REDDIT_POSTS],
+    ] as const) {
+      const { items } = await settle(a.getInbox("unread", {}));
+      expect(items.length).toBeGreaterThan(0);
+      expect((await a.getUnreadCounts!()).inbox).toBe(items.length);
+      const target = notificationTarget(items[0]);
+      expect(posts.map((p) => p.id)).toContain(target?.postId);
+      await a.markRead(items[0].id, true);
+      expect((await a.getUnreadCounts!()).inbox).toBe(items.length - 1);
+      await a.markAllRead();
+      expect((await settle(a.getInbox("unread", {}))).items).toEqual([]);
+      expect(
+        (await settle(a.getInbox("activity", {}))).items.length,
+      ).toBeGreaterThan(items.length);
+    }
+  });
+
+  it("an instance without fixtures has an empty one", async () => {
+    const a = createDemoLemmyAdapter("lemmy.ml");
+    expect((await settle(a.getInbox("activity", {}))).items).toEqual([]);
   });
 });

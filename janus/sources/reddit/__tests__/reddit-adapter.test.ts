@@ -104,6 +104,16 @@ describe("RedditAdapter", () => {
     expect(page.items[1].parentId).toBe(page.items[0].id); // c200 under c100
   });
 
+  it("the post a thread came with answers the next getPost, once", async () => {
+    const { adapter, urls } = fixtureAdapter();
+    const id = rid("post", "t3_abc100");
+    await adapter.getComments(id, {});
+    expect((await adapter.getPost(id)).commentCount).toBe(42);
+    expect(urls).toHaveLength(1);
+    await adapter.getPost(id);
+    expect(urls).toHaveLength(2);
+  });
+
   it("vote without auth throws a typed NotAuthenticatedError (no UI side effect)", async () => {
     const { adapter } = fixtureAdapter({ guest: true });
     await expect(
@@ -565,6 +575,30 @@ describe("RedditAdapter writes", () => {
     expect(page.items[0]).toMatchObject({ kind: "commentReply", read: false });
     expect(page.items[1]).toMatchObject({ kind: "privateMessage", read: true });
     expect(page.nextCursor).toBe("t1_next");
+  });
+
+  it("getInbox lists unread activity without the private messages", async () => {
+    const { adapter, calls } = authedWriteAdapter({
+      "/message/unread": {
+        kind: "Listing",
+        data: {
+          after: null,
+          children: [
+            {
+              kind: "t1",
+              data: { name: "t1_a", new: true, author: "bob", body: "hi" },
+            },
+            {
+              kind: "t4",
+              data: { name: "t4_b", new: true, author: "carol", body: "psst" },
+            },
+          ],
+        },
+      },
+    });
+    const page = await adapter.getInbox("unread", { limit: 25 });
+    expect(calls[0].url).toContain("/message/unread.json");
+    expect(page.items.map((n) => n.author?.username)).toEqual(["bob"]);
   });
 
   it("markRead and markAllRead hit the right endpoints", async () => {

@@ -374,6 +374,29 @@ describe("HnAdapter: threads", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("reads one comment where it was said, with its replies", async () => {
+    const at = (id: number, parent: number) => ({
+      ...FIREBASE_FRESH,
+      id,
+      parent,
+    });
+    const [first] = TREE.children!;
+    const { hn } = setup({
+      "/items/604": first.children![0],
+      "/item/604.json": at(604, 601),
+      "/item/601.json": at(601, 501),
+      "/item/609.json": { ...at(609, 501), deleted: true, text: undefined },
+    });
+    const read = (n: number) =>
+      hn.getComments(post, { parentId: hnId("comment", n) });
+    const { items } = await read(604);
+    expect(outline(buildCommentTree(items))).toEqual([
+      ["601", ["604", ["607"]]],
+    ]);
+    expect(items.map((c) => c.depth)).toEqual([0, 1, 2]);
+    await expect(read(609)).rejects.toThrow(NotFoundError);
+  });
+
   it("says so when the post is gone, and when nothing answers", async () => {
     const gone = setup({ "/item/501.json": null });
     await expect(gone.hn.getComments(post, {})).rejects.toThrow(NotFoundError);

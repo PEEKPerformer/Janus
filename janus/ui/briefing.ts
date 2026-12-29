@@ -128,7 +128,7 @@ export async function buildBriefing(
             return {
               watch,
               matches,
-              unseen: unseenIds(watch.seenIds, matches).length,
+              unseen: unseenIds(watch, matches).length,
             };
           });
           const since = visit?.lastVisit ?? 0;

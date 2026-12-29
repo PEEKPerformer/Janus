@@ -784,6 +784,9 @@ export class AccountManager {
     this.ensureLemmy(account.instance);
     await upsertAccount({ ref: account, secret });
     await addBrowseInstance(account.instance);
+    // What was read there as a guest says you follow nothing and voted on
+    // nothing.
+    invalidateViewerCaches();
   }
 
   /**

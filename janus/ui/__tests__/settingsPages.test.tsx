@@ -13,6 +13,7 @@ import { AdapterProvider } from "../AdapterContext";
 import { ToastProvider } from "../components/Toast";
 import { SettingsProvider, useSettings } from "../SettingsContext";
 import { AccountManager } from "../../app/AccountManager";
+import { noteBlocked } from "../../app/blockedUsers";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { makeAdapters, mockNavigation } from "./testUtils";
 import { AccountsPage } from "../screens/settings/AccountsPage";
@@ -318,6 +319,61 @@ describe("Muted & Filtered", () => {
       "reddit:www.reddit.com:community:privacy",
     ]);
     expect(current.filters.mutedLabels).toEqual({});
+  });
+
+  it("mutes a community picked from a list", async () => {
+    const pics = {
+      id: "reddit:www.reddit.com:community:pics",
+      source: "reddit",
+      instance: "www.reddit.com",
+      name: "pics",
+      handle: "r/pics",
+    } as unknown as Community;
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({
+        reddit: {
+          account: {
+            id: "reddit:www.reddit.com:user:me" as never,
+            source: "reddit",
+            instance: "www.reddit.com",
+            username: "me",
+            isGuest: false,
+          },
+          getSubscriptions: async () => [pics],
+        },
+      }),
+    );
+    await renderPage(<FiltersPage navigation={nav} />, { manager });
+    fireEvent.press(screen.getByLabelText("Mute a community…"));
+    fireEvent.press(await screen.findByText("r/pics"));
+    await act(async () => {});
+    expect(current.filters.mutedCommunities).toEqual([pics.id]);
+    expect(current.filters.mutedLabels).toEqual({ [pics.id]: "r/pics" });
+    expect(screen.queryByText("Mute a community")).toBeNull();
+  });
+
+  it("lists who you blocked from Janus, with a way back", async () => {
+    const account = {
+      id: "lemmy:lemmy.world:user:7" as never,
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "me",
+      isGuest: false,
+    };
+    const blockUser = jest.fn(async () => {});
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({ lemmy: { account, blockUser } }),
+    );
+    const rude = { id: "lemmy:lemmy.world:user:66", handle: "rude@lemmy.ml" };
+    noteBlocked(account.id, rude, true);
+    await renderPage(<FiltersPage navigation={nav} />, { manager });
+    expect(screen.getByText("Blocked by me@lemmy.world")).toBeTruthy();
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText("Unblock rude@lemmy.ml")),
+    );
+    expect(blockUser).toHaveBeenCalledWith(rude.id, false);
+    expect(screen.queryByText("Blocked by me@lemmy.world")).toBeNull();
+    expect(screen.getByText("Unblocked rude@lemmy.ml")).toBeTruthy();
   });
 
   it("adds keywords inline, ignoring case-duplicates", async () => {
@@ -640,6 +696,50 @@ describe("Group detail (S19)", () => {
       fireEvent.press(screen.getByText("Undo"));
     });
     await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
+  });
+
+  it("the picker stays open: several can be added, and a second tap takes one out", async () => {
+    const sub = (name: string) =>
+      ({
+        id: `reddit:www.reddit.com:community:${name}`,
+        dedupKey: name,
+        source: "reddit",
+        instance: "www.reddit.com",
+        name,
+        handle: `r/${name}`,
+        subscriberCount: 1,
+      }) as unknown as Community;
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({
+        reddit: {
+          searchCommunities: async () => ({
+            items: [sub("privacy"), sub("pics"), sub("piano")],
+          }),
+        },
+        lemmy: { searchCommunities: async () => ({ items: [] }) },
+      }),
+    );
+    await renderPage(<GroupDetailPage navigation={nav} groupId="g1" />, {
+      manager,
+    });
+    fireEvent.press(await screen.findByLabelText("Add a community to Privacy"));
+    fireEvent.changeText(screen.getByLabelText("Search communities"), "pi");
+    // What's already in the feed says so.
+    expect(await screen.findByLabelText("r/privacy, added")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("r/pics, not added"));
+    fireEvent.press(screen.getByLabelText("r/piano, not added"));
+    expect(await screen.findByLabelText("r/pics, added")).toBeTruthy();
+    fireEvent.press(await screen.findByLabelText("r/piano, added"));
+    expect(await screen.findByLabelText("r/piano, not added")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByLabelText("Search communities")).toBeNull();
+    const stored = JSON.parse(
+      (await SecureStore.getItemAsync("janus.feedGroups.v1"))!,
+    );
+    expect(stored[0].members.map((m: { name: string }) => m.name)).toEqual([
+      "privacy",
+      "pics",
+    ]);
   });
 
   it("explains a missing group instead of crashing", async () => {

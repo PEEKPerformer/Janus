@@ -21,6 +21,7 @@ import { createAggregateFeed } from "../../unifiedFeed";
 import { buildAggregateSpecs, type FeedMode } from "../../feedSources";
 import { createGroupFeed, membersKey } from "../../groupFeed";
 import type { FeedScope } from "../../AdapterContext";
+import { communityKey } from "../../../core/ids";
 import type { FeedGroup } from "../../../app/feedGroups";
 import type { JanusSettings } from "../../../app/settingsStore";
 import type { SourceAdapter } from "../../../core/adapter";
@@ -250,7 +251,9 @@ export function useFeedData({
       sort,
       timeWindow,
       accountVersion,
-      community?.id,
+      // Not the bare id: a typed "r/askreddit" turning out to be r/AskReddit
+      // is the feed already on screen.
+      community && communityKey(community.id),
       multi?.id,
       groupKey,
       extraKey,

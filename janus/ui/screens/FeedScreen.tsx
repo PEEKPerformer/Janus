@@ -9,11 +9,13 @@ import { Banner } from "../components/Banner";
 import { PackingStrip } from "./feed/PackingStrip";
 import { ActionSheet } from "../components/ActionSheet";
 import { LemmyInstanceModal } from "../components/LemmyInstanceModal";
+import { EmptyView } from "../components/StateViews";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
 import { hideFromFeeds } from "../postState";
 import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
 import { sourceCan } from "../../core/capabilities";
+import { communityKey } from "../../core/ids";
 
 import type { FeedProps } from "./feed/types";
 import { FEED_ROUTE_CAPS, feedRouteOf } from "./feed/feedRoute";
@@ -104,6 +106,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     routeCommunity,
     defaultFeed: settings.defaultFeed,
     adapterForEntity,
+    groups: ctx.groupsLoaded ? ctx.groups : undefined,
   });
   const { community, multi } = sel;
   // The adapter pool this selection reads from, and what derives from it
@@ -125,7 +128,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     resetKeys: {
       feedScope,
       effectiveMode,
-      communityId: community?.id,
+      communityId: community ? communityKey(community.id) : undefined,
       multiId: multi?.id,
       groupId: src.feedGroup?.id,
     },
@@ -264,7 +267,6 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // One handler object for every row, created once (memo'd rows hold, X7).
   const rowActions = useFeedRowActions({
     navigation,
-    adapterForEntity,
     community,
     openPost,
     swipeVotePost: votes.swipeVotePost,
@@ -551,6 +553,9 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     />
   );
 
+  // A custom feed with nobody in it has nothing to load, or to say but this.
+  const emptyGroup = sel.group?.members.length === 0 ? sel.group : undefined;
+
   // ── Layout ───────────────────────────────────────────────────────────────
   // [sidebar?] [feed column: header, offline strip, body, compose FAB]
   // [post pane?], then the sheets and — root only, unless the sidebar shows —
@@ -647,7 +652,21 @@ export function FeedScreen({ navigation, route }: FeedProps) {
               enabled={caps.hasDrawer && !sidebar.shown}
               gesture={drawer.motion.edgePan}
             >
-              <View style={styles.fill}>{body}</View>
+              <View style={styles.fill}>
+                {emptyGroup ? (
+                  <EmptyView
+                    title="No communities yet"
+                    detail="Add some from Reddit and any Lemmy instance."
+                    icon="albums-outline"
+                    action={{
+                      label: "Add communities",
+                      onPress: () => drawer.nav.editGroup(emptyGroup.id),
+                    }}
+                  />
+                ) : (
+                  body
+                )}
+              </View>
             </FeedEdgePan>
             {canCompose ? (
               <ComposeFab

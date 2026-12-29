@@ -15,6 +15,8 @@ import {
   useSplitDetail,
 } from "../../screens/feed/useSplitDetail";
 import { makeMockAdapter } from "../testUtils";
+import { rememberCommunity } from "../../../app/communityAbout";
+import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
 import {
   DEFAULT_SETTINGS,
   type JanusSettings,
@@ -23,9 +25,13 @@ import type { SettingsPatch } from "../../SettingsContext";
 import type { Community, Post } from "../../../core/model";
 
 jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
-jest.mock("../../../app/subscriptionEvents", () => ({
-  emitSubscriptionChanged: jest.fn(),
-}));
+jest.mock("../../../app/subscriptionEvents", () => {
+  const actual = jest.requireActual("../../../app/subscriptionEvents");
+  return {
+    ...actual,
+    emitSubscriptionChanged: jest.fn(actual.emitSubscriptionChanged),
+  };
+});
 jest.mock("../../../app/outbox", () => ({
   onOutboxVoteSent: jest.fn(),
   drainOutbox: jest.fn(async () => {}),
@@ -60,7 +66,10 @@ const signedIn = (over: object = {}) =>
     ...over,
   } as any);
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  COMMUNITY_ABOUT_CACHE.removeWhere(() => true);
+});
 
 describe("useCommunityFollow", () => {
   it("guests can't follow; no community, no follow", () => {
@@ -70,6 +79,14 @@ describe("useCommunityFollow", () => {
     expect(result.current.canFollow).toBe(false);
     const none = renderHook(() => useCommunityFollow(null, null));
     expect(none.result.current.canFollow).toBe(false);
+  });
+
+  it("offers nothing until it's known whether you already follow it", () => {
+    const { subscription: _s, ...snapshot } = community;
+    const { result } = renderHook(() =>
+      useCommunityFollow(snapshot as Community, signedIn()),
+    );
+    expect(result.current.canFollow).toBe(false);
   });
 
   it("seeds from the community's subscription and follows optimistically, once", async () => {
@@ -118,6 +135,42 @@ describe("useCommunityFollow", () => {
       message: "Couldn't follow technology",
       tone: "danger",
     });
+  });
+
+  it("hears a follow made on another screen", () => {
+    const { result } = renderHook(() =>
+      useCommunityFollow(community, signedIn()),
+    );
+    act(() =>
+      emitSubscriptionChanged({ communityId: "other", subscribed: true }),
+    );
+    expect(result.current.following).toBe(false);
+    act(() =>
+      emitSubscriptionChanged({ communityId: community.id, subscribed: true }),
+    );
+    expect(result.current.following).toBe(true);
+  });
+
+  it("a copy from before you followed it opens as followed", () => {
+    const at = jest.spyOn(Date, "now");
+    const start = Date.now();
+    const opened = (c = community) => {
+      const hook = renderHook(() => useCommunityFollow(c, signedIn()));
+      const { following } = hook.result.current;
+      hook.unmount();
+      return following;
+    };
+    emitSubscriptionChanged({ communityId: community.id, subscribed: true });
+    // The same search result again: it still says you don't follow it.
+    expect(opened()).toBe(true);
+    // Left on the website since, and looked up: that's the newer word.
+    at.mockReturnValue(start + 1000);
+    rememberCommunity({ ...community, subscription: "none" } as Community);
+    expect(opened()).toBe(false);
+    at.mockReturnValue(start + 2000);
+    emitSubscriptionChanged({ communityId: community.id, subscribed: false });
+    expect(opened({ ...community, subscription: "subscribed" })).toBe(false);
+    at.mockRestore();
   });
 
   it("re-seeds when the community's subscription changes", () => {

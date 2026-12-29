@@ -125,7 +125,7 @@ function renderToken(
         <Text
           key={idx}
           style={{
-            fontFamily: "SpaceMono",
+            fontFamily: CODE_FONT,
             fontSize: t.type.meta.fontSize,
             color: t.colors.accentText,
           }}
@@ -533,7 +533,7 @@ function renderBlock(b: Block, i: number, style: BlockStyle): React.ReactNode {
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Text
               style={{
-                fontFamily: "SpaceMono",
+                fontFamily: CODE_FONT,
                 fontSize: t.type.meta.fontSize,
                 // Its own bgElevated panel: the base ink, even on accent.
                 color: base.colors.textSecondary,
@@ -725,6 +725,9 @@ export const Markdown = React.memo(function Markdown({
     </View>
   );
 });
+
+/** iOS ships it. (The "SpaceMono" named here before was never bundled, so code drew in the body font.) */
+const CODE_FONT = "Menlo";
 
 const styles = StyleSheet.create({
   emojiRow: { flexDirection: "row", flexWrap: "wrap", gap: 4 },

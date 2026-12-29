@@ -30,6 +30,7 @@ import type {
   ModAction,
   RecoveredComment,
   ReportOptions,
+  InboxView,
   UnreadCounts,
 } from "../../core/adapter";
 import { SubmissionPendingError } from "../../core/adapter";
@@ -237,6 +238,16 @@ function notificationIds(nativeId: string): string[] | undefined {
   return ids.length ? ids : undefined;
 }
 
+/**
+ * The unread rows of an inbox page from a route that can't list just those.
+ * Unread ones sit at the top, so a page with none ends the list instead of
+ * reading back through everything you've seen.
+ */
+function unreadOf(page: Page<Notification>): Page<Notification> {
+  const items = page.items.filter((n) => !n.read);
+  return items.length > 0 ? { ...page, items } : { items };
+}
+
 function redditUser(username: string): AccountRef {
   return {
     id: buildId({
@@ -424,6 +435,9 @@ function removalReasonOf(
 function unreadablePage(what: "post" | "posts" | "comments"): ParseError {
   return new ParseError(`Janus couldn't read the ${what} on Reddit's page.`);
 }
+
+/** Comments shown above one opened on its own, the most Reddit gives. */
+const CONTEXT = 8;
 
 function withParams(
   path: string,
@@ -979,6 +993,10 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getPost(id: JanusId): Promise<Post> {
+    const kept = this.threadPost;
+    this.threadPost = undefined;
+    if (kept?.post.id === id && Date.now() - kept.at < 5_000)
+      return this.remember([kept.post])[0];
     return this.read<Post>({
       op: "comments",
       json: async (c) => {
@@ -1004,11 +1022,13 @@ export class RedditAdapter implements SourceAdapter {
       sort?: string;
     } & PageRequest,
   ): Promise<Page<Comment>> {
+    if (opts.parentId)
+      return { items: await this.conversation(postId, opts.parentId, opts) };
     return this.read<Page<Comment>>({
       op: "comments",
       signal: opts.signal,
       json: async (c) => {
-        const res = await this.getJson(
+        const res = await this.threadJson(
           `/comments/${base36(parseId(postId).nativeId)}`,
           { sort: opts.sort, limit: opts.limit ?? THREAD_COMMENTS },
           c,
@@ -1030,6 +1050,79 @@ export class RedditAdapter implements SourceAdapter {
         r.comments(ctx, postId, { sort: opts.sort, limit: opts.limit }),
       ),
       page: (c) => this.commentsFromWeb(postId, opts.sort, c.signal),
+    });
+  }
+
+  /**
+   * A thread's JSON leads with the post. Kept for a moment, for the getPost
+   * a pull-to-refresh makes when the comments are in, so the post's new
+   * score, lock or edit doesn't cost a request of its own.
+   */
+  private threadPost?: { post: Post; at: number };
+  private async threadJson(
+    path: string,
+    params: Record<string, string | number | undefined>,
+    c: RouteCall,
+  ): Promise<any> {
+    const res = await this.getJson(path, params, c);
+    const child = res?.[0]?.data?.children?.[0];
+    if (child?.kind === "t3")
+      this.threadPost = { post: mapPost(child), at: Date.now() };
+    return res;
+  }
+
+  /**
+   * One comment where it was said: up to {@link CONTEXT} comments above it,
+   * topmost first, and its replies. It's what reddit.com shows for a link to
+   * a comment, and one request on every route.
+   */
+  private conversation(
+    postId: JanusId,
+    commentId: JanusId,
+    opts: { sort?: string; signal?: AbortSignal },
+  ): Promise<Comment[]> {
+    const post = base36(parseId(postId).nativeId);
+    const fullname = parseId(commentId).nativeId;
+    const path = `/comments/${post}/comment/${fullname.replace(/^t1_/, "")}`;
+    const has = (items: Comment[]) => items.some((c) => c.id === commentId);
+    return this.read<Comment[]>({
+      op: "comments",
+      signal: opts.signal,
+      json: async (c) => {
+        const res = await this.getJson(
+          path,
+          { context: CONTEXT, sort: opts.sort },
+          c,
+        );
+        const top: any[] = res?.[1]?.data?.children ?? [];
+        const { comments } = flattenRedditComments(top, postId);
+        // Deleted without a trace, or removed: Reddit sends the post alone.
+        if (!has(comments)) throw new NotFoundError("Comment not found.");
+        // Where the topmost one hangs, for a thread that has its parent.
+        const parent: unknown = top.find((t) => t.kind === "t1")?.data
+          ?.parent_id;
+        if (typeof parent === "string" && parent.startsWith("t1_"))
+          comments[0].parentId = rid("comment", parent);
+        return comments;
+      },
+      gql: this.viaGql("comments", (r, ctx) =>
+        r.conversation(ctx, postId, fullname, {
+          sort: opts.sort,
+          parents: CONTEXT,
+        }),
+      ),
+      page: async (c) => {
+        const html = await this.webPage(
+          `${path}/?context=${CONTEXT}`,
+          c.signal,
+        );
+        const { items } = parseCommentsPartial(html, postId);
+        if (!has(items)) {
+          noteEmptyPage("comments", html);
+          throw unreadablePage("comments");
+        }
+        return items;
+      },
     });
   }
 
@@ -2400,7 +2493,13 @@ export class RedditAdapter implements SourceAdapter {
           : undefined,
     });
     if (fullname) {
-      const post = await this.getPost(rid("post", fullname));
+      // The post is up from here on. Failing because it couldn't be read
+      // back would have the user post it again.
+      const post = await this.getPost(rid("post", fullname)).catch(() => {
+        throw new SubmissionPendingError(
+          "Posted. Reddit is slow to show it, so look for it in your profile.",
+        );
+      });
       // Reddit's app takes the flair as `templateId` (Hydra's, in
       // production); Amqx sends `id`. A post that came back without the
       // chosen flair says the key is wrong.
@@ -3011,12 +3110,22 @@ export class RedditAdapter implements SourceAdapter {
     const g = this.gqlRoute;
     await this.write({
       ...w,
-      classic: (c) =>
+      classic: async (c) =>
         this.apiPost(
           w.endpoint,
           w,
           c,
-          blocked ? { name } : { name, type: "enemy" },
+          blocked
+            ? { name }
+            : {
+                name,
+                type: "enemy",
+                // Unfriend serves every kind of list. For this one Reddit
+                // wants to be told whose it is, by the account's t2 id.
+                container: sessionAccountId(
+                  await this.webCookie("reddit_session"),
+                ),
+              },
         ),
       gql:
         g &&
@@ -3166,18 +3275,20 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getInbox(
-    filter: "all" | "replies" | "mentions" | "messages",
+    filter: InboxView,
     page: PageRequest,
   ): Promise<Page<Notification>> {
     const section =
       filter === "replies"
         ? "comments"
-        : filter === "mentions"
-          ? "mentions"
-          : filter === "messages"
-            ? "messages"
-            : "inbox";
-    const notifications = filter === "messages" ? undefined : filter;
+        : filter === "all" || filter === "activity"
+          ? "inbox"
+          : filter;
+    // JSON lists private messages among the rest.
+    const activityOnly = filter === "activity" || filter === "unread";
+    const unread = filter === "unread";
+    const notifications =
+      filter === "messages" ? undefined : activityOnly ? "all" : filter;
     return this.read({
       op: "inbox",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
@@ -3191,21 +3302,29 @@ export class RedditAdapter implements SourceAdapter {
         );
         const children: any[] = res?.data?.children ?? [];
         return {
-          items: children.map((child) => mapRedditNotification(child)),
+          items: children
+            .map((child) => mapRedditNotification(child))
+            .filter((n) => !activityOnly || n.kind !== "privateMessage"),
           nextCursor: res?.data?.after ?? undefined,
         };
       },
       // Private messages are JSON's alone. The notifications page and the
       // app API list replies and mentions under notification ids, so each
       // continues only its own cursor.
-      page: notifications && ((c) => this.inboxFromPage(notifications, c)),
+      page:
+        notifications &&
+        (async (c) => {
+          const out = await this.inboxFromPage(notifications, c);
+          return unread ? unreadOf(out) : out;
+        }),
       gql: notifications
-        ? this.viaGql("inbox", (r, ctx, c) =>
-            r.inbox(ctx, notifications, {
+        ? this.viaGql("inbox", async (r, ctx, c) => {
+            const out = await r.inbox(ctx, notifications, {
               cursor: c.cursor,
               limit: page.limit,
-            }),
-          )
+            });
+            return unread ? unreadOf(out) : out;
+          })
         : undefined,
       accepts: { page: (c) => c.tag === "w", gql: (c) => c.tag === "g" },
     });

@@ -72,6 +72,21 @@ function known(): Store {
 }
 
 /**
+ * The key `id`'s prefs are under: its own, or the same id in another case (a
+ * typed "r/askreddit" is r/AskReddit).
+ */
+function keyIn(store: Store, id: string): string {
+  if (store[id]) return id;
+  const same = id.toLowerCase();
+  return Object.keys(store).find((k) => k.toLowerCase() === same) ?? id;
+}
+
+function entryOf(id: string): Entry | undefined {
+  const store = known();
+  return store[keyIn(store, id)];
+}
+
+/**
  * The stored prefs, read once and then served from memory. A failed read is
  * NOT cached: it resolves null and the next call retries.
  */
@@ -83,7 +98,8 @@ async function load(): Promise<Store | null> {
       if (!s) return null;
       const pending = Object.keys(unsynced);
       for (const id of pending) {
-        s[id] = { ...s[id], ...unsynced[id] };
+        const key = keyIn(s, id);
+        s[key] = { ...s[key], ...unsynced[id] };
       }
       unsynced = {};
       cache = s;
@@ -117,9 +133,10 @@ function mutate(communityId: string, patch: Partial<Entry>): Promise<void> {
       return;
     }
     // Re-insert so the key becomes the newest (eviction drops the oldest).
-    const prev = store[communityId];
-    delete store[communityId];
-    store[communityId] = { ...prev, ...patch };
+    const key = keyIn(store, communityId);
+    const prev = store[key];
+    delete store[key];
+    store[key] = { ...prev, ...patch };
     const keys = Object.keys(store);
     if (keys.length > CAP) {
       for (const k of keys.slice(0, keys.length - CAP)) delete store[k];
@@ -144,7 +161,7 @@ export async function getCommunitySort(
   kind: CommunitySortKind,
 ): Promise<string | undefined> {
   await load();
-  return known()[communityId]?.[kind];
+  return entryOf(communityId)?.[kind];
 }
 
 export function setCommunitySort(
@@ -181,14 +198,14 @@ export function setCommunityPostSort(
 export function peekCommunityPostSort(
   communityId: string,
 ): RememberedPostSort | null {
-  return cache ? postSortOf(cache[communityId]) : null;
+  return cache ? postSortOf(entryOf(communityId)) : null;
 }
 
 export async function getCommunityPostSort(
   communityId: string,
 ): Promise<RememberedPostSort> {
   await load();
-  return postSortOf(known()[communityId]);
+  return postSortOf(entryOf(communityId));
 }
 
 function postSortOf(e: Entry | undefined): RememberedPostSort {
@@ -203,7 +220,7 @@ export async function getCommunityView(
   communityId: string,
 ): Promise<CommunityView | undefined> {
   await load();
-  return validView(known()[communityId]?.view);
+  return validView(entryOf(communityId)?.view);
 }
 
 /**
@@ -213,7 +230,7 @@ export async function getCommunityView(
 export function peekCommunityView(
   communityId: string,
 ): CommunityView | undefined {
-  return validView(known()[communityId]?.view);
+  return validView(entryOf(communityId)?.view);
 }
 
 export function setCommunityView(
@@ -226,12 +243,12 @@ export function setCommunityView(
 /** Whether the "View as gallery" suggestion was already shown here. */
 export async function wasGalleryOffered(communityId: string): Promise<boolean> {
   await load();
-  return !!known()[communityId]?.galleryOffered;
+  return !!entryOf(communityId)?.galleryOffered;
 }
 
 /** Sync variant of {@link wasGalleryOffered}; false until prefs have loaded. */
 export function peekGalleryOffered(communityId: string): boolean {
-  return !!known()[communityId]?.galleryOffered;
+  return !!entryOf(communityId)?.galleryOffered;
 }
 
 export function markGalleryOffered(communityId: string): Promise<void> {

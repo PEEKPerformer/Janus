@@ -184,6 +184,19 @@ export interface ReportOptions {
   ruleReason?: string;
 }
 
+/**
+ * What part of the inbox to list. "activity" is everything except private
+ * messages, which have their own screen; "unread" is the unread part of that.
+ * "all" is both, for the notification poller.
+ */
+export type InboxView =
+  | "all"
+  | "activity"
+  | "unread"
+  | "replies"
+  | "mentions"
+  | "messages";
+
 /** Unread counts split the way the shell shows them (bell vs Messages). */
 export interface UnreadCounts {
   /** Replies + mentions (+ mod mail on Reddit) — what the Inbox lists. */
@@ -277,7 +290,14 @@ export interface SourceAdapter {
   // --- Feeds ----------------------------------------------------------------
   getFeed(query: FeedQuery, page: PageRequest): Promise<Page<Post>>;
   getPost(id: JanusId): Promise<Post>;
-  /** Returns FLAT comments; the core CommentTree builder nests them. */
+  /**
+   * Returns FLAT comments; the core CommentTree builder nests them.
+   * `parentId` asks for one comment where it was said instead of the thread:
+   * what it answers (as far up as the source goes) and its replies, plus
+   * whatever else of that conversation comes in the same answer. The topmost
+   * comment keeps its `parentId` even when that one isn't there. Throws
+   * NotFoundError when the comment is gone.
+   */
   getComments(
     postId: JanusId,
     opts: {
@@ -435,10 +455,7 @@ export interface SourceAdapter {
    * fall back to {@link getUnreadCount} (all inbox) when absent.
    */
   getUnreadCounts?(): Promise<UnreadCounts>;
-  getInbox(
-    filter: "all" | "replies" | "mentions" | "messages",
-    page: PageRequest,
-  ): Promise<Page<Notification>>;
+  getInbox(filter: InboxView, page: PageRequest): Promise<Page<Notification>>;
   markRead(id: JanusId, read: boolean): Promise<void>;
   markAllRead(): Promise<void>;
   /** `subject` is used by Reddit (which threads by subject); Lemmy ignores it. */

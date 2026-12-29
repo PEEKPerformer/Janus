@@ -18,6 +18,7 @@ import {
   JanusError,
   RateLimitError,
 } from "../core/errors";
+import type { SourceAdapter } from "../core/adapter";
 import { originName, sourceName, type SourceKind } from "../core/ids";
 
 export interface SourceFailure {
@@ -28,6 +29,20 @@ export interface SourceFailure {
   /** The adapter that failed was browsing as a guest (no account). */
   guest: boolean;
   error: Error;
+}
+
+/** A rejected request, as the failure of the adapter that made it. */
+export function sourceFailure(
+  a: Pick<SourceAdapter, "source" | "instance" | "account">,
+  reason: unknown,
+): SourceFailure {
+  return {
+    key: `${a.source}:${a.instance}`,
+    source: a.source,
+    instance: a.instance,
+    guest: !!a.account?.isGuest,
+    error: reason instanceof Error ? reason : new Error(String(reason)),
+  };
 }
 
 /** Thrown when EVERY attempted source of an aggregate page failed. */

@@ -209,7 +209,26 @@ export type LoadMoreRef =
        */
       shownRoots?: string[];
     }
-  | { kind: "lemmy-subtree"; parentId: number; depth: number }
+  /** A Lemmy comment's replies: everything under `parentId` is read again. */
+  | {
+      kind: "lemmy-subtree";
+      parentId: number;
+      depth: number;
+      /** How many of them the server counted but didn't send. */
+      missingCount?: number;
+    }
+  /**
+   * More of a Lemmy thread's root comments: Lemmy sends 300 comments of a
+   * thread at most, but its flat, paged list goes on. `page` is the next one
+   * to ask for; `shown` the native ids of the roots already loaded.
+   */
+  | {
+      kind: "lemmy-roots";
+      page: number;
+      shown: number[];
+      sort?: string;
+      depth: number;
+    }
   /**
    * Hacker News comments that weren't read with the rest: each with its
    * replies, in the site's order. `depth` is where they belong.
@@ -460,6 +479,8 @@ export interface User extends EntityBase {
   postScore?: number;
   /** Reddit comment_karma; Lemmy comment_count. */
   commentScore?: number;
+  /** True when the source says you've blocked them (Lemmy never does). */
+  blocked?: boolean;
   ext: SourceExt;
 }
 

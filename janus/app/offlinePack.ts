@@ -1,7 +1,7 @@
 import { createMMKV } from "react-native-mmkv";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
-import { parseId, type JanusId } from "../core/ids";
+import { communityKey, parseId, type JanusId } from "../core/ids";
 import { inHnSection } from "../sources/hn/ids";
 import { noteUsage } from "./usageStats";
 import {
@@ -682,13 +682,14 @@ export function packedFeedPage(
   req: PageRequest,
   communityId?: string,
 ): Page<Post> {
+  const wanted = communityId && communityKey(communityId);
   return pageOfRows(
     (i) => isFeedRow(i),
     req,
     (p) =>
-      !communityId ||
-      p.community.id === communityId ||
-      (p.ext?.source === "hn" && inHnSection(communityId, p.ext.story)),
+      !wanted ||
+      communityKey(p.community.id) === wanted ||
+      (p.ext?.source === "hn" && inHnSection(wanted, p.ext.story)),
   );
 }
 

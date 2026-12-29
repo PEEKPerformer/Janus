@@ -144,8 +144,9 @@ export function addSearch(w: NewWatch, now: number = Date.now()): SavedSearch {
     communityId: w.communityId,
     communityHandle: w.communityHandle,
     createdAt: now,
-    // Treat everything that exists at creation as "already seen", so a brand-new
-    // watch doesn't immediately claim dozens of results are new.
+    // Everything that exists at creation counts as "already seen" (runWatch's
+    // unseenIds compares against `createdAt`), so a brand-new watch doesn't
+    // immediately claim dozens of results are new.
     lastCheckedAt: now,
     seenIds: [],
     seriesKey: w.seriesKey,
