@@ -74,6 +74,11 @@ export function isAnimatedImage(url: string): boolean {
   return /\.gif(?:[?#]|$)/i.test(url) || /\bgiphy\.com\//i.test(url);
 }
 
+/** The picture's width in pixels, when the URL's own query states it. */
+export function widthFromUrl(url: string): number | undefined {
+  return Number(param(url, "width")) || undefined;
+}
+
 /** width / height, when the URL's own query states both (Reddit previews). */
 export function aspectFromUrl(url: string): number | undefined {
   const w = Number(param(url, "width"));

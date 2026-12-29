@@ -12,7 +12,7 @@ import { radius, useTheme } from "../theme";
 import { openExternal, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { peekImageAspect, rememberImageAspect } from "../imageAspectCache";
-import { aspectFromUrl, isAnimatedImage } from "../imageUrls";
+import { aspectFromUrl, isAnimatedImage, widthFromUrl } from "../imageUrls";
 import { useReduceMotion } from "../motion";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
@@ -27,8 +27,29 @@ const SMALL_PX = 240;
 const INLINE_PX = 1080;
 
 /**
+ * How wide the pictures under SMALL_PX turned out to be, by address. Their
+ * shape alone (imageAspectCache) would lay them out full width again, and
+ * the thread would jump as each one shrank back. The oldest goes first.
+ */
+const smallWidths = new Map<string, number>();
+const SMALL_WIDTHS_CAP = 500;
+
+function rememberSmallWidth(uri: string, width: number): void {
+  smallWidths.delete(uri);
+  smallWidths.set(uri, width);
+  if (smallWidths.size > SMALL_WIDTHS_CAP)
+    smallWidths.delete(smallWidths.keys().next().value as string);
+}
+
+/** The drawn width of a picture known to be small, before it has loaded. */
+function peekSmallWidth(uri: string): number | undefined {
+  const width = smallWidths.get(uri) ?? widthFromUrl(uri);
+  return width && width < SMALL_PX ? width : undefined;
+}
+
+/**
  * A picture in a post's or comment's text: capped in height, laid out at its
- * own shape (remembered, so scrolling back doesn't jump), and opened in the
+ * own size (remembered, so scrolling back doesn't jump), and opened in the
  * image viewer by a tap. A still has a header that names it and folds it
  * away. A GIF is just the GIF, and holds still under Reduce Motion.
  *
@@ -50,7 +71,7 @@ export function MarkdownImage({
   const [ratio, setRatio] = useState(
     () => peekImageAspect(uri) ?? aspectFromUrl(uri),
   );
-  const [smallWidth, setSmallWidth] = useState<number>();
+  const [smallWidth, setSmallWidth] = useState(() => peekSmallWidth(uri));
   const gif = isAnimatedImage(uri) || /^gif$/i.test(alt.trim());
   // pictrs resizes on request (a still only: a resized GIF stops moving).
   const [source, setSource] = useState<string | null>(() =>
@@ -129,7 +150,8 @@ export function MarkdownImage({
           if (!width || !height) return;
           rememberImageAspect(uri, width, height);
           setRatio(width / height);
-          if (width < SMALL_PX) setSmallWidth(width);
+          if (width < SMALL_PX) rememberSmallWidth(uri, width);
+          setSmallWidth(width < SMALL_PX ? width : undefined);
         }}
         onError={() => setSource(source === uri ? null : uri)}
       />

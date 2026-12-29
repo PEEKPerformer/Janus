@@ -201,6 +201,33 @@ describe("pictures in the text", () => {
     expect(ratio()).toBe(0.75);
   });
 
+  it("draws a small GIF at its own size from the start the next time", () => {
+    const gif = "https://i.giphy.com/small.webp";
+    const maxWidth = () =>
+      StyleSheet.flatten(screen.getByLabelText("Open image: GIF").props.style)
+        .maxWidth;
+    const first = render(<Markdown source={`![gif](${gif})`} />);
+    expect(maxWidth()).toBeGreaterThan(200);
+    fireEvent(
+      screen.getByLabelText("Open image: GIF").children[0] as never,
+      "load",
+      { source: { width: 200, height: 113 } },
+    );
+    expect(maxWidth()).toBe(200);
+    first.unmount();
+    render(<Markdown source={`![gif](${gif})`} />);
+    expect(maxWidth()).toBe(200);
+  });
+
+  it("believes a small width in the address before anything has loaded", () => {
+    const url = "https://preview.redd.it/s.gif?width=146&height=110&s=x";
+    render(<Markdown source={`![gif](${url})`} />);
+    expect(
+      StyleSheet.flatten(screen.getByLabelText("Open image: GIF").props.style)
+        .maxWidth,
+    ).toBe(146);
+  });
+
   it("an unresolved media id is a quiet word, not a dead link", () => {
     render(<Markdown source="![img](abc123)" />);
     const chip = screen.getByLabelText("Image: unavailable");
