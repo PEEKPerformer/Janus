@@ -509,7 +509,23 @@ describe("files that aren't right", () => {
     expect(b.parts.map((p) => p.id)).toEqual(["settings"]);
   });
 
-  it("a file just made has nothing damaged in it", async () => {
-    expect(read(await setUp()).dropped).toBe(0);
+  it("a file just made has nothing damaged in it, and says what it holds", async () => {
+    const b = read(await setUp());
+    expect(b.dropped).toBe(0);
+    expect(b.parts.map((p) => `${p.label}: ${p.detail}`)).toEqual([
+      "Settings and gestures: 2 changed",
+      "Mutes and filters: 1 muted, 1 keyword",
+      "Custom feeds: 1",
+      "Pinned communities: 1, 1 hidden",
+      "Sorts and views by community: 1",
+      "User tags: 1",
+      "Watches: 2",
+      "Followed threads: 1",
+      "Saved categories: 1 item in 1",
+      "Read Later: 1 post",
+      "Plane Mode choices: 2 changed",
+      "Notification choices: 1 changed",
+      "AI Lens choices: 1 changed",
+    ]);
   });
 });

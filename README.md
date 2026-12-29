@@ -173,6 +173,10 @@ conversation across both networks at once.
 - **History**, **scroll restore** (reopen a long thread exactly where you left
   off), **saved categories** (RES-style folders over both networks' flat saved
   lists) and **flair browsing** (filter chips wherever a community uses flair).
+- **Backup and restore** — Settings → Privacy & Data writes your settings,
+  custom feeds, pins, mutes, tags, watches and Read Later to one readable JSON
+  file, and merges it back in (or replaces what's there) after a reinstall.
+  Accounts, drafts, history and caches are never in it.
 
 **Plane Mode — offline is first-class**
 - **Pack before you board** — your Read Later queue, the newest edition of

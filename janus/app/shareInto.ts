@@ -1,5 +1,6 @@
 import * as Sharing from "expo-sharing";
 
+import { looksLikeBackup } from "./backup";
 import { parseShareUrl } from "./deepLinks";
 
 /**
@@ -13,9 +14,12 @@ import { parseShareUrl } from "./deepLinks";
  *  - plain text → Compose with it as the body. A lone URL in it counts as a
  *    link, and "Look at this https://…" becomes a Link post titled "Look at
  *    this", but a longer text with a link in it stays a text.
+ *  - a Janus backup, as text or as a file → the restore sheet
+ *    (ui/backupFlow.ts), which also says so when a file isn't one.
  *
- * Images and files aren't accepted (the extension's activation rule only
- * offers Janus for one web link or text).
+ * Images and other files aren't accepted. The extension's activation rule only
+ * offers Janus for one web link or text, so iOS decides whether a backup's
+ * file counts; Settings can always pick it instead.
  */
 
 /** The fields of expo-sharing's SharePayload this needs. */
@@ -26,7 +30,9 @@ export interface SharedItem {
 
 export type ShareAction =
   | { kind: "open"; url: string }
-  | { kind: "compose"; url?: string; title?: string; text?: string };
+  | { kind: "compose"; url?: string; title?: string; text?: string }
+  | { kind: "backup"; text: string }
+  | { kind: "file"; uri: string };
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"]+/i;
 /** The longest title Reddit takes. More than this wasn't meant as one. */
@@ -74,6 +80,8 @@ export function planShare(items: readonly SharedItem[]): ShareAction | null {
     .filter(Boolean)
     .join("\n\n");
 
+  // Before the links: a backup is full of them.
+  if (looksLikeBackup(text)) return { kind: "backup", text };
   if (url) {
     // Safari and most apps share the page title alongside the link, and some
     // repeat the link in it.
@@ -81,7 +89,10 @@ export function planShare(items: readonly SharedItem[]): ShareAction | null {
     const said = text.replace(link, "").trim();
     return linkAction(link, URL_IN_TEXT.test(said) ? undefined : said);
   }
-  if (!text) return null;
+  if (!text) {
+    const file = items.find((i) => i.shareType === "file" && i.value);
+    return file ? { kind: "file", uri: file.value } : null;
+  }
   const m = URL_IN_TEXT.exec(text);
   if (m) {
     const link = trimUrl(m[0]);

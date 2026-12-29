@@ -104,9 +104,10 @@ import {
  * - What's true of one install only: setup progress, tips seen, which sections
  *   are folded, the AI Lens model and its checks, what was already notified.
  *
- * Three choices are left out of the stores that are in it, since each asks you
- * first: sharing usage data, auto-mute, and notifications themselves (iOS asks,
- * and the per-account switches go with the accounts).
+ * Three switches are left out of the stores that are in it, because turning
+ * them on means answering a question a file can't answer for you: sharing usage
+ * data (asked in setup), auto-mute (its own warning) and notifications (iOS
+ * asks; the per-account switches go with the accounts).
  *
  * The file is untrusted: it may be cut off, edited by hand or from a newer
  * Janus. Whatever doesn't hold up is left out and counted, never applied.
@@ -326,8 +327,7 @@ const reversed = <T>(list: readonly T[]): T[] => [...list].reverse();
 const idKey = (x: { id: string }) => x.id.toLowerCase();
 const wordKey = (x: string) => x.toLowerCase();
 
-const plural = (n: number, one: string, many = `${one}s`) =>
-  `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function changed<T extends object>(defaults: Partial<T>) {
   return (value: Partial<T>): string => {
@@ -411,15 +411,16 @@ const SECTIONS: readonly Section<unknown>[] = [
     },
     size: (f) =>
       f.keywords.length + f.mutedCommunities.length + f.mutedUsers.length,
-    detail: (f) =>
-      [
-        [f.mutedCommunities.length, "community", "communities"] as const,
-        [f.mutedUsers.length, "person", "people"] as const,
-        [f.keywords.length, "keyword", "keywords"] as const,
+    // Short: a row has room for about twenty letters of it.
+    detail: (f) => {
+      const muted = f.mutedCommunities.length + f.mutedUsers.length;
+      return [
+        muted && `${muted} muted`,
+        f.keywords.length && plural(f.keywords.length, "keyword"),
       ]
-        .filter(([n]) => n > 0)
-        .map(([n, one, many]) => plural(n, one, many))
-        .join(", "),
+        .filter(Boolean)
+        .join(", ");
+    },
     restore: (file, mode, ctx) =>
       ctx.setSettings(({ filters: here }) => ({
         filters:
@@ -497,7 +498,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     size: (f) => f.pinned.length + f.hidden.length,
     detail: (f) =>
       f.hidden.length
-        ? `${f.pinned.length}, ${f.hidden.length} kept off Frequent`
+        ? `${f.pinned.length}, ${f.hidden.length} hidden`
         : String(f.pinned.length),
     restore: async (file, mode) => {
       if (mode === "replace") return replaceFavorites(file);

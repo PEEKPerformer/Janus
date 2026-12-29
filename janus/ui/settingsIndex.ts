@@ -710,6 +710,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["frequent", "history", "learned", "clear", "votes"],
   },
   {
+    id: "privacy.backup",
+    label: "Back up Janus",
+    page: "privacy",
+    keywords: ["backup", "export", "save", "copy", "reinstall", "file", "json"],
+  },
+  {
+    id: "privacy.restore",
+    label: "Restore from a backup",
+    page: "privacy",
+    keywords: ["import", "recover", "reinstall", "move", "file", "json"],
+  },
+  {
     id: "privacy.imageCache",
     label: "Clear image cache",
     page: "privacy",
