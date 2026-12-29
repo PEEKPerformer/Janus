@@ -590,8 +590,26 @@ function withPreference(order: readonly RouteId[]): readonly RouteId[] {
 }
 
 /**
+ * Which of `order` to ask when every one is cooling down: the one with the
+ * shortest cooldown, the order's first among equals. A cooldown doubles
+ * with every refusal, so a host Reddit closed weeks ago is on a day's and a
+ * route that worked until just now on an hour's: asking the first in the
+ * order instead would keep a dead JSON host in front of the app API.
+ */
+export function probeRoute(
+  account: string,
+  op: HealthOp,
+  order: readonly RouteId[],
+): RouteId[] {
+  const wait = (r: RouteId) =>
+    readHealth(healthKey(account, op, r)).lastMs ?? 0;
+  const least = Math.min(...order.map(wait));
+  return order.filter((r) => wait(r) === least).slice(0, 1);
+}
+
+/**
  * The routes to try now for an op: its order minus routes cooling down.
- * When every one is cooling, the order's first (a dead path still gets
+ * When every one is cooling, {@link probeRoute}'s (a dead path still gets
  * probed, so a reopened route is noticed).
  */
 export function routesToTry(
@@ -600,7 +618,7 @@ export function routesToTry(
 ): RouteId[] {
   const order = routeOrder(op, account);
   const live = order.filter((r) => !isRouteCooling(account, op, r));
-  return live.length ? live : order.slice(0, 1);
+  return live.length ? live : probeRoute(account, op, order);
 }
 
 // --- The user's preference ---------------------------------------------------

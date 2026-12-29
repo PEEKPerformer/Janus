@@ -988,6 +988,155 @@ describe("the inbox off reddit.com's notifications page", () => {
   });
 });
 
+describe("signed in, every JSON host and web page closed", () => {
+  const me = rid("user", "me") as JanusId;
+  const post = rid("post", "t3_1x65iks") as JanusId;
+  /** The post lists' first ids, as SDUI cell groups or comment previews. */
+  const saved = {
+    savedV3: {
+      elements: {
+        edges: [{ node: { __typename: "CellGroup", groupId: "t3_1x65iks" } }],
+        pageInfo: { endCursor: "opaque", hasNextPage: true },
+      },
+    },
+  };
+  const upvoted = (vars: any) => ({
+    body: {
+      data: {
+        identity: {
+          upvotedPosts: {
+            edges: (
+              postsByIdsFor({ ids: [vars.after ? "t3_two" : "t3_one"] })
+                .body as any
+            ).data.postsInfoByIds.map((node: unknown) => ({ node })),
+            pageInfo: { endCursor: "opaque", hasNextPage: !vars.after },
+          },
+        },
+      },
+    },
+  });
+
+  /** A launch from a jar with nothing but the session in it. */
+  const closed = () =>
+    gqlAdapter({
+      token: "user",
+      cookies: {
+        reddit_session: testJwt({ sub: HARNESS_T2 }),
+        csrf_token: undefined,
+        loid: undefined,
+      },
+      json: () => new ForbiddenError(),
+      page: () => new ForbiddenError(),
+      gql: {
+        GetAccount: {
+          body: {
+            data: { identity: { redditor: { id: HARNESS_T2, name: "me" } } },
+          },
+        },
+        HomeFeedSdui: "HomeFeedSdui-best-guest",
+        PostsByIds: postsByIdsFor,
+        PostComments: (vars) =>
+          vars.after === CRAFTED_FIRST_PAGE
+            ? "PostComments-politics-top-crafted"
+            : "PostComments-big-more-nested",
+        GetInboxNotificationFeedV2: "GetInboxNotificationFeedV2-synthetic",
+        LiveCommentsByIds: "LiveCommentsByIds-spez",
+        UserProfile: "UserProfile-spez",
+        SubmittedPostsFeedSdui: "SubmittedPostsFeedSdui-spez-new",
+        SubmittedComments: "SubmittedComments-spez-new",
+        SavedPostsFeedSdui: { body: { data: saved } },
+        UpvotedPosts: upvoted,
+        UserSubreddits: "UserSubreddits-synthetic",
+        MyAuthoredMultireddits: "MyAuthoredMultireddits-synthetic",
+        SearchPosts: "SearchPosts-killshot2-relevance",
+        SearchPeople: "SearchPeople-spez",
+        SearchCommunities: "SearchCommunities-amqx-nsfw",
+        SubredditInfoByName: "SubredditInfoByName-pics",
+      },
+    });
+
+  /** What a person does in a sitting, every read of it. */
+  async function sitting(a: RedditAdapter): Promise<void> {
+    const home = await a.getFeed({ listingType: "home" }, {});
+    expect(home.items.length).toBeGreaterThan(0);
+    const more = await a.getFeed(
+      { listingType: "home" },
+      { cursor: home.nextCursor },
+    );
+    expect(more.items.length).toBeGreaterThan(0);
+    expect((await a.getPost(post)).id).toBe(post);
+    const thread = await a.getComments(post, {});
+    const stub = thread.items.find((c) => c.loadMore)?.loadMore;
+    expect(stub).toMatchObject({ kind: "reddit-gql" });
+    expect((await a.loadMoreComments(post, stub!)).length).toBeGreaterThan(0);
+    expect((await a.getInbox("all", {})).items.length).toBeGreaterThan(0);
+    expect((await a.getUnreadCounts()).inbox).toBeGreaterThan(0);
+    expect((await a.getUser(me)).id).toBeTruthy();
+    for (const kind of ["overview", "posts", "comments", "saved"] as const)
+      expect(
+        (await a.getUserContent(me, kind, {})).items.length,
+      ).toBeGreaterThan(0);
+    const up = await a.getUpvotedPosts({});
+    expect((await a.getUpvotedPosts({ cursor: up.nextCursor })).items).toEqual([
+      expect.objectContaining({ id: rid("post", "t3_two") }),
+    ]);
+    expect((await a.getSubscriptions()).length).toBeGreaterThan(0);
+    expect((await a.getMultireddits()).length).toBeGreaterThan(0);
+    for (const kind of ["posts", "users", "communities"] as const)
+      expect((await a.search("cats", kind, {})).items.length).toBeGreaterThan(
+        0,
+      );
+    expect((await a.getCommunity(pics)).name).toBe("pics");
+    expect(Object.keys(await a.getCommunityIcons([pics]))).toEqual([pics]);
+  }
+
+  it("launch to search, every read has an app API answer", async () => {
+    const r = closed();
+    const account = await r.adapter.restore({
+      source: "reddit",
+      sessionCookie: "",
+      modhash: "",
+    });
+    expect(account.username).toBe("me");
+    await sitting(r.adapter);
+    // Its home feed is the communities joined, never For You.
+    const home = r.gqlCalls().find((c) => c.op === "HomeFeedSdui")!;
+    expect(home.vars.feedContextInput).toEqual({ homeVariant: "FOLLOWING" });
+    // The only web page asked for anything was the front page's cookies.
+    expect(
+      r.calls
+        .filter((c) => !c.op && !/\.json|\/svc\/shreddit\/token/.test(c.url))
+        .map((c) => [c.method, c.url]),
+    ).toEqual([["HEAD", "https://www.reddit.com/"]]);
+  });
+
+  it("closed JSON hosts are soon asked nothing more", async () => {
+    const r = closed();
+    await r.adapter.restore({
+      source: "reddit",
+      sessionCookie: "",
+      modhash: "",
+    });
+    // Ten minutes apart, so the modhash lookup's own pause is over each time.
+    const start = Date.now();
+    const clock = jest.spyOn(Date, "now");
+    const asked: number[] = [];
+    try {
+      for (let i = 0; i < 5; i++) {
+        clock.mockReturnValue(start + i * 10 * 60_000);
+        const before = r.jsonCalls().length;
+        await sitting(r.adapter);
+        asked.push(r.jsonCalls().length - before);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    // Three refusals a host and kind of read, then none.
+    expect(asked[0]).toBeGreaterThan(0);
+    expect(asked[4]).toBe(0);
+  });
+});
+
 describe("markRead dispatches by id", () => {
   it("a notification row: the app API, each of its ids", async () => {
     const r = gqlAdapter({

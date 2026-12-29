@@ -104,6 +104,7 @@ import {
   noteEmptyPage,
   reportRouteEvent,
   routedTransport,
+  routesToTry,
   type HealthOp,
   type RoutedOptions,
   type RouteOp,
@@ -755,6 +756,9 @@ export class RedditAdapter implements SourceAdapter {
 
   private async lookUpModhash(): Promise<void> {
     const account = this.account;
+    // Every JSON host has refused profile reads often enough to be cooling
+    // down: this one would be refused too. routes.ts says when to ask again.
+    if (!routesToTry(account.id, "user").some(isJsonHost)) return;
     try {
       const me = parseUserMe(
         await this.transport.request<any>(withParams("/user/me/about", {}), {

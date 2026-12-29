@@ -10,6 +10,7 @@ import {
   noFallback,
   noteRouteBlocked,
   noteRouteOk,
+  probeRoute,
   reportRouteEvent,
   routeOrder,
   writeMayFallThrough,
@@ -268,8 +269,8 @@ export async function runWrite<T>(
 /**
  * The order minus the routes cooling down for this account and op, plus
  * one probe so a route that reopens is noticed:
- *  - everything cooling: the order's first route, whichever it is (a
- *    guest's is the app API, not a JSON host that refuses guests anyway);
+ *  - everything cooling: the route that refused for the shortest time, else
+ *    the order's first (routes.ts, probeRoute);
  *  - only the JSON hosts cooling: their first one, after the live routes,
  *    as routedTransport has always probed it. It is asked only when every
  *    live route failed, never ahead of one that works.
@@ -280,7 +281,7 @@ function liveRoutes(
   order: readonly RouteId[],
 ): RouteId[] {
   const live = order.filter((r) => !isRouteCooling(account, op, r));
-  if (!live.length) return order.slice(0, 1);
+  if (!live.length) return probeRoute(account, op, order);
   const probe = order.find(isJsonHost);
   if (probe && !live.some(isJsonHost)) return [...live, probe];
   return live;

@@ -130,6 +130,20 @@ describe("route health", () => {
       for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", r);
     expect(routesToTry(ME, "listing")).toEqual(["oauth"]);
   });
+
+  it("with every host cooling, the one refusing for the shortest time is probed", () => {
+    // JSON closed for weeks: every refusal doubled its cooldown.
+    for (const r of ["www", "oauth", "old"] as const)
+      for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "multi", r);
+    t += COOLDOWN_BASE_MS;
+    for (const r of ["www", "oauth", "old"] as const)
+      noteRouteBlocked(ME, "multi", r);
+    expect(routesToTry(ME, "multi")).toEqual(["gql"]);
+    // Then a network the app API's edge turns away, for a moment.
+    for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "multi", "gql");
+    expect(isRouteCooling(ME, "multi", "gql")).toBe(true);
+    expect(routesToTry(ME, "multi")).toEqual(["gql"]);
+  });
 });
 
 describe("setRouteOverrides", () => {
