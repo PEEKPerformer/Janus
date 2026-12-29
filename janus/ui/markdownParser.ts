@@ -59,7 +59,7 @@ const MAX_INLINE_DEPTH = 6;
 
 /** Where something other than plain text could begin. */
 const STOP =
-  /[\\`*~_^![<>&@]|https?:\/\/|\bwww\.|\/?\b(?:r|u|user|c)\/(?=[A-Za-z0-9_])/gi;
+  /[\\`*~_^![<>&@]|https?:\/\/|\bwww\.|(?:\/?\b[ruc]|\/user)\/(?=[A-Za-z0-9_])/gi;
 
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const SPACE = /[\s\u200b]/;
@@ -76,7 +76,8 @@ const LEMMY_COMMUNITY_MENTION = new RegExp(`!([A-Za-z0-9_]+)@${HOST}`, "y");
 const LEMMY_USER_MENTION = new RegExp(`@([A-Za-z0-9_.-]+)@${HOST}`, "y");
 // Reddit links a bare path too: r/pics/wiki/rules.
 const SUBREDDIT_MENTION = /\/?r\/([A-Za-z0-9_]{2,24})((?:\/[A-Za-z0-9_-]+)*)/iy;
-const REDDITOR_MENTION = /\/?(?:u|user)\/([A-Za-z0-9_-]{2,}[A-Za-z0-9_])/iy;
+// `user/name` needs its slash: "clone user/repo" isn't about anyone.
+const REDDITOR_MENTION = /(?:\/?u|\/user)\/([A-Za-z0-9_-]{2,}[A-Za-z0-9_])/iy;
 
 const ENTITY = /&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/iy;
 const AUTOLINK =

@@ -176,6 +176,7 @@ describe("inline: mentions", () => {
     ["see r/pics, ok", `see [r/pics→${r}/r/pics], ok`],
     ["/r/pics/wiki/faq", `[/r/pics/wiki/faq→${r}/r/pics/wiki/faq]`],
     ["thanks u/some-one!", `thanks [u/some-one→${r}/u/some-one]!`],
+    ["ask /user/ann_b.", `ask [/user/ann_b→${r}/user/ann_b].`],
     ["!memes@lemmy.ml.", "[!memes@lemmy.ml→https://lemmy.ml/c/memes]."],
     ["@ann@hexbear.net", "[@ann@hexbear.net→https://hexbear.net/u/ann]"],
     ["/c/memes@lemmy.ml", "[/c/memes@lemmy.ml→https://lemmy.ml/c/memes]"],
@@ -193,6 +194,10 @@ describe("inline: mentions", () => {
     "over/under",
     "c/memes",
     "`r/pics`",
+    "clone user/repo",
+    "the user/password pair",
+    "User/Admin roles",
+    "a new user/trying to post",
   ])("%s is not one", (src) => {
     expect(tokenizeInline(src).some((t) => t.type === "link")).toBe(false);
   });
