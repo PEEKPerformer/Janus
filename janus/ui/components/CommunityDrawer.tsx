@@ -386,7 +386,8 @@ function addressOf(c: CommunityRowData): CommunityAddress {
   return c.source === "reddit"
     ? { source: "reddit", name: c.name }
     : c.source === "hn"
-      ? { source: "hn", name: c.name }
+      ? // By its id: rows stored before posts knew it are named for the site.
+        { source: "hn", name: parseId(c.id as JanusId).nativeId }
       : { source: "lemmy", instance: originKeyOf(c), name: c.name };
 }
 

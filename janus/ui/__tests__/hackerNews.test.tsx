@@ -4,6 +4,7 @@
  * adapter, which is the real one over invented answers.
  */
 import React from "react";
+import { Alert } from "react-native";
 import {
   act,
   fireEvent,
@@ -38,6 +39,7 @@ import {
 import { deriveFeedLabels } from "../screens/feed/feedLabels";
 import { FEED_ROUTE_CAPS } from "../screens/feed/feedRoute";
 import { readOnlySwipe } from "../screens/post/readOnly";
+import { communityToAddress } from "../screens/settings/GroupDetailPage";
 import { DeepLinkHandler } from "../DeepLinkHandler";
 import { listingFor } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
@@ -47,7 +49,12 @@ import { describeMute } from "../postFilters";
 import { nameMatchTier, useCommunitySearch } from "../useCommunitySearch";
 import { useHnDiscussion } from "../useHnDiscussion";
 import { AccountManager } from "../../app/AccountManager";
-import { loadFavorites, pinCommunity } from "../../app/communityAffinity";
+import {
+  loadFavorites,
+  pinCommunity,
+  recordCommunityVisit,
+} from "../../app/communityAffinity";
+import { loadGroups } from "../../app/feedGroups";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { createDemoHnAdapter } from "../../sources/demo/hn";
 import { hnId } from "../../sources/hn";
@@ -246,6 +253,49 @@ describe("the drawer", () => {
     expect(screen.getByText("HN")).toBeTruthy();
     expect(screen.queryByText(/member/)).toBeNull();
     expect(screen.getByLabelText("Ask HN")).toBeTruthy();
+  });
+
+  /** Makes a custom feed out of the Frequent row, and loads it. */
+  const groupFromFrequent = async () => {
+    const prompt = jest.spyOn(Alert, "prompt").mockImplementation(() => {});
+    const view = mount(drawer);
+    await screen.findByText("Frequent");
+    // The first of that name: Frequent is above the site's own section.
+    fireEvent(screen.getAllByLabelText("Hacker News")[0], "longPress");
+    fireEvent.press(await screen.findByText("Add to custom feed…"));
+    fireEvent.press(await screen.findByText("New custom feed…"));
+    const answer = prompt.mock.calls.at(-1)![2] as (v: string) => unknown;
+    await act(async () => void (await answer("Morning")));
+    prompt.mockRestore();
+    view.unmount();
+    const made = (await loadGroups()).at(-1)!;
+    const { reddit, lemmy } = makeAdapters();
+    const manager = AccountManager.fromAdapters({ reddit, lemmy, hn });
+    const page = await createGroupFeed(manager, made.members, {})({});
+    return { made, titles: page.items.map((p) => p.title) };
+  };
+
+  it("a front page you read often makes a custom feed that loads", async () => {
+    const view = mount(feed(await section("top")));
+    fireEvent.press(await screen.findByText(TOP));
+    await act(async () => {}); // the visit is written
+    view.unmount();
+    const [visit] = await loadFavorites(Date.now(), 1);
+    // A post names the front page just as the page does itself.
+    expect(visit).toMatchObject({ name: "top", handle: "Hacker News" });
+    const { made, titles } = await groupFromFrequent();
+    expect(made.members).toEqual([{ source: "hn", name: "top" }]);
+    expect(titles).toContain(TOP);
+  });
+
+  it("so does one stored under the site's name, before posts knew better", async () => {
+    const old = { ...(await section("top")), name: "Hacker News" };
+    await recordCommunityVisit(old, Date.now());
+    expect((await loadFavorites(Date.now(), 1))[0].name).toBe("Hacker News");
+    const { made, titles } = await groupFromFrequent();
+    expect(made.members).toEqual([{ source: "hn", name: "top" }]);
+    expect(titles).toContain(TOP);
+    expect(communityToAddress(old)).toEqual({ source: "hn", name: "top" });
   });
 });
 

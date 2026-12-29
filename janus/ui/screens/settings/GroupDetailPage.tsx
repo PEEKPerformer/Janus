@@ -11,6 +11,7 @@ import { ActionRow } from "../../components/SettingRows";
 import { EmptyView } from "../../components/StateViews";
 import { showToast } from "../../components/Toast";
 import { CommunityPicker } from "../../components/CommunityPicker";
+import { parseId } from "../../../core/ids";
 import type { Community } from "../../../core/model";
 import {
   addressLabel,
@@ -26,7 +27,7 @@ import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 export function communityToAddress(c: Community): CommunityAddress {
   if (c.source === "reddit")
     return { source: "reddit", name: c.name.replace(/^r\//i, "") };
-  if (c.source === "hn") return { source: "hn", name: c.name };
+  if (c.source === "hn") return { source: "hn", name: parseId(c.id).nativeId };
   const handle = c.handle.replace(/^[!@]/, "");
   const at = handle.indexOf("@");
   if (at > 0)
