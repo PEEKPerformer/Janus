@@ -6,7 +6,7 @@ import { tagCursor, type ParsedCursor } from "../../cursor";
 import { finalAnswer, preflight } from "../../routeMarks";
 import { nestedFailure } from "../classify";
 import type { GqlCtx, GqlResult } from "../context";
-import { GqlSchemaError } from "../errors";
+import { GqlAuthError, GqlForbiddenError, GqlSchemaError } from "../errors";
 import { mapGqlPostNodes } from "../mappers/post";
 import { mapGqlSearchUser } from "../mappers/searchUser";
 import type { GqlOpName } from "../operations";
@@ -205,8 +205,10 @@ async function nameThreads(ctx: GqlCtx, comments: Comment[]): Promise<void> {
  * LiveCommentsByIds, in the order found. No `nsfw` filter is sent, which
  * leaves NSFW threads out, as for a guest's post search.
  *
- * Nothing else searches comments, so a document Reddit won't take is the
- * last word on it, not a reason for post search to avoid the app API.
+ * Nothing else searches comments, so Reddit's refusal is the last word on it,
+ * not a reason for post search to avoid the app API: a document it won't
+ * take, a 200 with no list in it, or an account it won't answer, whichever
+ * request it came to.
  */
 export async function gqlSearchComments(
   ctx: GqlCtx,
@@ -217,16 +219,12 @@ export async function gqlSearchComments(
   if (!query) return { items: [] };
   return searchPages(searchAfter(page.cursor), async (after) => {
     const op = "SearchComments";
-    const res = await ctx
-      .run(op, {
-        query,
-        productSurface: PRODUCT_SURFACE,
-        pageSize: page.limit ?? SEARCH_PAGE_SIZE,
-        ...(after && { afterCursor: after }),
-      })
-      .catch((e) => {
-        throw e instanceof GqlSchemaError ? finalAnswer(e) : e;
-      });
+    const res = await ctx.run(op, {
+      query,
+      productSurface: PRODUCT_SURFACE,
+      pageSize: page.limit ?? SEARCH_PAGE_SIZE,
+      ...(after && { afterCursor: after }),
+    });
     const { edges, pageInfo } = searchConnection(op, res, "comments");
     const ids = edges
       .map((e) => e?.node?.id)
@@ -236,6 +234,12 @@ export async function gqlSearchComments(
     const items = found.filter((c): c is Comment => c !== null);
     await nameThreads(ctx, items);
     return { items, pageInfo };
+  }).catch((e) => {
+    const refusal =
+      e instanceof GqlSchemaError ||
+      e instanceof GqlAuthError ||
+      e instanceof GqlForbiddenError;
+    throw refusal ? finalAnswer(e) : e;
   });
 }
 

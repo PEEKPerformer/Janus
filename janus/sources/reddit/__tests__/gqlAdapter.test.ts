@@ -250,6 +250,34 @@ describe("3. a guest's search", () => {
     expect(items.length).toBeGreaterThan(0);
   });
 
+  it("an account Reddit won't search comments for still searches posts there", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SearchComments: {
+          body: {
+            data: { search: { general: { comments: null } } },
+            errors: [
+              {
+                message: "no",
+                path: ["search", "general", "comments"],
+                extensions: { code: "FORBIDDEN" },
+              },
+            ],
+          },
+        },
+        SearchPosts: "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    // Three refusals in a row are what put a route on hold.
+    for (const q of ["cat", "cats", "cats pur"])
+      await expect(r.adapter.search(q, "comments", {})).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+    const { items } = await r.adapter.search("killshot 2", "posts", {});
+    expect(items.length).toBeGreaterThan(0);
+  });
+
   it("people search too, under the profile reads' route op", async () => {
     const r = gqlAdapter({ gql: { SearchPeople: "SearchPeople-spez" } });
     const page = await r.adapter.search("spez", "users", {});

@@ -577,6 +577,88 @@ describe("gqlSearchComments", () => {
     expect(isFinal(e)).toBe(true);
   });
 
+  it("so is every other way Reddit can say no", async () => {
+    const nothing = { search: { general: { comments: null } } };
+    const says = (code: string, path?: string[]) => ({
+      message: "no",
+      ...(path && { path }),
+      extensions: { code },
+    });
+    const list = ["search", "general", "comments"];
+    const cases: [Record<string, FakeResponse>, string][] = [
+      // A 200 without the list, whether or not it says why.
+      [
+        {
+          SearchComments: {
+            body: { data: nothing, errors: [says("BAD_REQUEST", list)] },
+          },
+        },
+        "GqlSchemaError",
+      ],
+      [{ SearchComments: { body: { data: nothing } } }, "GqlSchemaError"],
+      [
+        {
+          SearchComments: {
+            body: { data: nothing, errors: [says("NOT_AUTHENTICATED", list)] },
+          },
+        },
+        "GqlAuthError",
+      ],
+      [
+        {
+          SearchComments: {
+            body: {
+              data: { search: null },
+              errors: [says("FORBIDDEN", ["search"])],
+            },
+          },
+        },
+        "GqlForbiddenError",
+      ],
+      // The search answered, but the comments themselves are refused.
+      [
+        {
+          SearchComments: found(["t1_p1wosm9"]),
+          LiveCommentsByIds: {
+            body: {
+              data: { commentsByIds: null },
+              errors: [says("FORBIDDEN", ["commentsByIds"])],
+            },
+          },
+        },
+        "GqlForbiddenError",
+      ],
+    ];
+    for (const [responses, name] of cases) {
+      const ctx = fakeGqlCtx({ responses });
+      const e = await gqlSearchComments(ctx, "cats", {}).catch((x) => x);
+      expect(e.constructor.name).toBe(name);
+      expect(isFinal(e)).toBe(true);
+    }
+  });
+
+  it("Reddit's backend failing isn't an answer", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SearchComments: {
+          body: {
+            data: { search: { general: { comments: null } } },
+            errors: [
+              {
+                message: "internal error",
+                path: ["search", "general", "comments"],
+                extensions: { code: 0 },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const e = await gqlSearchComments(ctx, "cats", {}).catch((x) => x);
+    expect(isUpstream(e)).toBe(true);
+    expect(isFinal(e)).toBe(false);
+  });
+
   it("asks nothing for an empty query", async () => {
     const ctx = fakeGqlCtx({ responses: {} });
     expect(await gqlSearchComments(ctx, " ", {})).toEqual({ items: [] });
