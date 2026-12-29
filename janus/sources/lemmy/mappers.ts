@@ -100,7 +100,15 @@ function communityRef(instance: string, community: any): CommunityRef {
   };
 }
 
-function postMedia(post: any): {
+/**
+ * `details` is the PostView's `image_details` — it sits beside `post`, not
+ * inside it — and describes the image at `details.link`: the thumbnail, which
+ * for an image post is the image itself.
+ */
+function postMedia(
+  post: any,
+  details?: { link?: string; width?: number; height?: number },
+): {
   media: MediaItem[];
   thumbnail?: MediaItem;
   externalLink?: string;
@@ -108,6 +116,12 @@ function postMedia(post: any): {
   const url: string | undefined = post.url;
   if (!url) return { media: [] };
   const isNSFW = !!post.nsfw;
+  const alt = String(post.alt_text ?? "").trim() || undefined;
+  const { width, height } = details ?? {};
+  // A thumbnail keeps the original's shape, so the ratio holds either way;
+  // the pixel size only when it was measured on the original.
+  const aspectRatio = width && height ? width / height : undefined;
+  const sized = !!aspectRatio && details?.link === url;
   // Direct video links play natively (webm is excluded: iOS AVPlayer can't
   // decode it, so it stays a click-through link). .gifv is an mp4 in disguise.
   const isVideo =
@@ -121,7 +135,9 @@ function postMedia(post: any): {
       url: url.replace(/\.gifv(\?|$)/i, ".mp4$1"),
       hlsUrl: /\.m3u8(\?|$)/i.test(url) ? url : undefined,
       thumbnailUrl: post.thumbnail_url || undefined,
+      aspectRatio,
       isGif: /\.gifv(\?|$)/i.test(url) || undefined,
+      alt,
       isNSFW,
     };
     return { media: [item], thumbnail: item };
@@ -135,12 +151,10 @@ function postMedia(post: any): {
       kind: "image",
       url,
       thumbnailUrl: post.thumbnail_url || undefined,
-      width: post.image_details?.width,
-      height: post.image_details?.height,
-      aspectRatio:
-        post.image_details?.width && post.image_details?.height
-          ? post.image_details.width / post.image_details.height
-          : undefined,
+      width: sized ? width : undefined,
+      height: sized ? height : undefined,
+      aspectRatio,
+      alt,
       isNSFW,
     };
     return { media: [item], thumbnail: item };
@@ -173,7 +187,7 @@ export function mapLemmyPost(
   canModerate = false,
 ): Post {
   const post = pv.post;
-  const { media, thumbnail, externalLink } = postMedia(post);
+  const { media, thumbnail, externalLink } = postMedia(post, pv.image_details);
   return {
     id: lid(instance, "post", post.id),
     dedupKey: dedupKey(post.ap_id),

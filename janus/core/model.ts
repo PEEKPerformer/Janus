@@ -98,6 +98,12 @@ export interface MediaItem {
    * transport controls — GIF semantics, video container.
    */
   isGif?: boolean;
+  /** The poster's caption for this picture (Reddit galleries). */
+  caption?: string;
+  /** Where the poster links this picture to (Reddit gallery outbound URL). */
+  linkUrl?: string;
+  /** Alt text: a description for VoiceOver (Lemmy `alt_text`). */
+  alt?: string;
   isNSFW: boolean;
 }
 

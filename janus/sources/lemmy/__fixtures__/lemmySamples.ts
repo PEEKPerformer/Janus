@@ -13,7 +13,6 @@ const localImagePost = {
     url: "https://lemmy.world/pictrs/image/abc.jpeg",
     url_content_type: "image/jpeg",
     thumbnail_url: "https://lemmy.world/pictrs/image/abc-thumb.jpeg",
-    image_details: { width: 1000, height: 500 },
     creator_id: 7,
     community_id: 3,
     published: "2024-05-01T12:00:00",
@@ -23,6 +22,13 @@ const localImagePost = {
     featured_local: false,
     ap_id: "https://lemmy.world/post/1001",
     local: true,
+  },
+  // Beside `post`, not inside it, as the live API sends it.
+  image_details: {
+    link: "https://lemmy.world/pictrs/image/abc.jpeg",
+    width: 1000,
+    height: 500,
+    content_type: "image/jpeg",
   },
   creator: {
     id: 7,
