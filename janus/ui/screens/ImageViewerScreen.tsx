@@ -17,6 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { ScrollView } from "react-native-gesture-handler";
 import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -204,6 +205,14 @@ export function ImageViewerScreen({ route, navigation }: Props) {
       accessibilityViewIsModal
       onAccessibilityEscape={close}
     >
+      {/* Light on the black whatever the theme, and out of the way with the
+          buttons. */}
+      <StatusBar
+        style="light"
+        animated
+        hidden={!shown}
+        hideTransitionAnimation="fade"
+      />
       <Animated.View
         style={[styles.backdrop, backdropStyle]}
         pointerEvents="none"

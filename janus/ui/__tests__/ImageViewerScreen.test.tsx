@@ -14,6 +14,7 @@ import { ImageViewerScreen } from "../screens/ImageViewerScreen";
 import { __setScreenReader } from "../a11y";
 import * as links from "../links";
 import * as Sharing from "expo-sharing";
+import { StatusBar } from "expo-status-bar";
 
 function renderViewer(images: string[], index = 0) {
   const navigation = { goBack: jest.fn() } as never;
@@ -186,6 +187,16 @@ describe("ImageViewerScreen", () => {
     const tap = () =>
       act(() => fireGestureHandler(getByGestureTestId("zoom-tap"), [{}]));
     const bar = () => screen.getByTestId("image-viewer-bar");
+
+    it("takes the status bar with the buttons; it's white on the black", () => {
+      renderViewer(["https://a/1.jpg"]);
+      const status = () => screen.UNSAFE_getByType(StatusBar).props;
+      expect(status()).toMatchObject({ style: "light", hidden: false });
+      tap();
+      expect(status().hidden).toBe(true);
+      tap();
+      expect(status().hidden).toBe(false);
+    });
 
     it("puts the buttons away, and back", () => {
       renderViewer(["https://a/1.jpg"]);
