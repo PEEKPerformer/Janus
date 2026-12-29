@@ -163,6 +163,18 @@ describe("unseenIds (the 'N new' diff)", () => {
     const results = [post("after", 30), post("at", 20), post("before", 10)];
     expect(unseenIds(search({ createdAt: 20 }), results)).toEqual(["after"]);
   });
+
+  it("a watch older than its Hacker News starts from your last look there", () => {
+    const results = [post("hn:x:post:2", 60), post("hn:x:post:1", 30)];
+    const old = { createdAt: 10, lastCheckedAt: 50 };
+    expect(
+      unseenIds(search(old), [...results, post("reddit:x:post:1", 30)]),
+    ).toEqual(["hn:x:post:2", "reddit:x:post:1"]);
+    // Once it has shown some, one it missed is news like any other.
+    expect(
+      unseenIds(search({ ...old, seenIds: ["hn:x:post:0"] }), results),
+    ).toEqual(["hn:x:post:2", "hn:x:post:1"]);
+  });
 });
 
 const comment = (id: string, body: string, createdAt: number) =>

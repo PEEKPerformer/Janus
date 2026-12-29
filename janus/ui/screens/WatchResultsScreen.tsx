@@ -79,6 +79,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
     () => ({
       seenIds: watch?.seenIds ?? [],
       createdAt: watch?.createdAt ?? 0,
+      lastCheckedAt: watch?.lastCheckedAt ?? 0,
     }),
     [watch?.id],
   );
