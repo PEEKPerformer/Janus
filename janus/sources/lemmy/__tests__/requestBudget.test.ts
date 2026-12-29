@@ -112,6 +112,30 @@ describe("Lemmy request budget", () => {
   });
 });
 
+describe("a post that's gone", () => {
+  it.each([
+    [400, "couldnt_find_post"],
+    [400, "couldnt_find_object"],
+    [404, "couldnt_find_community"],
+  ])("is not found, whatever status says so (%s %s)", async (status, error) => {
+    mockFetch(() => ({ status, body: { error } }));
+    // Not "check your connection", which is what a bare 400 reads as.
+    await expect(
+      makeLemmyFetchJson()("https://lemmy.world/api/v3/post?id=9"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: `Lemmy: ${error}`, // writeErrors.ts words it from this
+    });
+  });
+
+  it("any other 400 is still the request's", async () => {
+    mockFetch(() => ({ status: 400, body: { error: "invalid_url" } }));
+    await expect(
+      makeLemmyFetchJson()("https://lemmy.world/api/v3/post?id=9"),
+    ).rejects.toMatchObject({ code: "NETWORK", status: 400 });
+  });
+});
+
 describe("LemmyAdapter.withPriority", () => {
   it("tags every request from the view and shares the adapter's state", async () => {
     const seen: (RequestPriority | undefined)[] = [];

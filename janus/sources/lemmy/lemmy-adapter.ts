@@ -654,7 +654,7 @@ export class LemmyAdapter implements SourceAdapter {
       const msg = e instanceof Error ? e.message : "";
       if (/totp/i.test(msg))
         throw new NotAuthenticatedError("Enter your 2FA code to continue.");
-      if (/incorrect_login|password|not_found/i.test(msg))
+      if (/incorrect_login|password|not_found|couldnt_find/i.test(msg))
         throw new NotAuthenticatedError("Incorrect username or password.");
       throw e;
     }

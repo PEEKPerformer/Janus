@@ -208,7 +208,10 @@ export const makeLemmyFetchJson = (
             throw LEMMY_LOGIN_ERRORS.test(detail)
               ? new NotAuthenticatedError(detail)
               : new ForbiddenError(detail ? `Lemmy: ${detail}` : undefined);
-          if (res.status === 404) throw new NotFoundError();
+          // A post or comment that's gone is a 400 with a reason, where a
+          // community or a person is a 404.
+          if (res.status === 404 || /^(?:couldnt_find|not_found)/.test(detail))
+            throw new NotFoundError(detail ? `Lemmy: ${detail}` : undefined);
           if (res.status === 429) {
             const retryAfter = retryAfterSeconds(
               res.headers.get("Retry-After"),
