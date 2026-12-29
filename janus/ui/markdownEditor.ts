@@ -47,7 +47,16 @@ function clampSel(text: string, sel: Selection): Selection {
   return { start, end };
 }
 
-/** Wrap the selection with `before`/`after`; selects a placeholder if empty. */
+/** What a line may open with before its words: indent, quote, bullet, `#`. */
+const LINE_MARKERS =
+  /^(\s*(?:(?:[-*+]|\d+[.)])\s+|>(?!!)\s?|#{1,6}\s+)*)(.*?)(\s*)$/;
+
+/**
+ * Wrap the selection with `before`/`after`; selects a placeholder if empty.
+ * The marks go right against the words (`**bold **` isn't bold anywhere) and
+ * around each line on its own: they don't reach across paragraphs or list
+ * items, and a Reddit spoiler that tried to would show what it hides.
+ */
 function wrap(
   text: string,
   sel: Selection,
@@ -56,12 +65,56 @@ function wrap(
   placeholder: string,
 ): EditResult {
   const selected = text.slice(sel.start, sel.end);
-  const inner = selected || placeholder;
-  const next =
-    text.slice(0, sel.start) + before + inner + after + text.slice(sel.end);
-  const start = sel.start + before.length;
-  return { text: next, selection: { start, end: start + inner.length } };
+  if (!selected.trim()) {
+    const next =
+      text.slice(0, sel.end) +
+      before +
+      placeholder +
+      after +
+      text.slice(sel.end);
+    const start = sel.end + before.length;
+    return {
+      text: next,
+      selection: { start, end: start + placeholder.length },
+    };
+  }
+  const splice = (inner: string) =>
+    text.slice(0, sel.start) + inner + text.slice(sel.end);
+  if (selected.includes("\n")) {
+    const inner = selected
+      .split("\n")
+      .map((line) =>
+        line.replace(LINE_MARKERS, (whole, lead, words, trail) =>
+          words ? `${lead}${before}${words}${after}${trail}` : whole,
+        ),
+      )
+      .join("\n");
+    return {
+      text: splice(inner),
+      selection: { start: sel.start, end: sel.start + inner.length },
+    };
+  }
+  const words = selected.trim();
+  const lead = selected.slice(0, selected.indexOf(words));
+  const trail = selected.slice(lead.length + words.length);
+  const start = sel.start + lead.length + before.length;
+  return {
+    text: splice(`${lead}${before}${words}${after}${trail}`),
+    selection: { start, end: start + words.length },
+  };
 }
+
+/** `_` doesn't work inside a word, so there italics take `*`. */
+function italic(text: string, sel: Selection): EditResult {
+  const inWord =
+    /\w/.test(text[sel.start - 1] ?? "") || /\w/.test(text[sel.end] ?? "");
+  const mark = inWord ? "*" : "_";
+  return wrap(text, sel, mark, mark, "italic");
+}
+
+/** A URL that can't end the `(…)` around it early. */
+const inLinkUrl = (url: string): string =>
+  url.replace(/\(/g, "%28").replace(/\)/g, "%29");
 
 /**
  * Insert `[label](url)`. Without a known URL, select the `url` placeholder for
@@ -71,7 +124,7 @@ function wrap(
 function link(text: string, sel: Selection, knownUrl?: string): EditResult {
   const selected = text.slice(sel.start, sel.end);
   const label = selected || "text";
-  const url = knownUrl || "url";
+  const url = knownUrl ? inLinkUrl(knownUrl) : "url";
   const composed = `[${label}](${url})`;
   const next = text.slice(0, sel.start) + composed + text.slice(sel.end);
   if (knownUrl) {
@@ -123,15 +176,31 @@ function prefixLines(
   return { text: composed, selection: { start, end: start + next.length } };
 }
 
+/**
+ * Replace the selection with `open`, `inner` and `close` on lines of their
+ * own (these only count at the start of a line); `inner` ends up selected.
+ */
+function block(
+  text: string,
+  sel: Selection,
+  open: string,
+  inner: string,
+  close: string,
+): EditResult {
+  const before = text.slice(0, sel.start);
+  const after = text.slice(sel.end);
+  const lead = before && !before.endsWith("\n") ? "\n" : "";
+  const trail = after && !after.startsWith("\n") ? "\n" : "";
+  const start = before.length + lead.length + open.length + 1;
+  return {
+    text: `${before}${lead}${open}\n${inner}\n${close}${trail}${after}`,
+    selection: { start, end: start + inner.length },
+  };
+}
+
 function fence(text: string, sel: Selection): EditResult {
   const selected = text.slice(sel.start, sel.end) || "code";
-  const composed = "```\n" + selected + "\n```";
-  const next = text.slice(0, sel.start) + composed + text.slice(sel.end);
-  const innerStart = sel.start + 4; // after "```\n"
-  return {
-    text: next,
-    selection: { start: innerStart, end: innerStart + selected.length },
-  };
+  return block(text, sel, "```", selected, "```");
 }
 
 function spoiler(
@@ -141,13 +210,7 @@ function spoiler(
 ): EditResult {
   if (source === "lemmy") {
     const inner = text.slice(sel.start, sel.end) || "hidden";
-    const composed = `::: spoiler Spoiler\n${inner}\n:::`;
-    const next = text.slice(0, sel.start) + composed + text.slice(sel.end);
-    const innerStart = sel.start + "::: spoiler Spoiler\n".length;
-    return {
-      text: next,
-      selection: { start: innerStart, end: innerStart + inner.length },
-    };
+    return block(text, sel, "::: spoiler Spoiler", inner, ":::");
   }
   return wrap(text, sel, ">!", "!<", "spoiler");
 }
@@ -164,7 +227,7 @@ export function applyFormat(
     case "bold":
       return wrap(text, sel, "**", "**", "bold");
     case "italic":
-      return wrap(text, sel, "_", "_", "italic");
+      return italic(text, sel);
     case "strikethrough":
       return wrap(text, sel, "~~", "~~", "strikethrough");
     case "code":
@@ -274,7 +337,7 @@ export function linkifyPaste(
   if (!/^https?:\/\/\S+$/i.test(pasted.trim())) return null;
   const label = prev.slice(sel.start, sel.end);
   if (/^https?:\/\//i.test(label.trim()) || label.includes("\n")) return null;
-  const composed = `[${label}](${pasted.trim()})`;
+  const composed = `[${label}](${inLinkUrl(pasted.trim())})`;
   const caret = head.length + composed.length;
   return {
     text: head + composed + tail,

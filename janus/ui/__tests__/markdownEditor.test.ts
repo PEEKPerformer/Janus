@@ -4,6 +4,8 @@ import {
   linkifyPaste,
   quoteBlock,
 } from "../markdownEditor";
+import { parseBlocks, tokenizeInline } from "../markdownParser";
+import { markdownToPlainText } from "../markdownText";
 
 const sel = (start: number, end: number) => ({ start, end });
 
@@ -23,6 +25,63 @@ describe("applyFormat — inline wraps", () => {
   it("strikethrough + inline code wrap correctly", () => {
     expect(applyFormat("strikethrough", "x", sel(0, 1)).text).toBe("~~x~~");
     expect(applyFormat("code", "x", sel(0, 1)).text).toBe("`x`");
+  });
+});
+
+describe("applyFormat — what a button writes, the renderer reads", () => {
+  const typeOf = (text: string) => tokenizeInline(text)[0].type;
+  it.each([
+    ["bold", "bold"],
+    ["italic", "italic"],
+    ["strikethrough", "strike"],
+    ["code", "code"],
+    ["spoiler", "spoiler"],
+  ] as const)("%s", (action, type) => {
+    expect(typeOf(applyFormat(action, "word", sel(0, 4)).text)).toBe(type);
+  });
+
+  it("puts the marks against the words, not the spaces around them", () => {
+    const r = applyFormat("bold", "so very good", sel(2, 8)); // " very "
+    expect(r.text).toBe("so **very** good");
+    expect(r.text.slice(r.selection.start, r.selection.end)).toBe("very");
+    expect(applyFormat("bold", "a  b", sel(1, 3)).text).toBe("a  **bold**b");
+  });
+
+  it("italicises part of a word with *, which works there", () => {
+    expect(applyFormat("italic", "unbelievable", sel(2, 8)).text).toBe(
+      "un*believ*able",
+    );
+  });
+
+  it("wraps each line of a longer selection, after its list marker", () => {
+    const src = "one\n\n- two\n- three";
+    const r = applyFormat("spoiler", src, sel(0, src.length));
+    expect(r.text).toBe(">!one!<\n\n- >!two!<\n- >!three!<");
+    expect(markdownToPlainText(r.text)).toBe("spoiler. spoiler, spoiler");
+    expect(r.text.slice(r.selection.start, r.selection.end)).toBe(r.text);
+  });
+
+  it("starts a block on its own line in the middle of a sentence", () => {
+    const r = applyFormat("spoiler", "see this now", sel(4, 8), {
+      source: "lemmy",
+    });
+    expect(r.text).toBe("see \n::: spoiler Spoiler\nthis\n:::\n now");
+    expect(r.text.slice(r.selection.start, r.selection.end)).toBe("this");
+    expect(parseBlocks(r.text).map((b) => b.type)).toEqual([
+      "paragraph",
+      "spoiler",
+      "paragraph",
+    ]);
+    expect(applyFormat("codeblock", "run x", sel(4, 5)).text).toBe(
+      "run \n```\nx\n```",
+    );
+  });
+
+  it("a URL with parentheses can't end the link early", () => {
+    const url = "https://en.wikipedia.org/wiki/Foo_(bar)";
+    expect(applyFormat("link", "x", sel(0, 1), { url }).text).toBe(
+      "[x](https://en.wikipedia.org/wiki/Foo_%28bar%29)",
+    );
   });
 });
 
