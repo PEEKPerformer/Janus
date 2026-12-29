@@ -108,9 +108,9 @@ describe("remote Reddit routes", () => {
     // The built-in order (signed in), the app API in it since the gql route.
     setRouteOverrides({});
     expect(routeOrder("listing")).toEqual([
-      "www",
       "oauth",
       "gql",
+      "www",
       "old",
       "page",
     ]);

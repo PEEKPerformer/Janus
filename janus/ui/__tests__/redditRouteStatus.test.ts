@@ -30,18 +30,20 @@ const normal = ROUTE_OPS.map((op) => ({
 describe("Reddit routing row", () => {
   it("reads 'All normal' on the built-in order, and lists what's off www", () => {
     expect(routeValueLabel(normal)).toBe("All normal");
-    expect(routeDetailLabel(normal)).toBe("search and icons via oauth");
+    expect(routeDetailLabel(normal)).toBe(
+      "search, icons, feeds and communities via oauth",
+    );
   });
 
   it("counts reroutes and cooling hosts", () => {
     const snap = normal.map((s) =>
       s.op === "listing"
-        ? { ...s, first: "oauth" as const, cooling: ["www" as const] }
+        ? { ...s, first: "gql" as const, cooling: ["oauth" as const] }
         : s,
     );
     expect(routeValueLabel(snap)).toBe("1 rerouted · 1 host cooling");
-    expect(routeDetailLabel(snap)).toContain("feeds via oauth");
-    expect(routeDiagnostics(snap)).toContain("listing:oauth (cooling www)");
+    expect(routeDetailLabel(snap)).toContain("feeds via app API");
+    expect(routeDiagnostics(snap)).toContain("listing:gql (cooling oauth)");
   });
 
   it("a session's own built-in order isn't a reroute", () => {

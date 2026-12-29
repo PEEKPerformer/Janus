@@ -77,7 +77,7 @@ describe("runRead", () => {
   it("runs JSON hosts in a row as one attempt, between the others", async () => {
     const r = routes({ json: blocked, gql: blocked, page: () => "page" });
     await expect(
-      runRead(ME, { op: "listing", json: r.json, gql: r.gql, page: r.page }),
+      runRead(ME, { op: "user", json: r.json, gql: r.gql, page: r.page }),
     ).resolves.toBe("page");
     expect(r.tried()).toEqual(["www+oauth", "gql", "old", "page"]);
   });
@@ -85,15 +85,15 @@ describe("runRead", () => {
   it("three app API blocks cool it for that account and op; a success forgets them", async () => {
     const r = routes({ json: blocked, gql: blocked, page: () => "page" });
     const plan = {
-      op: "listing" as const,
+      op: "user" as const,
       json: r.json,
       gql: r.gql,
       page: r.page,
     };
     for (let i = 0; i < 3; i++) await runRead(ME, plan);
-    expect(isRouteCooling(ME.account, "listing", "gql")).toBe(true);
+    expect(isRouteCooling(ME.account, "user", "gql")).toBe(true);
     expect(isRouteCooling(ME.account, "comments", "gql")).toBe(false);
-    expect(isRouteCooling(GUEST.account, "listing", "gql")).toBe(false);
+    expect(isRouteCooling(GUEST.account, "user", "gql")).toBe(false);
     r.log.length = 0;
     await runRead(ME, plan);
     // Without the app API between them, the JSON hosts are one attempt.
@@ -114,12 +114,12 @@ describe("runRead", () => {
 
   it("counts a refused web page once per call", async () => {
     const r = routes({ json: blocked, page: () => new ForbiddenError() });
-    const plan = { op: "listing" as const, json: r.json, page: r.page };
+    const plan = { op: "user" as const, json: r.json, page: r.page };
     for (let i = 0; i < 2; i++)
       await expect(runRead(ME, plan)).rejects.toBeInstanceOf(ForbiddenError);
-    expect(isRouteCooling(ME.account, "listing", "page")).toBe(false);
+    expect(isRouteCooling(ME.account, "user", "page")).toBe(false);
     await expect(runRead(ME, plan)).rejects.toBeInstanceOf(ForbiddenError);
-    expect(isRouteCooling(ME.account, "listing", "page")).toBe(true);
+    expect(isRouteCooling(ME.account, "user", "page")).toBe(true);
   });
 
   it.each([
@@ -130,7 +130,7 @@ describe("runRead", () => {
     const e = error();
     const r = routes({ json: () => e, gql: () => "gql", page: () => "page" });
     await expect(
-      runRead(ME, { op: "listing", json: r.json, gql: r.gql, page: r.page }),
+      runRead(ME, { op: "user", json: r.json, gql: r.gql, page: r.page }),
     ).rejects.toBe(e);
     expect(r.tried()).toEqual(["www+oauth"]);
   });
@@ -146,7 +146,7 @@ describe("runRead", () => {
     });
     await expect(
       runRead(ME, {
-        op: "listing",
+        op: "user",
         json: r.json,
         gql: r.gql,
         signal: ctl.signal,
@@ -159,7 +159,7 @@ describe("runRead", () => {
     const e = finalAnswer(new ForbiddenError("This community is private."));
     const r = routes({ json: () => e, gql: () => "gql" });
     await expect(
-      runRead(ME, { op: "listing", json: r.json, gql: r.gql }),
+      runRead(ME, { op: "user", json: r.json, gql: r.gql }),
     ).rejects.toBe(e);
     expect(r.tried()).toEqual(["www+oauth"]);
   });
@@ -168,14 +168,14 @@ describe("runRead", () => {
     const skip = () => preflight(new NotAuthenticatedError());
     const r = routes({ json: blocked, gql: skip, page: () => "page" });
     const plan = {
-      op: "listing" as const,
+      op: "user" as const,
       json: r.json,
       gql: r.gql,
       page: r.page,
     };
     for (let i = 0; i < 3; i++)
       await expect(runRead(ME, plan)).resolves.toBe("page");
-    expect(isRouteCooling(ME.account, "listing", "gql")).toBe(false);
+    expect(isRouteCooling(ME.account, "user", "gql")).toBe(false);
     expect(events.some((e) => e.route === "gql")).toBe(false);
 
     // Every route skipped: the first skip says why.
@@ -185,14 +185,14 @@ describe("runRead", () => {
       page: () => preflight(new ForbiddenError()),
     });
     await expect(
-      runRead(ME, { op: "listing", gql: all.gql, page: all.page }),
+      runRead(ME, { op: "user", gql: all.gql, page: all.page }),
     ).rejects.toBe(first);
 
     // A skip, then a refusal: the refusal.
     const refusal = new ForbiddenError("blocked");
     const mixed = routes({ gql: skip, page: () => refusal });
     await expect(
-      runRead(ME, { op: "listing", gql: mixed.gql, page: mixed.page }),
+      runRead(ME, { op: "user", gql: mixed.gql, page: mixed.page }),
     ).rejects.toBe(refusal);
   });
 
@@ -205,20 +205,18 @@ describe("runRead", () => {
       __resetRoutesForTests({ gqlOrders: true });
       const r = routes({ json: blocked, gql: () => e, page: () => "page" });
       const plan = {
-        op: "listing" as const,
+        op: "user" as const,
         json: r.json,
         gql: r.gql,
         page: r.page,
       };
       for (let i = 0; i < 3; i++)
         await expect(runRead(ME, plan)).resolves.toBe("page");
-      expect(isRouteCooling(ME.account, "listing", "gql")).toBe(false);
+      expect(isRouteCooling(ME.account, "user", "gql")).toBe(false);
     }
     // Nothing else answers: the backend failure is what the user hears.
     const r = routes({ gql: () => failed });
-    await expect(runRead(ME, { op: "listing", gql: r.gql })).rejects.toBe(
-      failed,
-    );
+    await expect(runRead(ME, { op: "user", gql: r.gql })).rejects.toBe(failed);
   });
 
   describe("cursors", () => {
@@ -246,7 +244,7 @@ describe("runRead", () => {
       const r = routes({ json: blocked, gql: () => "gql", page: () => "page" });
       await expect(
         runRead(ME, {
-          op: "listing",
+          op: "user",
           cursor: "t3_abc",
           json: r.json,
           gql: r.gql,
@@ -261,7 +259,7 @@ describe("runRead", () => {
       const r = routes({ json: () => "json", page: () => "page" });
       await expect(
         runRead(ME, {
-          op: "listing",
+          op: "user",
           cursor: "p:abc",
           json: r.json,
           page: r.page,
@@ -284,10 +282,10 @@ describe("runRead", () => {
     });
 
     it("a cursor no route left can read asks for a refresh", async () => {
-      setRouteOverrides({ version: 1, ops: { listing: ["www", "oauth"] } });
+      setRouteOverrides({ version: 1, ops: { user: ["www", "oauth"] } });
       const r = routes({ json: () => "json", page: () => "page" });
       const err = await runRead(ME, {
-        op: "listing",
+        op: "user",
         cursor: "p:abc",
         json: r.json,
         page: r.page,
@@ -296,7 +294,7 @@ describe("runRead", () => {
       expect(err).toBeInstanceOf(ParseError);
       expect(r.log).toHaveLength(0);
       expect(events).toContainEqual({
-        op: "listing",
+        op: "user",
         route: "page",
         outcome: "cursor_lost",
         code: "p",
@@ -316,15 +314,14 @@ describe("runRead", () => {
 
   it("with every route cooling, the order's first route is still probed", async () => {
     for (const route of ["www", "oauth", "gql", "old", "page"] as const)
-      for (let i = 0; i < 3; i++)
-        noteRouteBlocked(ME.account, "listing", route);
+      for (let i = 0; i < 3; i++) noteRouteBlocked(ME.account, "user", route);
     const r = routes({
       json: () => "json",
       gql: () => "gql",
       page: () => "page",
     });
     await runRead(ME, {
-      op: "listing",
+      op: "user",
       json: r.json,
       gql: r.gql,
       page: r.page,
@@ -345,18 +342,17 @@ describe("runRead", () => {
 
   it("with only the JSON hosts cooling, their probe comes after the live routes", async () => {
     for (const route of ["www", "oauth", "old"] as const)
-      for (let i = 0; i < 3; i++)
-        noteRouteBlocked(ME.account, "listing", route);
+      for (let i = 0; i < 3; i++) noteRouteBlocked(ME.account, "user", route);
     const r = routes({ json: () => "json", gql: blocked, page: blocked });
     await expect(
-      runRead(ME, { op: "listing", json: r.json, gql: r.gql, page: r.page }),
+      runRead(ME, { op: "user", json: r.json, gql: r.gql, page: r.page }),
     ).resolves.toBe("json");
     expect(r.tried()).toEqual(["gql", "page", "www"]);
 
     // A live route that answers is never held up by the probe.
     const ok = routes({ json: () => "json", gql: () => "gql" });
     await expect(
-      runRead(ME, { op: "listing", json: ok.json, gql: ok.gql }),
+      runRead(ME, { op: "user", json: ok.json, gql: ok.gql }),
     ).resolves.toBe("gql");
     expect(ok.tried()).toEqual(["gql"]);
   });
@@ -368,17 +364,16 @@ describe("runRead", () => {
         return "json";
       },
     });
-    for (let i = 0; i < 2; i++)
-      await runRead(ME, { op: "listing", json: r.json });
+    for (let i = 0; i < 2; i++) await runRead(ME, { op: "user", json: r.json });
     expect(events).toEqual([
-      { op: "listing", route: "oauth", outcome: "fallback_ok" },
+      { op: "user", route: "oauth", outcome: "fallback_ok" },
     ]);
   });
 
   it("signed out, the guest orders and the guest overrides apply", async () => {
     const r = routes({ json: blocked, gql: blocked, page: blocked });
     const plan = {
-      op: "listing" as const,
+      op: "user" as const,
       json: r.json,
       gql: r.gql,
       page: r.page,
@@ -388,8 +383,8 @@ describe("runRead", () => {
 
     setRouteOverrides({
       version: 1,
-      ops: { listing: ["old"] },
-      guestOps: { listing: ["page", "www"] },
+      ops: { user: ["old"] },
+      guestOps: { user: ["page", "www"] },
     });
     r.log.length = 0;
     await expect(runRead(GUEST, plan)).rejects.toBeInstanceOf(ForbiddenError);
@@ -403,7 +398,7 @@ describe("runRead", () => {
     __resetRoutesForTests({ gqlOrders: false });
     const r = routes({ json: blocked, gql: blocked, page: blocked });
     await expect(
-      runRead(GUEST, { op: "listing", json: r.json, gql: r.gql, page: r.page }),
+      runRead(GUEST, { op: "user", json: r.json, gql: r.gql, page: r.page }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(r.tried()).toEqual(["www+oauth+old", "page"]);
   });
@@ -411,7 +406,7 @@ describe("runRead", () => {
   it("'App API' and 'Web pages' put their route first for reads, not writes", async () => {
     const r = routes({ json: blocked, gql: blocked, page: blocked });
     const plan = {
-      op: "listing" as const,
+      op: "user" as const,
       json: r.json,
       gql: r.gql,
       page: r.page,
@@ -437,7 +432,7 @@ describe("runRead", () => {
   });
 
   it("a plan with no route left says so", async () => {
-    await expect(runRead(ME, { op: "listing" })).rejects.toBeInstanceOf(
+    await expect(runRead(ME, { op: "user" })).rejects.toBeInstanceOf(
       ForbiddenError,
     );
   });
