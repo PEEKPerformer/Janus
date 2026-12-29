@@ -10,6 +10,7 @@ import { isCommunitySnapshot } from "../../communityNav";
 import { showToast } from "../../components/Toast";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
+import { hasHome } from "../../../core/adapter";
 
 /**
  * Follow state for the community on screen (its feed, its About page):
@@ -49,7 +50,7 @@ export function useCommunityFollow(
   const canFollow =
     !!community &&
     !isCommunitySnapshot(community) &&
-    !communityAdapter!.account.isGuest;
+    hasHome(communityAdapter!);
   const toggleFollow = async () => {
     if (!community || followBusy.current) return;
     followBusy.current = true;

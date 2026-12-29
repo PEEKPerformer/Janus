@@ -105,11 +105,18 @@ function wrap(
   };
 }
 
-/** `_` doesn't work inside a word, so there italics take `*`. */
-function italic(text: string, sel: Selection): EditResult {
+/**
+ * `_` doesn't work inside a word, so there italics take `*`, as they do on
+ * Hacker News, which knows no other mark.
+ */
+function italic(
+  text: string,
+  sel: Selection,
+  source: SourceKind | undefined,
+): EditResult {
   const inWord =
     /\w/.test(text[sel.start - 1] ?? "") || /\w/.test(text[sel.end] ?? "");
-  const mark = inWord ? "*" : "_";
+  const mark = inWord || source === "hn" ? "*" : "_";
   return wrap(text, sel, mark, mark, "italic");
 }
 
@@ -228,7 +235,7 @@ export function applyFormat(
     case "bold":
       return wrap(text, sel, "**", "**", "bold");
     case "italic":
-      return italic(text, sel);
+      return italic(text, sel, opts.source);
     case "strikethrough":
       return wrap(text, sel, "~~", "~~", "strikethrough");
     case "code":

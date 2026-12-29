@@ -1,8 +1,10 @@
 import type { SourceCapabilities } from "../../core/capabilities";
 
 /**
- * Hacker News is read-only here: its API has no accounts, so there is nothing
- * to vote, reply or post with, and the UI leaves those controls out.
+ * Signed in, you can upvote and reply; that goes through the site's own pages
+ * (./site.ts), since its API only reads. An account keeps nothing here: there
+ * are no follows, saves or inbox, and submitting is left to the site, as is
+ * editing what you wrote.
  *
  * A section has one order, the site's own. Comments come ranked the same way;
  * the whole thread arrives at once, so newest and oldest first are only a
@@ -38,7 +40,9 @@ export const HN_CAPABILITIES: SourceCapabilities = {
   supportsWiki: false,
   markdownInput: "markdown",
   supportsAccounts: false,
-  supportsVoting: false,
-  supportsCommenting: false,
+  supportsVoting: true,
+  supportsCommenting: true,
   supportsPosting: false,
+  supportsEditing: false,
+  repliesCloseAfterMs: 14 * 86_400_000,
 };

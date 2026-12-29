@@ -5,8 +5,9 @@ import { buildId, type JanusId, type SourceKind } from "../core/ids";
 /**
  * Multi-account persistence. Janus can hold several identities at once — any
  * number of Reddit accounts (one ACTIVE at a time: iOS has one shared cookie
- * jar, so switching is a serial swap — see AccountManager.switchReddit) and
- * one account per Lemmy instance (hexbear.net, lemmy.ml, …) — so the device
+ * jar, so switching is a serial swap — see AccountManager.switchReddit), one
+ * account per Lemmy instance (hexbear.net, lemmy.ml, …) and one on Hacker
+ * News — so the device
  * Keychain stores an ARRAY of accounts, not a single session.
  *
  * Each account pairs a public-ish {@link AccountRef} (who/where) with its
@@ -75,6 +76,8 @@ export function accountId(
   });
 }
 
+const SOURCES: readonly SourceKind[] = ["reddit", "lemmy", "hn"];
+
 function isStoredAccount(v: unknown): v is StoredAccount {
   if (!v || typeof v !== "object") return false;
   const a = v as Record<string, unknown>;
@@ -83,10 +86,10 @@ function isStoredAccount(v: unknown): v is StoredAccount {
   return (
     !!ref &&
     typeof ref.id === "string" &&
-    (ref.source === "reddit" || ref.source === "lemmy") &&
+    SOURCES.includes(ref.source as SourceKind) &&
     typeof ref.instance === "string" &&
     !!secret &&
-    (secret.source === "reddit" || secret.source === "lemmy")
+    secret.source === ref.source
   );
 }
 

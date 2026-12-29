@@ -119,7 +119,7 @@ import {
   type CommentRowConfig,
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
-import { readOnlySwipe } from "./post/readOnly";
+import { allowedSwipe } from "./post/allowedSwipe";
 import { commentShareUrl, hostname, openExternal } from "../links";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
@@ -131,6 +131,8 @@ import { markSeen } from "../../app/seenPosts";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
 import { useUserMute } from "../useUserMute";
 import { useHnDiscussion } from "../useHnDiscussion";
+import { isJobAd } from "../../sources/hn/ids";
+import { toHnText } from "../../sources/hn/text";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -225,9 +227,14 @@ export function PostScreen({ route, navigation }: Props) {
       return adapters[post.source] ?? adapters.reddit;
     }
   }, [adapterForEntity, adapters, post.source, post.instance]);
-  // Hacker News is read-only: no vote, reply or save, signed in or not.
-  const votable = sourceCan(adapter.capabilities, "vote");
-  const readOnly = !sourceCan(adapter.capabilities, "comment");
+  // A Hacker News job ad takes neither votes nor replies.
+  const jobAd = isJobAd(post);
+  const votable = !jobAd && sourceCan(adapter.capabilities, "vote");
+  const readOnly = jobAd || !sourceCan(adapter.capabilities, "comment");
+  // Hacker News has votes and replies, and nothing to save to. A guest is
+  // shown the button, which offers to sign in.
+  const savable = sourceCan(adapter.capabilities, "account");
+  const editable = sourceCan(adapter.capabilities, "edit");
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
   // Every "Sign in" here is for this post, so it opens on this post's server:
@@ -369,6 +376,14 @@ export function PostScreen({ route, navigation }: Props) {
     : mod.postLocked && !mod.canModerate
       ? "This thread is locked"
       : null;
+  // Hacker News closes each item to replies as it ages: an old post takes no
+  // new comments, but the ones it got last week still take answers.
+  const closesAfter = adapter.capabilities.repliesCloseAfterMs;
+  const closedByAge = useCallback(
+    (item: Pick<Post | Comment, "createdAt">) =>
+      closesAfter !== undefined && Date.now() - item.createdAt > closesAfter,
+    [closesAfter],
+  );
 
   const visit = useThreadVisit({
     post,
@@ -602,6 +617,7 @@ export function PostScreen({ route, navigation }: Props) {
     post,
     adapter,
     replyBlockedReason,
+    closedByAge,
     requestLogin,
     onPosted: (created: Comment) => {
       thread.addPosted(created);
@@ -699,10 +715,11 @@ export function PostScreen({ route, navigation }: Props) {
     text: string;
     replyTo?: Comment;
   } | null>(null);
-  // A quote needs the markdown, spoiler marks and all. Hacker News takes no
-  // reply, and its marks are escaped: there, the words as they were typed.
-  const selectable = (text: string) =>
-    readOnly ? markdownToCopyText(text) : text;
+  // A quote needs the markdown, spoiler marks and all. Hacker News' has marks
+  // of its own that are drawn escaped: there, the words as they were typed.
+  const isHn = post.source === "hn";
+  const selectable = (text: string) => (isHn ? markdownToCopyText(text) : text);
+  const quotable = (text: string) => (isHn ? toHnText(text) : text);
   const openCommentMenu = useCallback((c: Comment) => {
     playHaptic("medium");
     setMenuComment(c);
@@ -852,16 +869,19 @@ export function PostScreen({ route, navigation }: Props) {
       showActionBar,
       showHumanChip: ai.aiPolicy.showHuman,
       swipeEnabled: true,
-      swipeConfig: votable
-        ? settings.commentSwipe
-        : readOnlySwipe(settings.commentSwipe),
+      swipeConfig: allowedSwipe(settings.commentSwipe, {
+        vote: votable,
+        save: savable,
+        reply: !readOnly,
+      }),
       edgeBackInset: embedded ? 0 : 32,
       canReply: !replyBlockedReason && !guest,
       canVote: votable && !archived,
       canModerate: mod.canModerate,
       canReport: commentActions.canReport,
       canRecover: commentActions.canRecover,
-      canSave: !guest,
+      canSave: !guest && savable,
+      canEdit: editable,
       aiLensOn: ai.aiLensOn,
       me,
       account: guest ? null : adapter.account,
@@ -875,6 +895,9 @@ export function PostScreen({ route, navigation }: Props) {
       ai.aiPolicy.showHuman,
       settings.commentSwipe,
       votable,
+      savable,
+      editable,
+      readOnly,
       embedded,
       replyBlockedReason,
       guest,
@@ -1090,7 +1113,8 @@ export function PostScreen({ route, navigation }: Props) {
         saved={postActions.saved}
         allowDownvote={allowDownvote}
         canVote={votable && !archived}
-        replyLocked={!!replyBlockedReason}
+        replyLocked={!!replyBlockedReason || closedByAge(post)}
+        canSave={savable}
         aiLensOn={ai.aiLensOn}
         postAiVerdict={ai.postVerdict}
         companions={companions.length}
@@ -1157,13 +1181,18 @@ export function PostScreen({ route, navigation }: Props) {
             !["[removed]", "[deleted]"].includes(
               menuComment.body.text?.trim() ?? "",
             ),
-          canReply: rowConfig.canReply && !deletedIds.has(menuComment.id),
-          canSave: !guest,
+          canReply:
+            rowConfig.canReply &&
+            !readOnly &&
+            !closedByAge(menuComment) &&
+            !deletedIds.has(menuComment.id),
+          canSave: !guest && savable,
           isOwn: isOwnAuthor(menuComment.author, adapter.account),
           authorMuted: userMute.isMuted(menuComment.author),
           canModerate: mod.canModerate,
           canReport: commentActions.canReport,
           site: readOnly ? sourceName(post.source) : undefined,
+          editSite: editable ? undefined : sourceName(post.source),
           canCheckWriting:
             ai.aiLensOn &&
             !verdicts.has(menuComment.id) &&
@@ -1176,7 +1205,7 @@ export function PostScreen({ route, navigation }: Props) {
           quote: (c) =>
             composer.startReply(
               c,
-              `${quoteBlock(commentActions.bodyOf(c))}\n\n`,
+              `${quoteBlock(quotable(commentActions.bodyOf(c)))}\n\n`,
             ),
           save: commentActions.toggleSave,
           collapseThread,
@@ -1262,7 +1291,7 @@ export function PostScreen({ route, navigation }: Props) {
     />
   ) : readOnly ? (
     <EmptyView
-      {...(post.ext.source === "hn" && post.ext.story === "job"
+      {...(jobAd
         ? { title: "No comments", detail: "Job ads don't take comments." }
         : { title: "No comments yet", detail: "Pull down to check again." })}
       icon="chatbubbles-outline"
@@ -1408,7 +1437,9 @@ export function PostScreen({ route, navigation }: Props) {
         text={selectText?.text ?? ""}
         onClose={() => setSelectText(null)}
         onQuote={
-          replyBlockedReason || readOnly
+          replyBlockedReason ||
+          readOnly ||
+          closedByAge(selectText?.replyTo ?? post)
             ? undefined
             : (q) =>
                 composer.startReply(selectText?.replyTo, `${quoteBlock(q)}\n\n`)

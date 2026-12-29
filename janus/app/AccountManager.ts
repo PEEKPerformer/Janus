@@ -1,9 +1,10 @@
-import type {
-  SourceAdapter,
-  AccountRef,
-  AccountRestriction,
-  SecretBundle,
-  LoginInput,
+import {
+  hasHome,
+  type SourceAdapter,
+  type AccountRef,
+  type AccountRestriction,
+  type SecretBundle,
+  type LoginInput,
 } from "../core/adapter";
 import type { RequestLease } from "../core/requestBudget";
 import type { SourceKind } from "../core/ids";
@@ -44,7 +45,7 @@ import { dropOutboxForAccount } from "./outbox";
  * Instead of a fixed {reddit, lemmy} pair, Janus keeps a REGISTRY of adapters
  * keyed by origin (`source:instance`). One Reddit adapter (single host) plus one
  * adapter per Lemmy instance the user has an account on OR has chosen to browse,
- * plus Hacker News, which is always there and never has an account.
+ * plus Hacker News, which is always there, signed in or not.
  *
  * The single most important method is {@link adapterForEntity}: every read/write
  * resolves to the adapter that OWNS that entity's origin, using the entity's own
@@ -52,7 +53,8 @@ import { dropOutboxForAccount } from "./outbox";
  * vote on a hexbear post goes through the hexbear account, a vote on a lemmy.ml
  * post through lemmy.ml — without any global "active source" deciding it.
  *
- * Boundary: at most one SIGNED-IN account per `source:instance`. Lemmy: two
+ * Boundary: at most one SIGNED-IN account per `source:instance`. Lemmy and
+ * Hacker News: two
  * accounts on the same instance is out of scope. Reddit: any number of
  * accounts are STORED, but exactly one is active at a time — iOS has one
  * shared cookie jar, so the Reddit adapter's session is swapped serially by
@@ -79,7 +81,7 @@ export function keyForEntity(e: {
 export interface AdapterFactories {
   createReddit: () => SourceAdapter;
   createLemmy: (instance: string, jwt?: string) => SourceAdapter;
-  /** Hacker News, read as a guest. Absent (most tests): the app has none. */
+  /** Hacker News. Absent (most tests): the app has none. */
   createHn?: () => SourceAdapter;
 }
 
@@ -222,10 +224,10 @@ export class AccountManager {
   private transient = new Set<AdapterKey>();
 
   /**
-   * Lemmy accounts whose session is over, by instance: still stored, browsed
-   * as a guest until you sign in again. See {@link lapsedLemmy}.
+   * Lemmy and Hacker News accounts whose session is over: still stored,
+   * browsed as a guest until you sign in again. See {@link lapsedOn}.
    */
-  private lapsed = new Map<string, AccountRef>();
+  private lapsed = new Map<AdapterKey, AccountRef>();
 
   // --- Reddit accounts (many stored, one active) -----------------------------
   /** Stored Reddit accounts (with their secrets), in switcher order. */
@@ -676,7 +678,7 @@ export class AccountManager {
     const stored = await loadAccounts();
     // Logged out while the server was being asked: nothing to remember.
     if (!stored.some((a) => a.ref.id === acc.ref.id)) return null;
-    this.lapsed.set(acc.ref.instance.toLowerCase(), acc.ref);
+    this.lapsed.set(keyForEntity(acc.ref), acc.ref);
     invalidateAccountCaches(acc.ref.id);
     await updateAccount(acc.ref.id, { needsSignIn: true }).catch(() => {});
     return "ended";
@@ -687,11 +689,11 @@ export class AccountManager {
    * server a second time behind the UI. A second no is final.
    */
   private async holdLapsed(acc: StoredAccount): Promise<void> {
-    const instance = acc.ref.instance.toLowerCase();
-    this.lapsed.set(instance, acc.ref);
+    const key = keyForEntity(acc.ref);
+    this.lapsed.set(key, acc.ref);
     if (acc.sessionRefused) return;
     const confirm = async (): Promise<SessionNews | null> => {
-      const adapter = this.registry.get(adapterKey("lemmy", instance));
+      const adapter = this.registry.get(key);
       if (!adapter?.account.isGuest) return null; // signed in meanwhile
       let refused = false;
       try {
@@ -709,26 +711,38 @@ export class AccountManager {
         refused ? { sessionRefused: true } : { needsSignIn: false },
       ).catch(() => {});
       if (refused) return null;
-      this.lapsed.delete(instance);
+      this.lapsed.delete(key);
       return "changed";
     };
     this.toConfirm.push({ acc, confirm });
   }
 
-  /** Whose session ended on `instance`, while nobody has signed in since. */
-  lapsedLemmy(instance: string): AccountRef | undefined {
-    const key = instance.toLowerCase();
-    const guest = this.registry.get(adapterKey("lemmy", key))?.account.isGuest;
+  /**
+   * Whose session ended on a Lemmy instance or Hacker News, while nobody has
+   * signed in there since.
+   */
+  lapsedOn(at: {
+    source: SourceKind;
+    instance: string;
+  }): AccountRef | undefined {
+    const key = keyForEntity(at);
+    const guest = this.registry.get(key)?.account.isGuest;
     return guest ? this.lapsed.get(key) : undefined;
   }
 
-  /** Stop remembering the account whose session ended on `instance`. */
-  async forgetLapsedLemmy(instance: string): Promise<void> {
-    const gone = this.lapsedLemmy(instance);
-    if (!gone) return;
-    this.lapsed.delete(instance.toLowerCase());
+  lapsedLemmy(instance: string): AccountRef | undefined {
+    return this.lapsedOn({ source: "lemmy", instance });
+  }
+
+  /** Stop remembering an account whose session ended. */
+  async forgetLapsed(gone: AccountRef | undefined): Promise<void> {
+    if (!gone || !this.lapsed.delete(keyForEntity(gone))) return;
     await removeAccount(gone.id);
     dropOutboxForAccount(gone.id);
+  }
+
+  async forgetLapsedLemmy(instance: string): Promise<void> {
+    await this.forgetLapsed(this.lapsedLemmy(instance));
   }
 
   /**
@@ -813,14 +827,21 @@ export class AccountManager {
     );
   }
 
-  /** Every adapter currently signed in (non-guest) — the fan-out set for "Subscribed". */
+  /**
+   * Every adapter signed in to an account that has a home of its own: the
+   * fan-out set for "Subscribed", the inbox, and whatever else follows from
+   * having one. Not Hacker News, where an account only votes and replies;
+   * ask {@link hn} about that one.
+   */
   signedInAdapters(): SourceAdapter[] {
-    return this.allAdapters().filter((a) => !a.account.isGuest);
+    return this.allAdapters().filter(hasHome);
   }
 
-  /** Public, de-duplicated list of signed-in identities for the UI. */
+  /** Everyone signed in, on every network. */
   accounts(): AccountRef[] {
-    return this.signedInAdapters().map((a) => a.account);
+    return this.allAdapters()
+      .map((a) => a.account)
+      .filter((a) => !a.isGuest);
   }
 
   /** Add a Lemmy instance to browse without (yet) logging in. */
@@ -931,10 +952,10 @@ export class AccountManager {
       await this.rememberReddit(account, secret);
       return;
     }
-    this.ensureLemmy(account.instance);
-    await this.dropReplacedLemmy(account);
-    await upsertAccount({ ref: account, secret });
-    await addBrowseInstance(account.instance);
+    if (account.source === "lemmy") this.ensureLemmy(account.instance);
+    await this.dropReplaced(account);
+    if (!this.ephemeral) await upsertAccount({ ref: account, secret });
+    if (account.source === "lemmy") await addBrowseInstance(account.instance);
     // What was read there as a guest says you follow nothing and voted on
     // nothing.
     invalidateViewerCaches();
@@ -945,11 +966,11 @@ export class AccountManager {
    * stored, both would sign in at the next launch and the older one could
    * win.
    */
-  private async dropReplacedLemmy(account: AccountRef): Promise<void> {
+  private async dropReplaced(account: AccountRef): Promise<void> {
     const stored = await loadAccounts().catch(() => [] as StoredAccount[]);
     for (const { ref } of stored) {
       if (
-        ref.source !== "lemmy" ||
+        ref.source !== account.source ||
         !sameId(ref.instance, account.instance) ||
         sameId(ref.id, account.id)
       )
@@ -981,7 +1002,7 @@ export class AccountManager {
       }
     }
     await removeAccount(account.id);
-    this.lapsed.delete(account.instance.toLowerCase());
+    this.lapsed.delete(keyForEntity(account));
     // Its feeds, profile/Saved and inbox must never paint for anyone else.
     invalidateAccountCaches(account.id);
     dropOutboxForAccount(account.id);

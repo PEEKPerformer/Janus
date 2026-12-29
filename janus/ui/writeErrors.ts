@@ -16,7 +16,7 @@
 import { InstanceMismatchError, SubmissionPendingError } from "../core/adapter";
 import { sendMayHaveLanded, serverFailedAfterSend } from "../app/outbox";
 import { JanusError, isConnectivityError } from "../core/errors";
-import type { SourceKind } from "../core/ids";
+import { sourceName, type SourceKind } from "../core/ids";
 import { GqlRejectedError } from "../sources/reddit/gql/errors";
 
 export type WriteAction =
@@ -178,7 +178,8 @@ function lemmyCode(message: string): string | undefined {
 }
 
 function where(ctx: WriteErrorContext): string {
-  if (ctx.source === "reddit") return "Reddit";
+  if (ctx.source === "reddit" || ctx.source === "hn")
+    return sourceName(ctx.source);
   return ctx.instance ?? "this instance";
 }
 
@@ -313,7 +314,8 @@ export function writeErrorInfo(
 
   if (e instanceof JanusError && e.code === "FORBIDDEN")
     return {
-      message: `${where(ctx)} didn't allow that`,
+      // With advice, it's in words meant to be read.
+      message: e.advice ? e.message : `${where(ctx)} didn't allow that`,
       kind: "forbidden",
       retryable: false,
       signIn: false,
@@ -333,6 +335,12 @@ export function writeErrorInfo(
   // a generic line) gets the generic, retryable message.
   return { message: generic, kind: "other", retryable: true, signIn: false };
 }
+
+/** A vote that was refused: why, when the site gave a reason to read out. */
+export const voteFailedMessage = (e: unknown): string =>
+  e instanceof JanusError && e.code === "FORBIDDEN" && e.advice
+    ? e.message
+    : "Couldn't vote — try again";
 
 /** Reddit's own reason, as an app API rejection (gql/errors.ts) carries it. */
 function redditReason(e: unknown): string | undefined {

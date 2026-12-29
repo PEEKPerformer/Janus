@@ -25,6 +25,7 @@ import {
   toastSuccess,
 } from "./feedback";
 import { shareLink } from "../../present";
+import { voteFailedMessage } from "../../writeErrors";
 
 /**
  * Post-level actions: vote and save (shared with every list through
@@ -79,7 +80,7 @@ export function usePostActions({
       else if (outcome.status === "failed") {
         if (outcome.error instanceof NotAuthenticatedError)
           toastSignIn("Sign in to vote", post.source, requestLogin);
-        else toastFailed("Couldn't vote — try again");
+        else toastFailed(voteFailedMessage(outcome.error));
       }
     },
     [guest, archived, post, adapter, requestLogin],

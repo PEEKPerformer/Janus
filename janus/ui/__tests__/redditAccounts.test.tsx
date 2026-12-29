@@ -34,7 +34,7 @@ import {
   demoRedditJar,
   DEMO_LEMMY_INSTANCE,
 } from "../../sources/demo";
-import { buildId } from "../../core/ids";
+import { buildId, type SourceKind } from "../../core/ids";
 import type { Community } from "../../core/model";
 import { mockNavigation, mockRoute } from "./testUtils";
 
@@ -77,7 +77,7 @@ async function renderIn(ui: React.ReactElement, manager: AccountManager) {
 function Switcher({
   onAddAccount = () => {},
 }: {
-  onAddAccount?: (s: "reddit" | "lemmy") => void;
+  onAddAccount?: (s: SourceKind) => void;
 }) {
   const [visible, setVisible] = useState(true);
   return (

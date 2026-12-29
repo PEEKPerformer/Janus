@@ -130,14 +130,14 @@ const redditBrowserBridge: RedditBrowserBridge = {
 };
 
 // One manager owns every adapter: the single Reddit adapter, one per Lemmy
-// instance the user logs into or browses, and Hacker News (read-only). init() (run inside JanusRoot) restores
+// instance the user logs into or browses, and Hacker News. init() (run inside JanusRoot) restores
 // all stored accounts on launch.
 const manager = new AccountManager({
   factories: DEMO
     ? {
         createReddit: () => createDemoRedditAdapter(),
         createLemmy: (instance) => createDemoLemmyAdapter(instance),
-        createHn: () => createDemoHnAdapter(),
+        createHn: () => createDemoHnAdapter("demo_reader"),
       }
     : {
         createReddit: () =>
@@ -154,7 +154,15 @@ const manager = new AccountManager({
             onRateLimited: reportRateLimit("lemmy"),
           }),
         createHn: () =>
-          createHnAdapter({ onRateLimited: reportRateLimit("hn") }),
+          createHnAdapter({
+            onRateLimited: reportRateLimit("hn"),
+            onWrite: (op, code) =>
+              track("hn_account", {
+                op,
+                outcome: code ? "failed" : "ok",
+                code: code ?? "",
+              }),
+          }),
       },
   // Demo: the fixtures' instance, so the signed-in demo Lemmy account and
   // the posts it serves agree (one account, no duplicate communities).

@@ -42,6 +42,8 @@ import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
 import { useStatusBarReturn } from "../../useStatusBarReturn";
 import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
+import { hasHome } from "../../../core/adapter";
+import { isJobAd } from "../../../sources/hn/ids";
 
 /** What each list row needs; read fresh every render (the rows are memo'd). */
 export interface FeedListRows {
@@ -407,17 +409,19 @@ export function FeedList({
       getItemType={({ post }) => {
         const type = feedRowType(post, rows.compact);
         const { isGuest } = rows.adapterForEntity(post).account;
-        return isGuest ? `guest-${type}` : type;
+        return isGuest || isJobAd(post) ? `guest-${type}` : type;
       }}
       renderItem={({ item, index }) => {
         const post = item.post;
         const shown = rows.galleryPosts[index] ?? rows.effectivePost(post);
-        const guest = rows.adapterForEntity(post).account.isGuest;
+        const owner = rows.adapterForEntity(post);
+        const guest = owner.account.isGuest || isJobAd(post);
         return (
           <FeedRow
             entry={item}
             shown={shown}
             guest={guest}
+            canSave={hasHome(owner)}
             allowDownvote={rows.allowDownvote(post)}
             swipe={rows.swipe}
             haptics={rows.haptics}

@@ -24,7 +24,8 @@ import { postShareUrl } from "../../links";
 import { openReportFor } from "../../reportFlow";
 import { toggleSavePost, voteOnPost } from "../../postState";
 import { Vote } from "../../../core/vote";
-import type { SourceAdapter } from "../../../core/adapter";
+import { hasHome, type SourceAdapter } from "../../../core/adapter";
+import { isJobAd } from "../../../sources/hn/ids";
 import type { Community, Post } from "../../../core/model";
 import type { AdapterForEntity } from "./types";
 import { shareLink } from "../../present";
@@ -112,7 +113,7 @@ export function usePostMenu({
     };
     const items: ActionItem[] = [
       // Guests can't vote or save, and nobody can vote on an archived post.
-      ...(signedIn && p.interactionStatus !== "archived"
+      ...(signedIn && p.interactionStatus !== "archived" && !isJobAd(p)
         ? [
             voteItem(Vote.Up, "upvote", "Upvoted"),
             ...(allowDownvote(p)
@@ -120,7 +121,7 @@ export function usePostMenu({
               : []),
           ]
         : []),
-      ...(signedIn
+      ...(hasHome(adapter)
         ? [
             {
               label: mine.saved ? "Unsave" : "Save",

@@ -30,6 +30,7 @@ import { PostMedia } from "./PostMedia";
 import { LinkCard } from "./LinkCard";
 import { PostActionBar } from "./PostActionBar";
 import { SiteBar } from "./SiteBar";
+import { isJobAd } from "../../../sources/hn/ids";
 
 /** Stable callbacks for the header (built once per screen). */
 export interface PostHeaderActions {
@@ -81,6 +82,7 @@ export const PostHeader = React.memo(function PostHeader({
   votePending = false,
   score,
   saved,
+  canSave = true,
   allowDownvote,
   canVote,
   replyLocked,
@@ -105,6 +107,8 @@ export const PostHeader = React.memo(function PostHeader({
   votePending?: boolean;
   score: number;
   saved: boolean;
+  /** There's an account to save it to (Hacker News' has no such list). */
+  canSave?: boolean;
   allowDownvote: boolean;
   canVote: boolean;
   replyLocked: boolean;
@@ -139,7 +143,7 @@ export const PostHeader = React.memo(function PostHeader({
       (l) => l.kind === "image" && isHttpUrl(l.url),
     );
   const showMedia = (isMediaPost(post) || !linkUrl) && !shownInText;
-  const isJobAd = post.ext.source === "hn" && post.ext.story === "job";
+  const jobAd = isJobAd(post);
 
   return (
     <View style={{ padding: t.spacing.lg, backgroundColor: t.colors.bg }}>
@@ -366,8 +370,8 @@ export const PostHeader = React.memo(function PostHeader({
       {readOnly ? (
         <SiteBar
           site={sourceName(post.source)}
-          score={isJobAd ? undefined : score}
-          commentCount={isJobAd ? undefined : post.commentCount}
+          score={jobAd ? undefined : score}
+          commentCount={jobAd ? undefined : post.commentCount}
           onOpen={actions.openSite}
           onShare={actions.share}
         />
@@ -386,7 +390,7 @@ export const PostHeader = React.memo(function PostHeader({
           replyLocked={replyLocked}
           onVote={actions.vote}
           onReply={actions.reply}
-          onToggleSave={actions.toggleSave}
+          onToggleSave={canSave ? actions.toggleSave : undefined}
           onShare={actions.share}
         />
       )}

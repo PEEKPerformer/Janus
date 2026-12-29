@@ -5,9 +5,11 @@ import { isAccountSource } from "../../../core/ids";
 import {
   CapabilityError,
   NetworkError,
+  NotAuthenticatedError,
   NotFoundError,
   RateLimitError,
 } from "../../../core/errors";
+import { Vote } from "../../../core/vote";
 import type { Comment, Post, User } from "../../../core/model";
 import {
   FIREBASE_FRESH,
@@ -538,15 +540,21 @@ describe("HnAdapter: people, search and links", () => {
   });
 });
 
-describe("HnAdapter: read-only", () => {
-  it("is a guest with nothing to sign in to, and says what it can't do", async () => {
+describe("HnAdapter: what there is no account for", () => {
+  it("starts as a guest, and says what it can't do for anyone", async () => {
     const { hn, asked } = setup({});
     expect(hn.account.isGuest).toBe(true);
-    for (const action of ["account", "vote", "comment", "post"] as const)
+    for (const action of ["account", "post", "edit"] as const)
       expect(sourceCan(hn.capabilities, action)).toBe(false);
+    for (const action of ["vote", "comment"] as const)
+      expect(sourceCan(hn.capabilities, action)).toBe(true);
     expect(isAccountSource(hn.source)).toBe(false);
-    await expect(hn.vote()).rejects.toThrow(CapabilityError);
-    await expect(hn.submitComment()).rejects.toThrow(CapabilityError);
+    const post = hnId("post", 1);
+    await expect(hn.vote(post, Vote.Up)).rejects.toThrow(NotAuthenticatedError);
+    await expect(hn.vote(post, Vote.Down)).rejects.toThrow(CapabilityError);
+    await expect(
+      hn.submitComment({ parentId: post, postId: post, markdown: "hi" }),
+    ).rejects.toThrow(NotAuthenticatedError);
     await expect(hn.save()).rejects.toThrow(CapabilityError);
     // Asked by code that asks everyone: nothing, rather than an error.
     expect(await hn.getUnreadCount()).toBe(0);

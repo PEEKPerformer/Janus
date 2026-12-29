@@ -5,6 +5,7 @@ import type { AccountRef, SourceAdapter } from "../../../core/adapter";
 import { useAdapters } from "../../AdapterContext";
 import { useSettings } from "../../SettingsContext";
 import { sourceIcon } from "../../sourceLook";
+import { sourceName } from "../../../core/ids";
 import { useTheme } from "../../theme";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
@@ -27,10 +28,11 @@ import { outboxCountFor } from "../../../app/outbox";
 import { useRedditSwitch } from "../../useRedditSwitch";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 
-/** "u/alice" (Reddit) or "alice@lemmy.world" (Lemmy). */
+/** "u/alice", "alice@lemmy.world" or "alice on Hacker News". */
 export function accountHandle(a: AccountRef): string {
-  return a.source === "reddit"
-    ? `u/${a.username}`
+  if (a.source === "reddit") return `u/${a.username}`;
+  return a.source === "hn"
+    ? `${a.username} on ${sourceName(a.source)}`
     : `${a.username}@${a.instance}`;
 }
 
@@ -44,7 +46,7 @@ interface Menu {
  * device (one active; switch / sign in again / remove), then one row per
  * Lemmy instance you browse (signed in or guest). Tapping a row opens its
  * actions; "Add Lemmy instance…" validates the server before saving it (S9).
- * Hacker News has no accounts here, only whether you want it.
+ * Hacker News is whether you want it, and an account to vote and reply with.
  */
 export function AccountsPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
@@ -73,7 +75,9 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
 
   const logout = (account: AccountRef) => {
     const lines = [
-      `${account.instance} stays in your list, and you read it as a guest.`,
+      account.source === "hn"
+        ? "You can still read everything there."
+        : `${account.instance} stays in your list, and you read it as a guest.`,
       queuedLine(account.id),
     ];
     Alert.alert(
@@ -300,6 +304,50 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     setMenu({ title: a.instance, items });
   };
 
+  const hn = manager.hn();
+  const hnLapsed = hn && manager.lapsedOn(hn);
+  const hnGuest = !hn || hn.account.isGuest;
+  const openHn = () => {
+    if (hnGuest && !hnLapsed) {
+      requestLogin("hn");
+      return;
+    }
+    const items: ActionItem[] = hnGuest
+      ? [
+          {
+            label: "Sign in again",
+            icon: "log-in-outline",
+            subtitle: "Its session ended",
+            onPress: () => requestLogin("hn"),
+          },
+          {
+            label: `Forget ${hnLapsed!.username}`,
+            icon: "person-remove-outline",
+            subtitle: "You keep reading as a guest",
+            onPress: () =>
+              void manager.forgetLapsed(hnLapsed).finally(bumpAccountVersion),
+          },
+        ]
+      : [
+          {
+            label: "View profile",
+            icon: "person-circle-outline",
+            onPress: () =>
+              navigation.navigate("Profile", {
+                userId: hn.account.id,
+                source: "hn",
+                handle: hn.account.username,
+              }),
+          },
+          {
+            label: `Sign out ${hn.account.username}`,
+            icon: "log-out-outline",
+            onPress: () => logout(hn.account),
+          },
+        ];
+    setMenu({ title: sourceName("hn"), items });
+  };
+
   return (
     <SettingsPageLayout
       title="Accounts & Instances"
@@ -433,7 +481,10 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
 
-      <SettingsGroup footer="Read-only, no account needed. Finding discussions sends the address of each link post you open to Hacker News' search, hn.algolia.com. NSFW posts are left out.">
+      <SettingsGroup
+        header="Hacker News"
+        footer="Reading needs no account. Sign in to upvote and reply. Finding discussions sends the address of each link post you open to Hacker News' search, hn.algolia.com. NSFW posts are left out."
+      >
         <ToggleRow
           label="Hacker News"
           hint="In the community drawer and in search"
@@ -443,6 +494,27 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           onChange={(v) => set({ hackerNews: v })}
           testID="settings-hacker-news"
         />
+        {hn && (settings.hackerNews || !hnGuest || hnLapsed) ? (
+          <ListRow
+            icon="person-circle-outline"
+            title="Account"
+            subtitle={hnLapsed ? "Session expired — sign in again" : undefined}
+            value={
+              hnLapsed?.username ?? (hnGuest ? "Sign in" : hn.account.username)
+            }
+            accessory="chevron"
+            accessibilityLabel={
+              hnLapsed
+                ? `Hacker News account, ${hnLapsed.username}, session expired`
+                : hnGuest
+                  ? "Sign in to Hacker News"
+                  : `Hacker News account, signed in as ${hn.account.username}`
+            }
+            hint={hnGuest && !hnLapsed ? undefined : "Opens account actions"}
+            onPress={openHn}
+            testID="account-hn"
+          />
+        ) : null}
         <ToggleRow
           label="Show in the All feed"
           hint="Mixes its front page into All and Subscribed"

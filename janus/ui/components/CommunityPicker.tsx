@@ -42,6 +42,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { IconButton } from "./IconButton";
 import { JText } from "./JText";
 import { showToast } from "./Toast";
+import { hasHome } from "../../core/adapter";
 
 /** The user's selection: a community, the default feed (null), or the subscribed home. */
 export type CommunitySelection = Community | null | "subscribed";
@@ -243,7 +244,7 @@ export function CommunityPicker({
 
   const toggleFollow = async (community: Community) => {
     const adapter = adapterForEntity(community);
-    if (adapter.account.isGuest) return;
+    if (!hasHome(adapter)) return;
     const next = !isFollowing(community.id);
     const set = (v: boolean) =>
       setOverrides((prev) => new Map(prev).set(community.id, v));
@@ -306,7 +307,7 @@ export function CommunityPicker({
       );
     }
     const following = isFollowing(com.id);
-    const canFollow = !adapterForEntity(com).account.isGuest;
+    const canFollow = hasHome(adapterForEntity(com));
     // A glyph on bg: the contrast-safe text tokens (A13).
     const sourceTint = sourceInk(c, com.source);
     return (

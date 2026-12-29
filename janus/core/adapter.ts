@@ -1,13 +1,15 @@
 /**
  * SourceAdapter — the single contract every backend implements. RedditAdapter
- * (wrapping Hydra), LemmyAdapter (porting Voyager) and HnAdapter (read-only:
- * its writes throw CapabilityError) all implement this. The
+ * (wrapping Hydra), LemmyAdapter (porting Voyager) and HnAdapter (which
+ * votes and replies; its other writes throw CapabilityError) all implement this. The
  * UI shell and state layer NEVER import Reddit/Lemmy clients directly — only this.
  *
  * Account model (decided after the Phase-0 spike): an adapter instance is bound
  * to a SOURCE with at most one ACTIVE account. iOS cannot reliably set
  * per-request Cookie headers, so two live Reddit sessions can't coexist; Reddit
- * account switches are a serial swap handled by the AccountManager. Cross-source
+ * account switches are a serial swap handled by the AccountManager. (Hacker
+ * News has one account, whose cookie goes in a header with the shared jar
+ * left out of the request: see sources/hn/site.ts.) Cross-source
  * concurrency (one Reddit + one Lemmy active at once) IS supported because they
  * use different hosts/transports.
  */
@@ -34,7 +36,11 @@ import type { JanusId, SourceKind } from "./ids";
 import { JanusError } from "./errors";
 import type { Page, PageRequest } from "./pagination";
 import type { Vote } from "./vote";
-import type { SourceCapabilities, TimeWindow } from "./capabilities";
+import {
+  sourceCan,
+  type SourceCapabilities,
+  type TimeWindow,
+} from "./capabilities";
 
 // ---------------------------------------------------------------------------
 // Auth / accounts
@@ -65,7 +71,9 @@ export type AccountRestriction =
 /** Opaque secret bundle, persisted to the device Keychain by the shell. */
 export type SecretBundle =
   | { source: "reddit"; sessionCookie: string; modhash?: string }
-  | { source: "lemmy"; jwt: string };
+  | { source: "lemmy"; jwt: string }
+  /** The value of news.ycombinator.com's `user` cookie. */
+  | { source: "hn"; cookie: string };
 
 /** Reddit needs a WebView; Lemmy completes inline. */
 export type LoginChallenge =
@@ -569,3 +577,11 @@ export interface SourceAdapter {
    */
   findByUrl?(address: string): Promise<Post[]>;
 }
+
+/**
+ * Signed in where the account keeps something: follows, saves, blocks, an
+ * inbox. Not Hacker News, whose account is only for voting and replying.
+ */
+export const hasHome = (
+  a: Pick<SourceAdapter, "account" | "capabilities">,
+): boolean => !a.account.isGuest && sourceCan(a.capabilities, "account");

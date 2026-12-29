@@ -116,17 +116,27 @@ export interface SourceCapabilities {
    */
   imageTypes?: readonly string[];
   /**
-   * What a read-only source (Hacker News) hasn't got. Absent means yes, so
-   * only such a source says anything here; ask with {@link sourceCan}. The
+   * What a source that does less (Hacker News) hasn't got. Absent means yes,
+   * so only such a source says anything here; ask with {@link sourceCan}. The
    * UI leaves the control out rather than showing one that can't work.
    */
-  /** Signing in, and what an account keeps: follows, saves, blocks, inbox. */
+  /**
+   * An account keeps things there: follows, saves, blocks, an inbox. You can
+   * sign in to Hacker News too, but only to vote and reply.
+   */
   supportsAccounts?: boolean;
   supportsVoting?: boolean;
   /** Replying to a post or a comment. */
   supportsCommenting?: boolean;
   /** Submitting a new post. */
   supportsPosting?: boolean;
+  /** Changing or deleting what you wrote. */
+  supportsEditing?: boolean;
+  /**
+   * A post or comment older than this takes no more replies (Hacker News:
+   * two weeks). Absent where age doesn't matter, or the item itself says.
+   */
+  repliesCloseAfterMs?: number;
 }
 
 const ACTION_FLAG = {
@@ -134,6 +144,7 @@ const ACTION_FLAG = {
   vote: "supportsVoting",
   comment: "supportsCommenting",
   post: "supportsPosting",
+  edit: "supportsEditing",
 } as const;
 
 /** Whether a source has something at all, signed in or not. */

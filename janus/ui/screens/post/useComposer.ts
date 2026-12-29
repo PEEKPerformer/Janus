@@ -4,7 +4,7 @@ import {
   type SourceAdapter,
 } from "../../../core/adapter";
 import type { Comment, Post, RichText } from "../../../core/model";
-import type { JanusId, SourceKind } from "../../../core/ids";
+import { sourceName, type JanusId, type SourceKind } from "../../../core/ids";
 import { trackError } from "../../../app/analytics";
 import { draftKeys } from "../../../app/drafts";
 import { playHaptic } from "../../haptics";
@@ -51,6 +51,7 @@ export function useComposer({
   post,
   adapter,
   replyBlockedReason,
+  closedByAge,
   requestLogin,
   onPosted,
   onEditedComment,
@@ -61,6 +62,8 @@ export function useComposer({
   adapter: SourceAdapter;
   /** Why replies are closed ("This thread is locked"), or null if open. */
   replyBlockedReason: string | null;
+  /** The source takes no more replies to something this old. */
+  closedByAge?: (item: Pick<Post | Comment, "createdAt">) => boolean;
   requestLogin: (s: SourceKind) => void;
   /** A reply landed: merge it into the thread, scroll to + flash it (W32). */
   onPosted: (created: Comment) => void;
@@ -79,6 +82,10 @@ export function useComposer({
         toastFailed(replyBlockedReason);
         return;
       }
+      if (closedByAge?.(target ?? post)) {
+        toastFailed(`Too old. ${sourceName(post.source)} has closed replies`);
+        return;
+      }
       if (guest) {
         toastSignIn("Sign in to comment", post.source, requestLogin);
         return;
@@ -94,7 +101,7 @@ export function useComposer({
         draftKey: draftKeys.reply(targetId),
       });
     },
-    [replyBlockedReason, guest, post.id, post.source, requestLogin],
+    [replyBlockedReason, closedByAge, guest, post, requestLogin],
   );
 
   const startEditComment = useCallback((comment: Comment, body: RichText) => {

@@ -72,6 +72,7 @@ import { cardKey } from "../../app/crosspostCollapse";
 import { isPostSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
 import { InboxDigestCard } from "../components/InboxDigestCard";
+import { hasHome } from "../../core/adapter";
 
 /**
  * The feed: the root "Feed" route (drawer, scopes, promos) and a pushed
@@ -487,7 +488,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
       ctx.lemmyAdapters.some((a) => !a.account.isGuest)) &&
     (!communityAdapter || sourceCan(communityAdapter.capabilities, "post"));
   const composePreset =
-    community && !communityAdapter!.account.isGuest ? community : undefined;
+    community && hasHome(communityAdapter!) ? community : undefined;
   // X22: room under the last card for the compose FAB (56pt + 20pt offset).
   const bottomInset = insets.bottom + (canCompose ? 96 : 24);
 

@@ -22,8 +22,8 @@ import React, {
 } from "react";
 import type { SourceAdapter } from "../core/adapter";
 import {
-  isAccountSource,
   parseId,
+  sourceName,
   type AccountSource,
   type JanusId,
   type SourceKind,
@@ -73,7 +73,10 @@ interface AdapterContextValue {
     source: SourceKind;
     instance: string;
   }) => SourceAdapter;
-  /** Every signed-in identity (the ACTIVE Reddit account + each Lemmy instance). */
+  /**
+   * Every signed-in identity: the ACTIVE Reddit account, one per Lemmy
+   * instance, and Hacker News'.
+   */
   accounts: ReturnType<AccountManager["accounts"]>;
   /** Every stored Reddit account (one active), in switcher order. */
   redditAccounts: RedditAccountEntry[];
@@ -87,7 +90,7 @@ interface AdapterContextValue {
   /** "all" = unified feed; otherwise scoped to one source. */
   feedScope: FeedScope;
   setFeedScope: (s: FeedScope) => void;
-  loginSource: AccountSource | null;
+  loginSource: SourceKind | null;
   /** Where a Lemmy sign-in was asked for; undefined is the focused server. */
   loginInstance: string | undefined;
   /**
@@ -95,7 +98,6 @@ interface AdapterContextValue {
    * server; nothing else about the app changes unless the login succeeds.
    * Something refused for want of a session passes the server that refused:
    * the password typed next goes to whichever one the login opens on.
-   * Does nothing for a source without accounts (Hacker News).
    */
   requestLogin: (s: SourceKind, instance?: string) => void;
   /**
@@ -149,7 +151,7 @@ export function AdapterProvider({
     useState<AccountSource>(initialSource);
   const [feedScope, setFeedScopeState] = useState<FeedScope>(initialScope);
   const [login, setLogin] = useState<{
-    source: AccountSource;
+    source: SourceKind;
     instance?: string;
   } | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
@@ -228,7 +230,11 @@ export function AdapterProvider({
       return {
         id: a.account.id,
         label:
-          source === "reddit" ? `u/${username}` : `${username}@${instance}`,
+          source === "reddit"
+            ? `u/${username}`
+            : source === "hn"
+              ? `${username} on ${sourceName(source)}`
+              : `${username}@${instance}`,
       };
     });
     return () => setOutboxAccountResolver(null);
@@ -274,9 +280,7 @@ export function AdapterProvider({
       setFeedScope,
       loginSource: login?.source ?? null,
       loginInstance: login?.instance,
-      requestLogin: (source, instance) => {
-        if (isAccountSource(source)) setLogin({ source, instance });
-      },
+      requestLogin: (source, instance) => setLogin({ source, instance }),
       addLemmyAccount: () => {
         const guest = [lemmy, ...manager.lemmyAdapters()].find(
           (a) => a?.account.isGuest,

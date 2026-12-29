@@ -74,6 +74,7 @@ import { AiLensChip } from "../components/AiLensChip";
 import { chipLabelFor } from "../../app/aiLensPolicy";
 import { subjectFromComment, subjectFromPost } from "../../app/aiLensAutoMute";
 import { useScrollOdometer } from "../useScrollOdometer";
+import { hasHome } from "../../core/adapter";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
@@ -322,15 +323,16 @@ export function ProfileScreen({ route, navigation }: Props) {
     );
 
   // Can message/block only when signed in and not viewing your own profile.
-  const canInteract = !adapter.account.isGuest && adapter.account.id !== userId;
+  const canInteract = hasHome(adapter) && adapter.account.id !== userId;
   // Your own saved items are private — only show the Saved tab on your profile.
   const isOwnProfile =
     !adapter.account.isGuest && adapter.account.id === userId;
-  const TABS = !isOwnProfile
-    ? BASE_TABS
-    : adapter.getOwnPosts
-      ? [...BASE_TABS, SAVED_TAB, ...OWN_LIST_TABS]
-      : [...BASE_TABS, SAVED_TAB];
+  const TABS =
+    !isOwnProfile || !hasHome(adapter)
+      ? BASE_TABS
+      : adapter.getOwnPosts
+        ? [...BASE_TABS, SAVED_TAB, ...OWN_LIST_TABS]
+        : [...BASE_TABS, SAVED_TAB];
   // More than fit side by side: they keep their own width and scroll.
   const tabsScroll = TABS.length > BASE_TABS.length + 1;
   const [dmOpen, setDmOpen] = useState(false);

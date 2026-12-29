@@ -1,7 +1,8 @@
 /**
- * HnAdapter — Hacker News behind the SourceAdapter contract, read-only. The
- * site's API has no accounts, so everything that needs one either answers
- * "nothing" (an inbox, follows) or throws CapabilityError (a vote, a reply);
+ * HnAdapter — Hacker News behind the SourceAdapter contract. Signed in, it
+ * votes and replies through the site's own pages (./site.ts). An account has
+ * nothing more here, so the rest of what one can do elsewhere either answers
+ * "nothing" (an inbox, follows) or throws CapabilityError (a save, a post);
  * the UI asks the capabilities first and never offers those.
  *
  * Where the data comes from, and why from two places, is in ./api.ts.
@@ -11,6 +12,7 @@ import type {
   AccountRef,
   FeedQuery,
   LoginChallenge,
+  LoginInput,
   ResolvedRemote,
   SearchKind,
   SecretBundle,
@@ -35,9 +37,11 @@ import { hangContinuation } from "../../core/comment-tree";
 import {
   CapabilityError,
   NetworkError,
+  NotAuthenticatedError,
   NotFoundError,
   RateLimitError,
 } from "../../core/errors";
+import { Vote } from "../../core/vote";
 import {
   HnApi,
   type AlgoliaHit,
@@ -50,6 +54,7 @@ import {
 import { HN_CAPABILITIES } from "./capabilities";
 import {
   HN_INSTANCE,
+  HN_LOGIN_URL,
   HN_SECTIONS,
   hnId,
   hnNumber,
@@ -57,6 +62,8 @@ import {
   type HnSectionId,
 } from "./ids";
 import { parseHnUrl } from "./links";
+import { HnSite, nameInCookie, type FetchSite } from "./site";
+import { toHnText } from "./text";
 import {
   commentOfHit,
   flattenTree,
@@ -77,6 +84,9 @@ const MAX_PAGE = 50;
  * once every source has answered, and this one is the garnish.
  */
 const MERGED_WAIT_MS = 6000;
+
+/** How long a thread waits for its page on the site to say what you voted. */
+const VOTES_WAIT_MS = 3000;
 
 /** Rankings kept, so page two continues the list that page one came from. */
 const MAX_RANKINGS = 8;
@@ -103,13 +113,23 @@ const WINDOW_SECONDS: Record<Exclude<TimeWindow, "all">, number> = {
   year: 365 * 86_400,
 };
 
-const GUEST: AccountRef = {
-  id: hnId("user", "__guest__"),
+const accountOf = (username: string): AccountRef => ({
+  id: hnId("user", username),
   source: "hn",
   instance: HN_INSTANCE,
-  username: "Guest",
+  username,
+  isGuest: false,
+});
+
+const GUEST: AccountRef = {
+  ...accountOf("Guest"),
+  id: hnId("user", "__guest__"),
   isGuest: true,
 };
+
+/** Nobody can sign in where there's no site to ask (some tests). */
+const NO_SITE: FetchSite = () =>
+  Promise.reject(new CapabilityError("signing in"));
 
 function since(window: TimeWindow | undefined): number | undefined {
   if (!window || window === "all") return undefined;
@@ -152,30 +172,66 @@ const pageSize = (page?: PageRequest): number =>
 export class HnAdapter implements SourceAdapter {
   readonly source = "hn" as const;
   readonly instance = HN_INSTANCE;
-  readonly account = GUEST;
+  account: AccountRef = GUEST;
   readonly capabilities = HN_CAPABILITIES;
 
   private readonly fetchJson: FetchJson;
   private readonly api: HnApi;
+  private readonly site: HnSite;
+  /** A caller nobody is waiting for: it needn't know what you voted. */
+  private readonly inBackground: boolean = false;
   /** Lists by "<section>-<n>", oldest first: see {@link ranking}. */
   private readonly rankings = new Map<string, number[]>();
   private rankingSeq = 0;
   /** Who posted each thread that was read, to mark their later replies. */
   private readonly posters = new Map<number, string>();
 
-  constructor(deps: { fetchJson: FetchJson }) {
+  private readonly onWrite: (op: "vote" | "reply", code?: string) => void;
+
+  constructor(deps: {
+    fetchJson: FetchJson;
+    fetchSite?: FetchSite;
+    /** Hears how each write went; `code` is the error's class. */
+    onWrite?: (op: "vote" | "reply", code?: string) => void;
+  }) {
+    this.onWrite = deps.onWrite ?? (() => {});
     this.fetchJson = deps.fetchJson;
     this.api = new HnApi(deps.fetchJson);
+    this.site = new HnSite(deps.fetchSite ?? NO_SITE);
   }
 
   /**
    * This adapter with every request tagged `priority` (a budget tier). A live
    * view sharing all state, for background callers.
-   */ withPriority(priority: RequestPriority): this {
+   */
+  withPriority(priority: RequestPriority): this {
     const api = new HnApi((url, init) =>
       this.fetchJson(url, { ...init, priority: init?.priority ?? priority }),
     );
-    return priorityView(this, "api", api);
+    return priorityView(
+      priorityView(this, "api", api),
+      "inBackground",
+      priority === "background",
+    );
+  }
+
+  /** `item` with your vote on it, as far as it's known. */
+  private mine<T extends Post | Comment>(item: T): T {
+    const userVote = this.site.voteOn(hnNumber(item.id));
+    return userVote ? { ...item, userVote } : item;
+  }
+
+  /**
+   * Learn what you voted on in a thread. It's one more request, to a site
+   * that can be slow, so the thread goes on without it after a while; a vote
+   * looks again for itself.
+   */
+  private async learnVotes(id: number, init: FetchJsonInit): Promise<void> {
+    if (!this.site.reader || this.inBackground) return;
+    await within(
+      VOTES_WAIT_MS,
+      this.site.learnVotes(id, { priority: "visible", ...init }),
+    ).catch(() => {});
   }
 
   // --- Feeds ------------------------------------------------------------------
@@ -264,7 +320,10 @@ export class HnAdapter implements SourceAdapter {
       }),
     );
     if (!found.size && failure) throw asError(failure);
-    return ids.flatMap((id) => found.get(id) ?? []);
+    return ids.flatMap((id) => {
+      const post = found.get(id);
+      return post ? [this.mine(post)] : [];
+    });
   }
 
   /** The most upvoted stories of a stretch of time, which the site lacks. */
@@ -282,7 +341,10 @@ export class HnAdapter implements SourceAdapter {
       },
       { signal: page.signal },
     );
-    return { items: postsOfHits(res.hits), nextCursor: nextPage(res) };
+    return {
+      items: postsOfHits(res.hits).map((p) => this.mine(p)),
+      nextCursor: nextPage(res),
+    };
   }
 
   async getPost(id: JanusId): Promise<Post> {
@@ -293,12 +355,12 @@ export class HnAdapter implements SourceAdapter {
     } catch (e) {
       if (isFinal(e)) throw e;
       const [post] = postsOfHits(await this.api.posts([n]));
-      if (post) return post;
+      if (post) return this.mine(post);
       throw e;
     }
     const story = storyOfItem(item);
     if (!story) throw new NotFoundError("That post is gone from Hacker News.");
-    return toPost(story);
+    return this.mine(toPost(story));
   }
 
   /**
@@ -329,11 +391,23 @@ export class HnAdapter implements SourceAdapter {
     opts: { parentId?: JanusId; sort?: string } & PageRequest,
   ): Promise<Page<Comment>> {
     const init = { signal: opts.signal };
-    if (opts.parentId)
-      return {
-        items: await this.conversation(postId, hnNumber(opts.parentId), init),
-      };
     const root = hnNumber(postId);
+    const shown = opts.parentId ? hnNumber(opts.parentId) : root;
+    const [items] = await Promise.all([
+      opts.parentId
+        ? this.conversation(postId, shown, init)
+        : this.thread(postId, root, opts.sort, init),
+      this.learnVotes(shown, init),
+    ]);
+    return { items: items.map((c) => this.mine(c)) };
+  }
+
+  private async thread(
+    postId: JanusId,
+    root: number,
+    sort: string | undefined,
+    init: FetchJsonInit,
+  ): Promise<Comment[]> {
     const [bulk, official] = await Promise.allSettled([
       this.api.tree(root, init),
       this.api.item(root, init),
@@ -343,7 +417,7 @@ export class HnAdapter implements SourceAdapter {
     if (bulk.status === "rejected") {
       if (isFinal(bulk.reason) || !item) throw asError(bulk.reason);
       this.notePoster(root, item.by);
-      return { items: await this.readSingly(postId, kids, 0, undefined, init) };
+      return this.readSingly(postId, kids, 0, undefined, init);
     }
     const tree = bulk.value;
     this.notePoster(root, tree.author ?? item?.by);
@@ -355,14 +429,10 @@ export class HnAdapter implements SourceAdapter {
       byRank(children, kids),
       0,
       undefined,
-      opts.sort === "new"
-        ? newestFirst
-        : opts.sort === "old"
-          ? oldestFirst
-          : undefined,
+      sort === "new" ? newestFirst : sort === "old" ? oldestFirst : undefined,
     );
     const op = this.posters.get(root);
-    return { items: replies.map((r) => toComment(r, postId, op)) };
+    return replies.map((r) => toComment(r, postId, op));
   }
 
   /**
@@ -529,7 +599,7 @@ export class HnAdapter implements SourceAdapter {
     const rest = more.ids.slice(MAX_MORE);
     if (rest.length)
       hangContinuation(out, { kind: "hn", ids: rest, depth: more.depth });
-    return out;
+    return out.map((c) => this.mine(c));
   }
 
   // --- Sections, standing in for communities -----------------------------------
@@ -637,7 +707,7 @@ export class HnAdapter implements SourceAdapter {
     const items = res.hits.flatMap((hit): (Post | Comment)[] => {
       const story = storyOfHit(hit);
       const found = story ? toPost(story) : commentOfHit(hit);
-      return found ? [found] : [];
+      return found ? [this.mine(found)] : [];
     });
     return { items, nextCursor: nextPage(res) };
   }
@@ -684,7 +754,103 @@ export class HnAdapter implements SourceAdapter {
     return at.id;
   }
 
-  // --- What only an account has ---------------------------------------------------
+  // --- Your account -------------------------------------------------------------
+
+  async beginLogin(): Promise<LoginChallenge> {
+    return {
+      mode: "webview",
+      url: HN_LOGIN_URL,
+      successCookieName: "user",
+    };
+  }
+
+  async completeLogin(
+    input: LoginInput,
+  ): Promise<{ account: AccountRef; secret: SecretBundle }> {
+    if (input.mode !== "webview") throw new CapabilityError("a password");
+    const cookie = input.capturedCookie;
+    const account = await this.signIn(cookie);
+    return { account, secret: { source: "hn", cookie } };
+  }
+
+  async restore(secret: SecretBundle): Promise<AccountRef> {
+    return this.signIn(cookieOf(secret));
+  }
+
+  /** Ask whose session `cookie` is, and go on as them. */
+  private async signIn(cookie: string): Promise<AccountRef> {
+    const before = this.account;
+    const { name, upvoted } = await this.site.whoIs(cookie);
+    // Signed in or out by hand while this was asked: that stands.
+    if (this.account !== before) return this.account;
+    this.site.signIn(cookie, name);
+    this.site.noteUpvoted(upvoted);
+    if (before.isGuest || before.username !== name)
+      this.account = accountOf(name);
+    return this.account;
+  }
+
+  restoreOffline(secret: SecretBundle, account: AccountRef): AccountRef {
+    const cookie = cookieOf(secret);
+    if (!nameInCookie(cookie)) throw new NotAuthenticatedError();
+    this.site.signIn(cookie, account.username);
+    this.account = accountOf(account.username);
+    return this.account;
+  }
+
+  async logout(): Promise<void> {
+    this.site.signOut();
+    this.account = GUEST;
+  }
+
+  /** Nobody can downvote a post, and few a comment: it takes 500 karma. */
+  async getDownvotesEnabled(): Promise<boolean> {
+    return false;
+  }
+
+  async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
+    if (vote === Vote.Down) throw new CapabilityError("downvoting");
+    await this.told("vote", this.site.vote(hnNumber(target), vote));
+    return { userVote: vote };
+  }
+
+  private async told<T>(op: "vote" | "reply", work: Promise<T>): Promise<T> {
+    try {
+      const done = await work;
+      this.onWrite(op);
+      return done;
+    } catch (e) {
+      this.onWrite(op, e instanceof Error ? e.name : "Error");
+      throw e;
+    }
+  }
+
+  async submitComment(input: {
+    parentId: JanusId;
+    postId: JanusId;
+    markdown: string;
+  }): Promise<Comment> {
+    const parent = hnNumber(input.parentId);
+    const made = await this.told(
+      "reply",
+      this.site.reply(parent, toHnText(input.markdown)),
+    );
+    return toComment(
+      {
+        id: made.id,
+        author: made.by,
+        html: made.html,
+        at: Math.floor(Date.now() / 1000),
+        parent: input.parentId === input.postId ? undefined : parent,
+        depth: 0,
+        below: 0,
+      },
+      input.postId,
+      this.posters.get(hnNumber(input.postId)),
+    );
+  }
+
+  // --- What an account here hasn't got ------------------------------------------
 
   async getUnreadCount(): Promise<number> {
     return 0;
@@ -700,31 +866,11 @@ export class HnAdapter implements SourceAdapter {
   }
   async markRead(): Promise<void> {}
   async markAllRead(): Promise<void> {}
-  async logout(): Promise<void> {}
-
-  async beginLogin(): Promise<LoginChallenge> {
-    throw new CapabilityError("signing in");
-  }
-  async completeLogin(): Promise<{
-    account: AccountRef;
-    secret: SecretBundle;
-  }> {
-    throw new CapabilityError("signing in");
-  }
-  async restore(): Promise<AccountRef> {
-    return this.account;
-  }
-  async vote(): Promise<VoteResult> {
-    throw new CapabilityError("voting");
-  }
   async save(): Promise<void> {
     throw new CapabilityError("saving");
   }
   async submitPost(): Promise<Post> {
     throw new CapabilityError("posting");
-  }
-  async submitComment(): Promise<Comment> {
-    throw new CapabilityError("replying");
   }
   async editContent(): Promise<Post | Comment> {
     throw new CapabilityError("editing");
@@ -744,6 +890,11 @@ export class HnAdapter implements SourceAdapter {
   async sendMessage(): Promise<void> {
     throw new CapabilityError("messages");
   }
+}
+
+function cookieOf(secret: SecretBundle): string {
+  if (secret.source !== "hn") throw new NotAuthenticatedError();
+  return secret.cookie;
 }
 
 const newestFirst = (a: AlgoliaItem, b: AlgoliaItem) => b.id - a.id;

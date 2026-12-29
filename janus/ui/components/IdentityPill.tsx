@@ -24,13 +24,14 @@ import { ensureContrast, useTheme, withAlpha } from "../theme";
 import { isHttpUrl } from "../links";
 import { JText } from "./JText";
 import type { AccountRef } from "../../core/adapter";
+import { originName } from "../../core/ids";
 
 export function identityLabel(account: AccountRef): string {
   const instance = account.instance.replace(/^www\./, "");
   if (account.isGuest) return `Not signed in · ${instance}`;
   return account.source === "reddit"
     ? `u/${account.username}`
-    : `${account.username} · ${instance}`;
+    : `${account.username} · ${originName({ ...account, instance })}`;
 }
 
 export function IdentityPill({
@@ -47,7 +48,7 @@ export function IdentityPill({
   testID?: string;
 }) {
   const t = useTheme();
-  const brand = account.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const brand = t.colors[account.source];
   const ink = ensureContrast(brand, [t.colors.bgElevated, t.colors.card]);
   const dim = size === "md" ? 24 : 20;
   const label = identityLabel(account);
@@ -56,7 +57,7 @@ export function IdentityPill({
       ? `not signed in on ${account.instance}`
       : account.source === "reddit"
         ? `u/${account.username} on Reddit`
-        : `${account.username} on ${account.instance}`
+        : `${account.username} on ${originName(account)}`
   }`;
 
   const body = (

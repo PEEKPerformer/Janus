@@ -3,7 +3,7 @@ import { act, screen, fireEvent } from "@testing-library/react-native";
 import { QuickSwitchSheet } from "../components/QuickSwitchSheet";
 import { useAdapters } from "../AdapterContext";
 import { renderWithAdapters, makeAdapters } from "./testUtils";
-import { buildId } from "../../core/ids";
+import { buildId, type SourceKind } from "../../core/ids";
 
 const lemmyUser = {
   id: buildId({
@@ -22,7 +22,7 @@ function Harness({
   onAddAccount,
   onOpenSettings,
 }: {
-  onAddAccount: (s: "reddit" | "lemmy") => void;
+  onAddAccount: (s: SourceKind) => void;
   onOpenSettings?: () => void;
 }) {
   const [visible, setVisible] = useState(true);

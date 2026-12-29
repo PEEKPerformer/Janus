@@ -9,6 +9,8 @@ import type { HnExt } from "../../core/model";
 /** Hacker News has one host, so its ids all carry this one. */
 export const HN_INSTANCE = "news.ycombinator.com";
 export const HN_ORIGIN = `https://${HN_INSTANCE}`;
+/** Where you sign in, and create an account. */
+export const HN_LOGIN_URL = `${HN_ORIGIN}/login?goto=news`;
 /** The site's name, as cards and headers say it. */
 export const HN_NAME = "Hacker News";
 
@@ -129,6 +131,11 @@ export function inHnSection(
     return story === section.id;
   return true;
 }
+
+/** A job ad: the site takes no votes on it, and no comments. */
+export const isJobAd = (post: {
+  ext?: { source: string; story?: HnExt["story"] };
+}): boolean => post.ext?.source === "hn" && post.ext.story === "job";
 
 export const hnSectionUrl = (id: string): string =>
   `${HN_ORIGIN}/${hnSection(id)?.path ?? ""}`;

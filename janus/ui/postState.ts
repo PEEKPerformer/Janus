@@ -25,6 +25,7 @@ import { announce, isScreenReaderOn } from "./a11y";
 import { showToast } from "./components/Toast";
 import { useQueuedVote } from "./outboxPending";
 import { nextVote } from "./swipeVote";
+import { voteFailedMessage } from "./writeErrors";
 
 /**
  * What you've done with a post, for the screens: hooks that keep a card
@@ -92,7 +93,7 @@ export async function voteOnPost(
   const sending = castPostVote(adapter, post, next);
   if (isScreenReaderOn()) announce(voteWord(next, prev));
   const outcome = await sending;
-  if (outcome.status === "failed") failed("Couldn't vote — try again");
+  if (outcome.status === "failed") failed(voteFailedMessage(outcome.error));
   return outcome;
 }
 

@@ -13,6 +13,7 @@ export function VoteControl({
   score,
   userVote,
   scoreHidden,
+  scoreless = false,
   onVote,
   layout = "horizontal",
   size = iconSize.md,
@@ -24,6 +25,8 @@ export function VoteControl({
   score: number;
   userVote: Vote;
   scoreHidden?: boolean;
+  /** There never is a score to show (a Hacker News comment): only arrows. */
+  scoreless?: boolean;
   onVote: (next: Vote) => void;
   layout?: "horizontal" | "vertical";
   /** Icon size (default 20; comments use a smaller control). */
@@ -87,16 +90,18 @@ export function VoteControl({
         </Animated.View>
       </Pressable>
       <View style={dim}>
-        <Text
-          style={[t.type.meta, styles.score, { color: scoreColor }]}
-          accessibilityLabel={`${
-            scoreHidden
-              ? "Score hidden"
-              : `Score ${spokenQuantity(score, "point")}`
-          }${pending ? ", vote pending" : ""}`}
-        >
-          {display}
-        </Text>
+        {scoreless ? null : (
+          <Text
+            style={[t.type.meta, styles.score, { color: scoreColor }]}
+            accessibilityLabel={`${
+              scoreHidden
+                ? "Score hidden"
+                : `Score ${spokenQuantity(score, "point")}`
+            }${pending ? ", vote pending" : ""}`}
+          >
+            {display}
+          </Text>
+        )}
         {pending ? (
           <Icon
             testID="vote-pending"

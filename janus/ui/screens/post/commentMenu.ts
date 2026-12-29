@@ -33,6 +33,8 @@ export interface CommentMenuState {
   hasText: boolean;
   /** The site's name, when it can't be voted or replied to from here. */
   site?: string;
+  /** The site's name, when what you wrote can only be changed there. */
+  editSite?: string;
 }
 
 export interface CommentMenuHandlers {
@@ -163,7 +165,14 @@ export function commentMenuItems(
         onPress: () => on.muteAuthor(comment),
       });
   }
-  if (s.isOwn) {
+  if (s.isOwn && s.editSite)
+    items.push({
+      label: `Edit on ${s.editSite}`,
+      icon: "open-outline",
+      subtitle: "Or delete it there",
+      onPress: () => on.openSite(comment),
+    });
+  else if (s.isOwn) {
     items.push({
       label: "Edit comment",
       icon: "create-outline",

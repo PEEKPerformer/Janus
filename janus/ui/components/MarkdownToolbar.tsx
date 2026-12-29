@@ -4,6 +4,7 @@ import { MaterialCommunityIcons, Ionicons } from "@expo/vector-icons";
 import { useTheme, withAlpha } from "../theme";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
 import type { FormatAction } from "../markdownEditor";
+import type { SourceKind } from "../../core/ids";
 
 type McIcon = keyof typeof MaterialCommunityIcons.glyphMap;
 
@@ -33,6 +34,19 @@ const MORE: {
   { action: "heading", icon: "text-outline", label: "Heading" },
   { action: "code", icon: "code-outline", label: "Inline code" },
   { action: "codeblock", icon: "code-slash-outline", label: "Code block" },
+];
+
+/**
+ * What Hacker News can show, once sources/hn/text.ts has put it in the
+ * site's own marks. Bold comes out as italics there, so it isn't offered.
+ */
+const HN_TOOLS: readonly FormatAction[] = [
+  "italic",
+  "link",
+  "quote",
+  "bullet",
+  "numbered",
+  "codeblock",
 ];
 
 const BTN = 44;
@@ -66,6 +80,7 @@ export function MarkdownToolbar({
   onTogglePreview,
   previewing,
   trailing,
+  source,
 }: {
   onFormat: (action: FormatAction) => void;
   /** Shown only when the instance has custom emoji (e.g. hexbear). */
@@ -75,10 +90,14 @@ export function MarkdownToolbar({
   onTogglePreview?: () => void;
   previewing: boolean;
   trailing?: React.ReactNode;
+  /** Where it's going: Hacker News is offered only what it can show. */
+  source?: SourceKind;
 }) {
   const t = useTheme();
   const [moreOpen, setMoreOpen] = useState(false);
   const [overflow, setOverflow] = useState({ content: 0, viewport: 0, x: 0 });
+  const works = (tool: { action: FormatAction }) =>
+    source !== "hn" || HN_TOOLS.includes(tool.action);
   const showFade =
     overflow.content > overflow.viewport + 2 &&
     overflow.x + overflow.viewport < overflow.content - 2;
@@ -156,7 +175,7 @@ export function MarkdownToolbar({
           }}
           scrollEventThrottle={64}
         >
-          {PRIMARY.map((a) =>
+          {PRIMARY.filter(works).map((a) =>
             btn(a.action, mc(a.icon), a.label, () => onFormat(a.action), {
               disabled: previewing,
             }),
@@ -224,7 +243,7 @@ export function MarkdownToolbar({
       <ActionSheet
         visible={moreOpen}
         title="Formatting"
-        items={MORE.map((m) => ({
+        items={MORE.filter(works).map((m) => ({
           label: m.label,
           icon: m.icon,
           onPress: () => onFormat(m.action),

@@ -48,6 +48,8 @@
  *                            cancelled|gave_up), page (the login page said
  *                            who signed in; never who), code (what each
  *                            route answered: "app:edge_block json:forbidden")
+ *   hn_account               op (sign_in|vote|reply), outcome (ok|failed),
+ *                            code (the error's class; never who, or on what)
  *   ai_lens_ready            backend, coreml_skip, coreml_crashes, sha (model)
  *   ai_verdict               index, confidence_bucket, trigger, surface
  *   ai_lens_judged (≤1/day)  posts, comments, judged, ai_share, too_short
@@ -122,6 +124,7 @@ export const EVENT_SCHEMA = {
   },
   reddit_route: { op: S, route: S, outcome: S, code: S },
   reddit_signin: { outcome: S, page: B, code: S },
+  hn_account: { op: S, outcome: S, code: S },
   ai_lens_ready: { backend: S, coreml_skip: S, coreml_crashes: N, sha: S },
   ai_verdict: { index: N, confidence_bucket: S, trigger: S, surface: S },
   ai_lens_judged: {

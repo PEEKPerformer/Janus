@@ -1,6 +1,7 @@
 /**
- * Hacker News in the UI: read-only, out of sight when it's switched off, and
- * never the reason another source's feed doesn't load. Served by demo mode's
+ * Hacker News in the UI: out of sight when it's switched off, never the
+ * reason another source's feed doesn't load, and with an account that votes
+ * and replies but has no follows, saves or inbox. Served by demo mode's
  * adapter, which is the real one over invented answers.
  */
 import React from "react";
@@ -28,6 +29,7 @@ import { moreLabel } from "../components/LoadMoreRow";
 import { FeedScreen } from "../screens/FeedScreen";
 import { PostScreen } from "../screens/PostScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
+import { AccountsPage } from "../screens/settings/AccountsPage";
 import { SearchScreen } from "../screens/SearchScreen";
 import { discussionsSubtitle } from "../screens/MergedDiscussionScreen";
 import { communityShareUrl } from "../screens/feed/constants";
@@ -37,7 +39,7 @@ import {
 } from "../screens/feed/moreMenu";
 import { deriveFeedLabels } from "../screens/feed/feedLabels";
 import { FEED_ROUTE_CAPS } from "../screens/feed/feedRoute";
-import { readOnlySwipe } from "../screens/post/readOnly";
+import { allowedSwipe } from "../screens/post/allowedSwipe";
 import { useThreadNavigation } from "../screens/post/useThreadNavigation";
 import { communityToAddress } from "../screens/settings/GroupDetailPage";
 import { DeepLinkHandler } from "../DeepLinkHandler";
@@ -118,6 +120,13 @@ const feed = (community?: Community) => (
         ? { key: "c", name: "Community", params: { community } }
         : mockRoute(undefined)) as never
     }
+  />
+);
+
+const thread = (post: Post) => (
+  <PostScreen
+    navigation={mockNavigation as never}
+    route={mockRoute({ post }) as never}
   />
 );
 
@@ -461,28 +470,34 @@ describe("a card", () => {
 });
 
 describe("a thread", () => {
-  const thread = (post: Post) => (
-    <PostScreen
-      navigation={mockNavigation as never}
-      route={mockRoute({ post }) as never}
-    />
-  );
-
-  it("shows its comments, and no way to vote or reply to one", async () => {
-    mount(thread(await topPost()), {
-      settings: { showCommentActionBar: true },
-    });
+  it("offers a guest who votes or replies the way to sign in", async () => {
+    let context: ReturnType<typeof useAdapters> | undefined;
+    const Probe = () => {
+      context = useAdapters();
+      return null;
+    };
+    mount(
+      <>
+        {thread(await topPost())}
+        <Probe />
+      </>,
+    );
     expect(await screen.findByText(/it was a pun about portals/)).toBeTruthy();
-    expect(screen.queryByLabelText(/upvote/i)).toBeNull();
-    expect(screen.queryByLabelText(/^Reply to/)).toBeNull();
-    // A comment's points are nobody's business there, so not "↑ •" either.
-    expect(screen.queryByText(/^↑ •/)).toBeNull();
-    expect(screen.getByText("↑ 512")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("post-reply"));
+    expect(await screen.findByText("Sign in to comment")).toBeTruthy();
+    fireEvent.press(screen.getAllByLabelText("Upvote")[0]);
+    expect(await screen.findByText("Sign in to vote")).toBeTruthy();
+    fireEvent.press(screen.getByText("Sign in"));
+    expect(context!.loginSource).toBe("hn");
+    // There's nowhere to save it to, signed in or not.
+    expect(screen.queryByLabelText("Save post")).toBeNull();
   });
 
-  it("has one way out for all of that: the site itself", async () => {
+  it("a job ad takes neither, and has the site itself instead", async () => {
     const browser = jest.spyOn(links, "openExternal").mockResolvedValue(true);
-    const post = await topPost();
+    const [post] = (
+      await hn.getFeed({ communityId: hnId("community", "jobs") }, {})
+    ).items;
     mount(thread(post));
     fireEvent.press(await screen.findByText("Open on Hacker News"));
     expect(browser).toHaveBeenLastCalledWith(postShareUrl(post), {
@@ -498,17 +513,19 @@ describe("a thread", () => {
   it("lets a swipe back start anywhere, unless a swipe right still folds", async () => {
     const fromAnywhere = () =>
       mockNavigation.setOptions.mock.lastCall?.[0].fullScreenGestureEnabled;
-    const post = await topPost();
-    mount(thread(post));
-    await screen.findByText(/it was a pun about portals/);
+    const [job] = (
+      await hn.getFeed({ communityId: hnId("community", "jobs") }, {})
+    ).items;
+    mount(thread(job));
+    await screen.findByText("Job ads don't take comments.");
     expect(fromAnywhere()).toBe(true);
     screen.unmount();
-    mount(thread(post), {
+    mount(thread(job), {
       settings: {
         commentSwipe: { ...DEFAULT_COMMENT_SWIPE, rightLong: "collapse" },
       },
     });
-    await screen.findByText(/it was a pun about portals/);
+    await screen.findByText("Job ads don't take comments.");
     expect(fromAnywhere()).toBe(false);
     screen.unmount();
     // Where a vote can be sent, the drag is the row's.
@@ -542,43 +559,170 @@ describe("a thread", () => {
     expect(await screen.findByDisplayValue(typed)).toBeTruthy();
   });
 
-  it("never asks you to sign in to it", async () => {
-    let request: ReturnType<typeof useAdapters> | undefined;
-    const Probe = () => {
-      request = useAdapters();
-      return null;
-    };
+  it("doesn't ask you to sign in for a job ad", async () => {
     const [job] = (
       await hn.getFeed({ communityId: hnId("community", "jobs") }, {})
     ).items;
-    mount(
-      <>
-        {thread(job)}
-        <Probe />
-      </>,
-    );
+    mount(thread(job));
     expect(
       await screen.findByText("Job ads don't take comments."),
     ).toBeTruthy();
     expect(screen.queryByText("Sign in")).toBeNull();
-    act(() => request!.requestLogin("hn"));
-    expect(request!.loginSource).toBeNull();
   });
 
-  it("keeps the comment swipes that send nothing", () => {
+  it("keeps the comment swipes that do something there", () => {
+    const mine = {
+      rightShort: "upvote",
+      rightLong: "save",
+      leftShort: "reply",
+      leftLong: "collapse",
+    } as const;
     expect(
-      readOnlySwipe({
-        rightShort: "upvote",
-        rightLong: "collapse",
-        leftShort: "reply",
-        leftLong: "collapseThread",
-      }),
+      allowedSwipe(mine, { vote: true, save: false, reply: true }),
+    ).toEqual({ ...mine, rightLong: "none" });
+    expect(
+      allowedSwipe(mine, { vote: false, save: false, reply: false }),
     ).toEqual({
       rightShort: "none",
-      rightLong: "collapse",
+      rightLong: "none",
       leftShort: "none",
-      leftLong: "collapseThread",
+      leftLong: "collapse",
     });
+  });
+});
+
+describe("signed in to Hacker News", () => {
+  const signedIn = () => createDemoHnAdapter("demo_reader");
+  const top = async (a: SourceAdapter) =>
+    (await a.getFeed({ communityId: hnId("community", "top") }, {})).items[0];
+
+  it("upvotes a post and a comment, and keeps their points to itself", async () => {
+    const me = signedIn();
+    const vote = jest.spyOn(me, "vote");
+    const post = await top(me);
+    mount(thread(post), {
+      adapter: me,
+      settings: { showCommentActionBar: true },
+    });
+    const line = await screen.findByText(/it was a pun about portals/);
+    expect(line).toBeTruthy();
+    expect(screen.queryByLabelText("Downvote")).toBeNull();
+    fireEvent.press(screen.getAllByLabelText("Upvote")[0]);
+    await waitFor(() => expect(vote).toHaveBeenCalledWith(post.id, 1));
+    await expect(vote.mock.results[0].value).resolves.toEqual({ userVote: 1 });
+    fireEvent.press(screen.getAllByLabelText("Upvote comment")[0]);
+    await waitFor(() => expect(vote).toHaveBeenCalledTimes(2));
+    expect(vote.mock.lastCall![0]).toMatch(/:comment:/);
+    await expect(vote.mock.results[1].value).resolves.toEqual({ userVote: 1 });
+    // Only its author sees a comment's points, so there's no number to show.
+    expect(screen.queryByLabelText("Score hidden")).toBeNull();
+    expect(screen.getAllByLabelText(/^Score/)).toHaveLength(1);
+  });
+
+  it("posts a reply into the thread", async () => {
+    const me = signedIn();
+    mount(thread(await top(me)), { adapter: me });
+    await screen.findByText(/it was a pun about portals/);
+    fireEvent.press(screen.getByTestId("post-reply"));
+    expect(await screen.findByText(/demo_reader · Hacker News/)).toBeTruthy();
+    // Only what the site can show is on offer.
+    expect(screen.getByLabelText("Italic")).toBeTruthy();
+    expect(screen.queryByLabelText("Bold")).toBeNull();
+    expect(screen.queryByLabelText("Spoiler")).toBeNull();
+    fireEvent.changeText(
+      screen.getByPlaceholderText("Share your thoughts…"),
+      "Two faces, one inbox.",
+    );
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(await screen.findByText("Comment posted")).toBeTruthy();
+    expect(await screen.findByText("Two faces, one inbox.")).toBeTruthy();
+  });
+
+  it("sends you to the site to change what you wrote", async () => {
+    const me = signedIn();
+    const post = await top(me);
+    const made = await me.submitComment({
+      postId: post.id,
+      parentId: post.id,
+      markdown: "Mine, with a tpyo.",
+    });
+    mount(thread(post), {
+      adapter: Object.assign(Object.create(me), {
+        getComments: async () => ({ items: [made] }),
+      }),
+    });
+    await screen.findByText("Mine, with a tpyo.");
+    fireEvent.press(screen.getByLabelText("Comment actions"));
+    expect(await screen.findByLabelText("Edit on Hacker News")).toBeTruthy();
+    expect(screen.queryByLabelText("Delete comment")).toBeNull();
+    expect(screen.queryByLabelText("Save")).toBeNull();
+  });
+
+  it("knows what is too old to answer", async () => {
+    const me = signedIn();
+    const post = await top(me);
+    mount(thread({ ...post, createdAt: Date.now() - 15 * 86_400_000 }), {
+      adapter: me,
+    });
+    await screen.findByText(/it was a pun about portals/);
+    fireEvent.press(screen.getByTestId("post-reply"));
+    expect(
+      await screen.findByText("Too old. Hacker News has closed replies"),
+    ).toBeTruthy();
+    // The comments are newer, and still take one.
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    expect(await screen.findByLabelText("Reply")).toBeTruthy();
+  });
+
+  it("isn't a home: no Subscribed feed, inbox or follows come with it", async () => {
+    const me = signedIn();
+    const manager = AccountManager.fromAdapters({
+      ...makeAdapters({}),
+      hn: me,
+    } as never);
+    expect(manager.accounts().map((a) => a.id)).toContain(
+      hnId("user", "demo_reader"),
+    );
+    expect(manager.signedInAdapters()).not.toContain(me);
+    mount(feed(await section("top")), { adapter: me });
+    await screen.findByText(TOP);
+    expect(screen.queryByLabelText(/^Follow/)).toBeNull();
+    expect(screen.queryByTestId("feed-compose")).toBeNull();
+  });
+
+  it("is in Settings, where you can sign in and out", async () => {
+    let context: ReturnType<typeof useAdapters> | undefined;
+    const Probe = () => {
+      context = useAdapters();
+      return null;
+    };
+    const page = (
+      <>
+        <AccountsPage navigation={mockNavigation as never} />
+        <Probe />
+      </>
+    );
+    const guest = mount(page, { adapter: createDemoHnAdapter() });
+    fireEvent.press(await screen.findByTestId("account-hn"));
+    expect(context!.loginSource).toBe("hn");
+    guest.unmount();
+
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const me = signedIn();
+    mount(page, { adapter: me });
+    expect(await screen.findByText("demo_reader")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("account-hn"));
+    fireEvent.press(await screen.findByText("Sign out demo_reader"));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(alert.mock.lastCall![0]).toBe(
+      "Sign out of demo_reader on Hacker News?",
+    );
+    await act(async () => {
+      await alert.mock.lastCall![2]!.find((b) => b.text === "Sign out")!
+        .onPress!();
+    });
+    expect(me.account.isGuest).toBe(true);
+    alert.mockRestore();
   });
 });
 

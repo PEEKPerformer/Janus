@@ -440,8 +440,11 @@ export const CommentItem = React.memo(function CommentItem({
         ? t.colors.downvoteText
         : t.colors.textTertiary;
   // In action-bar mode the VoteControl already shows the score.
-  // Hacker News shows a comment's points to nobody but its author.
-  const showMetaScore = comment.source !== "hn" && !(showActionBar && canVote);
+  // Hacker News shows a comment's points to nobody but its author, so there
+  // it's the arrow alone, and only once you've voted.
+  const scoreless = comment.source === "hn";
+  const showMetaScore =
+    !(showActionBar && canVote) && (!scoreless || vote !== Vote.None);
   const votePop = useVotePop(comment.id, vote);
 
   // --- VoiceOver -----------------------------------------------------------
@@ -740,8 +743,10 @@ export const CommentItem = React.memo(function CommentItem({
               ]}
               numberOfLines={1}
             >
-              {vote === Vote.Down ? "↓" : "↑"}{" "}
-              {comment.scoreHidden ? "•" : compactNumber(score)}
+              {vote === Vote.Down ? "↓" : "↑"}
+              {scoreless
+                ? ""
+                : ` ${comment.scoreHidden ? "•" : compactNumber(score)}`}
             </Text>
           </Animated.View>
         ) : null}
@@ -991,6 +996,7 @@ export const CommentItem = React.memo(function CommentItem({
               score={score}
               userVote={vote}
               scoreHidden={comment.scoreHidden}
+              scoreless={scoreless}
               size={t.iconSize.sm}
               target="comment"
               allowDownvote={allowDownvote}

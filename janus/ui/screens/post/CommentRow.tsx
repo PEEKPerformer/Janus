@@ -63,8 +63,10 @@ export interface CommentRowConfig {
   canModerate: boolean;
   canReport: boolean;
   canRecover: boolean;
-  /** Signed in (guests can't save). */
+  /** Signed in (guests can't save), where there's something to save to. */
   canSave?: boolean;
+  /** What you wrote can be changed from here. */
+  canEdit?: boolean;
   aiLensOn: boolean;
   me: string | null;
   /** The signed-in account (null for a guest) — ownership is by user id. */
@@ -159,6 +161,7 @@ export const CommentRow = React.memo(function CommentRow({
 }) {
   const c = item.comment;
   const isOwn = isOwnAuthor(c.author, config.account);
+  const canEdit = config.showActionBar && isOwn && config.canEdit !== false;
   const vote = voteState?.vote ?? c.userVote;
   return (
     <SwipeableVoteRow
@@ -185,8 +188,8 @@ export const CommentRow = React.memo(function CommentRow({
         onCollapseThread={actions.collapseThread}
         saved={saved}
         isOwn={isOwn}
-        onEdit={config.showActionBar && isOwn ? actions.edit : undefined}
-        onDelete={config.showActionBar && isOwn ? actions.remove : undefined}
+        onEdit={canEdit ? actions.edit : undefined}
+        onDelete={canEdit ? actions.remove : undefined}
         onModerate={
           config.showActionBar && config.canModerate
             ? actions.moderate

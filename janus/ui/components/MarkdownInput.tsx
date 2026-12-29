@@ -437,6 +437,7 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
 
   const toolbarBar = (
     <MarkdownToolbar
+      source={source}
       onFormat={format}
       onEmoji={hasEmoji ? () => setEmojiOpen(true) : undefined}
       onImage={onUploadImage ? () => void pickImage() : undefined}

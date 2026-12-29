@@ -19,9 +19,9 @@
 export type SourceKind = "reddit" | "lemmy" | "hn";
 
 /**
- * The sources you can sign in to, and so vote, reply and post on. Hacker
- * News is read as a guest and nothing more, so whatever hangs off an account
- * (the login sheet, the composer, a feed's scope) deals in these alone.
+ * The sources where an account is a place of your own: it follows
+ * communities, posts, and has an inbox, so a feed can be scoped to it. A
+ * Hacker News account only votes and replies, and has none of that.
  */
 export type AccountSource = Exclude<SourceKind, "hn">;
 

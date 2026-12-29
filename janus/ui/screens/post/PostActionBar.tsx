@@ -52,7 +52,8 @@ export function PostActionBar({
   replyLocked: boolean;
   onVote: (next: Vote) => void;
   onReply: () => void;
-  onToggleSave: () => void;
+  /** Absent where there's nothing to save to. */
+  onToggleSave?: () => void;
   onShare: () => void;
 }) {
   const t = useTheme();
@@ -131,7 +132,9 @@ export function PostActionBar({
         </JText>
       </PressableScale>
       <View style={styles.spacer} />
-      <SaveButton saved={saved} onPress={onToggleSave} />
+      {onToggleSave ? (
+        <SaveButton saved={saved} onPress={onToggleSave} />
+      ) : null}
       <IconButton
         icon="share-outline"
         size="md"

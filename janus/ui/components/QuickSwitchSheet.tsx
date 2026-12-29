@@ -9,6 +9,8 @@ import { JText } from "./JText";
 import { useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useRedditSwitch } from "../useRedditSwitch";
+import { sourceName, type SourceKind } from "../../core/ids";
+import { sourceIcon } from "../sourceLook";
 
 /**
  * Account switcher — opened from the drawer's account header. Lists every
@@ -34,7 +36,7 @@ export function QuickSwitchSheet({
   visible: boolean;
   onClose: () => void;
   /** `instance`: the Lemmy server to sign in to, when a row names one. */
-  onAddAccount: (source: "reddit" | "lemmy", instance?: string) => void;
+  onAddAccount: (source: SourceKind, instance?: string) => void;
   /** Optional Settings row at the bottom. */
   onOpenSettings?: () => void;
 }) {
@@ -55,6 +57,10 @@ export function QuickSwitchSheet({
   const lapsed = lemmyAdapters.flatMap(
     (a) => manager.lapsedLemmy(a.instance) ?? [],
   );
+
+  const hn = manager.hn();
+  const hnLapsed = hn && manager.lapsedOn(hn);
+  const hnUser = hnLapsed?.username ?? hn?.account.username;
 
   const closeThen = (fn: () => void) => {
     after.current = fn;
@@ -175,6 +181,29 @@ export function QuickSwitchSheet({
           </View>
         ) : null}
 
+        {hn && (hnLapsed || !hn.account.isGuest) ? (
+          <>
+            <SectionHeader title={sourceName("hn")} />
+            <ListRow
+              surface="none"
+              icon={sourceIcon("hn")}
+              iconTint={t.colors.hn}
+              title={hnUser ?? ""}
+              subtitle={
+                hnLapsed ? "Session expired — tap to sign in again" : undefined
+              }
+              accessibilityLabel={`${hnUser} on Hacker News${
+                hnLapsed ? ", session expired" : ""
+              }`}
+              hint={hnLapsed ? "Opens Hacker News sign-in" : undefined}
+              onPress={
+                hnLapsed ? () => closeThen(() => onAddAccount("hn")) : undefined
+              }
+              testID="hn-account"
+            />
+          </>
+        ) : null}
+
         {lemmyAdapters.length > 0 ? (
           <>
             <SectionHeader title="Default instance for posting" />
@@ -256,6 +285,16 @@ export function QuickSwitchSheet({
             subtitle: "Any instance — add as many as you like",
             onPress: () => onAddAccount("lemmy"),
           },
+          ...(hn?.account.isGuest
+            ? [
+                {
+                  label: sourceName("hn"),
+                  icon: sourceIcon("hn"),
+                  subtitle: "To upvote and reply there",
+                  onPress: () => onAddAccount("hn"),
+                },
+              ]
+            : []),
         ]}
       />
     </>

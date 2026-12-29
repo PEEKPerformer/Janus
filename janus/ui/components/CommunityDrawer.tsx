@@ -126,6 +126,7 @@ import {
 import { HN_COMMUNITIES, HN_NAME } from "../../sources/hn";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
+import { hasHome } from "../../core/adapter";
 
 /**
  * Typing must pause this long before the jump field's text re-renders the
@@ -903,7 +904,7 @@ function CommunityDrawerImpl({
     !subsById.has(com.id) &&
     !isCommunitySnapshot(com) &&
     subscriptionOf(com) !== "subscribed" &&
-    !adapterForEntity(com).account.isGuest;
+    hasHome(adapterForEntity(com));
 
   const promptNewGroup = (seed?: CommunityRowData) => {
     Alert.prompt?.("New custom feed", "Name (e.g. Privacy)", async (name) => {
@@ -1077,7 +1078,7 @@ function CommunityDrawerImpl({
         onPress: () => void follow(full),
       });
     }
-    if (sub && !adapterForEntity(sub).account.isGuest) {
+    if (sub && hasHome(adapterForEntity(sub))) {
       items.push({
         label: "Unfollow",
         icon: "exit-outline",

@@ -6,6 +6,7 @@
 import { NotFoundError } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
 import { HnAdapter } from "../hn/hn-adapter";
+import { createFakeHnSite } from "./hnSite";
 import type {
   AlgoliaHit,
   AlgoliaItem,
@@ -431,12 +432,38 @@ export function demoHnAnswer(url: string): unknown {
   throw new NotFoundError();
 }
 
-export function createDemoHnAdapter(): SourceAdapter {
-  return new HnAdapter({
+/** `as`: who is signed in; a guest otherwise. */
+export function createDemoHnAdapter(as?: string): SourceAdapter {
+  // Behave like a network (see DemoAdapter.getFeed).
+  const wait = () => new Promise((r) => setTimeout(r, 150));
+  const site = createFakeHnSite([
+    ...STORIES.map((s) => ({
+      id: s.id,
+      by: s.by,
+      title: s.title,
+      html: s.html,
+      old: !!s.type,
+    })),
+    ...everythingSaid().flatMap(({ story, c, parent }) =>
+      c.by && c.html
+        ? [{ id: numberOf(story, c), by: c.by, html: c.html, parent }]
+        : [],
+    ),
+  ]);
+  const adapter = new HnAdapter({
     fetchJson: async (url) => {
-      // Behave like a network (see DemoAdapter.getFeed).
-      await new Promise((r) => setTimeout(r, 150));
+      await wait();
       return demoHnAnswer(url);
     },
+    fetchSite: async (path, req) => {
+      await wait();
+      return site.answer(path, req);
+    },
   });
+  if (as)
+    adapter.restoreOffline(
+      { source: "hn", cookie: site.cookieFor(as) },
+      { ...adapter.account, username: as },
+    );
+  return adapter;
 }

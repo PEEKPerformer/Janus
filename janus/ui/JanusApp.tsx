@@ -56,6 +56,7 @@ import { RedditBrowserHost } from "./RedditBrowserHost";
 import { AccountRestrictionNotice } from "./accountRestriction";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
+import { HnLoginModal } from "./components/HnLoginModal";
 import { adapterKey, type AccountManager } from "../app/AccountManager";
 import type { AccountRef } from "../core/adapter";
 import type { RootStackParamList } from "./types";
@@ -182,6 +183,31 @@ export function LoginHost() {
     );
   }
   if (loginSource === "lemmy") return <LemmyLoginHost />;
+  const hn = loginSource === "hn" ? manager.hn() : undefined;
+  if (hn)
+    return (
+      <HnLoginModal
+        complete={async (cookie) => {
+          const { account, secret } = await hn.completeLogin({
+            mode: "webview",
+            capturedCookie: cookie,
+          });
+          await manager.onLoginSuccess(account, secret);
+          return account;
+        }}
+        onClose={clearLogin}
+        onSuccess={(account) => {
+          clearLogin();
+          bumpAccountVersion();
+          showToast({
+            message: `Signed in to Hacker News as ${account.username}`,
+            icon: "checkmark-circle",
+            tone: "success",
+            haptic: "success",
+          });
+        }}
+      />
+    );
   return null;
 }
 

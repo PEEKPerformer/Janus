@@ -64,6 +64,7 @@ import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, openLink, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
 import { markPostsSeen } from "../../app/seenPosts";
+import { isJobAd } from "../../sources/hn/ids";
 
 /** Compact layout thumbnail edge (pt). */
 const COMPACT_THUMB = 60;
@@ -426,7 +427,7 @@ export const PostCard = React.memo(function PostCard({
   // One site, and "HN" is short for its name: the tag stands in for both.
   const tagIsName = showSource && post.source === "hn";
   // A Hacker News job ad takes no votes and no comments: nothing to count.
-  const isJobAd = post.ext.source === "hn" && post.ext.story === "job";
+  const jobAd = isJobAd(post);
   const aiChipLabel = aiVerdict
     ? chipLabelFor(aiVerdict.index, showHumanChip)
     : aiPending
@@ -475,7 +476,7 @@ export const PostCard = React.memo(function PostCard({
       post.scoreHidden
         ? ""
         : `${spokenQuantity(post.score, "point")}${voteWord}`,
-      isJobAd ? "" : spokenQuantity(post.commentCount, "comment"),
+      jobAd ? "" : spokenQuantity(post.commentCount, "comment"),
       grownComments > 0 ? `${spokenCount(grownComments)} new` : "",
       `by ${post.author.handle}`,
       post.saved ? "saved" : "",
@@ -708,7 +709,7 @@ export const PostCard = React.memo(function PostCard({
       style={[styles.footer, compact ? null : { marginTop: t.spacing.md }]}
       importantForAccessibility="no-hide-descendants"
     >
-      {isJobAd ? null : (
+      {jobAd ? null : (
         <>
           <ScoreArrow
             postId={post.id}
@@ -735,7 +736,7 @@ export const PostCard = React.memo(function PostCard({
         style={[
           styles.stat,
           { marginLeft: compact ? t.spacing.md : t.spacing.lg },
-          isJobAd ? styles.none : null,
+          jobAd ? styles.none : null,
         ]}
       >
         <Ionicons

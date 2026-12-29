@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { PostCard, type PostCardProps } from "../../components/PostCard";
@@ -29,6 +29,8 @@ export interface FeedRowProps {
   /** The post with optimistic vote/save state applied. */
   shown: Post;
   guest: boolean;
+  /** There's an account to save it to. Absent: whoever can vote can save. */
+  canSave?: boolean;
   allowDownvote: boolean;
   swipe: SwipeConfig;
   haptics: boolean;
@@ -42,6 +44,16 @@ export interface FeedRowProps {
   selected?: boolean;
 }
 
+const withoutSave = (swipe: SwipeConfig): SwipeConfig => {
+  const keep = (a: SwipeConfig["rightShort"]) => (a === "save" ? "none" : a);
+  return {
+    rightShort: keep(swipe.rightShort),
+    rightLong: keep(swipe.rightLong),
+    leftShort: keep(swipe.leftShort),
+    leftLong: keep(swipe.leftLong),
+  };
+};
+
 /**
  * One list row: swipe-to-vote around a PostCard. Memo'd, with per-row stable
  * callbacks, so a vote or an AI verdict re-renders only the row it touches
@@ -51,6 +63,7 @@ export const FeedRow = React.memo(function FeedRow({
   entry,
   shown,
   guest,
+  canSave = !guest,
   allowDownvote,
   swipe,
   haptics,
@@ -79,6 +92,11 @@ export const FeedRow = React.memo(function FeedRow({
     [actions, post],
   );
   const onSave = useCallback(() => actions.save(post), [actions, post]);
+  // A throw that would save does nothing where there's nothing to save to.
+  const slots = useMemo(
+    () => (canSave ? swipe : withoutSave(swipe)),
+    [canSave, swipe],
+  );
   const onOpenMerged = useCallback(
     () => actions.openMerged(post, companions),
     [actions, post, companions],
@@ -89,7 +107,7 @@ export const FeedRow = React.memo(function FeedRow({
       allowDownvote={allowDownvote}
       userVote={shown.userVote}
       saved={shown.saved}
-      config={swipe}
+      config={slots}
       haptics={haptics}
       // D2: leave the left edge to the drawer's edge-open swipe.
       edgeBackInset={DRAWER_EDGE_WIDTH}
@@ -100,7 +118,7 @@ export const FeedRow = React.memo(function FeedRow({
       }}
       onUpvote={onUpvote}
       onDownvote={onDownvote}
-      onSave={onSave}
+      onSave={canSave ? onSave : undefined}
     >
       <PostCard
         post={shown}
@@ -115,7 +133,7 @@ export const FeedRow = React.memo(function FeedRow({
         // Guests can't vote or save; instances without downvotes don't get one.
         onUpvote={guest ? undefined : onUpvote}
         onDownvote={guest || !allowDownvote ? undefined : onDownvote}
-        onSave={guest ? undefined : onSave}
+        onSave={canSave ? onSave : undefined}
         compact={compact}
         showSource={showSource}
         aiVerdict={aiVerdict}

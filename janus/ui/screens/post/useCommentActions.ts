@@ -25,6 +25,7 @@ import { markdownToCopyText } from "../../components/Markdown";
 import { toastFailed, toastSignIn, toastSuccess } from "./feedback";
 import { noteUsage, noteVote } from "../../../app/usageStats";
 import { shareLink } from "../../present";
+import { voteFailedMessage } from "../../writeErrors";
 
 function setToggled<T>(prev: Set<T>, id: T, on: boolean): Set<T> {
   const next = new Set(prev);
@@ -146,7 +147,7 @@ export function useCommentActions({
           setVotes((prev) => new Map(prev).set(comment.id, out.agreed));
           if (e instanceof NotAuthenticatedError)
             toastSignIn("Sign in to vote", post.source, requestLogin);
-          else toastFailed("Couldn't vote — try again");
+          else toastFailed(voteFailedMessage(e));
         },
       );
     },

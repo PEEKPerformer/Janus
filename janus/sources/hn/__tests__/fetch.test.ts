@@ -1,4 +1,10 @@
-import { HN_BUDGET, HN_USER_AGENT, makeHnFetchJson } from "..";
+import {
+  HN_BUDGET,
+  HN_SITE_BUDGET,
+  HN_USER_AGENT,
+  makeHnFetchJson,
+  makeHnFetchSite,
+} from "..";
 import {
   NetworkError,
   NotFoundError,
@@ -105,5 +111,69 @@ describe("makeHnFetchJson", () => {
     expect(listBudgets().map((b) => b.origin)).toEqual([
       budgetOrigin("hn", "news.ycombinator.com"),
     ]);
+  });
+});
+
+describe("makeHnFetchSite", () => {
+  const site = (respond: (url: string, init: RequestInit) => unknown) => {
+    const fetchMock = jest.fn(respond);
+    globalThis.fetch = fetchMock as never;
+    const budget = new RequestBudget({ ...HN_SITE_BUDGET, minSpacingMs: 0 });
+    return {
+      fetchMock,
+      budget,
+      ask: makeHnFetchSite({ siteBudget: () => budget }),
+    };
+  };
+  const html = (status: number, body: string, url = "") => ({
+    ok: status < 400,
+    status,
+    url,
+    headers: new Headers(),
+    text: async () => body,
+  });
+
+  it("sends the session by hand, never the shared cookies", async () => {
+    const { ask, fetchMock } = site(async (url) => html(200, "<p>", url));
+    expect(await ask("item?id=1", { cookie: "me&T0" })).toEqual({
+      url: "https://news.ycombinator.com/item?id=1",
+      body: "<p>",
+    });
+    expect(fetchMock.mock.calls[0]).toMatchObject([
+      "https://news.ycombinator.com/item?id=1",
+      {
+        method: "GET",
+        credentials: "omit",
+        headers: { Cookie: "user=me&T0", "User-Agent": HN_USER_AGENT },
+      },
+    ]);
+  });
+
+  it("posts a form, and says where it ended up", async () => {
+    const { ask, fetchMock } = site(async () =>
+      html(200, "", "https://news.ycombinator.com/item?id=5"),
+    );
+    const { url } = await ask("comment", {
+      cookie: "me&T0",
+      form: { parent: "5", text: "a & b\n\n*c* = 100%" },
+    });
+    expect(url).toBe("https://news.ycombinator.com/item?id=5");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: "POST",
+      body: "parent=5&text=a%20%26%20b%0A%0A*c*%20%3D%20100%25",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    });
+  });
+
+  it("holds off when the site says it's asked too fast", async () => {
+    const { ask, budget } = site(async () => html(503, "Sorry"));
+    await expect(ask("news", { cookie: "me&T0" })).rejects.toThrow(
+      RateLimitError,
+    );
+    expect(budget.status().pausedForSeconds).toBeGreaterThan(0);
+    const other = site(async () => html(502, "Bad gateway"));
+    await expect(other.ask("news", { cookie: "me&T0" })).rejects.toMatchObject({
+      status: 502,
+    });
   });
 });
