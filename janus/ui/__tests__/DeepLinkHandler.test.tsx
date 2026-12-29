@@ -313,5 +313,29 @@ describe("DeepLinkHandler", () => {
       await expect(opening).resolves.toBe(true);
       expect(navRef.dispatch).not.toHaveBeenCalled();
     });
+
+    it("nor sends the browser up over it when the link can't be loaded", async () => {
+      let fail: (e: Error) => void = () => {};
+      const navRef = await mount({
+        reddit: { getPost: () => new Promise((_, no) => (fail = no)) } as any,
+      });
+      const browser = jest.spyOn(WebBrowser, "openBrowserAsync");
+      browser.mockClear();
+      const url = "https://redd.it/abc123";
+      const opening = openLink(url);
+      await flush();
+      navRef.state.route = "r2";
+      fail(new Error("offline"));
+      await opening;
+      expect(browser).not.toHaveBeenCalled();
+      expect(screen.queryByText("Couldn't open that link")).toBeNull();
+      // Still there, it does.
+      const again = openLink(url);
+      await flush();
+      fail(new Error("offline"));
+      await again;
+      expect(browser).toHaveBeenCalledTimes(1);
+      browser.mockRestore();
+    });
   });
 });

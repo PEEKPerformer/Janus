@@ -267,17 +267,23 @@ export function DeepLinkHandler({
       // than landing on top of something else.
       const screen = () => navRef.getCurrentRoute?.()?.key;
       const from = tapped ? screen() : undefined;
+      const movedOn = () => !!from && screen() !== from;
       const push: Push = (name, params) => {
-        if (from && screen() !== from) return;
+        if (movedOn()) return;
         navRef.dispatch(StackActions.push(name, params));
       };
+      let opened = false;
       try {
-        return target.source === "reddit"
-          ? await openReddit(target, push)
-          : await openLemmy(target, url, push);
+        opened =
+          target.source === "reddit"
+            ? await openReddit(target, push)
+            : await openLemmy(target, url, push);
       } catch {
-        return false; // couldn't be loaded
+        /* couldn't be loaded */
       }
+      // The browser is what a tapped link falls back to, and it shouldn't
+      // slide up over another screen either.
+      return opened || movedOn();
     };
 
     // Incoming (OS-delivered) links have no fallback, so say when one of
