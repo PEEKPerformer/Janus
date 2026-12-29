@@ -548,8 +548,10 @@ export interface SourceAdapter {
   resolveShareLink?(url: string): Promise<string | null>;
 
   /**
-   * Posts here that link to `url`, near matches included (Hacker News). The
-   * caller decides what counts as the same address: app/hnDiscussion.
+   * Posts here with comments that link to `address`, near matches included
+   * (Hacker News). Every word of it has to match, so leave out what may
+   * differ: the scheme, "www.", tracking. The caller decides what counts as
+   * the same address: app/hnDiscussion.
    */
-  findByUrl?(url: string): Promise<Post[]>;
+  findByUrl?(address: string): Promise<Post[]>;
 }

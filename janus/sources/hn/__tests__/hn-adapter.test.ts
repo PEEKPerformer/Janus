@@ -528,10 +528,13 @@ describe("HnAdapter: people, search and links", () => {
 
   it("looks a link up by its address alone", async () => {
     const { hn, asked } = setup({ "/search?": page([HIT_LINK]) });
-    const posts = await hn.findByUrl("https://example.com/papers/queue.pdf");
+    const posts = await hn.findByUrl("example.com/papers/queue.pdf");
     expect(posts).toHaveLength(1);
     expect(asked[0]).toContain("restrictSearchableAttributes=url");
-    expect(asked[0]).toContain("query=https://example.com/papers/queue.pdf");
+    expect(asked[0]).toContain("query=example.com/papers/queue.pdf&");
+    // Stories nobody answered would crowd out the one that was discussed.
+    expect(asked[0]).toContain("numericFilters=num_comments>0");
+    expect(asked[0]).toContain("hitsPerPage=50");
   });
 });
 

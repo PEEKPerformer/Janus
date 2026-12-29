@@ -1,14 +1,11 @@
 import { Share } from "react-native";
 
-import { matchingMuteIds } from "../../postFilters";
 import type { ActionItem } from "../../components/ActionSheet";
 import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
-import type { PostFilters } from "../../../app/settingsStore";
 import type { SourceAdapter } from "../../../core/adapter";
 import { isAccountSource, type JanusId } from "../../../core/ids";
 import type { Community, Multireddit } from "../../../core/model";
-import { HN_HOME } from "../../../sources/hn/ids";
 import { communityShareUrl, MODE_LABELS } from "./constants";
 import type { FeedRouteCaps } from "./feedRoute";
 import type { MuteFn } from "./useMuteActions";
@@ -39,17 +36,6 @@ export interface MoreMenuInput {
   selectScope: (m: FeedMode) => void;
   clearCommunity: () => void;
   navigation: Pick<FeedNavigation, "navigate" | "goBack">;
-}
-
-/** Every stored mute that hides `community` (incl. ones made via another instance). */
-export function communityMuteIdsFor(
-  filters: PostFilters,
-  community: Community | null,
-): JanusId[] {
-  if (!community) return [];
-  // Hacker News is muted as one: its posts all say they're from the front page.
-  const { id, handle } = community.source === "hn" ? HN_HOME : community;
-  return matchingMuteIds(filters, "community", id, handle);
 }
 
 /**

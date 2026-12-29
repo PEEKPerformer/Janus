@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { filterPosts, matchingMuteIds } from "./postFilters";
+import { communityMuteIdsFor, filterPosts } from "./postFilters";
 import { useSettings } from "./SettingsContext";
 import type { SavedSearch } from "../app/savedSearches";
 import type { JanusSettings } from "../app/settingsStore";
@@ -25,9 +25,7 @@ export function postHits(
   { filters, hideNsfw }: Pick<JanusSettings, "filters" | "hideNsfw">,
   within?: Pick<Community, "id" | "handle"> | null,
 ): PostHits {
-  const own = within
-    ? matchingMuteIds(filters, "community", within.id, within.handle)
-    : [];
+  const own = communityMuteIdsFor(filters, within);
   const rules = own.length
     ? {
         ...filters,

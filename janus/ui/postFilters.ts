@@ -2,6 +2,7 @@ import type { Post } from "../core/model";
 import type { PostFilters } from "../app/settingsStore";
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import { federatedAddress } from "../app/federatedAddress";
+import { HN_HOME } from "../sources/hn/ids";
 
 /**
  * Client-side, source-agnostic feed filtering. Muting a community or user and
@@ -132,6 +133,20 @@ export function matchingMuteIds(
     (m) =>
       m === id || (!!addr && federatedAddress(m, labels[m], kind) === addr),
   );
+}
+
+/**
+ * Every stored mute that hides `community` when you're in it. Hacker News is
+ * muted as one: its posts all say they're from the front page, whichever
+ * section you read them in.
+ */
+export function communityMuteIdsFor(
+  filters: PostFilters,
+  community: { id: string; handle: string } | null | undefined,
+): JanusId[] {
+  if (!community) return [];
+  const { id, handle } = community.id.startsWith("hn:") ? HN_HOME : community;
+  return matchingMuteIds(filters, "community", id, handle);
 }
 
 /**

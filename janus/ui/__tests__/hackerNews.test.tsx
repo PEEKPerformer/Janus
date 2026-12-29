@@ -4,6 +4,7 @@
  * adapter, which is the real one over invented answers.
  */
 import React from "react";
+import { Alert } from "react-native";
 import {
   act,
   fireEvent,
@@ -32,22 +33,29 @@ import { discussionsSubtitle } from "../screens/MergedDiscussionScreen";
 import { communityShareUrl } from "../screens/feed/constants";
 import {
   buildFeedMoreItems,
-  communityMuteIdsFor,
   type MoreMenuInput,
 } from "../screens/feed/moreMenu";
 import { deriveFeedLabels } from "../screens/feed/feedLabels";
 import { FEED_ROUTE_CAPS } from "../screens/feed/feedRoute";
 import { readOnlySwipe } from "../screens/post/readOnly";
+import { useThreadNavigation } from "../screens/post/useThreadNavigation";
+import { communityToAddress } from "../screens/settings/GroupDetailPage";
 import { DeepLinkHandler } from "../DeepLinkHandler";
 import { listingFor } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
 import * as links from "../links";
 import { commentShareUrl, openLink, postShareUrl } from "../links";
-import { describeMute } from "../postFilters";
+import { communityMuteIdsFor, describeMute } from "../postFilters";
 import { nameMatchTier, useCommunitySearch } from "../useCommunitySearch";
 import { useHnDiscussion } from "../useHnDiscussion";
+import { postHits, watchPlace } from "../usePostHits";
 import { AccountManager } from "../../app/AccountManager";
-import { loadFavorites, pinCommunity } from "../../app/communityAffinity";
+import {
+  loadFavorites,
+  pinCommunity,
+  recordCommunityVisit,
+} from "../../app/communityAffinity";
+import { loadGroups } from "../../app/feedGroups";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { createDemoHnAdapter } from "../../sources/demo/hn";
 import { hnId } from "../../sources/hn";
@@ -246,6 +254,49 @@ describe("the drawer", () => {
     expect(screen.getByText("HN")).toBeTruthy();
     expect(screen.queryByText(/member/)).toBeNull();
     expect(screen.getByLabelText("Ask HN")).toBeTruthy();
+  });
+
+  /** Makes a custom feed out of the Frequent row, and loads it. */
+  const groupFromFrequent = async () => {
+    const prompt = jest.spyOn(Alert, "prompt").mockImplementation(() => {});
+    const view = mount(drawer);
+    await screen.findByText("Frequent");
+    // The first of that name: Frequent is above the site's own section.
+    fireEvent(screen.getAllByLabelText("Hacker News")[0], "longPress");
+    fireEvent.press(await screen.findByText("Add to custom feed…"));
+    fireEvent.press(await screen.findByText("New custom feed…"));
+    const answer = prompt.mock.calls.at(-1)![2] as (v: string) => unknown;
+    await act(async () => void (await answer("Morning")));
+    prompt.mockRestore();
+    view.unmount();
+    const made = (await loadGroups()).at(-1)!;
+    const { reddit, lemmy } = makeAdapters();
+    const manager = AccountManager.fromAdapters({ reddit, lemmy, hn });
+    const page = await createGroupFeed(manager, made.members, {})({});
+    return { made, titles: page.items.map((p) => p.title) };
+  };
+
+  it("a front page you read often makes a custom feed that loads", async () => {
+    const view = mount(feed(await section("top")));
+    fireEvent.press(await screen.findByText(TOP));
+    await act(async () => {}); // the visit is written
+    view.unmount();
+    const [visit] = await loadFavorites(Date.now(), 1);
+    // A post names the front page just as the page does itself.
+    expect(visit).toMatchObject({ name: "top", handle: "Hacker News" });
+    const { made, titles } = await groupFromFrequent();
+    expect(made.members).toEqual([{ source: "hn", name: "top" }]);
+    expect(titles).toContain(TOP);
+  });
+
+  it("so does one stored under the site's name, before posts knew better", async () => {
+    const old = { ...(await section("top")), name: "Hacker News" };
+    await recordCommunityVisit(old, Date.now());
+    expect((await loadFavorites(Date.now(), 1))[0].name).toBe("Hacker News");
+    const { made, titles } = await groupFromFrequent();
+    expect(made.members).toEqual([{ source: "hn", name: "top" }]);
+    expect(titles).toContain(TOP);
+    expect(communityToAddress(old)).toEqual({ source: "hn", name: "top" });
   });
 });
 
@@ -601,6 +652,33 @@ describe("search", () => {
     expect(await screen.findByText(ASK, {}, { timeout: 5000 })).toBeTruthy();
   });
 
+  it("in a section finds what's there with the site muted", async () => {
+    const community = await section("ask");
+    const filters = {
+      ...DEFAULT_SETTINGS.filters,
+      // From a card's menu: every post says it's from the front page.
+      mutedCommunities: [hnId("community", "top")],
+    };
+    mount(
+      <SearchScreen
+        navigation={mockNavigation as never}
+        route={mockRoute({ community }) as never}
+      />,
+      { settings: { filters } },
+    );
+    type("small tool");
+    expect(await screen.findByText(ASK, {}, { timeout: 5000 })).toBeTruthy();
+
+    // A saved search made there, too; everywhere else the mute holds.
+    const found = [await topPost()];
+    const hits = (within: Parameters<typeof postHits>[2]) =>
+      postHits(found, { filters, hideNsfw: false }, within).hidden;
+    const watch = { communityId: community.id, communityHandle: "Ask HN" };
+    expect(hits(watchPlace(watch))).toBe(0);
+    expect(hits(null)).toBe(1);
+    expect(hits(lemmyPost.community)).toBe(1);
+  });
+
   it("finds its sections, but not for picking where to post", async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <AdapterProvider
@@ -690,15 +768,19 @@ describe("useHnDiscussion", () => {
     media: [],
     externalLink: "https://en.wikipedia.org/wiki/Janus",
   };
-  const run = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
-    renderHook(() => useHnDiscussion(til), {
-      wrapper: ({ children }: { children: React.ReactNode }) => (
+  const inApp = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
+    function InApp({ children }: { children: React.ReactNode }) {
+      return (
         <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
           <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
             {children}
           </AdapterProvider>
         </SettingsProvider>
-      ),
+      );
+    };
+  const run = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
+    renderHook(() => useHnDiscussion(til, useThreadNavigation([]).whenAtTop), {
+      wrapper: inApp(settings, adapter),
     }).result;
 
   it("asks nothing while switched off, then finds the thread", async () => {
@@ -716,35 +798,35 @@ describe("useHnDiscussion", () => {
     expect(on.current?.source).toBe("hn");
   });
 
-  it("doesn't move what you're reading: found further down, it waits", async () => {
+  it("doesn't move what you're reading: found while scrolled, it waits", async () => {
     const elsewhere = { ...til, externalLink: "https://showhn.example/x" };
     const adapter = createDemoHnAdapter();
-    const [story] = (
-      await adapter.getFeed({ communityId: hnId("community", "top") }, {})
-    ).items;
+    const story = await topPost();
     adapter.findByUrl = async () => [
       { ...story, externalLink: elsewhere.externalLink },
     ];
-    const { result, rerender } = renderHook(
-      ({ away }: { away: boolean }) => useHnDiscussion(elsewhere, away),
-      {
-        initialProps: { away: true },
-        wrapper: ({ children }: { children: React.ReactNode }) => (
-          <SettingsProvider initial={DEFAULT_SETTINGS}>
-            <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
-              {children}
-            </AdapterProvider>
-          </SettingsProvider>
-        ),
+    const { result } = renderHook(
+      () => {
+        const nav = useThreadNavigation([]);
+        return { nav, hit: useHnDiscussion(elsewhere, nav.whenAtTop) };
       },
+      { wrapper: inApp({}, adapter) },
     );
+    // The post itself is still half on screen, over its first comments.
+    act(() => {
+      result.current.nav.onHeaderLayout(600);
+      result.current.nav.onScrollY(400);
+    });
     await act(() => new Promise((r) => setTimeout(r, 900)));
-    expect(result.current).toBeNull();
-    rerender({ away: false });
-    expect(result.current?.id).toBe(story.id);
+    expect(result.current.nav.headerOffscreen).toBe(false);
+    expect(result.current.hit).toBeNull();
+    act(() => result.current.nav.onScrollY(120));
+    expect(result.current.hit).toBeNull();
+    act(() => result.current.nav.onScrollY(0));
+    expect(result.current.hit?.id).toBe(story.id);
     // Once it's there it stays, wherever you scroll.
-    rerender({ away: true });
-    expect(result.current?.id).toBe(story.id);
+    act(() => result.current.nav.onScrollY(900));
+    expect(result.current.hit?.id).toBe(story.id);
   });
 });
 

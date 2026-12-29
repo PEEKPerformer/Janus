@@ -96,10 +96,14 @@ export const HN_SECTIONS: readonly HnSection[] = [
   },
 ];
 
-/** Where every post says it lives: the front page, by the site's name. */
+/**
+ * Where every post says it lives: the front page, by the site's name. `name`
+ * is the section's own, as the full community has it, since a custom feed
+ * finds its list by that.
+ */
 export const HN_HOME = {
   id: hnId("community", "top"),
-  name: HN_NAME,
+  name: "top",
   handle: HN_NAME,
 };
 

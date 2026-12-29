@@ -1,4 +1,9 @@
-import { discussableUrl, findHnDiscussion } from "../hnDiscussion";
+import { browsingCacheStats, clearBrowsingCache } from "../browsingCache";
+import {
+  discussableUrl,
+  findHnDiscussion,
+  knownHnDiscussion,
+} from "../hnDiscussion";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { storyOfHit, toPost } from "../../sources/hn/mappers";
@@ -51,6 +56,26 @@ describe("findHnDiscussion", () => {
     expect(hit?.commentCount).toBe(63);
   });
 
+  it("asks for the address alone, as others may have posted it", async () => {
+    // Every word asked for has to match, down to "https" and "utm_source".
+    const page = fresh().replace("https://", "");
+    const hn = hnWith(async () => [story(1, `http://${page}/a?id=7`, 5)]);
+    const links = {
+      [`https://${page}/a?utm_source=reddit&id=7&utm_medium=social`]: "/a?id=7",
+      [`https://www.${page}/b/#readme`]: "/b",
+      [`http://${page}/c?ref=share`]: "/c",
+      // Long, but only for its tracking.
+      [`https://${page}/d?utm_content=${"x".repeat(500)}`]: "/d",
+    };
+    const found: (string | undefined)[] = [];
+    for (const link of Object.keys(links))
+      found.push((await findHnDiscussion(hn, about(link)))?.title);
+    expect(hn.findByUrl.mock.calls).toEqual(
+      Object.values(links).map((path) => [page + path]),
+    );
+    expect(found).toEqual(["Story 1", undefined, undefined, undefined]);
+  });
+
   it("asks once per link: for two posts at once, and on reopening", async () => {
     const url = fresh();
     const hn = hnWith(async () => [story(1, url, 5)]);
@@ -86,6 +111,24 @@ describe("findHnDiscussion", () => {
     expect(await findHnDiscussion(hn, about(url))).toBeNull();
     down = false;
     expect((await findHnDiscussion(hn, about(url)))?.title).toBe("Story 1");
+  });
+
+  it("goes with the cached browsing data: it lists links you opened", async () => {
+    clearBrowsingCache();
+    const none = browsingCacheStats().bytes;
+    const [found, missed] = [about(fresh()), about(fresh())];
+    const hn = hnWith(async () => [story(1, found.externalLink!, 5)]);
+    await findHnDiscussion(hn, found);
+    await findHnDiscussion(hn, missed);
+    expect(knownHnDiscussion(found)?.title).toBe("Story 1");
+    expect(knownHnDiscussion(missed)).toBeNull();
+    expect(browsingCacheStats().bytes).toBeGreaterThan(none);
+
+    clearBrowsingCache();
+    // Undefined: it would have to be asked.
+    expect(knownHnDiscussion(found)).toBeUndefined();
+    expect(knownHnDiscussion(missed)).toBeUndefined();
+    expect(browsingCacheStats().bytes).toBe(none);
   });
 
   it("offline, says what it knows and asks nothing", async () => {

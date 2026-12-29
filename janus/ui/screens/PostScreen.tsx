@@ -390,7 +390,7 @@ export function PostScreen({ route, navigation }: Props) {
   const shownPost = editedPost ?? post;
   // Where else its link is talked about. One of the other discussions already
   // (it was in the merged feed too) doesn't need a line of its own.
-  const hnFound = useHnDiscussion(post, nav.headerOffscreen);
+  const hnFound = useHnDiscussion(post, nav.whenAtTop);
   const hnPost =
     hnFound && !companions.some((c) => c.id === hnFound.id) ? hnFound : null;
   // The score, the count, a lock or the author's edit: pulling down brings
