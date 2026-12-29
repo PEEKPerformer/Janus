@@ -719,7 +719,11 @@ describe("a link post Hacker News talked about", () => {
     externalLink: "https://en.wikipedia.org/wiki/Janus",
     ...over,
   });
-  const open = (post: Post, params: object = {}, settings = {}) =>
+  const open = (
+    post: Post,
+    params: object = {},
+    settings: Partial<JanusSettings> = { hackerNewsLookup: true },
+  ) =>
     mount(
       <PostScreen
         navigation={mockNavigation as never}
@@ -786,12 +790,16 @@ describe("useHnDiscussion", () => {
   it("asks nothing while switched off, then finds the thread", async () => {
     const adapter = createDemoHnAdapter();
     const asked = jest.spyOn(adapter, "findByUrl" as never);
-    const off = run({ hackerNews: false }, adapter);
+    // By default, and with the source itself off: which links you open is
+    // told to nobody unless you ask for it.
+    const byDefault = run({}, adapter);
+    const off = run({ hackerNews: false, hackerNewsLookup: true }, adapter);
     await act(() => new Promise((r) => setTimeout(r, 900)));
+    expect(byDefault.current).toBeNull();
     expect(off.current).toBeNull();
     expect(asked).not.toHaveBeenCalled();
 
-    const on = run({}, createDemoHnAdapter());
+    const on = run({ hackerNewsLookup: true }, createDemoHnAdapter());
     await waitFor(() => expect(on.current?.title).toBe(TOP), {
       timeout: 3000,
     });
@@ -810,7 +818,7 @@ describe("useHnDiscussion", () => {
         const nav = useThreadNavigation([]);
         return { nav, hit: useHnDiscussion(elsewhere, nav.whenAtTop) };
       },
-      { wrapper: inApp({}, adapter) },
+      { wrapper: inApp({ hackerNewsLookup: true }, adapter) },
     );
     // The post itself is still half on screen, over its first comments.
     act(() => {

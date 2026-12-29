@@ -4,7 +4,8 @@ import { useSettings } from "./SettingsContext";
 
 /**
  * Hacker News, while the reader has it switched on (Settings → Hacker News):
- * for the drawer, search and "discussed on" lines. Null hides them. What's
+ * for the drawer and search (and "discussed on" lines, which have a switch of
+ * their own). Null hides them. What's
  * already open, or linked to, goes through `adapterForEntity` like anything
  * else, and works with it switched off.
  */

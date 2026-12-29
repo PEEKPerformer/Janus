@@ -433,7 +433,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
 
-      <SettingsGroup footer="Read-only, no account needed. While it's on, Janus looks up the links in posts you open, to say if they were discussed there.">
+      <SettingsGroup footer="Read-only, no account needed. Finding discussions sends the address of each link post you open to Hacker News' search, hn.algolia.com. NSFW posts are left out.">
         <ToggleRow
           label="Hacker News"
           hint="In the community drawer and in search"
@@ -450,6 +450,14 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           disabled={!settings.hackerNews}
           onChange={(v) => set({ hackerNewsInAll: v })}
           testID="settings-hacker-news-all"
+        />
+        <ToggleRow
+          label="Find discussions of links"
+          hint="Says under a link post when Hacker News talked about it"
+          value={settings.hackerNews && settings.hackerNewsLookup}
+          disabled={!settings.hackerNews}
+          onChange={(v) => set({ hackerNewsLookup: v })}
+          testID="settings-hacker-news-lookup"
         />
       </SettingsGroup>
 

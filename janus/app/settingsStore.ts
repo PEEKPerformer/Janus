@@ -179,7 +179,7 @@ export interface JanusSettings {
   /** Collapse the same content reposted across communities/networks into one card. */
   collapseCrossNetwork: boolean;
   /**
-   * Hacker News in the drawer, in search, and on link posts it discussed.
+   * Hacker News in the drawer and in search.
    * Off, it's nowhere, though a link to it still opens in Janus.
    */
   hackerNews: boolean;
@@ -188,6 +188,12 @@ export interface JanusSettings {
    * showing Subscribed or All. Only while `hackerNews` is on.
    */
   hackerNewsInAll: boolean;
+  /**
+   * Say when a link post you open was discussed on Hacker News. Finding out
+   * tells its search (Algolia) which links you open, so it's yours to turn
+   * on. Only while `hackerNews` is on.
+   */
+  hackerNewsLookup: boolean;
   /**
    * Recover content Reddit no longer serves from public archives (Arctic Shift /
    * PullPush): reconstruct a hidden profile's history and fill in
@@ -273,6 +279,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   collapseCrossNetwork: true,
   hackerNews: true,
   hackerNewsInAll: false,
+  hackerNewsLookup: false,
   archiveRecovery: false,
   linkHandling: "in-app",
   externalBrowser: "default",
@@ -485,6 +492,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
     hackerNews: typeof o.hackerNews === "boolean" ? o.hackerNews : true,
     hackerNewsInAll:
       typeof o.hackerNewsInAll === "boolean" ? o.hackerNewsInAll : false,
+    hackerNewsLookup:
+      typeof o.hackerNewsLookup === "boolean" ? o.hackerNewsLookup : false,
     archiveRecovery:
       typeof o.archiveRecovery === "boolean" ? o.archiveRecovery : false,
     linkHandling: oneOf(

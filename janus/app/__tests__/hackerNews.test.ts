@@ -68,15 +68,17 @@ it("names each source, and a Lemmy thing by its instance", () => {
   );
 });
 
-it("is on by default, and in the merged feed only when asked", () => {
+it("is on by default; the merged feed and link lookups only when asked", () => {
   expect(DEFAULT_SETTINGS).toMatchObject({
     hackerNews: true,
     hackerNewsInAll: false,
+    hackerNewsLookup: false,
   });
   // An older blob has neither.
   expect(coerceSettings({ feedMix: "lemmy" })).toMatchObject({
     hackerNews: true,
     hackerNewsInAll: false,
+    hackerNewsLookup: false,
   });
   expect(
     coerceSettings({ hackerNews: false, hackerNewsInAll: true }),

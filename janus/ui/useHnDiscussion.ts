@@ -6,6 +6,7 @@ import {
 } from "../app/hnDiscussion";
 import type { Post } from "../core/model";
 import { useOffline } from "./hooks";
+import { useSettings } from "./SettingsContext";
 import { useHackerNews } from "./useHackerNews";
 
 /** Long enough for the thread to open, and for a glance to cost nothing. */
@@ -14,7 +15,9 @@ const SETTLE_MS = 700;
 /**
  * The Hacker News thread about the link `post` is about, once it's found: the
  * HN post, ready to open or to add to the thread's companions. Null while
- * looking, when there's none, and when Hacker News is switched off.
+ * looking, when there's none, and unless the reader asked for it (Settings →
+ * Hacker News → Find discussions of links): it tells HN's search which links
+ * they open.
  *
  * One found before is there from the first frame. One that turns up later goes
  * through `whenAtTop` (useThreadNavigation): scrolled at all, it waits until
@@ -24,7 +27,9 @@ export function useHnDiscussion(
   post: Post,
   whenAtTop: (fn: () => void) => () => void,
 ): Post | null {
-  const hn = useHackerNews();
+  const source = useHackerNews();
+  const { settings } = useSettings();
+  const hn = settings.hackerNewsLookup ? source : null;
   const offline = useOffline();
   // A search result only learns its link once the whole post is in.
   const url = discussableUrl(post);

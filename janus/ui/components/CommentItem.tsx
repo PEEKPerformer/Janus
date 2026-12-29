@@ -553,6 +553,11 @@ export const CommentItem = React.memo(function CommentItem({
   }, [a11yFocus]);
 
   const tinted = searchHit || currentMatch;
+  // The row keeps a thin right edge so the "…" button lines up with the
+  // header's. Words need the same margin they have on the left.
+  const bodyInset = onOpenMenu
+    ? { marginRight: t.spacing.lg - t.spacing.xs }
+    : undefined;
 
   return (
     <Pressable
@@ -848,14 +853,16 @@ export const CommentItem = React.memo(function CommentItem({
             <JText
               variant="body"
               tone="tertiary"
-              style={[styles.bodyGap, { fontStyle: "italic" }]}
+              style={[styles.bodyGap, bodyInset, { fontStyle: "italic" }]}
             >
               {missing === "moderator"
                 ? "Removed by a moderator"
                 : "Deleted by the author"}
             </JText>
           ) : !collapsed && body ? (
-            <View style={[styles.bodyGap, { opacity: aiDim ? 0.55 : 1 }]}>
+            <View
+              style={[styles.bodyGap, bodyInset, { opacity: aiDim ? 0.55 : 1 }]}
+            >
               {/* key: FlashList recycles this cell for other comments — a
                   fresh Markdown per comment means a revealed spoiler or a
                   hidden image can't carry over (T11). */}

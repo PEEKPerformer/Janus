@@ -143,6 +143,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "accounts",
     keywords: ["hacker news", "hn", "merge", "mix", "front page", "home feed"],
   },
+  {
+    id: "accounts.hackerNewsLookup",
+    label: "Find discussions of links",
+    page: "accounts",
+    keywords: ["hacker news", "hn", "discussed", "algolia", "privacy"],
+  },
   // Feed
   {
     id: "feed.startOn",

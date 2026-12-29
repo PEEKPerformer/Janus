@@ -30,6 +30,7 @@ describe("settings search index", () => {
     expect(searchSettings("hacker news").map((e) => e.id)).toEqual([
       "accounts.hackerNews",
       "accounts.hackerNewsInAll",
+      "accounts.hackerNewsLookup",
     ]);
   });
 
