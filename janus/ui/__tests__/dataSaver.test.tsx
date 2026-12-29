@@ -584,6 +584,16 @@ describe("full screen", () => {
     return two;
   }
 
+  it("a muted Reel stays muted when you play its next clip", async () => {
+    const two = await reelOnSecondClip({ reelStartsMuted: true });
+    fireEvent.press(screen.getByTestId("reel-play"));
+    const played = expoVideo.__players.at(-1)!;
+    expect(played.source).toBe(two.media[1].hlsUrl);
+    expect(played.play).toHaveBeenCalled();
+    expect(played.muted).toBe(true);
+    expect(screen.getByLabelText("Unmute")).toBeTruthy();
+  });
+
   it("a waiting Reel clip still waits when the signal goes and comes back", async () => {
     await reelOnSecondClip();
     const before = expoVideo.__players.map((p) => p.source);

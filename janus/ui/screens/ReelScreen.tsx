@@ -1142,8 +1142,9 @@ function ReelMedia({
  * a finger is down. HLS or progressive mp4 both work.
  *
  * Real videos play with sound unless the Reel is muted (`muted`); AVKit's own
- * mute button feeds back into the same session-wide choice. Tapping play
- * (Reduce Motion) always plays with sound.
+ * mute button feeds back into the same session-wide choice. Tapping play under
+ * Reduce Motion always plays with sound; under the data saver every clip needs
+ * that tap, so there a muted Reel stays muted.
  */
 function ReelVideo({
   uri,
@@ -1299,8 +1300,9 @@ function ReelVideo({
           <PlayButton
             label={isGif ? "Play GIF" : "Play video"}
             onPress={() => {
-              // A deliberate tap means "I want to hear this".
-              if (!isGif) setReelMuted(false);
+              // A deliberate tap means "I want to hear this". Not one the
+              // data saver asked for: that's only how you see the next clip.
+              if (!isGif && reduceMotion) setReelMuted(false);
               setUserPlay(true);
             }}
           />
