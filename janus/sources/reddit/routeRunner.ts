@@ -234,6 +234,9 @@ export async function runWrite<T>(
 
   let first: unknown;
   let skipped: unknown;
+  // Reddit's backend failed on it: it may have run, so that is what the
+  // user hears, not that another route refused it.
+  let failed: unknown;
   for (const seg of segments(tryList)) {
     if (plan.signal?.aborted) throw abortError();
     let answered: JsonHost | undefined;
@@ -259,10 +262,11 @@ export async function runWrite<T>(
       if (seg.family !== "json" && isRouteBlock(e))
         noteRouteBlocked(env.account, key, seg.family, codeOf(e));
       if (!writeMayFallThrough(e, plan.idempotent, plan.signal)) throw e;
+      if (isUpstream(e)) failed ??= e;
       first ??= e;
     }
   }
-  throw first ?? skipped;
+  throw failed ?? first ?? skipped;
 }
 
 /**

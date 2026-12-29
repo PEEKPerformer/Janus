@@ -311,6 +311,12 @@ describe("orders with the app API", () => {
       "oauth",
       "page",
     ]);
+    expect(routeOrder("write:save", ME)).toEqual([
+      "www",
+      "gql",
+      "oauth",
+      "page",
+    ]);
     // Signed out only the guest orders apply, and guests don't write.
     expect(routeOrder("search", GUEST)).toEqual(["page", "gql"]);
     expect(routeOrder("listing", GUEST)).toEqual(["gql", "page"]);
@@ -432,7 +438,7 @@ describe("Read Reddit through", () => {
     ]);
     // An op without the app API keeps its order.
     expect(routeOrder("other", ME)).toEqual(["www", "oauth", "old"]);
-    expect(routeOrder("write:vote", ME)).toEqual([
+    expect(routeOrder("write:comment", ME)).toEqual([
       "www",
       "oauth",
       "gql",

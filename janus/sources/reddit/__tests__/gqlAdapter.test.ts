@@ -6,6 +6,7 @@ import {
   ForbiddenError,
   NetworkError,
   NotAuthenticatedError,
+  NotFoundError,
   ParseError,
   SessionSwitchError,
 } from "../../../core/errors";
@@ -41,6 +42,7 @@ import {
   HARNESS_T2,
   postsByIdsFor,
   redditAccount,
+  type HarnessRoute,
 } from "../testing/gqlHarness";
 import {
   RedditTransport,
@@ -232,17 +234,12 @@ describe("4. the silent-ok guard", () => {
 });
 
 describe("5. a signed-in vote with the classic API blocked", () => {
-  it("goes to the app API, oauth having had a signed-in bearer", async () => {
-    const web: string[] = [];
+  it("goes to the app API at once, once, with no modhash asked for", async () => {
     const r = gqlAdapter({
       account: "me",
-      modhash: "mh",
       json: () => new ForbiddenError(),
       gql: { UpdatePostVoteState: ok("updatePostVoteState") },
-      web: (op) => {
-        web.push(op);
-        return new ForbiddenError();
-      },
+      web: () => new Error("the web app must not be asked"),
     });
     await r.adapter.vote(rid("post", "t3_abc"), Vote.Up);
     expect(r.gqlCalls()).toEqual([
@@ -251,11 +248,40 @@ describe("5. a signed-in vote with the classic API blocked", () => {
         vars: { input: { postId: "t3_abc", voteState: "UP" } },
       }),
     ]);
-    expect(web).toEqual([]);
-    const oauth = r.calls.find((c) => c.url.startsWith("https://oauth."));
-    expect(oauth?.headers?.Authorization).toBe(
-      `Bearer ${r.jar.get("token_v2")}`,
-    );
+    expect(r.jsonCalls()).toEqual([]);
+  });
+
+  /** A vote the app API turns away, and what www says to it. */
+  const vote = (gql: HarnessRoute, json: () => unknown) => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json,
+      gql: { UpdatePostVoteState: gql },
+      web: () => new ForbiddenError(),
+    });
+    return { r, sent: r.adapter.vote(rid("post", "t3_abc"), Vote.Up) };
+  };
+  const hosts = (r: ReturnType<typeof gqlAdapter>) =>
+    r.jsonCalls().map((c) => new URL(c.url).host);
+
+  it.each([
+    ["a block page", { status: 403, body: "<html>blocked</html>" }],
+    ["a session it won't take", "UpdatePostVoteState-guest"],
+    ["a retired document", "GetSubredditRules-err-unknown-hash"],
+    ["a backend that failed", { status: 502, body: "Bad gateway" }],
+  ])("www takes it after %s", async (_, answer) => {
+    const { r, sent } = vote(answer, () => ({}));
+    await expect(sent).resolves.toEqual({ userVote: Vote.Up });
+    expect(hosts(r)).toEqual(["www.reddit.com"]);
+  });
+
+  it("Reddit's own no is final: no other route is asked", async () => {
+    const no = { body: { data: { updatePostVoteState: { ok: false } } } };
+    const { r, sent } = vote(no, () => ({}));
+    await expect(sent).rejects.toBeInstanceOf(NotFoundError);
+    expect(r.gqlCalls()).toHaveLength(1);
+    expect(hosts(r)).toEqual([]);
   });
 });
 

@@ -227,9 +227,29 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
   other: ["www", "oauth", "old"],
   // Classic /api/* with the cookie, then oauth.reddit.com with the session's
   // own token_v2 as bearer, then the app API, then the web app's GraphQL /
-  // forms (adapter).
+  // forms (adapter). A few writes ask the app API first: APP_FIRST_WRITES.
   write: ["www", "oauth", "gql", "page"],
 };
+
+/**
+ * The writes that ask the app API first: votes, saves and subscriptions.
+ *  - Hydra has sent them there, and nowhere else, since 28 Oct 2026, with the
+ *    documents and variables Janus sends.
+ *  - They are what an account does most, one tap each. A closed www costs
+ *    each a refused request, and a session with no modhash a lookup before
+ *    it, on the window every read shares; the app API has its own.
+ *  - Sending one twice changes nothing, so a refusal or a failure there can
+ *    still go to www: a wrong guess costs a request, never a wrong result.
+ * A comment, a post, a report keep the classic order: they mustn't land
+ * twice, and the first route's answer is the one that matters.
+ */
+const APP_FIRST_WRITES: ReadonlySet<string> = new Set<WriteKey>([
+  "write:vote",
+  "write:save",
+  "write:unsave",
+  "write:subscribe",
+]);
+const APP_FIRST_ORDER: readonly RouteId[] = ["gql", "www", "oauth", "page"];
 
 /**
  * Built-in order, signed out. Every `.json` answers a guest 403, so the app
@@ -333,9 +353,11 @@ export function noFallback(e: unknown, signal?: AbortSignal): boolean {
  *    redirect, an app API request its router turned away);
  *  - a 2xx Reddit answered with something unreadable may have landed, so
  *    only a write that's harmless to repeat (a vote, a save) moves on;
- *  - a timeout, lost signal, rate limit or 5xx may have landed and never
- *    moves on, and neither does an answer about the write itself (Reddit
- *    rejected the comment).
+ *  - so may one Reddit's backend failed on behind the app API: the app API
+ *    leads for those writes, and its trouble mustn't take them down with it;
+ *  - a timeout, lost signal, rate limit or www's 5xx may have landed and
+ *    never moves on, and neither does an answer about the write itself
+ *    (Reddit rejected the comment).
  * Lives here rather than in routeRunner.ts so routedWrite can use it
  * without an import cycle.
  */
@@ -348,7 +370,7 @@ export function writeMayFallThrough(
   if (isPreflight(e)) return true;
   if (isFinal(e) || noFallback(e, signal)) return false;
   // Reddit's backend failed partway: the write may have run.
-  if (isUpstream(e)) return false;
+  if (isUpstream(e)) return idempotent;
   if (isRefused(e)) return true;
   if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
     return true;
@@ -559,8 +581,9 @@ export function isRouteCooling(
  * The configured order for an op: a remote override, else the built-in
  * one, for the account's session (signed out has its own). Reads put the
  * user's preferred route first when the op has it. A write uses its own
- * remote order, else the one for every write, and ignores the preference:
- * the first route of a write is the one that matters.
+ * remote order, else the remote one for every write, else its built-in one,
+ * and ignores the preference: the first route of a write is the one that
+ * matters.
  */
 export function routeOrder(
   op: RouteOp | WriteKey,
@@ -570,7 +593,9 @@ export function routeOrder(
     return (
       (op === "write" ? undefined : overrides[op]) ??
       overrides.write ??
-      defaultOrder("write", false)
+      (gqlOrders && APP_FIRST_WRITES.has(op)
+        ? APP_FIRST_ORDER
+        : defaultOrder("write", false))
     );
   }
   const read = op as RouteOp;

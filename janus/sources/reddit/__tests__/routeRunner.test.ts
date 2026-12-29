@@ -422,7 +422,7 @@ describe("runRead", () => {
     const w = routes({ json: blocked, gql: blocked, page: blocked });
     setReadPreference("gql");
     await runWrite(ME, {
-      endpoint: "vote",
+      endpoint: "del",
       idempotent: true,
       classic: w.json,
       gql: w.gql,
@@ -451,6 +451,31 @@ describe("runWrite", () => {
     const r = routes({ json: blocked, gql: blocked, page: () => "web" });
     await expect(runWrite(ME, plan(r, false))).resolves.toBe("web");
     expect(r.tried()).toEqual(["www+oauth", "gql", "page"]);
+  });
+
+  it.each(["vote", "save", "unsave", "subscribe"] as const)(
+    "a %s asks the app API first, and www when that refuses",
+    async (endpoint) => {
+      const r = routes({ json: () => "www", gql: blocked, page: blocked });
+      const w = { ...plan(r, true), endpoint };
+      await expect(runWrite(ME, w)).resolves.toBe("www");
+      expect(r.tried()).toEqual(["gql", "www+oauth"]);
+      // The switch back takes the order Janus always had.
+      __resetRoutesForTests({ gqlOrders: false });
+      r.log.length = 0;
+      await runWrite(ME, w);
+      expect(r.tried()).toEqual(["www+oauth"]);
+    },
+  );
+
+  it("a backend failure moves only a repeatable write on, and is what's reported", async () => {
+    const down = upstream(new NetworkError("Reddit's app API failed.", 502));
+    const r = routes({ json: blocked, gql: () => down, page: blocked });
+    await expect(runWrite(ME, plan(r, true))).rejects.toBe(down);
+    expect(r.tried()).toEqual(["www+oauth", "gql", "page"]);
+    r.log.length = 0;
+    await expect(runWrite(ME, plan(r, false))).rejects.toBe(down);
+    expect(r.tried()).toEqual(["www+oauth", "gql"]);
   });
 
   it("stops after an answer that may have landed, unless the write is harmless to repeat", async () => {
@@ -547,11 +572,11 @@ describe("writeMayFallThrough", () => {
     ["a 5xx", false, false, () => new NetworkError("HTTP 502", 502)],
     [
       "the backend failing",
-      false,
+      true,
       false,
       () => upstream(new NetworkError("x", 502)),
     ],
-    ["the backend failing on a page", false, false, () => upstream(sameUrl())],
+    ["the backend failing on a page", true, false, () => upstream(sameUrl())],
     ["anything else", false, false, () => new Error("x")],
   ];
   it.each(cases)(

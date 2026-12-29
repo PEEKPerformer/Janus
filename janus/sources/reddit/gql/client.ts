@@ -299,8 +299,9 @@ export class GqlClient {
       priority,
       idempotent: op.kind === "query" || op.idempotent === true,
       // A query that times out goes to the next route rather than waiting
-      // out three more timeouts here.
-      resendOnTimeout: op.kind !== "query",
+      // out three more timeouts here. A vote would hold its tap for well
+      // over a minute the same way: it fails, and the app sends it later.
+      resendOnTimeout: false,
       timeoutMs:
         opts.timeoutMs ??
         op.timeoutMs ??
