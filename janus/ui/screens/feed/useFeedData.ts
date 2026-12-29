@@ -6,6 +6,7 @@ import {
   FEED_REVALIDATE_MIN_MS,
   communityFeedCacheKey,
   feedCacheKey,
+  feedReturnMs,
 } from "../../../app/feedCache";
 import {
   offlineFeedPage,
@@ -48,6 +49,8 @@ export interface FeedDataInput {
    * now (the reader isn't engaged)? Omitted = always.
    */
   canSwap?: () => boolean;
+  /** Do the reader's filters let this post through ("N new posts" counts)? */
+  wouldShow?: (p: Post) => boolean;
 }
 
 export interface FeedData extends FeedState<Post> {
@@ -92,6 +95,7 @@ export function useFeedData({
   manager,
   reddit,
   canSwap,
+  wouldShow,
 }: FeedDataInput): FeedData {
   // Feed-blend weights — only bites when the pool actually mixes Reddit + Lemmy.
   const mixWeight = (source: SourceAdapter["source"]): number => {
@@ -245,7 +249,9 @@ export function useFeedData({
       key: cacheKey,
       freshMs: FEED_FRESH_MS,
       revalidateAfterMs: FEED_REVALIDATE_MIN_MS,
+      catchUpAfterMs: feedReturnMs(),
       keyOf: postKey,
+      wouldShow,
       canSwap,
     },
   );

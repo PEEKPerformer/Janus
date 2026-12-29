@@ -302,6 +302,15 @@ describe("useFeed", () => {
       });
     // 1 initial + MAX_AUTO_CHAIN back-to-back pages, then it waits.
     expect(calls).toBe(1 + MAX_AUTO_CHAIN);
+    // It says it stopped, so a list too short to scroll can offer more…
+    expect(result.current.morePaused).toBe(true);
+    // …and asking for more starts a new run at once.
+    await act(async () => {
+      await result.current.loadMoreNow!();
+    });
+    expect(calls).toBe(2 + MAX_AUTO_CHAIN);
+    expect(result.current.morePaused).toBe(false);
+    calls -= 1;
     // The reader scrolls again a moment later: paging resumes.
     const later = Date.now() + AUTO_CHAIN_GAP_MS + 1;
     jest.spyOn(Date, "now").mockImplementation(() => later);
@@ -319,6 +328,82 @@ describe("useFeed", () => {
     const { result } = renderHook(() => useFeed(fetchPage, ["k"]));
     await waitFor(() => expect(result.current.error).toBeTruthy());
     expect(result.current.items).toEqual([]);
+  });
+
+  it("a failed refresh keeps the list, its cursor and end mark, and says so", async () => {
+    let failing = false;
+    const calls: PageRequest["cursor"][] = [];
+    const fetchPage = async (req: PageRequest): Promise<Page<number>> => {
+      calls.push(req.cursor);
+      if (failing && !req.cursor) throw new RateLimitError(60);
+      if (!req.cursor) return { items: [1, 2], nextCursor: "c1" };
+      if (req.cursor === "c1") return { items: [3], nextCursor: "c2" };
+      return { items: [4] };
+    };
+    const { result } = renderHook(() => useFeed(fetchPage, ["k"]));
+    await waitFor(() => expect(result.current.items).toEqual([1, 2]));
+    const { firstPageGen } = result.current;
+    await act(async () => result.current.loadMore());
+    expect(result.current.items).toEqual([1, 2, 3]);
+
+    failing = true;
+    await act(async () => result.current.refresh());
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.refreshError).toBeInstanceOf(RateLimitError);
+    // `error` is the full-screen one: it must not wait around for a later
+    // empty state.
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.items).toEqual([1, 2, 3]);
+
+    // Paging carries on from page 3, not from page 1 again.
+    await act(async () => result.current.loadMore());
+    expect(calls).toEqual([undefined, "c1", undefined, "c2"]);
+    expect(result.current.items).toEqual([1, 2, 3, 4]);
+    expect(result.current.atEnd).toBe(true);
+    await act(async () => result.current.refresh());
+    expect(result.current.atEnd).toBe(true);
+
+    // Still the same list, as far as anyone keeping count is concerned.
+    expect(result.current.firstPageGen).toBe(firstPageGen);
+
+    failing = false;
+    await act(async () => result.current.refresh());
+    expect(result.current.firstPageGen).toBe(firstPageGen! + 1);
+    expect(result.current.refreshError).toBeUndefined();
+    expect(result.current.items).toEqual([1, 2]);
+    expect(result.current.atEnd).toBe(false);
+  });
+
+  it("a failed refresh of an empty list is the full-screen error", async () => {
+    let failing = false;
+    const { result } = renderHook(() =>
+      useFeed<number>(async () => {
+        if (failing) throw new Error("down");
+        return { items: [] };
+      }, ["k"]),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    failing = true;
+    await act(async () => result.current.refresh());
+    expect(result.current.error).toBeTruthy();
+    expect(result.current.refreshError).toBeUndefined();
+  });
+
+  it("a successful refresh clears the old list's load-more error", async () => {
+    const { result } = renderHook(() =>
+      useFeed<number>(
+        async (req) => {
+          if (req.cursor) throw new Error("page 2 down");
+          return { items: [1], nextCursor: "c1" };
+        },
+        ["k"],
+      ),
+    );
+    await waitFor(() => expect(result.current.items).toEqual([1]));
+    await act(async () => result.current.loadMore());
+    expect(result.current.loadMoreError).toBeTruthy();
+    await act(async () => result.current.refresh());
+    expect(result.current.loadMoreError).toBeUndefined();
   });
 
   it("emits feed_page analytics only when a surface label is given", async () => {

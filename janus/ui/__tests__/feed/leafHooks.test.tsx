@@ -302,6 +302,34 @@ describe("useFlairFilter", () => {
   });
 });
 
+describe("useFlairFilter: the active chip", () => {
+  const wearing = (...flairs: string[]) =>
+    flairs.map((text, i) => ({
+      id: `${text}${i}`,
+      flair: { text },
+    })) as unknown as Post[];
+
+  it("stays in the row when no loaded post wears it, and the row keeps its order", () => {
+    const { result, rerender } = renderHook(
+      ({ items }: { items: Post[] }) => useFlairFilter(community, items),
+      { initialProps: { items: wearing("News", "News", "Meta") } },
+    );
+    act(() => result.current.setActiveFlair("Meta"));
+    // Another sort: nothing here is Meta, and Art is now the biggest.
+    rerender({ items: wearing("Art", "Art", "Art", "News") });
+    expect(result.current.flairChips).toEqual([
+      { text: "News", count: 1 },
+      { text: "Meta", count: 0 },
+      { text: "Art", count: 3 },
+    ]);
+    act(() => result.current.setActiveFlair(null));
+    expect(result.current.flairChips.map((c) => c.text)).toEqual([
+      "News",
+      "Art",
+    ]);
+  });
+});
+
 describe("useMultiredditPicker", () => {
   it("lists the user's multis and adds the community; an empty list says so", async () => {
     const addToMultireddit = jest.fn(async () => {});

@@ -56,6 +56,7 @@ import { textKey } from "../../app/aiLens";
 import { setAiLensPolicy } from "../../app/aiLensPolicy";
 import { setPangramState } from "../../app/pangramModel";
 import { MANIFEST } from "../../app/pangramGraphAsset";
+import { FEED_FRESH_MS, setFeedReturnMs } from "../../app/feedCache";
 import {
   initThreadVisits,
   recordVisit,
@@ -608,8 +609,15 @@ export const DEMO_WRITE_MS = 600;
 /** How long a demo image upload "takes" (long enough to see its progress). */
 export const DEMO_UPLOAD_MS = 1500;
 
-/** Write kinds that can be made to fail on purpose (Retry / error UI QA). */
-export type DemoFailKind = "submit" | "edit" | "upload" | "message" | "report";
+/** Kinds that can be made to fail on purpose (Retry / error UI QA). */
+export type DemoFailKind =
+  | "submit"
+  | "edit"
+  | "upload"
+  | "message"
+  | "report"
+  | "feed";
+/** The writes ("all"); a feed page isn't one. */
 const FAIL_KINDS: DemoFailKind[] = [
   "submit",
   "edit",
@@ -628,10 +636,49 @@ export function armDemoFailure(kind: DemoFailKind | "all", times = 1): void {
   for (const k of kind === "all" ? FAIL_KINDS : [kind]) armed.set(k, times);
 }
 
-/** Disarm every pending demo failure. */
+/** Disarm every pending demo failure (and put the feed back as it was). */
 export function resetDemoFailures(): void {
   armed.clear();
+  demoFeed.late = false;
+  demoFeed.pages = 1;
+  setFeedReturnMs(FEED_FRESH_MS);
 }
+
+/** What the feed commands below switch on, for every demo adapter. */
+const demoFeed = { late: false, pages: 1 };
+
+/** "demo:new-posts": what was posted while you were away. */
+const demoLatePosts = (source: "reddit" | "lemmy", instance: string): Post[] =>
+  [
+    ["Just posted: this one arrived while you were away", 4],
+    ["Also new since you last looked", 11],
+  ].map(([title, mins], i) =>
+    demoPost({
+      source,
+      instance,
+      native: source === "reddit" ? `demolate${i}` : `920${i}`,
+      title: `${title} (${source === "reddit" ? "Reddit" : "Lemmy"})`,
+      community: source === "reddit" ? "todayilearned" : "technology",
+      author: "daily_lurker",
+      ageMs: (mins as number) * MIN,
+      score: 12,
+      comments: 0,
+    }),
+  );
+
+/** "demo:long-feed": page `n` is page 1 again as text posts (the repost
+ * collapse would fold copies of the same picture into the first). */
+const demoPage = (posts: Post[], n: number): Post[] =>
+  n === 1
+    ? posts
+    : posts.map((p) => ({
+        ...p,
+        id: `${p.id}-p${n}` as JanusId,
+        dedupKey: dedupKey(`${p.dedupKey}-p${n}`),
+        title: `Page ${n}: ${p.title}`,
+        media: [],
+        externalLink: undefined,
+      }));
 
 /** Writes of `kind` still armed to fail. */
 export function pendingDemoFailures(kind: DemoFailKind): number {
@@ -661,6 +708,21 @@ export const DEMO_COMMANDS: Record<string, () => string> = {
   "demo:fail-upload": () => (armDemoFailure("upload"), "Next upload fails"),
   "demo:fail-message": () => (armDemoFailure("message"), "Next message fails"),
   "demo:fail-report": () => (armDemoFailure("report"), "Next report fails"),
+  // Twice: the home feed asks Reddit and Lemmy.
+  "demo:fail-feed": () => (
+    armDemoFailure("feed", 2),
+    "Next feed refresh fails"
+  ),
+  // Then leave the app (or open a post) and come back to a feed.
+  "demo:new-posts": () => (
+    (demoFeed.late = true),
+    setFeedReturnMs(0),
+    "New posts are waiting for your next return to a feed"
+  ),
+  "demo:long-feed": () => (
+    (demoFeed.pages = 8),
+    "Feeds go on for 8 pages after a refresh"
+  ),
   "demo:reset": () => (resetDemoFailures(), "Demo failures cleared"),
 };
 
@@ -861,13 +923,22 @@ class DemoAdapter implements SourceAdapter {
     };
   }
 
-  async getFeed(_query: FeedQuery, _page: PageRequest): Promise<Page<Post>> {
+  async getFeed(_query: FeedQuery, page: PageRequest): Promise<Page<Post>> {
     // Behave like a network. Instantly-resolved fixtures land in the same
     // breath as the feed list's first layout pass and race FlashList into a
     // phantom row gap real (latent) feeds never hit. ~150ms lets the list
     // mount empty first, exactly like production timing.
     await new Promise((r) => setTimeout(r, 150));
-    return { items: this.posts };
+    maybeFail("feed");
+    const n = page.cursor ? Number(page.cursor) : 1;
+    const late =
+      demoFeed.late && n === 1 && this.posts.length > 0
+        ? demoLatePosts(this.source, this.instance)
+        : [];
+    return {
+      items: [...late, ...demoPage(this.posts, n)],
+      nextCursor: n < demoFeed.pages ? String(n + 1) : undefined,
+    };
   }
   async getPost(id: JanusId): Promise<Post> {
     const hit = this.allPosts().find((p) => p.id === id);

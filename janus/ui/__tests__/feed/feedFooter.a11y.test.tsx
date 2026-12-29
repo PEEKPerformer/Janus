@@ -53,6 +53,21 @@ describe("FeedFooter VoiceOver (A29)", () => {
     expect(spoken()).toContain("Rate-limited by the server. Give it a minute");
   });
 
+  it("offers the next page whenever it's idle and there is one", () => {
+    const onRetry = jest.fn();
+    const { rerender } = render(<FeedFooter {...base} onRetry={onRetry} />);
+    fireEvent.press(screen.getByRole("button", { name: "Load more posts" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    rerender(<FeedFooter {...base} atEnd />);
+    expect(screen.queryByText("Load more posts")).toBeNull();
+    expect(screen.getByText("You're all caught up")).toBeTruthy();
+    // Under an empty list neither line makes sense.
+    rerender(<FeedFooter {...base} atEnd hasItems={false} />);
+    expect(screen.queryByText("You're all caught up")).toBeNull();
+    rerender(<FeedFooter {...base} loadingMore hasItems={false} />);
+    expect(screen.queryByTestId("feed-footer-loading")).toBeNull();
+  });
+
   it("re-announces the same failure after a successful retry in between", () => {
     const { rerender } = render(
       <FeedFooter {...base} loadMoreError={new Error("x")} />,

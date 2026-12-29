@@ -1,5 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
+import { TIME_WINDOWS, type TimeWindow } from "../core/capabilities";
+
 /**
  * Per-community remembered preferences. Source-agnostic: a key is any
  * community's JanusId, so a subreddit and a Lemmy community remember things the
@@ -7,8 +9,11 @@ import * as SecureStore from "expo-secure-store";
  *
  * - `post` / `comment`: last chosen sort. Gated behind
  *   settings.rememberCommunitySort at the call site.
+ * - `postWindow`: the time range picked with a windowed post sort (Top · All
+ *   time); it outlives a switch to an unwindowed one.
  * - `view`: list vs gallery, written when the user toggles the feed view inside
- *   a community; overrides settings.defaultFeedView there.
+ *   a community; overrides settings.defaultFeedView there. Custom feeds and
+ *   multireddits remember theirs here too, under `group:<id>` / `multi:<id>`.
  * - `galleryOffered`: the one-time "Mostly images here — View as gallery"
  *   suggestion was shown (accepted or dismissed) for this community.
  *
@@ -25,6 +30,7 @@ export type CommunitySortKind = "post" | "comment";
 export type CommunityView = "list" | "gallery";
 type Entry = {
   post?: string;
+  postWindow?: string;
   comment?: string;
   view?: CommunityView;
   galleryOffered?: boolean;
@@ -147,6 +153,49 @@ export function setCommunitySort(
   sort: string,
 ): Promise<void> {
   return mutate(communityId, { [kind]: sort });
+}
+
+/** The post sort last used in a community, with its time range. */
+export interface RememberedPostSort {
+  sort?: string;
+  window?: TimeWindow;
+}
+
+/** Remember a post sort; `window` for the windowed ones. */
+export function setCommunityPostSort(
+  communityId: string,
+  sort: string,
+  window?: TimeWindow,
+): Promise<void> {
+  return mutate(
+    communityId,
+    window ? { post: sort, postWindow: window } : { post: sort },
+  );
+}
+
+/**
+ * Synchronous read, so a community feed can open on its remembered sort
+ * instead of fetching the default one first. Null while prefs haven't loaded
+ * (pair with {@link getCommunityPostSort}).
+ */
+export function peekCommunityPostSort(
+  communityId: string,
+): RememberedPostSort | null {
+  return cache ? postSortOf(cache[communityId]) : null;
+}
+
+export async function getCommunityPostSort(
+  communityId: string,
+): Promise<RememberedPostSort> {
+  await load();
+  return postSortOf(known()[communityId]);
+}
+
+function postSortOf(e: Entry | undefined): RememberedPostSort {
+  return {
+    sort: e?.post,
+    window: TIME_WINDOWS.find((w) => w === e?.postWindow),
+  };
 }
 
 /** The remembered list/gallery view for a community, if the user set one. */

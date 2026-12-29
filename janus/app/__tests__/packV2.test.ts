@@ -740,6 +740,39 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     expect(FEED_CACHE.read(key, 1_000, 1)).not.toBeNull();
   });
 
+  it("a community's remembered time range beats Settings' default, as on its screen", async () => {
+    const reddit = adapter("reddit", {
+      capabilities: {
+        sorts: {
+          feed: [{ id: "top", needsTimeWindow: true }],
+          comment: [{ id: "top" }],
+        },
+      },
+    });
+    const remembered: Record<string, "all"> = {
+      "reddit:www.reddit.com:community:pics": "all",
+    };
+    await runPack(
+      {
+        readLater: false,
+        series: false,
+        feedSnapshot: false,
+        communities: [
+          { id: "reddit:www.reddit.com:community:pics", handle: "r/pics" },
+          { id: "reddit:www.reddit.com:community:news", handle: "r/news" },
+        ],
+      },
+      deps(reddit, adapter("lemmy"), {
+        feedSortFor: async () => "top",
+        topTimeWindow: "week",
+        feedWindowFor: async (id: string) => remembered[id],
+      }),
+    );
+    expect(
+      (reddit.getFeed as jest.Mock).mock.calls.map(([q]) => q.timeWindow),
+    ).toEqual(["all", "week"]);
+  });
+
   it("read-later posts that can't be reached keep the copy already packed", async () => {
     const p = rPost("rl");
     addReadLater(p as any, 1);

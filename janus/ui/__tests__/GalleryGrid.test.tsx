@@ -1,4 +1,5 @@
 import React from "react";
+import { Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import {
   GalleryGrid,
@@ -199,6 +200,24 @@ describe("GalleryGrid", () => {
     expect(screen.getByText("No images in this feed")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Show as list"));
     expect(onSwitchToList).toHaveBeenCalled();
+  });
+
+  it("an empty grid takes the feed's own explanation and still offers more", () => {
+    const footer = <Text>Load more posts</Text>;
+    const why = <Text>Your filters hide everything</Text>;
+    const grid = renderGrid({
+      posts: [],
+      atEnd: false,
+      emptyComponent: why,
+      ListFooterComponent: footer,
+    });
+    expect(screen.getByText("Your filters hide everything")).toBeTruthy();
+    expect(screen.queryByText("No images in this feed")).toBeNull();
+    expect(screen.getByText("Load more posts")).toBeTruthy();
+    grid.unmount();
+    // At the end there's nothing more to offer.
+    renderGrid({ posts: [], emptyComponent: why, ListFooterComponent: footer });
+    expect(screen.queryByText("Load more posts")).toBeNull();
   });
 
   it("shows the grid skeleton while a sparse feed is still loading", () => {

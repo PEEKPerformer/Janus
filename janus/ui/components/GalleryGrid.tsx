@@ -10,6 +10,8 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -36,6 +38,7 @@ import { useOffline } from "../hooks";
 import { isPackedPost } from "../../app/offlinePack";
 import { usePackImage } from "../usePackImage";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
+import { useStatusBarReturn } from "../useStatusBarReturn";
 import { notePostsSeen } from "../../app/usageStats";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import {
@@ -128,6 +131,9 @@ export function cellImageWidth(width: number, columns: number): number {
   return Math.max(0, (width - 2 * OUTER) / columns - 2 * CELL_PAD);
 }
 
+/** FlashList's own draw distance, for when extra requests aren't welcome. */
+const NEAR_DRAW = 250;
+
 /** Below this many cells, ask the feed for more without waiting for a scroll. */
 const SPARSE_ROWS = 6;
 /** Bound on back-to-back automatic loads for a sparse feed. */
@@ -171,7 +177,10 @@ export function GalleryGrid({
   followsReelSession,
   ListHeaderComponent,
   ListFooterComponent,
+  emptyComponent,
   contentBottomInset = 24,
+  onScroll,
+  listKey,
 }: {
   posts: Post[];
   onPressPost: (post: Post) => void;
@@ -205,11 +214,16 @@ export function GalleryGrid({
   followsReelSession?: (sessionId: string | undefined) => boolean;
   ListHeaderComponent?: React.ComponentType | React.ReactElement | null;
   ListFooterComponent?: React.ComponentType | React.ReactElement | null;
+  /** Replaces "No images in this feed" (e.g. your filters hid every post). */
+  emptyComponent?: React.ReactElement | null;
   contentBottomInset?: number;
+  onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Changes when `posts` starts over: forgets the status-bar return. */
+  listKey?: unknown;
 }) {
   const { settings } = useSettings();
   const offline = useOffline();
-  const { width: winW } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
   // Window width until measured: right on phones, corrected by onLayout in
   // iPad split view (where the feed pane is narrower than the window).
   const [measured, setMeasured] = useState(0);
@@ -219,8 +233,9 @@ export function GalleryGrid({
   const targetPx = targetPixels(imgW);
   const cells = useMemo(() => galleryCells(posts), [posts]);
   const listRef = useRef<FlashListRef<GalleryCell>>(null);
+  const statusBarReturn = useStatusBarReturn(listRef, listKey);
   // "Your Janus": distance scrolled + posts that came into view.
-  const odometer = useScrollOdometer("gallery");
+  const odometer = useScrollOdometer("gallery", onScroll);
   const countSeen = useViewableCounter<GalleryCell>(
     (c) => c.post.id,
     (c) => notePostsSeen(c.post.source),
@@ -433,17 +448,22 @@ export function GalleryGrid({
     loadingMore || refreshing ? (
       <ListSkeleton variant="grid" />
     ) : (
-      <EmptyView
-        icon="images-outline"
-        title="No images in this feed"
-        detail="Posts here are mostly text and links."
-        action={
-          onSwitchToList
-            ? { label: "Show as list", onPress: onSwitchToList }
-            : undefined
-        }
-      />
+      (emptyComponent ?? (
+        <EmptyView
+          icon="images-outline"
+          title="No images in this feed"
+          detail="Posts here are mostly text and links."
+          action={
+            onSwitchToList
+              ? { label: "Show as list", onPress: onSwitchToList }
+              : undefined
+          }
+        />
+      ))
     );
+  // An empty grid still offers the next page (the sparse-feed pump gives up
+  // after a few); its own copy covers loading and the end of the feed.
+  const showFooter = cells.length > 0 || !(atEnd || loadingMore || refreshing);
 
   return (
     <View style={styles.fill} onLayout={onLayout} testID="gallery-grid">
@@ -454,6 +474,10 @@ export function GalleryGrid({
         data={cells}
         numColumns={columns}
         masonry
+        // The grid is all pictures, and a cell asks for its own when it
+        // mounts: mount a screen ahead, so a flick lands on images. (Cells
+        // off screen are stills; only viewable ones ever play.)
+        drawDistance={offline || lowPower ? NEAR_DRAW : winH}
         keyExtractor={(c) => c.key}
         getItemType={(c) =>
           c.media.kind === "video" && !c.media.thumbnailUrl ? "tile" : "img"
@@ -487,13 +511,17 @@ export function GalleryGrid({
         onScroll={odometer.onScroll}
         scrollEventThrottle={odometer.scrollEventThrottle}
         viewabilityConfigCallbackPairs={viewabilityPairs}
-        onMomentumScrollEnd={() => pickRef.current()}
+        {...statusBarReturn}
+        onMomentumScrollEnd={(e) => {
+          statusBarReturn.onMomentumScrollEnd(e);
+          pickRef.current();
+        }}
         refreshing={refreshing}
         onRefresh={onRefresh}
         maintainVisibleContentPosition={{ disabled: true }}
         ListHeaderComponent={ListHeaderComponent}
         ListEmptyComponent={empty}
-        ListFooterComponent={cells.length ? ListFooterComponent : null}
+        ListFooterComponent={showFooter ? ListFooterComponent : null}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           padding: OUTER,

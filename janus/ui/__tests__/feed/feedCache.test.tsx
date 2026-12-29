@@ -281,6 +281,32 @@ describe("useFeed page-1 cache", () => {
     expect(result.current.listGen).toBe(gen + 1);
   });
 
+  it("switching feeds mid-refresh doesn't take the spinner along", async () => {
+    seed([item("a")], undefined, 0, "guest::feed|one");
+    seed([item("b")], undefined, 0, "guest::feed|two");
+    const pull = deferred<Page<Item>>();
+    const { result, rerender } = renderHook(
+      ({ key }: { key: string }) =>
+        useFeed(
+          () => pull.promise,
+          [key],
+          undefined,
+          // Both cached moments ago: painted without a request of their own.
+          opts({ key, revalidateAfterMs: 60_000 }),
+        ),
+      { initialProps: { key: "guest::feed|one" } },
+    );
+    act(() => result.current.refresh());
+    expect(result.current.refreshing).toBe(true);
+    rerender({ key: "guest::feed|two" });
+    expect(ids(result.current.items)).toEqual(["b"]);
+    expect(result.current.refreshing).toBe(false);
+    // The old feed's page lands late, and changes nothing here.
+    await act(async () => pull.resolve({ items: [item("n")] }));
+    expect(ids(result.current.items)).toEqual(["b"]);
+    expect(result.current.refreshing).toBe(false);
+  });
+
   it("key: null neither reads nor writes", async () => {
     seed([item("a")]);
     const { result } = renderHook(() =>

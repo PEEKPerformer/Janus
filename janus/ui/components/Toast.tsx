@@ -17,6 +17,7 @@
  *     tone?: "default"|"success"|"warning"|"danger",   // tints the icon
  *   })
  *   hideToast()                 // dismiss early
+ *   hideToast(options)          // …only if it's still the one shown with them
  *   <ToastProvider>{app}</ToastProvider>   // already mounted in JanusApp — don't add another
  *   <ToastHost />               // a local layer inside a native modal (see below)
  *
@@ -74,7 +75,7 @@ type Shown = ToastOptions & { id: number };
 
 interface HostApi {
   show: (o: ToastOptions) => void;
-  hide: () => void;
+  hide: (only?: ToastOptions) => boolean;
 }
 
 /** Mounted hosts, oldest first; the last one is on top and gets every toast. */
@@ -86,9 +87,15 @@ export function showToast(options: ToastOptions): void {
   topHost()?.show(options);
 }
 
-/** Dismiss the current toast early. */
-export function hideToast(): void {
-  topHost()?.hide();
+/**
+ * Dismiss the current toast early. Given the options one was shown with, only
+ * that one, if it's still up: a "working on it" toast can then take itself
+ * down without taking a newer one with it. Returns whether there was one.
+ */
+export function hideToast(only?: ToastOptions): boolean {
+  // It may be under a modal's host that mounted since.
+  if (only) return hosts.some((h) => h.hide(only));
+  return topHost()?.hide() ?? false;
 }
 
 // How far the toast travels in from below.
@@ -107,6 +114,7 @@ export function ToastHost() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
   const currentId = useRef<number | null>(null);
+  const currentOptions = useRef<ToastOptions | null>(null);
 
   const clearTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -135,6 +143,7 @@ export function ToastHost() {
       clearTimer();
       const id = ++seq.current;
       currentId.current = id;
+      currentOptions.current = o;
       setToast({ ...o, id });
       progress.value = withSpring(1, SPRING.snappy);
       if (o.haptic) playHaptic(o.haptic);
@@ -165,7 +174,12 @@ export function ToastHost() {
   useEffect(() => {
     const entry: HostApi = {
       show: (o) => api.current.show(o),
-      hide: () => api.current.hide(),
+      hide: (only) => {
+        if (currentId.current == null) return false;
+        if (only && currentOptions.current !== only) return false;
+        api.current.hide();
+        return true;
+      },
     };
     hosts.push(entry);
     return () => {

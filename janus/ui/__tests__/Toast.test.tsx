@@ -1,7 +1,12 @@
 import React from "react";
 import { Text } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
-import { ToastProvider, showToast, hideToast } from "../components/Toast";
+import {
+  ToastHost,
+  ToastProvider,
+  showToast,
+  hideToast,
+} from "../components/Toast";
 import { __setScreenReader } from "../a11y";
 import { playHaptic } from "../haptics";
 
@@ -83,6 +88,25 @@ describe("Toast", () => {
     expect(screen.getByText("Two")).toBeTruthy();
     act(() => hideToast());
     expect(screen.queryByText("Two")).toBeNull();
+  });
+
+  it("hideToast(options) takes down that toast, never a newer one", () => {
+    const { rerender } = render(<ToastProvider>{null}</ToastProvider>);
+    const working = { message: "Refreshing…" };
+    act(() => showToast(working));
+    act(() => showToast({ message: "Muted r/foo" }));
+    act(() => expect(hideToast(working)).toBe(false));
+    expect(screen.getByText("Muted r/foo")).toBeTruthy();
+    act(() => showToast(working));
+    // A modal opened meanwhile has its own layer on top.
+    rerender(
+      <ToastProvider>
+        <ToastHost />
+      </ToastProvider>,
+    );
+    act(() => expect(hideToast(working)).toBe(true));
+    expect(screen.queryByText("Refreshing…")).toBeNull();
+    act(() => expect(hideToast(working)).toBe(false));
   });
 
   it("stops responding after the provider unmounts", () => {

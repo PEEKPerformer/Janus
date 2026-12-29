@@ -26,7 +26,11 @@ import { useFeedSidebar } from "./feed/useFeedSidebar";
 import { useFeedSort } from "./feed/useFeedSort";
 import { useFeedViewMode } from "./feed/useFeedViewMode";
 import { useFeedData } from "./feed/useFeedData";
-import { useFeedCacheSync, useFeedSwapGate } from "./feed/useFeedCache";
+import {
+  useFeedCacheSync,
+  useFeedReturn,
+  useFeedSwapGate,
+} from "./feed/useFeedCache";
 import { useCommunityFollow } from "./feed/useCommunityFollow";
 import { useDownvotePermissions } from "./feed/useDownvotePermissions";
 import { useFeedLocalStores } from "./feed/useFeedLocalStores";
@@ -43,6 +47,9 @@ import { usePostMenu } from "./feed/usePostMenu";
 import { useFeedRowActions } from "./feed/useFeedRowActions";
 import { useReelBridge } from "./feed/useReelBridge";
 import { useFailureBanner } from "./feed/useFailureBanner";
+import { useRefreshFailure } from "./feed/useRefreshFailure";
+import { useSteadyHeader } from "./feed/useSteadyHeader";
+import { useHeldNews } from "./feed/useHeldNews";
 import { FeedHeader } from "./feed/FeedHeader";
 import { FailureStrip } from "./feed/FailureStrip";
 import { PromoSlot } from "./feed/PromoSlot";
@@ -53,6 +60,9 @@ import { SplitDetailPane } from "./feed/SplitDetailPane";
 import { ComposeA11yButton, ComposeFab } from "./feed/ComposeFab";
 import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
+import { filterByFlair } from "../flairFilter";
+import { isFiltered } from "../postFilters";
+import { isSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
 import { InboxDigestCard } from "../components/InboxDigestCard";
 
@@ -117,8 +127,15 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // List vs gallery (G10) + card density; the ⋯ Layout choice writes them.
   const view = useFeedViewMode({
     community,
+    // The selected group, not a guest's starter home (that one IS home).
+    feedKey: multi
+      ? `multi:${multi.id}`
+      : sel.group
+        ? `group:${sel.group.id}`
+        : undefined,
     postLayout: settings.postLayout,
     defaultFeedView: settings.defaultFeedView,
+    homeFeedView: settings.homeFeedView,
     set,
   });
   // Opening a post: the iPad detail pane, or a pushed Post screen. The grid
@@ -161,7 +178,13 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     manager,
     reddit: adapters.reddit,
     canSwap: swapGate.canSwap,
+    // Called when a page lands, so `flair` (below) is there by then.
+    wouldShow: (p) =>
+      !isFiltered(p, settings) &&
+      !(settings.hideSeenPosts && isSeen(p.id)) &&
+      filterByFlair([p], flair.activeFlair).length > 0,
   });
+  useFeedReturn({ navigation, rearm: swapGate.rearm, catchUp: feed.catchUp });
   const labels = deriveFeedLabels({ ...sel, ...src, feedScope });
 
   const follow = useCommunityFollow(community, communityAdapter);
@@ -178,8 +201,9 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   });
   // Client-side filters (mutes, keywords, NSFW, hide-seen, flair), then the
   // cross-network repost collapse.
-  const { feedEntries } = useVisibleEntries({
+  const { feedEntries, hiddenBy } = useVisibleEntries({
     items: feed.items,
+    generation: feed.firstPageGen,
     filters: settings.filters,
     hideNsfw: settings.hideNsfw,
     hideSeenPosts: settings.hideSeenPosts,
@@ -261,6 +285,17 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     offline,
     items: feed.items,
   });
+  // A refresh that failed outright, over posts that are still there: a toast.
+  useRefreshFailure({
+    error: feed.refreshError,
+    // Quietly: a pull-to-refresh spinner started from here would shove a
+    // scrolled list down, then cut it back to page 1.
+    retry: () => {
+      swapGate.rearm();
+      return feed.refreshQuietly?.();
+    },
+    navigation,
+  });
   // At most one promo card (root-only, except the gallery offer).
   const promo = usePromoSlot({
     caps,
@@ -275,6 +310,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   useFeedCacheSync({
     cacheKey: feed.cacheKey,
     listGen: feed.listGen,
+    loading: feed.loading,
     gate: swapGate,
     voteOverlay: votes.voteOverlay,
   });
@@ -301,26 +337,29 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // ── List header (X3) ─────────────────────────────────────────────────────
   // Everything above the list scrolls away with it: the partial-failure
   // strip, ONE promo card, then the series/flair chips. `null` when empty.
+  // None of it may move the list while it's being read (useSteadyHeader).
   const failureStrip = failureBanner.visible ? (
     <FailureStrip
       message={failureBanner.message}
       redditGuestBlocked={failureBanner.redditGuestBlocked}
       count={failureBanner.count}
       onSignIn={() => requestLogin("reddit")}
+      onRetry={feed.refresh}
       onDismiss={failureBanner.dismiss}
     />
   ) : null;
   // "While you were away" (InboxPollerService): root feed only; it takes the
   // promo slot while it shows, so there's still one card at most.
   const inboxDigest = useInboxDigest();
+  const openDigest = (target: "inbox" | "messages") => {
+    inboxDigest?.dismissDigest();
+    navigation.navigate(target === "messages" ? "Messages" : "Inbox");
+  };
   const digestCard =
     caps.rootPromos && inboxDigest?.digest ? (
       <InboxDigestCard
         digest={inboxDigest.digest}
-        onOpen={(target) => {
-          inboxDigest.dismissDigest();
-          navigation.navigate(target === "messages" ? "Messages" : "Inbox");
-        }}
+        onOpen={openDigest}
         onDismiss={inboxDigest.dismissDigest}
       />
     ) : null;
@@ -350,22 +389,40 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         onSelect={flair.setActiveFlair}
       />
     ) : null;
+  const part = (key: string, node: React.ReactElement | null) =>
+    node && { key, node };
+  const header = useSteadyHeader(swapGate, [
+    part("failures", failureStrip),
+    part("digest", digestCard),
+    part(`promo-${promo.kind}`, promoCard),
+    part("series", seriesRow),
+    part("flair", flairRow),
+  ]);
+  // News that has to wait for the top is told in a toast meanwhile.
+  useHeldNews({
+    held: header.held,
+    failureMessage: failureBanner.message,
+    digest: inboxDigest?.digest ?? null,
+    openDigest,
+    listKey: feed.firstPageGen,
+    offset: swapGate.offset,
+  });
   const listHeader =
-    failureStrip || digestCard || promoCard || seriesRow || flairRow ? (
+    header.parts.length > 0 ? (
       // The grid's tiles would butt against a strip; the list's cards carry
       // their own top margin.
       <View
+        testID="feed-list-header"
+        onLayout={header.onLayout}
         style={
           view.viewMode === "gallery"
             ? { marginBottom: t.spacing.sm }
             : undefined
         }
       >
-        {failureStrip}
-        {digestCard}
-        {promoCard}
-        {seriesRow}
-        {flairRow}
+        {header.parts.map((p) => (
+          <React.Fragment key={p.key}>{p.node}</React.Fragment>
+        ))}
       </View>
     ) : null;
 
@@ -423,8 +480,8 @@ export function FeedScreen({ navigation, route }: FeedProps) {
           loadingMore={feed.loadingMore}
           loadMoreError={feed.loadMoreError}
           atEnd={feed.atEnd}
-          hasItems={feed.items.length > 0}
-          onRetry={feed.loadMore}
+          hasItems={feedEntries.length > 0}
+          onRetry={feed.loadMoreNow ?? feed.loadMore}
         />
       }
       bottomInset={bottomInset}
@@ -456,6 +513,19 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         ids: communityMuteIds,
         label: labels.targetLabel,
         unmute: mutes.unmuteCommunity,
+      }}
+      hidden={{
+        by: hiddenBy,
+        flair: flair.activeFlair,
+        showRead: () => set({ hideSeenPosts: false }),
+        clearFlair: () => flair.setActiveFlair(null),
+        editFilters: () =>
+          navigation.navigate("SettingsPage", { page: "filters" }),
+        editNsfw: () =>
+          navigation.navigate("SettingsPage", {
+            page: "sensitive",
+            highlight: "Hide NSFW posts",
+          }),
       }}
       engagement={swapGate}
     />

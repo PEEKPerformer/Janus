@@ -328,7 +328,7 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Layout"
-        footer="The feed's ⋯ menu changes these too. A community you switch to Gallery remembers it."
+        footer="The feed's ⋯ menu changes these too. A feed you switch to or from Gallery there remembers it; Default feed view is for the rest."
       >
         <SegmentedRow
           label="Post layout"
@@ -340,7 +340,9 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
           label="Default feed view"
           value={settings.defaultFeedView}
           options={FEED_VIEWS}
-          onChange={(v) => set({ defaultFeedView: v })}
+          // Home follows this row again, whatever its menu said before:
+          // it's the feed you're looking at when you change it.
+          onChange={(v) => set({ defaultFeedView: v, homeFeedView: null })}
         />
         {isPadDevice() ? (
           <ToggleRow

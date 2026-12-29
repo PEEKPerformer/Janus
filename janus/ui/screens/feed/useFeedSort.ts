@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-  getCommunitySort,
-  setCommunitySort,
+  getCommunityPostSort,
+  peekCommunityPostSort,
+  setCommunityPostSort,
+  type RememberedPostSort,
 } from "../../../app/communityPrefs";
 import type { JanusSettings } from "../../../app/settingsStore";
 import { track } from "../../../app/analytics";
@@ -46,14 +48,19 @@ export interface FeedSortState extends FeedSortSheets {
  * The feed's sort + time window, and the sort / window sheets.
  *
  * Per instance. Invariants (don't "fix" these):
- * - The default sort is read through a ref assigned during render: changing
- *   it in Settings applies to the NEXT feed, never resets this one (S5).
+ * - The default sort and window are read when a feed opens: changing them in
+ *   Settings applies to the NEXT feed, never resets this one (S5).
+ * - Which feed it is and what it opens with change in the SAME render (state
+ *   keyed by the reset keys, adjusted while rendering — not an effect), so a
+ *   switch is one request, never the old sort's page and then the new one's.
+ *   Only a community opened before the remembered sorts have loaded waits
+ *   for them in an effect.
  * - `sort` is coerced at render so a sort the context no longer offers is
  *   never sent or shown, not even for the render before the snap effect.
- * - The reset effect's deps are exactly the reset keys + rememberCommunitySort
- *   (NOT `feedSorts`, read through the closure), and it is declared before
- *   the `feedSortsKey` snap effect.
- * - `topWindow` is seeded once from settings and doesn't follow them.
+ * - What resets it is exactly the reset keys + rememberCommunitySort (NOT
+ *   `feedSorts`, which only snaps a sort that's no longer offered).
+ * - The window belongs to the feed, like the sort: a community reopens on the
+ *   range last picked there, anything else on Settings' default.
  * - Sheet items are rebuilt every render.
  * - A Community screen still re-sorts when `feedScope`/`effectiveMode` change
  *   (preserved quirk).
@@ -81,45 +88,22 @@ export function useFeedSort({
   // Honour the user's default sort when the current context supports it, else
   // fall back to the first available — so "default sort = Top" applies to both
   // sources without forking.
-  // Read through a ref: changing the default sort in Settings applies to the
-  // NEXT feed you open, it doesn't reset the one you're reading (S5).
-  const defaultSortRef = useRef(settings.defaultPostSort);
-  defaultSortRef.current = settings.defaultPostSort;
   const resolveSort = (opts: readonly SortOption[]): string =>
-    opts.find((s) => s.id === defaultSortRef.current)?.id ??
+    opts.find((s) => s.id === settings.defaultPostSort)?.id ??
     opts[0]?.id ??
     "hot";
-  const [sortChoice, setSort] = useState<string>(() => resolveSort(feedSorts));
-  // Always a sort this context offers. The sort set can change with the
-  // POOL's composition alone — in Subscribed with only Reddit signed in,
-  // signing into Lemmy makes the pool mixed and the sorts unified — and a sort
-  // that's no longer offered (Rising) must never be sent to Lemmy or shown as
-  // a raw id, not even for the one render before the effect below syncs it.
-  const sort = feedSorts.some((s) => s.id === sortChoice)
-    ? sortChoice
-    : resolveSort(feedSorts);
+  const opensWith = (saved: RememberedPostSort | null) => ({
+    sort: feedSorts.some((s) => s.id === saved?.sort)
+      ? saved!.sort!
+      : resolveSort(feedSorts),
+    window: saved?.window ?? settings.topTimeWindow,
+  });
 
-  // When the scope/mode/community changes, the available sorts change too. For a
-  // community we honour its remembered sort (if enabled); otherwise snap back to
-  // the user's default (or the first valid sort).
-  useEffect(() => {
-    let alive = true;
-    if (community && settings.rememberCommunitySort) {
-      void getCommunitySort(community.id, "post").then((saved) => {
-        if (!alive) return;
-        setSort(
-          saved && feedSorts.some((s) => s.id === saved)
-            ? saved
-            : resolveSort(feedSorts),
-        );
-      });
-    } else {
-      setSort(resolveSort(feedSorts));
-    }
-    return () => {
-      alive = false;
-    };
-  }, [
+  // For a community we honour its remembered sort and window (if enabled);
+  // anything else opens on the user's defaults.
+  const remembered =
+    community && settings.rememberCommunitySort ? community.id : null;
+  const feedKey = JSON.stringify([
     resetKeys.feedScope,
     resetKeys.effectiveMode,
     resetKeys.communityId,
@@ -127,23 +111,53 @@ export function useFeedSort({
     resetKeys.groupId,
     settings.rememberCommunitySort,
   ]);
+  const open = () => ({
+    feedKey,
+    ...opensWith(remembered ? peekCommunityPostSort(remembered) : null),
+  });
+  const [stored, setChoice] = useState(open);
+  let choice = stored;
+  if (stored.feedKey !== feedKey) {
+    choice = open();
+    setChoice(choice);
+  }
+  useEffect(() => {
+    // Already opened on it above, unless the store hadn't been read yet.
+    if (!remembered || peekCommunityPostSort(remembered)) return;
+    let alive = true;
+    void getCommunityPostSort(remembered).then((saved) => {
+      if (alive) setChoice({ feedKey, ...opensWith(saved) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [feedKey]);
+
+  // Always a sort this context offers. The sort set can change with the
+  // POOL's composition alone — in Subscribed with only Reddit signed in,
+  // signing into Lemmy makes the pool mixed and the sorts unified — and a sort
+  // that's no longer offered (Rising) must never be sent to Lemmy or shown as
+  // a raw id, not even for the one render before the effect below syncs it.
+  const sort = feedSorts.some((s) => s.id === choice.sort)
+    ? choice.sort
+    : resolveSort(feedSorts);
   // Persist the snap (see `sort` above) so the choice doesn't silently come
   // back if the pool changes back.
   const feedSortsKey = feedSorts.map((s) => s.id).join(",");
   useEffect(() => {
-    setSort((cur) =>
-      feedSorts.some((s) => s.id === cur) ? cur : resolveSort(feedSorts),
+    setChoice((cur) =>
+      feedSorts.some((s) => s.id === cur.sort)
+        ? cur
+        : { ...cur, sort: resolveSort(feedSorts) },
     );
   }, [feedSortsKey]);
 
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
 
-  // Persist a community sort choice so it sticks next time you open it.
-  const chooseSort = (id: string) => {
-    setSort(id);
-    if (community && settings.rememberCommunitySort) {
-      void setCommunitySort(community.id, "post", id);
-    }
+  // Persist a community's choice so it sticks next time you open it.
+  const chooseSort = (id: string, window?: TimeWindow) => {
+    setChoice((cur) => ({ ...cur, sort: id, window: window ?? cur.window }));
+    if (remembered) void setCommunityPostSort(remembered, id, window);
   };
 
   // Analytics: the sort id / window are fixed codes (never a community).
@@ -155,14 +169,10 @@ export function useFeedSort({
     });
 
   const sortMeta = feedSorts.find((s) => s.id === sort);
-  // "Top"/"Controversial" compose with a window. We seed from the user's default
-  // (Settings) but let them re-pick inline per view — Reddit sends it as ?t=,
+  // "Top"/"Controversial" compose with a window — Reddit sends it as ?t=,
   // Lemmy folds it into TopHour/TopWeek/… — both cover the same six buckets.
-  const [topWindow, setTopWindow] = useState<TimeWindow>(
-    settings.topTimeWindow,
-  );
   const timeWindow: TimeWindow | undefined = sortMeta?.needsTimeWindow
-    ? topWindow
+    ? choice.window
     : undefined;
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
   // A windowed sort (Top/Controversial) picked in the sort sheet but not yet
@@ -193,14 +203,13 @@ export function useFeedSort({
     (w): ActionItem => ({
       label: TIME_WINDOW_LABELS[w],
       icon: "time-outline",
-      // Only check the live window when re-picking the live sort's.
-      selected: pendingSort == null && w === topWindow,
+      // Checked only when re-picking the live sort's own window.
+      selected: windowSortId === sort && w === timeWindow,
       testID: `sort-window-${w}`,
       onPress: () => {
         // Sort + window land in one render → one reload.
-        if (pendingSort) chooseSort(pendingSort);
-        reportSort(pendingSort ?? sort, w);
-        setTopWindow(w);
+        chooseSort(windowSortId, w);
+        reportSort(windowSortId, w);
         setPendingSort(null);
       },
     }),
