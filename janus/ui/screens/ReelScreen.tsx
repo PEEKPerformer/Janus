@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Linking,
-  PanResponder,
   Pressable,
   ScrollView,
   Share,
@@ -14,6 +13,13 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -33,7 +39,7 @@ import {
   spokenCount,
   spokenRelativeTime,
 } from "../format";
-import { useReduceMotion } from "../motion";
+import { SPRING, useReduceMotion } from "../motion";
 import {
   enterReelAudio,
   REEL_MIXING,
@@ -78,6 +84,11 @@ type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 const TEXT_SHADOW = withAlpha(MEDIA_BLACK, 0.75);
 /** Pull past the top this far (pt) to close. */
 const PULL_TO_CLOSE = 80;
+/** The strip of the left edge that swipes the Reel away (pt). */
+const EDGE_WIDTH = 28;
+/** Swiped this far (pt) or this fast (pt/s), letting go closes. */
+const EDGE_CLOSE_DX = 100;
+const EDGE_CLOSE_VX = 700;
 const EMPTY: Post[] = [];
 /** The rail's backing while the media is zoomed (denser than mediaScrim). */
 const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
@@ -191,8 +202,8 @@ type VoteState = ReelVoteState;
 
 /**
  * TikTok-style media reel. Swipe UP/DOWN to move between posts, swipe LEFT/RIGHT
- * to page through a post's gallery, pinch or double-tap to zoom, pull down at
- * the top to close. Works over the merged Reddit + Lemmy feed — every page is
+ * to page through a post's gallery, pinch or double-tap to zoom, swipe in from
+ * the left edge (or pull down at the top) to close. Works over the merged Reddit + Lemmy feed — every page is
  * just a {@link Post}.
  *
  * Opened with a `sessionId` (ui/reelSession.ts) it is a LIVE view of the feed:
@@ -414,7 +425,7 @@ export function ReelScreen({ route, navigation }: Props) {
     );
   }
 
-  return (
+  const reel = (
     <View
       style={styles.fill}
       onLayout={(e) => setPageH(e.nativeEvent.layout.height)}
@@ -472,7 +483,7 @@ export function ReelScreen({ route, navigation }: Props) {
       <IconButton
         icon="chevron-down"
         label="Close reel"
-        hint="Or pull down from the first post"
+        hint="Or swipe in from the left edge"
         tone="onMedia"
         backdrop
         glyphSize={28}
@@ -502,6 +513,73 @@ export function ReelScreen({ route, navigation }: Props) {
           layer — its own keeps offline-save / Saved to Photos / Photos-access
           feedback visible in context. */}
       <ToastHost />
+    </View>
+  );
+  return (
+    <EdgeSwipe enabled={!zoomed} onClose={() => navigation.goBack()}>
+      {reel}
+    </EdgeSwipe>
+  );
+}
+
+/**
+ * The way out from any page: a swipe in from the left edge, as everywhere else
+ * on the phone. A full-screen modal has no back swipe of its own, and up and
+ * down are the Reel's. The page follows the finger. Only the edge listens, so
+ * the video's own scrubber, galleries and panning keep the rest of the screen.
+ */
+function EdgeSwipe({
+  enabled,
+  onClose,
+  children,
+}: {
+  enabled: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { width } = useWindowDimensions();
+  const pull = useSharedValue(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const close = () => {
+    playHaptic("light");
+    onCloseRef.current();
+  };
+  const swipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .withTestId("reel-edge-swipe")
+        .enabled(enabled)
+        .hitSlop({ left: 0, width: EDGE_WIDTH })
+        // Sooner than a scroll view claims a drag, or a gallery would page.
+        .activeOffsetX(6)
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          pull.value = Math.max(0, e.translationX);
+        })
+        .onEnd((e, ok) => {
+          const far = e.translationX > EDGE_CLOSE_DX && e.velocityX > -300;
+          if (ok && (far || e.velocityX > EDGE_CLOSE_VX)) runOnJS(close)();
+          else
+            pull.value = withSpring(0, {
+              ...SPRING.snappy,
+              velocity: e.velocityX,
+            });
+        }),
+    [enabled],
+  );
+  const pulled = useAnimatedStyle(() => {
+    const p = Math.min(1, pull.value / width);
+    return {
+      opacity: 1 - 0.5 * p,
+      transform: [{ translateX: pull.value }, { scale: 1 - 0.1 * p }],
+    };
+  });
+  return (
+    <View style={styles.fill}>
+      <GestureDetector gesture={swipe}>
+        <Animated.View style={[styles.fill, pulled]}>{children}</Animated.View>
+      </GestureDetector>
     </View>
   );
 }
@@ -676,6 +754,7 @@ function ReelPage({
       label={`${s.alt ?? post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
+      scrubbable={slides.length === 1}
       revealed={revealed.has(i)}
       onReveal={() => setRevealed((was) => new Set(was).add(i))}
     />
@@ -943,6 +1022,7 @@ function ReelMedia({
   muted,
   revealed,
   onReveal,
+  scrubbable,
 }: {
   slide: ReelSlide;
   width: number;
@@ -954,6 +1034,7 @@ function ReelMedia({
   /** Its blur was tapped away. */
   revealed: boolean;
   onReveal: () => void;
+  scrubbable: boolean;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
@@ -969,6 +1050,7 @@ function ReelMedia({
             poster={slide.poster}
             active={active}
             isGif={slide.isGif}
+            scrubbable={scrubbable}
             width={width}
             height={height}
             muted={muted}
@@ -1041,6 +1123,7 @@ function ReelVideo({
   poster,
   active,
   isGif,
+  scrubbable,
   width,
   height,
   muted,
@@ -1050,6 +1133,8 @@ function ReelVideo({
   poster?: string;
   active: boolean;
   isGif?: boolean;
+  /** A drag across a GIF scrubs it (the drag isn't a gallery's). */
+  scrubbable: boolean;
   width: number;
   height: number;
   muted: boolean;
@@ -1092,6 +1177,8 @@ function ReelVideo({
     if (!active) setUserPlay(false);
   }, [active]);
   const shouldPlay = active && (!reduceMotion || userPlay);
+  const playing = useRef(shouldPlay);
+  playing.current = shouldPlay;
 
   useEffect(() => {
     try {
@@ -1108,88 +1195,103 @@ function ReelVideo({
   }, [shouldPlay, player]);
 
   const pan = useMemo(() => {
-    if (!isGif) return null;
-    const endScrub = () => {
-      setScrub(null);
-      try {
-        player.play();
-      } catch {
-        /* released */
-      }
+    const at = (time: number) => {
+      const dur = player.duration;
+      if (!dur) return;
+      player.currentTime = time;
+      setScrub(time / dur);
     };
-    return PanResponder.create({
-      // Claim only clearly-horizontal drags so vertical paging still works.
-      onMoveShouldSetPanResponder: (_e, g) =>
-        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-      onPanResponderGrant: () => {
-        try {
-          player.pause();
-          scrubBase.current = player.currentTime;
-        } catch {
-          /* released */
-        }
-      },
-      onPanResponderMove: (_e, g) => {
-        try {
-          const dur = player.duration;
-          if (!dur) return;
-          const next = scrubTime(scrubBase.current, g.dx, width, dur);
-          player.currentTime = next;
-          setScrub(next / dur);
-        } catch {
-          /* released */
-        }
-      },
-      onPanResponderRelease: endScrub,
-      onPanResponderTerminate: endScrub,
-    });
-  }, [isGif, player, width]);
+    return (
+      Gesture.Pan()
+        .withTestId("reel-scrub")
+        // In a gallery, left and right turn the page.
+        .enabled(!!isGif && scrubbable)
+        // Claim only clearly-horizontal drags so vertical paging still works.
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-10, 10])
+        // The player can only be driven from the JS thread.
+        .runOnJS(true)
+        .onStart(() => {
+          try {
+            player.pause();
+            scrubBase.current = player.currentTime;
+          } catch {
+            /* released */
+          }
+        })
+        .onUpdate((e) => {
+          try {
+            at(
+              scrubTime(
+                scrubBase.current,
+                e.translationX,
+                width,
+                player.duration,
+              ),
+            );
+          } catch {
+            /* released */
+          }
+        })
+        .onEnd(() => {
+          setScrub(null);
+          try {
+            // Still waiting for its play button (Reduce Motion): it stays put.
+            if (playing.current) player.play();
+          } catch {
+            /* released */
+          }
+        })
+    );
+  }, [isGif, scrubbable, player, width]);
 
   return (
-    <View style={{ width, height }} {...(pan ? pan.panHandlers : null)}>
-      <VideoSurface
-        player={player}
-        uri={uri}
-        fallbackUri={fallbackUri}
-        poster={poster}
-        playing={shouldPlay}
-        controls={!isGif}
-        style={{ width, height }}
-      />
-      {active && !shouldPlay ? (
-        <View style={styles.playWrap} pointerEvents="box-none">
-          <IconButton
-            icon="play"
-            label={isGif ? "Play GIF" : "Play video"}
-            tone="onMedia"
-            backdrop
-            glyphSize={34}
-            onPress={() => {
-              // A deliberate tap means "I want to hear this".
-              if (!isGif) setReelMuted(false);
-              setUserPlay(true);
-            }}
-            testID="reel-play"
-          />
-        </View>
-      ) : null}
-      {scrub !== null ? (
-        <View
-          style={[
-            styles.scrubTrack,
-            { backgroundColor: withAlpha(t.colors.onMedia, 0.25) },
-          ]}
-          pointerEvents="none"
-        >
+    <GestureDetector gesture={pan}>
+      <View style={{ width, height }}>
+        <VideoSurface
+          player={player}
+          uri={uri}
+          fallbackUri={fallbackUri}
+          poster={poster}
+          playing={shouldPlay}
+          controls={!isGif}
+          style={{ width, height }}
+        />
+        {active && !shouldPlay ? (
+          <View style={styles.playWrap} pointerEvents="box-none">
+            <IconButton
+              icon="play"
+              label={isGif ? "Play GIF" : "Play video"}
+              tone="onMedia"
+              backdrop
+              glyphSize={34}
+              onPress={() => {
+                // A deliberate tap means "I want to hear this".
+                if (!isGif) setReelMuted(false);
+                setUserPlay(true);
+              }}
+              testID="reel-play"
+            />
+          </View>
+        ) : null}
+        {scrub !== null ? (
           <View
             style={[
-              styles.scrubFill,
-              { width: `${scrub * 100}%`, backgroundColor: t.colors.onMedia },
+              styles.scrubTrack,
+              { backgroundColor: withAlpha(t.colors.onMedia, 0.25) },
             ]}
-          />
-        </View>
-      ) : null}
-    </View>
+            pointerEvents="none"
+          >
+            <View
+              style={[
+                styles.scrubFill,
+                { width: `${scrub * 100}%`, backgroundColor: t.colors.onMedia },
+              ]}
+            />
+          </View>
+        ) : null}
+      </View>
+    </GestureDetector>
   );
 }
 

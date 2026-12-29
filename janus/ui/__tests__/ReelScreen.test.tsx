@@ -1,6 +1,11 @@
 import React from "react";
 import { Dimensions, FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import { ReelScreen, reelSlides, reelSourceTag } from "../screens/ReelScreen";
 import { originKeyOf } from "../drawerData";
 import { renderWithAdapters, settle } from "./testUtils";
@@ -384,6 +389,93 @@ describe("ReelScreen", () => {
       if (result === "denied")
         expect(screen.getByLabelText("Settings")).toBeTruthy();
       spy.mockRestore();
+    });
+  });
+});
+
+describe("ReelScreen gestures", () => {
+  const swipe = (translationX: number, velocityX = 0) =>
+    act(() =>
+      fireGestureHandler(getByGestureTestId("reel-edge-swipe"), [
+        { state: State.BEGAN, translationX: 0, velocityX: 0 },
+        { state: State.ACTIVE, translationX: 10, velocityX: 0 },
+        { state: State.ACTIVE, translationX, velocityX },
+        { state: State.END, translationX, velocityX },
+      ]),
+    );
+
+  it("closes on a swipe in from the left edge, from any post", async () => {
+    renderReel({
+      posts: [imagePost, galleryPost],
+      postId: galleryPost.id,
+      mediaIndex: 2,
+    });
+    swipe(60);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    swipe(140);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    swipe(40, 900);
+    expect(navigation.goBack).toHaveBeenCalledTimes(2);
+    // Pulled back at the last moment.
+    swipe(140, -500);
+    expect(navigation.goBack).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it("leaves the edge to panning while zoomed in", async () => {
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    // Async: the detector picks up a changed gesture in a microtask.
+    await act(async () =>
+      fireGestureHandler(getByGestureTestId("zoom-double-tap"), [{}]),
+    );
+    swipe(200);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    await settle();
+  });
+
+  describe("dragging across a GIF", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { __players, __resetPlayers } = require("expo-video");
+    const gif = {
+      kind: "video" as const,
+      url: "https://preview.redd.it/loop.mp4",
+      isGif: true,
+      isNSFW: false,
+    };
+    const open = (media: Post["media"]) => {
+      __resetPlayers();
+      const post = { ...imagePost, media };
+      renderReel({ posts: [post], postId: post.id });
+      __players[0].duration = 4;
+      __players[0].currentTime = 1;
+      return __players[0];
+    };
+    const { width } = Dimensions.get("window");
+    const drag = () =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("reel-scrub"), [
+          { state: State.BEGAN, translationX: 0 },
+          { state: State.ACTIVE, translationX: 0 },
+          { state: State.ACTIVE, translationX: width / 2 },
+          { state: State.END, translationX: width / 2 },
+        ]),
+      );
+
+    it("scrubs it, then lets it run on", async () => {
+      const p = open([gif]);
+      p.play.mockClear();
+      drag();
+      expect(p.currentTime).toBeCloseTo(3);
+      expect(p.pause).toHaveBeenCalled();
+      expect(p.play).toHaveBeenCalledTimes(1);
+      await settle();
+    });
+
+    it("turns the page instead in a gallery", async () => {
+      const p = open([gif, ...imagePost.media]);
+      drag();
+      expect(p.currentTime).toBe(1);
+      await settle();
     });
   });
 });
