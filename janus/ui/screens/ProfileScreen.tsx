@@ -27,6 +27,7 @@ import { hasPackedSaved, packedSavedPage } from "../../app/offlinePack";
 import { useSettings } from "../SettingsContext";
 import { ensureArchiveConsent } from "../archiveConsent";
 import { radius, spacing, useTheme } from "../theme";
+import { sourceInk as inkOf, sourceTint } from "../sourceLook";
 import { PostCard } from "../components/PostCard";
 import { CommunityHeaderIcon } from "../components/CommunityHeaderIcon";
 import { Markdown } from "../components/Markdown";
@@ -269,10 +270,12 @@ export function ProfileScreen({ route, navigation }: Props) {
       () => setArchiveRequested(true),
     );
 
-  const sourceColor = source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const sourceColor = sourceTint(t.colors, source);
   // Glyphs/text in the source colour use the contrast-safe token (A13).
-  const sourceInk =
-    source === "reddit" ? t.colors.redditText : t.colors.lemmyText;
+  const sourceInk = inkOf(t.colors, source);
+  // Lemmy counts posts; Hacker News has the one karma for everything.
+  const postNoun =
+    source === "reddit" ? "post karma" : source === "hn" ? "karma" : "posts";
 
   // Can message/block only when signed in and not viewing your own profile.
   const canInteract = !adapter.account.isGuest && adapter.account.id !== userId;
@@ -403,13 +406,10 @@ export function ProfileScreen({ route, navigation }: Props) {
           <View style={styles.karmaRow}>
             {user.data.postScore !== undefined ? (
               <Text
-                accessibilityLabel={`${spokenCount(user.data.postScore)} ${
-                  source === "reddit" ? "post karma" : "posts"
-                }`}
+                accessibilityLabel={`${spokenCount(user.data.postScore)} ${postNoun}`}
                 style={[t.type.meta, { color: t.colors.textSecondary }]}
               >
-                {compactNumber(user.data.postScore)}{" "}
-                {source === "reddit" ? "post karma" : "posts"}
+                {compactNumber(user.data.postScore)} {postNoun}
               </Text>
             ) : null}
             {user.data.commentScore !== undefined ? (
@@ -655,22 +655,27 @@ export function ProfileScreen({ route, navigation }: Props) {
               style={{ marginRight: spacing.xs }}
             />
           ) : null}
-          <Ionicons
-            name="arrow-up"
-            size={t.iconSize.xs}
-            color={t.colors.textTertiary}
-          />
-          <Text
-            style={[
-              t.type.label,
-              {
-                color: t.colors.textSecondary,
-                marginLeft: 3,
-              },
-            ]}
-          >
-            {compactNumber(comment.score)}
-          </Text>
+          {/* Hacker News shows a comment's points to its author alone. */}
+          {comment.source === "hn" ? null : (
+            <>
+              <Ionicons
+                name="arrow-up"
+                size={t.iconSize.xs}
+                color={t.colors.textTertiary}
+              />
+              <Text
+                style={[
+                  t.type.label,
+                  {
+                    color: t.colors.textSecondary,
+                    marginLeft: 3,
+                  },
+                ]}
+              >
+                {compactNumber(comment.score)}
+              </Text>
+            </>
+          )}
           {!ctx ? (
             <Text
               style={[
@@ -710,7 +715,9 @@ export function ProfileScreen({ route, navigation }: Props) {
     const label = [
       `Comment in ${ctx?.community.handle ?? "a thread"}`,
       spokenRelativeTime(comment.createdAt),
-      spokenQuantity(comment.score, "point"),
+      comment.source === "hn"
+        ? undefined
+        : spokenQuantity(comment.score, "point"),
       ctx?.postTitle ? `on ${ctx.postTitle}` : undefined,
       aiChip ? `AI Lens: likely ${aiChip.label}` : undefined,
     ]

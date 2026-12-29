@@ -71,7 +71,8 @@ import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { RenderGuard } from "../components/RenderGuard";
 import { longEnoughToJudge } from "../aiPrefetch";
-import type { JanusId } from "../../core/ids";
+import { originName, type JanusId } from "../../core/ids";
+import { sourceCan } from "../../core/capabilities";
 import { loadMoreKey } from "../../core/comment-tree";
 import type { Comment, Post } from "../../core/model";
 import { Vote } from "../../core/vote";
@@ -105,6 +106,7 @@ import {
   type CommentRowConfig,
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
+import { readOnlySwipe } from "./post/readOnly";
 import { hostname, openExternal } from "../links";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
@@ -173,9 +175,11 @@ export function PostScreen({ route, navigation }: Props) {
     try {
       return adapterForEntity(post);
     } catch {
-      return adapters[post.source];
+      return adapters[post.source] ?? adapters.reddit;
     }
   }, [adapterForEntity, adapters, post.source, post.instance]);
+  // Hacker News is read-only: no vote, reply or save, signed in or not.
+  const votable = sourceCan(adapter.capabilities, "vote");
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
 
@@ -694,10 +698,12 @@ export function PostScreen({ route, navigation }: Props) {
       showActionBar,
       showHumanChip: ai.aiPolicy.showHuman,
       swipeEnabled: true,
-      swipeConfig: settings.commentSwipe,
+      swipeConfig: votable
+        ? settings.commentSwipe
+        : readOnlySwipe(settings.commentSwipe),
       edgeBackInset: embedded ? 0 : 32,
       canReply: !replyBlockedReason && !guest,
-      canVote: !archived,
+      canVote: votable && !archived,
       canModerate: mod.canModerate,
       canReport: commentActions.canReport,
       canRecover: commentActions.canRecover,
@@ -713,6 +719,7 @@ export function PostScreen({ route, navigation }: Props) {
       showActionBar,
       ai.aiPolicy.showHuman,
       settings.commentSwipe,
+      votable,
       embedded,
       replyBlockedReason,
       guest,
@@ -902,7 +909,7 @@ export function PostScreen({ route, navigation }: Props) {
         score={postActions.score}
         saved={postActions.saved}
         allowDownvote={allowDownvote}
-        canVote={!archived}
+        canVote={votable && !archived}
         replyLocked={!!replyBlockedReason}
         aiLensOn={ai.aiLensOn}
         postAiVerdict={ai.postVerdict}
@@ -961,6 +968,7 @@ export function PostScreen({ route, navigation }: Props) {
           saved: savedMap.get(menuComment.id) ?? menuComment.saved,
           allowDownvote,
           canVote:
+            votable &&
             !archived &&
             !deletedIds.has(menuComment.id) &&
             !["[removed]", "[deleted]"].includes(
@@ -1054,7 +1062,17 @@ export function PostScreen({ route, navigation }: Props) {
     <ErrorView
       error={thread.comments.error}
       onRetry={thread.comments.reload}
-      sourceLabel={post.instance}
+      sourceLabel={originName(post)}
+    />
+  ) : !sourceCan(adapter.capabilities, "comment") ? (
+    <EmptyView
+      title="No comments yet"
+      detail={
+        post.ext.source === "hn" && post.ext.story === "job"
+          ? "Job ads don't take comments."
+          : "Pull down to check again."
+      }
+      icon="chatbubbles-outline"
     />
   ) : locked ? (
     <EmptyView

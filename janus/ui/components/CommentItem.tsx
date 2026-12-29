@@ -414,7 +414,8 @@ export const CommentItem = React.memo(function CommentItem({
         ? t.colors.downvoteText
         : t.colors.textTertiary;
   // In action-bar mode the VoteControl already shows the score.
-  const showMetaScore = !(showActionBar && canVote);
+  // Hacker News shows a comment's points to nobody but its author.
+  const showMetaScore = comment.source !== "hn" && !(showActionBar && canVote);
 
   // --- VoiceOver -----------------------------------------------------------
   const a11yLabel = commentA11yLabel({

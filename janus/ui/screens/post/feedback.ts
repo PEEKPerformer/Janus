@@ -3,7 +3,11 @@
  * composer and every sheet), toned and iconed by outcome — never the old
  * hand-rolled padlock toast.
  */
-import type { SourceKind } from "../../../core/ids";
+import {
+  isAccountSource,
+  sourceName,
+  type SourceKind,
+} from "../../../core/ids";
 import { showToast } from "../../components/Toast";
 
 export const toastSuccess = (message: string) =>
@@ -30,8 +34,12 @@ export const toastSignIn = (
   source: SourceKind,
   requestLogin: (s: SourceKind) => void,
 ) =>
-  showToast({
-    message,
-    icon: "person-circle-outline",
-    action: { label: "Sign in", onPress: () => requestLogin(source) },
-  });
+  // The controls that lead here are left out of a source without accounts;
+  // should one be reached, there's nothing to sign in to.
+  isAccountSource(source)
+    ? showToast({
+        message,
+        icon: "person-circle-outline",
+        action: { label: "Sign in", onPress: () => requestLogin(source) },
+      })
+    : toastInfo(`${sourceName(source)} is read-only in Janus`);
