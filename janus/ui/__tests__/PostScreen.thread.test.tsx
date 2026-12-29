@@ -354,6 +354,32 @@ describe("fold thread", () => {
   });
 });
 
+describe("replies that start folded", () => {
+  it("open where you are, without going back up to the comment's start", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings: { startRepliesFolded: true },
+    });
+    const top = await screen.findByText("OP top comment");
+    expect(screen.queryByText("A reply")).toBeNull();
+    // Read down to its last line: it's the first row, its top off the screen.
+    act(() => {
+      flash().props!.onViewableItemsChanged({ viewableItems: [{ index: 0 }] });
+    });
+    fireEvent.press(top);
+    expect(screen.getByText("A reply")).toBeTruthy();
+    expect(flash().scrollToIndex).not.toHaveBeenCalled();
+    // Folding it from there still brings its line back (T9).
+    fireEvent.press(top);
+    expect(screen.queryByText("A reply")).toBeNull();
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+});
+
 describe("find in thread (T19)", () => {
   const automod = mapLemmyComment(
     {

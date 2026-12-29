@@ -620,10 +620,10 @@ export function PostScreen({ route, navigation }: Props) {
       // T9: collapsing a comment you've scrolled into brings its header back.
       // That scroll is the motion then; otherwise the rows below slide.
       const idx = nav.indexById.get(id);
-      const scrolled =
-        !thread.collapsed.has(id) &&
-        idx != null &&
-        nav.correctAfterCollapse(idx);
+      // Replies that start folded are opened by the same tap: you've read down
+      // to them, and they come in right below.
+      const opening = thread.collapsed.has(id) || thread.repliesHidden.has(id);
+      const scrolled = !opening && idx != null && nav.correctAfterCollapse(idx);
       if (!scrolled) prepareFold();
       playHaptic("light");
       thread.toggleCollapsed(id);
