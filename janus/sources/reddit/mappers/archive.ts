@@ -4,38 +4,33 @@
  * recovered content for live Reddit data. Reuses the same shared helpers the live
  * mappers use, so an archived card renders identically apart from its provenance.
  */
-import type {
-  Post,
-  Comment,
-  MediaItem,
-  ArchiveProvenance,
-} from "../../../core/model";
+import type { Post, Comment, ArchiveProvenance } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
 import type { ArchiveRecord, ArchiveProviderId } from "../archiveClient";
 import { bodyText } from "./bodyMedia";
 import * as S from "./shared";
 
-/** External-link media for an archived link post (archives carry no previews). */
-function linkMedia(url?: string): {
-  media: MediaItem[];
-  externalLink?: string;
-} {
-  if (
-    !url ||
-    !/^https?:\/\//.test(url) ||
-    /https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url) ||
-    /\.(jpe?g|png|gif|webp|bmp|mp4)(\?|$)/i.test(url)
-  ) {
-    return { media: [] };
-  }
-  return { media: [{ kind: "link", url, isNSFW: false }], externalLink: url };
+/**
+ * What an archived post links to, by the live mapper's rules. Archives carry
+ * no previews, but an upload's own URL still loads. It's left out when the
+ * archive doesn't say whether the post is NSFW: nothing would blur it.
+ */
+function archivedMedia(rec: ArchiveRecord): S.ExtractedMedia {
+  const found = S.extractMedia({
+    name: rec.fullname,
+    url: rec.url,
+    over_18: rec.nsfw,
+  });
+  if (rec.nsfw !== undefined) return found;
+  const media = found.media.filter((m) => m.kind === "link");
+  return { media, externalLink: found.externalLink };
 }
 
 export function archivedPostToPost(
   rec: ArchiveRecord,
   provider: ArchiveProviderId,
 ): Post {
-  const { media, externalLink } = linkMedia(rec.url);
+  const { media, externalLink, thumbnail } = archivedMedia(rec);
   return {
     id: S.rid("post", rec.fullname),
     dedupKey: S.rkey(rec.fullname),
@@ -50,7 +45,7 @@ export function archivedPostToPost(
     userVote: 0,
     commentCount: 0,
     saved: false,
-    isNSFW: false,
+    isNSFW: !!rec.nsfw,
     isSpoiler: false,
     isStickied: false,
     canModerate: false,
@@ -59,6 +54,7 @@ export function archivedPostToPost(
     body: bodyText(rec.selftext, rec.selftextHtml),
     media,
     externalLink,
+    thumbnail,
     permalinkRoute: S.postRoute(rec.permalink ?? ""),
     ext: { source: "reddit", archived: { source: provider, reason: "hidden" } },
   };

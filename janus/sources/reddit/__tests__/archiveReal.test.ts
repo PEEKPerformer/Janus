@@ -102,6 +102,33 @@ describe("mappers against real records", () => {
     });
   });
 
+  it("shows an archived upload, blurred if it was NSFW, only when the archive says", () => {
+    const post = (over: object) =>
+      archivedPostToPost(
+        {
+          fullname: "t3_up",
+          id: "up",
+          author: "a",
+          createdAt: 1,
+          subreddit: "pics",
+          url: "https://i.redd.it/up.jpeg",
+          ...over,
+        },
+        "arctic-shift",
+      );
+    expect(post({ nsfw: true })).toMatchObject({
+      isNSFW: true,
+      media: [
+        { kind: "image", url: "https://i.redd.it/up.jpeg", isNSFW: true },
+      ],
+    });
+    expect(post({}).media).toEqual([]);
+    // Its own thread isn't somewhere to go.
+    expect(
+      post({ url: "https://www.reddit.com/r/pics/comments/up/x/" }),
+    ).toMatchObject({ media: [], externalLink: undefined });
+  });
+
   it("maps a real comment to a Comment under the right thread", async () => {
     const page = await archiveCommentsByIds(
       ["t1_mqswhj2"],
