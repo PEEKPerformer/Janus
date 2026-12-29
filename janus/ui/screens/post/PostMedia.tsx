@@ -23,6 +23,8 @@ import { isPackedPost } from "../../../app/offlinePack";
 
 /** The most of the window's height a picture takes up here. */
 const MAX_HEIGHT = 0.75;
+/** Wider than this is a sliver; it gets a taller box, and is shown whole. */
+const MAX_RATIO = 5;
 
 /** The pictures a post carries, in order. */
 function postPictures(post: Post): MediaItem[] {
@@ -72,8 +74,7 @@ export function PostMedia({
   const { height: windowHeight } = useWindowDimensions();
   const [revealed, setRevealed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  // The box came out shorter than the picture: only its top shows.
-  const [clipped, setClipped] = useState(false);
+  const [boxWidth, setBoxWidth] = useState(0);
 
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
@@ -154,13 +155,10 @@ export function PostMedia({
   const count = images.length;
   // Full width at its own shape, like the feed. Only something taller than
   // most of the screen is cut, at the bottom, so the comments stay in reach.
-  const ratio = Math.min(Math.max(imageAspect ?? 1.4, 0.05), 5);
-  const fitted = !!imageAspect && ratio === imageAspect;
-  const box = {
-    borderRadius: t.radius.md,
-    aspectRatio: ratio,
-    maxHeight: windowHeight * MAX_HEIGHT,
-  };
+  const ratio = Math.min(Math.max(imageAspect ?? 1.4, 0.05), MAX_RATIO);
+  const fitted = !!imageAspect && imageAspect <= MAX_RATIO;
+  const maxHeight = windowHeight * MAX_HEIGHT;
+  const clipped = fitted && boxWidth / ratio > maxHeight + 1;
   const measure = measureAspectOnLoad(image);
   // The title is the heading right above; repeating it here made VoiceOver
   // read it twice (A32). Alt text is the picture's own words.
@@ -192,45 +190,49 @@ export function PostMedia({
       accessibilityLabel={label}
       style={{ marginTop: t.spacing.md }}
     >
-      {packImg.missing ? (
-        <NotInPack style={[styles.image, box]} />
-      ) : (
-        <Image
-          // A new view on reveal: the old one would keep the blurred picture
-          // up until the original arrives, instead of the sharp small copy.
-          key={`${obscured ? "covered" : "shown"}-${packImg.attempt}`}
-          source={{ uri: packImg.uri }}
-          // expo-image never blurs the placeholder — none while obscured.
-          placeholder={
-            !obscured && packImg.placeholder
-              ? { uri: packImg.placeholder }
-              : undefined
-          }
-          placeholderContentFit={fitted ? "cover" : "contain"}
-          style={[
-            styles.image,
-            box,
-            // Once it's there, a guessed shape shouldn't leave grey bars.
-            loaded ? null : { backgroundColor: t.colors.skeleton },
-          ]}
-          // The box is the picture's shape, so "cover" only ever cuts a tall
-          // one short; a shape we had to guess is shown whole.
-          contentFit={fitted ? "cover" : "contain"}
-          contentPosition="top"
-          onLayout={(e) => {
-            const { width: w, height: h } = e.nativeEvent.layout;
-            setClipped(fitted && w / ratio > h + 1);
-          }}
-          onError={packImg.onError}
-          onLoad={(e) => {
-            measure?.(e);
-            setLoaded(true);
-          }}
-          recyclingKey={post.id}
-          blurRadius={obscured ? 55 : 0}
-          transition={150}
-        />
-      )}
+      <View
+        style={[styles.box, { borderRadius: t.radius.md, maxHeight }]}
+        onLayout={(e) => setBoxWidth(e.nativeEvent.layout.width)}
+        testID="post-media-box"
+      >
+        {/* The shape is a child's, not the box's: on one view, layout answers
+            maxHeight by narrowing it to keep aspectRatio. */}
+        <View style={{ aspectRatio: ratio }} />
+        {packImg.missing ? (
+          <NotInPack style={StyleSheet.absoluteFill} />
+        ) : (
+          <Image
+            // A new view on reveal: the old one would keep the blurred picture
+            // up until the original arrives, instead of the sharp small copy.
+            key={`${obscured ? "covered" : "shown"}-${packImg.attempt}`}
+            source={{ uri: packImg.uri }}
+            // expo-image never blurs the placeholder — none while obscured.
+            placeholder={
+              !obscured && packImg.placeholder
+                ? { uri: packImg.placeholder }
+                : undefined
+            }
+            placeholderContentFit={fitted ? "cover" : "contain"}
+            style={[
+              StyleSheet.absoluteFill,
+              // Once it's there, a guessed shape shouldn't leave grey bars.
+              loaded ? null : { backgroundColor: t.colors.skeleton },
+            ]}
+            // The box is the picture's shape, so "cover" only ever cuts a tall
+            // one short; a shape we had to guess is shown whole.
+            contentFit={fitted ? "cover" : "contain"}
+            contentPosition="top"
+            onError={packImg.onError}
+            onLoad={(e) => {
+              measure?.(e);
+              setLoaded(true);
+            }}
+            recyclingKey={post.id}
+            blurRadius={obscured ? 55 : 0}
+            transition={150}
+          />
+        )}
+      </View>
       {obscured ? (
         <View
           style={[
@@ -310,7 +312,7 @@ export function PostMedia({
 }
 
 const styles = StyleSheet.create({
-  image: { width: "100%" },
+  box: { width: "100%", overflow: "hidden" },
   obscure: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",

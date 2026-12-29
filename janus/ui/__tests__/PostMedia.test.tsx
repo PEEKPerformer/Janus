@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet, type ViewStyle } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { PostMedia } from "../screens/post/PostMedia";
 import type { Post } from "../../core/model";
@@ -110,21 +110,43 @@ describe("the picture's box", () => {
     ],
   });
   const style = () => StyleSheet.flatten(image().props.style);
-  const layout = (width: number, height: number) =>
-    fireEvent(image(), "layout", {
-      nativeEvent: { layout: { width, height } },
+  const box = () => screen.getByTestId("post-media-box");
+  /** The column's width, which is all layout decides. */
+  const layout = (width: number) =>
+    fireEvent(box(), "layout", {
+      nativeEvent: { layout: { width, height: 0 } },
     });
+  /** Every aspectRatio and maxHeight in the picture, view by view. */
+  const sizes = () =>
+    screen.UNSAFE_root.findAll((n: Node) => typeof n.type === "string")
+      .map((n: Node) => StyleSheet.flatten(n.props.style) ?? {})
+      .filter((s: ViewStyle) => s.aspectRatio || s.maxHeight)
+      .map((s: ViewStyle) => [s.aspectRatio, s.maxHeight]);
+  const maxHeight = Dimensions.get("window").height * 0.75;
 
   it("is the picture's own shape, portrait or not", () => {
     renderMedia(shaped(3000, 4000));
-    expect(style().aspectRatio).toBe(0.75);
-    layout(400, 533);
+    layout(400);
+    expect(sizes()).toEqual([
+      [undefined, maxHeight],
+      [0.75, undefined],
+    ]);
     expect(screen.queryByText("Tap for full image")).toBeNull();
   });
 
   it("cuts a very tall one at the bottom, and says there's more", () => {
     renderMedia(shaped(1000, 9000));
-    layout(400, 700);
+    layout(400);
+    // Two views. On one, layout keeps the ratio by narrowing the box, and the
+    // picture ends up a thin strip against the left edge.
+    expect(sizes()).toEqual([
+      [undefined, maxHeight],
+      [1 / 9, undefined],
+    ]);
+    expect(StyleSheet.flatten(box().props.style)).toMatchObject({
+      width: "100%",
+      overflow: "hidden",
+    });
     expect(image().props.contentFit).toBe("cover");
     expect(image().props.contentPosition).toBe("top");
     expect(screen.getByText("Tap for full image")).toBeTruthy();
@@ -132,12 +154,19 @@ describe("the picture's box", () => {
 
   it("shows a picture of unknown shape whole, without grey bars once loaded", () => {
     renderMedia(shaped());
-    layout(400, 286);
+    layout(400);
     expect(image().props.contentFit).toBe("contain");
     expect(style().backgroundColor).toBeTruthy();
     act(() => image().props.onLoad({ source: { width: 300, height: 900 } }));
     expect(style().backgroundColor).toBeUndefined();
     expect(screen.queryByText("Tap for full image")).toBeNull();
+  });
+
+  it("a strip longer than any box still fills the column", () => {
+    renderMedia(shaped(1000, 30000));
+    layout(400);
+    expect(image().props.contentFit).toBe("cover");
+    expect(screen.getByText("Tap for full image")).toBeTruthy();
   });
 
   it("offers another try when it won't load", () => {
