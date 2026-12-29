@@ -46,7 +46,8 @@ import { dropOutboxForAccount } from "./outbox";
  *
  * Instead of a fixed {reddit, lemmy} pair, Janus keeps a REGISTRY of adapters
  * keyed by origin (`source:instance`). One Reddit adapter (single host) plus one
- * adapter per Lemmy instance the user has an account on OR has chosen to browse.
+ * adapter per Lemmy instance the user has an account on OR has chosen to browse,
+ * plus Hacker News, which is always there and never has an account.
  *
  * The single most important method is {@link adapterForEntity}: every read/write
  * resolves to the adapter that OWNS that entity's origin, using the entity's own
@@ -81,6 +82,8 @@ export function keyForEntity(e: {
 export interface AdapterFactories {
   createReddit: () => SourceAdapter;
   createLemmy: (instance: string, jwt?: string) => SourceAdapter;
+  /** Hacker News, read as a guest. Absent (most tests): the app has none. */
+  createHn?: () => SourceAdapter;
 }
 
 /**
@@ -246,6 +249,7 @@ export class AccountManager {
   static fromAdapters(adapters: {
     reddit: SourceAdapter;
     lemmy: SourceAdapter | SourceAdapter[];
+    hn?: SourceAdapter;
   }): AccountManager {
     const lemmies = Array.isArray(adapters.lemmy)
       ? adapters.lemmy
@@ -263,6 +267,7 @@ export class AccountManager {
     mgr.registry.set(mgr.redditKeyCache, adapters.reddit);
     for (const l of lemmies)
       mgr.registry.set(adapterKey("lemmy", l.instance), l);
+    if (adapters.hn) mgr.addHn(adapters.hn);
     return mgr;
   }
 
@@ -307,6 +312,8 @@ export class AccountManager {
     const reddit = this.factories.createReddit();
     this.redditKeyCache = adapterKey("reddit", reddit.instance);
     this.registry.set(this.redditKeyCache, reddit);
+    const hn = this.factories.createHn?.();
+    if (hn) this.addHn(hn);
 
     if (this.ephemeral) {
       // Demo: exactly the default home, no stored state (see `ephemeral`).
@@ -605,6 +612,21 @@ export class AccountManager {
     return a;
   }
 
+  private hnKey: AdapterKey | null = null;
+  private addHn(adapter: SourceAdapter): void {
+    this.hnKey = adapterKey(adapter.source, adapter.instance);
+    this.registry.set(this.hnKey, adapter);
+  }
+
+  /**
+   * Hacker News, whatever the settings say: turning it off hides it from the
+   * drawer, search and feeds, but a link to it still opens here. Undefined
+   * only where a test has none.
+   */
+  hn(): SourceAdapter | undefined {
+    return this.hnKey ? this.registry.get(this.hnKey) : undefined;
+  }
+
   get(key: AdapterKey): SourceAdapter | undefined {
     return this.registry.get(key);
   }
@@ -621,6 +643,12 @@ export class AccountManager {
       const adapter = this.ensureLemmy(e.instance);
       this.transient.add(keyForEntity(e));
       return adapter;
+    }
+    // Never Reddit's: it would look the number up as one of its own ids.
+    if (e.source === "hn") {
+      const hn = this.hn();
+      if (!hn) throw new Error("No Hacker News adapter");
+      return hn;
     }
     return this.reddit();
   }

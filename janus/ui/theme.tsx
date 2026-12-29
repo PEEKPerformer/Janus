@@ -1,7 +1,8 @@
 /**
  * Janus design system. A small, deliberate set of tokens (color, spacing,
  * radius, type, icon size, hit target) with light + dark palettes resolved from
- * the OS color scheme. Per-source accents (Reddit orange, Lemmy green) and their
+ * the OS color scheme. Per-source accents (Reddit orange, Lemmy green, a gold for
+ * Hacker News, whose own orange is a shade off Reddit's) and their
  * darker *Active variants (for white-on-tint contrast) sit alongside the neutral
  * Janus indigo. `depthRails` is a dedicated low-chroma ramp for comment nesting
  * so structural rails never borrow the vote/source semantic colors.
@@ -36,6 +37,8 @@ export interface Palette {
   redditActive: string;
   lemmy: string;
   lemmyActive: string;
+  hn: string;
+  hnActive: string;
   danger: string;
   /** Positive outcome (approved, saved, synced). ≥4.5:1 on bg/card. */
   success: string;
@@ -54,6 +57,7 @@ export interface Palette {
   downvoteText: string;
   redditText: string;
   lemmyText: string;
+  hnText: string;
   /** Text/icons drawn over images or video (always light). */
   onMedia: string;
   /** Translucent dark backdrop behind `onMedia` content (badges, buttons). */
@@ -84,6 +88,8 @@ const rawDark: Palette = {
   redditActive: "#cc3700",
   lemmy: "#00bc8c",
   lemmyActive: "#00795c",
+  hn: "#d9b52a",
+  hnActive: "#806600",
   danger: "#ff6b6b",
   success: "#5bb98c",
   warning: "#f0a830",
@@ -94,6 +100,7 @@ const rawDark: Palette = {
   downvoteText: "#6a8bff",
   redditText: "#ff4500",
   lemmyText: "#00bc8c",
+  hnText: "#d9b52a",
   onMedia: "#ffffff",
   mediaScrim: "rgba(0,0,0,0.6)",
   scrim: "rgba(0,0,0,0.6)",
@@ -119,6 +126,8 @@ const rawLight: Palette = {
   redditActive: "#cc3700",
   lemmy: "#00a37a",
   lemmyActive: "#00795c",
+  hn: "#a67c00",
+  hnActive: "#806600",
   danger: "#d62f2f",
   success: "#1f7a4d",
   warning: "#a15c00",
@@ -129,6 +138,7 @@ const rawLight: Palette = {
   downvoteText: "#3d6aff",
   redditText: "#ff4500",
   lemmyText: "#00a37a",
+  hnText: "#a67c00",
   onMedia: "#ffffff",
   mediaScrim: "rgba(0,0,0,0.6)",
   scrim: "rgba(0,0,0,0.4)",
@@ -368,6 +378,7 @@ function derive(p: Palette): Palette {
     downvoteText: ensureContrast(p.downvote, textSurfaces),
     redditText: ensureContrast(p.reddit, textSurfaces),
     lemmyText: ensureContrast(p.lemmy, textSurfaces),
+    hnText: ensureContrast(p.hn, textSurfaces),
     scrim: p.overlay,
   };
 }

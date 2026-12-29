@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import type { CommunityRef } from "../../core/model";
 import type { SourceKind } from "../../core/ids";
 import { radius, useTheme } from "../theme";
+import { sourceTint } from "../sourceLook";
 import { useCommunityIcon } from "../useCommunityIcon";
 
 /**
@@ -29,7 +30,7 @@ export function CommunityHeaderIcon({
 }) {
   const t = useTheme();
   const icon = useCommunityIcon(community, resolve);
-  const sourceColor = source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const sourceColor = sourceTint(t.colors, source);
   return icon ? (
     <Image
       source={{ uri: icon }}

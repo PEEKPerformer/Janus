@@ -204,6 +204,7 @@ describe("vote/source text tokens (A13)", () => {
         "downvoteText",
         "redditText",
         "lemmyText",
+        "hnText",
       ] as const) {
         for (const s of [p.bg, p.card, p.bgElevated, p.cardPressed]) {
           expect(contrastRatio(p[k], s)).toBeGreaterThanOrEqual(4.5);

@@ -209,6 +209,8 @@ export function describeMute(
     const bare = (label || nativeId).replace(/^\/?(r|u)\//i, "");
     return { title: `${prefix}${bare}`, source, instance };
   }
+  // One site, so a bare name says it all; the id carries it too.
+  if (source === "hn") return { title: label || nativeId, source, instance };
   if (label) {
     const bare = label.replace(/^[!@]/, "").replace(/^\/?(c|u)\//i, "");
     return {

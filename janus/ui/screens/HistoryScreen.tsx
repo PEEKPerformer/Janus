@@ -25,6 +25,7 @@ import {
 } from "../format";
 import { IconButton } from "../components/IconButton";
 import { spokenSource } from "../spokenExcerpt";
+import { sourceTint } from "../sourceLook";
 import { EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import {
@@ -107,7 +108,7 @@ export function HistoryScreen({ navigation }: Props) {
   };
 
   const sourceColor = (source: string) =>
-    source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+    sourceTint(t.colors, source as SourceKind);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>

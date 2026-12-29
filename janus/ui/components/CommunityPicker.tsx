@@ -24,6 +24,7 @@ import type { Community } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
 import { singleLineInputType, useTheme } from "../theme";
+import { sourceInk } from "../sourceLook";
 import { matchesQuery } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
@@ -231,7 +232,7 @@ export function CommunityPicker({
     const following = isFollowing(com.id);
     const canFollow = !adapterForEntity(com).account.isGuest;
     // A glyph on bg: the contrast-safe text tokens (A13).
-    const sourceTint = com.source === "reddit" ? c.redditText : c.lemmyText;
+    const sourceTint = sourceInk(c, com.source);
     return (
       <CommunityRow
         community={com}

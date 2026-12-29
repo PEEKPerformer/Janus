@@ -2,6 +2,8 @@ import React from "react";
 import { Alert, View, StyleSheet } from "react-native";
 
 import { useTheme } from "../../theme";
+import { sourceTint } from "../../sourceLook";
+import type { SourceKind } from "../../../core/ids";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { ActionRow, SegmentedRow } from "../../components/SettingRows";
@@ -77,10 +79,10 @@ export function StorageSection({
                     styles.dot,
                     {
                       borderRadius: t.radius.pill,
-                      backgroundColor:
-                        g.source === "reddit"
-                          ? t.colors.reddit
-                          : t.colors.lemmy,
+                      backgroundColor: sourceTint(
+                        t.colors,
+                        g.source as SourceKind,
+                      ),
                     },
                   ]}
                 />

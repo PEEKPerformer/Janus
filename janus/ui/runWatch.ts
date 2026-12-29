@@ -3,6 +3,7 @@ import type { SourceAdapter } from "../core/adapter";
 import type { SavedSearch } from "../app/savedSearches";
 import { parseId, type SourceKind, type JanusId } from "../core/ids";
 import { resolveSeriesEdition } from "../app/seriesResolve";
+import { HN_INSTANCE } from "../sources/hn/ids";
 
 /**
  * Resolve which adapters a watch fans out over, then run its query as a
@@ -36,12 +37,14 @@ export function adaptersForWatch(
   }
   if (search.source === "reddit") return [ctx.reddit];
   if (search.source === "lemmy") return [ctx.lemmy];
+  if (search.source === "hn")
+    return [ctx.adapterForEntity({ source: "hn", instance: HN_INSTANCE })];
   return [ctx.reddit, ctx.lemmy];
 }
 
-/** Reddit search sorts are lowercase, Lemmy's are PascalCase — pick "newest". */
+/** Search sorts are lowercase, except Lemmy's PascalCase — pick "newest". */
 function newestSort(adapter: SourceAdapter): string {
-  return adapter.source === "reddit" ? "new" : "New";
+  return adapter.source === "lemmy" ? "New" : "new";
 }
 
 export async function runWatch(

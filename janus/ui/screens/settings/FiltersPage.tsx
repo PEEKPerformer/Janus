@@ -4,6 +4,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { useSettings } from "../../SettingsContext";
 import { useSearchField } from "../../useSearchField";
 import { singleLineInputType, useTheme } from "../../theme";
+import { sourceIcon, sourceTint } from "../../sourceLook";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { Button } from "../../components/Button";
@@ -112,15 +113,12 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
     const icon =
       kind === "user"
         ? "person-circle-outline"
-        : d.source === "reddit"
-          ? "logo-reddit"
+        : d.source && d.source !== "lemmy"
+          ? sourceIcon(d.source)
           : "planet-outline";
-    const tint =
-      d.source === "reddit"
-        ? t.colors.reddit
-        : d.source === "lemmy"
-          ? t.colors.lemmy
-          : t.colors.textSecondary;
+    const tint = d.source
+      ? sourceTint(t.colors, d.source)
+      : t.colors.textSecondary;
     return (
       <ListRow
         key={id}

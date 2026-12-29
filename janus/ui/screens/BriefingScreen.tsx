@@ -45,6 +45,8 @@ import {
   type SeriesBriefing,
 } from "../briefing";
 import { useReadableInsets } from "../layout";
+import { sourceTint } from "../sourceLook";
+import type { SourceKind } from "../../core/ids";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Briefing">;
 
@@ -110,7 +112,7 @@ export function BriefingScreen({ navigation }: Props) {
 
   const newsCount = items ? briefingNewsCount(items) : 0;
   const sourceColor = (source: string) =>
-    source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+    sourceTint(t.colors, source as SourceKind);
 
   const card = (b: SeriesBriefing) => {
     const hasNews =

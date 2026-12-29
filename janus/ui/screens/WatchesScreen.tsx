@@ -32,6 +32,7 @@ import {
   type SavedSearch,
 } from "../../app/savedSearches";
 import { useReadableInsets } from "../layout";
+import { sourceName } from "../../core/ids";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Watches">;
 
@@ -41,11 +42,7 @@ const scopeLabel = (s: SavedSearch): string => {
   }
   return (
     s.communityHandle ??
-    (s.source === "all"
-      ? "Reddit + Lemmy"
-      : s.source === "reddit"
-        ? "Reddit"
-        : "Lemmy")
+    (s.source === "all" ? "Reddit + Lemmy" : sourceName(s.source))
   );
 };
 

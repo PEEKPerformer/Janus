@@ -6,9 +6,11 @@ import {
   type FeedScope,
 } from "../AdapterContext";
 import type { SourceAdapter } from "../../core/adapter";
-import type { SourceKind } from "../../core/ids";
+import type { AccountSource, SourceKind } from "../../core/ids";
 import { REDDIT_CAPABILITIES } from "../../sources/reddit/capabilities";
 import { LEMMY_CAPABILITIES } from "../../sources/lemmy/capabilities";
+import { HN_CAPABILITIES } from "../../sources/hn/capabilities";
+import { HN_INSTANCE } from "../../sources/hn/ids";
 import { NotAuthenticatedError } from "../../core/errors";
 import { buildId } from "../../core/ids";
 
@@ -17,12 +19,19 @@ export function makeMockAdapter(
   source: SourceKind,
   over: Partial<SourceAdapter> = {},
 ): SourceAdapter {
-  const instance = source === "reddit" ? "www.reddit.com" : "lemmy.world";
+  const instance = {
+    reddit: "www.reddit.com",
+    lemmy: "lemmy.world",
+    hn: HN_INSTANCE,
+  }[source];
   const base = {
     source,
     instance,
-    capabilities:
-      source === "reddit" ? REDDIT_CAPABILITIES : LEMMY_CAPABILITIES,
+    capabilities: {
+      reddit: REDDIT_CAPABILITIES,
+      lemmy: LEMMY_CAPABILITIES,
+      hn: HN_CAPABILITIES,
+    }[source],
     account: {
       id: buildId({ source, instance, kind: "user", nativeId: "__guest__" }),
       source,
@@ -45,10 +54,13 @@ export function makeMockAdapter(
 export function makeAdapters(over?: {
   reddit?: Partial<SourceAdapter>;
   lemmy?: Partial<SourceAdapter>;
+  /** Only when given: most tests have no Hacker News. */
+  hn?: Partial<SourceAdapter>;
 }): AdapterMap {
   return {
     reddit: makeMockAdapter("reddit", over?.reddit),
     lemmy: makeMockAdapter("lemmy", over?.lemmy),
+    ...(over?.hn ? { hn: makeMockAdapter("hn", over.hn) } : null),
   };
 }
 
@@ -56,7 +68,7 @@ export function renderWithAdapters(
   ui: React.ReactElement,
   opts?: {
     adapters?: AdapterMap;
-    initialSource?: SourceKind;
+    initialSource?: AccountSource;
     initialScope?: FeedScope;
   },
 ) {

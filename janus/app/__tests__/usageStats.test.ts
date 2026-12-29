@@ -96,6 +96,16 @@ describe("usageStats: counters (legacy API kept)", () => {
     expect(s.openedBySource).toEqual({ reddit: 0, lemmy: 1 });
   });
 
+  it("counts Hacker News in the totals, not in the Reddit and Lemmy share", () => {
+    notePostsSeen("hn", 2);
+    notePostOpened("hn");
+    const s = getUsageStats();
+    expect(s.postsSeen).toBe(2);
+    expect(s.postsOpened).toBe(1);
+    expect(s.seenBySource).toEqual({ reddit: 0, lemmy: 0 });
+    expect(s.openedBySource).toEqual({ reddit: 0, lemmy: 0 });
+  });
+
   it("ignores zero, negative and non-finite amounts", () => {
     noteUsage("saves", 0);
     noteUsage("saves", -2);

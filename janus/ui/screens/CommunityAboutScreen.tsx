@@ -21,6 +21,8 @@ import { ErrorView, LoadingView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { useReadableInsets } from "../layout";
+import { isAccountSource } from "../../core/ids";
+import { sourceIcon, sourceInk, sourceTint } from "../sourceLook";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 
@@ -77,8 +79,7 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     }
   }, [seed.id]);
 
-  const sourceColor =
-    community.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const sourceColor = sourceTint(t.colors, community.source);
   const description = textOf(community.description);
 
   // Optimistic subscribe toggle. `override` wins over the fetched state once the
@@ -141,15 +142,9 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                 ]}
               >
                 <Ionicons
-                  name={
-                    community.source === "reddit" ? "logo-reddit" : "planet"
-                  }
+                  name={sourceIcon(community.source)}
                   size={t.iconSize.lg}
-                  color={
-                    community.source === "reddit"
-                      ? t.colors.redditText
-                      : t.colors.lemmyText
-                  }
+                  color={sourceInk(t.colors, community.source)}
                   accessible={false}
                 />
               </View>
@@ -263,12 +258,14 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
             </Pressable>
           ) : null}
 
-          <CommunityTwinsCard
-            community={community}
-            onOpenCommunity={(c) =>
-              navigation.push("Community", { community: c })
-            }
-          />
+          {isAccountSource(community.source) ? (
+            <CommunityTwinsCard
+              community={community}
+              onOpenCommunity={(c) =>
+                navigation.push("Community", { community: c })
+              }
+            />
+          ) : null}
 
           {description ? (
             <View style={styles.section}>

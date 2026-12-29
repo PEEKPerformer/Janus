@@ -58,7 +58,7 @@ export function useFollowedSeries({
     try {
       const adapter = communityAdapter ?? adapterForEntity(community!);
       const page = await adapter.search(s.label, "posts", {
-        sort: adapter.source === "reddit" ? "new" : "New",
+        sort: adapter.source === "lemmy" ? "New" : "new",
         communityId: community!.id,
       });
       const hit = (page.items as Post[])

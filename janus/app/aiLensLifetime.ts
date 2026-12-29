@@ -316,12 +316,14 @@ export function attributeLensItem(
   if (level === undefined) return false;
   const [source, , kind] = item.id.split(":");
   if (kind !== "post" && kind !== "comment") return false;
-  if (source !== "reddit" && source !== "lemmy") return false;
+  if (source !== "reddit" && source !== "lemmy" && source !== "hn")
+    return false;
   pending.delete(id);
   const now = Date.now();
   const s = read(now);
   s.kinds[kind]++;
-  s.sources[source]++;
+  // The card splits Reddit from Lemmy; a third only counts in the totals.
+  if (source !== "hn") s.sources[source]++;
   write(s);
   if (item.community) noteCommunity(item.community, level);
   return true;

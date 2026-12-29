@@ -124,6 +124,15 @@ describe("attribution (kind / source / community)", () => {
     expect(lensAttributionPending()).toBe(false);
   });
 
+  it("counts a Hacker News comment by kind, outside the Reddit/Lemmy split", () => {
+    noteLifetimeVerdict("h", v(1), noon);
+    const id = "hn:news.ycombinator.com:comment:610";
+    expect(attributeLensItem("h", { id })).toBe(true);
+    const s = lifetimeStats(noon);
+    expect(s.kinds).toEqual({ post: 0, comment: 1 });
+    expect(s.sources).toEqual({ reddit: 0, lemmy: 0 });
+  });
+
   it("ignores ids that aren't posts or comments", () => {
     noteLifetimeVerdict("x", v(0), noon);
     expect(

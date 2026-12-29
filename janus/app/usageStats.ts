@@ -1,5 +1,10 @@
 import * as SecureStore from "expo-secure-store";
 import { createMMKV } from "react-native-mmkv";
+import {
+  isAccountSource,
+  type AccountSource,
+  type SourceKind,
+} from "../core/ids";
 
 /**
  * "Your Janus" — private, on-device, all-time usage tallies: distance
@@ -62,7 +67,8 @@ export type ScrollSurface =
   | "profile"
   | "inbox"
   | "search";
-export type UsageSource = "reddit" | "lemmy";
+/** The two the "Reddit and Lemmy" share is between; others only add up. */
+export type UsageSource = AccountSource;
 
 export type UsageStats = Record<UsageCounter, number> & {
   /** Epoch ms of the first recorded activity, for "Since …" (0 = none yet). */
@@ -372,18 +378,18 @@ export function noteScroll(surface: ScrollSurface, points: number): void {
 }
 
 /** Posts that scrolled into view in a feed, by network. */
-export function notePostsSeen(source: UsageSource, by = 1): void {
+export function notePostsSeen(source: SourceKind, by = 1): void {
   if (!(by > 0) || !isUsageTracking()) return;
   addPending("counters", "postsSeen", by);
-  addPending("seen", source, by);
+  if (isAccountSource(source)) addPending("seen", source, by);
   scheduleFlush();
 }
 
 /** A thread opened (feed tap, deep link…), by network. */
-export function notePostOpened(source: UsageSource): void {
+export function notePostOpened(source: SourceKind): void {
   if (!isUsageTracking()) return;
   addPending("counters", "postsOpened", 1);
-  addPending("opened", source, 1);
+  if (isAccountSource(source)) addPending("opened", source, 1);
   scheduleFlush();
 }
 

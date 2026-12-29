@@ -25,7 +25,7 @@ import type { FeedEntry } from "../../../app/crosspostCollapse";
 import type { SwipeConfig } from "../../../app/settingsStore";
 import { GatedContentError } from "../../../core/errors";
 import type { SourceAdapter } from "../../../core/adapter";
-import type { JanusId } from "../../../core/ids";
+import { originName, type JanusId } from "../../../core/ids";
 import type { Community, Post } from "../../../core/model";
 import { errorWantsRedditSignIn, feedErrorCopy } from "./feedErrors";
 import { FeedRow, type FeedRowActions } from "./FeedRow";
@@ -211,9 +211,7 @@ export function FeedBody({
       homeInstance,
       lemmyPoolSize,
       communityHost: community
-        ? community.source === "reddit"
-          ? "Reddit"
-          : (communityAdapter?.instance ?? community.instance)
+        ? originName(communityAdapter ?? community)
         : undefined,
     });
     if (unreachable)

@@ -1,5 +1,5 @@
 import { createSwrCache, type SwrCache } from "./swrCache";
-import { parseId, type JanusId } from "../core/ids";
+import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import { atPriority } from "../core/requestBudget";
 
@@ -427,7 +427,7 @@ export function resolveCommunityIcons(
 
 /** The origin (source + instance) a community id belongs to. */
 export function communityOrigin(id: JanusId): {
-  source: "reddit" | "lemmy";
+  source: SourceKind;
   instance: string;
 } {
   const { source, instance } = parseId(id);

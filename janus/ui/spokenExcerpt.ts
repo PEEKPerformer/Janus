@@ -1,4 +1,5 @@
 import { flattenForPreview, inlineToPlain } from "./markdownText";
+import { sourceName, type SourceKind } from "../core/ids";
 
 /**
  * Plain-text excerpt of user content for VoiceOver labels: read by the same
@@ -22,8 +23,8 @@ export function spokenExcerpt(
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).trimEnd()}…`;
 }
 
-/** "Reddit" or the Lemmy instance (falls back to "Lemmy"). */
+/** "Reddit", "Hacker News", or the Lemmy instance (else "Lemmy"). */
 export function spokenSource(source: string, instance?: string): string {
-  if (source === "reddit") return "Reddit";
-  return instance || "Lemmy";
+  if (source === "lemmy" && instance) return instance;
+  return sourceName(source as SourceKind);
 }

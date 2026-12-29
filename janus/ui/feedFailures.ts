@@ -18,7 +18,7 @@ import {
   JanusError,
   RateLimitError,
 } from "../core/errors";
-import type { SourceKind } from "../core/ids";
+import { originName, sourceName, type SourceKind } from "../core/ids";
 
 export interface SourceFailure {
   /** The aggregate spec's cursor key (unique per source/community). */
@@ -82,9 +82,9 @@ export function rateLimitInfo(
   return { retryAfterSeconds: waits.length ? Math.max(...waits) : undefined };
 }
 
-/** "Reddit" for Reddit, the instance host for Lemmy. */
+/** "Reddit", "Hacker News", or the instance host for Lemmy. */
 export function failureName(f: Pick<SourceFailure, "source" | "instance">) {
-  return f.source === "reddit" ? "Reddit" : f.instance;
+  return originName(f);
 }
 
 function codeOf(e: Error): string | undefined {
@@ -189,7 +189,7 @@ export function describePartialFailures(
   const kinds = new Set(remaining);
   const tail =
     kinds.size === 1
-      ? `Showing ${kinds.has("reddit") ? "Reddit" : "Lemmy"} only.`
+      ? `Showing ${sourceName(remaining[0])} only.`
       : "Showing the rest.";
   return `${head} ${tail}`;
 }

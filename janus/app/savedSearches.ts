@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import type { SourceKind } from "../core/ids";
 
 /**
  * Saved searches ("watches") — a pinned query the app re-runs so you can see
@@ -19,7 +20,7 @@ const KEY = "janus.savedSearches.v1";
 const CAP = 60; // max watches
 const SEEN_CAP = 300; // ids remembered per watch
 
-export type WatchSource = "all" | "reddit" | "lemmy";
+export type WatchSource = "all" | SourceKind;
 /**
  * "posts" watches a search across communities; "comments" watches a keyword
  * INSIDE a thread series (r/churning's daily megathread, where the real

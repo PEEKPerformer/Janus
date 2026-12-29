@@ -37,6 +37,7 @@ import { isOffline } from "../../app/offline";
 import { getPackedPost } from "../../app/offlinePack";
 import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 import { useReadableInsets } from "../layout";
+import { sourceTint } from "../sourceLook";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ReadLater">;
 
@@ -116,7 +117,7 @@ export function ReadLaterScreen({ navigation }: Props) {
   };
 
   const sourceColor = (source: string) =>
-    source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+    sourceTint(t.colors, source as SourceKind);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>

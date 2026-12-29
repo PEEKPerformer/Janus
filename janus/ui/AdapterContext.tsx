@@ -21,7 +21,13 @@ import React, {
   useState,
 } from "react";
 import type { SourceAdapter } from "../core/adapter";
-import { parseId, type JanusId, type SourceKind } from "../core/ids";
+import {
+  isAccountSource,
+  parseId,
+  type AccountSource,
+  type JanusId,
+  type SourceKind,
+} from "../core/ids";
 import {
   AccountManager,
   adapterKey,
@@ -41,18 +47,26 @@ import { normalizeInstance } from "../sources/lemmy/LemmyInstance";
 export interface AdapterMap {
   reddit: SourceAdapter;
   lemmy: SourceAdapter;
+  /**
+   * Hacker News, for opening what's from there. Whether to SHOW it is the
+   * reader's choice: see useHackerNews. Absent only in tests.
+   */
+  hn?: SourceAdapter;
 }
 
-/** Which feed the user is looking at: the merged stream, or one source. */
-export type FeedScope = "all" | SourceKind;
+/**
+ * Which feed the user is looking at: the merged stream, or one source.
+ * Hacker News has no scope of its own; its sections open like communities.
+ */
+export type FeedScope = "all" | AccountSource;
 
 interface AdapterContextValue {
   /** The adapter registry / account store. */
   manager: AccountManager;
   /** Back-compat single-source view: reddit + the focused Lemmy instance. */
   adapters: AdapterMap;
-  activeSource: SourceKind;
-  setActiveSource: (s: SourceKind) => void;
+  activeSource: AccountSource;
+  setActiveSource: (s: AccountSource) => void;
   adapter: SourceAdapter;
   /** Route any read/write to the adapter that owns the entity's origin. */
   adapterForEntity: (e: {
@@ -73,7 +87,8 @@ interface AdapterContextValue {
   /** "all" = unified feed; otherwise scoped to one source. */
   feedScope: FeedScope;
   setFeedScope: (s: FeedScope) => void;
-  loginSource: SourceKind | null;
+  loginSource: AccountSource | null;
+  /** Does nothing for a source without accounts (Hacker News). */
   requestLogin: (s: SourceKind) => void;
   clearLogin: () => void;
   accountVersion: number;
@@ -101,7 +116,7 @@ export function AdapterProvider({
   manager?: AccountManager;
   /** Test path: a plain {reddit, lemmy} map, wrapped synchronously. */
   adapters?: AdapterMap;
-  initialSource?: SourceKind;
+  initialSource?: AccountSource;
   initialScope?: FeedScope;
   children: React.ReactNode;
 }) {
@@ -111,9 +126,13 @@ export function AdapterProvider({
     throw new Error("AdapterProvider needs either `manager` or `adapters`");
   }, [managerProp, adaptersProp]);
 
-  const [activeSource, setActiveSource] = useState<SourceKind>(initialSource);
+  const [activeSource, setActiveSource] =
+    useState<AccountSource>(initialSource);
   const [feedScope, setFeedScopeState] = useState<FeedScope>(initialScope);
-  const [loginSource, setLoginSource] = useState<SourceKind | null>(null);
+  const [loginSource, setLoginSource] = useState<AccountSource | null>(null);
+  const requestLogin = useCallback((s: SourceKind) => {
+    if (isAccountSource(s)) setLoginSource(s);
+  }, []);
   const [accountVersion, setAccountVersion] = useState(0);
   const [focusedLemmy, setFocusedLemmy] = useState<string>(
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
@@ -222,7 +241,7 @@ export function AdapterProvider({
     const lemmy = manager.primaryLemmy(focusedLemmy);
     return {
       manager,
-      adapters: { reddit, lemmy },
+      adapters: { reddit, lemmy, hn: manager.hn() },
       activeSource,
       setActiveSource,
       adapter: activeSource === "reddit" ? reddit : lemmy,
@@ -234,7 +253,7 @@ export function AdapterProvider({
       feedScope,
       setFeedScope,
       loginSource,
-      requestLogin: setLoginSource,
+      requestLogin,
       clearLogin: () => setLoginSource(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),
@@ -252,6 +271,7 @@ export function AdapterProvider({
     feedScope,
     setFeedScope,
     loginSource,
+    requestLogin,
     accountVersion,
     focusedLemmy,
     changeLemmyInstance,

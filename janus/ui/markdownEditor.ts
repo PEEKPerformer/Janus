@@ -7,6 +7,7 @@
  *
  * Kept free of React/RN so the fiddly string maths is unit-tested.
  */
+import type { SourceKind } from "../core/ids";
 
 export interface Selection {
   start: number;
@@ -33,7 +34,7 @@ export type FormatAction =
 
 export interface FormatOptions {
   /** Spoiler syntax differs per source (Reddit >!…!< vs Lemmy ::: spoiler). */
-  source?: "reddit" | "lemmy";
+  source?: SourceKind;
   /**
    * For "link": a URL to use instead of the literal `url` placeholder (W28 —
    * the host passes a valid http(s) URL found on the clipboard).
@@ -206,7 +207,7 @@ function fence(text: string, sel: Selection): EditResult {
 function spoiler(
   text: string,
   sel: Selection,
-  source?: "reddit" | "lemmy",
+  source?: SourceKind,
 ): EditResult {
   if (source === "lemmy") {
     const inner = text.slice(sel.start, sel.end) || "hidden";

@@ -21,6 +21,7 @@ import {
   reportConnectivitySuccess,
 } from "../app/offline";
 import { GatedContentError, JanusError } from "../core/errors";
+import type { SourceKind } from "../core/ids";
 import { runAtPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
@@ -471,28 +472,22 @@ function failuresOf<T>(page: Page<T>): {
 export function feedPageShape<T>(
   page: Page<T> | null,
   error?: unknown,
-): { source?: "reddit" | "lemmy" | "mixed"; failed: number } {
+): { source?: SourceKind | "mixed"; failed: number } {
   const failures =
     error instanceof AggregateFeedError
       ? error.failures
       : page
         ? (failuresOf(page).failed ?? [])
         : [];
-  const kinds = new Set<string>();
+  const kinds = new Set<SourceKind>();
   for (const f of failures) kinds.add(f.source);
   for (const item of page?.items ?? []) {
     const src = (item as { source?: unknown } | null)?.source;
-    if (src === "reddit" || src === "lemmy") kinds.add(src);
+    if (src === "reddit" || src === "lemmy" || src === "hn") kinds.add(src);
     if (kinds.size > 1) break;
   }
-  const source =
-    kinds.size > 1
-      ? "mixed"
-      : kinds.has("reddit")
-        ? "reddit"
-        : kinds.has("lemmy")
-          ? "lemmy"
-          : undefined;
+  const [only] = kinds;
+  const source = kinds.size > 1 ? "mixed" : only;
   return {
     source,
     failed: failures.length || (error !== undefined ? 1 : 0),

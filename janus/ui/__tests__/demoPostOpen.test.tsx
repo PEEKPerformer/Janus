@@ -15,6 +15,7 @@ import {
   createDemoLemmyAdapter,
   seedDemoState,
 } from "../../sources/demo";
+import type { AccountSource } from "../../core/ids";
 
 const adapters = {
   reddit: createDemoRedditAdapter(),
@@ -39,7 +40,10 @@ describe("demo posts open without crashing", () => {
           navigation={mockNavigation as never}
           route={mockRoute({ post: p }) as never}
         />,
-        { adapters: adapters as never, initialSource: p.source },
+        {
+          adapters: adapters as never,
+          initialSource: p.source as AccountSource,
+        },
       );
       await screen.findAllByTestId("post-header");
       // Let the comment fetch resolve and the thread render.

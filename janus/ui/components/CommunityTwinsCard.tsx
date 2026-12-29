@@ -38,12 +38,15 @@ export function CommunityTwinsCard({
 }) {
   const t = useTheme();
   const { adapters } = useAdapters();
+  // The map is between these two; the About screen leaves the card out of
+  // anywhere else.
+  const source = community.source === "reddit" ? "reddit" : "lemmy";
   const lookupName =
     community.source === "reddit" ? community.name : community.handle;
 
   const curated = useMemo(
-    () => curatedTwinsFor({ source: community.source, name: lookupName }),
-    [community.source, lookupName],
+    () => curatedTwinsFor({ source, name: lookupName }),
+    [source, lookupName],
   );
 
   // Suggested tier — only when there's no curated entry, and only if a same-name
@@ -51,7 +54,7 @@ export function CommunityTwinsCard({
   const { data: suggested } = useAsync<TwinSuggestion | null>(async () => {
     if (curated.length) return null;
     const { otherSource, query } = suggestTwinSearch({
-      source: community.source,
+      source,
       name: lookupName,
     });
     try {

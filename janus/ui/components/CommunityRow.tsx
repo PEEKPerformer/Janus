@@ -38,6 +38,7 @@ import { JText } from "./JText";
 import { SourcePill } from "./SourcePill";
 import type { IoniconName } from "./IconButton";
 import { useTheme, withAlpha } from "../theme";
+import { sourceIcon, sourceTint } from "../sourceLook";
 import { isHttpUrl } from "../links";
 import { compactNumber, spokenCount } from "../format";
 import { a11yActionProps } from "../a11y";
@@ -176,7 +177,7 @@ export function CommunityAvatar({
   size?: number;
 }) {
   const t = useTheme();
-  const tint = community.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const tint = sourceTint(t.colors, community.source);
   const shape = { width: size, height: size, borderRadius: size / 2 };
   // The icon URL that failed to load (rows recycle, so key it by URL rather
   // than a boolean that would stick to the next community's icon).
@@ -208,7 +209,7 @@ export function CommunityAvatar({
       ]}
     >
       <Ionicons
-        name={community.source === "reddit" ? "logo-reddit" : "planet"}
+        name={sourceIcon(community.source)}
         size={Math.round(size * 0.48)}
         color={tint}
       />

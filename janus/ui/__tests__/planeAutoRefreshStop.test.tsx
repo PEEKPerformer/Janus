@@ -22,6 +22,7 @@ import {
   getPackState,
   isPackingNow,
 } from "../../app/packLock";
+import type { SourceKind } from "../../core/ids";
 import type { Post } from "../../core/model";
 import { AppState } from "react-native";
 import {
@@ -112,7 +113,7 @@ const autoDeps = () => {
   const adapters = makeAdapters();
   return {
     adapters,
-    adapterForEntity: (e: { source: "reddit" | "lemmy" }) => adapters[e.source],
+    adapterForEntity: (e: { source: SourceKind }) => adapters[e.source]!,
     settings: {} as never,
     shouldStop: () => false,
   };

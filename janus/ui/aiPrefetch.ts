@@ -98,6 +98,8 @@ export interface PrefetchDeps {
  */
 export const SOURCE_THREAD_CAP: Partial<Record<SourceKind, number>> = {
   reddit: 2,
+  // A thread comes whole, and the busiest run to megabytes.
+  hn: 1,
 };
 
 /** Per-page prefetch depth: CPU engines keep the conservative budget. */

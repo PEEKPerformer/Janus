@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import type { Comment, Post } from "../../core/model";
-import type { JanusId, SourceKind } from "../../core/ids";
+import { sourceName, type JanusId, type SourceKind } from "../../core/ids";
 import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
@@ -53,8 +53,12 @@ export function discussionsSubtitle(posts: Post[]): string {
   const n = posts.length;
   const noun = `${n} ${n === 1 ? "community" : "communities"}`;
   const sources = new Set(posts.map((p) => p.source));
-  if (sources.size > 1) return `${noun} across Reddit and Lemmy`;
-  return `${noun} on ${sources.has("reddit") ? "Reddit" : "Lemmy"}`;
+  const names = (["reddit", "lemmy", "hn"] as const)
+    .filter((s) => sources.has(s))
+    .map(sourceName);
+  if (names.length === 1) return `${noun} on ${names[0]}`;
+  const last = names.pop();
+  return `${noun} across ${names.join(", ")} and ${last}`;
 }
 
 /**
@@ -145,10 +149,10 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
   );
   const showFilter = sourcesPresent.length > 1;
   const SEGMENTS: { id: Filter; label: string }[] = [
-    { id: "all", label: "Both" },
+    { id: "all", label: sourcesPresent.length > 2 ? "All" : "Both" },
     ...sourcesPresent.map((s) => ({
       id: s,
-      label: s === "reddit" ? "Reddit" : "Lemmy",
+      label: s === "hn" ? "HN" : sourceName(s),
     })),
   ];
 

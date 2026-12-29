@@ -13,8 +13,8 @@ import { lemmyHome, lemmyLocalName } from "./federation";
 import { federatedAddress } from "../app/federatedAddress";
 
 /**
- * The origin a community is filtered/badged by: "reddit" or its HOME Lemmy
- * instance host.
+ * The origin a community is filtered/badged by: "reddit", "HN" or its HOME
+ * Lemmy instance host.
  *
  * A federated Lemmy community is fetched through the account that subscribes to
  * it (e.g. your hexbear.net account), so `instance` is that account's host — NOT
@@ -30,6 +30,7 @@ export function originKeyOf(c: {
   instance: string;
   handle: string;
 }): string {
+  if (c.source === "hn") return "HN";
   return c.source === "reddit" ? "reddit" : lemmyHome(c.handle, c.instance);
 }
 
@@ -43,7 +44,7 @@ export function nameBesideOrigin(c: {
   source: SourceKind;
   handle: string;
 }): string {
-  return c.source === "reddit" ? c.handle : lemmyLocalName(c.handle);
+  return c.source === "lemmy" ? lemmyLocalName(c.handle) : c.handle;
 }
 
 export interface OriginChip {

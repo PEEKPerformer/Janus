@@ -16,6 +16,8 @@
  * precisely the kind of mapping only curation can get right.
  */
 
+import type { AccountSource } from "../core/ids";
+
 export interface CommunityTwin {
   /** Human-readable topic label. */
   topic: string;
@@ -27,7 +29,7 @@ export interface CommunityTwin {
 
 /** A twin resolved for display on the *other* network from where you are. */
 export interface TwinSuggestion {
-  source: "reddit" | "lemmy";
+  source: AccountSource;
   /** Display handle: `r/name` or `name@instance`. */
   handle: string;
   /** Bare routing name (subreddit name, or Lemmy community local part). */
@@ -166,7 +168,7 @@ export function splitLemmyHandle(handle: string): {
  * curated mapping exists (callers may then fall back to {@link suggestTwinSearch}).
  */
 export function curatedTwinsFor(input: {
-  source: "reddit" | "lemmy";
+  source: AccountSource;
   /** Subreddit name (Reddit) or community local part / handle (Lemmy). */
   name: string;
 }): TwinSuggestion[] {
@@ -210,9 +212,9 @@ export function curatedTwinsFor(input: {
 export const SUGGESTION_MIN_SUBSCRIBERS = 500;
 
 export function suggestTwinSearch(input: {
-  source: "reddit" | "lemmy";
+  source: AccountSource;
   name: string;
-}): { otherSource: "reddit" | "lemmy"; query: string } {
+}): { otherSource: AccountSource; query: string } {
   return {
     otherSource: input.source === "reddit" ? "lemmy" : "reddit",
     query: splitLemmyHandle(norm(input.name)).name,

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Comment, Post, RichText } from "../../../core/model";
-import type { JanusId, SourceKind } from "../../../core/ids";
+import { originName, type JanusId, type SourceKind } from "../../../core/ids";
 import { isConnectivityError, NetworkError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
 import { enqueueComment, sendMayHaveLanded } from "../../../app/outbox";
@@ -212,7 +212,7 @@ export function useComposer({
           (unanswered || serverFailedAfterSend(e)) &&
           composer.mode === "reply"
         ) {
-          const where = post.source === "reddit" ? "Reddit" : adapter.instance;
+          const where = originName(adapter);
           setError({
             message: `${where} ${unanswered ? "didn't answer" : "had a problem with it"} — your reply may have posted. Check the thread before you send it again.`,
             kind: "other",

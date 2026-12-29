@@ -28,6 +28,7 @@ import {
 } from "@shopify/flash-list";
 import type { Post, MediaItem } from "../../core/model";
 import { radius, useTheme } from "../theme";
+import { sourceTint } from "../sourceLook";
 import { useSettings } from "../SettingsContext";
 import { isHttpUrl } from "../links";
 import { spokenQuantity } from "../format";
@@ -790,8 +791,7 @@ const GalleryCellView = React.memo(function GalleryCellView({
           style={[
             styles.sourceDot,
             {
-              backgroundColor:
-                post.source === "reddit" ? t.colors.reddit : t.colors.lemmy,
+              backgroundColor: sourceTint(t.colors, post.source),
               borderColor: t.colors.onMedia,
             },
           ]}

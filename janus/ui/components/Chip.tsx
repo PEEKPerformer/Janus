@@ -13,7 +13,7 @@
  *     count?: number                // trailing count ("lemmy.world 12")
  *     loading?: boolean
  *     disabled?: boolean
- *     tone?="neutral"|"accent"|"reddit"|"lemmy"   // selected fill (neutral/accent → accentActive)
+ *     tone?="neutral"|"accent"|"reddit"|"lemmy"|"hn"   // selected fill (neutral/accent → accentActive)
  *     role?="button"|"radio"|"checkbox"|"tab"     // a11y role (default "button"; "radio" inside a radiogroup)
  *     haptic?: Haptic|false        // default "selection"
  *     accessibilityLabel?, hint?, testID?, style?
@@ -33,9 +33,11 @@ import { PressableScale } from "./PressableScale";
 import { JText } from "./JText";
 import type { IoniconName } from "./IconButton";
 import { readableOn, useTheme } from "../theme";
+import { sourceFill } from "../sourceLook";
+import type { SourceKind } from "../../core/ids";
 import { playHaptic, type Haptic } from "../haptics";
 
-export type ChipTone = "neutral" | "accent" | "reddit" | "lemmy";
+export type ChipTone = "neutral" | "accent" | SourceKind;
 
 export interface ChipProps {
   label: string;
@@ -75,11 +77,9 @@ export function Chip({
   const t = useTheme();
   const c = t.colors;
   const fill =
-    tone === "reddit"
-      ? c.redditActive
-      : tone === "lemmy"
-        ? c.lemmyActive
-        : c.accentActive;
+    tone === "neutral" || tone === "accent"
+      ? c.accentActive
+      : sourceFill(c, tone);
   const bg = selected ? fill : c.bgElevated;
   const ink = selected
     ? tone === "neutral" || tone === "accent"

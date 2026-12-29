@@ -84,6 +84,7 @@ import { showToast, ToastHost } from "../components/Toast";
 import { noteUsage } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
 import { useScreenFocused } from "./post/useLiveThread";
+import { sourceFill as fillOf, sourceIcon, sourceTint } from "../sourceLook";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -644,10 +645,8 @@ function ReelPage({
   const captionRef = useRef<View>(null);
   useFocusWhen(captionRef, active && screenReader, 350);
 
-  const sourceFill =
-    post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
-  const sourceColor =
-    post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const sourceFill = fillOf(t.colors, post.source);
+  const sourceColor = sourceTint(t.colors, post.source);
   const sourceBadge = reelSourceTag(post);
   const current = slides[mediaIndex] ?? slides[0];
   // A cover hides what was written about the picture too.
@@ -932,7 +931,7 @@ function ReelPage({
                 ]}
               >
                 <Ionicons
-                  name={post.source === "reddit" ? "logo-reddit" : "planet"}
+                  name={sourceIcon(post.source)}
                   size={12}
                   color={sourceColor}
                 />

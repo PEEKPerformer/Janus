@@ -3,9 +3,9 @@ import type { SourceAdapter } from "../core/adapter";
 import type { JanusId } from "../core/ids";
 import { titleMatchesSeries } from "./threadSeries";
 
-/** Reddit search sorts are lowercase, Lemmy's are PascalCase — pick "newest". */
+/** Search sorts are lowercase, except Lemmy's PascalCase — pick "newest". */
 export const newestSortFor = (adapter: SourceAdapter): string =>
-  adapter.source === "reddit" ? "new" : "New";
+  adapter.source === "lemmy" ? "New" : "new";
 
 const newestOf = (items: Post[], seriesKey: string): Post | null =>
   items

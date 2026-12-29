@@ -86,6 +86,8 @@ import {
   clearBrowsingCache,
 } from "../../app/browsingCache";
 import { useReadableInsets } from "../layout";
+import { sourceTint } from "../sourceLook";
+import type { SourceKind } from "../../core/ids";
 import { usePackManifest, useOutboxEntries } from "./plane/usePlaneData";
 import { usePackRunner } from "./plane/usePackRunner";
 import { PackingProgress } from "./plane/PackingProgress";
@@ -152,8 +154,7 @@ function SourceDot({ source }: { source: string }) {
         styles.dot,
         {
           borderRadius: t.radius.pill,
-          backgroundColor:
-            source === "reddit" ? t.colors.reddit : t.colors.lemmy,
+          backgroundColor: sourceTint(t.colors, source as SourceKind),
         },
       ]}
     />

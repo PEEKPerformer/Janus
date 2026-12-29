@@ -30,6 +30,7 @@ import {
 } from "../../app/drafts";
 import { writeErrorMessage } from "../writeErrors";
 import type { CustomEmoji } from "../../core/model";
+import type { SourceKind } from "../../core/ids";
 import type { AccountRef, JanusFile, SourceAdapter } from "../../core/adapter";
 import { useOptionalAdapters } from "../AdapterContext";
 import { useAnnounce } from "../a11y";
@@ -49,7 +50,7 @@ export interface CommentComposerProps {
   /** "Post" (a11y "Post comment"), "Save" (edit mode), "Send" (DM). */
   submitLabel?: string;
   /** Drives source-specific markdown (spoilers) and the default limit. */
-  source?: "reddit" | "lemmy";
+  source?: SourceKind;
   customEmojis?: CustomEmoji[];
   popularEmoji?: string[];
   emojiInstance?: string;

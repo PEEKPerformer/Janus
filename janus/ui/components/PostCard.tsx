@@ -17,6 +17,7 @@ import Animated, {
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
+import { sourceFill as fillOf } from "../sourceLook";
 import {
   gridSource,
   isGifMedia,
@@ -96,9 +97,10 @@ export interface PostCardProps {
   /** Dense single-row layout (thumbnail on the right). Default false (comfortable). */
   compact?: boolean;
   /**
-   * Show a small origin tag — used in merged feeds. Reddit shows "reddit" (one
-   * host); Lemmy shows its actual instance (hexbear.net, lemmy.ml, …) so a post
-   * is attributed to where it surfaced from, not a generic "lemmy".
+   * Show a small origin tag — used in merged feeds. Reddit shows "reddit" and
+   * Hacker News "HN" (one host each); Lemmy shows its actual instance
+   * (hexbear.net, lemmy.ml, …) so a post is attributed to where it surfaced
+   * from, not a generic "lemmy".
    */
   showSource?: boolean;
   /** AI Lens verdict for the post body, when judged (chip before you tap). */
@@ -182,9 +184,9 @@ export const PostCard = React.memo(function PostCard({
   const companionLabel = (companions ?? [])
     .slice(0, 2)
     .map((c) =>
-      c.source === "reddit"
-        ? c.community.handle
-        : lemmyHome(c.community.handle, c.instance),
+      c.source === "lemmy"
+        ? lemmyHome(c.community.handle, c.instance)
+        : c.community.handle,
     )
     .join(", ");
   const companionsBar =
@@ -236,8 +238,7 @@ export const PostCard = React.memo(function PostCard({
   // The pin glyph is a status mark on the card surface: text-safe tone.
   const pinColor = t.colors.lemmyText;
   // Filled tag: the darker "active" brand tones clear 4.5:1 under white text.
-  const sourceFill =
-    post.source === "reddit" ? t.colors.redditActive : t.colors.lemmyActive;
+  const sourceFill = fillOf(t.colors, post.source);
   const crossPost =
     post.ext.source === "reddit" ? post.ext.crossPost : undefined;
   const crossImage = crossPost?.media.find(

@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { ensureContrast, radius, useTheme, withAlpha } from "../theme";
+import { sourceTint } from "../sourceLook";
 import type { SourceKind } from "../../core/ids";
 
 /**
@@ -30,11 +31,7 @@ export function SourcePill({
 }) {
   const t = useTheme();
   const brand =
-    source === "reddit"
-      ? t.colors.reddit
-      : source === "lemmy"
-        ? t.colors.lemmy
-        : t.colors.accent;
+    source === "mixed" ? t.colors.accent : sourceTint(t.colors, source);
   const ink = useMemo(
     () =>
       ensureContrast(brand, [t.colors.card, t.colors.bgElevated, t.colors.bg]),
@@ -42,10 +39,10 @@ export function SourcePill({
   );
   const label =
     labelOverride ??
-    (source === "reddit"
-      ? "reddit"
-      : source === "mixed"
-        ? "mixed"
+    (source === "reddit" || source === "mixed"
+      ? source
+      : source === "hn"
+        ? "HN"
         : instance.replace(/^www\./, ""));
   // "sm" is type.micro; "xs" is one notch (~90%) below it — no token that
   // small exists, so derive it from micro to keep following the font scale.

@@ -238,7 +238,7 @@ describe("auto-refresh (maybeAutoPack)", () => {
     const adapters = makeAdapters();
     await maybeAutoPack({
       adapters,
-      adapterForEntity: (e) => adapters[e.source],
+      adapterForEntity: (e) => adapters[e.source]!,
       settings: {} as never,
       shouldStop: () => false,
     });

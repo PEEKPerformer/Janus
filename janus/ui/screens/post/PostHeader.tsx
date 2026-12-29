@@ -5,6 +5,7 @@ import type { Post } from "../../../core/model";
 import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
 import { radius, readableText, spacing, useTheme } from "../../theme";
+import { sourceTint } from "../../sourceLook";
 import { relativeTime, spokenRelativeTime } from "../../format";
 import { isHttpUrl } from "../../links";
 import { a11yActionProps } from "../../a11y";
@@ -101,8 +102,7 @@ export const PostHeader = React.memo(function PostHeader({
   titleRef?: React.Ref<Text>;
 }) {
   const t = useTheme();
-  const sourceColor =
-    post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
+  const sourceColor = sourceTint(t.colors, post.source);
   const edited = !!post.editedAt && post.editedAt > post.createdAt;
   const crossPost =
     post.ext.source === "reddit" ? post.ext.crossPost : undefined;

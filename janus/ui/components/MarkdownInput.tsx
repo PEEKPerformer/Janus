@@ -34,6 +34,7 @@ import {
   type Selection,
 } from "../markdownEditor";
 import type { CustomEmoji } from "../../core/model";
+import type { SourceKind } from "../../core/ids";
 import type { JanusFile, SourceAdapter } from "../../core/adapter";
 import { announce, focusOn } from "../a11y";
 
@@ -53,7 +54,7 @@ export interface MarkdownEditorOptions {
   placeholder?: string;
   accessibilityLabel?: string;
   /** Drives source-specific syntax (e.g. spoilers). */
-  source?: "reddit" | "lemmy";
+  source?: SourceKind;
   customEmojis?: CustomEmoji[];
   popularEmoji?: string[];
   emojiInstance?: string;
