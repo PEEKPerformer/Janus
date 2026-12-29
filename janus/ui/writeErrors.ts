@@ -288,7 +288,10 @@ export function writeErrorInfo(
     };
   if (e instanceof JanusError && e.code === "NOT_FOUND")
     return {
-      message: "That no longer exists — it may have been deleted",
+      // With advice, it's the server that doesn't have the feature.
+      message: e.advice
+        ? e.message
+        : "That no longer exists — it may have been deleted",
       kind: "notFound",
       retryable: false,
       signIn: false,

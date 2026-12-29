@@ -143,6 +143,13 @@ function lemmySort(sort?: string, timeWindow?: string): string {
   }
 }
 
+/**
+ * Lemmy 1.0 still answers most of /api/v3, but not these: the inbox and
+ * private messages. They come back as a 404, like something deleted.
+ */
+const V1_DROPPED =
+  /\/api\/v3\/(?:user\/(?:replies|mention)\b|private_message\b|comment\/mark_as_read)/;
+
 /** After a failed /site load, how long downvotes fail open before retrying. */
 const SITE_RETRY_MS = 10 * 60_000;
 
@@ -216,7 +223,15 @@ export class LemmyAdapter implements SourceAdapter {
 
   constructor(deps: LemmyAdapterDeps) {
     this.instance = deps.instance;
-    this.fetchJson = deps.fetchJson;
+    this.fetchJson = async (url, init) => {
+      try {
+        return await deps.fetchJson(url, init);
+      } catch (e) {
+        throw e instanceof NotFoundError && V1_DROPPED.test(url) && this.isV1
+          ? this.notOnV1()
+          : e;
+      }
+    };
     this.uploadFetch =
       deps.uploadFetch ??
       ((url, init) =>
@@ -241,6 +256,25 @@ export class LemmyAdapter implements SourceAdapter {
     const bound: FetchJson = (url, init) =>
       base(url, { ...init, priority: init?.priority ?? priority });
     return priorityView(this, "fetchJson", bound);
+  }
+
+  /** The instance runs Lemmy 1.0 or later, as far as we've been told. */
+  private get isV1(): boolean {
+    const known =
+      this.siteInfo ?? readSiteInfo(this.instance, Date.now())?.value;
+    return Number(known?.version?.split(".")[0]) >= 1;
+  }
+
+  /** For what 1.0 has only in its new API, which Janus doesn't speak yet. */
+  private notOnV1(): NotFoundError {
+    return new NotFoundError(`Not supported on ${this.instance} yet.`, {
+      title: "Not in Janus yet",
+      detail: `${this.instance} has moved to Lemmy 1.0, and Janus can't do this there yet. You can on its website.`,
+      link: {
+        label: `Open ${this.instance}`,
+        url: `https://${this.instance}`,
+      },
+    });
   }
 
   private url(
@@ -744,7 +778,13 @@ export class LemmyAdapter implements SourceAdapter {
     this.siteInfo = siteInfoFromResponse(site);
     this.siteInfoAt = now;
     writeSiteInfo(this.instance, this.siteInfo, now);
-    if (Array.isArray(site.custom_emojis)) {
+    // 1.0 always sends an empty list here; that isn't the instance dropping
+    // its emoji, so what we had stays for as long as the cache keeps it.
+    if (
+      Array.isArray(site.custom_emojis) &&
+      (site.custom_emojis.length > 0 ||
+        !readEmojiCache(this.instance, now)?.length)
+    ) {
       this.customEmojis = mapCustomEmojis(site.custom_emojis);
       writeEmojiCache(this.instance, this.customEmojis, now);
     }
@@ -823,6 +863,7 @@ export class LemmyAdapter implements SourceAdapter {
     // capped at `LIMIT`; a single request truncates users with more subs).
     const LIMIT = 50;
     const all: Community[] = [];
+    const seen = new Set<JanusId>();
     for (let page = 1; page <= 20; page++) {
       const res = await this.fetchJson(
         this.url("/community/list", {
@@ -834,9 +875,13 @@ export class LemmyAdapter implements SourceAdapter {
         { headers: this.authHeaders() },
       );
       const communities: any[] = res?.communities ?? [];
-      for (const cv of communities)
-        all.push(mapLemmyCommunity(cv, this.instance));
-      if (communities.length < LIMIT) break;
+      // 1.0 ignores `page` and sends the first one again.
+      const fresh = communities
+        .map((cv) => mapLemmyCommunity(cv, this.instance))
+        .filter((c) => !seen.has(c.id));
+      for (const c of fresh) seen.add(c.id);
+      all.push(...fresh);
+      if (communities.length < LIMIT || !fresh.length) break;
     }
     return all;
   }
@@ -999,6 +1044,7 @@ export class LemmyAdapter implements SourceAdapter {
       throw new NetworkError(`Image too large for ${this.instance}.`, 413);
     if (res.status === 401 || res.status === 403)
       throw new NotAuthenticatedError(`Sign in to ${this.instance} to upload.`);
+    if (res.status === 404 && this.isV1) throw this.notOnV1();
     let data: any;
     try {
       data = await res.json();
@@ -1031,6 +1077,8 @@ export class LemmyAdapter implements SourceAdapter {
     };
     if (kind === "saved") {
       this.requireJwt();
+      // 1.0 ignores `saved_only`: it would list your own posts as saved.
+      if (this.isV1) throw this.notOnV1();
       params.saved_only = "true";
     }
     const res = await this.fetchJson(this.url("/user", params), {
@@ -1052,7 +1100,9 @@ export class LemmyAdapter implements SourceAdapter {
     else if (kind === "comments") items = mappedComments;
     else items = [...mappedPosts, ...mappedComments]; // overview / saved
     const nextPage = (typeof page.cursor === "number" ? page.cursor : 1) + 1;
-    const hasMore = mappedPosts.length > 0 || mappedComments.length > 0;
+    // 1.0 ignores `page` too: the next one would be this one again.
+    const hasMore =
+      !this.isV1 && (mappedPosts.length > 0 || mappedComments.length > 0);
     return { items, nextCursor: hasMore ? nextPage : undefined };
   }
 
@@ -1531,6 +1581,10 @@ export class LemmyAdapter implements SourceAdapter {
         .map((cv) => mapLemmyCommunity(cv, this.instance));
     else items = posts.map((pv) => mapLemmyPost(pv, this.instance));
     const cur = typeof opts.cursor === "number" ? opts.cursor : 1;
-    return { items, nextCursor: items.length > 0 ? cur + 1 : undefined };
+    return {
+      items,
+      // 1.0 ignores `page`: the next one would be this one again.
+      nextCursor: items.length > 0 && !this.isV1 ? cur + 1 : undefined,
+    };
   }
 }
