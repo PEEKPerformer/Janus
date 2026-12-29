@@ -387,6 +387,9 @@ export const hidePosts = hidden.add;
 export const unhidePosts = hidden.remove;
 export const hiddenPostCount = hidden.count;
 export const clearHiddenPosts = hidden.clear;
+/** Hides only: a list that filters by them ignores votes and saves. */
+export const subscribeHiddenPosts = hidden.subscribe;
+export const hiddenPostsVersion = hidden.version;
 
 /** Test-only: forget everything in memory, as a relaunch does. */
 export function __resetViewerPosts(): void {

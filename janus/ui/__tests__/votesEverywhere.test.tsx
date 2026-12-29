@@ -9,6 +9,8 @@ import { PostCard } from "../components/PostCard";
 import { useVoteOverlay } from "../screens/feed/useVoteOverlay";
 import { usePostActions } from "../screens/post/usePostActions";
 import { makeMockAdapter } from "./testUtils";
+import { hidePosts } from "../../app/viewerPosts";
+import { useUnhidden } from "../postState";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { Vote } from "../../core/vote";
@@ -81,4 +83,24 @@ it("from the thread to the feed, and to a card in any other list", async () => {
     saved: true,
   });
   expect(screen.getByLabelText(/99 points, downvoted.*saved/)).toBeTruthy();
+});
+
+it("with a post hidden, a vote doesn't rebuild the list; another hide does", async () => {
+  const { adapter } = signedIn();
+  const other = { ...post, id: `${post.id}2` as Post["id"] };
+  const third = { ...post, id: `${post.id}3` as Post["id"] };
+  const posts = [post, other, third];
+  hidePosts([other.id]);
+  const { result } = renderHook(() => ({
+    shown: useUnhidden(posts),
+    // Re-renders with every vote, as the feed screen does.
+    list: useVoteOverlay(() => adapter),
+  }));
+  const before = result.current.shown;
+  expect(before).toEqual([post, third]);
+  await act(async () => result.current.list.swipeVotePost(post, Vote.Up));
+  expect(result.current.list.effectivePost(post).userVote).toBe(Vote.Up);
+  expect(result.current.shown).toBe(before);
+  act(() => hidePosts([third.id]));
+  expect(result.current.shown).toEqual([post]);
 });

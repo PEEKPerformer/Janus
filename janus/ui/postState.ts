@@ -7,9 +7,11 @@ import { isOffline } from "../app/offline";
 import { isSeen, subscribeSeen } from "../app/seenPosts";
 import {
   castPostVote,
+  hiddenPostsVersion,
   hidePosts,
   isPostHidden,
   setPostSaved,
+  subscribeHiddenPosts,
   subscribeViewerPosts,
   unhidePosts,
   viewerEntry,
@@ -133,9 +135,16 @@ export function hideFromFeeds(posts: readonly Post[]): void {
   });
 }
 
-/** `posts` without the ones you hid, live; the same array when none are. */
+/**
+ * `posts` without the ones you hid, live; the same array when none are, and
+ * until you hide or bring back another (a vote mustn't rebuild the list).
+ */
 export function useUnhidden(posts: Post[]): Post[] {
-  const version = useViewerPostsVersion();
+  const version = useSyncExternalStore(
+    subscribeHiddenPosts,
+    hiddenPostsVersion,
+    hiddenPostsVersion,
+  );
   return useMemo(
     () =>
       posts.some((p) => isPostHidden(p.id))
