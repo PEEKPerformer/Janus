@@ -53,7 +53,7 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
       const counts = await Promise.allSettled(
         signedIn.map((a) => atPriority(a, "visible").getUnreadCount()),
       );
-      // Nobody answered: that says nothing, so the bell keeps its number.
+      // Nobody answered: that says nothing, so `fallback` keeps the number.
       const [first] = counts;
       if (
         first?.status === "rejected" &&
@@ -73,7 +73,20 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
     [accountVersion],
     // A fresh cached count (another bell's fetch, < UNREAD_FRESH_MS) is used
     // as is: a pushed screen's bell costs no request.
-    { cacheFirst: true },
+    {
+      cacheFirst: true,
+      // The number in hand, minus what was read since (see
+      // patchInboxReadState). `fetchedAt` stays: this is no newer than what
+      // the poller read.
+      fallback: () => {
+        const held = key
+          ? INBOX_CACHE.read<number>(key, Date.now(), UNREAD_FRESH_MS)
+          : null;
+        return held
+          ? held.value
+          : signedIn.reduce((sum, a) => sum + lastUnread(a.account.id), 0);
+      },
+    },
   );
   // The inbox poller (InboxPollerService) checks every couple of minutes;
   // its count wins when it's newer than this button's own fetch.

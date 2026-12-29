@@ -137,7 +137,7 @@ export interface CachedAsyncState<T> extends AsyncState<T> {
  * Built for slow-changing, list-shaped data (subscriptions, a community's about,
  * a profile). Feeds use `useFeed`'s page-1 `cache` option instead.
  */
-export interface CachedAsyncOptions {
+export interface CachedAsyncOptions<T = unknown> {
   /**
    * When true, a cache hit that's still FRESH (within ttl) short-circuits the
    * network entirely — no refetch until it goes stale. This is the knob that
@@ -153,6 +153,14 @@ export interface CachedAsyncOptions {
    * (subscriptions, a profile you just looked at). Default 0.
    */
   revalidateAfterMs?: number;
+  /**
+   * What to keep when the fetch fails: it's shown and cached as fresh, so the
+   * next try waits out the TTL as after any load, and the failure says
+   * nothing about the connection. For a small check that every screen makes
+   * (the bell's count): one dead server would otherwise be asked again on
+   * each screen, and two of those failures take the whole app offline.
+   */
+  fallback?: () => T;
 }
 
 export function useCachedAsync<T>(
@@ -161,7 +169,7 @@ export function useCachedAsync<T>(
   ttlMs: number,
   fetcher: () => Promise<T>,
   deps: unknown[],
-  opts: CachedAsyncOptions = {},
+  opts: CachedAsyncOptions<T> = {},
 ): CachedAsyncState<T> {
   // Read the cache once for the initial key, synchronously, so first paint has it.
   const initial = useMemo(
@@ -256,6 +264,14 @@ export function useCachedAsync<T>(
         cache.write(cacheKey, res, Date.now());
       })
       .catch((e) => {
+        if (opts.fallback) {
+          if (cancelled) return;
+          const kept = opts.fallback();
+          setData(kept, cacheKey);
+          setStale(false);
+          cache.write(cacheKey, kept, Date.now());
+          return;
+        }
         reportOutcome(e);
         if (!cancelled) {
           setError(e instanceof Error ? e : new Error(String(e)));
