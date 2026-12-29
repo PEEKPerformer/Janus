@@ -167,6 +167,12 @@ export function SearchScreen({ navigation, route }: Props) {
       });
   });
   const { cancel: cancelJump } = jump;
+  // Something else was opened while it looked: finding the place now would
+  // cover what you're reading.
+  useEffect(
+    () => navigation.addListener("blur", cancelJump),
+    [navigation, cancelJump],
+  );
   const onChangeText = useCallback((text: string) => {
     cancelJump(); // an address still being looked up isn't wanted any more
     draft.current = text;

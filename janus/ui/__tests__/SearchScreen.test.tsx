@@ -1,5 +1,5 @@
 import React from "react";
-import { Keyboard } from "react-native";
+import { Keyboard, Text } from "react-native";
 import {
   act,
   render,
@@ -8,6 +8,11 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { FlashList } from "@shopify/flash-list";
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SearchScreen } from "../screens/SearchScreen";
 import { AdapterProvider } from "../AdapterContext";
 import { SettingsProvider } from "../SettingsContext";
@@ -221,6 +226,52 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
     expect(screen.getByText("Go to r/spez")).toBeTruthy();
     await settle();
+  });
+
+  it("an address found after you opened something else stays shut", async () => {
+    const answers: ((found: object) => void)[] = [];
+    const resolveRemoteUrl = () => new Promise((r) => answers.push(r));
+    const Stack = createNativeStackNavigator();
+    const ref = createNavigationContainerRef<any>();
+    renderWithAdapters(
+      <NavigationContainer ref={ref}>
+        <Stack.Navigator>
+          <Stack.Screen name="Search" component={SearchScreen as any} />
+          <Stack.Screen name="Post">{() => <Text>The post</Text>}</Stack.Screen>
+          <Stack.Screen name="Profile">
+            {() => <Text>The profile</Text>}
+          </Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            search: async () => ({ items: posts }),
+            resolveRemoteUrl,
+          } as any,
+        }),
+        initialScope: "lemmy",
+      },
+    );
+    const alice = { kind: "user", id: "lemmy:lemmy.world:user:4" };
+    fireEvent.changeText(
+      screen.getByTestId("search-input"),
+      "@alice@some.host",
+    );
+    const row = await screen.findByText("A local image post");
+    fireEvent.press(screen.getByText("Go to @alice@some.host"));
+    await settle();
+    fireEvent.press(row);
+    expect(await screen.findByText("The post")).toBeTruthy();
+    await act(async () => answers[0](alice));
+    expect(screen.queryByText("The profile")).toBeNull();
+
+    // Waited for, it opens.
+    await act(async () => ref.goBack());
+    fireEvent.press(screen.getByText("Go to @alice@some.host"));
+    await settle();
+    await act(async () => answers[1](alice));
+    expect(screen.getByText("The profile")).toBeTruthy();
   });
 
   it("loads the next page at the end of the list, and says when there's no more", async () => {
