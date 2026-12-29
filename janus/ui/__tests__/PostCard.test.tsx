@@ -11,6 +11,8 @@ import { PostCard } from "../components/PostCard";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import * as links from "../links";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { __resetOffline, __setOffline } from "../../app/offline";
@@ -645,6 +647,77 @@ describe("PostCard: what the picture is", () => {
       render(<PostCard post={nsfw} onPress={() => {}} />);
       expect(screen.queryByTestId("post-card-cut-off")).toBeNull();
     });
+  });
+});
+
+describe("PostCard: spoilers and NSFW", () => {
+  const show = (over: Partial<Post>, compact = false, settings = {}) =>
+    render(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+        <PostCard
+          post={{ ...imagePost, media: [], externalLink: undefined, ...over }}
+          onPress={() => {}}
+          compact={compact}
+        />
+      </SettingsProvider>,
+    );
+  const body = { text: "The butler did it", markdown: "The butler did it" };
+
+  it("a spoiler's text stays off the card while spoilers are blurred", () => {
+    const blurred = show({ isSpoiler: true, body });
+    expect(screen.queryByText(/butler/)).toBeNull();
+    expect(screen.getByText(/^Spoiler\. Open the post/)).toBeTruthy();
+    blurred.unmount();
+    const shown = show({ isSpoiler: true, body }, false, {
+      blurSpoilers: false,
+    });
+    expect(screen.getByText(/butler/)).toBeTruthy();
+    shown.unmount();
+    // NSFW blurs pictures; the tag is warning enough for text.
+    show({ isNSFW: true, body });
+    expect(screen.getByText(/butler/)).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "says NSFW and SPOILER on the card, blurred or not (compact=%s)",
+    (compact) => {
+      const opts = { includeHiddenElements: true } as const;
+      const tagged = show({ isNSFW: true, isSpoiler: true }, compact, {
+        blurNsfw: false,
+        blurSpoilers: false,
+      });
+      expect(screen.getByTestId("post-card-tag-nsfw", opts)).toBeTruthy();
+      expect(screen.getByTestId("post-card-tag-spoiler", opts)).toBeTruthy();
+      tagged.unmount();
+      show({}, compact);
+      expect(screen.queryByTestId("post-card-tag-nsfw", opts)).toBeNull();
+    },
+  );
+
+  it("an NSFW link's preview is blurred in its chip too", () => {
+    const thumb = "https://lemmy.world/pictrs/image/a.jpg";
+    const link: Partial<Post> = {
+      media: [
+        {
+          kind: "link",
+          url: "https://example.com/a",
+          thumbnailUrl: thumb,
+          isNSFW: true,
+        },
+      ],
+      externalLink: "https://example.com/a",
+    };
+    const blur = () =>
+      screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" &&
+          String(n.props.source?.uri ?? "").startsWith(thumb),
+      )[0].props.blurRadius;
+    const nsfw = show({ ...link, isNSFW: true });
+    expect(blur()).toBeGreaterThan(0);
+    nsfw.unmount();
+    show(link);
+    expect(blur()).toBe(0);
   });
 });
 

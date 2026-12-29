@@ -350,6 +350,9 @@ export const PostCard = React.memo(function PostCard({
     (post.isNSFW && settings.blurNsfw) ||
     (post.isSpoiler && settings.blurSpoilers);
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
+  // The text is only given away by a spoiler; "NSFW" on the card is warning
+  // enough for words.
+  const bodyHidden = post.isSpoiler && settings.blurSpoilers;
 
   // "+N new" since your last visit to this thread (RIF-style).
   const visit = getVisit(post.id);
@@ -598,6 +601,28 @@ export const PostCard = React.memo(function PostCard({
   const byline =
     compact && linkHost ? `${linkHost} · ${post.author.handle}` : undefined;
 
+  // Said on every card, blurred picture or not: a text post, a link, or
+  // anything with blurring turned off gave no warning before you opened it.
+  const tags = [
+    ...(post.isNSFW ? [{ label: "NSFW", color: t.colors.danger }] : []),
+    ...(post.isSpoiler
+      ? [{ label: "SPOILER", color: t.colors.textSecondary }]
+      : []),
+  ].map(({ label, color }) => (
+    <View
+      key={label}
+      style={[styles.tag, { borderColor: color }]}
+      testID={`post-card-tag-${label.toLowerCase()}`}
+    >
+      <Text
+        style={[t.type.micro, styles.sourceTagText, { color }]}
+        maxFontSizeMultiplier={t.maxFontScale.micro}
+      >
+        {label}
+      </Text>
+    </View>
+  ));
+
   // Your vote, at a glance: the score takes the vote colour.
   const scoreColor =
     post.userVote === Vote.Up
@@ -669,6 +694,9 @@ export const PostCard = React.memo(function PostCard({
           color={t.colors.accentText}
           style={{ marginLeft: compact ? t.spacing.md : t.spacing.lg }}
         />
+      ) : null}
+      {compact && tags.length ? (
+        <View style={styles.compactTags}>{tags}</View>
       ) : null}
       <View style={{ flex: 1 }} />
       <Text
@@ -855,19 +883,27 @@ export const PostCard = React.memo(function PostCard({
         {post.title}
       </Text>
 
-      {post.flair?.text ? (
-        <View
-          style={[
-            styles.flair,
-            {
-              backgroundColor: flairFill,
-              borderColor: t.colors.border,
-            },
-          ]}
-        >
-          <Text style={[t.type.small, { color: flairInk }]} numberOfLines={1}>
-            {post.flair.text}
-          </Text>
+      {tags.length || post.flair?.text ? (
+        <View style={styles.tagRow}>
+          {tags}
+          {post.flair?.text ? (
+            <View
+              style={[
+                styles.flair,
+                {
+                  backgroundColor: flairFill,
+                  borderColor: t.colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[t.type.small, { color: flairInk }]}
+                numberOfLines={1}
+              >
+                {post.flair.text}
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -997,6 +1033,8 @@ export const PostCard = React.memo(function PostCard({
               source={{ uri: link.thumbnailUrl }}
               style={styles.linkThumb}
               contentFit="cover"
+              blurRadius={obscured ? 30 : 0}
+              recyclingKey={post.id}
             />
           ) : (
             <View
@@ -1012,6 +1050,23 @@ export const PostCard = React.memo(function PostCard({
               <Ionicons name="link" size={18} color={t.colors.textTertiary} />
             </View>
           )}
+          {obscured && isHttpUrl(link.thumbnailUrl) ? (
+            <View style={styles.linkObscure} pointerEvents="none">
+              <View
+                style={[
+                  styles.linkThumb,
+                  styles.center,
+                  { backgroundColor: t.colors.mediaScrim },
+                ]}
+              >
+                <Ionicons
+                  name="eye-off"
+                  size={t.iconSize.sm}
+                  color={t.colors.onMedia}
+                />
+              </View>
+            </View>
+          ) : null}
           <View style={{ flex: 1, marginLeft: 10 }}>
             {post.openGraph?.title ? (
               <Text
@@ -1040,6 +1095,15 @@ export const PostCard = React.memo(function PostCard({
             color={t.colors.textTertiary}
           />
         </Pressable>
+      ) : bodyPreview && bodyHidden ? (
+        <Text
+          style={[
+            t.type.body,
+            { color: t.colors.textTertiary, marginTop: t.spacing.sm },
+          ]}
+        >
+          Spoiler. Open the post to read it.
+        </Text>
       ) : bodyPreview ? (
         <View style={{ marginTop: t.spacing.sm }} pointerEvents="none">
           <Markdown
@@ -1090,9 +1154,21 @@ const styles = StyleSheet.create({
   },
   sourceTagText: { letterSpacing: 0.2 },
   scoreGlyph: { marginRight: 2 },
-  flair: {
-    alignSelf: "flex-start",
+  tagRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
     marginTop: 8,
+  },
+  tag: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  flair: {
+    maxWidth: "100%",
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.sm,
     paddingHorizontal: 7,
@@ -1111,6 +1187,15 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   linkThumb: { width: 44, height: 44, borderRadius: radius.sm },
+  // Over the thumbnail, which the chip centres in its height.
+  linkObscure: {
+    position: "absolute",
+    left: 8,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  center: { alignItems: "center", justifyContent: "center" },
   companions: {
     flexDirection: "row",
     alignItems: "center",
@@ -1122,6 +1207,7 @@ const styles = StyleSheet.create({
   footer: { flexDirection: "row", alignItems: "center" },
   stat: { flexDirection: "row", alignItems: "center" },
   // compact
+  compactTags: { flexDirection: "row", gap: 6, marginLeft: 12 },
   compactRow: { flexDirection: "row", alignItems: "flex-start" },
   compactMain: { flex: 1, minWidth: 0 },
   compactThumbWrap: { marginLeft: 12 },
