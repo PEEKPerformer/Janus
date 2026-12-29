@@ -292,7 +292,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     // scrolled list down, then cut it back to page 1.
     retry: () => {
       swapGate.rearm();
-      feed.refreshQuietly?.();
+      return feed.refreshQuietly?.();
     },
     navigation,
   });

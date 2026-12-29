@@ -199,6 +199,53 @@ describe("useFeed.catchUp", () => {
     expect(fetchPage).toHaveBeenCalledTimes(5);
   });
 
+  it("a quiet refresh says how it went, and a page loading further down doesn't stop it", async () => {
+    let answer: () => Promise<Page<Item>> = async () => ({
+      items: [item("a")],
+      nextCursor: "c1",
+    });
+    let engaged = false;
+    const { result } = renderHook(() =>
+      useFeed<Item>(
+        (req) => (req.cursor ? new Promise(() => {}) : answer()),
+        ["k"],
+        undefined,
+        cacheOpts({ canSwap: () => !engaged }),
+      ),
+    );
+    await waitFor(() => expect(ids(result.current.items)).toEqual(["a"]));
+    const quietly = async (next: typeof answer) => {
+      answer = next;
+      let said: string | undefined;
+      await act(async () => {
+        said = await result.current.refreshQuietly!();
+      });
+      return said;
+    };
+    const page = (...xs: string[]) => ({
+      items: xs.map(item),
+      nextCursor: "c1",
+    });
+    act(() => void result.current.loadMore());
+    expect(result.current.loadingMore).toBe(true);
+    expect(await quietly(async () => page("a"))).toBe("same");
+    expect(await quietly(async () => page("b", "a"))).toBe("new");
+    expect(ids(result.current.items)).toEqual(["b", "a"]);
+    engaged = true;
+    expect(await quietly(async () => page("c", "b"))).toBe("new");
+    expect(result.current.pendingCount).toBe(1);
+    // A source missing from it: "nothing new" would be a guess.
+    const partial = { ...page("a"), partialFailures: [{ key: "reddit" }] };
+    expect(await quietly(async () => partial)).toBe("partial");
+    expect(await quietly(() => Promise.reject(new Error("down")))).toBe(
+      "failed",
+    );
+    // A pull-to-refresh has the spinner, and its own word if it fails.
+    answer = () => new Promise(() => {});
+    act(() => result.current.refresh());
+    expect(await quietly(answer)).toBe("superseded");
+  });
+
   it("one feed's rate limit doesn't hold up the next feed", async () => {
     const two = "guest::feed|two";
     let limited = false;

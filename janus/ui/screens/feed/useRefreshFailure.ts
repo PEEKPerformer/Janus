@@ -2,7 +2,12 @@ import { useEffect, useRef } from "react";
 
 import { AggregateFeedError, rateLimitInfo } from "../../feedFailures";
 import { spokenQuantity } from "../../format";
-import { showToast, type ToastOptions } from "../../components/Toast";
+import {
+  hideToast,
+  showToast,
+  type ToastOptions,
+} from "../../components/Toast";
+import type { QuietRefreshResult } from "../../hooks";
 import { isDeferredError } from "../../../core/requestBudget";
 
 /**
@@ -42,10 +47,16 @@ export function refreshFailureToast(
   };
 }
 
+/** "Refreshing…" goes when the answer comes; this is only in case none does. */
+const REFRESHING_MS = 30_000;
+
 /**
  * Says so when a refresh fails while posts stay on screen — otherwise the
  * spinner goes away and it looks as if there was nothing new. Only from the
  * screen being looked at: a feed under a pushed post keeps quiet.
+ *
+ * Its Retry refetches behind the list, where a slow one, or one that finds
+ * nothing new, looks the same as a dead button. So that is said as well.
  */
 export function useRefreshFailure({
   error,
@@ -53,15 +64,42 @@ export function useRefreshFailure({
   navigation,
 }: {
   error: Error | undefined;
-  retry: () => void;
+  retry: () => Promise<QuietRefreshResult> | undefined;
   navigation: { isFocused?: () => boolean };
 }): void {
   const latest = useRef({ retry, navigation });
   latest.current = { retry, navigation };
   useEffect(() => {
-    if (!error) return;
-    const nav = latest.current.navigation;
-    if (typeof nav.isFocused === "function" && !nav.isFocused()) return;
-    showToast(refreshFailureToast(error, () => latest.current.retry()));
+    const onScreen = () => {
+      const nav = latest.current.navigation;
+      return typeof nav.isFocused !== "function" || nav.isFocused();
+    };
+    const retryAloud = async () => {
+      const working: ToastOptions = {
+        message: "Refreshing…",
+        icon: "refresh-outline",
+        durationMs: REFRESHING_MS,
+      };
+      showToast(working);
+      const result = await latest.current.retry();
+      // Gone already: it failed again (the toast below), or the reader did
+      // something else that had a word to say.
+      if (!hideToast(working) || !onScreen()) return;
+      // New posts show themselves, in the list or as the pill.
+      if (result === "same")
+        showToast({
+          message: "You're up to date",
+          icon: "checkmark-circle",
+          tone: "success",
+        });
+      else if (result === "partial")
+        showToast({
+          message: "Nothing new. Some sources didn't load.",
+          icon: "cloud-offline-outline",
+          tone: "warning",
+        });
+    };
+    if (error && onScreen())
+      showToast(refreshFailureToast(error, () => void retryAloud()));
   }, [error]);
 }

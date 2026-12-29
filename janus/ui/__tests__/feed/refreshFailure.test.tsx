@@ -17,6 +17,7 @@ import { RequestDeferredError } from "../../../core/requestBudget";
 import { AggregateFeedError, type SourceFailure } from "../../feedFailures";
 import { mapLemmyPost } from "../../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../../sources/lemmy/__fixtures__/lemmySamples";
+import type { JanusId } from "../../../core/ids";
 import type { Post } from "../../../core/model";
 import {
   makeAdapters,
@@ -83,24 +84,58 @@ describe("FeedScreen", () => {
     );
   }
 
-  it("keeps the posts, says the refresh failed, and Retry tries again", async () => {
-    let failing = false;
+  it("keeps the posts, says the refresh failed, and Retry says what it did", async () => {
+    const failed = "Couldn't refresh. Showing earlier posts.";
+    // Retry's request, answered by hand; everything before it isn't.
+    let answer: ((p: { items: Post[] } | Error) => void) | undefined;
+    let mode: "ok" | "failing" | "slow" = "ok";
     const getFeed = jest.fn(async () => {
-      if (failing) throw new ForbiddenError();
-      return { items: posts, nextCursor: "c2" };
+      if (mode === "failing") throw new ForbiddenError();
+      if (mode === "ok") return { items: posts, nextCursor: "c2" };
+      return new Promise<{ items: Post[] }>((resolve, reject) => {
+        answer = (p) => (p instanceof Error ? reject(p) : resolve(p));
+      });
     });
     renderFeed(getFeed);
     await screen.findByText("A local image post");
-    failing = true;
+    mode = "failing";
     await act(async () => screen.UNSAFE_getByType(FlashList).props.onRefresh());
     expect(screen.getByText("A local image post")).toBeTruthy();
-    expect(
-      screen.getByText("Couldn't refresh. Showing earlier posts."),
-    ).toBeTruthy();
+    expect(screen.getByText(failed)).toBeTruthy();
+
+    mode = "slow";
+    const retry = async (outcome: { items: Post[] } | Error) => {
+      const before = getFeed.mock.calls.length;
+      await act(async () => fireEvent.press(screen.getByLabelText("Retry")));
+      expect(getFeed.mock.calls.length).toBe(before + 1);
+      expect(screen.getByText("Refreshing…")).toBeTruthy();
+      await act(async () => answer!(outcome));
+      expect(screen.queryByText("Refreshing…")).toBeNull();
+    };
+    await retry(new ForbiddenError());
+    expect(screen.getByText(failed)).toBeTruthy();
+    await retry({ items: posts });
+    expect(screen.getByText("You're up to date")).toBeTruthy();
+  });
+
+  it("a Retry that brings new posts lets them speak for themselves", async () => {
+    let failing = false;
+    let items = posts;
+    renderFeed(async () => {
+      if (failing) throw new ForbiddenError();
+      return { items };
+    });
+    await screen.findByText("A local image post");
+    failing = true;
+    await act(async () => screen.UNSAFE_getByType(FlashList).props.onRefresh());
     failing = false;
-    const before = getFeed.mock.calls.length;
+    items = [
+      { ...posts[0], id: `${posts[0].id}9` as JanusId, title: "Just posted" },
+      ...posts,
+    ];
     await act(async () => fireEvent.press(screen.getByLabelText("Retry")));
-    expect(getFeed.mock.calls.length).toBe(before + 1);
+    expect(screen.getByText("Just posted")).toBeTruthy();
+    expect(screen.queryByTestId("toast")).toBeNull();
   });
 
   it("retrying from the error screen shows the skeleton, not an empty feed", async () => {
