@@ -336,6 +336,9 @@ export const PostCard = React.memo(function PostCard({
     compact ? compactThumbUri : imageUri,
     compact ? compactThumbPlaceholder : imageSrc?.placeholder,
   );
+  // The card's link chip has a picture of its own, from the same places.
+  const linkImg = usePackImage(compact ? undefined : linkThumbUri);
+  const linkThumb = linkImg.missing || linkImg.failed ? undefined : linkImg.uri;
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
   // clicks through to the LINK (even when it has a preview image); an image-only
   // post opens the in-app image viewer. Distinct from tapping the card body,
@@ -1101,11 +1104,12 @@ export const PostCard = React.memo(function PostCard({
             },
           ]}
         >
-          {linkThumbUri ? (
+          {linkThumb ? (
             <Image
-              source={{ uri: linkThumbUri }}
+              source={{ uri: linkThumb }}
               style={styles.linkThumb}
               contentFit="cover"
+              onError={linkImg.onError}
               blurRadius={obscured ? 30 : 0}
               recyclingKey={post.id}
             />
@@ -1123,7 +1127,7 @@ export const PostCard = React.memo(function PostCard({
               <Ionicons name="link" size={18} color={t.colors.textTertiary} />
             </View>
           )}
-          {obscured && isHttpUrl(link.thumbnailUrl) ? (
+          {obscured && linkThumb ? (
             <View style={styles.linkObscure} pointerEvents="none">
               <View
                 style={[

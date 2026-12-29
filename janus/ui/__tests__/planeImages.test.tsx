@@ -1,5 +1,6 @@
 import React from "react";
 import { act, render, renderHook, screen } from "@testing-library/react-native";
+import { CrosspostCard } from "../components/CrosspostCard";
 import { PostCard } from "../components/PostCard";
 import { GalleryGrid } from "../components/GalleryGrid";
 import { ZoomableImage } from "../components/ZoomableImage";
@@ -100,6 +101,53 @@ describe("durable pack files are served offline", () => {
     );
     act(() => __setOffline(false));
     expect(imageNodes()[0].props.source.uri).toMatch(/^https:/);
+  });
+
+  // Neither draws with a `transition`, so not imageNodes().
+  const drawn = () =>
+    screen.UNSAFE_root.findAll(
+      (n: { type: unknown; props: Record<string, any> }) =>
+        typeof n.type === "string" && !!n.props.source?.uri,
+    );
+  const THUMB = "https://lemmy.world/pictrs/image/thumb.jpeg";
+
+  it("a link post's thumbnail in the card feed, or the link glyph", async () => {
+    const link: Post = {
+      ...imagePost,
+      community: { ...imagePost.community, icon: undefined },
+      externalLink: "https://example.com/story",
+      media: [
+        {
+          kind: "link",
+          url: "https://example.com/story",
+          thumbnailUrl: THUMB,
+          isNSFW: false,
+        },
+      ],
+    };
+    packRow();
+    await storePackImage(THUMB, link.id);
+    render(<PostCard post={link} onPress={() => {}} />);
+    expect(drawn()[0].props.source.uri).toMatch(/^https:.*thumbnail=\d+/);
+    act(() => __setOffline(true));
+    expect(drawn()[0].props.source.uri).toMatch(/^file:\/\/\/docs/);
+    // Nothing to show: the link glyph, not an empty square.
+    act(() => drawn()[0].props.onError());
+    expect(drawn()).toHaveLength(0);
+  });
+
+  it("a crosspost's preview of the original", async () => {
+    const original: Post = {
+      ...imagePost,
+      media: [{ ...image, thumbnailUrl: THUMB }],
+    };
+    await storePackImage(THUMB, "the-crosspost");
+    render(<CrosspostCard post={original} />);
+    expect(drawn()[0].props.source.uri).toBe(THUMB);
+    act(() => __setOffline(true));
+    expect(drawn()[0].props.source.uri).toMatch(/^file:\/\/\/docs/);
+    act(() => drawn()[0].props.onError());
+    expect(missing()).toHaveLength(1);
   });
 
   it("a pack made before durable files (no file) keeps the cached URL — lazy migration", () => {
