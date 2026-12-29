@@ -28,6 +28,15 @@ describe("feedErrorCopy / errorWantsRedditSignIn", () => {
     }
   });
 
+  it("not when Reddit said why: signing in won't open a private community", () => {
+    const e = new ForbiddenError("private", {
+      title: "Private community",
+      detail: "Only its approved members can see r/x.",
+    });
+    expect(feedErrorCopy(e, guestReddit)).toEqual({});
+    expect(errorWantsRedditSignIn(e, guestReddit)).toBe(false);
+  });
+
   it("not for a signed-in Reddit, a Lemmy source, or no single source", () => {
     const e = new ForbiddenError();
     for (const single of [signedInReddit, lemmy, null]) {

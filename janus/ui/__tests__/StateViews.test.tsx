@@ -7,7 +7,9 @@ import {
   ListSkeleton,
   SkeletonFeed,
 } from "../components/StateViews";
+import * as links from "../links";
 import {
+  ForbiddenError,
   JanusError,
   NotAuthenticatedError,
   NetworkError,
@@ -59,6 +61,27 @@ describe("StateViews", () => {
     );
     expect(screen.getByText("Access blocked")).toBeTruthy();
     expect(screen.queryByText(/real device/)).toBeNull();
+  });
+
+  it("an error with its own advice shows that, and the page that fixes it", () => {
+    const open = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    render(
+      <ErrorView
+        error={
+          new ForbiddenError("age", {
+            title: "Reddit wants to check your age",
+            detail: "Verify it on reddit.com, then try again.",
+            link: { label: "Open reddit.com", url: "https://www.reddit.com/" },
+          })
+        }
+        sourceLabel="Reddit"
+      />,
+    );
+    expect(screen.getByText("Reddit wants to check your age")).toBeTruthy();
+    expect(screen.queryByText("Access blocked")).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Open reddit.com" }));
+    expect(open).toHaveBeenCalledWith("https://www.reddit.com/");
+    open.mockRestore();
   });
 
   it.each([

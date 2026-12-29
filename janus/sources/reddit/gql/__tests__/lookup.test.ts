@@ -9,6 +9,7 @@ import { __resetGqlRegistryForTests } from "../operations";
 import {
   dropSubredditInfo,
   gqlAccessError,
+  gqlDenied,
   gqlRedditorId,
   gqlSubredditId,
   gqlSubredditInfo,
@@ -51,10 +52,10 @@ describe("gqlAccessError", () => {
     });
   });
 
-  it("calls a members-only community private, a final answer", async () => {
+  it("says a Premium community is that, a final answer", async () => {
     const e = await access("lounge", "lounge");
     expect(e).toBeInstanceOf(ForbiddenError);
-    expect(e?.message).toBe("This community is private.");
+    expect(e).toMatchObject({ advice: { title: "Premium community" } });
     expect(isFinal(e)).toBe(true);
   });
 
@@ -74,8 +75,47 @@ describe("gqlAccessError", () => {
         "x",
       ),
     ).toMatchObject({ warning: "Sensitive.", optInKind: "gated" });
-    for (const reason of ["PRIVATE", "SOMETHING_NEW"])
-      expect(isFinal(gqlAccessError(unavailable(reason), "x"))).toBe(true);
+    const title = (reason: string) => {
+      const e = gqlAccessError(unavailable(reason), "x");
+      expect(isFinal(e)).toBe(true);
+      return (e as ForbiddenError).advice?.title;
+    };
+    expect(title("PRIVATE")).toBe("Private community");
+    // Not "private": Janus doesn't know why.
+    expect(title("SOMETHING_NEW")).toBe("Community unavailable");
+    for (const reason of [
+      "UNVERIFIED_AGE",
+      "UNDERAGE",
+      "UNAVAILABLE_AGE",
+      "UNDER_VERIFIED_AGE",
+      "UNAVAILABLE_UNVERIFIED_AGE",
+    ])
+      expect(title(reason)).toBe("Reddit wants to check your age");
+  });
+
+  it("asks again about an age check, which is done outside Janus", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SubredditInfoByName: () => ({
+          body: {
+            data: {
+              subredditInfoByName: {
+                __typename: "UnavailableSubreddit",
+                id: "t5_x",
+                forbiddenReason: "UNVERIFIED_AGE",
+              },
+            },
+          },
+        }),
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      const info = await gqlSubredditInfo(ctx, "x");
+      expect(gqlDenied(ctx, info, "x")).toMatchObject({
+        advice: { link: { url: "https://www.reddit.com/r/x/" } },
+      });
+    }
+    expect(ctx.calls).toHaveLength(2);
   });
 });
 

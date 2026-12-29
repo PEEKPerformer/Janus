@@ -57,7 +57,6 @@ import {
   NetworkError,
   NotFoundError,
   NotAuthenticatedError,
-  GatedContentError,
   ParseError,
 } from "../../core/errors";
 import {
@@ -65,6 +64,7 @@ import {
   type RedditAuth,
   type RequestOptions,
 } from "./transport";
+import { jsonAccessError } from "./accessAnswer";
 import {
   heldLease,
   priorityView,
@@ -103,7 +103,6 @@ import {
   type WriteEndpoint,
 } from "./routes";
 import {
-  finalAnswer,
   preflight,
   runRead,
   runWrite,
@@ -824,23 +823,13 @@ export class RedditAdapter implements SourceAdapter {
       },
       c,
     );
-    // An answer about the community, which every route would give.
-    if (res?.reason === "private")
-      throw finalAnswer(new ForbiddenError("This community is private."));
-    if (res?.reason === "banned")
-      throw new NotFoundError("This community is banned.");
-    // Quarantined / gated subs return the warning text in place of a listing.
-    const warning: string | undefined =
-      res?.quarantine_message ?? res?.interstitial_warning_message;
-    if (warning && !res?.data?.children) {
-      throw new GatedContentError({
-        communityName: query.communityId
-          ? parseId(query.communityId).nativeId
-          : undefined,
-        warning,
-        optInKind: res?.quarantine_message ? "quarantine" : "gated",
-      });
-    }
+    // An answer about the community in place of a listing. It comes with a
+    // 403 or 404, which the transport reads; a 200 is read here.
+    const denied = jsonAccessError(
+      res,
+      query.communityId ? parseId(query.communityId).nativeId : undefined,
+    );
+    if (denied) throw denied;
     const children: any[] = res?.data?.children ?? [];
     return {
       items: this.remember(

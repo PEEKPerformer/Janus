@@ -10,7 +10,12 @@ import { mapGqlCommunity, mapGqlRules } from "../mappers/community";
 import { gqlIcon } from "../mappers/shared";
 import { sduiElements } from "../sdui";
 import { PRODUCT_SURFACE } from "../vars";
-import { gqlAccessError, gqlSubredditId, gqlSubredditInfo } from "./lookup";
+import {
+  gqlAccessError,
+  gqlDenied,
+  gqlSubredditId,
+  gqlSubredditInfo,
+} from "./lookup";
 import {
   SEARCH_PAGE_SIZE,
   searchAfter,
@@ -54,7 +59,7 @@ export async function gqlCommunity(
   name: string,
 ): Promise<Community> {
   const info = await gqlSubredditInfo(ctx, name);
-  const denied = gqlAccessError(info, name);
+  const denied = gqlDenied(ctx, info, name);
   if (denied) throw denied;
   return mapGqlCommunity(info);
 }

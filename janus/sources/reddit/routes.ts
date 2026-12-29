@@ -837,6 +837,8 @@ export function routedTransport(
         // Nothing was sent (no session for a signed-in read): every host
         // would say the same, and none of them refused.
         if (isPreflight(e)) throw e;
+        // An answer about the community, not the host: no host says better.
+        if (isFinal(e)) throw e;
         if (!isRouteBlock(e) || options.signal?.aborted) throw e;
         first ??= e;
         noteRouteBlocked(
@@ -956,7 +958,7 @@ async function routedWrite<T>(
         skipped ??= e;
         continue;
       }
-      if (isRouteBlock(e))
+      if (isRouteBlock(e) && !isFinal(e))
         noteRouteBlocked(who, key, route, (e as { code?: string }).code);
       if (!writeMayFallThrough(e, idempotent, options.signal)) throw e;
       first ??= e;

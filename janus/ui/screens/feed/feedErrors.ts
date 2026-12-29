@@ -19,6 +19,8 @@ function isRedditGuestRefusal(e: Error, single: SourceAdapter | null): boolean {
     single.source === "reddit" &&
     single.account.isGuest &&
     e instanceof JanusError &&
+    // Private or banned is the same signed in; its own words say so.
+    !e.advice &&
     (e.code === "FORBIDDEN" || e.code === "NOT_AUTHENTICATED")
   );
 }

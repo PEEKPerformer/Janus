@@ -403,6 +403,34 @@ describe("gqlFeed", () => {
       expect(isFinal(e)).toBe(true);
     });
 
+    it("explains an NSFW subreddit the account's own settings hide", async () => {
+      const info = JSON.parse(loadGqlFixture("SubredditInfoByName-pics"));
+      info.data.subredditInfoByName.isNsfw = true;
+      const hidden = (shown: boolean) =>
+        fakeGqlCtx({
+          account: "me",
+          responses: {
+            SubredditFeedSdui: "SubredditFeedSdui-quarantined",
+            SubredditInfoByName: { body: info },
+            GetAccountPreferences: {
+              body: {
+                data: {
+                  identity: { preferences: { isNsfwContentShown: shown } },
+                },
+              },
+            },
+          },
+        });
+      const e = await gqlFeed(hidden(false), sub("pics"), {}).catch((x) => x);
+      expect(e).toBeInstanceOf(ForbiddenError);
+      expect(isFinal(e)).toBe(true);
+      expect(e.advice.title).toBe("Hidden by your Reddit settings");
+      // With NSFW on, it's just empty.
+      expect(await gqlFeed(hidden(true), sub("pics"), {})).toEqual({
+        items: [],
+      });
+    });
+
     it("is the end of a normal subreddit's feed, checked once a session", async () => {
       const ctx = empty(
         "SubredditFeedSdui-quarantined",
