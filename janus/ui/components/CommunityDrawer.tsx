@@ -334,7 +334,7 @@ type Item =
       key: string;
       title: string;
       first?: boolean;
-      action?: { label: string; onPress: () => void };
+      action?: { label: string; spoken?: string; onPress: () => void };
     }
   | {
       type: "feed";
@@ -1467,6 +1467,7 @@ function CommunityDrawerImpl({
         title: "Frequent",
         action: {
           label: frequentCollapsed ? "Show" : "Hide",
+          spoken: frequentCollapsed ? "Show Frequent" : "Hide Frequent",
           onPress: toggleFrequent,
         },
       });
@@ -1491,6 +1492,7 @@ function CommunityDrawerImpl({
         title: HN_NAME,
         action: {
           label: hnCollapsed ? "Show" : "Hide",
+          spoken: `${hnCollapsed ? "Show" : "Hide"} ${HN_NAME}`,
           onPress: toggleHn,
         },
       });

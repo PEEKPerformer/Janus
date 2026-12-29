@@ -643,9 +643,9 @@ describe("CommunityDrawer", () => {
     );
     renderDrawer();
     await screen.findByLabelText("memes on lemmy.world");
-    fireEvent.press(screen.getByLabelText("Hide"));
+    fireEvent.press(screen.getByLabelText("Hide Frequent"));
     expect(screen.queryByLabelText("memes on lemmy.world")).toBeNull();
-    fireEvent.press(screen.getByLabelText("Show"));
+    fireEvent.press(screen.getByLabelText("Show Frequent"));
     expect(screen.getByLabelText("memes on lemmy.world")).toBeTruthy();
   });
 

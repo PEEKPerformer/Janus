@@ -219,13 +219,13 @@ describe("the drawer", () => {
   it("folds away, and stays that way", async () => {
     const view = mount(drawer);
     await screen.findByText("Hacker News");
-    fireEvent.press(screen.getByLabelText("Hide"));
+    fireEvent.press(screen.getByLabelText("Hide Hacker News"));
     await waitFor(() => expect(row("top")).toBeNull());
     view.unmount();
     mount(drawer);
     await screen.findByText("Hacker News");
     expect(row("top")).toBeNull();
-    fireEvent.press(screen.getByLabelText("Show"));
+    fireEvent.press(screen.getByLabelText("Show Hacker News"));
     await waitFor(() => expect(row("top")).toBeTruthy());
   });
 

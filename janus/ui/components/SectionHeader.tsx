@@ -29,7 +29,8 @@ import { useSettingsHighlight } from "./settingsHighlight";
 
 export interface SectionHeaderProps {
   title: string;
-  action?: { label: string; onPress: () => void };
+  /** `spoken`: for VoiceOver, where "Hide" alone doesn't say what it hides. */
+  action?: { label: string; spoken?: string; onPress: () => void };
   first?: boolean;
   inset?: boolean;
   testID?: string;
@@ -75,9 +76,12 @@ export function SectionHeader({
         <Pressable
           onPress={action.onPress}
           accessibilityRole="button"
-          accessibilityLabel={action.label}
-          hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          accessibilityLabel={action.spoken ?? action.label}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.action,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
         >
           <JText variant="label" tone="accent">
             {action.label}
@@ -91,4 +95,11 @@ export function SectionHeader({
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-end" },
   title: { flex: 1 },
+  // A bigger target that takes no more room: the margins give it back.
+  action: {
+    paddingVertical: 6,
+    marginVertical: -6,
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
+  },
 });
