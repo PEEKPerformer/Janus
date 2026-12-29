@@ -143,8 +143,18 @@ export function useFoldMotion<Row>(
     if (landing) {
       const at = now.findIndex((row) => keyOf(row) === landing.key);
       const top = at < 0 ? undefined : topOf(at);
-      if (top !== undefined)
-        moved = Math.max(0, landing.header + top - landing.y) - landing.from;
+      if (top !== undefined) {
+        // Near the thread's end it stops short: this is as far as it goes.
+        const list = listRef.current;
+        const all = list?.getChildContainerDimensions?.().height;
+        const seen = list?.getWindowSize?.().height;
+        const end =
+          all === undefined || seen === undefined
+            ? Infinity
+            : landing.header + all - seen;
+        const to = Math.min(landing.header + top - landing.y, end);
+        moved = Math.max(0, to) - landing.from;
+      }
     }
     now.forEach((row, i) => {
       const from = was.tops.get(keyOf(row));
@@ -161,7 +171,7 @@ export function useFoldMotion<Row>(
         fresh: !by.has(key),
       })),
     );
-  }, [keyOf, topOf, slots, motion]);
+  }, [listRef, keyOf, topOf, slots, motion]);
 
   return { motion, prepare, onCommit };
 }

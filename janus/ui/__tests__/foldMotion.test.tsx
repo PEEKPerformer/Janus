@@ -16,12 +16,14 @@ const HEIGHT = 100;
 const keyOf = (r: { id: string }) => r.id;
 const list = (...ids: string[]) => ids.map((id) => ({ id }));
 
-function setup(first: { id: string }[]) {
+function setup(first: { id: string }[], screenHeight = 0) {
   let rows = first;
   const ref = {
     current: {
       getLayout: (i: number) =>
         i < rows.length ? { y: i * HEIGHT } : undefined,
+      getChildContainerDimensions: () => ({ height: rows.length * HEIGHT }),
+      getWindowSize: () => ({ height: screenHeight }),
     },
   } as never;
   const hook = renderHook(
@@ -124,6 +126,35 @@ it("when the list moves too, rows come from where they were on the screen", () =
   expect(slots.b.offset.value).toBe(200 - 60);
   // Its folded thread's line, 200 above the top, comes down to -40.
   expect(slots.a.offset.value).toBe(-200 - -40);
+});
+
+it("near the end, the list goes only as far as it can", () => {
+  const { hook, slots, attach, change } = setup(
+    list("a", "b", "b1", "b2", "b3", "b4", "c"),
+    250,
+  );
+  ["a", "b", "c"].forEach((id) => attach(id));
+  // 450 down, with a 50 pt header: c is 200 below the top. To put it at 60
+  // the list would go to 190, but 50 + 300 - 250 = 100 is its end.
+  hook.result.current.prepare({ key: "c", y: 60, from: 450, header: 50 });
+  change(list("a", "b", "c"));
+  hook.result.current.onCommit();
+  // So it ends up 150 below the top.
+  expect(slots.c.offset.value).toBe(200 - 150);
+  expect(slots.b.offset.value).toBe(-300 - 50);
+});
+
+it("with less than a screen left, it's at its top", () => {
+  const { hook, slots, attach, change } = setup(
+    list("a", "a1", "a2", "a3", "b"),
+    400,
+  );
+  attach("b");
+  hook.result.current.prepare({ key: "b", y: 60, from: 150, header: 50 });
+  change(list("a", "b"));
+  hook.result.current.onCommit();
+  // From 50 + 400 - 150 to 50 + 100.
+  expect(slots.b.offset.value).toBe(300 - 150);
 });
 
 it("nothing moves for other changes, or under Reduce Motion", () => {
