@@ -6,6 +6,7 @@ import {
   FEED_REVALIDATE_MIN_MS,
   communityFeedCacheKey,
   feedCacheKey,
+  feedReturnMs,
 } from "../../../app/feedCache";
 import {
   offlineFeedPage,
@@ -248,6 +249,7 @@ export function useFeedData({
       key: cacheKey,
       freshMs: FEED_FRESH_MS,
       revalidateAfterMs: FEED_REVALIDATE_MIN_MS,
+      catchUpAfterMs: feedReturnMs(),
       keyOf: postKey,
       wouldShow,
       canSwap,

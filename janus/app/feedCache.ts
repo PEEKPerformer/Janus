@@ -25,6 +25,17 @@ export const FEED_FRESH_MS = 30 * 60_000;
  * left, costs no request (pull-to-refresh still fetches).
  */
 export const FEED_REVALIDATE_MIN_MS = 3 * 60_000;
+/**
+ * Coming back to a feed whose page 1 is older than this refetches it (see
+ * useFeed's `catchUp`): the age past which a cold start wouldn't have painted
+ * it either. Demo mode lowers it, so a return can be tried without waiting
+ * half an hour.
+ */
+let returnMs = FEED_FRESH_MS;
+export const feedReturnMs = (): number => returnMs;
+export function setFeedReturnMs(ms: number): void {
+  returnMs = ms;
+}
 export const FEED_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 export const FEED_CACHE_MAX_ENTRIES = 40;
 

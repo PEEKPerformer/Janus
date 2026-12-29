@@ -17,6 +17,7 @@ import {
   DEMO_DM_CORRESPONDENT,
   DEMO_LEMMY_INSTANCE,
 } from "..";
+import { FEED_FRESH_MS, feedReturnMs } from "../../../app/feedCache";
 import { buildId } from "../../../core/ids";
 import { NetworkError } from "../../../core/errors";
 import type { Comment, Community, Post, User } from "../../../core/model";
@@ -272,6 +273,54 @@ describe("demo failure switch", () => {
     expect(pendingDemoFailures("submit")).toBe(0);
     await settle(a.searchCommunities("demo:reset", {}));
     expect(pendingDemoFailures("upload")).toBe(0);
+  });
+});
+
+describe("demo feed commands", () => {
+  const titles = async (a: ReturnType<typeof createDemoRedditAdapter>) =>
+    (await settle(a.getFeed({} as never, {}))).items.map((p) => p.title);
+
+  it("demo:fail-feed fails one refresh of the merged home feed, then works", async () => {
+    runDemoCommand("demo:fail-feed");
+    const reddit = createDemoRedditAdapter();
+    const lemmy = createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE);
+    await expect(titles(reddit)).rejects.toThrow(/simulated/);
+    await expect(titles(lemmy)).rejects.toThrow(/simulated/);
+    expect((await titles(reddit)).length).toBeGreaterThan(0);
+    // It isn't a write: "fail all" leaves the feed alone.
+    runDemoCommand("demo:fail-all");
+    expect((await titles(reddit)).length).toBeGreaterThan(0);
+  });
+
+  it("demo:new-posts puts new ones on top and makes any return catch up", async () => {
+    const a = createDemoRedditAdapter();
+    const before = await titles(a);
+    runDemoCommand("demo:new-posts");
+    const after = await titles(a);
+    expect(after.slice(2)).toEqual(before);
+    expect(feedReturnMs()).toBe(0);
+    runDemoCommand("demo:reset");
+    expect(await titles(a)).toEqual(before);
+    expect(feedReturnMs()).toBe(FEED_FRESH_MS);
+  });
+
+  it("demo:long-feed pages on, every post its own", async () => {
+    const a = createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE);
+    expect(
+      (await settle(a.getFeed({} as never, {}))).nextCursor,
+    ).toBeUndefined();
+    runDemoCommand("demo:long-feed");
+    const ids = new Set<string>();
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await settle(a.getFeed({} as never, { cursor }));
+      for (const p of page.items) ids.add(p.id);
+      cursor = page.nextCursor as string | undefined;
+      pages++;
+    } while (cursor);
+    expect(pages).toBe(8);
+    expect(ids.size).toBe(8 * DEMO_LEMMY_POSTS.length);
   });
 });
 

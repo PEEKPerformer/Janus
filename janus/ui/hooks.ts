@@ -309,9 +309,9 @@ export interface FeedState<T> {
   loadMoreNow?: () => void;
   /**
    * The reader came back to this feed (the app returned to the foreground, a
-   * post on top was closed). If its latest page 1 is past the cache's
-   * `freshMs`, refetch it behind the list; an error screen tries again.
-   * Costs nothing otherwise, and nothing without `cache`.
+   * post on top was closed). If its latest page 1 is older than the cache's
+   * `catchUpAfterMs`, refetch it behind the list; an error screen tries
+   * again. Costs nothing otherwise, and nothing without `cache`.
    */
   catchUp?: () => void;
   /**
@@ -357,7 +357,7 @@ export interface FeedState<T> {
  *   held (`pendingCount`/`applyPending`) so nothing moves under the reader.
  * - Every successful page-1 fetch writes through. `key: null` disables it.
  * - A list left on screen goes stale too: `catchUp()` applies the same rules
- *   to it when the reader returns after `freshMs`.
+ *   to it when the reader returns after `catchUpAfterMs`.
  */
 export interface FeedPageCacheOptions<T> {
   cache: SwrCache;
@@ -384,6 +384,8 @@ export interface FeedPageCacheOptions<T> {
    * no request. Default 0 = always revalidate.
    */
   revalidateAfterMs?: number;
+  /** How old page 1 must be for `catchUp` to refetch it. Default `freshMs`. */
+  catchUpAfterMs?: number;
 }
 
 interface CachedPage<T> {
@@ -600,8 +602,12 @@ export function useFeed<T>(
   const run = useCallback(
     async (
       mode: "initial" | "refresh" | "more" | "revalidate",
-      /** A revalidation the reader asked for: say so if it fails. */
-      asked = false,
+      /**
+       * A revalidation the reader is owed an answer to (they asked, or came
+       * back to posts from hours ago): say so if it fails. The one behind a
+       * page cached minutes ago isn't worth a word.
+       */
+      owed = false,
     ) => {
       if (mode === "more") {
         if (moreQueued.current) return;
@@ -703,10 +709,7 @@ export function useFeed<T>(
           // The cached page stays; load-more / pull-to-refresh still work.
           if (gen !== genRef.current) return;
           setRevalidating(false);
-          // Behind a page from minutes ago that's not worth a word. Behind
-          // last night's, the reader should know it isn't this morning's.
-          const freshMs = cacheRef.current?.freshMs ?? Infinity;
-          if (asked || Date.now() - fetchedAt.current >= freshMs)
+          if (owed)
             setRefreshError(e instanceof Error ? e : new Error(String(e)));
         } finally {
           if (revalidation.current === done) revalidation.current = null;
@@ -899,7 +902,8 @@ export function useFeed<T>(
         resetAndLoad("refresh");
       return;
     }
-    if (now - fetchedAt.current >= c.freshMs) void run("revalidate");
+    if (now - fetchedAt.current >= (c.catchUpAfterMs ?? c.freshMs))
+      void run("revalidate", true);
   }, [run, resetAndLoad]);
   const applyPending = useCallback(() => {
     const held = pendingRef.current;
