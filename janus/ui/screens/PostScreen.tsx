@@ -558,12 +558,7 @@ export function PostScreen({ route, navigation }: Props) {
     (c: Comment) =>
       composer.startEditComment(
         c,
-        // As written: `text` has Reddit's GIF and image tokens resolved, and
-        // saving those URLs back would break them.
-        commentActions.editedBodies.get(c.id) ??
-          c.body.markdown ??
-          c.body.text ??
-          "",
+        commentActions.editedBodies.get(c.id) ?? c.body,
       ),
     [composer, commentActions.editedBodies],
   );
@@ -799,7 +794,7 @@ export function PostScreen({ route, navigation }: Props) {
             bodyOverride={
               removedComments.has(id)
                 ? "*[removed by a moderator]*"
-                : editedBodies.get(id)
+                : editedBodies.get(id)?.text
             }
             recoveredText={rec?.text}
             recoveredReason={rec?.provenance.reason}

@@ -1,4 +1,4 @@
-import { bodyText, resolveBodyMedia } from "../mappers/bodyMedia";
+import { bodyText, redrawBody, resolveBodyMedia } from "../mappers/bodyMedia";
 import { flattenRedditComments } from "../mappers/comment";
 import { mapPost } from "../mappers/post";
 import { rid } from "../mappers/shared";
@@ -136,6 +136,47 @@ describe("image URLs on a line of their own", () => {
   it("a video inside a self post is a link that says so", () => {
     const url = "https://reddit.com/link/1abc/video/v2z/player";
     expect(resolveBodyMedia(url)).toBe(`[Video](${url})`);
+  });
+});
+
+describe("a body redrawn after an edit", () => {
+  const written = [
+    'look ![img](abc123 "my cat") and ![gif](spin)![gif](giphy|G1)',
+    "![img](emote|t5_2th52|4271) ha",
+    "![video](clip)",
+  ].join("\n");
+  const before = bodyText(written, null, {
+    ...metadata,
+    clip: { page: "https://www.reddit.com/link/x/video/clip/player" },
+  });
+
+  it("keeps the pictures the comment already showed", () => {
+    // The answer to an edit: the new text, and none of its assets.
+    const saved = bodyText(`edit: ${written}`);
+    expect(saved.text).toContain("*[image]*");
+    expect(redrawBody(`edit: ${written}`, [before, saved])).toBe(
+      `edit: ${before.text}`,
+    );
+    // Moved to another line, with a new caption.
+    expect(redrawBody('new\n![img](abc123 "a cat")', [before])).toBe(
+      "new\n![a cat](https://preview.redd.it/abc123.png?width=960&s=x)",
+    );
+  });
+
+  it("takes from the answer what the comment didn't have", () => {
+    const markdown = "now with ![img](abc123)";
+    expect(
+      redrawBody(markdown, [
+        bodyText("now ![img](gone) with"),
+        bodyText(markdown, null, metadata),
+      ]),
+    ).toBe("now with ![](https://preview.redd.it/abc123.png?width=960&s=x)");
+  });
+
+  it("draws what needs no asset: a Giphy GIF, an image's URL on its line", () => {
+    expect(redrawBody("![gif](giphy|New1)\nhttps://i.redd.it/x.png", [])).toBe(
+      "![gif](https://i.giphy.com/New1.webp)\n![](https://i.redd.it/x.png)",
+    );
   });
 });
 

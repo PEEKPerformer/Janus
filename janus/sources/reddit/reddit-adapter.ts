@@ -46,6 +46,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  RichText,
 } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
 import { hangContinuation } from "../../core/comment-tree";
@@ -82,6 +83,7 @@ import {
 } from "./mappers/shared";
 import { decode as decodeEntities } from "html-entities";
 import { mapPost } from "./mappers/post";
+import { redrawBody } from "./mappers/bodyMedia";
 import { oldListingUrl, parseOldListing } from "./oldRedditPage";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
@@ -2568,6 +2570,10 @@ export class RedditAdapter implements SourceAdapter {
     if (!comments.length)
       throw new NotFoundError("Could not map the edited comment.");
     return comments[0];
+  }
+
+  redrawBody(markdown: string, known: readonly RichText[]): string {
+    return redrawBody(markdown, known);
   }
 
   /**

@@ -137,6 +137,53 @@ export function resolveBodyMedia(
     .join("\n");
 }
 
+/** What a token was drawn as: an image, a video's link, or just a word. */
+const DRAWN = /^(?:!?\[([^\]]*)\]\(([^)]*)\)|\*\[\w+\]\*|:[^:\s]+:)/;
+
+/**
+ * The assets a body already shows, by the ref its markdown names them with,
+ * in the shape of `media_metadata`. The two hold the same lines, and the
+ * same text around each token, so they are read side by side.
+ */
+function drawnAssets(body: RichText): Record<string, any> {
+  const out: Record<string, any> = {};
+  const shown = body.text?.split("\n") ?? [];
+  body.markdown?.split("\n").forEach((line, i) => {
+    let rest = shown[i] ?? "";
+    let from = 0;
+    for (const m of line.matchAll(TOKEN)) {
+      rest = rest.slice(m.index - from);
+      const [drawn, alt, url] = DRAWN.exec(rest) ?? [];
+      if (!drawn) return;
+      if (url && /^https?:/.test(url))
+        out[m[2]] = {
+          page: url,
+          // Escaped, as Reddit lists them.
+          s: { [alt === "gif" ? "gif" : "u"]: url.replace(/&/g, "&amp;") },
+        };
+      rest = rest.slice(drawn.length);
+      from = m.index + m[0].length;
+    }
+  });
+  return out;
+}
+
+/**
+ * `markdown` as it will show, when Reddit hasn't sent its assets along: the
+ * ones `known` copies of the body already draw are kept, the first copy's
+ * where two have one. For an edit, whose answer may leave them out or be a
+ * copy from before it.
+ */
+export function redrawBody(
+  markdown: string,
+  known: readonly RichText[],
+): string {
+  return resolveBodyMedia(
+    markdown,
+    Object.assign({}, ...known.map(drawnAssets).reverse()),
+  );
+}
+
 /**
  * A body with its media drawn: `text` is what's shown, `markdown` stays as
  * the author wrote it, which is what an edit has to send back.

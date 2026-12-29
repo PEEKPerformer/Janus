@@ -28,6 +28,7 @@ import { beginPack, upsertPackedItem } from "../../app/offlinePack";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import type { Comment } from "../../core/model";
+import { redrawBody } from "../../sources/reddit/mappers/bodyMedia";
 
 const post = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
 const comments = lemmyCommentsFixture.comments.map((cv: unknown) =>
@@ -430,6 +431,45 @@ describe("PostScreen", () => {
     expect(screen.getByLabelText("Comment text").props.value).toBe(
       "mine ![gif](giphy|G1)",
     );
+  });
+
+  it("a saved edit keeps its GIF on screen, and the next one starts from the token", async () => {
+    const G1 = "https://i.giphy.com/G1.webp";
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getComments: async () => ({
+          items: [
+            {
+              ...myComment,
+              body: {
+                markdown: "nice onee ![gif](giphy|G1)",
+                text: `nice onee ![gif](${G1})`,
+              },
+            },
+          ],
+        }),
+        // As Reddit's adapter does it; this one answers with the old copy.
+        redrawBody,
+        editContent: async () => myComment,
+      },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    const edit = async () => {
+      fireEvent.press(await screen.findByLabelText("Comment actions"));
+      fireEvent.press(await screen.findByLabelText("Edit comment"));
+      return screen.getByLabelText("Comment text");
+    };
+    fireEvent.changeText(await edit(), "nice one ![gif](giphy|G1)");
+    fireEvent.press(screen.getByLabelText("Save"));
+    await screen.findByText(/^nice one$/);
+    expect(
+      screen.UNSAFE_root.findAll(
+        (n: { props: { source?: { uri?: string } } }) =>
+          n.props.source?.uri === G1,
+      ),
+    ).not.toHaveLength(0);
+    expect((await edit()).props.value).toBe("nice one ![gif](giphy|G1)");
   });
 
   it("deletes the user's own comment after confirmation", async () => {
