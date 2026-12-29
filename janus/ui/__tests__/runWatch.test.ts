@@ -186,6 +186,10 @@ describe("filterCommentsByQuery", () => {
       "c3",
     ]);
   });
+  it("finds a word whose markdown is escaped", () => {
+    const c = comment("c4", "raise max\\_retries first", 400);
+    expect(filterCommentsByQuery([c], "max_retries")).toEqual([c]);
+  });
   it("empty query matches nothing", () => {
     expect(filterCommentsByQuery(comments, "  ")).toEqual([]);
   });

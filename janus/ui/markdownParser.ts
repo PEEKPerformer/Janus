@@ -107,7 +107,8 @@ function matchAt(re: RegExp, src: string, at: number): RegExpExecArray | null {
   return re.exec(src);
 }
 
-const unescapeMarks = (s: string) => s.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+export const unescapeMarks = (s: string) =>
+  s.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 
 /** Plain text of tokens: what `content` holds. */
 function plain(tokens: InlineToken[]): string {

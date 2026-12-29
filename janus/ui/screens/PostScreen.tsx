@@ -66,7 +66,7 @@ import { ModActionSheet } from "../components/ModActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
 import { CommentComposer } from "../components/CommentComposer";
 import { ActionSheet } from "../components/ActionSheet";
-import { LinkMenuHost } from "../components/Markdown";
+import { LinkMenuHost, markdownToCopyText } from "../components/Markdown";
 import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
@@ -618,6 +618,10 @@ export function PostScreen({ route, navigation }: Props) {
     text: string;
     replyTo?: Comment;
   } | null>(null);
+  // A quote needs the markdown, spoiler marks and all. Hacker News takes no
+  // reply, and its marks are escaped: there, the words as they were typed.
+  const selectable = (text: string) =>
+    readOnly ? markdownToCopyText(text) : text;
   const openCommentMenu = useCallback((c: Comment) => {
     playHaptic("medium");
     setMenuComment(c);
@@ -1089,7 +1093,10 @@ export function PostScreen({ route, navigation }: Props) {
             void openExternal(commentShareUrl(c), { linkHandling: "browser" }),
           copy: commentActions.copy,
           selectText: (c) =>
-            setSelectText({ text: commentActions.bodyOf(c), replyTo: c }),
+            setSelectText({
+              text: selectable(commentActions.bodyOf(c)),
+              replyTo: c,
+            }),
           checkWriting: ai.checkComment,
           viewAuthor: openProfile,
           tagAuthor: (c) => setTagTarget(c.author.handle),
@@ -1127,7 +1134,8 @@ export function PostScreen({ route, navigation }: Props) {
       share: () => void postActions.share(),
       copyLink: postActions.copyLink,
       openInBrowser: postActions.openInBrowser,
-      selectText: () => setSelectText({ text: postActions.postBody ?? "" }),
+      selectText: () =>
+        setSelectText({ text: selectable(postActions.postBody ?? "") }),
       toggleLive,
       scanThread: () => void ai.startThreadScan(),
       otherDiscussions: headerActions.openDiscussions,

@@ -1,4 +1,19 @@
 import type { VisibleComment } from "../core/comment-tree";
+import { unescapeMarks } from "./markdownParser";
+
+/**
+ * Whether a comment has `q` (lower-case) in its text, as it reads: what
+ * someone typed as `max_retries` or `foo[0]` can be `max\_retries` and
+ * `foo\[0\]` in its markdown (Hacker News, Reddit's rich editor). As it's
+ * written counts too, since in code a backslash is just that.
+ */
+export function bodyHas(text: string | undefined, q: string): boolean {
+  if (!text) return false;
+  return (
+    text.toLowerCase().includes(q) ||
+    (text.includes("\\") && unescapeMarks(text).toLowerCase().includes(q))
+  );
+}
 
 /**
  * Find-in-thread: case-insensitive substring match over the rendered comment
@@ -17,9 +32,8 @@ export function findThreadMatches(
   for (let i = 0; i < visible.length; i++) {
     const v = visible[i];
     if (v.loadMore) continue;
-    const body = v.comment.body.text?.toLowerCase() ?? "";
     const author = v.comment.author.handle?.toLowerCase() ?? "";
-    if (body.includes(q) || author.includes(q)) out.push(i);
+    if (bodyHas(v.comment.body.text, q) || author.includes(q)) out.push(i);
   }
   return out;
 }

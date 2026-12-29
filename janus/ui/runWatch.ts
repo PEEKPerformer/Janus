@@ -4,6 +4,7 @@ import type { SavedSearch } from "../app/savedSearches";
 import { parseId, type SourceKind, type JanusId } from "../core/ids";
 import { resolveSeriesEdition } from "../app/seriesResolve";
 import { HN_INSTANCE } from "../sources/hn/ids";
+import { bodyHas } from "./threadSearch";
 import {
   AggregateFeedError,
   sourceFailure,
@@ -139,7 +140,7 @@ export function filterCommentsByQuery(
   const q = query.trim().toLowerCase();
   if (!q) return [];
   return comments
-    .filter((c) => c.body.text?.toLowerCase().includes(q))
+    .filter((c) => bodyHas(c.body.text, q))
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 

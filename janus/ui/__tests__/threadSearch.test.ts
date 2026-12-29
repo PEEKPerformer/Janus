@@ -46,6 +46,17 @@ describe("findThreadMatches", () => {
     expect(findThreadMatches(visible, "lemmy.world")).toEqual([1]);
   });
 
+  it("matches the text as it reads, whatever its markdown escapes", () => {
+    const rows = [
+      row("1", "set max\\_retries on foo\\[0\\]", "a"),
+      row("2", "```\ngrep '\\[0\\]'\n```", "b"),
+    ];
+    expect(findThreadMatches(rows, "max_retries")).toEqual([0]);
+    expect(findThreadMatches(rows, "foo[0]")).toEqual([0]);
+    // In code a backslash is one somebody typed.
+    expect(findThreadMatches(rows, "'\\[0")).toEqual([1]);
+  });
+
   it("requires 2+ characters and skips load-more rows", () => {
     expect(findThreadMatches(visible, "f")).toEqual([]);
     expect(findThreadMatches(visible, "  ")).toEqual([]);
