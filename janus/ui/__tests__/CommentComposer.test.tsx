@@ -375,7 +375,7 @@ describe("CommentComposer — Save draft mid-submit (review #6)", () => {
   });
 });
 
-describe("CommentComposer — arriving", () => {
+describe("CommentComposer — coming and going", () => {
   it("comes up from below with the dim, instead of being there in one frame", () => {
     const style = jest
       .spyOn(Reanimated, "useAnimatedStyle")
@@ -394,5 +394,28 @@ describe("CommentComposer — arriving", () => {
     expect(spring.mock.calls.map(([to]) => to)).toContain(1);
     style.mockRestore();
     spring.mockRestore();
+  });
+
+  it("slides out before the host takes it down", () => {
+    let done: ((finished: boolean) => void) | undefined;
+    const timing = jest.spyOn(Reanimated, "withTiming").mockImplementation(((
+      to: unknown,
+      _config: unknown,
+      cb?: (finished: boolean) => void,
+    ) => {
+      done = cb;
+      return to;
+    }) as never);
+    const { onCancel } = setup();
+    fireEvent.press(screen.getByLabelText("Cancel comment"));
+    expect(timing).toHaveBeenCalledWith(
+      0,
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(onCancel).not.toHaveBeenCalled();
+    act(() => done!(true));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    timing.mockRestore();
   });
 });
