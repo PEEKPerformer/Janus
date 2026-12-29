@@ -38,6 +38,7 @@ import { useOffline } from "../hooks";
 import { isPackedPost } from "../../app/offlinePack";
 import { usePackImage } from "../usePackImage";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
+import { useStatusBarReturn } from "../useStatusBarReturn";
 import { notePostsSeen } from "../../app/usageStats";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import {
@@ -176,6 +177,7 @@ export function GalleryGrid({
   emptyComponent,
   contentBottomInset = 24,
   onScroll,
+  listKey,
 }: {
   posts: Post[];
   onPressPost: (post: Post) => void;
@@ -213,6 +215,8 @@ export function GalleryGrid({
   emptyComponent?: React.ReactElement | null;
   contentBottomInset?: number;
   onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Changes when `posts` starts over: forgets the status-bar return. */
+  listKey?: unknown;
 }) {
   const { settings } = useSettings();
   const offline = useOffline();
@@ -226,6 +230,7 @@ export function GalleryGrid({
   const targetPx = targetPixels(imgW);
   const cells = useMemo(() => galleryCells(posts), [posts]);
   const listRef = useRef<FlashListRef<GalleryCell>>(null);
+  const statusBarReturn = useStatusBarReturn(listRef, listKey);
   // "Your Janus": distance scrolled + posts that came into view.
   const odometer = useScrollOdometer("gallery", onScroll);
   const countSeen = useViewableCounter<GalleryCell>(
@@ -499,7 +504,11 @@ export function GalleryGrid({
         onScroll={odometer.onScroll}
         scrollEventThrottle={odometer.scrollEventThrottle}
         viewabilityConfigCallbackPairs={viewabilityPairs}
-        onMomentumScrollEnd={() => pickRef.current()}
+        {...statusBarReturn}
+        onMomentumScrollEnd={(e) => {
+          statusBarReturn.onMomentumScrollEnd(e);
+          pickRef.current();
+        }}
         refreshing={refreshing}
         onRefresh={onRefresh}
         maintainVisibleContentPosition={{ disabled: true }}

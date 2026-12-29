@@ -295,6 +295,8 @@ describe("FeedScreen after hours away", () => {
         collapseCrossNetwork: false,
       });
       await screen.findByLabelText(/A local image post/);
+      // Both layouts listen for the status-bar tap (useStatusBarReturn).
+      expect(list().onScrollToTop).toBeInstanceOf(Function);
       scrollTo(900);
       items = [
         { ...fresh(1), media: posts[0].media },

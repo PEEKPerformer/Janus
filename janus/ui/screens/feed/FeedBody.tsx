@@ -5,7 +5,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
@@ -34,6 +34,7 @@ import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
 import { FilteredEmptyView, type HiddenPosts } from "./FilteredEmptyView";
 import { NewPostsPill } from "./NewPostsPill";
 import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
+import { useStatusBarReturn } from "../../useStatusBarReturn";
 import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
 
@@ -284,6 +285,7 @@ export function FeedBody({
           emptyComponent={emptyReason}
           contentBottomInset={bottomInset}
           onScroll={engagement?.onScroll}
+          listKey={feed.firstPageGen}
         />
         {pill}
       </View>
@@ -352,8 +354,12 @@ export function FeedList({
     (e) => e.post.id,
     (e) => notePostsSeen(e.post.source),
   );
+  const listRef = useRef<FlashListRef<FeedEntry>>(null);
+  const statusBarReturn = useStatusBarReturn(listRef, feed.firstPageGen);
   return (
     <FlashList
+      ref={listRef}
+      {...statusBarReturn}
       data={rows.entries}
       keyExtractor={(e) => e.post.id}
       renderItem={({ item, index }) => {

@@ -2075,6 +2075,8 @@ function CommunityDrawerImpl({
               origin: effectiveOrigin,
             }}
             keyboardShouldPersistTaps="handled"
+            // Off screen or beside the feed, the status-bar tap is the feed's.
+            scrollsToTop={!sidebar && open}
             keyboardDismissMode="on-drag"
             automaticallyAdjustKeyboardInsets
             contentContainerStyle={{ paddingBottom: t.spacing.lg }}

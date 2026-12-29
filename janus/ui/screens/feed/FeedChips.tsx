@@ -21,6 +21,9 @@ export function SeriesChips({
   return (
     <ScrollView
       horizontal
+      // iOS gives the status-bar tap to a list only when it's the one
+      // scroll view on screen that wants it.
+      scrollsToTop={false}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={[
         styles.chipRow,
@@ -56,6 +59,9 @@ export function FlairChips({
   return (
     <ScrollView
       horizontal
+      // iOS gives the status-bar tap to a list only when it's the one
+      // scroll view on screen that wants it.
+      scrollsToTop={false}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={[
         styles.chipRow,
