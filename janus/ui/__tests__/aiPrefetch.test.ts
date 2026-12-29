@@ -84,6 +84,8 @@ describe("createAiPrefetcher", () => {
     const busy = post("busy", { commentCount: 50 } as Partial<Post>);
     await prefetch([busy, post("quiet", { commentCount: 2 } as Partial<Post>)]);
     expect(getComments).toHaveBeenCalledTimes(1);
+    // The page a thread open would ask for, not a shorter one.
+    expect(getComments).toHaveBeenCalledWith(busy.id, { sort: "top" });
     // Highest-scored ROOT (not the hot reply), capped at 1.
     expect(ran.map((r) => r.text)).toEqual([`root two ${LONG}`]);
     // And the comments page now warms the exact key PostScreen reads.

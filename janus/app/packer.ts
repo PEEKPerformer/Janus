@@ -979,11 +979,10 @@ async function packTargets(
     let cutHere: PackCut | undefined;
     try {
       const sort = await deps.resolveSort(adapter, post.community.id);
+      // No limit of its own: this is the page the thread will open with, so
+      // it asks for as many comments as the thread does.
       const page = await full.guard(adapter, () =>
-        adapter.getComments(post.id as JanusId, {
-          sort: sort || undefined,
-          limit: 100,
-        }),
+        adapter.getComments(post.id as JanusId, { sort: sort || undefined }),
       );
       COMMENTS_CACHE.write(
         commentsCacheKey(post.source, post.id, sort),

@@ -215,9 +215,11 @@ export function createAiPrefetcher(deps: PrefetchDeps) {
             seenThreads.delete(post.id);
             continue;
           }
+          // No limit of its own: this is the page the thread will open with,
+          // so it asks for as many comments as the thread does.
           const page = await atPriority(adapter, "background").getComments(
             post.id as JanusId,
-            { sort: sort || undefined, limit: 100 },
+            { sort: sort || undefined },
           );
           COMMENTS_CACHE.write(key, page, now);
           items = page.items;
