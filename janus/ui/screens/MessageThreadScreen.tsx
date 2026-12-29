@@ -44,7 +44,8 @@ import { usePaneWidth, useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MessageThread">;
 
-type SendStatus = "sending" | "sent" | "failed";
+/** "unsure": it went out and no answer came back, so it may have arrived. */
+type SendStatus = "sending" | "sent" | "failed" | "unsure";
 interface LocalMessage {
   msg: DirectMessage;
   status: SendStatus;
@@ -64,7 +65,8 @@ const MAX_EMPTY_PAGES = 8;
 const ECHO_WINDOW_MS = 5 * 60 * 1000;
 
 /**
- * Which sent local bubbles the server copy now covers — one-to-one: each
+ * Which local bubbles (sent, or maybe sent) the server copy now covers —
+ * one-to-one: each
  * server message echoes at most one local bubble, and never one whose send
  * saw it already loaded.
  */
@@ -75,7 +77,7 @@ export function echoedLocalIds(
   const used = new Set<string>();
   const out = new Set<string>();
   for (const l of local) {
-    if (l.status !== "sent") continue;
+    if (l.status !== "sent" && l.status !== "unsure") continue;
     const hit = server.find(
       (m) =>
         m.fromMe &&
@@ -96,7 +98,9 @@ export function echoedLocalIds(
  * One DM conversation, rendered as a chat: their messages left, yours right.
  * Opens at the newest message (W18) and pages older history in from the top.
  * Sends are instant (W19): the bubble appears at once (dimmed while sending),
- * then settles as sent, or failed with "Not delivered · Tap to retry". Received
+ * then settles as sent, or failed with "Not delivered · Tap to retry". One that
+ * got no answer may have arrived, so it says that and never resends on a tap.
+ * Received
  * unread messages are marked read on open, and the unsent text is kept as a
  * per-conversation draft.
  *
@@ -135,8 +139,8 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     getFailedMessages(draftKeys.dm(source, instance, correspondentId)).map(
       (f) => ({
         msg: localMessage(f.id, f.text, f.ts),
-        status: "failed" as const,
-        error: "Not delivered",
+        status: f.maybeSent ? ("unsure" as const) : ("failed" as const),
+        error: f.maybeSent ? undefined : "Not delivered",
       }),
     ),
   );
@@ -288,6 +292,16 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       })),
   ].sort((a, b) => a.createdAt - b.createdAt);
 
+  // The server has it after all: forget the kept copy, too.
+  const landed = local
+    .filter((l) => l.status === "unsure" && echoed.has(l.msg.id))
+    .map((l) => l.msg.id as string)
+    .join("|");
+  useEffect(() => {
+    for (const id of landed ? landed.split("|") : [])
+      removeFailedMessage(draftKey, id);
+  }, [landed, draftKey]);
+
   const itemsRef = useRef(thread.items);
   itemsRef.current = thread.items;
   const deliver = useCallback(
@@ -310,13 +324,23 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         );
         announce("Message sent");
       } catch (e) {
-        // Persist it: the bubble alone dies with the screen.
-        addFailedMessage(draftKey, { id: localId, text, ts: createdAt });
         const info = writeErrorInfo(e, { source, instance, action: "message" });
+        const unsure = info.kind === "mayHaveSent";
+        // Persist it: the bubble alone dies with the screen.
+        addFailedMessage(draftKey, {
+          id: localId,
+          text,
+          ts: createdAt,
+          ...(unsure ? { maybeSent: true } : {}),
+        });
         setLocal((prev) =>
           prev.map((l) =>
             l.msg.id === localId
-              ? { ...l, status: "failed", error: info.message }
+              ? {
+                  ...l,
+                  status: unsure ? "unsure" : "failed",
+                  error: info.message,
+                }
               : l,
           ),
         );
@@ -380,11 +404,12 @@ export function MessageThreadScreen({ route, navigation }: Props) {
 
   const menuItems = (m: Row): ActionItem[] => {
     const text = m.body.text ?? m.body.markdown ?? "";
+    const unsure = m.localStatus === "unsure";
     const discard: ActionItem[] =
-      m.localStatus === "failed"
+      m.localStatus === "failed" || unsure
         ? [
             {
-              label: "Delete unsent message",
+              label: unsure ? "Remove this copy" : "Delete unsent message",
               icon: "trash-outline",
               destructive: true,
               onPress: () => discardFailed(m.id),
@@ -392,6 +417,15 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           ]
         : [];
     return [
+      ...(unsure
+        ? [
+            {
+              label: "Send again",
+              icon: "refresh" as const,
+              onPress: () => void deliver(m.id, text, m.createdAt),
+            },
+          ]
+        : []),
       {
         label: "Copy",
         icon: "copy-outline",
@@ -409,6 +443,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   const renderItem = ({ item }: { item: Row }) => {
     const mine = item.fromMe;
     const failed = item.localStatus === "failed";
+    const unsure = item.localStatus === "unsure";
     const sending = item.localStatus === "sending";
     const text = item.body.text ?? item.body.markdown ?? "";
     // A17: who sent it and when, then the message; the menu (long-press for
@@ -416,7 +451,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     const sender = mine ? "You" : item.from?.handle || handle;
     const when = sending ? "sending" : spokenRelativeTime(item.createdAt);
     const a11yLabel = `${sender}, ${when}: ${spokenExcerpt(text, 2000)}${
-      failed ? ". Not delivered" : ""
+      failed ? ". Not delivered" : unsure ? ". May have been sent" : ""
     }`;
     const bubbleActions = [
       ...(failed ? [{ name: "retry", label: "Retry sending" }] : []),
@@ -439,14 +474,22 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           onPress={
             failed
               ? () => void deliver(item.id, text, item.createdAt)
-              : undefined
+              : unsure
+                ? () => setMenuFor(item)
+                : undefined
           }
           onLongPress={() => setMenuFor(item)}
           delayLongPress={350}
           accessible
-          accessibilityRole={failed ? "button" : "text"}
+          accessibilityRole={failed || unsure ? "button" : "text"}
           accessibilityLabel={a11yLabel}
-          accessibilityHint={failed ? "Double-tap to retry" : undefined}
+          accessibilityHint={
+            failed
+              ? "Double-tap to retry"
+              : unsure
+                ? "Double-tap for options"
+                : undefined
+          }
           accessibilityState={{ busy: sending }}
           {...a11yActionProps(bubbleActions, onBubbleAction)}
           testID={`dm-bubble-${item.id}`}
@@ -455,7 +498,11 @@ export function MessageThreadScreen({ route, navigation }: Props) {
             {
               maxWidth: bubbleMax,
               backgroundColor: mine ? t.colors.accentActive : t.colors.card,
-              borderColor: failed ? t.colors.danger : t.colors.border,
+              borderColor: failed
+                ? t.colors.danger
+                : unsure
+                  ? t.colors.warning
+                  : t.colors.border,
               borderTopRightRadius: mine ? 4 : 16,
               borderTopLeftRadius: mine ? 16 : 4,
               opacity: sending ? 0.6 : 1,
@@ -499,6 +546,25 @@ export function MessageThreadScreen({ route, navigation }: Props) {
             />
             <JText variant="small" tone="danger" style={{ marginLeft: 4 }}>
               Not delivered · Tap to retry
+            </JText>
+          </Pressable>
+        ) : unsure ? (
+          // Not a retry: a tap here would send a second copy of one that
+          // may well have arrived. (The bubble says this to VoiceOver.)
+          <Pressable
+            onPress={() => setMenuFor(item)}
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            hitSlop={8}
+            style={styles.failedRow}
+          >
+            <Ionicons
+              name="help-circle"
+              size={t.iconSize.xs}
+              color={t.colors.warning}
+            />
+            <JText variant="small" tone="warning" style={{ marginLeft: 4 }}>
+              May have been sent · Tap for options
             </JText>
           </Pressable>
         ) : null}

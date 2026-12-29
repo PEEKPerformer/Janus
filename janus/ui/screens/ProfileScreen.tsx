@@ -49,7 +49,7 @@ import { JanusError } from "../../core/errors";
 import { parseId } from "../../core/ids";
 import { draftKeys } from "../../app/drafts";
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
-import { writeErrorInfo } from "../writeErrors";
+import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
 import type { UserContentKind } from "../../core/adapter";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import {
@@ -282,10 +282,7 @@ export function ProfileScreen({ route, navigation }: Props) {
   const TABS = isOwnProfile ? [...BASE_TABS, SAVED_TAB] : BASE_TABS;
   const [dmOpen, setDmOpen] = useState(false);
   const [sendingDm, setSendingDm] = useState(false);
-  const [dmError, setDmError] = useState<{
-    message: string;
-    signIn: boolean;
-  }>();
+  const [dmError, setDmError] = useState<WriteErrorInfo>();
   const [notice, setNotice] = useState<string>();
 
   // W37: Reddit's subject lives inside the composer (no Alert.prompt step).
@@ -293,6 +290,14 @@ export function ProfileScreen({ route, navigation }: Props) {
     setDmError(undefined);
     setDmOpen(true);
   };
+
+  const openConversation = () =>
+    navigation.navigate("MessageThread", {
+      correspondentId: userId,
+      source,
+      instance: adapter.instance,
+      handle,
+    });
 
   const sendDm = async (markdown: string, extra?: { subject?: string }) => {
     if (sendingDm) return;
@@ -306,19 +311,15 @@ export function ProfileScreen({ route, navigation }: Props) {
       });
       setDmOpen(false);
       // W37: continue the conversation where it lives.
-      navigation.navigate("MessageThread", {
-        correspondentId: userId,
-        source,
-        instance: adapter.instance,
-        handle,
-      });
+      openConversation();
     } catch (e) {
-      const info = writeErrorInfo(e, {
-        source,
-        instance: adapter.instance,
-        action: "message",
-      });
-      setDmError({ message: info.message, signIn: info.signIn });
+      setDmError(
+        writeErrorInfo(e, {
+          source,
+          instance: adapter.instance,
+          action: "message",
+        }),
+      );
       // Reject so the composer keeps the draft (see CommentComposer onSubmit).
       throw e;
     } finally {
@@ -1001,7 +1002,15 @@ export function ProfileScreen({ route, navigation }: Props) {
           errorAction={
             dmError?.signIn
               ? { label: "Sign in", onPress: () => requestLogin(source) }
-              : undefined
+              : dmError?.kind === "mayHaveSent"
+                ? {
+                    label: "Open conversation",
+                    onPress: () => {
+                      setDmOpen(false);
+                      openConversation();
+                    },
+                  }
+                : undefined
           }
           source={source}
           customEmojis={customEmojis.data ?? undefined}

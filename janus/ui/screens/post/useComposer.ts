@@ -2,13 +2,10 @@ import { useCallback, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Comment, Post } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
-import { isConnectivityError, NetworkError } from "../../../core/errors";
-import { isOffline } from "../../../app/offline";
-import { enqueueComment, sendMayHaveLanded } from "../../../app/outbox";
-import { bumpUsage } from "../../../app/usageStats";
-import { track, trackError } from "../../../app/analytics";
+import { trackError } from "../../../app/analytics";
 import { draftKeys } from "../../../app/drafts";
 import { playHaptic } from "../../haptics";
+import { queuedReplyMessage, sendReply } from "../../sendReply";
 import { writeErrorInfo, type WriteErrorInfo } from "../../writeErrors";
 import {
   toastFailed,
@@ -17,10 +14,6 @@ import {
   toastSuccess,
 } from "./feedback";
 
-/** A server error after the request went out: the write may have landed. */
-function serverFailedAfterSend(e: unknown): boolean {
-  return e instanceof NetworkError && (e.status ?? 0) >= 500;
-}
 export interface ComposerState {
   mode: "reply" | "edit";
   targetId: JanusId;
@@ -132,36 +125,27 @@ export function useComposer({
   const submit = useCallback(
     async (markdown: string) => {
       if (!composer || submitting) return;
-      // Offline replies queue in the outbox (visible in Plane Mode) and send
-      // on reconnect — never silently lost. Edits stay online-only.
-      if (isOffline() && composer.mode === "reply") {
-        enqueueComment({
-          postId: post.id,
-          parentId: composer.targetId,
-          markdown,
-          postTitle: post.title,
-        });
-        setComposer(null);
-        toastQueued("Queued — posts when you're online");
-        return;
-      }
       setSubmitting(true);
       setError(null);
       try {
         if (composer.mode === "reply") {
-          const created = await adapter.submitComment({
+          // One that can't leave queues in the outbox (visible in Plane Mode)
+          // and sends on reconnect — never silently lost. Edits stay
+          // online-only.
+          const sent = await sendReply(adapter, {
             postId: post.id,
             parentId: composer.targetId,
             markdown,
+            postTitle: post.title,
           });
-          void bumpUsage("commentsPosted", Date.now());
-          track("comment_submitted", {
-            source: post.source,
-            top_level: composer.targetId === post.id,
-          });
+          if (sent.queued) {
+            setComposer(null);
+            toastQueued(queuedReplyMessage(sent));
+            return;
+          }
           playHaptic("success");
           toastSuccess("Comment posted");
-          onPosted(created);
+          onPosted(sent.created);
         } else {
           await adapter.editContent(composer.targetId, markdown);
           const targetId = composer.targetId;
@@ -172,42 +156,9 @@ export function useComposer({
         }
         setComposer(null);
       } catch (e) {
-        // A reply whose connection never got through queues instead of
-        // failing — the text is never lost. Edits still surface the error.
-        if (
-          isConnectivityError(e) &&
-          !sendMayHaveLanded(e) &&
-          composer.mode === "reply"
-        ) {
-          enqueueComment({
-            postId: post.id,
-            parentId: composer.targetId,
-            markdown,
-            postTitle: post.title,
-          });
-          setComposer(null);
-          toastQueued("Queued — posts when you're back");
-          return;
-        }
         trackError("submit", e);
-        // It went out and no answer came back in time, or the server failed
-        // after taking it (a 5xx, or Reddit's backend timing out behind its
-        // app API): it may have posted, and sending again could post twice.
-        // The draft stays.
-        const unanswered = sendMayHaveLanded(e);
-        if (
-          (unanswered || serverFailedAfterSend(e)) &&
-          composer.mode === "reply"
-        ) {
-          const where = post.source === "reddit" ? "Reddit" : adapter.instance;
-          setError({
-            message: `${where} ${unanswered ? "didn't answer" : "had a problem with it"} — your reply may have posted. Check the thread before you send it again.`,
-            kind: "other",
-            retryable: false,
-            signIn: false,
-          });
-          throw e;
-        }
+        // One that went out and got no answer, or that the server failed on
+        // after taking it, may have posted: writeErrorInfo says to look first.
         // Inline in the composer (above its toolbar), and reject so the
         // composer keeps the draft.
         setError(

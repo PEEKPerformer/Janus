@@ -38,7 +38,8 @@ import { relativeTime, spokenRelativeTime } from "../format";
 import { a11yActionProps } from "../a11y";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
-import { writeErrorInfo } from "../writeErrors";
+import { queuedReplyMessage, sendReply } from "../sendReply";
+import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
 import { draftKeys } from "../../app/drafts";
 import {
   INBOX_CACHE,
@@ -245,8 +246,7 @@ export function InboxScreen({ navigation }: Props) {
   const [menuFor, setMenuFor] = useState<Notification | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const [replyTo, setReplyTo] = useState<Notification | null>(null);
-  const [replyError, setReplyError] = useState<string>();
-  const [replyErrorSignIn, setReplyErrorSignIn] = useState(false);
+  const [replyError, setReplyError] = useState<WriteErrorInfo>();
   const [replying, setReplying] = useState(false);
   const [messagesUnread, setMessagesUnread] = useState(0);
 
@@ -429,7 +429,6 @@ export function InboxScreen({ navigation }: Props) {
   const startReply = (n: Notification) => {
     if (!notificationTarget(n)) return;
     setReplyError(undefined);
-    setReplyErrorSignIn(false);
     setReplyTo(n);
   };
   const replyTarget = replyTo ? notificationTarget(replyTo) : null;
@@ -438,13 +437,22 @@ export function InboxScreen({ navigation }: Props) {
     setReplying(true);
     setReplyError(undefined);
     try {
-      await adapterOf(replyTo).submitComment({
+      const sent = await sendReply(adapterOf(replyTo), {
         postId: replyTarget.postId,
         parentId: replyTarget.commentId ?? replyTarget.postId,
         markdown,
+        postTitle: replyTo.subject ?? "Reply from your inbox",
       });
-      void markRead(replyTo, true);
       setReplyTo(null);
+      if (sent.queued) {
+        showToast({
+          message: queuedReplyMessage(sent),
+          icon: "cloud-upload-outline",
+          tone: "warning",
+        });
+        return;
+      }
+      void markRead(replyTo, true);
       playHaptic("success");
       showToast({
         message: "Reply sent",
@@ -452,13 +460,13 @@ export function InboxScreen({ navigation }: Props) {
         tone: "success",
       });
     } catch (e) {
-      const info = writeErrorInfo(e, {
-        source: replyTo.source,
-        instance: replyTo.instance,
-        action: "reply",
-      });
-      setReplyError(info.message);
-      setReplyErrorSignIn(info.signIn);
+      setReplyError(
+        writeErrorInfo(e, {
+          source: replyTo.source,
+          instance: replyTo.instance,
+          action: "reply",
+        }),
+      );
       // Reject so the composer keeps the draft — even if it was already
       // closed (Cancel → Save draft) while this was in flight.
       throw e;
@@ -894,9 +902,9 @@ export function InboxScreen({ navigation }: Props) {
           draftKey={draftKeys.reply(
             replyTarget.commentId ?? replyTarget.postId,
           )}
-          error={replyError}
+          error={replyError?.message}
           errorAction={
-            replyErrorSignIn
+            replyError?.signIn
               ? {
                   label: "Sign in",
                   onPress: () => {
@@ -904,7 +912,16 @@ export function InboxScreen({ navigation }: Props) {
                     requestLogin(replyTo.source);
                   },
                 }
-              : undefined
+              : replyError?.kind === "mayHaveSent"
+                ? {
+                    // Where it would be. The draft stays with that comment.
+                    label: "Open thread",
+                    onPress: () => {
+                      setReplyTo(null);
+                      void openNotification(replyTo);
+                    },
+                  }
+                : undefined
           }
           onSubmit={submitReply}
           onCancel={() => setReplyTo(null)}

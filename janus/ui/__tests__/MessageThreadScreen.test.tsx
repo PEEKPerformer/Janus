@@ -285,6 +285,46 @@ describe("MessageThreadScreen", () => {
     fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
     await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
   });
+
+  it("one that got no answer may have been sent: a tap never resends it", async () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const key = draftKeys.dm("lemmy", "lemmy.world", corr);
+    const sendMessage = jest.fn(async (): Promise<void> => {
+      throw new NetworkError("lemmy.world timed out.");
+    });
+    const history = jest.fn(
+      async (): Promise<{ items: any[] }> => ({
+        items: [],
+      }),
+    );
+    const adapters = makeAdapters({
+      lemmy: { ...me, getMessageThread: history, sendMessage },
+    });
+    const first = renderWithAdapters(<MessageThreadScreen {...props} />, {
+      adapters,
+    });
+    fireEvent.changeText(await screen.findByLabelText("Message text"), "hey");
+    fireEvent.press(screen.getByLabelText("Send message"));
+    const note = await screen.findByText(
+      "May have been sent · Tap for options",
+      { includeHiddenElements: true },
+    );
+    expect(screen.queryByText("Not delivered · Tap to retry")).toBeNull();
+    fireEvent.press(note);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    // Sending it again is there, as a choice.
+    expect(await screen.findByText("Send again")).toBeTruthy();
+    first.unmount();
+
+    // Back later: the server has it, so the kept copy is gone for good.
+    history.mockResolvedValue({
+      items: [{ ...dm("pm:77", "hey", true), createdAt: Date.now() }],
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
+    expect(screen.getAllByText("hey")).toHaveLength(1);
+    expect(screen.queryByText(/May have been sent/)).toBeNull();
+  });
 });
 
 describe("Lemmy DM paging (plausible)", () => {

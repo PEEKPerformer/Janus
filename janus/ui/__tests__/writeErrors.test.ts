@@ -110,6 +110,46 @@ describe("writeErrorInfo (W15)", () => {
     expect(writeErrorInfo(new NotFoundError("gone")).kind).toBe("notFound");
   });
 
+  it("a new post, comment or message that got no answer may exist", () => {
+    const timedOut = new NetworkError("Network request timed out");
+    expect(
+      writeErrorInfo(timedOut, { source: "reddit", action: "post" }),
+    ).toMatchObject({
+      message:
+        "Reddit didn't answer — your post may be up. Check your profile before you post it again.",
+      kind: "mayHaveSent",
+      retryable: false,
+    });
+    expect(
+      writeErrorInfo(new NetworkError("Bad gateway", 502), {
+        ...lemmy,
+        action: "message",
+      }),
+    ).toMatchObject({
+      message:
+        "lemmy.ml had a problem with it — your message may have been sent. Check the conversation before you send it again.",
+      kind: "mayHaveSent",
+    });
+    // Sending these again changes nothing.
+    for (const action of ["edit", "upload", "report", "delete"] as const)
+      expect(writeErrorInfo(timedOut, { ...lemmy, action }).retryable).toBe(
+        true,
+      );
+    // Never got through, or answered with a reason: it isn't there.
+    expect(
+      writeErrorInfo(new NetworkError("Network request failed"), {
+        source: "reddit",
+        action: "post",
+      }).kind,
+    ).toBe("offline");
+    expect(
+      writeErrorMessage(new NetworkError("Lemmy: couldnt_create_post", 500), {
+        ...lemmy,
+        action: "post",
+      }),
+    ).toBe("The instance couldn't create the post");
+  });
+
   it("never offers a retry for a pending (already-made) submission", () => {
     expect(writeErrorInfo(new SubmissionPendingError())).toMatchObject({
       kind: "pending",

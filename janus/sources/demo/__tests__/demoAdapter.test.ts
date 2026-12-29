@@ -19,6 +19,7 @@ import {
 } from "..";
 import { buildId } from "../../../core/ids";
 import { notificationTarget } from "../../../app/inboxTarget";
+import { sendMayHaveLanded } from "../../../app/outbox";
 import { NetworkError } from "../../../core/errors";
 import type { Comment, Community, Post, User } from "../../../core/model";
 
@@ -273,6 +274,19 @@ describe("demo failure switch", () => {
     expect(pendingDemoFailures("submit")).toBe(0);
     await settle(a.searchCommunities("demo:reset", {}));
     expect(pendingDemoFailures("upload")).toBe(0);
+  });
+
+  it("a write can be refused, or left without an answer", async () => {
+    const a = createDemoRedditAdapter();
+    const send = () =>
+      settle(a.sendMessage({ to: a.account.id, markdown: "hi" })).catch(
+        (e: unknown) => e,
+      );
+    runDemoCommand("demo:fail-message");
+    expect(sendMayHaveLanded(await send())).toBe(false);
+    runDemoCommand("demo:no-answer");
+    expect(sendMayHaveLanded(await send())).toBe(true);
+    expect(await send()).toBeUndefined();
   });
 });
 

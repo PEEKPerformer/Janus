@@ -9,6 +9,7 @@ import {
   mockRoute,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
+import { listOutbox } from "../../app/outbox";
 import { MAX_AUTO_CHAIN } from "../hooks";
 
 const signedIn = {
@@ -403,6 +404,77 @@ describe("InboxScreen", () => {
       await screen.findByText("Slow down — try again in a minute"),
     ).toBeTruthy();
     expect(screen.getByText("Replying to bob")).toBeTruthy();
+  });
+
+  describe("a reply the network fails", () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const reply = async (submitComment: () => Promise<any>) => {
+      const adapters = makeAdapters({
+        lemmy: {
+          ...signedIn,
+          getInbox: async () => ({
+            items: [{ ...withTarget("1", true), subject: "The Post" }],
+          }),
+          getPost: async () => ({ id: postId, title: "The Post" }) as any,
+          submitComment,
+        },
+      });
+      renderWithAdapters(
+        <ToastProvider>
+          <InboxScreen {...props} />
+        </ToastProvider>,
+        { adapters },
+      );
+      await screen.findByText("notification 1");
+      fireEvent(
+        screen.getByLabelText(/^bob replied to your comment, (?!unread)/),
+        "accessibilityAction",
+        { nativeEvent: { actionName: "reply" } },
+      );
+      fireEvent.changeText(
+        await screen.findByLabelText("Comment text"),
+        "from the train",
+      );
+      fireEvent.press(screen.getByLabelText("Post comment"));
+    };
+
+    it("queues when it never got through, as it does in a thread", async () => {
+      await reply(async () => {
+        throw new NetworkError("Couldn't reach lemmy.world.");
+      });
+      expect(
+        await screen.findByText("Queued — posts when you're back"),
+      ).toBeTruthy();
+      expect(listOutbox().map((e) => e.action)).toEqual([
+        {
+          kind: "comment",
+          postId,
+          parentId: commentId,
+          markdown: "from the train",
+          postTitle: "The Post",
+        },
+      ]);
+      expect(screen.queryByText("Replying to bob")).toBeNull();
+    });
+
+    it("points at the thread when no answer came: it may have posted", async () => {
+      await reply(async () => {
+        throw new NetworkError("lemmy.world timed out.");
+      });
+      expect(
+        await screen.findByText(
+          /^lemmy\.world didn't answer — your reply may have posted\./,
+        ),
+      ).toBeTruthy();
+      expect(listOutbox()).toEqual([]);
+      fireEvent.press(screen.getByText("Open thread"));
+      await waitFor(() =>
+        expect(mockNavigation.navigate).toHaveBeenCalledWith(
+          "Post",
+          expect.objectContaining({ focusCommentId: commentId }),
+        ),
+      );
+    });
   });
 
   it("badges the Messages button with unread DMs and mentions them when caught up", async () => {

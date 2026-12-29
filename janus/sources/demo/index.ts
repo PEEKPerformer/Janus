@@ -508,6 +508,8 @@ const FAIL_KINDS: DemoFailKind[] = [
   "report",
 ];
 const armed = new Map<DemoFailKind, number>();
+/** The armed failures get no answer at all, instead of a refusal. */
+let unanswered = false;
 
 /**
  * Make the next `times` writes of `kind` (or of every kind) fail with a
@@ -515,7 +517,17 @@ const armed = new Map<DemoFailKind, number>();
  * by every demo adapter.
  */
 export function armDemoFailure(kind: DemoFailKind | "all", times = 1): void {
+  unanswered = false;
   for (const k of kind === "all" ? FAIL_KINDS : [kind]) armed.set(k, times);
+}
+
+/**
+ * The same, but no answer comes back: a post, reply or message that may have
+ * gone through all the same (the "may have been sent" copy).
+ */
+export function armDemoNoAnswer(): void {
+  armDemoFailure("all");
+  unanswered = true;
 }
 
 /** Disarm every pending demo failure. */
@@ -532,7 +544,9 @@ function maybeFail(kind: DemoFailKind): void {
   const n = armed.get(kind) ?? 0;
   if (n <= 0) return;
   armed.set(kind, n - 1);
-  throw new NetworkError("Demo: simulated server error", 503);
+  throw unanswered
+    ? new NetworkError("Demo: the request timed out")
+    : new NetworkError("Demo: simulated refusal", 400);
 }
 
 /**
@@ -551,6 +565,10 @@ export const DEMO_COMMANDS: Record<string, () => string> = {
   "demo:fail-upload": () => (armDemoFailure("upload"), "Next upload fails"),
   "demo:fail-message": () => (armDemoFailure("message"), "Next message fails"),
   "demo:fail-report": () => (armDemoFailure("report"), "Next report fails"),
+  "demo:no-answer": () => (
+    armDemoNoAnswer(),
+    "Next write of each kind gets no answer"
+  ),
   "demo:reset": () => (resetDemoFailures(), "Demo failures cleared"),
 };
 
