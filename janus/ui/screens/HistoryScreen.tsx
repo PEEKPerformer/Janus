@@ -34,6 +34,7 @@ import {
   clearHistory,
   type ThreadVisit,
 } from "../../app/threadVisits";
+import { clearRecentSearches } from "../../app/recentSearches";
 import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 import { useReadableInsets } from "../layout";
 
@@ -94,17 +95,23 @@ export function HistoryScreen({ navigation }: Props) {
   };
 
   const confirmClear = () => {
-    Alert.alert("Clear history", "Remove all browsing history?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Clear",
-        style: "destructive",
-        onPress: () => {
-          clearHistory();
-          setVersion((v) => v + 1);
+    Alert.alert(
+      "Clear history",
+      "Remove all browsing history and recent searches?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Clear",
+          style: "destructive",
+          onPress: () => {
+            clearHistory();
+            // What you looked for says as much as what you opened.
+            clearRecentSearches();
+            setVersion((v) => v + 1);
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const sourceColor = (source: string) =>
