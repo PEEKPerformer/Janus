@@ -328,7 +328,7 @@ describe("ProfileScreen", () => {
       },
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
-    expect(await screen.findByText("Connection problem")).toBeTruthy();
+    expect(await screen.findByText("Server trouble")).toBeTruthy();
     expect(screen.queryByText("History is private")).toBeNull();
   });
 
