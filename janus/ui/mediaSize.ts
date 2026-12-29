@@ -54,6 +54,14 @@ export const MAX_SIZED_PX = 1080;
 /** Targets this many device pixels across or fewer are thumbnail-sized. */
 export const SMALL_TARGET_PX = 320;
 
+/**
+ * How much of the target a copy must cover to count as sharp. The last tenth
+ * can't be seen, but it cost a lot: on a 440pt phone a gallery cell wants 642
+ * pixels, two more than Reddit's 640 copy has, so every cell fetched the 960
+ * one, over twice the picture.
+ */
+const NEAR_ENOUGH = 0.9;
+
 /** Device pixels needed to draw `widthPt` points sharply, capped at {@link MAX_SIZED_PX}. */
 export function targetPixels(
   widthPt: number,
@@ -104,6 +112,7 @@ export function gridSource(
   const url = isHttpUrl(media.url) ? media.url : undefined;
   const px = Math.min(MAX_SIZED_PX, Math.max(1, Math.round(targetPx)));
   const small = px <= SMALL_TARGET_PX;
+  const enough = Math.floor(px * NEAR_ENOUGH);
   // Lemmy sends an image post's own URL as its thumbnail: as a "placeholder"
   // that would download the original beside the sized copy.
   const lowRes = thumb !== url ? thumb : undefined;
@@ -116,7 +125,7 @@ export function gridSource(
   if (media.kind === "video") {
     // A poster still. Reddit gif-mp4s may carry the preview's variants.
     if (fromPack) return withPlaceholder(thumb);
-    const v = pickVariant(media.variants, px);
+    const v = pickVariant(media.variants, enough);
     if (v) return withPlaceholder(v.uri);
     if (thumb && isPictrsUrl(thumb)) return { uri: pictrsSized(thumb, px) };
     return withPlaceholder(thumb);
@@ -140,15 +149,26 @@ export function gridSource(
 
   // The original competes with the variants when its width is known and it's
   // not wildly oversized for the box (an animated GIF original never does).
+  // Not when a variant is about as wide: a 1000px original is often a PNG many
+  // times the size of its 960px copy, and looks the same.
+  const widest = Math.max(
+    0,
+    ...(media.variants ?? []).map((v) => v.width ?? 0),
+  );
   const sourceCandidate =
-    url && !gif && media.width && media.width > 0 && media.width <= px * 2
+    url &&
+    !gif &&
+    media.width &&
+    media.width > 0 &&
+    media.width <= px * 2 &&
+    widest < Math.min(px, media.width) * NEAR_ENOUGH
       ? [{ uri: url, width: media.width, height: media.height }]
       : [];
   const v = pickVariant(
     media.variants?.length
       ? [...media.variants, ...sourceCandidate]
       : undefined,
-    px,
+    enough,
   );
   if (v) return withPlaceholder(v.uri);
   if (!url) return withPlaceholder(thumb);
