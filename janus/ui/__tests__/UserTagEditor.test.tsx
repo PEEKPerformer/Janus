@@ -47,4 +47,11 @@ describe("SelectTextModal (W7)", () => {
     fireEvent.press(screen.getByText("Quote in reply"));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("says it copied on the sheet itself, which covers the app's toasts", async () => {
+    // No ToastProvider here: the sheet has to bring its own.
+    render(<SelectTextModal visible text="some words" onClose={() => {}} />);
+    fireEvent.press(screen.getByText("Copy all"));
+    expect(await screen.findByText("Text copied")).toBeTruthy();
+  });
 });

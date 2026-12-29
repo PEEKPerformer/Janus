@@ -14,7 +14,7 @@ import { useTheme } from "../theme";
 import { JText } from "./JText";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
-import { showToast } from "./Toast";
+import { showToast, ToastHost } from "./Toast";
 
 /**
  * A page sheet that presents text with native selection, so the user can copy
@@ -66,6 +66,7 @@ export function SelectTextModal({
         message: hasSelection ? "Selection copied" : "Text copied",
         icon: "checkmark-circle",
         tone: "success",
+        haptic: "success",
       });
     } catch {
       /* clipboard unavailable */
@@ -107,30 +108,35 @@ export function SelectTextModal({
             onPress={onClose}
           />
         </View>
-        {Platform.OS === "ios" ? (
-          <TextInput
-            value={text}
-            editable={false}
-            multiline
-            scrollEnabled
-            onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
-            accessibilityLabel="Text to select"
-            style={[
-              t.type.body,
-              styles.input,
-              { color: t.colors.text, lineHeight: 24 },
-            ]}
-          />
-        ) : (
-          <ScrollView contentContainerStyle={styles.body}>
-            <Text
-              selectable
-              style={[t.type.body, { color: t.colors.text, lineHeight: 24 }]}
-            >
-              {text}
-            </Text>
-          </ScrollView>
-        )}
+        <View style={styles.flex}>
+          {Platform.OS === "ios" ? (
+            <TextInput
+              value={text}
+              editable={false}
+              multiline
+              scrollEnabled
+              onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
+              accessibilityLabel="Text to select"
+              style={[
+                t.type.body,
+                styles.input,
+                { color: t.colors.text, lineHeight: 24 },
+              ]}
+            />
+          ) : (
+            <ScrollView contentContainerStyle={styles.body}>
+              <Text
+                selectable
+                style={[t.type.body, { color: t.colors.text, lineHeight: 24 }]}
+              >
+                {text}
+              </Text>
+            </ScrollView>
+          )}
+          {/* The app's own toasts draw underneath this sheet, so it has a layer
+            of its own, above the buttons rather than over them. */}
+          <ToastHost />
+        </View>
         <View
           style={[
             styles.footer,
