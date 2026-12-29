@@ -86,35 +86,6 @@ describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
     expect(calls).toBe(1); // the win: no extra Reddit hit
   });
 
-  it("with a fallback, a failure is cached and says nothing about the connection", async () => {
-    const cache = memCache();
-    const fetcher = jest.fn(async () => {
-      throw new NetworkError("lemmy.world timed out.");
-    });
-    const load = () =>
-      renderHook(() =>
-        useCachedAsync<number>(cache, "k", 60_000, fetcher, [], {
-          cacheFirst: true,
-          fallback: () => 3,
-        }),
-      );
-    const { result } = load();
-    await waitFor(() => expect(result.current.data).toBe(3));
-    expect(result.current.error).toBeUndefined();
-    load();
-    await settle();
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    for (let i = 0; i < 2; i++) await act(async () => result.current.reload());
-    expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(isOffline()).toBe(false);
-    // Nor does it pass for an answer when Janus has worked out it's offline.
-    reportConnectivityFailure();
-    reportConnectivityFailure();
-    await act(async () => result.current.reload());
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    expect(isOffline()).toBe(true);
-  });
-
   it("default (SWR) mode always revalidates on mount", async () => {
     const cache = memCache();
     let calls = 0;
@@ -160,6 +131,35 @@ describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
     act(() => young.result.current.reload());
     await waitFor(() => expect(young.result.current.data).toBe(2));
     expect(tiers).toEqual(["visible", undefined]);
+  });
+
+  it("with a fallback, a failure is cached and says nothing about the connection", async () => {
+    const cache = memCache();
+    const fetcher = jest.fn(async () => {
+      throw new NetworkError("lemmy.world timed out.");
+    });
+    const load = () =>
+      renderHook(() =>
+        useCachedAsync<number>(cache, "k", 60_000, fetcher, [], {
+          cacheFirst: true,
+          fallback: () => 3,
+        }),
+      );
+    const { result } = load();
+    await waitFor(() => expect(result.current.data).toBe(3));
+    expect(result.current.error).toBeUndefined();
+    load();
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 2; i++) await act(async () => result.current.reload());
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(isOffline()).toBe(false);
+    // Nor does it pass for an answer when Janus has worked out it's offline.
+    reportConnectivityFailure();
+    reportConnectivityFailure();
+    await act(async () => result.current.reload());
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(isOffline()).toBe(true);
   });
 
   it("reload() forces a refetch past the cache-first short-circuit", async () => {
