@@ -24,7 +24,9 @@ import type { Community } from "../../core/model";
 import type { FeedGroup } from "../../app/feedGroups";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
 import { singleLineInputType, useTheme } from "../theme";
-import { matchesQuery } from "../drawerData";
+import { sortCommunities } from "../drawerData";
+import { localMatches } from "../drawerSearch";
+import { useSearchField } from "../useSearchField";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { focusOn } from "../a11y";
@@ -35,9 +37,13 @@ import { SectionHeader } from "./SectionHeader";
 import { SegmentedControl } from "./SegmentedControl";
 import { IconButton } from "./IconButton";
 import { JText } from "./JText";
+import { showToast } from "./Toast";
 
 /** The user's selection: a community, the default feed (null), or the subscribed home. */
 export type CommunitySelection = Community | null | "subscribed";
+
+/** Typing must pause this long before the list follows it. */
+const PICKER_SETTLE_MS = 150;
 
 const TABS: { id: FeedScope; label: string }[] = [
   { id: "all", label: "All" },
@@ -113,7 +119,13 @@ export function CommunityPicker({
   const { adapterForEntity } = useAdapters();
   const feedMode = (mode ?? (onSelectGroup ? "feed" : "pick")) === "feed";
   const [tab, setTab] = useState<FeedScope>(scope);
-  const [query, setQuery] = useState(initialQuery ?? "");
+  // Uncontrolled (useSearchField): a `value` echoed back during the first
+  // key's heavy render overwrote the keys typed after it.
+  const field = useSearchField({
+    initial: initialQuery ?? "",
+    debounceMs: PICKER_SETTLE_MS,
+  });
+  const query = field.query;
   // Follow-state overrides on top of the subscription list (optimistic toggles).
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
@@ -124,7 +136,11 @@ export function CommunityPicker({
   useEffect(() => focusOn(titleRef), []);
 
   const subs = useSubscriptions();
-  const remote = useCommunitySearch(query, { scope: tab, limit: 25 });
+  const remote = useCommunitySearch(query, {
+    scope: tab,
+    limit: 25,
+    debounceMs: 200, // the field has already waited a little
+  });
   const q = query.trim();
   const searching = q.length >= MIN_SEARCH_CHARS;
 
@@ -137,12 +153,12 @@ export function CommunityPicker({
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
-    const mine = subs.subscriptions
-      .filter(inTab)
-      .filter((s) => !q || matchesQuery(s, q))
-      .sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-      );
+    // Best name first while you type, like the drawer; A–Z before.
+    const mine = q
+      ? localMatches(subs.subscriptions.filter(inTab), [], q).flatMap(
+          (m) => m.full ?? [],
+        )
+      : sortCommunities(subs.subscriptions.filter(inTab));
     if (mine.length) {
       out.push({
         type: "header",
@@ -213,6 +229,10 @@ export function CommunityPicker({
       });
     } catch {
       set(!next);
+      showToast({
+        message: `Couldn't ${next ? "follow" : "unfollow"} ${community.handle}`,
+        tone: "danger",
+      });
     }
   };
 
@@ -403,8 +423,7 @@ export function CommunityPicker({
             >
               <Icon name="search" size={t.iconSize.sm} color={c.textTertiary} />
               <TextInput
-                value={query}
-                onChangeText={setQuery}
+                {...field.inputProps}
                 autoFocus
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -432,13 +451,13 @@ export function CommunityPicker({
                   style={{ marginHorizontal: t.spacing.xs }}
                 />
               ) : null}
-              {query.length > 0 ? (
+              {field.hasText ? (
                 <IconButton
                   icon="close-circle"
                   label="Clear search"
                   size="sm"
                   tone="tertiary"
-                  onPress={() => setQuery("")}
+                  onPress={field.clear}
                   style={styles.clear}
                 />
               ) : null}

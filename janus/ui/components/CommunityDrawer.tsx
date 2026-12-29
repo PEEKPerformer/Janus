@@ -85,7 +85,6 @@ import {
 import { outboxCount } from "../../app/outbox";
 import { track } from "../../app/analytics";
 import {
-  addressLabel,
   removeGroup,
   saveGroup,
   updateGroup,
