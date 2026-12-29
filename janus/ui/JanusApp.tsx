@@ -18,6 +18,7 @@ import { BackgroundPackService } from "./backgroundPack";
 import { FeedScreen } from "./screens/FeedScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { SettingsPageScreen } from "./screens/settings/SettingsPageScreen";
+import { accountHandle } from "./screens/settings/AccountsPage";
 import { PostScreen } from "./screens/PostScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ComposeScreen } from "./screens/ComposeScreen";
@@ -55,7 +56,8 @@ import { RedditBrowserHost } from "./RedditBrowserHost";
 import { AccountRestrictionNotice } from "./accountRestriction";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
-import type { AccountManager } from "../app/AccountManager";
+import { adapterKey, type AccountManager } from "../app/AccountManager";
+import type { AccountRef } from "../core/adapter";
 import type { RootStackParamList } from "./types";
 import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider, showToast } from "./components/Toast";
@@ -211,27 +213,40 @@ function LemmyLoginHost() {
 /**
  * Launch signs in from the stored identities without waiting for any server.
  * Ask them now, once, behind the UI; an account whose session is over goes
- * back to guest, with a word about it and the way back in.
+ * back to guest, with a word about it and the way back in. Exported for
+ * tests.
  */
-function SessionCheck() {
+export function SessionCheck() {
   const { manager, bumpAccountVersion, requestLogin } = useAdapters();
   useEffect(() => {
     let live = true;
-    void manager.confirmSessions().then(({ changed, ended }) => {
+    const ended: AccountRef[] = [];
+    void manager.confirmSessions((news, account) => {
       if (!live) return;
-      if (changed) bumpAccountVersion();
-      const gone = ended[0];
-      if (!gone) return;
-      const who =
-        gone.source === "reddit"
-          ? `u/${gone.username}`
-          : `${gone.username}@${gone.instance}`;
+      bumpAccountVersion();
+      if (news !== "ended") return;
+      ended.push(account);
+      // A toast takes the last one's place, so it speaks for every account
+      // that ended and that nobody has signed in for since.
+      const gone = ended.filter(
+        (a) => manager.get(adapterKey(a.source, a.instance))?.account.isGuest,
+      );
+      const [first] = gone;
       showToast({
-        message: `${who} was signed out`,
+        message:
+          gone.length > 2
+            ? `${gone.length} accounts were signed out`
+            : `${gone.map(accountHandle).join(" and ")} ${
+                gone.length > 1 ? "were" : "was"
+              } signed out`,
         icon: "log-out-outline",
         action: {
           label: "Sign in",
-          onPress: () => requestLogin(gone.source, gone.instance),
+          onPress: () => {
+            if (gone.length === 1) requestLogin(first.source, first.instance);
+            else if (navRef.isReady())
+              navRef.navigate("SettingsPage", { page: "accounts" });
+          },
         },
       });
     });

@@ -140,7 +140,7 @@ export type RedditSwitchResult =
  * about them is new. What a switch, a sign-in or a sign-out did meanwhile
  * isn't its news: whoever did that says so.
  */
-type SessionNews = "ended" | "changed" | "details";
+export type SessionNews = "ended" | "changed" | "details";
 
 /** A lease that holds nothing — when no request budget lock is injected. */
 const NO_LEASE: RequestLease = { run: (fn) => fn(), release: () => {} };
@@ -464,12 +464,15 @@ export class AccountManager {
   }[] = [];
 
   /**
-   * Ask each server about the sessions init() took on trust. `ended`: the
-   * accounts whose session turned out to be over (now browsed as a guest).
-   * `changed`: that, or a new name or avatar, so the UI re-reads who is
-   * signed in. Never throws; asks once per launch.
+   * Ask each server about the sessions init() took on trust. `onNews` hears
+   * about an account as soon as its own server has answered: one that takes
+   * a minute mustn't hold back that another account is already signed out.
+   * Resolves, with all of it, once every server has. Never throws; asks once
+   * per launch.
    */
-  async confirmSessions(): Promise<{ changed: boolean; ended: AccountRef[] }> {
+  async confirmSessions(
+    onNews?: (news: SessionNews, account: AccountRef) => void,
+  ): Promise<{ changed: boolean; ended: AccountRef[] }> {
     const due = this.toConfirm;
     this.toConfirm = [];
     let changed = false;
@@ -477,8 +480,10 @@ export class AccountManager {
     await Promise.all(
       due.map(async ({ acc, confirm }) => {
         const news = await confirm().catch(() => null);
-        if (news) changed = true;
+        if (!news) return;
+        changed = true;
         if (news === "ended") ended.push(acc.ref);
+        onNews?.(news, acc.ref);
       }),
     );
     return { changed, ended };

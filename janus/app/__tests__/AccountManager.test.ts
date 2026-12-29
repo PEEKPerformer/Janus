@@ -332,6 +332,17 @@ describe("a Lemmy session that's over", () => {
     expect(next.get("lemmy:lemmygrad.ml")).toBeUndefined();
   });
 
+  it("is told at once, not when the slowest server has answered", async () => {
+    await upsertAccount(lemmyAccount("lemmygrad.ml"));
+    const { mgr } = makeManager("rejected");
+    await mgr.init();
+    mgr.get("lemmy:lemmygrad.ml")!.restore = () => new Promise(() => {});
+    const heard = await new Promise((r) => {
+      void mgr.confirmSessions((news, { instance }) => r([news, instance]));
+    });
+    expect(heard).toEqual(["ended", "hexbear.net"]);
+  });
+
   it("several ending at once are all remembered", async () => {
     await upsertAccount(lemmyAccount("lemmygrad.ml"));
     await upsertAccount(lemmyAccount("lemmy.world"));
