@@ -393,6 +393,32 @@ describe("an open conversation", () => {
     await settle();
     expect(screen.getByText("No new messages")).toBeTruthy();
   });
+
+  it("the header's check doesn't wait behind a timed one held back", async () => {
+    jest.useFakeTimers();
+    const history = async () => ({ items: [dm("1", "question", true, 1000)] });
+    // A low budget: what runs in the background isn't sent for now.
+    const background = jest.fn(() => new Promise<any>(() => {}));
+    const interactive = jest.fn(async () => ({
+      items: [dm("2", "answer", false, 2000)],
+    }));
+    show({
+      getMessageThread: history,
+      withPriority: (priority: string) => ({
+        getMessageThread: priority === "background" ? background : interactive,
+      }),
+    });
+    await act(async () => {});
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(LIVE_DM_MS.lemmy + 10);
+    });
+    expect(background).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText("Check for new messages")),
+    );
+    expect(interactive).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("answer")).toBeTruthy();
+  });
 });
 
 it("poll listeners unsubscribe", () => {

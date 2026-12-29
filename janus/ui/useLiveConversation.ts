@@ -15,6 +15,8 @@ import { onInboxPoll, sameUser } from "./inboxLive";
 export const LIVE_DM_MS = { lemmy: 30_000, reddit: 90_000 } as const;
 /** After failures it asks half as often each time, down to this. */
 const SLOWEST_MS = 10 * 60_000;
+/** Most urgent first. */
+const URGENCY: RequestPriority[] = ["interactive", "visible", "background"];
 
 interface Focusable {
   isFocused?: () => boolean;
@@ -66,10 +68,19 @@ export function useLiveConversation({
   const known = useRef(messages);
   known.current = messages;
 
-  const inFlight = useRef<Promise<number> | null>(null);
+  const inFlight = useRef<{ urgency: number; asked: Promise<number> } | null>(
+    null,
+  );
   const ask = useCallback(
     (priority: RequestPriority): Promise<number> => {
-      inFlight.current ??= atPriority(adapter, priority)
+      const urgency = URGENCY.indexOf(priority);
+      // Join one that's on its way, unless this one is more urgent: a
+      // background request can sit out a low budget for half a minute and
+      // then be dropped. Asked again, the budget moves that request up the
+      // queue rather than sending a second.
+      const now = inFlight.current;
+      if (now && now.urgency <= urgency) return now.asked;
+      const asked = atPriority(adapter, priority)
         .getMessageThread(correspondentId, { limit: 25 })
         .then(({ items }) => {
           const have = new Map(known.current.map((m) => [m.id, m]));
@@ -86,9 +97,10 @@ export function useLiveConversation({
           return news.filter((m) => !m.fromMe && !have.has(m.id)).length;
         })
         .finally(() => {
-          inFlight.current = null;
+          if (inFlight.current?.asked === asked) inFlight.current = null;
         });
-      return inFlight.current;
+      inFlight.current = { urgency, asked };
+      return asked;
     },
     [adapter, correspondentId],
   );
