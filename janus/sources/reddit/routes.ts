@@ -215,10 +215,10 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
   listing: ["oauth", "gql", "www", "old", "page"],
   comments: ["www", "oauth", "gql", "old", "page"],
   user: ["www", "oauth", "gql", "old", "page"],
-  // The notifications page (one request, its markup checked against a
-  // signed-in capture) before the app API's inbox, whose signed-in answer
-  // is still synthetic. Both have notification ids, not the JSON's.
-  inbox: ["www", "oauth", "old", "page", "gql"],
+  // The app API's inbox is the one Hydra has read signed in since October
+  // 2026; the notifications page is markup, so it comes last here too.
+  // Both have notification ids, not the JSON's.
+  inbox: ["www", "oauth", "gql", "old", "page"],
   // The app API's subscription rows are thin (no subscriber counts, no NSFW
   // flags), but it answers, which www no longer does.
   subreddits: ["oauth", "gql", "www", "old"],

@@ -371,13 +371,13 @@ describe("the built-in orders", () => {
     );
   });
 
-  it("read the inbox's notifications page before the app API, signed in", () => {
+  it("read the inbox off the app API before its web page, signed in", () => {
     expect(routeOrder("inbox", ME)).toEqual([
       "www",
       "oauth",
+      "gql",
       "old",
       "page",
-      "gql",
     ]);
     // A remote order may name the page for the inbox now.
     setRouteOverrides({ version: 1, ops: { inbox: ["page", "www"] } });

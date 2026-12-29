@@ -868,11 +868,12 @@ describe("the inbox off reddit.com's notifications page", () => {
       account: "me",
       modhash: "mh",
       json: () => new ForbiddenError(),
-      gql: {},
+      // The app API is asked first, and its backend is down.
+      gql: { GetInboxNotificationFeedV2: { status: 503, body: "" } },
       page,
     });
 
-  it("answers when JSON refuses, before the app API", async () => {
+  it("answers when JSON refuses and the app API fails", async () => {
     const r = signedIn(() => notificationsHtml);
     const all = await r.adapter.getInbox("all", {});
     expect(all.items.map((n) => n.kind)).toEqual([
@@ -880,7 +881,7 @@ describe("the inbox off reddit.com's notifications page", () => {
       "mention",
       "postReply",
     ]);
-    expect(r.gqlCalls()).toEqual([]);
+    expect(r.gqlCalls()).toHaveLength(1);
     const page = r.calls.find((c) => c.url.includes("notifications-inbox"));
     expect(page?.url).toBe(
       "https://www.reddit.com/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial",
