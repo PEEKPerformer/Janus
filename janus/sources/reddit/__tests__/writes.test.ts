@@ -6,6 +6,7 @@ import { RedditAdapter } from "../reddit-adapter";
 import type { RedditTransport } from "../transport";
 import { rid } from "../mappers/shared";
 import { SubmissionPendingError } from "../../../core/adapter";
+import { ForbiddenError } from "../../../core/errors";
 import { buildId } from "../../../core/ids";
 
 const account = {
@@ -190,5 +191,13 @@ describe("RedditAdapter.getUnreadCounts (W23)", () => {
       inbox: 2,
       messages: 1,
     });
+  });
+
+  it("a check that fails is not zero unread", async () => {
+    const { adapter } = adapterWith(() => {
+      throw new ForbiddenError();
+    });
+    await expect(adapter.getUnreadCounts()).rejects.toBeTruthy();
+    await expect(adapter.getUnreadCount()).rejects.toBeTruthy();
   });
 });

@@ -3126,22 +3126,14 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getUnreadCount(): Promise<number> {
-    if (!this.signedIn) return 0;
-    try {
-      const { inbox, messages } = await this.unreadCounts();
-      return inbox + messages;
-    } catch {
-      return 0;
-    }
+    const { inbox, messages } = await this.getUnreadCounts();
+    return inbox + messages;
   }
 
+  /** Throws when Reddit won't say: not knowing isn't zero unread. */
   async getUnreadCounts(): Promise<UnreadCounts> {
     if (!this.signedIn) return { inbox: 0, messages: 0 };
-    try {
-      return await this.unreadCounts();
-    } catch {
-      return { inbox: 0, messages: 0 };
-    }
+    return this.unreadCounts();
   }
 
   private unreadCounts(): Promise<UnreadCounts> {

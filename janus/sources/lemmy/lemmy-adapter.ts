@@ -1114,34 +1114,20 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async getUnreadCount(): Promise<number> {
-    if (!this.jwt) return 0;
-    try {
-      const res = await this.fetchJson(this.url("/user/unread_count", {}), {
-        headers: this.authHeaders(),
-      });
-      return (
-        (res?.replies ?? 0) +
-        (res?.mentions ?? 0) +
-        (res?.private_messages ?? 0)
-      );
-    } catch {
-      return 0;
-    }
+    const { inbox, messages } = await this.getUnreadCounts();
+    return inbox + messages;
   }
 
+  /** Throws when the instance won't say: not knowing isn't zero unread. */
   async getUnreadCounts(): Promise<UnreadCounts> {
     if (!this.jwt) return { inbox: 0, messages: 0 };
-    try {
-      const res = await this.fetchJson(this.url("/user/unread_count", {}), {
-        headers: this.authHeaders(),
-      });
-      return {
-        inbox: (res?.replies ?? 0) + (res?.mentions ?? 0),
-        messages: res?.private_messages ?? 0,
-      };
-    } catch {
-      return { inbox: 0, messages: 0 };
-    }
+    const res = await this.fetchJson(this.url("/user/unread_count", {}), {
+      headers: this.authHeaders(),
+    });
+    return {
+      inbox: (res?.replies ?? 0) + (res?.mentions ?? 0),
+      messages: res?.private_messages ?? 0,
+    };
   }
 
   async getInbox(

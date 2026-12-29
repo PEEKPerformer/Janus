@@ -8,6 +8,13 @@ import { INBOX_CACHE, UNREAD_FRESH_MS, unreadKey } from "../../app/userCaches";
 import { IconButton } from "./IconButton";
 import { useLiveUnread } from "../inboxLive";
 import { atPriority } from "../../core/requestBudget";
+import { getAccountLedger } from "../../app/notify/ledger";
+
+/** What the poller last read for an account, for when it can't be asked. */
+function lastUnread(accountId: string): number {
+  const c = getAccountLedger(accountId).counts;
+  return c ? c.inbox + c.messages : 0;
+}
 
 /**
  * Header bell with an unread badge. Sums unread counts across signed-in sources.
@@ -43,15 +50,25 @@ export function InboxButton({ onPress }: { onPress: () => void }) {
     key,
     UNREAD_FRESH_MS,
     async () => {
-      const counts = await Promise.all(
-        signedIn.map((a) =>
-          atPriority(a, "visible")
-            .getUnreadCount()
-            .catch(() => 0),
-        ),
+      const counts = await Promise.allSettled(
+        signedIn.map((a) => atPriority(a, "visible").getUnreadCount()),
       );
+      // Nobody answered: that says nothing, so the bell keeps its number.
+      const [first] = counts;
+      if (
+        first?.status === "rejected" &&
+        counts.every((c) => c.status === "rejected")
+      )
+        throw first.reason;
       fetchedAt.current = Date.now();
-      return counts.reduce((a, b) => a + b, 0);
+      return counts.reduce(
+        (sum, c, i) =>
+          sum +
+          (c.status === "fulfilled"
+            ? c.value
+            : lastUnread(signedIn[i].account.id)),
+        0,
+      );
     },
     [accountVersion],
     // A fresh cached count (another bell's fetch, < UNREAD_FRESH_MS) is used
