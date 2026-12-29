@@ -221,7 +221,9 @@ export function ToastHost() {
       Gesture.Pan()
         .withTestId("toast-drag")
         .activeOffsetY([-8, 8])
-        .onStart(() => {
+        // From the moment it's touched, not once it's dragged: a finger
+        // resting on it keeps it up to read.
+        .onBegin(() => {
           runOnJS(clearTimer)();
         })
         .onUpdate((e) => {
@@ -240,6 +242,10 @@ export function ToastHost() {
             ...SPRING.snappy,
             velocity: e.velocityY,
           });
+        })
+        // Also when it was only ever a touch. (On one that's already going,
+        // this times a toast that isn't there.)
+        .onFinalize(() => {
           runOnJS(letGo)();
         }),
     [drag, hide, letGo],

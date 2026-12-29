@@ -1,5 +1,5 @@
 import React from "react";
-import { Text } from "react-native";
+import { DeviceEventEmitter, Text } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { State } from "react-native-gesture-handler";
 import {
@@ -140,6 +140,29 @@ describe("Toast", () => {
       expect(up()).toBe(false);
       act(() => showToast({ message: "Link copied" }));
       drag(10, 900);
+      expect(up()).toBe(false);
+    });
+
+    it("a finger resting on it keeps it up, for its time again after", () => {
+      // One report at a time: `fireGestureHandler` plays a gesture through to
+      // its end.
+      const { handlerTag } = getByGestureTestId("toast-drag");
+      const touch = (state: State, oldState: State) =>
+        act(() => {
+          DeviceEventEmitter.emit("onGestureHandlerStateChange", {
+            handlerTag,
+            state,
+            oldState,
+          });
+        });
+      act(() => jest.advanceTimersByTime(900));
+      touch(State.BEGAN, State.UNDETERMINED);
+      act(() => jest.advanceTimersByTime(5000));
+      expect(up()).toBe(true);
+      touch(State.FAILED, State.BEGAN);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      act(() => jest.advanceTimersByTime(200));
       expect(up()).toBe(false);
     });
 
