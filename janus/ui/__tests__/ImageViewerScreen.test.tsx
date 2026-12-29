@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import {
   fireGestureHandler,
   getByGestureTestId,
@@ -188,14 +189,43 @@ describe("ImageViewerScreen", () => {
       act(() => fireGestureHandler(getByGestureTestId("zoom-tap"), [{}]));
     const bar = () => screen.getByTestId("image-viewer-bar");
 
-    it("takes the status bar with the buttons; it's white on the black", () => {
-      renderViewer(["https://a/1.jpg"]);
+    describe("the status bar", () => {
+      afterEach(() => jest.restoreAllMocks());
+      const safeTop = (top: number) =>
+        jest
+          .spyOn(
+            jest.requireMock("react-native-safe-area-context"),
+            "useSafeAreaInsets",
+          )
+          .mockReturnValue({ top, bottom: 0, left: 0, right: 0 });
       const status = () => screen.UNSAFE_getByType(StatusBar).props;
-      expect(status()).toMatchObject({ style: "light", hidden: false });
-      tap();
-      expect(status().hidden).toBe(true);
-      tap();
-      expect(status().hidden).toBe(false);
+
+      it("goes with the buttons; it's white on the black", () => {
+        safeTop(59);
+        renderViewer(["https://a/1.jpg"]);
+        expect(status()).toMatchObject({ style: "light", hidden: false });
+        tap();
+        expect(status().hidden).toBe(true);
+        tap();
+        expect(status().hidden).toBe(false);
+      });
+
+      // Hiding it there takes its space away, and the screens move up.
+      it.each([
+        ["an iPhone without a notch", 20, false],
+        ["the same in a call", 40, false],
+        ["an iPad", 24, true],
+        ["an iPad with more up there", 50, true],
+      ])("stays on %s", (_name, top, isPad) => {
+        safeTop(top);
+        jest
+          .spyOn(Platform as unknown as { isPad: boolean }, "isPad", "get")
+          .mockReturnValue(isPad);
+        renderViewer(["https://a/1.jpg"]);
+        tap();
+        expect(bar().props.pointerEvents).toBe("none");
+        expect(status()).toMatchObject({ style: "light", hidden: false });
+      });
     });
 
     it("puts the buttons away, and back", () => {
