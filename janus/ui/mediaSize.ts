@@ -72,6 +72,14 @@ export function targetPixels(
 }
 
 /**
+ * What the data saver asks for instead: half as many pixels across, so about
+ * a quarter of the file. Soft on a phone's screen, but still a picture.
+ */
+export function saverPixels(targetPx: number): number {
+  return Math.max(1, Math.ceil(Math.min(MAX_SIZED_PX, targetPx) / 2));
+}
+
+/**
  * How wide a feed card draws its picture, in points: the pane less the card's
  * margins, padding and border. Anything that wants the copy the feed loaded
  * must ask for this width. A Lemmy server is sent the exact number of pixels,
@@ -86,6 +94,34 @@ export interface SizedSource {
   uri: string;
   /** The small cached thumbnail, shown until `uri` decodes (omitted when equal). */
   placeholder?: string;
+  /**
+   * Offline with the data saver in use: the other copy of this picture. Which
+   * of the two is on the phone depends on the connection it was seen on.
+   */
+  other?: string;
+}
+
+/**
+ * The widest copy of each picture asked for since launch, so the data saver
+ * draws one the phone already has over fetching a smaller one. The oldest
+ * goes first.
+ */
+const asked = new Map<string, { uri: string; px: number }>();
+const ASKED_CAP = 1000;
+
+const askedKey = (m: MediaItem) => `${m.url}|${m.thumbnailUrl ?? ""}`;
+
+function noteAsked(media: MediaItem, px: number, uri: string): void {
+  const key = askedKey(media);
+  if ((asked.get(key)?.px ?? 0) >= px) return;
+  asked.delete(key);
+  asked.set(key, { uri, px });
+  if (asked.size > ASKED_CAP) asked.delete(asked.keys().next().value as string);
+}
+
+/** Test-only: forget what was asked for. */
+export function __resetAskedPictures(): void {
+  asked.clear();
 }
 
 /**
@@ -106,7 +142,43 @@ export function gridSource(
     packed?: boolean;
     /** Load an un-varianted GIF's animated original instead of its still. */
     animate?: boolean;
+    /**
+     * The data saver applies to this picture (ui/dataSaver.ts): a smaller
+     * copy, unless one at least that wide was asked for already. A pack's
+     * files are what they are, so it changes nothing there.
+     */
+    saving?: boolean;
   } = {},
+): SizedSource | undefined {
+  const usual = rendition(media, targetPx, opts);
+  if (!usual || (opts.offline && opts.packed)) return usual;
+  if (!opts.saving) {
+    if (!opts.offline) noteAsked(media, targetPx, usual.uri);
+    return usual;
+  }
+  const px = saverPixels(targetPx);
+  let small = rendition(media, px, opts) ?? usual;
+  // Hosted elsewhere, with no smaller copy to ask for: Lemmy kept one.
+  if (small.uri === media.url && small.uri === usual.uri && !isGifMedia(media))
+    if (isPictrsUrl(media.thumbnailUrl) && media.thumbnailUrl !== media.url)
+      small = { uri: pictrsSized(media.thumbnailUrl!, px) };
+  const had = asked.get(askedKey(media));
+  const kept = had && had.px >= px ? had.uri : undefined;
+  if (opts.offline) {
+    const uri = kept ?? usual.uri;
+    const other = uri === usual.uri ? small.uri : usual.uri;
+    return { ...usual, uri, other: other === uri ? undefined : other };
+  }
+  if (kept) return { ...small, uri: kept };
+  noteAsked(media, px, small.uri);
+  return small;
+}
+
+/** The copy of `media` for a box `targetPx` wide (see {@link gridSource}). */
+function rendition(
+  media: MediaItem,
+  targetPx: number,
+  opts: { offline?: boolean; packed?: boolean; animate?: boolean },
 ): SizedSource | undefined {
   const thumb = isHttpUrl(media.thumbnailUrl) ? media.thumbnailUrl : undefined;
   const url = isHttpUrl(media.url) ? media.url : undefined;

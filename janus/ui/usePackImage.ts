@@ -17,9 +17,11 @@ import { useOffline } from "./hooks";
  *     (packImages.ts), so a week-old pack still has its pictures.
  *  2. Otherwise the URL is still tried — expo-image's disk cache may hold it
  *     from earlier browsing (and packs made before durable files live there).
- *  3. If that load errors, the placeholder (a smaller rendition that was
- *     likelier cached) is promoted to the source and tried; with none, the
- *     original of a resized Lemmy copy (cached if you opened it full screen).
+ *  3. If that load errors, `other` (gridSource's: the copy the data saver
+ *     would have fetched, or the one it wouldn't) is tried, then the
+ *     placeholder (a smaller rendition that was likelier cached); with none,
+ *     the original of a resized Lemmy copy (cached if you opened it full
+ *     screen).
  *  4. If nothing loads, `missing` is true and the caller draws
  *     {@link NotInPack} instead of a blank or broken box.
  *
@@ -33,6 +35,7 @@ import { useOffline } from "./hooks";
 export function usePackImage(
   uri: string | undefined,
   placeholder?: string,
+  other?: string,
 ): {
   uri: string | undefined;
   placeholder: string | undefined;
@@ -48,7 +51,8 @@ export function usePackImage(
   attempt: number;
 } {
   const offline = useOffline();
-  // 0 = the source, 1 = the fallback, 2 = nothing loads.
+  // Online: 0 = the source, 1 = the original, 2 = nothing loads. Offline: how
+  // many of `chain` have failed.
   const [stage, setStage] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const key = `${uri ?? ""}|${placeholder ?? ""}`;
@@ -66,10 +70,9 @@ export function usePackImage(
   const lowRes = placeholder && placeholder !== uri ? placeholder : undefined;
   const fallback = lowRes ?? original;
   const onError = useCallback(() => {
-    const next = isOffline() ? fallback : original;
     setStageSlot(slot);
-    setStage((s) => (s === 0 && next ? 1 : 2));
-  }, [slot, fallback, original]);
+    setStage((s) => (isOffline() ? s + 1 : s === 0 && original ? 1 : 2));
+  }, [slot, original]);
   const retry = useCallback(() => {
     setStage(0);
     setAttempt((n) => n + 1);
@@ -94,9 +97,12 @@ export function usePackImage(
       missing: false,
       ...shared,
     };
-  if (effectiveStage === 1)
+  const chain = [uri, other, fallback].filter(
+    (u, i, all) => !!u && all.indexOf(u) === i,
+  );
+  if (effectiveStage < chain.length)
     return {
-      uri: file(fallback),
+      uri: file(chain[effectiveStage]),
       placeholder: undefined,
       missing: false,
       ...shared,

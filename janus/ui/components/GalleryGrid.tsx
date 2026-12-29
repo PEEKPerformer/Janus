@@ -60,6 +60,7 @@ import {
 } from "../mediaAudio";
 import { useMediaFocused } from "../mediaStage";
 import { useLowPowerMode } from "../useLowPowerMode";
+import { useDataSaver, usePictureSaving } from "../dataSaver";
 import {
   autoPreviewAllowed,
   maxPlayingFor,
@@ -162,8 +163,8 @@ const MAX_PUMPS = 3;
  * video as a muted loop — fading in over the poster once the first frame is
  * up; a cell that leaves that set (or is recycled for another post) unmounts
  * its player. GIFs loop like they do in the feed; video previews follow
- * Settings → Autoplay videos. Reduce Motion, Low Power Mode and an open Reel
- * keep every cell a still; offline, only packed GIFs move. VoiceOver gets a
+ * Settings → Autoplay videos. Reduce Motion, Low Power Mode, the data saver
+ * and an open Reel keep every cell a still; offline, only packed GIFs move. VoiceOver gets a
  * Play/Pause preview action on each animatable cell.
  *
  * Every prop beyond the original set is optional with a safe default.
@@ -352,6 +353,7 @@ export function GalleryGrid({
   // --- Live previews: which on-screen cells animate.
   const reduceMotion = useReduceMotion();
   const lowPower = useLowPowerMode();
+  const dataSaver = useDataSaver();
   // Another screen in front of the grid counts as the Reel does: with a post
   // opened from the Reel, the grid is two screens down.
   const covered = !useMediaFocused();
@@ -359,6 +361,7 @@ export function GalleryGrid({
   const gate = {
     reduceMotion,
     lowPower,
+    dataSaver,
     reelOpen,
     autoplayVideo: settings.autoplayVideo,
   };
@@ -415,13 +418,14 @@ export function GalleryGrid({
         );
     setPlaying((prev) => (sameKeys(prev, next) ? prev : next));
   };
-  // Gates changing (Reduce Motion, Low Power, the Reel, Settings, offline,
-  // blur) re-pick from what's on screen now.
+  // Gates changing (Reduce Motion, Low Power, data saver, the Reel, Settings,
+  // offline, blur) re-pick from what's on screen now.
   useEffect(() => {
     pickRef.current();
   }, [
     reduceMotion,
     lowPower,
+    dataSaver,
     reelOpen,
     settings.autoplayVideo,
     offline,
@@ -488,7 +492,7 @@ export function GalleryGrid({
         // The grid is all pictures, and a cell asks for its own when it
         // mounts: mount a screen ahead, so a flick lands on images. (Cells
         // off screen are stills; only viewable ones ever play.)
-        drawDistance={offline || lowPower ? NEAR_DRAW : winH}
+        drawDistance={offline || lowPower || dataSaver ? NEAR_DRAW : winH}
         keyExtractor={(c) => c.key}
         getItemType={(c) =>
           c.media.kind === "video" && !c.media.thumbnailUrl ? "tile" : "img"
@@ -595,9 +599,10 @@ const GalleryCellView = React.memo(function GalleryCellView({
   const src = gridSource(media, targetPx, {
     offline,
     packed: offline && isPackedPost(post.id),
+    saving: usePictureSaving(cell.key),
   });
   // Offline: the pack's files, then the image cache, then "Not in your pack".
-  const packImg = usePackImage(src?.uri, src?.placeholder);
+  const packImg = usePackImage(src?.uri, src?.placeholder, src?.other);
   const kind = kindWord(media);
   const animated = kind === "GIF" || kind === "video";
   const preview = obscured

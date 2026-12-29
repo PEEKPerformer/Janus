@@ -5,6 +5,7 @@ import * as Application from "expo-application";
  */
 import type {
   Appearance,
+  DataSaver,
   ExternalBrowser,
   FeedMix,
   FeedMode,
@@ -84,6 +85,12 @@ export const APPEARANCES: readonly ChoiceOption<Appearance>[] = [
   { id: "system", label: "System" },
   { id: "light", label: "Light" },
   { id: "dark", label: "Dark" },
+];
+
+export const DATA_SAVER: readonly ChoiceOption<DataSaver>[] = [
+  { id: "off", label: "Off" },
+  { id: "cellular", label: "On cellular" },
+  { id: "always", label: "Always" },
 ];
 
 export const LINK_HANDLING: readonly ChoiceOption<LinkHandling>[] = [

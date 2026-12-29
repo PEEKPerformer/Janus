@@ -2,6 +2,7 @@ import { useCallback, useRef } from "react";
 import { Image } from "expo-image";
 import type { ViewToken } from "@shopify/flash-list";
 
+import { useDataSaver } from "../../dataSaver";
 import { useOffline } from "../../hooks";
 import { usePaneWidth } from "../../layout";
 import { isHttpUrl } from "../../links";
@@ -54,8 +55,8 @@ export function feedRowType(
  *
  * Strictly bounded: {@link LOOKAHEAD_POSTS} past what's on screen,
  * {@link LOOKAHEAD_IN_FLIGHT} at a time, each URL once per list, and what a
- * fling has already passed is dropped. Nothing while offline or in Low Power
- * Mode, and never a picture that would be blurred. Files go to the image
+ * fling has already passed is dropped. Nothing while offline, in Low Power
+ * Mode or under the data saver, and never a picture that would be blurred. Files go to the image
  * cache's disk half, where the card's own request finds them.
  *
  * Returns a stable handler for the list's viewable items.
@@ -68,12 +69,13 @@ export function useImageLookahead(
   const width = usePaneWidth();
   const off = useOffline();
   const lowPower = useLowPowerMode();
+  const saver = useDataSaver();
   const latest = useRef({ entries, px: 0, idle: false, settings });
   latest.current = {
     entries,
     // PostCard's numbers: the compact thumb, or the card's inner width.
     px: targetPixels(compact ? COMPACT_THUMB : feedPictureWidth(width)),
-    idle: off || lowPower,
+    idle: off || lowPower || saver,
     settings,
   };
   const asked = useRef(new Set<string>());
@@ -81,6 +83,8 @@ export function useImageLookahead(
   const inFlight = useRef(0);
 
   const pump = useCallback(() => {
+    // Wi-Fi dropped to cellular with some still waiting their turn.
+    if (latest.current.idle) queue.current = [];
     while (inFlight.current < LOOKAHEAD_IN_FLIGHT && queue.current.length) {
       const uri = queue.current.shift()!;
       asked.current.add(uri);

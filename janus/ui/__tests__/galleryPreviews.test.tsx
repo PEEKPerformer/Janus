@@ -174,10 +174,11 @@ describe("galleryPlayback (pure)", () => {
     ).toBeUndefined();
   });
 
-  it("autoPreviewAllowed: Reduce Motion / Low Power / Reel → nothing; videos follow Autoplay", () => {
+  it("autoPreviewAllowed: Reduce Motion / Low Power / data saver / Reel → nothing; videos follow Autoplay", () => {
     const on = {
       reduceMotion: false,
       lowPower: false,
+      dataSaver: false,
       reelOpen: false,
       autoplayVideo: true,
     };
@@ -189,7 +190,12 @@ describe("galleryPlayback (pure)", () => {
     expect(autoPreviewAllowed("gif", { ...on, autoplayVideo: false })).toBe(
       true,
     );
-    for (const k of ["reduceMotion", "lowPower", "reelOpen"] as const)
+    for (const k of [
+      "reduceMotion",
+      "lowPower",
+      "dataSaver",
+      "reelOpen",
+    ] as const)
       expect(autoPreviewAllowed("gifVideo", { ...on, [k]: true })).toBe(false);
   });
 
