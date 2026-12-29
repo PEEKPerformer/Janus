@@ -256,6 +256,22 @@ export const DEMO_REDDIT_POSTS: Post[] = [
     thumbSeed: "janusbust",
     externalLink: JANUS_WIKI,
   }),
+  // A spoiler's text waits for you to open it (Blur spoilers).
+  {
+    ...demoPost({
+      source: "reddit",
+      instance: "www.reddit.com",
+      native: "demo30",
+      title: "I finally finished Sintel and I need to talk about the ending",
+      community: "blender",
+      author: "two_faced_fan",
+      ageMs: 100 * MIN,
+      score: 640,
+      comments: 71,
+      body: "The dragon at the end is Scales, all grown up, and she doesn't recognise him until it's too late.",
+    }),
+    isSpoiler: true,
+  },
   demoPost({
     source: "reddit",
     instance: "www.reddit.com",
@@ -350,6 +366,22 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     thumbSeed: "janusbust",
     externalLink: JANUS_WIKI,
   }),
+  // Tagged NSFW so the blur and the tag show; the picture is a landscape.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9030",
+      title: "Marked NSFW to show what the blur looks like. It's a hillside.",
+      community: "photography",
+      author: "openweb_enjoyer",
+      ageMs: 55 * MIN,
+      score: 58,
+      comments: 9,
+      thumbSeed: "hillside",
+    }),
+    isNSFW: true,
+  },
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",
