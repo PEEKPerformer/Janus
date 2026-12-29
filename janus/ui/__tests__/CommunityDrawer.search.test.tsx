@@ -2,6 +2,8 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 
 import { CommunityDrawer, JUMP_SETTLE_MS } from "../components/CommunityDrawer";
+import type { SourceAdapter } from "../../core/adapter";
+import type { JanusId } from "../../core/ids";
 import type { Community } from "../../core/model";
 import { makeAdapters, renderWithAdapters } from "./testUtils";
 
@@ -34,7 +36,7 @@ jest.mock("@shopify/flash-list", () => {
 });
 
 const user = {
-  id: "reddit:www.reddit.com:user:bob",
+  id: "reddit:www.reddit.com:user:bob" as JanusId,
   source: "reddit" as const,
   instance: "www.reddit.com",
   username: "bob",
@@ -48,11 +50,15 @@ const sub = (name: string) =>
     instance: "www.reddit.com",
     name,
     handle: `r/${name}`,
-    subscription: "subscribed",
+    subscription: "none",
   }) as unknown as Community;
 
 type Search = () => Promise<{ items: Community[] }>;
-function open(subs: Community[], search: Search = async () => ({ items: [] })) {
+function open(
+  subs: Community[],
+  search: Search = async () => ({ items: [] }),
+  setSubscription: SourceAdapter["setSubscription"] = async () => subs[0],
+) {
   const props = {
     open: true,
     onOpenChange: jest.fn(),
@@ -71,6 +77,7 @@ function open(subs: Community[], search: Search = async () => ({ items: [] })) {
         account: user,
         getSubscriptions: async () => subs,
         searchCommunities: search,
+        setSubscription,
       },
       lemmy: { searchCommunities: async () => ({ items: [] }) },
     }),
@@ -117,6 +124,39 @@ describe("CommunityDrawer search", () => {
       expect.objectContaining({ name: "linux" }),
     );
     await act(async () => {});
+  });
+
+  it("a result can be followed in place, and joins your communities", async () => {
+    const setSubscription = jest.fn(async () => sub("linuxmint"));
+    open(
+      [sub("privacy")],
+      async () => ({ items: [sub("linuxmint")] }),
+      setSubscription,
+    );
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("linux");
+    fireEvent.press(await screen.findByLabelText("Follow r/linuxmint"));
+    // Yours at once, before Reddit has answered.
+    expect(screen.getByText("Your communities")).toBeTruthy();
+    expect(screen.queryByLabelText("Follow r/linuxmint")).toBeNull();
+    await act(async () => {});
+    expect(setSubscription).toHaveBeenCalledWith(sub("linuxmint").id, true);
+  });
+
+  it("a refused follow puts the result back", async () => {
+    open(
+      [sub("privacy")],
+      async () => ({ items: [sub("linuxmint")] }),
+      async () => {
+        throw new Error("refused");
+      },
+    );
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("linux");
+    fireEvent.press(await screen.findByLabelText("Follow r/linuxmint"));
+    await act(async () => {});
+    expect(screen.getByLabelText("Follow r/linuxmint")).toBeTruthy();
+    expect(screen.queryByText("Your communities")).toBeNull();
   });
 
   it("late remote results land below the Search posts row, not above it", async () => {

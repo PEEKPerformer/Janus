@@ -93,8 +93,12 @@ export type RootStackParamList = {
   };
   /** Same content across communities/networks — every side's discussion in one view. */
   MergedDiscussion: { posts: Post[] };
-  /** Community sidebar/about (works for subreddits + Lemmy communities). */
-  CommunityAbout: { community: Community };
+  /**
+   * Community sidebar/about (works for subreddits + Lemmy communities).
+   * `offerPosts`: opened away from the community's own feed (the drawer), so
+   * the page offers a way to it.
+   */
+  CommunityAbout: { community: Community; offerPosts?: boolean };
   /** Community wiki page (Reddit only). Defaults to the wiki index. */
   Wiki: { community: Community; page?: string };
 };

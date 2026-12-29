@@ -627,7 +627,7 @@ describe("CommunityDrawer", () => {
     await settle();
   });
 
-  it("long-press → Unsubscribe confirms, calls the adapter and drops the row (D14)", async () => {
+  it("long-press → Unfollow confirms, calls the adapter and drops the row (D14)", async () => {
     const sub = lemmyCom("privacy");
     const setSubscription = jest.fn(async () => sub);
     const adapters = makeAdapters({
@@ -649,7 +649,7 @@ describe("CommunityDrawer", () => {
     );
     expect(screen.getByText("About community")).toBeTruthy();
     expect(screen.getByText("Add to custom feed…")).toBeTruthy();
-    fireEvent.press(screen.getByText("Unsubscribe"));
+    fireEvent.press(screen.getByText("Unfollow"));
     await waitFor(() =>
       expect(setSubscription).toHaveBeenCalledWith(sub.id, false),
     );

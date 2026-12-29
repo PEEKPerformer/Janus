@@ -57,7 +57,7 @@ import {
 } from "../useCommunitySearch";
 import { localMatches, returnTarget, type LocalMatch } from "../drawerSearch";
 import { useSearchField } from "../useSearchField";
-import { resolveCommunityRef } from "../communityNav";
+import { isCommunitySnapshot, resolveCommunityRef } from "../communityNav";
 import {
   backfillCommunityNsfw,
   frequentHidesNsfw,
@@ -75,6 +75,7 @@ import {
   subscribeHistory,
 } from "../../app/historyAffinity";
 import { outboxCount } from "../../app/outbox";
+import { track } from "../../app/analytics";
 import {
   addressLabel,
   removeGroup,
@@ -716,50 +717,71 @@ function CommunityDrawerImpl({
     });
   };
 
-  const unsubscribe = (sub: Community) => {
-    patch({ communityId: sub.id, subscribed: false });
-    void adapterForEntity(sub)
-      .setSubscription(sub.id, false)
-      .then(() => {
-        emitSubscriptionChanged({ communityId: sub.id, subscribed: false });
-        showToast({
-          message: `Left ${sub.handle}`,
-          action: {
-            label: "Undo",
-            onPress: () => {
-              patch({ communityId: sub.id, subscribed: true, community: sub });
-              void adapterForEntity(sub)
-                .setSubscription(sub.id, true)
-                .then(() =>
-                  emitSubscriptionChanged({
-                    communityId: sub.id,
-                    subscribed: true,
-                    community: sub,
-                  }),
-                )
-                .catch(() => {
-                  patch({ communityId: sub.id, subscribed: false });
-                  showToast({
-                    message: `Couldn't rejoin ${sub.handle}`,
-                    tone: "danger",
-                  });
-                });
-            },
-          },
-        });
-      })
-      .catch(() => {
-        patch({ communityId: sub.id, subscribed: true, community: sub });
-        showToast({ message: `Couldn't leave ${sub.handle}`, tone: "danger" });
+  /** Follow or unfollow, on the list at once and undone if it's refused. */
+  const setFollowed = async (
+    com: Community,
+    next: boolean,
+  ): Promise<boolean> => {
+    const change = (subscribed: boolean) => ({
+      communityId: com.id,
+      subscribed,
+      ...(subscribed ? { community: com } : null),
+    });
+    playHaptic("light");
+    patch(change(next));
+    track("subscribe", { source: com.source, on: next });
+    try {
+      await adapterForEntity(com).setSubscription(com.id, next);
+      emitSubscriptionChanged(change(next));
+      return true;
+    } catch {
+      patch(change(!next));
+      showToast({
+        message: `Couldn't ${next ? "follow" : "unfollow"} ${com.handle}`,
+        tone: "danger",
+      });
+      return false;
+    }
+  };
+
+  const follow = async (com: Community) => {
+    if (await setFollowed(com, true))
+      showToast({
+        message: `Following ${com.handle}`,
+        icon: "checkmark-circle",
+        tone: "success",
       });
   };
 
-  const confirmUnsubscribe = (sub: Community) => {
-    Alert.alert(`Leave ${sub.handle}?`, "You can rejoin any time.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Leave", style: "destructive", onPress: () => unsubscribe(sub) },
-    ]);
+  const unfollow = async (sub: Community) => {
+    if (await setFollowed(sub, false))
+      showToast({
+        message: `Unfollowed ${sub.handle}`,
+        action: { label: "Undo", onPress: () => void setFollowed(sub, true) },
+      });
   };
+
+  const confirmUnfollow = (sub: Community) => {
+    Alert.alert(
+      `Unfollow ${sub.handle}?`,
+      "You can follow it again any time.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Unfollow",
+          style: "destructive",
+          onPress: () => void unfollow(sub),
+        },
+      ],
+    );
+  };
+
+  /** A search result you could follow: signed in there, and not followed yet. */
+  const canFollow = (com: Community | undefined): com is Community =>
+    !!com &&
+    !subsById.has(com.id) &&
+    !isCommunitySnapshot(com) &&
+    !adapterForEntity(com).account.isGuest;
 
   const promptNewGroup = (seed?: CommunityRowData) => {
     Alert.prompt?.("New custom feed", "Name (e.g. Privacy)", async (name) => {
@@ -917,12 +939,19 @@ function CommunityDrawerImpl({
         onPress: () => hideFrequent(row),
       });
     }
+    if (canFollow(full)) {
+      items.push({
+        label: "Follow",
+        icon: "add-circle-outline",
+        onPress: () => void follow(full),
+      });
+    }
     if (sub && !adapterForEntity(sub).account.isGuest) {
       items.push({
-        label: "Unsubscribe",
+        label: "Unfollow",
         icon: "exit-outline",
         destructive: true,
-        onPress: () => confirmUnsubscribe(sub),
+        onPress: () => confirmUnfollow(sub),
       });
     }
     setMenu({ title: row.handle, items });
@@ -945,16 +974,19 @@ function CommunityDrawerImpl({
         label: pinnedIds.has(row.id) ? "Unpin" : "Pin to top",
       },
       ...(subsById.has(row.id)
-        ? [{ name: "unsubscribe", label: "Unsubscribe" }]
-        : []),
+        ? [{ name: "unfollow", label: "Unfollow" }]
+        : canFollow(full)
+          ? [{ name: "follow", label: "Follow" }]
+          : []),
       { name: "longpress", label: "More actions" },
     ],
     onAccessibilityAction: (e: AccessibilityActionEvent) => {
       const name = e.nativeEvent.actionName;
       if (name === "togglePin") togglePin(row);
-      else if (name === "unsubscribe") {
+      else if (name === "follow" && full) void follow(full);
+      else if (name === "unfollow") {
         const sub = subsById.get(row.id);
-        if (sub) confirmUnsubscribe(sub);
+        if (sub) confirmUnfollow(sub);
       } else if (name === "longpress") openRowMenu(row, full, isFrequent);
     },
     // No "long press" hint: the actions rotor already offers every action (A26).
@@ -1612,6 +1644,14 @@ function CommunityDrawerImpl({
                   tone={isPinned ? "accent" : "tertiary"}
                   selected={isPinned}
                   onPress={() => togglePin(com)}
+                />
+              ) : canFollow(com) ? (
+                <IconButton
+                  icon="add-circle-outline"
+                  label={`Follow ${com.handle}`}
+                  size="sm"
+                  tone="accent"
+                  onPress={() => void follow(com)}
                 />
               ) : undefined
             }

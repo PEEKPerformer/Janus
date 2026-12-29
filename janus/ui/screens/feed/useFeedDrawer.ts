@@ -122,7 +122,10 @@ export function useFeedDrawer({
       planeMode: () => navigation.navigate("PlaneMode"),
       searchScreen: (q: string) => navigation.navigate("Search", { query: q }),
       about: (c: Community) =>
-        navigation.navigate("CommunityAbout", { community: c }),
+        navigation.navigate("CommunityAbout", {
+          community: c,
+          offerPosts: true,
+        }),
     }),
     [navigation],
   );

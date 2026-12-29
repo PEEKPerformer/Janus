@@ -23,9 +23,13 @@ import type { SettingsPatch } from "../../SettingsContext";
 import type { Community, Post } from "../../../core/model";
 
 jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
-jest.mock("../../../app/subscriptionEvents", () => ({
-  emitSubscriptionChanged: jest.fn(),
-}));
+jest.mock("../../../app/subscriptionEvents", () => {
+  const actual = jest.requireActual("../../../app/subscriptionEvents");
+  return {
+    ...actual,
+    emitSubscriptionChanged: jest.fn(actual.emitSubscriptionChanged),
+  };
+});
 jest.mock("../../../app/outbox", () => ({
   drainOutbox: jest.fn(async () => {}),
   outboxCount: jest.fn(() => 1),
@@ -125,6 +129,20 @@ describe("useCommunityFollow", () => {
       message: "Couldn't follow technology",
       tone: "danger",
     });
+  });
+
+  it("hears a follow made on another screen", () => {
+    const { result } = renderHook(() =>
+      useCommunityFollow(community, signedIn()),
+    );
+    act(() =>
+      emitSubscriptionChanged({ communityId: "other", subscribed: true }),
+    );
+    expect(result.current.following).toBe(false);
+    act(() =>
+      emitSubscriptionChanged({ communityId: community.id, subscribed: true }),
+    );
+    expect(result.current.following).toBe(true);
   });
 
   it("re-seeds when the community's subscription changes", () => {

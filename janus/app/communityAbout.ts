@@ -27,3 +27,22 @@ export function cachedCommunity(id: JanusId): Community | null {
 export function rememberCommunity(c: Community): void {
   COMMUNITY_ABOUT_CACHE.write(communityAboutKey(c.id), c, Date.now());
 }
+
+/**
+ * You followed or left it: the stored copy says so too, or the next tap on its
+ * name would open with the old answer. Its age is kept.
+ */
+export function patchCachedSubscription(id: string, subscribed: boolean): void {
+  const now = Date.now();
+  const hit = COMMUNITY_ABOUT_CACHE.read<Community>(
+    communityAboutKey(id),
+    now,
+    COMMUNITY_ABOUT_TTL_MS,
+  );
+  if (!hit) return;
+  COMMUNITY_ABOUT_CACHE.write(
+    communityAboutKey(id),
+    { ...hit.value, subscription: subscribed ? "subscribed" : "none" },
+    now - hit.ageMs,
+  );
+}

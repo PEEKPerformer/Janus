@@ -1,4 +1,5 @@
 import type { Community } from "../core/model";
+import { patchCachedSubscription } from "./communityAbout";
 
 /**
  * A tiny process-wide "your subscriptions changed" signal.
@@ -25,6 +26,7 @@ const listeners = new Set<Listener>();
 
 /** Announce a follow/unfollow. Call after the adapter call succeeded. */
 export function emitSubscriptionChanged(change: SubscriptionChange): void {
+  patchCachedSubscription(change.communityId, change.subscribed);
   for (const fn of Array.from(listeners)) {
     try {
       fn(change);
