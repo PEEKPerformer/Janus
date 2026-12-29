@@ -46,6 +46,33 @@ export function buildCommentTree(flat: Comment[]): CommentNode[] {
   return roots;
 }
 
+/**
+ * `next`, with each row that says the same as one in `prev` replaced by that
+ * one. Flattening makes every row anew, so folding one comment would have the
+ * list draw all of them again.
+ */
+export function keepSameRows(
+  prev: readonly VisibleComment[],
+  next: VisibleComment[],
+): VisibleComment[] {
+  const key = (v: VisibleComment) =>
+    v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id;
+  const had = new Map(prev.map((v) => [key(v), v]));
+  return next.map((v) => {
+    const old = had.get(key(v));
+    return old &&
+      old.comment === v.comment &&
+      old.depth === v.depth &&
+      old.descendantCount === v.descendantCount &&
+      old.hasChildren === v.hasChildren &&
+      old.collapsed === v.collapsed &&
+      old.loadMore === v.loadMore &&
+      old.continuation === v.continuation
+      ? old
+      : v;
+  });
+}
+
 /** Total comment count in a forest. */
 export function countComments(forest: CommentNode[]): number {
   let n = 0;
@@ -108,6 +135,80 @@ export function hangContinuation(
     return true;
   }
   return false;
+}
+
+/**
+ * How many of each comment's replies are missing from `comments`, for a
+ * source that only says how many a comment has in all (Lemmy's
+ * `child_count`). Each missing reply counts once, against the deepest loaded
+ * comment it is known to be under, so a gap shows where it is and not again
+ * on every comment above it.
+ */
+export function missingReplies(
+  comments: readonly Comment[],
+): Map<JanusId, number> {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const parentOf = (c: Comment) =>
+    c.parentId === c.id ? undefined : c.parentId && byId.get(c.parentId);
+  const loaded = new Map<JanusId, number>();
+  for (const c of comments) {
+    // Bounded: malformed federated data can name parents in a circle.
+    let up = parentOf(c);
+    for (let hops = 0; up && hops < 200; up = parentOf(up), hops++)
+      loaded.set(up.id, (loaded.get(up.id) ?? 0) + 1);
+  }
+  const short = (c: Comment) =>
+    Math.max(0, c.childCount - (loaded.get(c.id) ?? 0));
+  const out = new Map<JanusId, number>();
+  for (const c of comments) if (short(c)) out.set(c.id, short(c));
+  for (const c of comments) {
+    const parent = parentOf(c);
+    const n = short(c);
+    if (n && parent) out.set(parent.id, (out.get(parent.id) ?? 0) - n);
+  }
+  for (const [id, n] of out) if (n <= 0) out.delete(id);
+  return out;
+}
+
+/**
+ * Comments in `shown` whose "load more" has nothing left behind it once
+ * `answer` is in: the ones it brought back without a row of their own.
+ *
+ * Lemmy and Reddit's app API say on every comment what they left out of it,
+ * but Reddit's JSON sends the comments above a linked one with only the
+ * reply on the way there, and doesn't mention the others. So a Reddit row
+ * also has to have got what it promised: the replies it names, or as many
+ * new ones as it counted.
+ */
+export function filledRows(
+  answer: readonly Comment[],
+  shown: ReadonlyMap<string, Comment>,
+): JanusId[] {
+  const byId = new Map(answer.map((c) => [c.id, c]));
+  const has = (native: string) =>
+    answer.some((c) => c.id.endsWith(`:${native}`));
+  const came = new Map<JanusId, number>();
+  for (const c of answer) {
+    if (shown.has(c.id)) continue;
+    // Bounded: malformed federated data can name parents in a circle.
+    let up = c.parentId;
+    for (let hops = 0; up && hops < 200; up = byId.get(up)?.parentId, hops++)
+      came.set(up, (came.get(up) ?? 0) + 1);
+  }
+  const kept = (c: Comment, ref: LoadMoreRef) => {
+    if (ref.kind === "lemmy-subtree" || ref.kind === "lemmy-roots") return true;
+    if (ref.kind === "reddit")
+      return (
+        ref.childIds.length > 0 && ref.childIds.every((id) => has(`t1_${id}`))
+      );
+    return ref.missingCount > 0 && (came.get(c.id) ?? 0) >= ref.missingCount;
+  };
+  return answer
+    .filter((c) => {
+      const ref = shown.get(c.id)?.loadMore;
+      return ref && !c.loadMore && kept(c, ref);
+    })
+    .map((c) => c.id);
 }
 
 /**

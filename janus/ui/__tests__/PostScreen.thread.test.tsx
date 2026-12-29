@@ -330,7 +330,7 @@ describe("find in thread (T19)", () => {
 });
 
 describe("focus + posting feedback (T25 / W32)", () => {
-  it("toasts when the deep-linked comment isn't in the loaded thread", async () => {
+  it("toasts when the deep-linked comment is nowhere to be found", async () => {
     renderPost(worldPost, {
       adapters: makeAdapters({
         lemmy: { getComments: async () => ({ items: comments }) },
@@ -338,7 +338,7 @@ describe("focus + posting feedback (T25 / W32)", () => {
       params: { focusCommentId: "lemmy:lemmy.world:comment:999999" },
     });
     expect(
-      await screen.findByText("That comment isn't in the loaded thread"),
+      await screen.findByText("That comment was deleted or removed"),
     ).toBeTruthy();
   });
 
@@ -382,7 +382,7 @@ describe("focus + posting feedback (T25 / W32)", () => {
       { timeout: 2000 },
     );
     expect(
-      screen.queryByText("That comment isn't in the loaded thread"),
+      screen.queryByText("That comment was deleted or removed"),
     ).toBeNull();
   });
 

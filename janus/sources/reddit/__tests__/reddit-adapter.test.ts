@@ -104,6 +104,16 @@ describe("RedditAdapter", () => {
     expect(page.items[1].parentId).toBe(page.items[0].id); // c200 under c100
   });
 
+  it("the post a thread came with answers the next getPost, once", async () => {
+    const { adapter, urls } = fixtureAdapter();
+    const id = rid("post", "t3_abc100");
+    await adapter.getComments(id, {});
+    expect((await adapter.getPost(id)).commentCount).toBe(42);
+    expect(urls).toHaveLength(1);
+    await adapter.getPost(id);
+    expect(urls).toHaveLength(2);
+  });
+
   it("vote without auth throws a typed NotAuthenticatedError (no UI side effect)", async () => {
     const { adapter } = fixtureAdapter({ guest: true });
     await expect(

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import type { VisibleComment } from "../../core/comment-tree";
 import type { JanusId } from "../../core/ids";
@@ -40,6 +41,7 @@ import { chipLabelFor, type AiTreatment } from "../../app/aiLensPolicy";
 import { AiLensChip, aiChipInk } from "./AiLensChip";
 import { longEnoughToJudge } from "../aiPrefetch";
 import { userColor } from "../userColors";
+import { useVotePop } from "../useVotePop";
 
 /** Indent levels before depth stops adding margin (rails still change colour). */
 export const MAX_INDENT = 8;
@@ -415,6 +417,7 @@ export const CommentItem = React.memo(function CommentItem({
         : t.colors.textTertiary;
   // In action-bar mode the VoteControl already shows the score.
   const showMetaScore = !(showActionBar && canVote);
+  const votePop = useVotePop(comment.id, vote);
 
   // --- VoiceOver -----------------------------------------------------------
   const a11yLabel = commentA11yLabel({
@@ -688,24 +691,35 @@ export const CommentItem = React.memo(function CommentItem({
             accessibilityLabel="pinned"
           />
         ) : null}
+        {showMetaScore ? (
+          <Animated.View style={[styles.score, votePop]}>
+            <Text
+              style={[
+                t.type.small,
+                {
+                  color: scoreColor,
+                  fontWeight: "600",
+                  opacity: votePending ? 0.55 : 1,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {vote === Vote.Down ? "↓" : "↑"}{" "}
+              {comment.scoreHidden ? "•" : compactNumber(score)}
+            </Text>
+          </Animated.View>
+        ) : null}
         <Text
           style={[
             t.type.small,
-            { color: t.colors.textTertiary, marginLeft: 6, flexShrink: 0 },
+            {
+              color: t.colors.textTertiary,
+              marginLeft: showMetaScore ? 0 : 6,
+              flexShrink: 0,
+            },
           ]}
           numberOfLines={1}
         >
-          {showMetaScore ? (
-            <Text
-              style={{
-                color: scoreColor,
-                fontWeight: "600",
-                opacity: votePending ? 0.55 : 1,
-              }}
-            >
-              {comment.scoreHidden ? "↑ •" : `↑ ${compactNumber(score)}`}
-            </Text>
-          ) : null}
           {showMetaScore ? " · " : ""}
           {relativeTime(comment.createdAt)}
           {edited ? " · edited" : ""}
@@ -923,6 +937,7 @@ export const CommentItem = React.memo(function CommentItem({
               target="comment"
               allowDownvote={allowDownvote}
               pending={votePending}
+              itemKey={comment.id}
               onVote={(next) => onVote!(comment, next)}
             />
           ) : null}
@@ -1048,6 +1063,7 @@ const styles = StyleSheet.create({
   },
   barBtn: { minHeight: 32 },
   aiChip: { marginLeft: 0, marginRight: 6 },
+  score: { marginLeft: 6, flexShrink: 0 },
   badge: {
     marginLeft: 6,
     borderWidth: StyleSheet.hairlineWidth,

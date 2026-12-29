@@ -209,7 +209,26 @@ export type LoadMoreRef =
        */
       shownRoots?: string[];
     }
-  | { kind: "lemmy-subtree"; parentId: number; depth: number }
+  /** A Lemmy comment's replies: everything under `parentId` is read again. */
+  | {
+      kind: "lemmy-subtree";
+      parentId: number;
+      depth: number;
+      /** How many of them the server counted but didn't send. */
+      missingCount?: number;
+    }
+  /**
+   * More of a Lemmy thread's root comments: Lemmy sends 300 comments of a
+   * thread at most, but its flat, paged list goes on. `page` is the next one
+   * to ask for; `shown` the native ids of the roots already loaded.
+   */
+  | {
+      kind: "lemmy-roots";
+      page: number;
+      shown: number[];
+      sort?: string;
+      depth: number;
+    }
   | { kind: "count-only"; missingCount: number; depth: number }
   /**
    * A "N more replies" / "more comments" stub read off Reddit's web pages

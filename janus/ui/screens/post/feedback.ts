@@ -5,12 +5,37 @@
  */
 import type { SourceKind } from "../../../core/ids";
 import { showToast } from "../../components/Toast";
+import { rateLimitInfo } from "../../feedFailures";
+import { spokenQuantity } from "../../format";
 
 export const toastSuccess = (message: string) =>
   showToast({ message, icon: "checkmark-circle", tone: "success" });
 
 export const toastInfo = (message: string) =>
   showToast({ message, icon: "information-circle-outline" });
+
+/** A pull-to-refresh failed with the thread still on screen. */
+export function toastRefreshFailed(error: unknown, retry: () => void): void {
+  const limited = rateLimitInfo(error);
+  if (limited) {
+    // No Retry: asking again now would only extend the wait.
+    const wait = limited.retryAfterSeconds
+      ? `about ${spokenQuantity(Math.ceil(limited.retryAfterSeconds / 60), "minute")}`
+      : "a minute";
+    showToast({
+      message: `Rate-limited by the server. Try again in ${wait}.`,
+      icon: "hourglass-outline",
+      tone: "warning",
+    });
+    return;
+  }
+  showToast({
+    message: "Couldn't refresh. Showing earlier comments.",
+    icon: "cloud-offline-outline",
+    tone: "danger",
+    action: { label: "Retry", onPress: retry },
+  });
+}
 
 /** Kept locally, sends later (offline / connectivity). */
 export const toastQueued = (message: string) =>

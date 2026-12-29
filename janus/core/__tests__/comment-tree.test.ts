@@ -1,9 +1,11 @@
 import {
   buildCommentTree,
   countComments,
+  filledRows,
   flattenVisible,
   hangContinuation,
   loadMoreKey,
+  missingReplies,
   type CommentNode,
 } from "../comment-tree";
 import type { Comment, LoadMoreRef } from "../model";
@@ -161,6 +163,47 @@ describe("flattenVisible", () => {
   });
 });
 
+describe("missingReplies (a source that only counts)", () => {
+  const counted = (n: string, childCount: number, parent?: Comment) => ({
+    ...cmt(n, parent?.id),
+    childCount,
+  });
+  const named = (comments: Comment[]) =>
+    Object.fromEntries(
+      [...missingReplies(comments)].map(([id, n]) => [
+        comments.find((c) => c.id === id)!.dedupKey,
+        n,
+      ]),
+    );
+
+  it("counts each missing reply once, on the deepest comment it's under", () => {
+    // a has 9 in all; b is loaded with 2 of its 5, c with none of its 1.
+    const a = counted("a", 9);
+    const b = counted("b", 5, a);
+    const b1 = counted("b1", 0, b);
+    const b2 = counted("b2", 1, b);
+    const c = counted("c", 1, a);
+    // b lacks 2 of its own besides b2's one; a lacks 9 - (b, b1, b2, c) - 4.
+    expect(named([a, b, b1, b2, c])).toEqual({ a: 1, b: 2, b2: 1, c: 1 });
+  });
+
+  it("is empty when everything came, whatever order it came in", () => {
+    const a = counted("a", 2);
+    const b = counted("b", 1, a);
+    const c = counted("c", 0, b);
+    expect(named([c, b, a])).toEqual({});
+    // More loaded than counted (a reply of your own): not a gap either.
+    expect(named([{ ...a, childCount: 1 }, b, c])).toEqual({});
+  });
+
+  it("survives comments that name each other as parents", () => {
+    const a = counted("a", 3);
+    const b = counted("b", 3, a);
+    (a as { parentId?: typeof b.id }).parentId = b.id;
+    expect(() => missingReplies([a, b])).not.toThrow();
+  });
+});
+
 describe("continuations (more comments at a level)", () => {
   const rest: LoadMoreRef = { kind: "count-only", missingCount: 40, depth: 0 };
   const replies: LoadMoreRef = {
@@ -268,5 +311,66 @@ describe("continuations (more comments at a level)", () => {
     // No comment at that level: nothing to hang it on.
     expect(hangContinuation(flat, { ...rest, depth: 2 })).toBe(false);
     expect(hangContinuation([], rest)).toBe(false);
+  });
+});
+
+describe("filledRows: a comment's row after an answer brought it again", () => {
+  const having = (c: Comment, loadMore?: LoadMoreRef): Comment => ({
+    ...c,
+    loadMore,
+  });
+  const shownAs = (...cs: Comment[]) => new Map(cs.map((c) => [c.id, c]));
+  const a = cmt("t1_a");
+  const b = cmt("t1_b", a.id);
+  const c = cmt("t1_c", b.id);
+  const lemmy: LoadMoreRef = {
+    kind: "lemmy-subtree",
+    parentId: 1,
+    depth: 1,
+    missingCount: 5,
+  };
+
+  it("Lemmy: goes unless the answer says there's more", () => {
+    const shown = shownAs(having(a, lemmy));
+    // Fewer came than were counted: the others are removed.
+    expect(filledRows([a, b], shown)).toEqual([a.id]);
+    expect(
+      filledRows([having(a, { ...lemmy, missingCount: 4 }), b], shown),
+    ).toEqual([]);
+    // It had no row, or isn't on screen.
+    expect(filledRows([a, b], shownAs(a))).toEqual([]);
+    expect(filledRows([a, b], shownAs())).toEqual([]);
+  });
+
+  it("Reddit's JSON sends one reply and keeps quiet about the others", () => {
+    const named = (...childIds: string[]): LoadMoreRef => ({
+      kind: "reddit",
+      childIds,
+      depth: 1,
+    });
+    // b was asked for, and brought its own reply c.
+    expect(filledRows([a, b, c], shownAs(having(a, named("b", "x"))))).toEqual(
+      [],
+    );
+    expect(filledRows([a, b, c], shownAs(having(a, named("b"))))).toEqual([
+      a.id,
+    ]);
+    // "Continue this thread" names none.
+    expect(filledRows([a, b], shownAs(having(a, named())))).toEqual([]);
+  });
+
+  it("a row that only counts goes once as many new ones came", () => {
+    const counted = (missingCount: number): LoadMoreRef => ({
+      kind: "reddit-gql",
+      cursor: "x",
+      missingCount,
+      depth: 1,
+    });
+    const answer = [a, b, c];
+    expect(filledRows(answer, shownAs(having(a, counted(3))))).toEqual([]);
+    expect(filledRows(answer, shownAs(having(a, counted(2))))).toEqual([a.id]);
+    // b was there already: one is still to come.
+    expect(filledRows(answer, shownAs(having(a, counted(2)), b))).toEqual([]);
+    expect(filledRows(answer, shownAs(having(a, counted(0))))).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import type { GqlOpName } from "./operations";
 import {
   gqlComments,
   gqlCommentsByIds,
+  gqlConversation,
   gqlMoreComments,
 } from "./reads/comments";
 import {
@@ -85,6 +86,7 @@ export const GQL_READS = {
   postsByIds: gqlPostsByIds,
   comments: gqlComments,
   moreComments: gqlMoreComments,
+  conversation: gqlConversation,
   commentsByIds: gqlCommentsByIds,
   community: gqlCommunity,
   communityIcons: gqlCommunityIcons,

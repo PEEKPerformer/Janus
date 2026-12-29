@@ -27,7 +27,9 @@ export function moreLabel(ref: LoadMoreRef, continuation = false): string {
           ref.kind === "reddit-page" ||
           ref.kind === "reddit-gql"
         ? ref.missingCount
-        : 0;
+        : ref.kind === "lemmy-subtree"
+          ? (ref.missingCount ?? 0)
+          : 0;
   const [one, many] = continuation
     ? ["comment", "comments"]
     : ["reply", "replies"];

@@ -172,6 +172,10 @@ export function useCachedAsync<T>(
 
     [],
   );
+  const boot = useRef<{ key: string | null; hit: typeof initial } | null>({
+    key: cacheKey,
+    hit: initial,
+  });
   // The value is tagged with the key it belongs to: on a key change (another
   // account set's bell count, another user's profile) the previous key's
   // value must never show — not even for the render before the effect runs.
@@ -209,10 +213,18 @@ export function useCachedAsync<T>(
       return;
     }
     let cancelled = false;
-    // Surface any cached value for the (possibly new) key right away.
-    const cached = cache.read<T>(cacheKey, Date.now(), ttlMs);
+    // Surface any cached value for the (possibly new) key right away. What
+    // this very mount already read and painted is reused: reading it again
+    // would parse the whole value twice, and hand every row an equal but new
+    // object to draw again, just as the screen slides in.
+    const first = boot.current;
+    boot.current = null;
+    const cached =
+      first?.key === cacheKey
+        ? first.hit
+        : cache.read<T>(cacheKey, Date.now(), ttlMs);
     if (cached) {
-      setData(cached.value, cacheKey);
+      if (cached !== first?.hit) setData(cached.value, cacheKey);
       setLoading(false);
       setStale(!cached.fresh);
     } else {

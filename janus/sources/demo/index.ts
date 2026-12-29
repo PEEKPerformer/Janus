@@ -66,6 +66,7 @@ import {
   recordVisit,
   flushThreadVisits,
 } from "../../app/threadVisits";
+import { addThreadExtras } from "./threadExtras";
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -1780,10 +1781,11 @@ export function createDemoLemmyAdapter(instance: string): SourceAdapter {
   // The fixtures are lemmy.world posts. An adapter for any other instance
   // serves none of them — otherwise every community shows up twice (once
   // per instance) and posts carry an instance their adapter isn't on.
-  return new DemoAdapter(
-    "lemmy",
-    instance,
-    instance === DEMO_LEMMY_INSTANCE ? DEMO_LEMMY_POSTS : [],
+  if (instance !== DEMO_LEMMY_INSTANCE)
+    return new DemoAdapter("lemmy", instance, []);
+  return addThreadExtras(
+    new DemoAdapter("lemmy", instance, DEMO_LEMMY_POSTS),
+    DEMO_COMMANDS,
   );
 }
 

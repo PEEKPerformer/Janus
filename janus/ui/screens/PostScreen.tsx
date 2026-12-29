@@ -79,6 +79,7 @@ import { popularEmojiFor } from "../emojiPopular";
 import { quoteBlock } from "../markdownEditor";
 
 import { useThreadComments } from "./post/useThreadComments";
+import { useFocusedComment } from "./post/useFocusedComment";
 import { useThreadNavigation } from "./post/useThreadNavigation";
 import { isOwnAuthor } from "./post/ownership";
 import { useThreadVisit } from "./post/useThreadVisit";
@@ -97,7 +98,9 @@ import { PostHeader, type PostHeaderActions } from "./post/PostHeader";
 import { CommentsToolbar } from "./post/CommentsToolbar";
 import { ThreadSearchBar } from "./post/ThreadSearchBar";
 import { ThreadBanners } from "./post/ThreadBanners";
+import { ConversationBar } from "./post/ConversationBar";
 import { JumpFab } from "./post/JumpFab";
+import { FoldRow, useFoldMotion } from "./post/foldMotion";
 import {
   CommentRow,
   LoadMoreCell,
@@ -121,8 +124,29 @@ type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 /** Stable default, so memoized header callbacks don't churn. */
 const NO_COMPANIONS: Post[] = [];
 
+const rowKeyOf = (v: ThreadRow): string =>
+  v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id;
+
 /** How long a focused / freshly-posted comment keeps its tint. */
 const FLASH_MS = 2000;
+
+/**
+ * `post` as it is now, from a refresh. The community and pictures stay the
+ * copy's on screen: they don't change, and the listing it was opened from
+ * can know more of them (icons, sizes) than the thread's answer does.
+ */
+function withNews(post: Post, latest: Post): Post {
+  return {
+    ...latest,
+    community: post.community,
+    ...(post.media.length > 0 &&
+      latest.editedAt === post.editedAt && {
+        media: post.media,
+        thumbnail: post.thumbnail,
+        openGraph: post.openGraph,
+      }),
+  };
+}
 
 export function PostScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
@@ -138,7 +162,8 @@ export function PostScreen({ route, navigation }: Props) {
   const { adapters, adapterForEntity, requestLogin } = useAdapters();
   // A post from Reddit's search page is only a title, counts and a thumbnail
   // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
-  // show it in place. Offline or on failure the partial stays.
+  // show it in place. Offline or on failure the partial stays. A
+  // pull-to-refresh replaces it too (onRefreshed).
   const [completed, setCompleted] = useState<Post | null>(null);
   useEffect(() => {
     if (routePost.ext?.source !== "reddit" || !routePost.ext.partial) return;
@@ -197,9 +222,13 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   // --- Data -------------------------------------------------------------------
+  const onRefreshed = useRef<() => void>(() => {});
+  const beforeInsert = useRef<() => void>(() => {});
   const thread = useThreadComments({
     post,
     adapter,
+    beforeInsert: () => beforeInsert.current(),
+    onRefreshed: () => onRefreshed.current(),
     defaultSortSetting: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
     collapseAutoModerator: settings.collapseAutoModerator,
@@ -215,14 +244,14 @@ export function PostScreen({ route, navigation }: Props) {
     () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
     [thread.visible, pendingReplies, thread.byId],
   );
-  const { addComments } = thread;
+  const { addPosted } = thread;
   useEffect(
     () =>
       onOutboxCommentSent(({ entry, created }) => {
         if (entry.action.kind === "comment" && entry.action.postId === post.id)
-          addComments([created]);
+          addPosted(created);
       }),
-    [post.id, addComments],
+    [post.id, addPosted],
   );
   // Queued votes show as pending on their controls; re-render rows on change.
   const outboxV = useOutboxVersion();
@@ -248,6 +277,12 @@ export function PostScreen({ route, navigation }: Props) {
       if (row && !row.loadMore && !row.pending) focusComment(row.comment.id);
     },
   });
+  const {
+    motion: fold,
+    prepare: prepareFold,
+    onCommit: onListCommit,
+  } = useFoldMotion(nav.listRef, rows, rowKeyOf);
+  beforeInsert.current = prepareFold;
   // "Your Janus": every thread opened (feed, deep link, profile, search…),
   // the distance scrolled through it and the comments that came into view.
   useEffect(() => notePostOpened(post.source), [post.id]);
@@ -339,6 +374,26 @@ export function PostScreen({ route, navigation }: Props) {
     [post, setPostBody],
   );
   const shownPost = editedPost ?? post;
+  // The score, the count, a lock or the author's edit: pulling down brings
+  // the post's own news too, once the comments' has landed. If it doesn't
+  // load, the comments still did.
+  onRefreshed.current = () => {
+    adapter
+      .getPost(post.id)
+      .then((latest) => {
+        // A search result again (its page was all that answered) knows less.
+        if (latest.ext.source === "reddit" && latest.ext.partial) return;
+        setCompleted(withNews(post, latest));
+        setEditedPost(null);
+      })
+      .catch(() => {});
+  };
+  // The body has its own state (an edit replaces it), so hand it a whole
+  // post's, or a refreshed one's.
+  const { body } = post;
+  useEffect(() => {
+    if (body !== routePost.body) setPostBody(body.text);
+  }, [body]);
   const enableArchiveRecovery = useCallback(
     () => set({ archiveRecovery: true }),
     [set],
@@ -351,6 +406,20 @@ export function PostScreen({ route, navigation }: Props) {
     enableArchiveRecovery,
     requestLogin,
   });
+
+  // Fresh comments carry your settled votes; leaving puts the others, your
+  // replies and your edits into the copy the thread reopens from.
+  const { forgetOld, changes: commentChanges } = commentActions;
+  const { networkLoads, error: loadError, data: page } = thread.comments;
+  const { updateCopies } = thread;
+  useEffect(() => {
+    // One that failed left the earlier comments up, from before your votes.
+    if (networkLoads > 0 && !loadError && page)
+      updateCopies(forgetOld(page.items));
+  }, [networkLoads]);
+  const onLeave = useRef<() => void>(() => {});
+  onLeave.current = () => thread.keepChanges(commentChanges());
+  useEffect(() => () => onLeave.current(), []);
 
   // Offline cue: say what this thread IS (a plane-mode pack / cached copy)
   // instead of looking mysteriously frozen.
@@ -412,73 +481,41 @@ export function PostScreen({ route, navigation }: Props) {
     },
     [thread.byId, thread.collapsed, thread.expand, nav.indexById, nav.scrollTo],
   );
-  const revealRef = useRef(revealComment);
-  revealRef.current = revealComment;
   useEffect(() => {
     const p = pendingFocus.current;
     if (!p) return;
     const idx = nav.indexById.get(p.id);
-    if (idx == null) return;
+    if (idx == null) {
+      // It arrived under a comment that's folded.
+      if (thread.byId.has(p.id)) thread.expand(ancestorIds(p.id, thread.byId));
+      return;
+    }
     pendingFocus.current = null;
     nav.scrollTo(idx, p.viewPosition);
     setFlashId(p.id);
-  }, [nav.indexById, nav.scrollTo]);
+  }, [nav.indexById, nav.scrollTo, thread.byId, thread.expand]);
 
-  // Inbox deep-link: scroll to (and tint) the comment the notification was
-  // about. If it isn't in the loaded thread, say so instead of ignoring it.
-  // A thread opened before paints its CACHED copy first — which predates the
-  // reply you were notified about — so a miss only counts once a network load
-  // has settled (forcing one if the fresh cache would skip the network).
-  const focusDone = useRef(false);
-  const focusRefetched = useRef(false);
-  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (focusTimer.current) clearTimeout(focusTimer.current);
-    },
-    [],
+  // Opened at one comment (an inbox reply, a profile's comment, a watch hit).
+  // Keyed on the params themselves, so asking for the same one again works.
+  const focusRequest = useMemo(
+    () => (focusCommentId ? { id: focusCommentId } : null),
+    [route.params],
   );
-  const {
-    data: commentsData,
-    loading: commentsLoading,
-    revalidating: commentsRevalidating,
-    stale: commentsStale,
-    networkLoads: commentsNetworkLoads,
-  } = thread.comments;
-  const { refresh: refreshThread } = thread;
-  useEffect(() => {
-    if (!focusCommentId || focusDone.current) return;
-    if (!commentsData || commentsLoading) return;
-    if (thread.byId.has(focusCommentId)) {
-      focusDone.current = true;
-      focusTimer.current = setTimeout(
-        () => revealRef.current(focusCommentId),
-        400,
-      );
-      return;
-    }
-    if (commentsNetworkLoads === 0) {
-      // Only the cached copy so far. A stale one is already refetching; a
-      // fresh one would skip the network — force one load.
-      if (!commentsStale && !commentsRevalidating && !focusRefetched.current) {
-        focusRefetched.current = true;
-        refreshThread();
-      }
-      return;
-    }
-    if (commentsRevalidating) return;
-    focusDone.current = true;
-    toastInfo("That comment isn't in the loaded thread");
-  }, [
-    focusCommentId,
-    commentsData,
-    commentsLoading,
-    commentsRevalidating,
-    commentsStale,
-    commentsNetworkLoads,
-    thread.byId,
-    refreshThread,
-  ]);
+  const { finding } = useFocusedComment({
+    request: focusRequest,
+    thread,
+    reveal: revealComment,
+  });
+  const { closeConversation } = thread;
+  const showFullThread = useCallback(() => {
+    playHaptic("selection");
+    closeConversation();
+    announce("Showing the full thread");
+  }, [closeConversation]);
+  // One conversation and the thread are two lists (see the FlashList's key),
+  // each starting at its top.
+  const alone = thread.conversation !== null;
+  useEffect(() => onScrollY(0), [alone, onScrollY]);
 
   const justPosted = useRef(false);
   const composer = useComposer({
@@ -487,7 +524,7 @@ export function PostScreen({ route, navigation }: Props) {
     replyBlockedReason,
     requestLogin,
     onPosted: (created: Comment) => {
-      thread.addComments([created]);
+      thread.addPosted(created);
       // W32: land on the new comment and flash it.
       pendingFocus.current = { id: created.id, viewPosition: 0.3 };
       justPosted.current = true;
@@ -514,26 +551,29 @@ export function PostScreen({ route, navigation }: Props) {
   // --- Comment-level navigation ---------------------------------------------------
   const toggleCollapse = useCallback(
     (id: JanusId) => {
-      if (!thread.collapsed.has(id)) {
-        // T9: collapsing a comment you've scrolled into brings its header back.
-        const idx = nav.indexById.get(id);
-        if (idx != null) nav.correctAfterCollapse(idx);
-        playHaptic("light");
-      }
+      // T9: collapsing a comment you've scrolled into brings its header back.
+      // That scroll is the motion then; otherwise the rows below slide.
+      const idx = nav.indexById.get(id);
+      const scrolled =
+        !thread.collapsed.has(id) &&
+        idx != null &&
+        nav.correctAfterCollapse(idx);
+      if (!scrolled) prepareFold();
+      playHaptic("light");
       thread.toggleCollapsed(id);
     },
-    [thread, nav],
+    [thread, nav, prepareFold],
   );
   const collapseThread = useCallback(
     (c: Comment) => {
       const up = ancestorIds(c.id, thread.byId);
       const rootId = (up.length ? up[up.length - 1] : c.id) as JanusId;
       const idx = nav.indexById.get(rootId);
+      if (idx == null || !nav.correctAfterCollapse(idx)) prepareFold();
       thread.setCollapsedFor(rootId, true);
-      if (idx != null) nav.scrollTo(idx, 0);
       playHaptic("light");
     },
-    [thread, nav],
+    [thread, nav, prepareFold],
   );
   const openProfile = useCallback(
     (c: Comment) =>
@@ -853,6 +893,15 @@ export function PostScreen({ route, navigation }: Props) {
     ],
   );
 
+  const renderRow = useCallback(
+    (row: { item: ThreadRow }) => (
+      <FoldRow rowKey={rowKeyOf(row.item)} motion={fold}>
+        {renderItem(row)}
+      </FoldRow>
+    ),
+    [renderItem, fold],
+  );
+
   // A5: find next/previous moves VoiceOver to the match (not while typing).
   const focusNextMatch = useRef(false);
   const { currentMatchId: matchId, gotoMatch } = search;
@@ -1097,10 +1146,6 @@ export function PostScreen({ route, navigation }: Props) {
     (v: ThreadRow) => (v.pending ? "pending" : v.loadMore ? "more" : "comment"),
     [],
   );
-  const keyExtractor = useCallback(
-    (v: ThreadRow) => (v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id),
-    [],
-  );
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
@@ -1137,26 +1182,35 @@ export function PostScreen({ route, navigation }: Props) {
         onFollowSeries={series.follow}
         onDismissSeries={series.dismiss}
       />
+      <ConversationBar
+        state={finding ? "finding" : alone ? "shown" : null}
+        onShowThread={showFullThread}
+      />
       <View style={styles.fill}>
         <FlashList
+          // Swapping one for the other in place would have the list hunt for
+          // the comment you were on and scroll to wherever it went.
+          key={alone ? "conversation" : "thread"}
           ref={nav.listRef}
           data={rows}
-          keyExtractor={keyExtractor}
+          keyExtractor={rowKeyOf}
           getItemType={getItemType}
-          extraData={renderItem}
-          renderItem={renderItem}
+          extraData={renderRow}
+          renderItem={renderRow}
+          onCommitLayoutEffect={onListCommit}
           onViewableItemsChanged={onViewableRows}
           viewabilityConfig={nav.viewabilityConfig}
           onScroll={odometer.onScroll}
           scrollEventThrottle={odometer.scrollEventThrottle}
           onScrollBeginDrag={nav.onScrollBeginDrag}
-          onScrollEndDrag={visit.persistScroll}
-          onMomentumScrollEnd={visit.persistScroll}
+          // Where you are in one conversation isn't your place in the thread.
+          onScrollEndDrag={alone ? undefined : visit.persistScroll}
+          onMomentumScrollEnd={alone ? undefined : visit.persistScroll}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={emptyView}
           refreshControl={
             <RefreshControl
-              refreshing={thread.comments.loading && thread.roots.length > 0}
+              refreshing={thread.refreshing}
               onRefresh={thread.refresh}
               tintColor={t.colors.accentText}
             />

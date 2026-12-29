@@ -9,12 +9,14 @@ import {
   makeAdapters,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import {
   lemmyCommentsFixture,
   lemmyListFixture,
 } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
 import type { Post } from "../../core/model";
 
 const a = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
@@ -30,7 +32,56 @@ const comments = lemmyCommentsFixture.comments.map((cv: unknown) =>
   mapLemmyComment(cv, a.id, "lemmy.world"),
 );
 
+const show = (getComments: jest.Mock) =>
+  renderWithAdapters(
+    <MergedDiscussionScreen
+      navigation={mockNavigation as any}
+      route={mockRoute({ posts: [a, b] }) as any}
+    />,
+    { adapters: makeAdapters({ lemmy: { getComments } as any }) },
+  );
+
 describe("MergedDiscussionScreen (T21)", () => {
+  it("shares the thread's cached page, in the thread's sort", async () => {
+    const sort = "Top"; // what a thread opens on here
+    COMMENTS_CACHE.write(
+      commentsCacheKey("lemmy", a.id, sort),
+      { items: comments },
+      Date.now(),
+    );
+    const getComments = jest.fn(async (_id: string, _o: object) => ({
+      items: [] as typeof comments,
+    }));
+    show(getComments);
+    expect(screen.getByText("OP top comment")).toBeTruthy();
+    expect(await screen.findByText("No comments here yet.")).toBeTruthy();
+    // Only the other one was asked for, and that page is kept for its thread.
+    expect(getComments.mock.calls).toEqual([[b.id, { sort }]]);
+    expect(
+      COMMENTS_CACHE.read(
+        commentsCacheKey("lemmy", b.id, sort),
+        Date.now(),
+        1e4,
+      ),
+    ).toMatchObject({ value: { items: [] }, fresh: true });
+    await settle();
+  });
+
+  it("a comment's menu opens its thread at that comment", async () => {
+    show(
+      jest.fn(async (id: string) => ({ items: id === a.id ? comments : [] })),
+    );
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    fireEvent.press(
+      await screen.findByLabelText(/^Open in the full discussion/),
+    );
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("Post", {
+      post: a,
+      focusCommentId: comments[0].id,
+    });
+  });
+
   it("names the networks actually involved", () => {
     expect(discussionsSubtitle([a, b])).toBe("2 communities on Lemmy");
     expect(discussionsSubtitle([a, { ...b, source: "reddit" } as Post])).toBe(

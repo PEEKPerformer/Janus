@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Comment, LoadMoreRef, Post } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
+import type { Page } from "../../../core/pagination";
+import { NotFoundError } from "../../../core/errors";
 import {
   buildCommentTree,
+  filledRows,
   flattenVisible,
+  keepSameRows,
   loadMoreKey,
   type VisibleComment,
 } from "../../../core/comment-tree";
@@ -23,8 +27,12 @@ import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { newestAt } from "../../liveThread";
 import { useLiveThread } from "./useLiveThread";
+import { toastRefreshFailed } from "./feedback";
 
 const EMPTY = new Set<JanusId>();
+
+/** What is now true of some comments, by id. */
+type CommentChanges = ReadonlyMap<JanusId, Partial<Comment>>;
 
 function toggled<T>(set: Set<T>, id: T, on: boolean): Set<T> {
   if (set.has(id) === on) return set;
@@ -52,6 +60,8 @@ export function useThreadComments({
   rememberCommunitySort,
   collapseAutoModerator,
   focused,
+  onRefreshed,
+  beforeInsert,
 }: {
   post: Post;
   /** The adapter that OWNS this post (W2). */
@@ -61,7 +71,13 @@ export function useThreadComments({
   collapseAutoModerator: boolean;
   /** Screen focus — live mode only polls while focused. */
   focused: boolean;
+  /** A pull-to-refresh brought new comments (the post may have changed too). */
+  onRefreshed?: () => void;
+  /** A "load more" is about to put its rows in (to animate them). */
+  beforeInsert?: () => void;
 }) {
+  const beforeInsertRef = useRef(beforeInsert);
+  beforeInsertRef.current = beforeInsert;
   const commentSorts = adapter.capabilities.sorts.comment;
   // Resolve the user's default comment sort against this adapter's options
   // case-insensitively (Lemmy ids are PascalCase, Reddit lowercase), so one
@@ -103,9 +119,10 @@ export function useThreadComments({
   const effectiveSort =
     liveFallback ?? (userPicked ? null : latchedSort) ?? commentSort;
 
+  const cacheKey = commentsCacheKey(post.source, post.id, effectiveSort);
   const comments = useCachedAsync(
     COMMENTS_CACHE,
-    commentsCacheKey(post.source, post.id, effectiveSort),
+    cacheKey,
     COMMENTS_TTL_MS,
     () => adapter.getComments(post.id, { sort: effectiveSort || undefined }),
     [post.id, effectiveSort],
@@ -121,6 +138,28 @@ export function useThreadComments({
   const addComments = useCallback((more: Comment[]) => {
     if (more.length) setExtraComments((prev) => [...prev, ...more]);
   }, []);
+  // The ones you wrote, for the cached page (see keepChanges).
+  const posted = useRef<Comment[]>([]);
+  const addPosted = useCallback(
+    (created: Comment) => {
+      posted.current.push(created);
+      addComments([created]);
+    },
+    [addComments],
+  );
+
+  // Load-more rows already expanded (hides the row), by loadMoreKey: a
+  // comment's replies under its id, the rest of its level under `<id>#more`,
+  // so the two rows never share a state.
+  const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
+  /** `answer` joins `shown`: rows it leaves with nothing behind them go. */
+  const hideFilled = useCallback(
+    (answer: Comment[], shown: ReadonlyMap<string, Comment>) => {
+      const filled = filledRows(answer, shown);
+      if (filled.length) setLoadedMore((prev) => new Set([...prev, ...filled]));
+    },
+    [],
+  );
 
   const fetched = comments.data?.items;
   const [live, setLive] = useState(false);
@@ -145,13 +184,76 @@ export function useThreadComments({
   });
   const { liveComments, liveNewIds, reset: resetLive } = liveThread;
 
-  const baseComments = liveComments ?? fetched;
+  // One comment with what it answers and its replies, shown in place of the
+  // thread (see openConversation).
+  const [conversation, setConversation] = useState<{
+    id: JanusId;
+    items: Comment[];
+  } | null>(null);
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
+  // The thread's own comments by id, also while a conversation is up instead.
+  const threadById = useRef<() => Map<string, Comment>>(() => new Map());
+  threadById.current = () =>
+    new Map(
+      mergeComments(liveComments ?? fetched ?? [], extraComments).map((c) => [
+        c.id,
+        c,
+      ]),
+    );
+  /**
+   * Bring in a comment the loaded thread doesn't have. When it answers one
+   * that is on screen it joins the thread there. In a busy thread its root is
+   * usually past the first page: then the conversation is shown by itself.
+   * Resolves with which it was, and rejects when it couldn't be read.
+   * `again`: refresh the one that's open.
+   */
+  const openConversation = useCallback(
+    async (id: JanusId, again = false): Promise<"joined" | "alone"> => {
+      const { items } = await adapter.getComments(post.id, {
+        parentId: id,
+        sort: effectiveSort || undefined,
+      });
+      if (!items.some((c) => c.id === id)) throw new NotFoundError();
+      // Refreshed after "Show full thread": it's not what's on screen now.
+      if (again && conversationRef.current?.id !== id) return "joined";
+      const known = threadById.current();
+      const joins =
+        !conversationRef.current &&
+        items.some(
+          (c) => known.has(c.id) || (c.parentId && known.has(c.parentId)),
+        );
+      if (joins) {
+        addComments(items);
+        hideFilled(items, known);
+      } else setConversation({ id, items });
+      return joins ? "joined" : "alone";
+    },
+    [adapter, post.id, effectiveSort, addComments, hideFilled],
+  );
+  /** Back to the thread. What the conversation had stays in it. */
+  const closeConversation = useCallback(() => {
+    const open = conversationRef.current;
+    if (!open) return;
+    addComments(open.items);
+    hideFilled(open.items, threadById.current());
+    setConversation(null);
+  }, [addComments, hideFilled]);
+
+  const baseComments = conversation?.items ?? liveComments ?? fetched;
   // Local extras (your posted replies, load-more pages) drop out once the
   // server copy arrives (refresh, live tick, sort change) — otherwise the
   // tree gets the same node twice and FlashList duplicate keys.
+  // A conversation takes only what's under it, and what you say to the post.
   const allComments = useMemo(
-    () => mergeComments(baseComments ?? [], extraComments),
-    [baseComments, extraComments],
+    () =>
+      mergeComments(
+        baseComments ?? [],
+        conversation
+          ? extrasUnder(conversation.items, extraComments, posted.current)
+          : extraComments,
+      ),
+    [baseComments, conversation, extraComments],
   );
   const roots = useMemo(() => buildCommentTree(allComments), [allComments]);
   const byId = useMemo(() => {
@@ -159,6 +261,8 @@ export function useThreadComments({
     for (const c of allComments) m.set(c.id, c);
     return m;
   }, [allComments]);
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
 
   const setCommentSort = useCallback(
     (id: string) => {
@@ -168,13 +272,25 @@ export function useThreadComments({
       setUserPicked(true);
       setLatchedSort(null);
       setCommentSortState(id);
-      // A different sort invalidates the live snapshot.
+      // A different sort invalidates the live snapshot, and is a way of
+      // reading the thread, not one conversation.
       resetLive();
+      closeConversation();
       if (rememberCommunitySort)
         void setCommunitySort(post.community.id, "comment", id);
     },
-    [effectiveSort, rememberCommunitySort, post.community.id, resetLive],
+    [
+      effectiveSort,
+      rememberCommunitySort,
+      post.community.id,
+      resetLive,
+      closeConversation,
+    ],
   );
+  // So is watching it live.
+  useEffect(() => {
+    if (live) closeConversation();
+  }, [live, closeConversation]);
 
   const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
   const toggleCollapsed = useCallback((id: JanusId) => {
@@ -193,17 +309,15 @@ export function useThreadComments({
     });
   }, []);
 
-  // Load-more rows already expanded (hides the row), being fetched (spinner)
-  // and failed (retry), by loadMoreKey: a comment's replies under its id,
-  // the rest of its level under `<id>#more`, so the two rows never share a
-  // state.
-  const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
+  // Load-more rows being fetched (spinner) and failed (retry), by key, as in
+  // loadedMore.
   const [loadingMore, setLoadingMore] = useState<Set<JanusId>>(new Set());
   const [failedMore, setFailedMore] = useState<Set<JanusId>>(new Set());
   const busyRef = useRef(new Set<JanusId>());
   const loadMore = useCallback(
     /**
-     * Resolves with the loaded comments, or null when busy / failed.
+     * Resolves with the comments that are new to the thread, or null when
+     * busy / failed.
      * `continuation` says the row is `parent`'s continuation, not its
      * replies.
      */
@@ -219,9 +333,15 @@ export function useThreadComments({
       setFailedMore((prev) => toggled(prev, key, false));
       try {
         const more = await adapter.loadMoreComments(post.id, ref);
-        setExtraComments((prev) => [...prev, ...more]);
+        // Lemmy and Reddit's app API answer with the whole subtree, comments
+        // already on screen included.
+        const shown = byIdRef.current;
+        const fresh = more.filter((c) => !shown.has(c.id));
+        beforeInsertRef.current?.();
+        addComments(fresh);
         setLoadedMore((prev) => toggled(prev, key, true));
-        return more;
+        hideFilled(more, shown);
+        return fresh;
       } catch {
         setFailedMore((prev) => toggled(prev, key, true));
         return null;
@@ -230,11 +350,16 @@ export function useThreadComments({
         setLoadingMore((prev) => toggled(prev, key, false));
       }
     },
-    [adapter, post.id],
+    [adapter, post.id, addComments, hideFilled],
   );
 
+  const rowsRef = useRef<VisibleComment[]>([]);
   const visible = useMemo<VisibleComment[]>(
-    () => flattenVisible(roots, collapsed, loadedMore),
+    () =>
+      (rowsRef.current = keepSameRows(
+        rowsRef.current,
+        flattenVisible(roots, collapsed, loadedMore),
+      )),
     [roots, collapsed, loadedMore],
   );
 
@@ -255,11 +380,117 @@ export function useThreadComments({
     }
   }, [roots, collapseAutoModerator, post.id]);
 
-  /** Pull-to-refresh: a manual refresh supersedes the live snapshot. */
+  // Pull-to-refresh, of whichever is on screen: the thread, or one
+  // conversation. What's there stays up until the answer comes, and the
+  // spinner turns until then. (`comments.loading` never says so: with a
+  // cached copy to show, the hook counts as loaded.) `at` is the network
+  // loads of the thread there had been, so the one this asked for can be
+  // told apart; null when it's the conversation that was asked for. Which
+  // of the two is on screen can change before the answer comes.
+  const [refreshing, setRefreshing] = useState<{ at: number | null } | null>(
+    null,
+  );
+  const { reload, networkLoads } = comments;
   const refresh = useCallback(() => {
-    resetLive();
-    comments.reload();
-  }, [resetLive, comments.reload]);
+    const alone = conversationRef.current;
+    if (!alone) {
+      setRefreshing({ at: networkLoads });
+      reload();
+      return;
+    }
+    const mine = { at: null };
+    setRefreshing(mine);
+    openConversation(alone.id, true)
+      .then(
+        () => latest.current.onRefreshed?.(),
+        (e) => {
+          if (latest.current.tell)
+            toastRefreshFailed(e, () => latest.current.refresh());
+        },
+      )
+      .finally(() => setRefreshing((now) => (now === mine ? null : now)));
+  }, [networkLoads, reload, openConversation]);
+  // With nothing on screen the list itself says what went wrong; with the
+  // screen covered it's not the moment.
+  const tell = focused && allComments.length > 0;
+  const latest = useRef({ tell, onRefreshed, refresh });
+  latest.current = { tell, onRefreshed, refresh };
+  useEffect(() => {
+    if (!refreshing || refreshing.at === null) return;
+    if (networkLoads === refreshing.at) return;
+    setRefreshing(null);
+    if (!loadError) {
+      // It supersedes the live snapshot.
+      resetLive();
+      latest.current.onRefreshed?.();
+    } else if (latest.current.tell)
+      toastRefreshFailed(loadError, () => latest.current.refresh());
+  }, [refreshing, networkLoads, loadError, resetLive]);
+  /** Rewrites this thread's cached pages, whatever sort they were read in. */
+  const updateCached = useCallback(
+    (changes: CommentChanges, mine: readonly Comment[] = []) => {
+      const now = Date.now();
+      for (const sort of new Set([
+        effectiveSort,
+        ...commentSorts.map((s) => s.id),
+      ])) {
+        const key = commentsCacheKey(post.source, post.id, sort);
+        const hit = COMMENTS_CACHE.read<Page<Comment>>(
+          key,
+          now,
+          COMMENTS_TTL_MS,
+        );
+        if (!hit) continue;
+        const { items } = hit.value;
+        const ids = new Set(mergeComments(items, mine).map((c) => c.id));
+        // A reply to a comment that page doesn't have would sit there alone.
+        const placed = mine.filter((c) => !c.parentId || ids.has(c.parentId));
+        const next = withChanges(mergeComments(items, placed), changes);
+        if (next === items) continue;
+        // No newer than it was: it's still refetched when it would have been.
+        COMMENTS_CACHE.write(
+          key,
+          { ...hit.value, items: next },
+          now - hit.ageMs,
+        );
+      }
+    },
+    [post.source, post.id, effectiveSort, commentSorts],
+  );
+  /**
+   * Put what you did here into the cached pages, on the way out. Opened again
+   * within minutes, or on a plane, the thread comes from one of them: without
+   * this your reply was missing from it and your votes were gone.
+   */
+  const keepChanges = useCallback(
+    (changes: CommentChanges) => {
+      const mine = posted.current;
+      if (changes.size || mine.length) updateCached(changes, mine);
+    },
+    [updateCached],
+  );
+  /**
+   * Have every other copy of these comments say the same: the ones loaded on
+   * their own, an open conversation's, and the cached pages of other sorts.
+   * Whichever is shown next would otherwise be from before your vote.
+   */
+  const updateCopies = useCallback(
+    (changes: CommentChanges) => {
+      if (!changes.size) return;
+      setExtraComments((prev) => withChanges(prev, changes));
+      setConversation((prev) => {
+        const items = prev && withChanges(prev.items, changes);
+        return prev && items && items !== prev.items
+          ? { ...prev, items }
+          : prev;
+      });
+      updateCached(changes);
+    },
+    [updateCached],
+  );
+
+  // Another sort is another request; the old one's answer won't come.
+  useEffect(() => setRefreshing(null), [effectiveSort]);
 
   return {
     commentSorts,
@@ -280,14 +511,26 @@ export function useThreadComments({
     loadingMore,
     failedMore,
     loadMore,
+    /** Into the thread on this screen; `addPosted` also into what's kept. */
     addComments,
+    addPosted,
+    keepChanges,
+    updateCopies,
+    /** The comment whose conversation is shown instead of the thread. */
+    conversation: conversation?.id ?? null,
+    openConversation,
+    closeConversation,
     live,
     setLive,
     liveRunning: liveThread.running,
     liveNewIds,
     refresh,
-    /** The sort is refetching over an already-painted thread. */
-    sortLoading: comments.loading && roots.length > 0,
+    /** A pull-to-refresh is still waiting for its answer. */
+    refreshing: refreshing !== null,
+    /** The sort you picked is on its way (or its cached page is stale). */
+    sortLoading:
+      userPicked &&
+      (comments.loading || (comments.revalidating && comments.stale)),
   };
 }
 
@@ -345,6 +588,42 @@ export function mergeComments(
     out.push(c);
   }
   return out;
+}
+
+/** The `extras` that are replies in `items`, at any depth, or roots of `mine`. */
+function extrasUnder(
+  items: readonly Comment[],
+  extras: readonly Comment[],
+  mine: readonly Comment[],
+): Comment[] {
+  const ids = new Set(items.map((c) => c.id));
+  const parentOf = new Map(extras.map((c) => [c.id, c.parentId]));
+  return extras.filter((c) => {
+    if (!c.parentId) return mine.some((m) => m.id === c.id);
+    // Bounded: malformed federated data can name parents in a circle.
+    let up: JanusId | undefined = c.parentId;
+    for (let hops = 0; up && !ids.has(up) && hops < 200; hops++)
+      up = parentOf.get(up);
+    return !!up && ids.has(up);
+  });
+}
+
+/** `items` with `changes` made; the same array when they all were already. */
+function withChanges(items: Comment[], changes: CommentChanges): Comment[] {
+  let changed = false;
+  const next = items.map((c) => {
+    const change = changes.get(c.id);
+    if (
+      !change ||
+      (Object.keys(change) as (keyof Comment)[]).every(
+        (k) => c[k] === change[k],
+      )
+    )
+      return c;
+    changed = true;
+    return { ...c, ...change };
+  });
+  return changed ? next : items;
 }
 
 /** The whole tree flattened with nothing collapsed — for full-tree search. */

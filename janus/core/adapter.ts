@@ -289,7 +289,14 @@ export interface SourceAdapter {
   // --- Feeds ----------------------------------------------------------------
   getFeed(query: FeedQuery, page: PageRequest): Promise<Page<Post>>;
   getPost(id: JanusId): Promise<Post>;
-  /** Returns FLAT comments; the core CommentTree builder nests them. */
+  /**
+   * Returns FLAT comments; the core CommentTree builder nests them.
+   * `parentId` asks for one comment where it was said instead of the thread:
+   * what it answers (as far up as the source goes) and its replies, plus
+   * whatever else of that conversation comes in the same answer. The topmost
+   * comment keeps its `parentId` even when that one isn't there. Throws
+   * NotFoundError when the comment is gone.
+   */
   getComments(
     postId: JanusId,
     opts: {
