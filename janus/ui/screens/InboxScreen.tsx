@@ -22,6 +22,11 @@ import { playHaptic } from "../haptics";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
+import {
+  FailedAccounts,
+  failedNames,
+  OlderFooter,
+} from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Button } from "../components/Button";
@@ -39,7 +44,9 @@ import {
   INBOX_CACHE,
   inboxKey,
   patchInboxReadState,
+  type CachedInboxPage,
 } from "../../app/userCaches";
+import type { InboxView } from "../../core/adapter";
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
 import { useReadableInsets } from "../layout";
@@ -248,36 +255,42 @@ export function InboxScreen({ navigation }: Props) {
 
     [manager, accountVersion],
   );
-  const fetchFilter = filter === "unread" ? "all" : filter;
+  // DMs have their own conversation screen: the inbox is activity (replies,
+  // mentions, mod), and Unread asks each server for its unread part.
+  const view: InboxView = filter === "all" ? "activity" : filter;
   const sources = useMemo<AggregateSource<Notification>[]>(
     () =>
       signedIn.map((a) => ({
         key: `${a.source}:${a.instance}`,
-        // "messages" filter is intentionally excluded here — DMs have their own
-        // conversation screen. The inbox is activity (replies/mentions/mod).
+        origin: { source: a.source, instance: a.instance },
         fetch: (page) =>
-          a.getInbox(fetchFilter, page).then((p) => ({
+          a.getInbox(view, page).then((p) => ({
             ...p,
             items: p.items.filter((n) => n.kind !== "privateMessage"),
           })),
       })),
-    [signedIn, fetchFilter],
+    [signedIn, view],
   );
+  const accountIds = signedIn.map((a) => a.account.id);
 
   // Page 1 paints from disk (per account set + filter), then refetches.
   const inbox = useAggregateFeed<Notification>(
     sources,
     (n) => n.id,
     (n) => n.createdAt,
-    [sources.map((s) => s.key).join("|"), fetchFilter],
+    [sources.map((s) => s.key).join("|"), filter],
     {
       cache: INBOX_CACHE,
-      key:
-        signedIn.length > 0
-          ? inboxKey(
-              signedIn.map((a) => a.account.id),
-              fetchFilter,
-            )
+      key: signedIn.length > 0 ? inboxKey(accountIds, filter) : null,
+      // The unread rows of the All page (its disk copy follows what you
+      // read) paint the Unread tab while the servers answer.
+      seed: () =>
+        filter === "unread"
+          ? (INBOX_CACHE.read<CachedInboxPage<Notification>>(
+              inboxKey(accountIds, "all"),
+              Date.now(),
+              Number.MAX_SAFE_INTEGER,
+            )?.value.items.filter((n) => !n.read) ?? null)
           : null,
     },
   );
@@ -549,6 +562,34 @@ export function InboxScreen({ navigation }: Props) {
         inbox.items.filter((n) => !n.read || readOverride.get(n.id) === false)
       : inbox.items;
 
+  // A page can hold nothing for this tab with more behind it, and a list with
+  // no rows can't be scrolled for the next one. The guard in useAggregateFeed
+  // bounds this.
+  const keepLooking =
+    visible.length === 0 &&
+    !inbox.loading &&
+    !inbox.refreshing &&
+    !inbox.atEnd &&
+    !inbox.morePaused &&
+    !inbox.loadMoreError &&
+    inbox.partialFailures.length === 0 &&
+    !inbox.error &&
+    signedIn.length > 0;
+  const checking =
+    !!inbox.revalidating ||
+    inbox.refreshing ||
+    inbox.loadingMore ||
+    keepLooking;
+  const askNext =
+    keepLooking && !inbox.loadingMore && !inbox.revalidating
+      ? inbox.loadMore
+      : null;
+  // inbox.items: a new array per landed page re-arms this even when
+  // loadingMore went true and back within one render.
+  useEffect(() => {
+    askNext?.();
+  }, [askNext, inbox.items]);
+
   // AI Lens chips on replies/mentions (cache reads; "Everywhere" judges).
   const ai = useAiLensVerdicts(
     visible
@@ -711,6 +752,48 @@ export function InboxScreen({ navigation }: Props) {
         }.`
       : "No new notifications.";
 
+  const failed = inbox.partialFailures;
+  // An empty list is only good news once every account has answered and
+  // there's no more to read.
+  const empty = checking ? (
+    <ListSkeleton variant="row" />
+  ) : failed.length > 0 ? (
+    <EmptyView
+      title="Nothing else new"
+      detail="Your other accounts are caught up."
+      icon="checkmark-done-outline"
+    />
+  ) : !inbox.atEnd ? (
+    <EmptyView
+      title="Nothing recent"
+      detail="Your latest notifications have none. There may be older ones."
+      icon="notifications-outline"
+    />
+  ) : filter === "replies" || filter === "mentions" ? (
+    <EmptyView
+      title={filter === "replies" ? "No replies yet" : "No mentions yet"}
+      detail={
+        filter === "replies"
+          ? "Replies to your posts and comments show up here."
+          : "When someone names you in a thread, it shows up here."
+      }
+      icon={filter === "replies" ? "chatbubble-ellipses-outline" : "at-outline"}
+    />
+  ) : (
+    <EmptyView
+      title="All caught up"
+      detail={caughtUpDetail}
+      icon="checkmark-done-outline"
+      action={
+        messagesUnread > 0
+          ? {
+              label: "Open Messages",
+              onPress: () => navigation.navigate("Messages"),
+            }
+          : undefined
+      }
+    />
+  );
   let body: React.ReactNode;
   if (signedIn.length === 0)
     body = (
@@ -722,8 +805,18 @@ export function InboxScreen({ navigation }: Props) {
       />
     );
   else if (inbox.loading) body = <ListSkeleton variant="row" />;
-  else if (inbox.error && inbox.items.length === 0)
-    body = <ErrorView error={inbox.error} onRetry={inbox.refresh} />;
+  else if (
+    (inbox.error && inbox.items.length === 0) ||
+    // Nobody answered, and nothing saved to show instead.
+    (visible.length === 0 && !checking && failed.length >= signedIn.length)
+  )
+    body = (
+      <ErrorView
+        error={inbox.error ?? failed[0].error}
+        onRetry={inbox.refresh}
+        sourceLabel={failedNames(failed) || undefined}
+      />
+    );
   else
     body = (
       <FlashList
@@ -733,33 +826,22 @@ export function InboxScreen({ navigation }: Props) {
         scrollEventThrottle={odometer.scrollEventThrottle}
         extraData={`${readOverride.size}:${[...readOverride.values()].join()}:${opening}:${aiKey}`}
         renderItem={renderItem}
-        ListEmptyComponent={
-          <EmptyView
-            title="All caught up"
-            detail={caughtUpDetail}
-            icon="checkmark-done-outline"
-            action={
-              messagesUnread > 0
-                ? {
-                    label: "Open Messages",
-                    onPress: () => navigation.navigate("Messages"),
-                  }
-                : undefined
-            }
+        ListHeaderComponent={
+          <FailedAccounts
+            failures={failed}
+            onRetry={inbox.refresh}
+            onSignIn={requestLogin}
           />
         }
+        ListEmptyComponent={empty}
         onEndReached={inbox.loadMore}
         onEndReachedThreshold={0.6}
         refreshing={inbox.refreshing}
         onRefresh={inbox.refresh}
         ListFooterComponent={
-          inbox.loadingMore ? (
-            <ActivityIndicator
-              color={t.colors.accentText}
-              style={{ marginVertical: 20 }}
-            />
-          ) : (
-            <View style={{ height: 20 }} />
+          // (The skeleton of an empty list already says it's loading.)
+          visible.length === 0 && checking ? null : (
+            <OlderFooter feed={inbox} what="notifications" />
           )
         }
         contentContainerStyle={{

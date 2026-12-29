@@ -13,7 +13,11 @@ import { radius, spacing, useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
-import { FailedAccounts, OlderFooter } from "../components/AccountFeedParts";
+import {
+  FailedAccounts,
+  failedNames,
+  OlderFooter,
+} from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { showToast } from "../components/Toast";
@@ -219,7 +223,13 @@ export function MessagesScreen({ navigation }: Props) {
     );
   else if (convos.loading) body = <ListSkeleton variant="row" />;
   else if (convos.error && convos.items.length === 0)
-    body = <ErrorView error={convos.error} onRetry={convos.refresh} />;
+    body = (
+      <ErrorView
+        error={convos.error}
+        onRetry={convos.refresh}
+        sourceLabel={failedNames(convos.partialFailures) || undefined}
+      />
+    );
   else
     body = (
       <FlashList

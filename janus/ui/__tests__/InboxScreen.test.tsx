@@ -1,5 +1,5 @@
 import React from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react-native";
 import { InboxScreen } from "../screens/InboxScreen";
 import { ToastProvider } from "../components/Toast";
 import {
@@ -9,6 +9,7 @@ import {
   mockRoute,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
+import { MAX_AUTO_CHAIN } from "../hooks";
 
 const signedIn = {
   account: {
@@ -449,5 +450,106 @@ describe("InboxScreen", () => {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();
+  });
+
+  describe("the Unread tab", () => {
+    it("asks each server for what's unread, painting what All already has", async () => {
+      let answer!: (page: { items: any[] }) => void;
+      const getInbox = jest.fn((view: string) =>
+        view === "unread"
+          ? new Promise<{ items: any[] }>((r) => (answer = r))
+          : Promise.resolve({ items: [notif("1", false), notif("2", true)] }),
+      );
+      const adapters = makeAdapters({ lemmy: { ...signedIn, getInbox } });
+      renderWithAdapters(<InboxScreen {...props} />, { adapters });
+      await screen.findByText("notification 2");
+      fireEvent.press(screen.getByLabelText("Unread"));
+      await waitFor(() =>
+        expect(getInbox).toHaveBeenCalledWith("unread", expect.anything()),
+      );
+      // The unread one from All is up while the server answers.
+      expect(screen.getByText("notification 1")).toBeTruthy();
+      expect(screen.queryByText("notification 2")).toBeNull();
+      // Then an older one that never made All's first page.
+      await act(async () =>
+        answer({ items: [notif("1", false), notif("9", false)] }),
+      );
+      expect(screen.getByText("notification 9")).toBeTruthy();
+    });
+
+    it("isn't caught up while more pages are being read", async () => {
+      let page2!: (page: { items: any[] }) => void;
+      const getInbox = jest.fn((view: string, page: any) =>
+        view !== "unread"
+          ? Promise.resolve({ items: [notif("2", true)] })
+          : page.cursor
+            ? new Promise<{ items: any[] }>((r) => (page2 = r))
+            : // A page of private messages only, with more behind it.
+              Promise.resolve({ items: [], nextCursor: 2 }),
+      );
+      const adapters = makeAdapters({ lemmy: { ...signedIn, getInbox } });
+      renderWithAdapters(<InboxScreen {...props} />, { adapters });
+      await screen.findByText("notification 2");
+      fireEvent.press(screen.getByLabelText("Unread"));
+      await waitFor(() =>
+        expect(getInbox).toHaveBeenLastCalledWith(
+          "unread",
+          expect.objectContaining({ cursor: 2 }),
+        ),
+      );
+      expect(screen.queryByText("All caught up")).toBeNull();
+      await act(async () => page2({ items: [] }));
+      expect(screen.getByText("All caught up")).toBeTruthy();
+    });
+
+    it("stops looking after a few empty pages, and offers older ones", async () => {
+      let calls = 0;
+      const getInbox = jest.fn(async (view: string) =>
+        view === "unread"
+          ? { items: [], nextCursor: ++calls + 1 }
+          : { items: [notif("2", true)] },
+      );
+      const adapters = makeAdapters({ lemmy: { ...signedIn, getInbox } });
+      renderWithAdapters(<InboxScreen {...props} />, { adapters });
+      await screen.findByText("notification 2");
+      fireEvent.press(screen.getByLabelText("Unread"));
+      const older = await screen.findByText("Load older notifications");
+      expect(screen.getByText("Nothing recent")).toBeTruthy();
+      expect(calls).toBe(1 + MAX_AUTO_CHAIN);
+      await act(async () => fireEvent.press(older));
+      expect(calls).toBeGreaterThan(1 + MAX_AUTO_CHAIN);
+    });
+  });
+
+  it("never says caught up for an account it couldn't check", async () => {
+    const { NetworkError } = jest.requireActual("../../core/errors");
+    const reddit = {
+      account: {
+        ...signedIn.account,
+        id: buildId({
+          source: "reddit",
+          instance: "www.reddit.com",
+          kind: "user",
+          nativeId: "me",
+        }),
+        source: "reddit" as const,
+        instance: "www.reddit.com",
+      },
+    };
+    const adapters = makeAdapters({
+      lemmy: { ...signedIn, getInbox: async () => ({ items: [] }) },
+      reddit: {
+        ...reddit,
+        getInbox: async () => {
+          throw new NetworkError("Network request timed out");
+        },
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    expect(
+      await screen.findByText("Couldn't check Reddit — tap to retry"),
+    ).toBeTruthy();
+    expect(screen.getByText("Nothing else new")).toBeTruthy();
+    expect(screen.queryByText("All caught up")).toBeNull();
   });
 });
