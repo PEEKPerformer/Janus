@@ -59,6 +59,11 @@ import { setPangramState } from "../../app/pangramModel";
 import { MANIFEST } from "../../app/pangramGraphAsset";
 import { FEED_FRESH_MS, setFeedReturnMs } from "../../app/feedCache";
 import {
+  flushThreadSeries,
+  followSeries,
+  initThreadSeries,
+} from "../../app/threadSeries";
+import {
   initThreadVisits,
   recordVisit,
   flushThreadVisits,
@@ -1788,4 +1793,14 @@ export async function seedDemoState(): Promise<void> {
   seedVisit(DEMO_REDDIT_POSTS[1], DEMO_REDDIT_POSTS[1].commentCount - 164);
   seedVisit(DEMO_LEMMY_POSTS[2], DEMO_LEMMY_POSTS[2].commentCount - 54);
   await flushThreadVisits();
+
+  // The Briefing: a followed megathread with news, and one whose editions
+  // have stopped (a card with nothing to open, only to unfollow).
+  await initThreadSeries();
+  followSeries(DEMO_LEMMY_POSTS[0], NOW - 1 * DAY);
+  followSeries(
+    { ...DEMO_LEMMY_POSTS[0], title: "Weekly Good News Thread" },
+    NOW - 2 * DAY,
+  );
+  await flushThreadSeries();
 }

@@ -10,6 +10,8 @@ import {
   __resetSavedSearches,
 } from "../../app/savedSearches";
 import { recordVisit, __resetThreadVisits } from "../../app/threadVisits";
+import { savePackedPost, upsertPackedItem } from "../../app/offlinePack";
+import { __setOffline } from "../../app/offline";
 
 const COMMUNITY = "reddit:www.reddit.com:community:churning";
 const TITLE = "Daily Question Thread - June 10, 2026";
@@ -160,6 +162,46 @@ describe("buildBriefing", () => {
     expect(b.edition).toBeNull();
     expect(b.newEdition).toBe(false);
     expect(briefingNewsCount([b])).toBe(0);
+    expect(b.error).toBeInstanceOf(Error);
+  });
+
+  it("a series that can't be asked keeps what the last check said", async () => {
+    follow();
+    const post = edition("today", 5);
+    recordVisit(post, 100);
+    const { ctx, adapter } = ctxWith({ ...post, commentCount: 9 }, [
+      comment("c", "big datapoint", 80, 160),
+    ]);
+    const previous = await buildBriefing(ctx, instant);
+    adapter.search.mockRejectedValue(new Error("down"));
+    const [b] = await buildBriefing(ctx, { ...instant, previous });
+    expect(b.error?.message).toBeTruthy();
+    expect(b.edition?.id).toBe(post.id);
+    expect(b.newComments).toBe(4);
+    expect(b.topNew).toHaveLength(1);
+  });
+
+  it("offline it asks nobody, and offers the pack's copy", async () => {
+    follow();
+    const post = edition("packed", 12);
+    savePackedPost(post);
+    upsertPackedItem({
+      id: post.id,
+      title: post.title,
+      community: "r/churning",
+      communityId: COMMUNITY,
+      source: "reddit",
+      commentCount: 12,
+      origin: "series",
+      status: "packed",
+    });
+    const { ctx, adapter } = ctxWith(edition("today", 5), []);
+    __setOffline(true);
+    const [b] = await buildBriefing(ctx, instant);
+    expect(adapter.search).not.toHaveBeenCalled();
+    expect(adapter.getComments).not.toHaveBeenCalled();
+    expect(b.edition?.id).toBe(post.id);
+    expect(b.error).toBeInstanceOf(Error);
   });
 });
 
