@@ -28,6 +28,8 @@ describe("parseJump", () => {
     ["https://lemmy.ml/post/12", "Open this post"],
     ["https://www.reddit.com/r/pics/s/AbC", "Open this link"],
     ["https://example.com/story", "Open this link"],
+    ["news.ycombinator.com/item?id=501", "Open this post"],
+    ["https://news.ycombinator.com/user?id=ada", "Open this link"],
   ])("%s", (raw, want) => expect(label(raw)).toBe(want));
 
   it.each([

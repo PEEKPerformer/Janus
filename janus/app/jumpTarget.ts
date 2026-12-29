@@ -18,7 +18,8 @@ export type JumpTarget =
 const SUBREDDIT = /^[A-Za-z0-9]\w{1,20}$/;
 const REDDITOR = /^[\w-]{3,20}$/;
 /** A pasted link often arrives without its scheme. */
-const SCHEMELESS = /^((\w+\.)?reddit\.com|redd\.it)\/\S/i;
+const SCHEMELESS =
+  /^((\w+\.)?reddit\.com|redd\.it|news\.ycombinator\.com)\/\S/i;
 const USER = /^(?:\/?u(?:ser)?\/|@)([^/\s@]+)(?:@([^/\s@]+\.[^/\s@]+))?$/i;
 
 /** Parse text that names one destination; null for anything to search for. */
@@ -39,7 +40,10 @@ export function parseJump(
       !/\/s\/\w/.test(url)
     )
       return { kind: t.kind, source: "reddit", name: t.name };
-    const post = t?.kind === "post" || /^https?:\/\/redd\.it\//i.test(url);
+    const post =
+      t?.kind === "post" ||
+      (t?.kind === "hn" && t.link.kind === "item") ||
+      /^https?:\/\/redd\.it\//i.test(url);
     return { kind: "link", url, post };
   }
 
