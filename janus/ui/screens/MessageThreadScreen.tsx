@@ -345,7 +345,13 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       setLocal((prev) =>
         prev.map((l) =>
           l.msg.id === localId
-            ? { ...l, status: "sending", error: undefined, seen }
+            ? {
+                ...l,
+                msg: { ...l.msg, createdAt },
+                status: "sending",
+                error: undefined,
+                seen,
+              }
             : l,
         ),
       );
@@ -436,6 +442,16 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     void deliver(msg.id, text, now);
   };
 
+  // Sent now, whenever it was written: it moves down to where the server will
+  // put it. (Left at its old time, the server's copy, stamped today, wouldn't
+  // be recognised as this one and would show beside it.)
+  const resend = (id: string, text: string) => {
+    void deliver(id, text, Date.now());
+    requestAnimationFrame(() =>
+      listRef.current?.scrollToEnd({ animated: true }),
+    );
+  };
+
   const copyText = (text: string) => {
     void Clipboard.setStringAsync(text).then(() =>
       showToast({ message: "Copied", icon: "checkmark-circle" }),
@@ -462,7 +478,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
             {
               label: "Send again",
               icon: "refresh" as const,
-              onPress: () => void deliver(m.id, text, m.createdAt),
+              onPress: () => resend(m.id, text),
             },
           ]
         : []),
@@ -499,7 +515,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       { name: "menu", label: "More options" },
     ];
     const onBubbleAction = (name: string) => {
-      if (name === "retry") void deliver(item.id, text, item.createdAt);
+      if (name === "retry") resend(item.id, text);
       else if (name === "copy") copyText(text);
       else if (name === "menu") setMenuFor(item);
     };
@@ -513,7 +529,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         <Pressable
           onPress={
             failed
-              ? () => void deliver(item.id, text, item.createdAt)
+              ? () => resend(item.id, text)
               : unsure
                 ? () => setMenuFor(item)
                 : undefined
@@ -570,7 +586,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         </Pressable>
         {failed ? (
           <Pressable
-            onPress={() => void deliver(item.id, text, item.createdAt)}
+            onPress={() => resend(item.id, text)}
             accessibilityRole="button"
             accessibilityLabel={`Retry sending. Not delivered${
               item.localError ? `: ${item.localError}` : ""

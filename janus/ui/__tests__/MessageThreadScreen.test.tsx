@@ -12,6 +12,7 @@ import {
 } from "./testUtils";
 import { buildId } from "../../core/ids";
 import {
+  addFailedMessage,
   draftKeys,
   writeCommentDraft,
   peekCommentDraft,
@@ -324,6 +325,54 @@ describe("MessageThreadScreen", () => {
     await waitFor(() => expect(getFailedMessages(key)).toEqual([]));
     expect(screen.getAllByText("hey")).toHaveLength(1);
     expect(screen.queryByText(/May have been sent/)).toBeNull();
+  });
+
+  it.each([
+    ["a failed one", false],
+    ["one that may have been sent", true],
+  ])("sending %s again later shows it once", async (_which, maybeSent) => {
+    // Written ten minutes ago, on an earlier visit.
+    addFailedMessage(draftKeys.dm("lemmy", "lemmy.world", corr), {
+      id: "local:old",
+      text: "still on for today?",
+      ts: Date.now() - 10 * 60_000,
+      maybeSent,
+    });
+    const onServer: any[] = [
+      { ...dm("pm:1", "see you", false), createdAt: Date.now() - 5 * 60_000 },
+    ];
+    const sendMessage = jest.fn(async () => {
+      onServer.push({
+        ...dm("pm:2", "still on for today?", true),
+        createdAt: Date.now(),
+      });
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [...onServer] }),
+        sendMessage,
+      },
+    });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    await screen.findByText("see you");
+    if (maybeSent) {
+      fireEvent.press(
+        screen.getByText("May have been sent · Tap for options", {
+          includeHiddenElements: true,
+        }),
+      );
+      fireEvent.press(await screen.findByText("Send again"));
+    } else fireEvent.press(screen.getByText("Not delivered · Tap to retry"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    // The server's copy arrives, stamped when it was sent.
+    fireEvent.press(await screen.findByLabelText("Check for new messages"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId(`dm-bubble-${onServer[1].id}`),
+      ).toBeOnTheScreen(),
+    );
+    expect(screen.getAllByText("still on for today?")).toHaveLength(1);
   });
 });
 
