@@ -1,13 +1,18 @@
-import { renderHook } from "@testing-library/react-native";
+import { act, renderHook } from "@testing-library/react-native";
 
 import { useVisibleEntries } from "../../screens/feed/useVisibleEntries";
+import { showToast } from "../../components/Toast";
+import { hideFromFeeds, useUnhidden } from "../../postState";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStore";
 import {
   __resetSeenPosts,
   initSeenPosts,
   markSeen,
 } from "../../../app/seenPosts";
+import { hiddenPostCount } from "../../../app/viewerPosts";
 import type { Community, Post } from "../../../core/model";
+
+jest.mock("../../components/Toast", () => ({ showToast: jest.fn() }));
 
 const post = (id: string, over: Partial<Post> = {}) =>
   ({
@@ -23,8 +28,9 @@ const post = (id: string, over: Partial<Post> = {}) =>
 type P = Partial<Parameters<typeof useVisibleEntries>[0]> & { items: Post[] };
 function setup(initial: P) {
   const hook = renderHook(
-    (p: P) =>
+    ({ items, ...p }: P) =>
       useVisibleEntries({
+        items: useUnhidden(items), // as useFeedData hands them over
         filters: DEFAULT_SETTINGS.filters,
         hideNsfw: false,
         hideSeenPosts: true,
@@ -138,5 +144,19 @@ describe("useVisibleEntries: one post from two instances", () => {
       lemmyAccounts: "hexbear.net,lemmy.ml",
     });
     expect(shown()).toEqual([mine.id, "a"]);
+  });
+
+  it("hiding it hides every copy, also one that comes later; Undo brings it back", () => {
+    const items = [copy("lemmy.world"), post("a"), copy("lemmy.ml")];
+    const { rerender, shown } = setup({ items, generation: 1 });
+    expect(shown()).toEqual([items[0].id, "a"]);
+    act(() => hideFromFeeds([items[0]]));
+    expect(shown()).toEqual(["a"]);
+    expect(hiddenPostCount()).toBe(1); // what Settings says
+    rerender({ items: [copy("lemmy.zip"), ...items], generation: 2 });
+    expect(shown()).toEqual(["a"]);
+    const [{ action }] = (showToast as jest.Mock).mock.lastCall;
+    act(() => action.onPress());
+    expect(shown()).toEqual([copy("lemmy.zip").id, "a"]);
   });
 });
