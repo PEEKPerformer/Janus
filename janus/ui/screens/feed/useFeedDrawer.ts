@@ -27,6 +27,7 @@ export interface FeedDrawerNav {
   searchScreen: (q: string) => void;
   about: (c: Community) => void;
   profile: (user: RootStackParamList["Profile"]) => void;
+  editGroup: (groupId: string) => void;
 }
 
 /**
@@ -130,6 +131,8 @@ export function useFeedDrawer({
         }),
       profile: ({ userId, source, handle }: RootStackParamList["Profile"]) =>
         navigation.navigate("Profile", { userId, source, handle }),
+      editGroup: (groupId: string) =>
+        navigation.navigate("SettingsPage", { page: "group", groupId }),
     }),
     [navigation],
   );

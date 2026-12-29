@@ -54,10 +54,13 @@ export function useFeedSelection({
   routeCommunity,
   defaultFeed,
   adapterForEntity,
+  groups,
 }: {
   routeCommunity: Community | null;
   defaultFeed: FeedMode;
   adapterForEntity: AdapterForEntity;
+  /** The stored custom feeds; undefined until they've been read. */
+  groups?: readonly FeedGroup[];
 }): FeedSelection {
   const [community, setCommunity] = useState<Community | null>(routeCommunity);
   useEffect(() => {
@@ -83,7 +86,13 @@ export function useFeedSelection({
     };
   }, [snapshotId, offline]);
   const [multi, setMulti] = useState<Multireddit | null>(null);
-  const [group, setGroup] = useState<FeedGroup | null>(null);
+  const [picked, setGroup] = useState<FeedGroup | null>(null);
+  // As it's stored now: back from its editor, the feed shows the communities
+  // it has, and one that was deleted gives way to the default feed.
+  const group =
+    picked && groups
+      ? (groups.find((g) => g.id === picked.id) ?? null)
+      : picked;
   const [mode, setMode] = useState<FeedMode>(defaultFeed);
 
   const selectCommunity = useCallback(

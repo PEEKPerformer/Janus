@@ -268,6 +268,32 @@ describe("CommunityDrawer", () => {
     await settle();
   });
 
+  it("a new custom feed opens on its page, to be filled (and is selected)", async () => {
+    const prompt = jest.spyOn(Alert, "prompt").mockImplementation(() => {});
+    const onEditGroup = jest.fn();
+    const { props } = renderDrawer({ onEditGroup });
+    fireEvent.press(screen.getByLabelText("New custom feed"));
+    fireEvent.press(await screen.findByText("Cross-source feed"));
+    const answer = prompt.mock.calls.at(-1)![2] as (v: string) => unknown;
+    await act(async () => void (await answer("Cooking")));
+    expect(props.onSelectGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Cooking", members: [] }),
+    );
+    const [made] = (props.onSelectGroup as jest.Mock).mock.calls[0];
+    expect(onEditGroup).toHaveBeenCalledWith(made.id);
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+    prompt.mockRestore();
+  });
+
+  it("a custom feed's menu leads to the same page", async () => {
+    const onEditGroup = jest.fn();
+    renderDrawer({ onEditGroup });
+    fireEvent(screen.getByLabelText("Privacy group"), "longPress");
+    fireEvent.press(screen.getByText("Edit communities"));
+    expect(onEditGroup).toHaveBeenCalledWith("g1");
+    await settle();
+  });
+
   it("guests get sign-in prompts instead of Subscribed / an empty list (D15/D18)", async () => {
     renderDrawer();
     expect(screen.queryByLabelText("Subscribed feed")).toBeNull();

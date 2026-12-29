@@ -191,6 +191,8 @@ export interface CommunityDrawerProps {
   onOpenSearchScreen?: (query: string) => void;
   /** Open a community's About page (row long-press menu). */
   onOpenAbout?: (community: Community) => void;
+  /** Open a custom feed's own page: its communities, name, delete. */
+  onEditGroup?: (groupId: string) => void;
   /** Open someone's profile ("u/name" typed in the jump field). */
   onOpenUser?: (user: {
     userId: JanusId;
@@ -418,6 +420,7 @@ function CommunityDrawerImpl({
   onOpenSearchScreen,
   onOpenAbout,
   onOpenUser,
+  onEditGroup,
   focusSearch = false,
   edgeSwipeEnabled = true,
   motion,
@@ -867,16 +870,25 @@ function CommunityDrawerImpl({
     Alert.prompt?.("New custom feed", "Name (e.g. Privacy)", async (name) => {
       const trimmed = (name ?? "").trim();
       if (!trimmed) return;
-      await saveGroup({
+      const made: FeedGroup = {
         id: `g${Date.now()}`,
         name: trimmed,
         members: seed ? [addressOf(seed)] : [],
-      });
+      };
+      await saveGroup(made);
       await reloadGroups();
+      if (!seed && onEditGroup) {
+        // An empty feed is no use yet: fill it now, and come back to it.
+        choose(() => {
+          onSelectGroup(made);
+          onEditGroup(made.id);
+        });
+        return;
+      }
       showToast({
         message: seed
           ? `Created ${trimmed} with ${seed.handle}`
-          : `Created ${trimmed} — long-press a community to add it`,
+          : `Created ${trimmed}`,
         icon: "checkmark-circle",
         tone: "success",
       });
@@ -1126,7 +1138,7 @@ function CommunityDrawerImpl({
           icon: "pencil-outline",
           onPress: () =>
             Alert.prompt?.(
-              "Rename group",
+              "Rename custom feed",
               undefined,
               async (name) => {
                 const trimmed = (name ?? "").trim();
@@ -1137,42 +1149,16 @@ function CommunityDrawerImpl({
               g.name,
             ),
         },
-        {
-          label: "Edit members",
-          icon: "list-outline",
-          subtitle: `${g.members.length} communities`,
-          onPress: () =>
-            setMenu({
-              title: `${g.name} — tap to remove`,
-              items:
-                g.members.length === 0
-                  ? [
-                      {
-                        label: "No communities yet",
-                        subtitle:
-                          "Long-press any community → Add to custom feed",
-                        icon: "information-circle-outline",
-                        disabled: true,
-                        onPress: () => {},
-                      },
-                    ]
-                  : g.members.map((m) => ({
-                      label: addressLabel(m),
-                      icon: "remove-circle-outline" as const,
-                      destructive: true,
-                      onPress: async () => {
-                        const ok = await editGroup(g.id, (cur) => ({
-                          ...cur,
-                          members: cur.members.filter(
-                            (x) => !sameAddress(x, m),
-                          ),
-                        }));
-                        if (!ok) return;
-                        showToast({ message: `Removed ${addressLabel(m)}` });
-                      },
-                    })),
-            }),
-        },
+        ...(onEditGroup
+          ? [
+              {
+                label: "Edit communities",
+                icon: "list-outline" as const,
+                subtitle: `${g.members.length} communities`,
+                onPress: () => choose(() => onEditGroup(g.id)),
+              },
+            ]
+          : []),
         {
           label: "Delete custom feed",
           icon: "trash-outline",

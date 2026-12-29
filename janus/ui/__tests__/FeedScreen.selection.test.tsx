@@ -1,5 +1,6 @@
 import React from "react";
-import { act, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import * as SecureStore from "expo-secure-store";
 import { FeedScreen } from "../screens/FeedScreen";
 import {
   renderWithAdapters,
@@ -116,5 +117,36 @@ describe("FeedScreen — drawer selection races", () => {
     await waitFor(() =>
       expect(mockDrawer.props!.currentCommunityId).toBe(tech.id),
     );
+  });
+});
+
+describe("FeedScreen — an empty custom feed", () => {
+  it("offers to fill it instead of saying it has no posts", async () => {
+    const empty = { id: "g9", name: "Cooking", members: [] };
+    await SecureStore.setItemAsync(
+      "janus.feedGroups.v1",
+      JSON.stringify([empty]),
+    );
+    renderWithAdapters(
+      <FeedScreen
+        navigation={mockNavigation as any}
+        route={mockRoute(undefined) as any}
+      />,
+      {
+        adapters: makeAdapters({
+          lemmy: { getFeed: async () => ({ items: posts }) },
+        }),
+        initialSource: "lemmy",
+      },
+    );
+    await screen.findByText("A local image post");
+    act(() => mockDrawer.props!.onSelectGroup(empty));
+    expect(await screen.findByText("No communities yet")).toBeTruthy();
+    fireEvent.press(screen.getByText("Add communities"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("SettingsPage", {
+      page: "group",
+      groupId: "g9",
+    });
+    await SecureStore.deleteItemAsync("janus.feedGroups.v1");
   });
 });

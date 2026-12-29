@@ -180,6 +180,33 @@ describe("useFeedSelection", () => {
     expect(result.current.mode).toBe("subscribed");
   });
 
+  it("a picked custom feed follows its stored copy, and goes with it", () => {
+    const feed = (name: string) => ({
+      id: "g1",
+      name: "Privacy",
+      members: [{ source: "reddit" as const, name }],
+    });
+    const { result, rerender } = renderHook(
+      ({ groups }: { groups?: any[] }) =>
+        useFeedSelection({
+          routeCommunity: null,
+          defaultFeed: "all",
+          adapterForEntity: jest.fn() as any,
+          groups,
+        }),
+      { initialProps: { groups: undefined as any } },
+    );
+    act(() => result.current.selectGroup(feed("privacy")));
+    expect(result.current.group?.members).toHaveLength(1);
+    // Edited on its own page.
+    const edited = feed("degoogle");
+    rerender({ groups: [edited] });
+    expect(result.current.group).toBe(edited);
+    // Deleted: the default feed, not a ghost.
+    rerender({ groups: [] });
+    expect(result.current.group).toBeNull();
+  });
+
   it("drawer callbacks are stable across renders", () => {
     const adapterForEntity = jest.fn() as any;
     const { result, rerender } = renderHook(() =>

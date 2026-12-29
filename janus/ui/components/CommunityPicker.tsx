@@ -28,6 +28,7 @@ import { matchesQuery } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { focusOn } from "../a11y";
+import { Button } from "./Button";
 import { CommunityRow, DrawerRow } from "./CommunityRow";
 import { Icon } from "./Icon";
 import { SectionHeader } from "./SectionHeader";
@@ -79,6 +80,7 @@ export function CommunityPicker({
   mode,
   initialQuery,
   title,
+  isPicked,
 }: {
   /** Kept for API compatibility; adapters come from AdapterContext. */
   adapters?: AdapterMap;
@@ -99,6 +101,12 @@ export function CommunityPicker({
   /** Pre-fill the search (e.g. a query carried over from the drawer). */
   initialQuery?: string;
   title?: string;
+  /**
+   * Picking several (a custom feed's communities): rows show whether they're
+   * in, a tap goes to `onSelect` either way, and the caller keeps this open
+   * until Done.
+   */
+  isPicked?: (community: Community) => boolean;
 }) {
   const t = useTheme();
   const c = t.colors;
@@ -228,6 +236,27 @@ export function CommunityPicker({
         </JText>
       );
     const com = item.c;
+    if (isPicked) {
+      const picked = isPicked(com);
+      return (
+        <CommunityRow
+          community={com}
+          primary="handle"
+          showMembers
+          avatarSize={36}
+          hint={picked ? "Removes it" : "Adds it"}
+          accessibilityLabel={`${com.handle}, ${picked ? "added" : "not added"}`}
+          onPress={() => onSelect(com)}
+          trailing={
+            <Icon
+              name={picked ? "checkmark-circle" : "add-circle-outline"}
+              size={t.iconSize.md}
+              color={picked ? c.accentText : c.textTertiary}
+            />
+          }
+        />
+      );
+    }
     const following = isFollowing(com.id);
     const canFollow = !adapterForEntity(com).account.isGuest;
     // A glyph on bg: the contrast-safe text tokens (A13).
@@ -329,11 +358,15 @@ export function CommunityPicker({
           <JText ref={titleRef} variant="title" accessibilityRole="header">
             {title ?? (feedMode ? "Communities" : "Choose a community")}
           </JText>
-          <IconButton
-            icon="close"
-            label="Close community picker"
-            onPress={onClose}
-          />
+          {isPicked ? (
+            <Button title="Done" size="sm" variant="ghost" onPress={onClose} />
+          ) : (
+            <IconButton
+              icon="close"
+              label="Close community picker"
+              onPress={onClose}
+            />
+          )}
         </View>
 
         <KeyboardAvoidingView
@@ -416,7 +449,7 @@ export function CommunityPicker({
             data={rows}
             keyExtractor={(r) => r.key}
             renderItem={renderRow}
-            extraData={overrides}
+            extraData={isPicked ?? overrides}
             ListHeaderComponent={feedRows}
             ListFooterComponent={
               subs.loading && !searching ? (
