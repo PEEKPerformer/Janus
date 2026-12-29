@@ -38,6 +38,7 @@ import {
 import { deriveFeedLabels } from "../screens/feed/feedLabels";
 import { FEED_ROUTE_CAPS } from "../screens/feed/feedRoute";
 import { readOnlySwipe } from "../screens/post/readOnly";
+import { useThreadNavigation } from "../screens/post/useThreadNavigation";
 import { communityToAddress } from "../screens/settings/GroupDetailPage";
 import { DeepLinkHandler } from "../DeepLinkHandler";
 import { listingFor } from "../feedSources";
@@ -767,15 +768,19 @@ describe("useHnDiscussion", () => {
     media: [],
     externalLink: "https://en.wikipedia.org/wiki/Janus",
   };
-  const run = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
-    renderHook(() => useHnDiscussion(til), {
-      wrapper: ({ children }: { children: React.ReactNode }) => (
+  const inApp = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
+    function InApp({ children }: { children: React.ReactNode }) {
+      return (
         <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
           <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
             {children}
           </AdapterProvider>
         </SettingsProvider>
-      ),
+      );
+    };
+  const run = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
+    renderHook(() => useHnDiscussion(til, useThreadNavigation([]).whenAtTop), {
+      wrapper: inApp(settings, adapter),
     }).result;
 
   it("asks nothing while switched off, then finds the thread", async () => {
@@ -793,35 +798,35 @@ describe("useHnDiscussion", () => {
     expect(on.current?.source).toBe("hn");
   });
 
-  it("doesn't move what you're reading: found further down, it waits", async () => {
+  it("doesn't move what you're reading: found while scrolled, it waits", async () => {
     const elsewhere = { ...til, externalLink: "https://showhn.example/x" };
     const adapter = createDemoHnAdapter();
-    const [story] = (
-      await adapter.getFeed({ communityId: hnId("community", "top") }, {})
-    ).items;
+    const story = await topPost();
     adapter.findByUrl = async () => [
       { ...story, externalLink: elsewhere.externalLink },
     ];
-    const { result, rerender } = renderHook(
-      ({ away }: { away: boolean }) => useHnDiscussion(elsewhere, away),
-      {
-        initialProps: { away: true },
-        wrapper: ({ children }: { children: React.ReactNode }) => (
-          <SettingsProvider initial={DEFAULT_SETTINGS}>
-            <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
-              {children}
-            </AdapterProvider>
-          </SettingsProvider>
-        ),
+    const { result } = renderHook(
+      () => {
+        const nav = useThreadNavigation([]);
+        return { nav, hit: useHnDiscussion(elsewhere, nav.whenAtTop) };
       },
+      { wrapper: inApp({}, adapter) },
     );
+    // The post itself is still half on screen, over its first comments.
+    act(() => {
+      result.current.nav.onHeaderLayout(600);
+      result.current.nav.onScrollY(400);
+    });
     await act(() => new Promise((r) => setTimeout(r, 900)));
-    expect(result.current).toBeNull();
-    rerender({ away: false });
-    expect(result.current?.id).toBe(story.id);
+    expect(result.current.nav.headerOffscreen).toBe(false);
+    expect(result.current.hit).toBeNull();
+    act(() => result.current.nav.onScrollY(120));
+    expect(result.current.hit).toBeNull();
+    act(() => result.current.nav.onScrollY(0));
+    expect(result.current.hit?.id).toBe(story.id);
     // Once it's there it stays, wherever you scroll.
-    rerender({ away: true });
-    expect(result.current?.id).toBe(story.id);
+    act(() => result.current.nav.onScrollY(900));
+    expect(result.current.hit?.id).toBe(story.id);
   });
 });
 

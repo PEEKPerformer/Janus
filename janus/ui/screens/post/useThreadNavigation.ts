@@ -3,6 +3,7 @@ import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import type { VisibleComment } from "../../../core/comment-tree";
 import { playHaptic } from "../../haptics";
 import { useReduceMotion } from "../../motion";
+import { SWAP_TOP_SLOP } from "../feed/useFeedCache";
 import {
   indexByIdOf,
   nextAfterWrapping,
@@ -135,8 +136,30 @@ export function useThreadNavigation(
     [currentIndex, scrollTo],
   );
 
+  const waitingForTop = useRef(new Set<() => void>());
+  /**
+   * Runs `fn` once the thread is at its top: now, or when you're back there.
+   * For what would push the comments down if it turned up while you read
+   * them. No state for it: scrolling off the top shouldn't cost a render.
+   */
+  const whenAtTop = useCallback((fn: () => void): (() => void) => {
+    if (scrollYRef.current <= SWAP_TOP_SLOP) {
+      fn();
+      return () => {};
+    }
+    waitingForTop.current.add(fn);
+    return () => {
+      waitingForTop.current.delete(fn);
+    };
+  }, []);
+
   const onScrollY = useCallback((y: number) => {
     scrollYRef.current = y;
+    if (y <= SWAP_TOP_SLOP && waitingForTop.current.size > 0) {
+      const fns = [...waitingForTop.current];
+      waitingForTop.current.clear();
+      fns.forEach((fn) => fn());
+    }
     const off = headerHeightRef.current > 0 && y > headerHeightRef.current - 8;
     setHeaderOffscreen((prev) => (prev === off ? prev : off));
   }, []);
@@ -159,6 +182,7 @@ export function useThreadNavigation(
     jumpRoot,
     jumpToNextOf,
     correctAfterCollapse,
+    whenAtTop,
     onScrollY,
     onScrollBeginDrag,
     onHeaderLayout,
