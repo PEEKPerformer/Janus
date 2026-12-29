@@ -82,6 +82,23 @@ function troubleWith(b: SeriesBriefing): string | null {
 }
 
 /**
+ * A card per followed series, in the order they're listed: from `news`, else
+ * the one in `had`. A series unfollowed while a run was underway stays gone,
+ * and one followed again keeps its card though the run never asked for it.
+ */
+function followedCards(
+  news: SeriesBriefing[],
+  had: SeriesBriefing[] | null,
+): SeriesBriefing[] {
+  return listAllSeries().flatMap(
+    ({ id }) =>
+      news.find((b) => b.series.id === id) ??
+      had?.find((b) => b.series.id === id) ??
+      [],
+  );
+}
+
+/**
  * The Briefing — mission control for megathread-heavy communities. One card
  * per followed series: today's edition, what changed since YOU last looked
  * (new edition / +N comments / unseen watch matches), and the top-scored
@@ -123,11 +140,6 @@ export function BriefingScreen({ navigation }: Props) {
             isFollowed: isFollowedSeries,
           }),
         );
-        // One unfollowed while the run was underway stays gone.
-        const stillFollowed = (list: SeriesBriefing[]) => {
-          const ids = new Set(listAllSeries().map((s) => s.id));
-          return list.filter((b) => ids.has(b.series.id));
-        };
         const result = await buildBriefing(
           {
             reddit: adapters.reddit,
@@ -137,21 +149,10 @@ export function BriefingScreen({ navigation }: Props) {
           {
             previous: itemsRef.current ?? undefined,
             // Series are asked one after another: show each as it's in.
-            onItem: (item) =>
-              setItems((cur) => {
-                const list = cur ?? [];
-                const at = list.findIndex(
-                  (b) => b.series.id === item.series.id,
-                );
-                return stillFollowed(
-                  at < 0
-                    ? [...list, item]
-                    : list.map((b, i) => (i === at ? item : b)),
-                );
-              }),
+            onItem: (item) => setItems((cur) => followedCards([item], cur)),
           },
         );
-        setItems(stillFollowed(result));
+        setItems((cur) => followedCards(result, cur));
         // Nothing was asked offline: check on the next look.
         if (!isOffline()) lastRun.current = Date.now();
       } finally {
@@ -182,7 +183,6 @@ export function BriefingScreen({ navigation }: Props) {
 
   const unfollow = (b: SeriesBriefing) => {
     unfollowSeriesById(b.series.id);
-    const at = items?.indexOf(b) ?? 0;
     setItems((cur) => cur?.filter((x) => x.series.id !== b.series.id) ?? null);
     showToast({
       message: `Unfollowed ${b.series.label}`,
@@ -191,11 +191,9 @@ export function BriefingScreen({ navigation }: Props) {
         label: "Undo",
         onPress: () => {
           restoreSeries(b.series);
-          setItems((cur) =>
-            cur?.some((x) => x.series.id === b.series.id)
-              ? cur
-              : [...(cur ?? []).slice(0, at), b, ...(cur ?? []).slice(at)],
-          );
+          setItems((cur) => followedCards(cur ?? [], [b]));
+          // A run underway may have begun without it: go again after.
+          again.current = runningRef.current;
         },
       },
     });
@@ -532,6 +530,7 @@ export function BriefingScreen({ navigation }: Props) {
           />
         }
         contentContainerStyle={{ ...readable, paddingBottom: 40 }}
+        testID="briefing-list"
       >
         {suggestions.length > 0 ? (
           <View>

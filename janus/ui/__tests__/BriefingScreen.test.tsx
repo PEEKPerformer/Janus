@@ -109,6 +109,69 @@ describe("Briefing", () => {
     expect(screen.getByText("Weekly Retired Thread")).toBeTruthy();
   });
 
+  describe("undone after a refresh began", () => {
+    const labels = () =>
+      screen
+        .getAllByRole("button", { name: /^More for / })
+        .map((b) => b.props.accessibilityLabel.replace("More for ", ""));
+    const ALL = ["Daily Question Thread", "Weekly Chat", "Weekly Wins"];
+    const press = (name: string) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const pull = () =>
+      screen
+        .getByTestId("briefing-list")
+        .props.refreshControl.props.onRefresh() as void;
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 40)));
+
+    /** Three series, with the network held back until `answer`. */
+    async function renderThree() {
+      follow(DAILY, 3);
+      follow("Weekly Chat", 2);
+      follow("Weekly Wins", 1);
+      const asked: string[] = [];
+      const held: Promise<void>[] = [];
+      let answer = () => {};
+      await renderScreen({
+        ...online(),
+        search: async (query: string) => {
+          asked.push(query);
+          await held[0];
+          return { items: [post(DAILY, "today")] };
+        },
+      } as never);
+      expect(labels()).toEqual(ALL);
+      asked.length = 0;
+      held.push(new Promise((r) => (answer = r)));
+      return { asked, answer };
+    }
+
+    it("the card stays, and is checked too", async () => {
+      const { asked, answer } = await renderThree();
+      press("More for Weekly Chat");
+      press("Unfollow series");
+      act(pull);
+      await settle();
+      fireEvent.press(screen.getByText("Undo"));
+      expect(labels()).toEqual(ALL);
+      answer();
+      await settle();
+      expect(labels()).toEqual(ALL);
+      expect(asked.some((q) => q.includes("Weekly Chat"))).toBe(true);
+    });
+
+    it("the card goes back where it was", async () => {
+      const { answer } = await renderThree();
+      press("More for Daily Question Thread");
+      act(pull);
+      answer();
+      await settle();
+      press("Unfollow series");
+      expect(labels()).toEqual(ALL.slice(1));
+      fireEvent.press(screen.getByText("Undo"));
+      expect(labels()).toEqual(ALL);
+    });
+  });
+
   it("the ⋯ button has the same menu; opening the community pushes it", async () => {
     follow(DAILY, 1);
     const community = { id: COMMUNITY.id, name: "churning" };
