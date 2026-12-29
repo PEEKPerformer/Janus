@@ -28,6 +28,7 @@ import { IconButton } from "./IconButton";
 import { IdentityPill } from "./IdentityPill";
 import { JText } from "./JText";
 import { Markdown } from "./Markdown";
+import type { Obscured } from "./MarkdownImage";
 import { SegmentedControl } from "./SegmentedControl";
 import { overLimit } from "./CharCounter";
 import {
@@ -97,7 +98,12 @@ export interface CommentComposerProps {
    * What you're replying to (W7): shown as a collapsible 3-line excerpt above
    * the input, with a "Quote" button that inserts it as `> ` lines at the caret.
    */
-  parent?: { author: string; markdown: string };
+  parent?: {
+    author: string;
+    markdown: string;
+    /** Its pictures wait for a tap, as they do in the thread. */
+    obscurePictures?: Obscured;
+  };
   /**
    * Inline submit error (W3), shown above the toolbar in the danger tone with
    * a Retry button; a warning haptic plays when it appears. The host clears it
@@ -562,7 +568,10 @@ export function CommentComposer({
               </JText>
               {parentOpen ? (
                 <ScrollView style={{ maxHeight: winH * 0.4 - 24 }}>
-                  <Markdown source={parent.markdown} />
+                  <Markdown
+                    source={parent.markdown}
+                    obscurePictures={parent.obscurePictures}
+                  />
                 </ScrollView>
               ) : (
                 // Drawn, not raw: a reply mustn't spoil what it answers.

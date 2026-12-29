@@ -11,6 +11,7 @@ import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
 import type { AiTreatment } from "../../../app/aiLensPolicy";
 import { CommentItem } from "../../components/CommentItem";
+import type { Obscured } from "../../components/MarkdownImage";
 import { isOwnAuthor } from "./ownership";
 import { LoadMoreRow } from "../../components/LoadMoreRow";
 import {
@@ -68,6 +69,8 @@ export interface CommentRowConfig {
   me: string | null;
   /** The signed-in account (null for a guest) — ownership is by user id. */
   account: AccountRef | null;
+  /** The post is NSFW or a spoiler: its comments' pictures wait for a tap. */
+  obscurePictures?: Obscured;
 }
 
 /** A load-more row (memoized; primitives only). */
@@ -214,6 +217,7 @@ export const CommentRow = React.memo(function CommentRow({
         muted={muted}
         onToggleSave={config.canSave ? actions.save : undefined}
         a11yFocus={a11yFocus}
+        obscurePictures={config.obscurePictures}
       />
     </SwipeableVoteRow>
   );

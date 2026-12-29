@@ -8,6 +8,8 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { isPictrsUrl, pictrsSized } from "../../core/mediaRenditions";
+import type { Post } from "../../core/model";
+import { blursNsfw, type JanusSettings } from "../../app/settingsStore";
 import { radius, useTheme } from "../theme";
 import { openExternal, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
@@ -50,6 +52,15 @@ function peekSmallWidth(uri: string): number | undefined {
 
 /** Why a post's pictures are covered until you ask, as its tag puts it. */
 export type Obscured = "NSFW" | "SPOILER";
+
+/** What covers the pictures under `post`, its comments' included. */
+export function obscuredUnder(
+  post: Pick<Post, "isNSFW" | "isSpoiler">,
+  settings: Pick<JanusSettings, "blurNsfw" | "hideNsfw" | "blurSpoilers">,
+): Obscured | undefined {
+  if (post.isNSFW && blursNsfw(settings)) return "NSFW";
+  return post.isSpoiler && settings.blurSpoilers ? "SPOILER" : undefined;
+}
 
 /**
  * A picture in a post's or comment's text: capped in height, laid out at its

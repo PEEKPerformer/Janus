@@ -499,6 +499,46 @@ describe("composer + report wiring (W1/W3/W7/W17)", () => {
   });
 });
 
+describe("pictures in the comments of a covered post", () => {
+  const withPicture = comments.map((c: Comment, i: number) =>
+    i ? c : { ...c, body: { text: "![proof](https://i.redd.it/proof.png)" } },
+  );
+  const show = (over: Partial<Post>, settings: Partial<JanusSettings> = {}) =>
+    renderPost(
+      { ...worldPost, ...over },
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            account: signedIn("lemmy.world"),
+            getComments: async () => ({ items: withPicture }),
+          },
+        }),
+        settings,
+      },
+    );
+
+  it("wait for a tap, as the post's own do", async () => {
+    show({ isNSFW: true });
+    fireEvent.press(await screen.findByText("NSFW image · tap to view"));
+    expect(screen.getByLabelText("Open image: proof")).toBeTruthy();
+  });
+
+  it("a spoiler's too, and in the reply box's excerpt", async () => {
+    show({ isSpoiler: true });
+    await screen.findByText("SPOILER image · tap to view");
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    fireEvent.press(await screen.findByLabelText("Quote in reply"));
+    fireEvent.press(await screen.findByLabelText("alice wrote"));
+    expect(screen.getAllByText("SPOILER image · tap to view")).toHaveLength(2);
+    expect(screen.queryByLabelText("Open image: proof")).toBeNull();
+  });
+
+  it("are just there when you've turned the blur off", async () => {
+    show({ isNSFW: true }, { blurNsfw: false });
+    expect(await screen.findByLabelText("Open image: proof")).toBeTruthy();
+  });
+});
+
 describe("muted authors' comments fold into a stub", () => {
   const carol = comments.find((c: Comment) => c.author.handle === "carol")!;
   const muted = (handle = "carol") => ({
