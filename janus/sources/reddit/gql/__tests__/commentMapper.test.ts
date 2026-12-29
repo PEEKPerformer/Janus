@@ -9,7 +9,6 @@ import { rid } from "../../mappers/shared";
 import {
   mapGqlComments,
   mapGqlStandaloneComment,
-  resolveCommentMedia,
   type GqlCommentTree,
   type GqlCommentsContext,
 } from "../mappers/comment";
@@ -169,7 +168,7 @@ describe("mapGqlComments on the crafted first page", () => {
       /^White Russians.*\n\n!\[gif\]\(https:\/\/external-preview\.redd\.it\/FnNWcc/s,
     );
     expect(byName(comments, "t1_19rrv03223dlx").body.text).toBe(
-      "![img](https://i.redd.it/tjhn6sy2a6yh1.png)",
+      "![](https://i.redd.it/tjhn6sy2a6yh1.png)",
     );
   });
 
@@ -416,7 +415,7 @@ describe("mapGqlComments on a small thread", () => {
       /^!\[img\]\(zqnz8pv4dwvh1\)\n\n {2}\nHalcyon/,
     );
     expect(c.body.text).toMatch(
-      /^!\[img\]\(https:\/\/i\.redd\.it\/zqnz8pv4dwvh1\.jpeg\)\n\n {2}\nHalcyon/,
+      /^!\[\]\(https:\/\/i\.redd\.it\/zqnz8pv4dwvh1\.jpeg\)\n\n {2}\nHalcyon/,
     );
   });
 
@@ -578,36 +577,6 @@ describe("mapGqlComments edge cases", () => {
     ).comments;
     expect(c.loadMore).toMatchObject({ cursor: "first", missingCount: 5 });
     expect(c.childCount).toBe(5);
-  });
-});
-
-describe("resolveCommentMedia", () => {
-  const media = [
-    { id: "abc123", url: "https://i.redd.it/abc123.png" },
-    { id: "giphy|G1", url: "https://external-preview.redd.it/g1.gif?s=x" },
-  ];
-
-  it("swaps known media ids for their URLs", () => {
-    expect(resolveCommentMedia("look ![img](abc123) here", media)).toBe(
-      "look ![img](https://i.redd.it/abc123.png) here",
-    );
-    expect(resolveCommentMedia("![gif](giphy|G1|downsized)", media)).toBe(
-      "![gif](https://external-preview.redd.it/g1.gif?s=x)",
-    );
-    expect(resolveCommentMedia('![img](abc123 "a caption")', media)).toBe(
-      '![img](https://i.redd.it/abc123.png "a caption")',
-    );
-  });
-
-  it("links a giphy id with no asset to Giphy, and leaves unknown ids", () => {
-    expect(resolveCommentMedia("![gif](giphy|ZZ9)", [])).toBe(
-      "![gif](https://giphy.com/gifs/ZZ9)",
-    );
-    expect(resolveCommentMedia("![img](nope)", media)).toBe("![img](nope)");
-    expect(resolveCommentMedia("[a link](abc123)", media)).toBe(
-      "[a link](abc123)",
-    );
-    expect(resolveCommentMedia("plain", null)).toBe("plain");
   });
 });
 

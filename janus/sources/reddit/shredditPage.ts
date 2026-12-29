@@ -2,6 +2,7 @@ import { decode, encode } from "html-entities";
 
 import type { JanusId } from "../../core/ids";
 import type { Comment, LoadMoreRef, Post } from "../../core/model";
+import { imageMarkdown } from "./mappers/bodyMedia";
 import { flattenRedditComments } from "./mappers/comment";
 import { mapPost } from "./mappers/post";
 import { communityRef, rid } from "./mappers/shared";
@@ -274,9 +275,7 @@ function json(s?: string): any {
  * Reddit's rendered body HTML back into Markdown-flavoured text. The app
  * renders `RichText.text` as Markdown, and the JSON path fills it with the
  * author's Markdown source, so links, emphasis, lists, quotes, headings,
- * code and spoilers are rebuilt rather than flattened. Images become their
- * bare URL, as they are in Reddit's own Markdown. Tables collapse to one
- * pipe-separated line per row.
+ * code, spoilers, tables and images are rebuilt rather than flattened.
  */
 export function htmlToMarkdown(html: string): string {
   const fences: string[] = [];
@@ -321,6 +320,9 @@ function convert(html: string): string {
         .map((l) => (l ? `> ${l}` : ">"));
       return `\n\n${lines.join("\n")}\n\n`;
     });
+  s = s.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (_m, body: string) =>
+    tableMarkdown(body),
+  );
   // A list item's single paragraph is just the item (tight list).
   s = s
     .replace(/(<li\b[^>]*>)\s*<p\b[^>]*>/gi, "$1")
@@ -334,10 +336,10 @@ function convert(html: string): string {
       /<span\b[^>]*class="[^"]*md-spoiler-text[^"]*"[^>]*>([\s\S]*?)<\/span>/gi,
       ">!$1!<",
     )
-    .replace(/<img\b[^>]*>/gi, (tag) => {
+    .replace(/\s*<img\b[^>]*>\s*/gi, (tag) => {
       const src = (/\ssrc="([^"]*)"/i.exec(tag) ??
         /\sdata-lazy-src="([^"]*)"/i.exec(tag))?.[1];
-      return src ? ` ${src} ` : "";
+      return src ? ` ${imageMarkdown(src)} ` : " ";
     })
     .replace(
       /<a\b([^>]*)>([\s\S]*?)<\/a>/gi,
@@ -347,6 +349,8 @@ function convert(html: string): string {
         if (!href) return label;
         // `[](#mug1)` is a comment-face hook, not a bare link: keep the syntax.
         if (!label) return /^https?:\/\//.test(href) ? href : `[](${href})`;
+        // A picture that opens itself.
+        if (/^!\[[^\]]*\]\(\S+\)$/.test(label)) return label;
         if (label === href) return href;
         return `[${label.replace(/[[\]]/g, "\\$&")}](${href})`;
       },
@@ -366,13 +370,25 @@ function convert(html: string): string {
       items.replace(/<li\b[^>]*>/gi, "\n1. "),
     )
     .replace(/<li\b[^>]*>/gi, "\n- ")
-    .replace(/<\/t[hd]>\s*<t[hd]\b[^>]*>/gi, " | ")
-    .replace(/<tr\b[^>]*>/gi, "\n")
-    .replace(
-      /<\/?(?:p|div|ul|ol|table|thead|tbody|figure|figcaption|h[1-6])\b[^>]*>/gi,
-      "\n\n",
-    );
+    .replace(/<\/?(?:p|div|ul|ol|figure|figcaption|h[1-6])\b[^>]*>/gi, "\n\n");
   return s;
+}
+
+/** A table's rows as Markdown: Reddit's always have a header row. */
+function tableMarkdown(html: string): string {
+  const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((row) =>
+    [...row[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((cell) =>
+      convert(cell[1])
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/\|/g, "\\|")
+        .trim(),
+    ),
+  );
+  const [head, ...rest] = rows.filter((r) => r.length);
+  if (!head) return "";
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  return `\n\n${[line(head), line(head.map(() => "---")), ...rest.map(line)].join("\n")}\n\n`;
 }
 
 /**

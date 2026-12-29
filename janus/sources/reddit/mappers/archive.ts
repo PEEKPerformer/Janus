@@ -12,6 +12,7 @@ import type {
 } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
 import type { ArchiveRecord, ArchiveProviderId } from "../archiveClient";
+import { bodyText } from "./bodyMedia";
 import * as S from "./shared";
 
 /** External-link media for an archived link post (archives carry no previews). */
@@ -55,7 +56,7 @@ export function archivedPostToPost(
     canModerate: false,
     isRemoved: false,
     interactionStatus: "archived",
-    body: S.richText(rec.selftext, rec.selftextHtml),
+    body: bodyText(rec.selftext, rec.selftextHtml),
     media,
     externalLink,
     permalinkRoute: S.postRoute(rec.permalink ?? ""),
@@ -75,7 +76,7 @@ export function archivedCommentToComment(
     source: "reddit",
     instance: S.REDDIT_INSTANCE,
     postId,
-    body: S.richText(rec.body, rec.bodyHtml),
+    body: bodyText(rec.body, rec.bodyHtml),
     author: S.authorRef(rec.author),
     createdAt: rec.createdAt,
     score: rec.score ?? 0,

@@ -1,6 +1,7 @@
 import { decode } from "html-entities";
 
 import type { Post, Flair, PollData } from "../../../core/model";
+import { bodyText } from "./bodyMedia";
 import * as S from "./shared";
 
 function flair(data: any): Flair | undefined {
@@ -72,7 +73,7 @@ export function mapPost(child: any): Post {
       : data.locked
         ? "locked"
         : null,
-    body: S.richText(data.selftext, data.selftext_html),
+    body: bodyText(data.selftext, data.selftext_html, data.media_metadata),
     media,
     externalLink,
     thumbnail,

@@ -4,6 +4,7 @@ import type { Post } from "../../../../core/model";
 import { mapPost } from "../../mappers/post";
 import {
   gqlDistinguished,
+  gqlMediaMetadata,
   hasModPermissions,
   isGqlPost,
   parseGqlTimeMs,
@@ -245,6 +246,8 @@ export function gqlPostToRaw(node: any): any {
   const video = redditVideo(media);
   const xRoot = node.crosspostRoot?.post;
   const crossposted = !!xRoot && xRoot.id !== fullname;
+  const images = gallery(node);
+  const inText = gqlMediaMetadata(node.content?.richtextMedia, id36);
 
   return {
     name: fullname,
@@ -303,7 +306,10 @@ export function gqlPostToRaw(node: any): any {
     is_video: media?.typeHint === "VIDEO",
     preview: preview(media),
     media: video ? { reddit_video: video } : undefined,
-    ...gallery(node),
+    ...images,
+    ...(inText && {
+      media_metadata: { ...inText, ...images.media_metadata },
+    }),
     ...rawFlair(node.flair),
     poll_data: node.poll?.options ? pollData(node.poll) : undefined,
     crosspost_parent: crossposted ? xRoot.id : undefined,

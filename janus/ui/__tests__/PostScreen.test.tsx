@@ -407,6 +407,31 @@ describe("PostScreen", () => {
     expect(await screen.findByText("edited!")).toBeTruthy();
   });
 
+  it("edits what was written, not the resolved picture URL that's shown", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getComments: async () => ({
+          items: [
+            {
+              ...myComment,
+              body: {
+                markdown: "mine ![gif](giphy|G1)",
+                text: "mine ![gif](https://i.giphy.com/G1.webp)",
+              },
+            },
+          ],
+        }),
+      },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    fireEvent.press(await screen.findByLabelText("Comment actions"));
+    fireEvent.press(await screen.findByLabelText("Edit comment"));
+    expect(screen.getByLabelText("Comment text").props.value).toBe(
+      "mine ![gif](giphy|G1)",
+    );
+  });
+
   it("deletes the user's own comment after confirmation", async () => {
     const spy = jest
       .spyOn(Alert, "alert")

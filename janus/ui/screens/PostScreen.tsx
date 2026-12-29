@@ -557,7 +557,12 @@ export function PostScreen({ route, navigation }: Props) {
     (c: Comment) =>
       composer.startEditComment(
         c,
-        commentActions.editedBodies.get(c.id) ?? c.body.text ?? "",
+        // As written: `text` has Reddit's GIF and image tokens resolved, and
+        // saving those URLs back would break them.
+        commentActions.editedBodies.get(c.id) ??
+          c.body.markdown ??
+          c.body.text ??
+          "",
       ),
     [composer, commentActions.editedBodies],
   );

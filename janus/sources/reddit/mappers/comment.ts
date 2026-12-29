@@ -1,6 +1,7 @@
 import type { Comment, LoadMoreRef } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
 import { Vote } from "../../../core/vote";
+import { bodyText } from "./bodyMedia";
 import * as S from "./shared";
 
 function distinguished(d: any): "moderator" | "admin" | null {
@@ -25,7 +26,7 @@ function mapComment(data: any, postId: JanusId, extra: MapExtra): Comment {
     postId,
     parentId: extra.parentId,
     author: S.authorRef(data.author),
-    body: S.richText(data.body, data.body_html),
+    body: bodyText(data.body, data.body_html, data.media_metadata),
     createdAt: (data.created ?? 0) * 1000,
     editedAt: data.edited ? data.edited * 1000 : undefined,
     score: data.ups ?? 0,
@@ -199,7 +200,7 @@ export function mapPostedComment(
     postId: sent.postId,
     parentId: sent.parentId,
     author: S.authorRef(sent.author),
-    body: S.richText(text, html),
+    body: bodyText(text, html),
     createdAt: sent.now,
     score: 1,
     scoreHidden: false,
