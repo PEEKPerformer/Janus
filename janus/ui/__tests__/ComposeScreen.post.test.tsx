@@ -3,7 +3,7 @@
  * images, text under links and images, and drafts that keep everything.
  */
 import React from "react";
-import { AppState } from "react-native";
+import { AppState, StyleSheet } from "react-native";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ComposeScreen, postLinkUrl } from "../screens/ComposeScreen";
 import {
@@ -365,6 +365,19 @@ describe("several images", () => {
     expect(submitPost).toHaveBeenCalledWith(
       expect.objectContaining({ url: "https://up/1", gallery: undefined }),
     );
+  });
+
+  it("a tall one is narrower, not taller than the form has room for", async () => {
+    await compose(redditCommunity);
+    fireEvent.press(screen.getByLabelText("Image post"));
+    await pick({ ...file(1), ...{ width: 1200, height: 1600 } });
+    const { maxHeight, maxWidth, aspectRatio } = StyleSheet.flatten(
+      screen.getByTestId("image-preview").props.style,
+    );
+    expect(maxHeight).toBeLessThanOrEqual(280);
+    // Still in its own shape.
+    expect(aspectRatio).toBeCloseTo(0.75);
+    expect(maxWidth).toBeCloseTo(maxHeight * 0.75);
   });
 
   it("on Lemmy, the first is the post's and the others go under the text", async () => {

@@ -37,6 +37,8 @@ import type { ComposeImage } from "./imageList";
 import type { ComposeImages as Pics } from "./useComposeImages";
 
 const THUMB = 112;
+/** A single picture's height at most, so the text under it stays in sight. */
+const ONE_MAX_HEIGHT = 260;
 
 export function ComposeImages({
   pics,
@@ -376,16 +378,23 @@ function OnePicture({
 }) {
   const t = useTheme();
   const { width, height } = img.file ?? {};
-  const shape = width && height ? width / height : 1.4;
+  const shape = Math.min(
+    1.9,
+    Math.max(0.5, width && height ? width / height : 1.4),
+  );
   return (
     <View
       style={[
         styles.one,
         {
-          aspectRatio: Math.min(1.9, Math.max(0.8, shape)),
+          aspectRatio: shape,
+          // The width that goes with the most height: a tall picture is
+          // narrower, not cropped.
+          maxWidth: ONE_MAX_HEIGHT * shape,
           borderRadius: t.radius.md,
         },
       ]}
+      testID="image-preview"
     >
       <Preview img={img} label={label} />
       <Progress img={img}>
@@ -510,7 +519,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderStyle: "dashed",
   },
-  one: { width: "100%", overflow: "hidden" },
+  one: {
+    width: "100%",
+    maxHeight: ONE_MAX_HEIGHT,
+    alignSelf: "center",
+    overflow: "hidden",
+  },
   thumb: { width: THUMB, height: THUMB, overflow: "hidden" },
   add: {
     alignItems: "center",
