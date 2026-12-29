@@ -530,9 +530,14 @@ export function CommentComposer({
                   <Markdown source={parent.markdown} />
                 </ScrollView>
               ) : (
-                <JText variant="small" tone="secondary" numberOfLines={3}>
-                  {parent.markdown}
-                </JText>
+                // Drawn, not raw: a reply mustn't spoil what it answers.
+                <View pointerEvents="none">
+                  <Markdown
+                    source={parent.markdown}
+                    numberOfLines={3}
+                    color={t.colors.textSecondary}
+                  />
+                </View>
               )}
             </Pressable>
             <Button

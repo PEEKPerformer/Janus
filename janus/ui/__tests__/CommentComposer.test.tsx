@@ -205,6 +205,18 @@ describe("CommentComposer — errors, edit, identity, parent, subject", () => {
     expect(screen.getByLabelText("as me on lemmy.world")).toBeTruthy();
   });
 
+  it("the parent's excerpt is drawn, so its spoilers stay hidden", () => {
+    setup({
+      parent: {
+        author: "u/bob",
+        markdown: ">!Snape dies!< in **the end**, see [this](https://a.com)",
+      },
+    });
+    expect(screen.queryByText(/Snape/)).toBeNull();
+    expect(screen.getByText("the end")).toBeTruthy();
+    expect(screen.queryByText(/\*\*|https:/)).toBeNull();
+  });
+
   it("shows the parent and quotes it at the caret (W7)", () => {
     setup({ parent: { author: "u/bob", markdown: "original point" } });
     expect(screen.getByText("original point")).toBeTruthy();
