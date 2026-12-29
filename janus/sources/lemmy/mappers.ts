@@ -390,6 +390,7 @@ export function mapLemmyCommunity(cv: any, instance: string): Community {
     icon: c.icon || undefined,
     banner: c.banner || undefined,
     subscriberCount: cv.counts?.subscribers ?? 0,
+    localSubscriberCount: cv.counts?.subscribers_local,
     subscription: subscribedState(cv.subscribed),
     isNSFW: !!c.nsfw,
     isModerator: false,

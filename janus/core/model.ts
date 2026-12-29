@@ -421,6 +421,11 @@ export interface Community extends EntityBase {
   icon?: string;
   banner?: string;
   subscriberCount: number;
+  /**
+   * Lemmy: how many of them are on the instance this was read through. With
+   * none, that instance isn't sent the community's posts.
+   */
+  localSubscriberCount?: number;
   subscription: import("./capabilities").SubscribedState;
   isNSFW: boolean;
   isModerator: boolean;
