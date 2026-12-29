@@ -138,7 +138,7 @@ import {
   craftedChildrenCursor,
   craftedRootsCursor,
 } from "./gql/reads/comments";
-import { dropSubredditInfo } from "./gql/reads/lookup";
+import { dropSubredditInfo, dropUserProfile } from "./gql/reads/lookup";
 import {
   notificationsPartialUrl,
   parseNotificationsPartial,
@@ -2149,15 +2149,22 @@ export class RedditAdapter implements SourceAdapter {
       ...more,
       endpoint: "multi",
       idempotent: true,
-      classic: async () =>
-        this.transport.request(`${BASE}/api/multi/${path}`, {
+      classic: async () => {
+        const out = await this.transport.request(`${BASE}/api/multi/${path}`, {
           method,
           requireAuth: true,
           auth: await this.signedInAuth(),
           body,
           parse: body ? "json" : "text",
           idempotent: true,
-        }),
+        });
+        // A removal answers with nothing. A web page is a wall in its place.
+        if (typeof out === "string" && /^\s*</.test(out))
+          throw new ParseError(
+            "Reddit sent a web page where data was expected.",
+          );
+        return out;
+      },
     });
   }
 
@@ -3261,6 +3268,8 @@ export class RedditAdapter implements SourceAdapter {
             blocked,
           )),
     });
+    // The app API's cached profile still says what it was.
+    if (g) dropUserProfile(this.gqlCtx("user"), name);
   }
 
   // --- Public-archive recovery ----------------------------------------------

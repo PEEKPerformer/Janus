@@ -259,7 +259,9 @@ export async function runWrite<T>(
         skipped ??= e;
         continue;
       }
-      if (seg.family !== "json" && isRouteBlock(e))
+      // The app API's "forbidden" is about this post or comment (an archived
+      // one, say), from a route that works: the next vote starts there again.
+      if (seg.family !== "json" && isRouteBlock(e) && codeOf(e) !== "forbidden")
         noteRouteBlocked(env.account, key, seg.family, codeOf(e));
       if (!writeMayFallThrough(e, plan.idempotent, plan.signal)) throw e;
       if (isUpstream(e)) failed ??= e;

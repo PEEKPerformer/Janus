@@ -7,6 +7,7 @@ import {
   RateLimitError,
 } from "../../../core/errors";
 import { RequestDeferredError } from "../../../core/requestBudget";
+import { GqlForbiddenError } from "../gql/errors";
 import { redirected } from "../routeMarks";
 import {
   CursorRouteError,
@@ -453,7 +454,28 @@ describe("runWrite", () => {
     expect(r.tried()).toEqual(["www+oauth", "gql", "page"]);
   });
 
-  it.each(["vote", "save", "unsave", "subscribe"] as const)(
+  it("a post the app API won't take a vote on doesn't cool it for the rest", async () => {
+    const no = () => refused(new GqlForbiddenError("X", "forbidden"));
+    const edge = () => refused(new GqlForbiddenError("X", "edge_block"));
+    for (const [gql, cools] of [
+      [no, false],
+      [edge, true],
+    ] as const) {
+      const r = routes({ json: blocked, gql, page: blocked });
+      const w = { ...plan(r, true), endpoint: "vote" as const };
+      for (let i = 0; i < 3; i++) await runWrite(ME, w).catch(() => {});
+      expect(isRouteCooling(ME.account, "write:vote", "gql")).toBe(cools);
+    }
+  });
+
+  it.each([
+    "vote",
+    "save",
+    "unsave",
+    "subscribe",
+    "quarantine",
+    "gated",
+  ] as const)(
     "a %s asks the app API first, and www when that refuses",
     async (endpoint) => {
       const r = routes({ json: () => "www", gql: blocked, page: blocked });

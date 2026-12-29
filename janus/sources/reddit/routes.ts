@@ -232,7 +232,8 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
 };
 
 /**
- * The writes that ask the app API first: votes, saves and subscriptions.
+ * The writes that ask the app API first: votes, saves, subscriptions and
+ * the opt-ins to a quarantined or gated community.
  *  - Hydra has sent them there, and nowhere else, since 28 Oct 2026, with the
  *    documents and variables Janus sends.
  *  - They are what an account does most, one tap each. A closed www costs
@@ -240,6 +241,8 @@ export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
  *    it, on the window every read shares; the app API has its own.
  *  - Sending one twice changes nothing, so a refusal or a failure there can
  *    still go to www: a wrong guess costs a request, never a wrong result.
+ *  - www answers an opt-in with a web page, whether it took it or not. The
+ *    app API says.
  * A comment, a post, a report keep the classic order: they mustn't land
  * twice, and the first route's answer is the one that matters.
  */
@@ -248,6 +251,8 @@ const APP_FIRST_WRITES: ReadonlySet<string> = new Set<WriteKey>([
   "write:save",
   "write:unsave",
   "write:subscribe",
+  "write:quarantine",
+  "write:gated",
 ]);
 const APP_FIRST_ORDER: readonly RouteId[] = ["gql", "www", "oauth", "page"];
 

@@ -188,6 +188,11 @@ export function gqlUserProfile(
   return joinShared(value, ctx.signal);
 }
 
+/** Forget a user's profile (after a block changes what it says). */
+export function dropUserProfile(ctx: GqlCtx, username: string): void {
+  ctx.cache.userProfile.delete(username.toLowerCase());
+}
+
 /** A user's `t2_` id. Only an active account has one to act on. */
 export async function gqlRedditorId(
   ctx: GqlCtx,

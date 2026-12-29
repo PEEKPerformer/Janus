@@ -1618,6 +1618,13 @@ describe("every write has its routes", () => {
       op: "UpdateRedditorBlockState",
       vars: { redditorId: "t2_1w72", blockState: "BLOCKED" },
     });
+    // The profile kept from before the block isn't shown after it.
+    await r.adapter.getUser(rid("user", "spez"));
+    expect(opsOf(r)).toEqual([
+      "UserProfile",
+      "UpdateRedditorBlockState",
+      "UserProfile",
+    ]);
   });
 
   it("an unblock tells the classic API whose list it is, then tries the app API", async () => {
@@ -1678,6 +1685,29 @@ describe("every write has its routes", () => {
     expect(r.gqlCalls()[1].vars).toEqual({
       input: { multiLabel: "/user/me/m/news/", subredditIds: ["t5_2qh0u"] },
     });
+  });
+
+  it("a web page in answer to a removal doesn't pass for one", async () => {
+    let web = 0;
+    const r = blocked(
+      { SubredditInfoByName: "SubredditInfoByName-pics" },
+      {
+        json: (url) =>
+          url.includes("/api/multi/")
+            ? "<!DOCTYPE html>"
+            : new ForbiddenError(),
+        web: () => {
+          web++;
+          return webOk("deleteSubredditsFromMultireddit");
+        },
+      },
+    );
+    const news = rid("multireddit", "user/me/m/news");
+    await r.adapter.removeFromMultireddit(news, pics);
+    expect(web).toBe(1);
+    await expect(r.adapter.deleteMultireddit(news)).rejects.toBeInstanceOf(
+      ParseError,
+    );
   });
 
   it("and leaves it through reddit.com, after the classic API", async () => {
