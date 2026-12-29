@@ -50,10 +50,10 @@ const WINDOW = 1;
  *
  * VoiceOver: each page is an image element labelled with its alt text, what
  * the text around it calls it, or "Image i of n"; a page turn announces the
- * new position;
- * the two-finger escape (Z) gesture closes. Presented as a transparentModal,
- * which covers the app's toast layer, so it mounts its own ToastHost for the
- * Save outcome. Rotation re-anchors the pager on the current page (I9).
+ * new position; the two-finger escape (Z) gesture closes. Presented as a
+ * transparentModal, which covers the app's toast layer, so it mounts its own
+ * ToastHost for the Save outcome. Rotation re-anchors the pager on the current
+ * page (I9).
  */
 export function ImageViewerScreen({ route, navigation }: Props) {
   const { width } = useWindowDimensions();
@@ -224,6 +224,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
               <ZoomableImage
                 key={`${uri}-${i}`}
                 uri={uri}
+                active={i === current}
                 placeholder={placeholderAt(i)}
                 backdrop={backdrop}
                 onRequestClose={close}

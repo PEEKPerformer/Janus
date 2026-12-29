@@ -162,6 +162,7 @@ export function VideoSurface({
           }
           detail={offline ? "It'll play once you're back online." : undefined}
           onRetry={retry}
+          announce={playing}
         />
       ) : waiting && slow ? (
         <View style={styles.center} pointerEvents="none">

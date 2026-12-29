@@ -3,12 +3,14 @@
  * low-res copy that did: what happened, and a way to try again.
  *
  * API:
- *   <MediaError message onRetry detail? testID? />
+ *   <MediaError message onRetry detail? announce? testID? />
+ *     announce — VoiceOver hears it as it appears (default true). False for
+ *                media kept ready off screen, whose trouble isn't yours yet.
  *
  * Fills its parent without catching touches outside the button, so the zoom,
  * paging and dismiss gestures under it keep working. Where the card is taller
  * than its parent (a banner, a wide clip in the feed, large text) it becomes
- * one row, so the button is never cut off. VoiceOver hears it.
+ * one row, so the button is never cut off.
  */
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -25,16 +27,18 @@ export function MediaError({
   message,
   detail,
   onRetry,
+  announce = true,
   testID = "media-error",
 }: {
   message: string;
   detail?: string;
   onRetry: () => void;
+  announce?: boolean;
   testID?: string;
 }) {
   const t = useTheme();
   const spoken = detail ? `${message} ${detail}` : message;
-  useAnnounce(spoken);
+  useAnnounce(spoken, { enabled: announce });
   const [room, setRoom] = useState(Infinity);
   // The whole card's height, last time it was drawn.
   const [needed, setNeeded] = useState(0);

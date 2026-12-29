@@ -1107,6 +1107,7 @@ function ReelMedia({
             uri={slide.uri}
             placeholder={slide.poster}
             dismissible={false}
+            active={active}
             width={width}
             height={height}
             onZoomChange={onZoomChange}

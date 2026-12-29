@@ -94,6 +94,7 @@ export function ZoomableImage({
   onZoomChange,
   onTap,
   dismissible = true,
+  active = true,
   width: widthProp,
   height: heightProp,
   accessibilityLabel,
@@ -109,6 +110,8 @@ export function ZoomableImage({
   onTap?: () => void;
   /** Swipe-to-dismiss at 1× (default true). False = zoom only. */
   dismissible?: boolean;
+  /** It's the page on screen, not a neighbour kept ready (default true). */
+  active?: boolean;
   width?: number;
   height?: number;
   accessibilityLabel?: string;
@@ -454,6 +457,7 @@ export function ZoomableImage({
         <MediaError
           message="Couldn't load this image."
           onRetry={packImg.retry}
+          announce={active}
         />
       ) : waiting && slow ? (
         <View style={styles.spinner} pointerEvents="none">
