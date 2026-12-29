@@ -1,6 +1,6 @@
 {
   "name": "janus",
-  "version": "0.7.17",
+  "version": "0.8.0",
   "main": "./janus/entry.tsx",
   "scripts": {
     "start": "expo start",
