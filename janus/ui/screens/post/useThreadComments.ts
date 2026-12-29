@@ -239,9 +239,16 @@ export function useThreadComments({
   // Local extras (your posted replies, load-more pages) drop out once the
   // server copy arrives (refresh, live tick, sort change) — otherwise the
   // tree gets the same node twice and FlashList duplicate keys.
+  // A conversation takes only what's under it, and what you say to the post.
   const allComments = useMemo(
-    () => mergeComments(baseComments ?? [], extraComments),
-    [baseComments, extraComments],
+    () =>
+      mergeComments(
+        baseComments ?? [],
+        conversation
+          ? extrasUnder(conversation.items, extraComments, posted.current)
+          : extraComments,
+      ),
+    [baseComments, conversation, extraComments],
   );
   const roots = useMemo(() => buildCommentTree(allComments), [allComments]);
   const byId = useMemo(() => {
@@ -576,6 +583,24 @@ export function mergeComments(
     out.push(c);
   }
   return out;
+}
+
+/** The `extras` that are replies in `items`, at any depth, or roots of `mine`. */
+function extrasUnder(
+  items: readonly Comment[],
+  extras: readonly Comment[],
+  mine: readonly Comment[],
+): Comment[] {
+  const ids = new Set(items.map((c) => c.id));
+  const parentOf = new Map(extras.map((c) => [c.id, c.parentId]));
+  return extras.filter((c) => {
+    if (!c.parentId) return mine.some((m) => m.id === c.id);
+    // Bounded: malformed federated data can name parents in a circle.
+    let up: JanusId | undefined = c.parentId;
+    for (let hops = 0; up && !ids.has(up) && hops < 200; hops++)
+      up = parentOf.get(up);
+    return !!up && ids.has(up);
+  });
 }
 
 /** `items` with `changes` made; the same array when they all were already. */

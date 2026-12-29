@@ -100,8 +100,8 @@ function source(page: Comment[] | (() => Comment[]), alone?: () => unknown) {
 }
 
 let show: (params: object) => void;
-function open(getComments: jest.Mock, focus: Comment) {
-  const adapters = makeAdapters({ lemmy: { getComments } });
+function open(getComments: jest.Mock, focus: Comment, over: object = {}) {
+  const adapters = makeAdapters({ lemmy: { getComments, ...over } });
   const ui = (params: object) => (
     <AdapterProvider
       adapters={adapters}
@@ -196,6 +196,51 @@ describe("a comment it doesn't have", () => {
       "c5",
       "more of c5",
     ]);
+  });
+
+  it("shown alone, there's nothing else in it", async () => {
+    // A reply joined the thread first; it isn't part of the next conversation.
+    let alone = [at("1", true), at("1.2")];
+    open(
+      source(busy, () => alone),
+      at("2"),
+    );
+    await landedOn("c2");
+    alone = [at("7"), at("7.9")];
+    show({ focusCommentId: at("9").id });
+    await landedOn("c9");
+    expect(rows()).toEqual(["c7", "c9"]);
+    fireEvent.press(screen.getByLabelText("Show full thread"));
+    expect(rows()).toContain("c2");
+  });
+
+  it("shown alone, it takes the replies you load and what you say to the post", async () => {
+    open(
+      source(busy, () => [at("7"), at("7.9", true)]),
+      at("9"),
+      {
+        account: {
+          id: "me",
+          source: "lemmy",
+          instance: "lemmy.world",
+          username: "me",
+          isGuest: false,
+        },
+        loadMoreComments: async () => [at("7.9"), at("7.9.10")],
+        submitComment: async () => at("11"),
+      },
+    );
+    await landedOn("c9");
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(/^Load more replies/)),
+    );
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "hello");
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText("Post comment")),
+    );
+    expect(rows()).toEqual(["c7", "c9", "c10", "c11"]);
+    await settle();
   });
 
   it('shown alone: what it brought leaves no "load more" in the full thread', async () => {
