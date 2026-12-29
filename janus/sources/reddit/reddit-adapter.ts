@@ -523,7 +523,7 @@ export interface RedditAdapterDeps {
   browser?: RedditBrowserBridge;
   account?: AccountRef;
   auth?: RedditAuth;
-  /** Multipart upload fetch (defaults to global fetch); injectable for tests. */
+  /** Multipart upload fetch (the app's is index.ts'; else global fetch). */
   uploadFetch?: RedditUploadFetch;
   /**
    * Plain fetch for public archive providers (Arctic Shift / PullPush) — NOT

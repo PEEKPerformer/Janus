@@ -26,6 +26,8 @@ const safeFetchLowLevel: LowLevelFetch = (url, req) =>
   });
 
 const WWW = "https://www.reddit.com";
+/** As long as Hydra gives an image to reach S3. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * Drop a www.reddit.com cookie. A forced token mint needs the jar's
@@ -89,6 +91,11 @@ export function createRedditAdapter(
       }
     },
     browser: opts.browser,
+    // Not fetch: Expo may put its own in place of React Native's, and that
+    // one can't send a `{ uri }` file part (Hydra's Media.ts). A photo on a
+    // slow connection also outlasts the usual 10 s.
+    uploadFetch: (url, init) =>
+      safeFetch(url, { ...init, timeout: UPLOAD_TIMEOUT_MS }),
     // Reddit's app GraphQL (gql/): signed out it's the route that still
     // answers, signed in a fallback behind the JSON hosts.
     gql: { clearWebCookie, browserMint: opts.browserMint },
