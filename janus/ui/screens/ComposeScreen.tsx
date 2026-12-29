@@ -52,6 +52,7 @@ import { isScreenReaderOn, useAnnounce } from "../a11y";
 import {
   draftKeys,
   getPostDraft,
+  isEmptyPost,
   listPostDrafts,
   peekCommentDraft,
   postDraftSlot,
@@ -1023,9 +1024,14 @@ export function ComposeScreen({ route, navigation }: Props) {
   const swapDrafts = (to: PostDraft) => {
     owedSave.current?.();
     const mine = draftSnapshot();
+    const keep = !isEmptyPost(mine);
+    // Both in one slot: it had `to`, which kept what's here from being saved.
+    // From now on the slot is this one's, and posting or discarding `to`
+    // leaves it alone.
+    if (keep && parkedSlot === currentSlot) void saveDraftNow();
     applyDraft(to);
-    setOtherDraft(dirty ? mine : null);
-    if (dirty) setDraftRestored(false);
+    setOtherDraft(keep ? mine : null);
+    if (keep) setDraftRestored(false);
   };
   const clearForm = () => {
     if (editPost) {

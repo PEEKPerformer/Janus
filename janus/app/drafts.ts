@@ -169,7 +169,8 @@ function slotOf(d: PostDraft): string {
   return postDraftSlot(d.community?.id ?? d.communityId);
 }
 
-function isEmptyPost(d: PostDraft): boolean {
+/** Nothing in it worth keeping: saving it clears its slot instead. */
+export function isEmptyPost(d: PostDraft): boolean {
   return (
     !d.title.trim() &&
     !d.body.trim() &&

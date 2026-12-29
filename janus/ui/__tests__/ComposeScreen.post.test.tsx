@@ -25,6 +25,7 @@ import type { Community, PostRequirements } from "../../core/model";
 import {
   draftKeys,
   getPostDraft,
+  listPostDrafts,
   peekCommentDraft,
   savePostDraft,
 } from "../../app/drafts";
@@ -642,6 +643,29 @@ describe("drafts keep everything", () => {
       fireEvent.press(screen.getByLabelText("Open"));
     });
     expect(screen.getByDisplayValue("Just typed")).toBeTruthy();
+  });
+
+  it("of two for one community, posting the one opened leaves the other", async () => {
+    await savePostDraft({
+      community: lemmyCommunity,
+      communityId: lemmyCommunity.id,
+      title: "Parked",
+      body: "",
+      ts: 1,
+    });
+    const saved = async () => (await listPostDrafts()).map((d) => d.title);
+    const { submitPost } = await compose(lemmyCommunity, {}, { title: "Mine" });
+    await act(async () => {
+      fireEvent.press(await screen.findByLabelText("Open"));
+    });
+    expect(screen.getByDisplayValue("Parked")).toBeTruthy();
+    // Safe already, should the app be closed before anything is posted.
+    expect(await saved()).toEqual(["Mine"]);
+    await post();
+    expect(submitPost).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Parked" }),
+    );
+    expect(await saved()).toEqual(["Mine"]);
   });
 
   it("something shared says there's an unsent draft with no community", async () => {
