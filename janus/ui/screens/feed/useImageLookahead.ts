@@ -5,9 +5,8 @@ import type { ViewToken } from "@shopify/flash-list";
 import { useOffline } from "../../hooks";
 import { usePaneWidth } from "../../layout";
 import { isHttpUrl } from "../../links";
-import { gridSource, targetPixels } from "../../mediaSize";
+import { feedPictureWidth, gridSource, targetPixels } from "../../mediaSize";
 import { useSettings } from "../../SettingsContext";
-import { useTheme } from "../../theme";
 import { useLowPowerMode } from "../../useLowPowerMode";
 import type { FeedEntry } from "../../../app/crosspostCollapse";
 import type { Post } from "../../../core/model";
@@ -65,7 +64,6 @@ export function useImageLookahead(
   entries: readonly FeedEntry[],
   compact: boolean,
 ): (viewable: readonly Pick<ViewToken<FeedEntry>, "index">[]) => void {
-  const { spacing } = useTheme();
   const { settings } = useSettings();
   const width = usePaneWidth();
   const off = useOffline();
@@ -74,9 +72,7 @@ export function useImageLookahead(
   latest.current = {
     entries,
     // PostCard's numbers: the compact thumb, or the card's inner width.
-    px: targetPixels(
-      compact ? COMPACT_THUMB : width - 2 * (spacing.md + spacing.lg) - 2,
-    ),
+    px: targetPixels(compact ? COMPACT_THUMB : feedPictureWidth(width)),
     idle: off || lowPower,
     settings,
   };

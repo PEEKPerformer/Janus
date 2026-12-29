@@ -1,7 +1,9 @@
 import React from "react";
+import { PixelRatio } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { LinkCard } from "../screens/post/LinkCard";
 import { PostCard } from "../components/PostCard";
+import { PaneWidth } from "../layout";
 import * as links from "../links";
 import { isVideoLink } from "../videoHosts";
 import type { Post } from "../../core/model";
@@ -126,6 +128,18 @@ describe("a link to a video", () => {
       fireEvent.press(screen.getByLabelText("Open video", hidden));
       expect(open).toHaveBeenCalledWith(peertube.externalLink);
       open.mockRestore();
+    });
+
+    it("the post draws the very copy the feed loaded", () => {
+      jest.spyOn(PixelRatio, "get").mockReturnValue(3);
+      const phone = (el: React.ReactElement) => (
+        <PaneWidth width={393}>{el}</PaneWidth>
+      );
+      render(phone(<PostCard post={peertube} onPress={() => {}} />));
+      const inFeed = sources();
+      screen.rerender(phone(card(peertube, peertube.externalLink)));
+      expect(sources()).toEqual(inFeed);
+      jest.restoreAllMocks();
     });
 
     it("without a still it stays a link", () => {

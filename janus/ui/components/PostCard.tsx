@@ -20,6 +20,7 @@ import { radius, readableOn, readableText, useTheme } from "../theme";
 import { sourceFill as fillOf } from "../sourceLook";
 import { held } from "../haptics";
 import {
+  feedPictureWidth,
   gridSource,
   isGifMedia,
   measureAspectOnLoad,
@@ -271,7 +272,7 @@ export const PostCard = React.memo(function PostCard({
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
   // placeholder, so images sharpen in place and offline packs still render.
   const compactPx = targetPixels(COMPACT_THUMB);
-  const cardW = winW - 2 * (t.spacing.md + t.spacing.lg) - 2;
+  const cardW = feedPictureWidth(winW);
   const fullPx = targetPixels(cardW);
   const imageSrc = image
     ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })

@@ -1,6 +1,13 @@
 import React from "react";
-import { Dimensions, StyleSheet, type ViewStyle } from "react-native";
+import {
+  Dimensions,
+  PixelRatio,
+  StyleSheet,
+  type ViewStyle,
+} from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { PostCard } from "../components/PostCard";
+import { PaneWidth } from "../layout";
 import { PostMedia } from "../screens/post/PostMedia";
 import type { Post } from "../../core/model";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
@@ -50,6 +57,37 @@ describe("a blurred image in the post", () => {
     expect(image().props.blurRadius).toBe(0);
     expect(image().props.source.uri).toBe(original);
     expect(image().props.placeholder.uri).toMatch(/thumbnail=\d+/);
+  });
+});
+
+describe("coming from the feed", () => {
+  const PLAIN = "https://lemmy.world/pictrs/image/a.jpeg";
+  const PROXIED =
+    "https://lemmy.ml/api/v3/image_proxy?url=https%3A%2F%2Fcdn.example%2Fa.jpg";
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([PLAIN, PROXIED])("paints the card's own copy first: %s", (url) => {
+    // A 393pt phone at 3x: under the pixel cap, where the width matters.
+    jest.spyOn(PixelRatio, "get").mockReturnValue(3);
+    const post: Post = {
+      ...imagePost,
+      community: { ...imagePost.community, icon: undefined },
+      media: [{ kind: "image", url, isNSFW: false }],
+    };
+    render(
+      <PaneWidth width={393}>
+        <PostCard post={post} onPress={() => {}} />
+      </PaneWidth>,
+    );
+    const drawn = image().props.source.uri;
+    expect(drawn).toContain("thumbnail=1005");
+    screen.rerender(
+      <PaneWidth width={393}>
+        <PostMedia post={post} blurNsfw blurSpoilers onOpenImage={() => {}} />
+      </PaneWidth>,
+    );
+    expect(image().props.source.uri).toBe(url);
+    expect(image().props.placeholder.uri).toBe(drawn);
   });
 });
 

@@ -8,6 +8,7 @@ import { spacing, useTheme } from "../../theme";
 import { isHttpUrl } from "../../links";
 import { imageDetails, type ImageDetails } from "../../imageViewer";
 import {
+  feedPictureWidth,
   gridSource,
   measureAspectOnLoad,
   mediaAspectRatio,
@@ -104,7 +105,7 @@ export function PostMedia({
   // The rendition the feed card most likely cached (full-width list card) —
   // offline, the one the pack holds.
   const fromFeed = image
-    ? gridSource(image, targetPixels(width - 32), {
+    ? gridSource(image, targetPixels(feedPictureWidth(width)), {
         offline,
         packed: offline && isPackedPost(post.id),
       })?.uri
@@ -135,7 +136,7 @@ export function PostMedia({
           poster={
             imageUri ??
             // The feed's rendition; `thumbnailUrl` is the source's smallest.
-            gridSource(video!, targetPixels(width - 32), {
+            gridSource(video!, targetPixels(feedPictureWidth(width)), {
               offline,
               packed: offline && isPackedPost(post.id),
             })?.uri
