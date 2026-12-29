@@ -354,16 +354,22 @@ export function useThreadComments({
   // conversation. What's there stays up until the answer comes, and the
   // spinner turns until then. (`comments.loading` never says so: with a
   // cached copy to show, the hook counts as loaded.) `at` is the network
-  // loads there had been, so the one this asked for can be told apart.
-  const [refreshing, setRefreshing] = useState<{ at: number } | null>(null);
+  // loads of the thread there had been, so the one this asked for can be
+  // told apart; null when it's the conversation that was asked for. Which
+  // of the two is on screen can change before the answer comes.
+  const [refreshing, setRefreshing] = useState<{ at: number | null } | null>(
+    null,
+  );
   const { reload, networkLoads } = comments;
   const refresh = useCallback(() => {
-    setRefreshing({ at: networkLoads });
     const alone = conversationRef.current;
     if (!alone) {
+      setRefreshing({ at: networkLoads });
       reload();
       return;
     }
+    const mine = { at: null };
+    setRefreshing(mine);
     openConversation(alone.id, true)
       .then(
         () => latest.current.onRefreshed?.(),
@@ -372,7 +378,7 @@ export function useThreadComments({
             toastRefreshFailed(e, () => latest.current.refresh());
         },
       )
-      .finally(() => setRefreshing(null));
+      .finally(() => setRefreshing((now) => (now === mine ? null : now)));
   }, [networkLoads, reload, openConversation]);
   // With nothing on screen the list itself says what went wrong; with the
   // screen covered it's not the moment.
@@ -380,7 +386,7 @@ export function useThreadComments({
   const latest = useRef({ tell, onRefreshed, refresh });
   latest.current = { tell, onRefreshed, refresh };
   useEffect(() => {
-    if (!refreshing || conversationRef.current) return;
+    if (!refreshing || refreshing.at === null) return;
     if (networkLoads === refreshing.at) return;
     setRefreshing(null);
     if (!loadError) {

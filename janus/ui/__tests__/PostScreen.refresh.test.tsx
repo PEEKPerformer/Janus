@@ -194,6 +194,31 @@ describe("pull to refresh in a thread", () => {
   });
 });
 
+it("pulled while a comment is being looked for, it stops when the thread is in", async () => {
+  // Past the first page, so it opens alone, before the refresh is answered.
+  const lone = { ...first, id: `${first.id}9`, parentId: undefined } as Comment;
+  const answers: ((a: Answer) => void)[] = [];
+  let calls = 0;
+  openThread(
+    {
+      getComments: () =>
+        calls++ === 0
+          ? Promise.resolve({ items: comments })
+          : new Promise<Answer>((resolve) => answers.push(resolve)),
+    },
+    { focusCommentId: lone.id },
+  );
+  await screen.findByText("Finding that comment…");
+  await pull();
+  expect(answers).toHaveLength(2);
+  await act(async () => answers[0]({ items: [lone] }));
+  expect(screen.getByText("Showing one conversation")).toBeTruthy();
+  expect(spinning()).toBe(true);
+  await act(async () => answers[1]({ items: comments }));
+  expect(spinning()).toBe(false);
+  await settle();
+});
+
 it("the sort chip spins while the sort you picked loads", async () => {
   const t = openThread();
   await screen.findByText("OP top comment");
