@@ -29,6 +29,8 @@
         {"desc": "continue as guest on hexbear.net", "tap": {"label": "^Continue as guest on hexbear\\.net$", "type": "Button"}},
         {"desc": "picks step", "wait": {"id": "^onboarding-step-picks$"}, "timeout": 30},
         {"desc": "Picks: Skip", "tap": {"any": "^(onboarding-picks-skip)$", "type": "Button"}},
+        {"desc": "offline reading step", "wait": {"id": "^onboarding-step-offline$"}},
+        {"desc": "Offline: Not now", "tap": {"id": "^onboarding-offline-no$", "type": "Button"}},
         {"desc": "AI Lens step (or straight to privacy on devices that can't run it)", "wait": {"id": "^onboarding-step-(ailens|privacy)$"}},
         {"desc": "AI Lens: Maybe later", "tap": {"any": "^(onboarding-ailens-later|Maybe later)$", "type": "Button"}, "optional": true, "timeout": 2},
         {"desc": "privacy step", "wait": {"id": "^onboarding-step-privacy$"}},
