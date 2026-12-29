@@ -270,6 +270,36 @@ describe("ZoomableImage gestures", () => {
     expect(at()).toEqual({ x: 0, y: 0, s: 2 });
   });
 
+  it("pinching out to 1x never closes, whichever finger lifts last", () => {
+    const close = jest.fn();
+    const backdrop = { value: 1 } as any;
+    const { at } = page([1000, 2000], { onRequestClose: close, backdrop });
+    doubleTap(200, 400);
+    pan(0, 900); // to the top edge
+    // The two run together and end in either order, so step them by hand.
+    const on = (id: string) => (getByGestureTestId(id) as any).handlers;
+    const still = { translationX: 0, velocityX: 0, velocityY: 0 };
+    act(() => {
+      on("zoom-pan").onStart({ ...still, translationY: 0 });
+      on("zoom-pinch").onStart({ focalX: 200, focalY: 400 });
+      const move = { focalX: 200, focalY: 400, numberOfPointers: 2 };
+      on("zoom-pinch").onUpdate({ ...move, scale: 0.4 });
+      on("zoom-pan").onUpdate({ ...still, translationY: 4 });
+    });
+    // Still well off centre when the fingers lift.
+    expect(at().y).toBeGreaterThan(120);
+    act(() => on("zoom-pinch").onEnd({}));
+    // One finger stays a moment longer.
+    act(() => on("zoom-pan").onUpdate({ ...still, translationY: 8 }));
+    act(() => on("zoom-pan").onEnd({ ...still, translationY: 8 }));
+    expect(close).not.toHaveBeenCalled();
+    expect(at()).toEqual({ x: 0, y: 0, s: 1 });
+    expect(backdrop.value).toBe(1);
+    // The next pull is an ordinary one.
+    pan(0, 150);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("a pan is stopped at the edge, or glides on inside it", () => {
     const { at } = page([1000, 2000]);
     pinch([200, 400, 1], [200, 400, 2]);

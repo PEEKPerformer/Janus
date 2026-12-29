@@ -164,6 +164,9 @@ export function ZoomableImage({
   // it has already counted (a pinch joining in must not add up twice).
   const raw = useSharedValue({ x: 0, y: 0 });
   const seen = useSharedValue({ x: 0, y: 0 });
+  // A pinch took part in this pan. Back at 1× the pinch has already sent the
+  // picture home, and what `raw` has left of it isn't a pull to close.
+  const pinched = useSharedValue(false);
 
   const setZoomed = (z: boolean) => {
     if (z && canSharpen.current) setSharp(true);
@@ -236,6 +239,7 @@ export function ZoomableImage({
         cancelAnimation(tx);
         cancelAnimation(ty);
         pinching.value = true;
+        pinched.value = true;
         const fx = e.focalX - width / 2;
         const fy = e.focalY - height / 2;
         pinch0.value = { s: scale.value, tx: tx.value, ty: ty.value, fx, fy };
@@ -278,6 +282,7 @@ export function ZoomableImage({
         cancelAnimation(ty);
         raw.value = { x: tx.value, y: ty.value };
         seen.value = { x: e.translationX, y: e.translationY };
+        pinched.value = pinching.value;
       })
       .onUpdate((e) => {
         const dx = e.translationX - seen.value.x;
@@ -295,7 +300,7 @@ export function ZoomableImage({
           const fit = fitSize(ratio.value, width, height);
           tx.value = bandOffset(x, panLimit(fit.width, s, width), width);
           ty.value = bandOffset(y, panLimit(fit.height, s, height), height);
-        } else {
+        } else if (!pinched.value) {
           // 1×: track the finger, and shrink and fade with the pull.
           tx.value = x;
           ty.value = y;
@@ -322,6 +327,7 @@ export function ZoomableImage({
           ty.value = glide(y, panLimit(fit.height, s, height), e.velocityY);
           return;
         }
+        if (pinched.value) return;
         const thrown = Math.abs(e.velocityY) > DISMISS_VY;
         const far = Math.abs(y) > DISMISS_DY;
         // Flicked back the way it came: a change of mind, however far it got.
