@@ -51,6 +51,7 @@ import {
   flushSavedSearches,
   listSavedSearches,
   markChecked,
+  removeSearch,
 } from "../savedSearches";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../settingsStore";
 import {
@@ -473,6 +474,28 @@ describe("merging into a phone in use", () => {
     expect(getUserTag("u/mine")).toBeUndefined();
     expect(getUserTag("u/a")?.label).toBe("a");
     expect(listReadLater()).toHaveLength(1);
+  });
+
+  it("replace leaves a watch you still have what it has shown you", async () => {
+    const text = await setUp();
+    const later = MADE.getTime() + 1000;
+    const [gpu, older] = listSavedSearches();
+    markChecked(gpu.id, ["reddit:x:post:seen2"], later);
+    removeSearch(older.id);
+    addSearch({ query: "only here", source: "all" }, later);
+    await restore(text, "replace");
+    const byQuery = Object.fromEntries(
+      listSavedSearches().map((w) => [w.query, w]),
+    );
+    expect(Object.keys(byQuery).sort()).toEqual(["gpu deals", "older watch"]);
+    expect(byQuery["gpu deals"]).toMatchObject({
+      createdAt: 2,
+      lastCheckedAt: later,
+      seenIds: ["reddit:x:post:seen1", "reddit:x:post:seen2"],
+    });
+    // Gone from here, it starts from the backup's date.
+    expect(byQuery["older watch"].createdAt).toBeGreaterThan(2);
+    expect(byQuery["older watch"].seenIds).toEqual([]);
   });
 
   it("a part that can't be stored keeps what you have, and is named", async () => {

@@ -610,11 +610,18 @@ const SECTIONS: readonly Section<unknown>[] = [
     detail: (list) => String(list.length),
     restore: async (file, mode) => {
       await loaded(initSavedSearches);
+      const here = listSavedSearches();
+      if (mode === "merge")
+        return replaceSavedSearches(reversed(union(here, file, (w) => w.id)));
+      // What a watch you still have has shown you since stays shown: by the
+      // backup's date, all of it would be new again.
+      const mine = new Map(here.map((w) => [w.id, w]));
       return replaceSavedSearches(
         reversed(
-          mode === "replace"
-            ? file
-            : union(listSavedSearches(), file, (w) => w.id),
+          file.map((w) => {
+            const { createdAt, lastCheckedAt, seenIds } = mine.get(w.id) ?? w;
+            return { ...w, createdAt, lastCheckedAt, seenIds };
+          }),
         ),
       );
     },
