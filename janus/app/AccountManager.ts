@@ -550,14 +550,20 @@ export class AccountManager {
    *    its stored session, rather than make the user sign in by hand;
    *    confirmSessions settles it. Only Reddit's own word
    *    (`sessionRefused`) rules one out.
+   *  - Those builds could also leave nobody active without marking anyone,
+   *    when a sign-in or a switch failed and going back did too. The only
+   *    account there is can only be the one that was in use. With several it
+   *    could be any, and votes must not go out as the wrong one: that's left
+   *    to a tap in the switcher.
    *  - Otherwise the jar must not hold a session either: every read by the
    *    guest would go out as somebody, and the app API refuses that mix, so
    *    Reddit would show nothing at all.
    */
   private async settleRedditGuest(): Promise<void> {
-    const doubtful = this.redditStored
-      .filter((a) => a.needsSignIn && !a.sessionRefused)
-      .pop();
+    const accounts = this.redditStored;
+    const doubtful =
+      accounts.filter((a) => a.needsSignIn && !a.sessionRefused).pop() ??
+      accounts.find((a) => accounts.length === 1 && !a.needsSignIn);
     if (doubtful) {
       delete doubtful.needsSignIn;
       await this.launchAs(doubtful, () => this.confirmReddit(doubtful, true));

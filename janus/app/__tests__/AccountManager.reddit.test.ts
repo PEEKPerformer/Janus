@@ -476,6 +476,27 @@ describe("multiple Reddit accounts — launch", () => {
     });
   });
 
+  it("so does the only account, left inactive without a mark", async () => {
+    // Adding a second account failed on that build, and so did going back.
+    const w = world();
+    seed(w, ["alice"], null);
+    await w.manager.init();
+    expect(w.adapter.account.username).toBe("alice");
+    expect(w.jar.current).toBe("sess-alice");
+    await w.manager.confirmSessions();
+    expect(JSON.parse(mockStore.get("janus.redditActive.v1")!)).toEqual({
+      id: ref("alice").id,
+    });
+  });
+
+  it("nobody is picked when it could have been either of two", async () => {
+    const w = world();
+    seed(w, ["alice", "bob"], null);
+    await w.manager.init();
+    expect(w.adapter.account.isGuest).toBe(true);
+    expect(w.manager.redditAccounts()).toHaveLength(2);
+  });
+
   it("a guest launch empties a jar somebody's session was left in", async () => {
     const w = world();
     seed(w, [], null);
