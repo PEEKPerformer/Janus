@@ -133,6 +133,7 @@ describe("ProfileScreen DMs", () => {
         /^Reddit didn't answer — your message may have been sent\./,
       ),
     ).toBeTruthy();
+    expect(screen.queryByLabelText("Retry")).toBeNull();
     fireEvent.press(screen.getByText("Open conversation"));
     expect(mockNavigation.navigate).toHaveBeenCalledWith(
       "MessageThread",

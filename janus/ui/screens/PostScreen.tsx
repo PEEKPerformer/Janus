@@ -1361,6 +1361,7 @@ export function PostScreen({ route, navigation }: Props) {
               : undefined
           }
           error={composer.error?.message}
+          canRetry={composer.error?.retryable}
           errorAction={composer.errorAction}
           onUploadImage={
             post.source === "lemmy"

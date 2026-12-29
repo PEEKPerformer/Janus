@@ -109,6 +109,12 @@ export interface CommentComposerProps {
   error?: string;
   /** Retry handler; defaults to submitting the current text again. */
   onRetry?: () => void;
+  /**
+   * False hides Retry (WriteErrorInfo's `retryable`): one that may have
+   * posted already mustn't go out twice on one tap. The submit button stays
+   * for whoever has looked.
+   */
+  canRetry?: boolean;
   /** An extra action next to Retry, e.g. `{ label: "Sign in", onPress }`. */
   errorAction?: { label: string; onPress: () => void };
   /**
@@ -165,6 +171,7 @@ export function CommentComposer({
   parent,
   error,
   onRetry,
+  canRetry = true,
   errorAction,
   mode: modeProp,
   subject,
@@ -657,14 +664,16 @@ export function CommentComposer({
                 onPress={errorAction.onPress}
               />
             ) : null}
-            <Button
-              title="Retry"
-              variant="ghost"
-              size="sm"
-              accessibilityLabel="Retry"
-              disabled={submitting}
-              onPress={onRetry ?? submit}
-            />
+            {canRetry ? (
+              <Button
+                title="Retry"
+                variant="ghost"
+                size="sm"
+                accessibilityLabel="Retry"
+                disabled={submitting}
+                onPress={onRetry ?? submit}
+              />
+            ) : null}
           </View>
         ) : null}
 

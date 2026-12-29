@@ -517,6 +517,7 @@ describe("InboxScreen", () => {
         ),
       ).toBeTruthy();
       expect(listOutbox()).toEqual([]);
+      expect(screen.queryByLabelText("Retry")).toBeNull();
       fireEvent.press(screen.getByText("Open thread"));
       await waitFor(() =>
         expect(mockNavigation.navigate).toHaveBeenCalledWith(
