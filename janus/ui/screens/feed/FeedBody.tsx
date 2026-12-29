@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import {
   StyleSheet,
-  View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -13,6 +12,7 @@ import { useSettings } from "../../SettingsContext";
 import { announce } from "../../a11y";
 import { useListStage } from "../../mediaStage";
 import { GalleryGrid } from "../../components/GalleryGrid";
+import { Reveal } from "../../components/Reveal";
 import {
   EmptyView,
   ErrorView,
@@ -142,6 +142,9 @@ export function FeedBody({
   // A29: the skeleton turning into posts is silent for VoiceOver — say how
   // many arrived (once per load; refreshes keep the list on screen).
   const wasLoading = useRef(feed.loading);
+  // Posts take over from the skeleton with a fade. The ones on disk are there
+  // as the screen opens, with nothing to take over from.
+  const waited = useRef(false);
   const loadedCount = rows.entries.length;
   useEffect(() => {
     const was = wasLoading.current;
@@ -187,6 +190,7 @@ export function FeedBody({
   // Retrying from the error screen is a refresh with nothing to keep on
   // screen: the skeleton, not "Nothing here yet".
   if (feed.loading || (feed.refreshing && feed.items.length === 0)) {
+    waited.current = true;
     // G17: the skeleton matches the layout that's about to appear.
     return viewMode === "gallery" ? (
       <ListSkeleton variant="grid" />
@@ -268,7 +272,11 @@ export function FeedBody({
   ) : null;
   if (viewMode === "gallery") {
     return (
-      <View style={styles.fill} onTouchStart={engagement?.onTouchStart}>
+      <Reveal
+        style={styles.fill}
+        still={!waited.current}
+        onTouchStart={engagement?.onTouchStart}
+      >
         <GalleryGrid
           key={`gen-${feed.listGen ?? 0}`}
           posts={rows.galleryPosts}
@@ -292,11 +300,15 @@ export function FeedBody({
           listKey={feed.firstPageGen}
         />
         {pill}
-      </View>
+      </Reveal>
     );
   }
   return (
-    <View style={styles.fill} onTouchStart={engagement?.onTouchStart}>
+    <Reveal
+      style={styles.fill}
+      still={!waited.current}
+      onTouchStart={engagement?.onTouchStart}
+    >
       <FeedList
         key={`gen-${feed.listGen ?? 0}`}
         feed={feed}
@@ -320,7 +332,7 @@ export function FeedBody({
         }
       />
       {pill}
-    </View>
+    </Reveal>
   );
 }
 

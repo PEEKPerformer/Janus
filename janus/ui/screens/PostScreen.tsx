@@ -70,6 +70,7 @@ import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { RenderGuard } from "../components/RenderGuard";
+import { Reveal } from "../components/Reveal";
 import { longEnoughToJudge } from "../aiPrefetch";
 import type { JanusId } from "../../core/ids";
 import { loadMoreKey } from "../../core/comment-tree";
@@ -1158,18 +1159,20 @@ export function PostScreen({ route, navigation }: Props) {
             paddingBottom: insets.bottom + 88,
           }}
         />
-        {nav.headerOffscreen && visit.newIndices.length > 0 ? (
-          <View style={styles.floatingNew} pointerEvents="box-none">
-            <Chip
-              label={`${visit.newIndices.length} new`}
-              trailingIcon="arrow-down"
-              selected
-              onPress={jumpNew}
-              accessibilityLabel={`${visit.newIndices.length} new comments. Jump to the next one`}
-              testID="floating-new"
-            />
-          </View>
-        ) : null}
+        <Reveal
+          shown={nav.headerOffscreen && visit.newIndices.length > 0}
+          slide={-12}
+          style={styles.floatingNew}
+        >
+          <Chip
+            label={`${visit.newIndices.length} new`}
+            trailingIcon="arrow-down"
+            selected
+            onPress={jumpNew}
+            accessibilityLabel={`${visit.newIndices.length} new comments. Jump to the next one`}
+            testID="floating-new"
+          />
+        </Reveal>
       </View>
       {nav.rootIndices.length > 1 && !composer.composer ? (
         <JumpFab
