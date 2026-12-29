@@ -32,8 +32,10 @@ jest.mock("../screens/PostScreen", () => {
   return {
     PostScreen: ({ route, navigation }: any) => {
       const [first] = useState(route.params.post.title);
+      const edit = () =>
+        navigation.navigate("Compose", { editPost: route.params.post });
       return (
-        <Text onPress={navigation.goBack}>
+        <Text onPress={navigation.goBack} onLongPress={edit}>
           {`${route.params.post.title} / ${first} / ${route.params.focusCommentId ?? "top"}`}
         </Text>
       );
@@ -49,6 +51,22 @@ jest.mock("../screens/ProfileScreen", () => {
       return (
         <Text onPress={navigation.goBack}>
           {`${route.params.handle} / ${first}`}
+        </Text>
+      );
+    },
+  };
+});
+jest.mock("../screens/ComposeScreen", () => {
+  const { useState } = require("react");
+  const { Text } = require("react-native");
+  const about = (p: any) =>
+    p?.editPost ? `editing ${p.editPost.title}` : (p?.shared?.url ?? "blank");
+  return {
+    ComposeScreen: ({ route, navigation }: any) => {
+      const [first] = useState(about(route.params));
+      return (
+        <Text onPress={navigation.goBack}>
+          {`compose ${about(route.params)} / ${first}`}
         </Text>
       );
     },
@@ -133,5 +151,51 @@ describe("screens stack on their own kind", () => {
     fireEvent.press(screen.getByText(at));
     await waitFor(() => expect(screen.queryByText(/post aaa/)).toBeNull());
     expect(screen.getByText("feed")).toBeTruthy();
+  });
+
+  describe("something shared, or New post, while you're writing", () => {
+    const go = (url: string) => act(async () => void routeAppUrl(url));
+    const share = (url: string) =>
+      go(`janus://compose?url=${encodeURIComponent(url)}`);
+
+    it("a share opens its own composer, and back returns to the first", async () => {
+      await launch();
+      await go("janus://compose");
+      await screen.findByText("compose blank / blank");
+      await share("https://a.example");
+      fireEvent.press(
+        await screen.findByText(
+          "compose https://a.example / https://a.example",
+        ),
+      );
+      expect(await screen.findByText("compose blank / blank")).toBeTruthy();
+    });
+
+    it("an edit stays an edit", async () => {
+      await launch();
+      await link("aaa");
+      fireEvent(
+        await screen.findByText("post aaa / post aaa / top"),
+        "longPress",
+      );
+      const edit = "compose editing post aaa / editing post aaa";
+      await screen.findByText(edit);
+      await share("https://a.example");
+      fireEvent.press(await screen.findByText(/^compose https:/));
+      expect(await screen.findByText(edit)).toBeTruthy();
+      await go("janus://compose");
+      fireEvent.press(await screen.findByText("compose blank / blank"));
+      expect(await screen.findByText(edit)).toBeTruthy();
+    });
+
+    it("New post goes back to the one you're writing", async () => {
+      await launch();
+      await share("https://a.example");
+      const writing = "compose https://a.example / https://a.example";
+      await screen.findByText(writing);
+      await go("janus://compose");
+      fireEvent.press(await screen.findByText(writing));
+      await waitFor(() => expect(screen.queryByText(/^compose/)).toBeNull());
+    });
   });
 });

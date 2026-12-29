@@ -44,6 +44,7 @@ import { showToast } from "../components/Toast";
 import { relativeTime, spokenRelativeTime } from "../format";
 import { a11yActionProps, announce } from "../a11y";
 import { onInboxPoll } from "../inboxLive";
+import { getAccountLedger } from "../../app/notify/ledger";
 import type { PollResult } from "../../app/notify/poller";
 import { getNotifyPrefs } from "../../app/notify/prefs";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
@@ -122,6 +123,10 @@ function inView(n: Notification, filter: Filter): boolean {
     return n.kind === "commentReply" || n.kind === "postReply";
   return true;
 }
+
+/** What the poller last read for an account, for when it can't be asked. */
+const lastUnreadMessages = (accountId: string): number =>
+  getAccountLedger(accountId).counts?.messages ?? 0;
 
 /** "1 new reply", "3 new replies". */
 function countOf(n: number, what: "notification" | "reply" | "mention") {
@@ -430,7 +435,7 @@ export function InboxScreen({ navigation }: Props) {
         try {
           return (await a.getUnreadCounts?.())?.messages ?? 0;
         } catch {
-          return 0;
+          return lastUnreadMessages(a.account.id);
         }
       }),
     );
@@ -513,6 +518,13 @@ export function InboxScreen({ navigation }: Props) {
           .filter((a) => !failedAccounts.includes(a))
           .map((a) => a.account.id),
       });
+    // That was their private messages, too.
+    setMessagesUnread(
+      failedAccounts.reduce(
+        (sum, a) => sum + lastUnreadMessages(a.account.id),
+        0,
+      ),
+    );
     results.forEach((r, i) => {
       if (r.status !== "rejected") return;
       const a = signedIn[i];

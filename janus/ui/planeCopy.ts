@@ -6,7 +6,11 @@
 import type { OfflineFeed } from "../app/offlineFeed";
 import type { PackProgress, PackSummary } from "../app/packer";
 import type { PackStats } from "../app/offlinePack";
-import type { OutboxEntry } from "../app/outbox";
+import {
+  outboxMayHavePosted,
+  outboxRetries,
+  type OutboxEntry,
+} from "../app/outbox";
 import { formatBytes, type PackFreshness } from "../app/packPlanner";
 import { compactNumber, spokenRelativeTime } from "./format";
 
@@ -158,9 +162,13 @@ export function outboxSubtitle(
   now: number = Date.now(),
   held = false,
 ): string {
+  if (outboxMayHavePosted(entry))
+    return "May have posted — check the thread, then discard or send again";
   if (held && entry.account)
     return `Waiting for ${entry.account.label} — sends after you switch to it`;
   if (entry.status === "failed")
-    return `Didn't send${entry.error ? ` (${entry.error})` : ""} — retries when you're online`;
+    return `Didn't send${entry.error ? ` (${entry.error})` : ""}${
+      outboxRetries(entry) ? " — retries when you're online" : ""
+    }`;
   return `Queued ${spokenRelativeTime(entry.queuedAt, now)}`;
 }

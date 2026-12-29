@@ -90,7 +90,7 @@ import {
   removePackedItem,
   type PackedItem,
 } from "../../app/offlinePack";
-import { drainOutbox } from "../../app/outbox";
+import { drainOutbox, outboxMayHavePosted } from "../../app/outbox";
 import { aiLensStatus } from "../../app/aiLensService";
 import { useReadableInsets } from "../layout";
 import { sourceTint } from "../sourceLook";
@@ -245,6 +245,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
 
   const manifest = usePackManifest();
   const outbox = useOutboxEntries();
+  const toSend = outbox.filter((e) => !outboxMayHavePosted(e)).length;
   const items = manifest?.items ?? [];
   const stats = useMemo(() => packStats(items), [items]);
   const groups = useMemo(() => packBreakdown(items), [items]);
@@ -524,9 +525,9 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           message={
             items.length > 0
               ? `You're offline — open any feed to read your pack, or pick a thread below.${
-                  outbox.length > 0
-                    ? ` ${outbox.length} queued ${
-                        outbox.length === 1 ? "action" : "actions"
+                  toSend > 0
+                    ? ` ${toSend} queued ${
+                        toSend === 1 ? "action" : "actions"
                       } will send when you're back.`
                     : ""
                 }`
@@ -570,7 +571,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           aiReady,
           freeBytes: storage.freeBytes,
           plannedBytes: smartEstimate.bytes,
-          outboxCount: outbox.length,
+          outboxCount: toSend,
         }}
         onOpenAiLens={() => navigation.navigate("AiLens")}
       />

@@ -429,6 +429,22 @@ describe("Lemmy DM paging (plausible)", () => {
     expect(await screen.findByText("finally, bob")).toBeTruthy();
     expect(getMessageThread).toHaveBeenCalledTimes(3);
   });
+
+  it("someone you've never written to: an empty conversation, not a skeleton that never ends", async () => {
+    let pages = 0;
+    const getMessageThread = jest.fn(async () => ({
+      items: [],
+      nextCursor: ++pages + 1,
+    }));
+    const adapters = makeAdapters({ lemmy: { getMessageThread } as any });
+    renderWithAdapters(<MessageThreadScreen {...props} />, { adapters });
+    expect(screen.getByTestId("skeleton-row")).toBeOnTheScreen();
+    await waitFor(() =>
+      expect(screen.queryByTestId("skeleton-row")).not.toBeOnTheScreen(),
+    );
+    // The first page, and the eight it turns by itself.
+    expect(getMessageThread).toHaveBeenCalledTimes(9);
+  });
 });
 
 describe("MessageThreadScreen: arrivals vs history (review-wave34 #1)", () => {

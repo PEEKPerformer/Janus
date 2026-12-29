@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import type { SourceAdapter } from "../../../core/adapter";
+import {
+  SubmissionPendingError,
+  type SourceAdapter,
+} from "../../../core/adapter";
 import type { Comment, Post, RichText } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
 import { trackError } from "../../../app/analytics";
@@ -152,7 +155,15 @@ export function useComposer({
           toastSuccess("Comment posted");
           onPosted(sent.created);
         } else {
-          const saved = await adapter.editContent(composer.targetId, markdown);
+          // One that was saved but couldn't be read back is still saved:
+          // what was typed stands in for the server's copy.
+          const saved = await adapter
+            .editContent(composer.targetId, markdown)
+            .catch((e: unknown) => {
+              if (e instanceof SubmissionPendingError) return e;
+              throw e;
+            });
+          const pending = saved instanceof SubmissionPendingError;
           const targetId = composer.targetId;
           if (targetId === post.id) onEditedPost(markdown);
           else
@@ -161,11 +172,17 @@ export function useComposer({
               text:
                 adapter.redrawBody?.(markdown, [
                   composer.before ?? {},
-                  saved.body,
+                  pending ? {} : saved.body,
                 ]) ?? markdown,
             });
           playHaptic("success");
-          toastSuccess(targetId === post.id ? "Post edited" : "Comment edited");
+          toastSuccess(
+            pending
+              ? saved.message
+              : targetId === post.id
+                ? "Post edited"
+                : "Comment edited",
+          );
         }
         setComposer(null);
       } catch (e) {

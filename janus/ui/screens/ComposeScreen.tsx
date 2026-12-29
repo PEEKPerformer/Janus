@@ -89,6 +89,7 @@ import type {
   CustomEmoji,
   Post,
 } from "../../core/model";
+import type { SourceKind } from "../../core/ids";
 import {
   SubmissionPendingError,
   type EditPostInput,
@@ -203,10 +204,25 @@ export function ComposeScreen({ route, navigation }: Props) {
     requestLogin,
     redditAccounts,
   } = useAdapters();
-  const { switchTo: switchRedditTo } = useRedditSwitch();
+  const { switchTo: switchRedditTo } = useRedditSwitch((message, expired) =>
+    Alert.alert(
+      "Couldn't switch account",
+      message,
+      expired
+        ? [
+            { text: "Cancel", style: "cancel" },
+            { text: "Sign in", onPress: () => leaveToSignIn("reddit") },
+          ]
+        : undefined,
+    ),
+  );
   const inNavigator = useContext(NavigationContext) != null;
-  /** W33: edit mode — the post being edited (no drafts, no community switch). */
-  const editPost = route.params?.editPost ?? null;
+  /**
+   * W33: edit mode — the post being edited (no drafts, no community switch).
+   * Kept from the start: new params must never turn an open edit into a new
+   * post holding the old one's text.
+   */
+  const [editPost] = useState(() => route.params?.editPost ?? null);
   const editing = editPost !== null;
   const preset = editing ? null : (route.params?.presetCommunity ?? null);
   // Shared into Janus: a link becomes a Link post, text the body.
@@ -701,6 +717,19 @@ export function ComposeScreen({ route, navigation }: Props) {
     if (!editPost || !active || !edits || !canSubmit) return;
     setSubmitting(true);
     setError(undefined);
+    const saved = (updated: Post, message: string) => {
+      postedRef.current = true;
+      void clearOwnDraft();
+      emitPostEdited(updated);
+      track("post_edited", { source: editPost.source });
+      showToast({
+        message,
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+      navigation.goBack();
+    };
     try {
       let updated: Post;
       if (active.editPost) updated = await active.editPost(edits);
@@ -712,18 +741,31 @@ export function ComposeScreen({ route, navigation }: Props) {
             ? r
             : { ...editPost, body: { markdown: bodyText, text: bodyText } };
       }
-      postedRef.current = true;
-      void clearOwnDraft();
-      emitPostEdited(updated);
-      track("post_edited", { source: editPost.source });
-      showToast({
-        message: "Post updated",
-        icon: "checkmark-circle",
-        tone: "success",
-        haptic: "success",
-      });
-      navigation.goBack();
+      saved(updated, "Post updated");
     } catch (e) {
+      if (e instanceof SubmissionPendingError) {
+        // It was saved, only not read back: what was typed stands in for it.
+        const { title: newTitle, markdown } = edits;
+        saved(
+          {
+            ...editPost,
+            title: newTitle ?? editPost.title,
+            body:
+              markdown === undefined
+                ? editPost.body
+                : {
+                    markdown,
+                    text:
+                      active.redrawBody?.(markdown, [editPost.body]) ??
+                      markdown,
+                  },
+            isNSFW: edits.nsfw ?? editPost.isNSFW,
+            isSpoiler: edits.spoiler ?? editPost.isSpoiler,
+          },
+          e.message,
+        );
+        return;
+      }
       trackError("submit", e);
       setError(
         writeErrorInfo(e, {
@@ -911,6 +953,28 @@ export function ComposeScreen({ route, navigation }: Props) {
       );
     else navigation.goBack();
   };
+  /**
+   * The login opens in the app's root (LoginHost), which this sheet covers:
+   * it has to close first. What's written stays behind as a draft.
+   */
+  const leaveToSignIn = (source: SourceKind, instance?: string) => {
+    const go = async () => {
+      if (dirty) await saveDraftNow();
+      else owedSave.current?.();
+      postedRef.current = true; // it's saved: nothing to ask on the way out
+      navigation.goBack();
+      requestLogin(source, instance);
+    };
+    if (!dirty || parkedSlot !== currentSlot) return void go();
+    Alert.alert(
+      "Save this as a draft?",
+      "Signing in closes this post. Saving it replaces the unsent draft you had here.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Save and sign in", onPress: () => void go() },
+      ],
+    );
+  };
 
   // --- Body editor (W9/W12) -----------------------------------------------------
   const editor = useMarkdownEditor({
@@ -1003,7 +1067,7 @@ export function ComposeScreen({ route, navigation }: Props) {
             ? {
                 label: "Sign in",
                 onPress: () =>
-                  requestLogin(community.source, community.instance),
+                  leaveToSignIn(community.source, community.instance),
               }
             : error?.retry
               ? {
@@ -1237,7 +1301,7 @@ export function ComposeScreen({ route, navigation }: Props) {
               variant="ghost"
               size="sm"
               onPress={() =>
-                community && requestLogin(community.source, community.instance)
+                community && leaveToSignIn(community.source, community.instance)
               }
             />
           </View>

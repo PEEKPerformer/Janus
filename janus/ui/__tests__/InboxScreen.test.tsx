@@ -543,6 +543,46 @@ describe("InboxScreen", () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Messages");
   });
 
+  it("marking all read takes the messages count along", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [] }),
+        getUnreadCounts: async () => ({ inbox: 0, messages: 3 }),
+        markAllRead: async () => {},
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("No new notifications — 3 unread messages.");
+    fireEvent.press(screen.getByLabelText("Mark all as read"));
+    await screen.findByText("Mark all read across 1 account?");
+    fireEvent.press(screen.getAllByText("Mark all read").at(-1)!);
+    await waitFor(() =>
+      expect(screen.queryByText(/3 unread messages/)).toBeNull(),
+    );
+  });
+
+  it("a count that can't be read keeps the last one known", async () => {
+    putAccountLedger(signedIn.account.id, {
+      seen: [],
+      seeded: true,
+      counts: { inbox: 0, messages: 2 },
+    });
+    const adapters = makeAdapters({
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [] }),
+        getUnreadCounts: async () => {
+          throw new Error("slow");
+        },
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    expect(
+      await screen.findByText("No new notifications — 2 unread messages."),
+    ).toBeTruthy();
+  });
+
   it("puts back an account's items and says so when mark-all fails there", async () => {
     const adapters = makeAdapters({
       lemmy: {

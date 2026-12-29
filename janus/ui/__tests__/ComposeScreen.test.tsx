@@ -1,4 +1,5 @@
 import React from "react";
+import { Alert } from "react-native";
 import {
   act,
   fireEvent,
@@ -252,6 +253,63 @@ describe("ComposeScreen", () => {
     fireEvent.changeText(screen.getByLabelText("Post title"), "Hi");
     fireEvent.press(screen.getByLabelText("Submit post"));
     expect(submitPost).not.toHaveBeenCalled();
+  });
+
+  describe("Sign in", () => {
+    let login: string | null = null;
+    function LoginProbe() {
+      const { loginSource, loginInstance } = useAdapters();
+      login = loginSource && `${loginSource} ${loginInstance}`;
+      return null;
+    }
+    const open = () =>
+      renderWithAdapters(
+        <>
+          <LoginProbe />
+          <ComposeScreen {...props(community)} />
+        </>,
+      );
+    const signIn = () =>
+      act(async () => {
+        fireEvent.press(await screen.findByText("Sign in"));
+      });
+
+    // The login is drawn under this sheet: open, it would seem to do nothing.
+    it("closes the sheet before the login opens, and keeps the draft", async () => {
+      mockNavigation.goBack.mockImplementationOnce(() =>
+        expect(login).toBeNull(),
+      );
+      open();
+      await settle();
+      fireEvent.changeText(screen.getByLabelText("Post title"), "Half done");
+      await signIn();
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+      expect(login).toBe("lemmy lemmy.world");
+      expect((await getPostDraft(community.id))?.title).toBe("Half done");
+    });
+
+    it("asks before it replaces another draft for the same community", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      await savePostDraft({
+        community,
+        communityId: community.id,
+        title: "Parked",
+        body: "",
+        ts: 1,
+      });
+      open();
+      // Typed before the draft was read, so it's offered, not restored.
+      fireEvent.changeText(screen.getByLabelText("Post title"), "New");
+      await screen.findByTestId("other-draft-banner");
+      await signIn();
+      expect(mockNavigation.goBack).not.toHaveBeenCalled();
+      expect((await getPostDraft(community.id))?.title).toBe("Parked");
+      const [, , buttons] = alert.mock.calls[0];
+      await act(async () => buttons!.at(-1)!.onPress!());
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+      expect((await getPostDraft(community.id))?.title).toBe("New");
+      alert.mockRestore();
+    });
   });
 
   it("keeps the body on Lemmy link posts (W13)", async () => {

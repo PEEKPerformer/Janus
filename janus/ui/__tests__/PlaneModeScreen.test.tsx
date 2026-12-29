@@ -17,7 +17,12 @@ import {
   upsertPackedItem,
   type PackedItem,
 } from "../../app/offlinePack";
-import { enqueueVote, listOutbox } from "../../app/outbox";
+import {
+  drainOutbox,
+  enqueueComment,
+  enqueueVote,
+  listOutbox,
+} from "../../app/outbox";
 import { castPostVote, withViewerState } from "../../app/viewerPosts";
 import { FEED_CACHE } from "../../app/feedCache";
 import { NetworkError } from "../../core/errors";
@@ -204,6 +209,30 @@ describe("PlaneModeScreen", () => {
       fireEvent.press(screen.getByLabelText("Discard queued action"));
       expect(listOutbox()).toHaveLength(0);
       expect(screen.queryByText("Upvote · Cats")).toBeNull();
+    });
+
+    it("a reply that may have posted isn't part of Send now, and asks first", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const id = "lemmy:lemmy.world:post:1";
+      enqueueComment({
+        postId: id,
+        parentId: id,
+        markdown: "hi",
+        postTitle: "Cats",
+      });
+      const submitComment = jest.fn(async () => {
+        throw new NetworkError("Lemmy HTTP 504", 504);
+      });
+      await drainOutbox(() => ({ submitComment }) as never);
+      await renderScreen();
+      screen.getByText(/^May have posted/);
+      expect(screen.queryByText("Send now")).toBeNull();
+      expect(screen.queryByText(/retr(y|ies)/)).toBeNull();
+      fireEvent.press(screen.getByText("Reply on “Cats”"));
+      const buttons = alert.mock.lastCall![2]!;
+      act(() => buttons.find((b) => b.text === "Discard")!.onPress!());
+      expect(listOutbox()).toHaveLength(0);
+      alert.mockRestore();
     });
 
     it("discarding a queued vote takes it off the post", async () => {

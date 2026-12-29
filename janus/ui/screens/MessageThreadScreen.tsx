@@ -239,6 +239,8 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   // Lemmy pages over ALL private messages, so the newest page can hold none
   // of this conversation — and an empty list never fires onStartReached. Keep
   // paging (bounded) until something of this thread shows up or history ends.
+  // That bound is this screen's own: loadMore's guard against runaway lists
+  // stops sooner, for a scroll that nobody can do over a skeleton.
   const emptyPages = useRef(0);
   const {
     items: threadItems,
@@ -247,7 +249,8 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     atEnd: threadAtEnd,
     error: threadError,
     loadMoreError: threadMoreError,
-    loadMore: loadMoreThread,
+    morePaused: threadPaused,
+    loadMoreNow: loadMoreThread = thread.loadMore,
   } = thread;
   const autoPaging =
     threadItems.length === 0 &&
@@ -255,6 +258,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     !threadAtEnd &&
     !threadError &&
     !threadMoreError &&
+    !threadPaused &&
     emptyPages.current < MAX_EMPTY_PAGES;
   useEffect(() => {
     if (!autoPaging || threadLoadingMore) return;

@@ -5,6 +5,7 @@
  * as pending.
  */
 import React from "react";
+import { Alert } from "react-native";
 import {
   act,
   fireEvent,
@@ -25,6 +26,7 @@ import {
 } from "../../app/outbox";
 import { __setOffline } from "../../app/offline";
 import { Vote } from "../../core/vote";
+import { NetworkError } from "../../core/errors";
 import { buildId } from "../../core/ids";
 import type { SourceAdapter } from "../../core/adapter";
 import type { Comment, Post } from "../../core/model";
@@ -42,6 +44,7 @@ import {
 import { VoteControl } from "../components/VoteControl";
 import { commentA11yLabel } from "../components/CommentItem";
 import {
+  MAYBE_SENT_REPLY_NOTE,
   PendingCommentRow,
   PENDING_REPLY_NOTE,
 } from "../screens/post/PendingCommentRow";
@@ -345,6 +348,37 @@ describe("PostScreen: queued replies and votes", () => {
     );
     expect(screen.getAllByText("written on the plane")).toHaveLength(1);
     expect(submitComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("one that may have posted says so, and a tap discards it or sends it again", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const submitComment = jest.fn(async () => {
+      throw new NetworkError("Lemmy HTTP 504", 504);
+    });
+    const adapter = {
+      account: me,
+      getComments: async () => ({ items: comments }),
+      submitComment,
+    } as unknown as SourceAdapter;
+    enqueueComment({
+      postId: post.id,
+      parentId: post.id,
+      markdown: "written on the plane",
+      postTitle: post.title,
+    });
+    await drainOutbox(() => adapter);
+    renderThread(adapter);
+    const choose = async (text: string) => {
+      fireEvent.press(await screen.findByText(MAYBE_SENT_REPLY_NOTE));
+      const button = alert.mock.lastCall![2]!.find((b) => b.text === text);
+      await act(async () => button!.onPress!());
+    };
+    await choose("Send again");
+    expect(submitComment).toHaveBeenCalledTimes(2);
+    await choose("Discard");
+    expect(listOutbox()).toHaveLength(0);
+    expect(screen.queryByText("written on the plane")).toBeNull();
+    alert.mockRestore();
   });
 
   it("a post vote queued earlier shows as cast and pending when the thread reopens", async () => {
