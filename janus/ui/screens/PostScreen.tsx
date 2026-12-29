@@ -363,6 +363,8 @@ export function PostScreen({ route, navigation }: Props) {
     me,
     liveNewIds: thread.liveNewIds,
     visible: rows,
+    roots: thread.roots,
+    repliesHidden: thread.repliesHidden,
     scrollToOffset: (offset) =>
       nav.listRef.current?.scrollToOffset({ offset, animated: false }),
     scrollYRef: nav.scrollYRef,
@@ -893,7 +895,7 @@ export function PostScreen({ route, navigation }: Props) {
   } = commentActions;
   const { verdicts, notes, revealed, aiPolicy } = ai;
   const { matchSet, currentMatchId } = search;
-  const { commentIsNew } = visit;
+  const { commentIsNew, newUnder } = visit;
   const { loadingMore, failedMore } = thread;
   const removedComments = mod.removedComments;
   // Muted authors' comments fold into a tappable stub ("Muted by AI Lens —
@@ -966,6 +968,7 @@ export function PostScreen({ route, navigation }: Props) {
             recoveredText={rec?.text}
             recoveredReason={rec?.provenance.reason}
             isNew={commentIsNew(item.comment)}
+            newReplies={item.repliesHidden ? newUnder.get(id) : undefined}
             searchHit={matchSet.has(id) || id === flashId}
             currentMatch={id === currentMatchId}
             tag={
@@ -998,6 +1001,7 @@ export function PostScreen({ route, navigation }: Props) {
       removedComments,
       editedBodies,
       commentIsNew,
+      newUnder,
       matchSet,
       flashId,
       currentMatchId,
@@ -1084,7 +1088,7 @@ export function PostScreen({ route, navigation }: Props) {
       />
       <CommentsToolbar
         commentCount={post.commentCount}
-        newCount={visit.newIndices.length}
+        newCount={visit.newCount}
         sortLabel={sortLabel}
         sortId={thread.commentSort}
         canSort={thread.commentSorts.length > 1}
@@ -1365,11 +1369,11 @@ export function PostScreen({ route, navigation }: Props) {
           style={styles.floatingNew}
         >
           <Chip
-            label={`${visit.newIndices.length} new`}
+            label={`${visit.newCount} new`}
             trailingIcon="arrow-down"
             selected
             onPress={jumpNew}
-            accessibilityLabel={`${visit.newIndices.length} new comments. Jump to the next one`}
+            accessibilityLabel={`${visit.newCount} new comments. Jump to the next one`}
             testID="floating-new"
           />
         </Reveal>

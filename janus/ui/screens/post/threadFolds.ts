@@ -5,6 +5,7 @@
  */
 import type { CommentNode } from "../../../core/comment-tree";
 import type { JanusId } from "../../../core/ids";
+import type { Comment } from "../../../core/model";
 
 /**
  * What the reader did, by comment: true folded it, false opened it. A comment
@@ -49,6 +50,23 @@ export function foldedIn(
       )
         folded.add(c.id);
   return folded;
+}
+
+/** How many comments under each of `hidden` are ones `is` picks (if any). */
+export function countUnder(
+  roots: readonly CommentNode[],
+  hidden: ReadonlySet<JanusId>,
+  is: (c: Comment) => boolean,
+): Map<JanusId, number> {
+  const count = (nodes: readonly CommentNode[]): number =>
+    nodes.reduce((n, x) => n + (is(x.comment) ? 1 : 0) + count(x.replies), 0);
+  const out = new Map<JanusId, number>();
+  if (!hidden.size) return out;
+  for (const r of roots) {
+    const n = hidden.has(r.comment.id) ? count(r.replies) : 0;
+    if (n) out.set(r.comment.id, n);
+  }
+  return out;
 }
 
 /**

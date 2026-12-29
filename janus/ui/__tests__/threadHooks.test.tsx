@@ -14,7 +14,11 @@ import {
   useThreadComments,
 } from "../screens/post/useThreadComments";
 import { useThreadVisit } from "../screens/post/useThreadVisit";
-import { buildCommentTree, loadMoreKey } from "../../core/comment-tree";
+import {
+  buildCommentTree,
+  flattenVisible,
+  loadMoreKey,
+} from "../../core/comment-tree";
 import { indexByIdOf } from "../screens/post/threadNav";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -562,5 +566,38 @@ describe("folded comments", () => {
     expect(after.filter((v) => !before.has(v))).toEqual([
       expect.objectContaining({ collapsed: true, descendantCount: 14 }),
     ]);
+  });
+
+  it("what's new under replies that start folded is counted on the comment they answer", () => {
+    const old = { ...root, createdAt: 1_000 };
+    const was = { ...reply, createdAt: 2_000 };
+    const live = mk(88, "just said", "0.81.82.88");
+    const top = mk(89, "a new root", "0.89");
+    const roots = buildCommentTree([old, was, live, top]);
+    const none = new Set<JanusId>();
+    const props = (repliesHidden: ReadonlySet<JanusId>) => ({
+      post,
+      excludeNsfw: false,
+      me: null,
+      liveNewIds: new Set<string>([live.id, top.id]),
+      visible: flattenVisible(roots, none, none, repliesHidden),
+      roots,
+      repliesHidden,
+      scrollToOffset: jest.fn(),
+      scrollYRef: { current: 0 },
+    });
+    const hook = renderHook(
+      (p: ReturnType<typeof props>) => useThreadVisit(p),
+      {
+        initialProps: props(new Set([old.id])),
+      },
+    );
+    expect([...hook.result.current.newUnder]).toEqual([[old.id, 1]]);
+    expect(hook.result.current.newIndices).toEqual([0, 1]);
+    expect(hook.result.current.newCount).toBe(2);
+    // Opened, the new one is a row of its own.
+    hook.rerender(props(none));
+    expect(hook.result.current.newIndices).toEqual([2, 3]);
+    expect(hook.result.current.newCount).toBe(2);
   });
 });

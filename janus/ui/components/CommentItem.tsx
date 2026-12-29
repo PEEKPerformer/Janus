@@ -21,6 +21,7 @@ import {
   compactNumber,
   compactQuantity,
   relativeTime,
+  spokenCount,
   spokenQuantity,
   spokenRelativeTime,
 } from "../format";
@@ -120,6 +121,8 @@ export function commentA11yLabel(opts: {
   missing: "moderator" | "author" | null;
   /** Replies folded under it, with the comment itself shown. */
   repliesHidden?: number;
+  /** How many of those are new. */
+  newReplies?: number;
   aiChip?: string | null;
   /** A vote on it is queued offline. */
   votePending?: boolean;
@@ -161,7 +164,9 @@ export function commentA11yLabel(opts: {
   }
   if (opts.repliesHidden)
     parts.push(
-      `${spokenQuantity(opts.repliesHidden, "reply", "replies")} hidden`,
+      `${spokenQuantity(opts.repliesHidden, "reply", "replies")} hidden${
+        opts.newReplies ? `, ${spokenCount(opts.newReplies)} new` : ""
+      }`,
     );
   const text = opts.missing
     ? opts.missing === "moderator"
@@ -236,6 +241,7 @@ export const CommentItem = React.memo(function CommentItem({
   deleted,
   allowDownvote = true,
   isNew = false,
+  newReplies = 0,
   searchHit = false,
   currentMatch = false,
   tag,
@@ -300,6 +306,8 @@ export const CommentItem = React.memo(function CommentItem({
   deleted?: boolean;
   /** Landed after your previous visit to this thread (NEW badge). */
   isNew?: boolean;
+  /** Of the replies folded under it (`item.repliesHidden`). */
+  newReplies?: number;
   /** A find-in-thread match / the focused comment (row tint). */
   searchHit?: boolean;
   /** THE current find-in-thread match (tint + accent bar). */
@@ -450,6 +458,7 @@ export const CommentItem = React.memo(function CommentItem({
     body: aiVeil || muteVeil ? undefined : body,
     missing,
     repliesHidden,
+    newReplies,
     aiChip: showAiChip ? aiChip : null,
     votePending: canVote && votePending,
     muted: muteVeil,
@@ -960,6 +969,7 @@ export const CommentItem = React.memo(function CommentItem({
         <View style={styles.repliesRow}>
           <JText variant="label" tone="accent">
             {compactQuantity(repliesHidden, "reply", "replies")}
+            {newReplies ? `, ${compactNumber(newReplies)} new` : ""}
           </JText>
           <Icon
             name="chevron-down"

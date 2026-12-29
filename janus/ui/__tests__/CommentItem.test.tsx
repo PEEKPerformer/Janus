@@ -60,6 +60,11 @@ describe("CommentItem (single virtualized row)", () => {
     expect(comment.props.accessibilityHint).toMatch(/show the replies/);
     fireEvent.press(screen.getByText("1 reply"));
     expect(onToggle).toHaveBeenCalledWith(row.comment.id);
+    screen.rerender(
+      <CommentItem item={row} onToggle={onToggle} newReplies={1} />,
+    );
+    expect(screen.getByText("1 reply, 1 new")).toBeTruthy();
+    expect(screen.getByLabelText(/1 reply hidden, 1 new\./)).toBeTruthy();
   });
 
   it("shows the NEW badge for comments since the last visit", () => {

@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Comment, Post } from "../../../core/model";
-import type { VisibleComment } from "../../../core/comment-tree";
+import type { CommentNode, VisibleComment } from "../../../core/comment-tree";
+import type { JanusId } from "../../../core/ids";
 import {
   initThreadVisits,
   recordVisit,
   updateVisitScroll,
 } from "../../../app/threadVisits";
 import { isNewComment } from "../../threadSearch";
+import { countUnder } from "./threadFolds";
+
+const NO_ROOTS: CommentNode[] = [];
+const NONE: ReadonlySet<JanusId> = new Set();
 
 /**
  * New-since-last-visit + resume-where-you-left-off. Records this open, learns
@@ -20,6 +25,8 @@ export function useThreadVisit({
   me,
   liveNewIds,
   visible,
+  roots = NO_ROOTS,
+  repliesHidden = NONE,
   scrollToOffset,
   scrollYRef,
 }: {
@@ -29,6 +36,9 @@ export function useThreadVisit({
   me: string | null;
   liveNewIds: Set<string>;
   visible: VisibleComment[];
+  roots?: readonly CommentNode[];
+  /** The roots shown with their replies still folded. */
+  repliesHidden?: ReadonlySet<JanusId>;
   scrollToOffset: (offset: number) => void;
   scrollYRef: { current: number };
 }) {
@@ -89,13 +99,31 @@ export function useThreadVisit({
       isNewComment(c, prevVisit, me) || liveNewIds.has(c.id as string),
     [prevVisit, me, liveNewIds],
   );
-  const newIndices = useMemo(
-    () =>
-      visible.flatMap((v, i) =>
-        !v.loadMore && commentIsNew(v.comment) ? [i] : [],
-      ),
-    [visible, commentIsNew],
+  // Replies that are folded because threads start that way: you haven't seen
+  // them, so the comment they're under says how many are new.
+  const newUnder = useMemo(
+    () => countUnder(roots, repliesHidden, commentIsNew),
+    [roots, repliesHidden, commentIsNew],
   );
+  const { newIndices, newCount } = useMemo(() => {
+    const newIndices: number[] = [];
+    let newCount = 0;
+    visible.forEach((v, i) => {
+      if (v.loadMore) return;
+      const n =
+        (commentIsNew(v.comment) ? 1 : 0) + (newUnder.get(v.comment.id) ?? 0);
+      if (n) newIndices.push(i);
+      newCount += n;
+    });
+    return { newIndices, newCount };
+  }, [visible, commentIsNew, newUnder]);
 
-  return { prevVisit, commentIsNew, newIndices, persistScroll };
+  return {
+    prevVisit,
+    commentIsNew,
+    newUnder,
+    newIndices,
+    newCount,
+    persistScroll,
+  };
 }
