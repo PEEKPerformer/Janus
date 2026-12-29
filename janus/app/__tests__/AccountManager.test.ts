@@ -234,6 +234,25 @@ describe("login / logout lifecycle", () => {
     expect(mgr2.accounts().map((a) => a.instance)).toContain("lemmygrad.ml");
   });
 
+  it("a second account on an instance replaces the first, for good", async () => {
+    await upsertAccount(lemmyAccount("hexbear.net"));
+    await upsertAccount(lemmyAccount("lemmy.world"));
+    const { mgr } = makeManager();
+    await mgr.init();
+    const bob: AccountRef = {
+      id: accountId("lemmy", "hexbear.net", "bob"),
+      source: "lemmy",
+      instance: "hexbear.net",
+      username: "bob",
+      isGuest: false,
+    };
+    await mgr.onLoginSuccess(bob, { source: "lemmy", jwt: "bob" });
+    // Both stored would both sign in at the next launch.
+    expect(
+      (await loadAccounts()).map((a) => a.ref.username + a.ref.instance),
+    ).toEqual(["alicelemmy.world", "bobhexbear.net"]);
+  });
+
   it("logging out reverts the adapter to guest and forgets the account", async () => {
     await upsertAccount(lemmyAccount("hexbear.net"));
     const { mgr } = makeManager("ok");

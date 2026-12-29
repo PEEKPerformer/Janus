@@ -754,8 +754,29 @@ export class AccountManager {
       return;
     }
     this.ensureLemmy(account.instance);
+    await this.dropReplacedLemmy(account);
     await upsertAccount({ ref: account, secret });
     await addBrowseInstance(account.instance);
+  }
+
+  /**
+   * One account per instance: forget the one this sign-in replaces. Left
+   * stored, both would sign in at the next launch and the older one could
+   * win.
+   */
+  private async dropReplacedLemmy(account: AccountRef): Promise<void> {
+    const stored = await loadAccounts().catch(() => [] as StoredAccount[]);
+    for (const { ref } of stored) {
+      if (
+        ref.source !== "lemmy" ||
+        !sameId(ref.instance, account.instance) ||
+        sameId(ref.id, account.id)
+      )
+        continue;
+      await removeAccount(ref.id);
+      invalidateAccountCaches(ref.id);
+      dropOutboxForAccount(ref.id);
+    }
   }
 
   /**
