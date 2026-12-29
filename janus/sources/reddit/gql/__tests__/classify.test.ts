@@ -325,6 +325,30 @@ describe("other statuses and shapes", () => {
     expect(e).toBeInstanceOf(ParseError);
   });
 
+  it("a mutation nulled by a field below its root ran: it's never sent again", () => {
+    // The comment is up; one field of it couldn't be read back. The code is
+    // about that field, so a "forbidden" there refuses nothing.
+    for (const data of [{ createComment: null }, null])
+      for (const code of ["NOT_AUTHENTICATED", "FORBIDDEN", "NOT_FOUND", 0]) {
+        const errors = [
+          {
+            message: "no",
+            path: ["createComment", "commentInfo", "authorInfo"],
+            extensions: { code },
+          },
+        ];
+        const res = classify("CreateComment", 200, body({ data, errors }));
+        const e = expectFailure(res, {
+          cls: GqlSchemaError,
+          reason: "no_data",
+          refused: false,
+          event: "schema_error",
+        });
+        expect(writeMayFallThrough(e, false)).toBe(false);
+        expect(writeMayFallThrough(e, true)).toBe(true);
+      }
+  });
+
   it("reads JSON whatever the content type", () => {
     const res = classify(
       "PostsByIds",

@@ -147,6 +147,28 @@ function fieldFailure(
   };
 }
 
+/**
+ * A mutation whose answer was nulled by an error below its root (one field
+ * of the new comment): the write ran, and only reading it back failed.
+ * Whatever the error's code says is about that field, so it's no refusal:
+ * a comment mustn't go out again, on this route or the next.
+ */
+function ranUnread(
+  op: ResolvedGqlOp,
+  errors: GqlErrorItem[],
+): Failure | undefined {
+  const below = errors.find(
+    (e) => e.path?.[0] === op.root && (e.path?.length ?? 0) > 1,
+  );
+  return op.kind === "mutation" && below
+    ? {
+        ok: false,
+        error: new GqlSchemaError(op.name, "no_data", { errors: [below] }),
+        event: "schema_error",
+      }
+    : undefined;
+}
+
 /** A 2xx with no `data` at all: the op never ran, or the backend failed. */
 function noDataFailure(
   op: ResolvedGqlOp,
@@ -290,9 +312,12 @@ export function classifyGqlResponse<T>(
       error: new GqlSchemaError(op.name, "not_json", { status }),
     };
   const data = body.data;
-  if (!isObject(data)) return noDataFailure(op, errors, status);
+  if (!isObject(data))
+    return ranUnread(op, errors) ?? noDataFailure(op, errors, status);
 
   if (data[op.root] == null) {
+    const unread = ranUnread(op, errors);
+    if (unread) return unread;
     const onRoot = errors.find((e) => e.path?.[0] === op.root);
     if (onRoot) return fieldFailure(op.name, op.operationName, onRoot);
     // A null with nothing said about it: the op's own reading of a null

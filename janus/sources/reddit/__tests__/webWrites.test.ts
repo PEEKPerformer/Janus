@@ -204,6 +204,18 @@ describe("the web app's own way, when every classic route refuses", () => {
     ).rejects.toThrow(/Slow down/);
   });
 
+  it("a comment form that says neither yes nor no may have posted", async () => {
+    const { adapter } = signedIn(refuseClassic(() => "<html>hello</html>"));
+    const e = await adapter
+      .submitComment({
+        parentId: rid("post", "t3_p") as JanusId,
+        postId: rid("post", "t3_p") as JanusId,
+        markdown: "x",
+      })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(ParseError);
+  });
+
   describe("a 200 web page where a write's answer was expected", () => {
     const created = readFileSync(
       join(__dirname, "../__fixtures__/shredditMoreNested.html"),

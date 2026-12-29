@@ -1446,6 +1446,9 @@ export class RedditAdapter implements SourceAdapter {
     if (failed || !created) {
       const reason = /data-action-info-reason="([^"]*)"/.exec(html)?.[1];
       if (/NOT_AUTHENTICATED/.test(html)) throw new NotAuthenticatedError();
+      // Neither a refusal nor the comment: it may well be up (outbox.ts).
+      if (!failed)
+        throw new ParseError("Reddit didn't return the new comment.");
       throw new NotFoundError(
         `Reddit rejected the comment${reason ? `: ${reason}` : "."}`,
       );
