@@ -145,6 +145,8 @@ describe("AccountManager.init", () => {
     await upsertAccount(lemmyAccount("hexbear.net"));
     const { mgr } = makeManager("stale");
     await mgr.init();
+    const { ended } = await mgr.confirmSessions();
+    expect(ended.map((a) => a.instance)).toEqual(["hexbear.net"]);
     expect(mgr.accounts()).toHaveLength(0);
     // the adapter still exists for guest browsing, just not signed in
     expect(mgr.get("lemmy:hexbear.net")).toBeTruthy();
@@ -156,6 +158,7 @@ describe("AccountManager.init", () => {
     const off = registerAccountCache({ removeForAccount: sweep });
     const { mgr } = makeManager("rejected");
     await mgr.init();
+    await mgr.confirmSessions();
     off();
     expect(mgr.accounts()).toHaveLength(0);
     expect(await loadAccounts()).toHaveLength(0);
@@ -168,6 +171,7 @@ describe("AccountManager.init", () => {
     const off = registerAccountCache({ removeForAccount: sweep });
     const { mgr } = makeManager("throw"); // the network is unreachable
     await mgr.init();
+    expect(await mgr.confirmSessions()).toEqual({ changed: false, ended: [] });
     off();
     expect(mgr.accounts().map((a) => a.instance)).toEqual(["hexbear.net"]);
     expect(await loadAccounts()).toHaveLength(1);

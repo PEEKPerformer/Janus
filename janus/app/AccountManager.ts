@@ -12,6 +12,10 @@ import {
   NotAuthenticatedError,
 } from "../core/errors";
 import { LEMMY_USER_AGENT } from "../sources/lemmy/lemmy-adapter";
+import {
+  SessionUnconfirmedError,
+  isRedditSignedOut,
+} from "../sources/reddit/identity";
 import { LEGACY_DEFAULT_LEMMY_INSTANCE } from "../sources/lemmy/instanceDirectory";
 import {
   loadAccounts,
@@ -97,6 +101,8 @@ export interface RedditSessionJar {
   install(username: string): Promise<boolean>;
   /** Delete `username`'s stored session. */
   forget(username: string): Promise<void>;
+  /** Whether the jar holds a Reddit session at all. */
+  hasSession?(): Promise<boolean>;
 }
 
 /** A stored Reddit account, as the switcher lists it. */
@@ -176,9 +182,10 @@ export interface AccountManagerOptions {
 }
 
 /**
- * A restore failure that means "this session is no longer valid" (the
+ * A Lemmy restore failure that means "this session is no longer valid" (the
  * server answered and refused it) — as opposed to "couldn't ask" (offline,
- * timeout, 5xx), which must never sign anyone out.
+ * timeout, 5xx), which must never sign anyone out. Reddit has its own test,
+ * isRedditSignedOut: there a 403 only says it closed another endpoint.
  */
 export function isAuthRejection(e: unknown): boolean {
   if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
@@ -351,9 +358,157 @@ export class AccountManager {
     await Promise.all([
       ...stored
         .filter((acc) => acc.ref.source !== "reddit")
-        .map((acc) => this.restoreStored(acc)),
-      activeReddit ? this.restoreActiveReddit(activeReddit) : null,
+        .map((acc) => this.launchAs(acc, () => this.restoreStored(acc))),
+      activeReddit
+        ? this.launchAs(activeReddit, () => this.confirmReddit(activeReddit))
+        : this.settleRedditGuest(),
     ]);
+  }
+
+  /**
+   * Launch signed in from the stored identity at once, and ask the server
+   * about the session afterwards ({@link confirmSessions}): the app opens on
+   * its cached feed instead of waiting on a network round trip, which on a
+   * bad connection took many seconds. An adapter that can't sign in without
+   * the network is restored before the UI, as before.
+   */
+  private async launchAs(
+    acc: StoredAccount,
+    confirm: () => Promise<void>,
+  ): Promise<void> {
+    const adapter = this.registry.get(
+      adapterKey(acc.ref.source, acc.ref.instance),
+    );
+    try {
+      if (adapter?.restoreOffline) {
+        if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
+        if (!adapter.restoreOffline(acc.secret, acc.ref).isGuest) {
+          this.toConfirm.push({ acc, confirm });
+          return;
+        }
+      }
+    } catch {
+      /* fall through: restore it now */
+    }
+    if (acc.ref.source === "reddit") await this.restoreActiveReddit(acc);
+    else await this.restoreStored(acc);
+  }
+
+  /** Launch sign-ins the server hasn't been asked about yet. */
+  private toConfirm: { acc: StoredAccount; confirm: () => Promise<void> }[] =
+    [];
+
+  /**
+   * Ask each server about the sessions init() took on trust. `ended`: the
+   * accounts whose session turned out to be over (now browsed as a guest).
+   * `changed`: that, or a new name or avatar, so the UI re-reads who is
+   * signed in. Never throws; asks once per launch.
+   */
+  async confirmSessions(): Promise<{ changed: boolean; ended: AccountRef[] }> {
+    const due = this.toConfirm;
+    this.toConfirm = [];
+    let changed = false;
+    const ended: AccountRef[] = [];
+    await Promise.all(
+      due.map(async ({ acc, confirm }) => {
+        const adapter = this.registry.get(
+          adapterKey(acc.ref.source, acc.ref.instance),
+        );
+        if (!adapter) return;
+        const before = adapter.account;
+        await confirm().catch(() => {});
+        const after = adapter.account;
+        if (
+          before.id === after.id &&
+          before.avatarUrl === after.avatarUrl &&
+          before.displayName === after.displayName
+        )
+          return;
+        changed = true;
+        if (after.isGuest && !before.isGuest) ended.push(before);
+      }),
+    );
+    return { changed, ended };
+  }
+
+  /**
+   * Ask Reddit about the session the app launched with. `recovered`: the
+   * account was stored as signed out, so a yes is stored too.
+   */
+  private async confirmReddit(
+    acc: StoredAccount,
+    recovered = false,
+  ): Promise<void> {
+    const adapter = this.reddit();
+    // A switch, a sign-in or a sign-out since launch: not our session now.
+    const still = () =>
+      !adapter.account.isGuest &&
+      sameId(adapter.account.id, acc.ref.id) &&
+      !this.isSwitchingReddit();
+    if (!adapter.confirmSession || !still()) return;
+    let over = false;
+    try {
+      const who = await adapter.confirmSession();
+      over = who.isGuest || !sameId(who.username, acc.ref.username);
+    } catch (e) {
+      over = isRedditSignedOut(e);
+      if (!over) return; // couldn't ask: nothing learned
+    }
+    await this.withRedditLock(async () => {
+      if (!still()) return;
+      if (over) {
+        await this.endRedditSession(acc);
+        return;
+      }
+      await this.redditJar?.save(acc.ref.username).catch(() => null);
+      if (!recovered) return;
+      if (!this.ephemeral)
+        await updateAccount(acc.ref.id, { needsSignIn: false }).catch(() => {});
+      await this.persistActiveReddit(acc.ref.id);
+    });
+  }
+
+  /** Reddit said this session is over: browse as a guest until a new sign-in. */
+  private async endRedditSession(acc: StoredAccount): Promise<void> {
+    await this.reddit()
+      .logout()
+      .catch(() => {});
+    await this.markRedditNeedsSignIn(acc.ref.id);
+    await this.clearStraySession();
+  }
+
+  /**
+   * Launching with no active Reddit account.
+   *  - One that a build before 0.7.18 marked "sign in again" may be fine: it
+   *    read any 403 as a dead session. Launch as the last one added, from
+   *    its stored session, rather than make the user sign in by hand;
+   *    confirmSessions settles it. Only Reddit's own word
+   *    (`sessionRefused`) rules one out.
+   *  - Otherwise the jar must not hold a session either: every read by the
+   *    guest would go out as somebody, and the app API refuses that mix, so
+   *    Reddit would show nothing at all.
+   */
+  private async settleRedditGuest(): Promise<void> {
+    const doubtful = this.redditStored
+      .filter((a) => a.needsSignIn && !a.sessionRefused)
+      .pop();
+    if (doubtful) {
+      delete doubtful.needsSignIn;
+      await this.launchAs(doubtful, () => this.confirmReddit(doubtful, true));
+      if (!this.reddit().account.isGuest) return;
+    }
+    await this.clearStraySession();
+  }
+
+  /** Empty the jar of a session no signed-in account stands behind. */
+  private async clearStraySession(): Promise<void> {
+    const jar = this.redditJar;
+    if (!jar?.hasSession || !this.reddit().account.isGuest) return;
+    try {
+      if (await jar.hasSession()) await jar.clear();
+    } catch {
+      /* best-effort: signing in clears it again */
+    }
   }
 
   /**
@@ -367,14 +522,16 @@ export class AccountManager {
     try {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
-      if (!account.isGuest && sameId(account.username, acc.ref.username))
+      if (account.isGuest || !sameId(account.username, acc.ref.username)) {
+        await this.endRedditSession(acc);
         return;
-      await adapter.logout().catch(() => {});
-      await this.markRedditNeedsSignIn(acc.ref.id);
+      }
+      // Reddit renews the cookie as it's used; keep the newest one stored,
+      // so a later switch or reinstall doesn't put an old one back.
+      await this.redditJar?.save(acc.ref.username).catch(() => null);
     } catch (e) {
-      if (isAuthRejection(e)) {
-        await adapter.logout().catch(() => {});
-        await this.markRedditNeedsSignIn(acc.ref.id);
+      if (isRedditSignedOut(e)) {
+        await this.endRedditSession(acc);
         return;
       }
       // Couldn't ask (offline cold start): keep it signed in from the stored
@@ -402,6 +559,7 @@ export class AccountManager {
     } catch (e) {
       if (isAuthRejection(e)) {
         // The server said no: the session is dead — sign out, forget its data.
+        await adapter.logout().catch(() => {});
         await removeAccount(acc.ref.id);
         invalidateAccountCaches(acc.ref.id);
         return;
@@ -710,13 +868,31 @@ export class AccountManager {
     await this.persistActiveReddit(account.id);
   }
 
+  /** The stored session works after all. */
+  private async clearNeedsSignIn(entry: StoredAccount): Promise<void> {
+    if (!entry.needsSignIn && !entry.sessionRefused) return;
+    delete entry.needsSignIn;
+    delete entry.sessionRefused;
+    if (!this.ephemeral)
+      await updateAccount(entry.ref.id, {
+        needsSignIn: false,
+        sessionRefused: false,
+      }).catch(() => {});
+  }
+
   private async markRedditNeedsSignIn(id: string): Promise<void> {
     const entry = this.findReddit(id);
-    if (entry) entry.needsSignIn = true;
+    if (entry) {
+      entry.needsSignIn = true;
+      entry.sessionRefused = true;
+    }
     // Its feeds, inbox and Saved were fetched with a session that's dead.
     invalidateAccountCaches(id);
     if (!this.ephemeral) {
-      await updateAccount(id, { needsSignIn: true }).catch(() => {});
+      await updateAccount(id, {
+        needsSignIn: true,
+        sessionRefused: true,
+      }).catch(() => {});
       await this.persistActiveReddit(null);
     }
   }
@@ -739,7 +915,7 @@ export class AccountManager {
       if (!back.isGuest && sameId(back.username, prev.ref.username))
         return back;
     } catch (e) {
-      if (!isAuthRejection(e)) {
+      if (!isRedditSignedOut(e)) {
         try {
           const back = adapter.restoreOffline?.(prev.secret, prev.ref);
           if (back && !back.isGuest) return back;
@@ -817,19 +993,19 @@ export class AccountManager {
           if (now.isGuest || !sameId(now.username, target.ref.username))
             outcome = "expired";
         } catch (e) {
-          outcome = isAuthRejection(e) ? "expired" : "network";
+          // Reddit is there but no route would say whose session this is:
+          // it's the one stored for this account, so go by that.
+          const trusted =
+            e instanceof SessionUnconfirmedError &&
+            adapter.restoreOffline?.(target.secret, target.ref);
+          if (!trusted || trusted.isGuest)
+            outcome = isRedditSignedOut(e) ? "expired" : "network";
         }
       }
 
       if (outcome === "ok") {
         if (jar) await jar.save(target.ref.username).catch(() => null);
-        if (target.needsSignIn) {
-          delete target.needsSignIn;
-          if (!this.ephemeral)
-            await updateAccount(target.ref.id, { needsSignIn: false }).catch(
-              () => {},
-            );
-        }
+        await this.clearNeedsSignIn(target);
         await this.persistActiveReddit(target.ref.id);
         // Comment pages and community About pages aren't keyed by account
         // but carry the viewer's votes / subscriptions.
@@ -928,7 +1104,11 @@ export class AccountManager {
         this.loginReturnTo = null;
         if (!adapter.account.isGuest) return adapter.account;
         const prev = backId ? this.findReddit(backId) : undefined;
-        if (!prev) return null;
+        if (!prev) {
+          // A sign-in that got its cookie and then failed leaves it behind.
+          await this.clearStraySession();
+          return null;
+        }
         const lease = await this.takeRedditLease().catch(() => NO_LEASE);
         try {
           if (this.redditJar) await this.redditJar.clear().catch(() => {});

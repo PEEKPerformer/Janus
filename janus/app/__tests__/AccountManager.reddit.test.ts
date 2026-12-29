@@ -84,6 +84,9 @@ class FakeJar implements RedditSessionJar {
     this.current = c;
     return true;
   }
+  async hasSession() {
+    return this.current !== null;
+  }
   async forget(username: string) {
     this.log.push(`forget:${username}`);
     this.stored.delete(username);
@@ -101,6 +104,8 @@ interface WorldOptions {
   refuseMeOn?: string[];
   /** Wire Reddit's app API: it answers as the jar's session too. */
   gql?: boolean;
+  /** The adapter can read the jar's session cookie (always so with gql). */
+  session?: boolean;
 }
 
 function world(opts: WorldOptions = {}) {
@@ -163,7 +168,7 @@ function world(opts: WorldOptions = {}) {
   );
   const adapter = new RedditAdapter({
     transport,
-    ...(opts.gql && {
+    ...((opts.gql || opts.session) && {
       // The jar's session cookie names its account, as Reddit's does.
       webCookie: async (name: string) => {
         const who = jar.current ? sessions.get(jar.current) : undefined;
@@ -171,8 +176,8 @@ function world(opts: WorldOptions = {}) {
           ? testJwt({ sub: `t2_${who}` })
           : undefined;
       },
-      gql: { clearWebCookie: async () => {} },
     }),
+    ...(opts.gql && { gql: { clearWebCookie: async () => {} } }),
   });
 
   const lemmyGuest = (instance: string): SourceAdapter =>
@@ -279,8 +284,15 @@ describe("multiple Reddit accounts — launch", () => {
     const w = world();
     seed(w, ["alice", "bob"], "bob");
     await w.manager.init();
+    // Signed in from the stored identity: nothing was asked yet.
     expect(w.adapter.account.username).toBe("bob");
-    expect(w.jar.log).toEqual(["install:bob"]);
+    expect(w.sent).toEqual([]);
+    expect(await w.manager.confirmSessions()).toEqual({
+      changed: false,
+      ended: [],
+    });
+    // Its session is stored again: Reddit renews the cookie as it's used.
+    expect(w.jar.log).toEqual(["install:bob", "save:bob"]);
     expect(w.sent.filter((s) => s.url.includes("/user/me"))).toHaveLength(1);
     expect(w.manager.redditAccounts()).toEqual([
       expect.objectContaining({ username: "alice", active: false }),
@@ -315,7 +327,13 @@ describe("multiple Reddit accounts — launch", () => {
     seed(w, ["alice"], "alice");
     w.sessions.delete("sess-alice"); // signed out on the web
     await w.manager.init();
+    expect(await w.manager.confirmSessions()).toEqual({
+      changed: true,
+      ended: [ref("alice")],
+    });
     expect(w.adapter.account.isGuest).toBe(true);
+    // A guest's reads must not go out with somebody's cookie.
+    expect(w.jar.current).toBeNull();
     expect(w.manager.redditAccounts()).toEqual([
       expect.objectContaining({
         username: "alice",
@@ -324,6 +342,64 @@ describe("multiple Reddit accounts — launch", () => {
       }),
     ]);
     expect((await loadAccounts())[0].needsSignIn).toBe(true);
+    // Reddit's own word: later launches don't try it again.
+    w.sent.length = 0;
+    const next = new AccountManager({
+      factories: {
+        createReddit: () => w.adapter,
+        createLemmy: () => ({ source: "lemmy" }) as unknown as SourceAdapter,
+      },
+      defaultLemmyInstance: "lemmy.ml",
+      redditJar: w.jar,
+    });
+    await next.init();
+    expect(w.sent).toEqual([]);
+  });
+
+  it("Reddit closing /user/me on every route signs nobody out", async () => {
+    // Dec 2026: a 403 there was read as "your session is dead", at launch
+    // and again on every new sign-in.
+    const w = world({ refuseMeOn: ["www", "oauth", "old"], session: true });
+    seed(w, ["alice"], "alice");
+    await w.manager.init();
+    expect(await w.manager.confirmSessions()).toEqual({
+      changed: false,
+      ended: [],
+    });
+    expect(w.adapter.account.username).toBe("alice");
+    expect((await loadAccounts())[0].needsSignIn).toBeUndefined();
+  });
+
+  it("an account an old build signed out by mistake comes back by itself", async () => {
+    const w = world();
+    seed(w, ["alice", "bob"], null);
+    const list = JSON.parse(mockStore.get("janus.accounts.v1")!);
+    list[1].needsSignIn = true; // no sessionRefused: not Reddit's word
+    mockStore.set("janus.accounts.v1", JSON.stringify(list));
+    await w.manager.init();
+    expect(w.adapter.account.username).toBe("bob");
+    await w.manager.confirmSessions();
+    expect(w.manager.redditAccounts()[1]).toMatchObject({
+      username: "bob",
+      active: true,
+      needsSignIn: false,
+    });
+    expect((await loadAccounts())[1].needsSignIn).toBeUndefined();
+    expect(JSON.parse(mockStore.get("janus.redditActive.v1")!)).toEqual({
+      id: ref("bob").id,
+    });
+  });
+
+  it("a guest launch empties a jar somebody's session was left in", async () => {
+    const w = world();
+    seed(w, [], null);
+    w.jar.current = "sess-carol"; // a sign-in that failed halfway
+    await w.manager.init();
+    expect(w.jar.current).toBeNull();
+    // Nothing there: the guest keeps its cookies.
+    w.jar.log.length = 0;
+    await w.manager.cancelRedditLogin();
+    expect(w.jar.log).toEqual([]);
   });
 });
 
@@ -487,15 +563,12 @@ describe("switchReddit — the serial swap", () => {
       ok: true,
       account: expect.objectContaining({ username: "bob" }),
     });
-    // JSON was asked first (only its answer has a modhash), then the app
-    // API, its token included: all inside the hold, all as bob.
+    // Its token and the question: both inside the hold, both as bob.
     expect(w.sent.map((s) => new URL(s.url).host)).toEqual([
-      "www.reddit.com",
-      "oauth.reddit.com",
       "www.reddit.com",
       expect.stringMatching(/gql-fed\.reddit\.com$/),
     ]);
-    expect(w.sent[2].url).toMatch(/\/svc\/shreddit\/token$/);
+    expect(w.sent[0].url).toMatch(/\/svc\/shreddit\/token$/);
     expect(w.sent.every((s) => s.jar === "sess-bob")).toBe(true);
   });
 
@@ -591,11 +664,25 @@ describe("adding another Reddit account", () => {
     expect(w.jar.current).toBe("sess-alice");
   });
 
+  it("a sign-in that failed after its cookie arrived leaves no session behind", async () => {
+    const w = world();
+    seed(w, [], null);
+    await w.manager.init();
+    await w.manager.prepareRedditLogin();
+    w.jar.current = "sess-unknown";
+    await expect(
+      w.manager.completeRedditLogin({ mode: "webview", capturedCookie: "x" }),
+    ).rejects.toThrow("didn't complete");
+    expect(await w.manager.cancelRedditLogin()).toBeNull();
+    expect(w.jar.current).toBeNull();
+  });
+
   it("re-signing into an expired account clears its needs-sign-in mark", async () => {
     const w = world();
     seed(w, ["alice"], "alice");
     w.sessions.delete("sess-alice");
     await w.manager.init();
+    await w.manager.confirmSessions();
     expect(w.manager.redditAccounts()[0].needsSignIn).toBe(true);
     await w.manager.prepareRedditLogin();
     w.sessions.set("sess-alice-2", "alice");

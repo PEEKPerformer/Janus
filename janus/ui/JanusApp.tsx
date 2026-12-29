@@ -188,6 +188,44 @@ function LoginHost() {
 }
 
 /**
+ * Launch signs in from the stored identities without waiting for any server.
+ * Ask them now, once, behind the UI; an account whose session is over goes
+ * back to guest, with a word about it and the way back in.
+ */
+function SessionCheck() {
+  const { manager, bumpAccountVersion, requestLogin, changeLemmyInstance } =
+    useAdapters();
+  useEffect(() => {
+    let live = true;
+    void manager.confirmSessions().then(({ changed, ended }) => {
+      if (!live) return;
+      if (changed) bumpAccountVersion();
+      const gone = ended[0];
+      if (!gone) return;
+      const who =
+        gone.source === "reddit"
+          ? `u/${gone.username}`
+          : `${gone.username}@${gone.instance}`;
+      showToast({
+        message: `${who} was signed out`,
+        icon: "log-out-outline",
+        action: {
+          label: "Sign in",
+          onPress: () => {
+            if (gone.source === "lemmy") changeLemmyInstance(gone.instance);
+            requestLogin(gone.source);
+          },
+        },
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [manager]);
+  return null;
+}
+
+/**
  * The navigation tree, themed from the user's appearance preference. Split out
  * so it can read {@link useSettings} (which only exists inside SettingsProvider)
  * to resolve the active colour scheme and font scale.
@@ -291,6 +329,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
           <InboxPollerService navRef={navRef}>
             <NavShell />
             <LoginHost />
+            <SessionCheck />
             <DeepLinkHandler navRef={navRef} />
             <AiAutoMuteBridge
               onReview={() => {

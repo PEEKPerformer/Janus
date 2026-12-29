@@ -31,6 +31,12 @@ export interface StoredAccount {
    * web). Kept in the list so the user can sign in again; never activated.
    */
   needsSignIn?: boolean;
+  /**
+   * Reddit itself said that session is over. Absent on accounts builds before
+   * 0.7.18 marked `needsSignIn`, which also did so when Reddit merely refused
+   * an endpoint: those get another try at launch.
+   */
+  sessionRefused?: boolean;
 }
 
 const ACCOUNTS_KEY = "janus.accounts.v1";
@@ -126,7 +132,9 @@ export async function upsertAccount(
 /** Patch a stored account in place (no-op when it's gone). */
 export async function updateAccount(
   id: string,
-  patch: Partial<Pick<StoredAccount, "secret" | "needsSignIn">>,
+  patch: Partial<
+    Pick<StoredAccount, "secret" | "needsSignIn" | "sessionRefused">
+  >,
 ): Promise<void> {
   const list = await loadAccounts();
   const i = list.findIndex((a) => a.ref.id === id);
@@ -134,6 +142,7 @@ export async function updateAccount(
   const next = [...list];
   next[i] = { ...next[i], ...patch };
   if (!next[i].needsSignIn) delete next[i].needsSignIn;
+  if (!next[i].sessionRefused) delete next[i].sessionRefused;
   await writeAccounts(next);
 }
 

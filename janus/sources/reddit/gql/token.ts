@@ -203,7 +203,7 @@ export class WebTokenManager {
     throwIfAborted(o.signal);
     const epoch = this.epoch;
     const acct = this.deps.account();
-    const key = o.expectUser ? EXPECT_USER : acct.id;
+    const key = this.keyFor(acct, o.expectUser);
     const wantUser = !!o.expectUser || !acct.isGuest;
     const hit = this.fresh(key);
     if (hit) return hit;
@@ -237,7 +237,7 @@ export class WebTokenManager {
     // asked for it was for that session too.
     if (failed.epoch !== epoch) throw new SessionSwitchError();
     const acct = this.deps.account();
-    const key = o.expectUser ? EXPECT_USER : acct.id;
+    const key = this.keyFor(acct, o.expectUser);
     const inFlight = this.pending.get(this.slot(key, epoch));
     if (inFlight) return joinShared(inFlight, o.signal);
     const hit = this.fresh(key);
@@ -306,6 +306,18 @@ export class WebTokenManager {
       mintFailures: this.failures,
       lastError: this.lastError,
     };
+  }
+
+  /**
+   * Which cached token a call is for. A signed-in question asked while the
+   * adapter is the guest (sign-in, a switch) has a key of its own; asked by
+   * the signed-in account itself it is that account's token.
+   */
+  private keyFor(
+    acct: { id: string; isGuest: boolean },
+    expectUser?: boolean,
+  ): string {
+    return expectUser && acct.isGuest ? EXPECT_USER : acct.id;
   }
 
   private slot(key: string, epoch: number): string {

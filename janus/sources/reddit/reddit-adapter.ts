@@ -84,6 +84,14 @@ import { decode as decodeEntities } from "html-entities";
 import { mapPost } from "./mappers/post";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
+  identifySession,
+  type PageIdentity,
+  type RedditIdentity,
+} from "./identity";
+import { sessionAccountId } from "./gql/token";
+import {
+  DEFAULT_ROUTES,
+  isJsonHost,
   isRouteBlock,
   noFallback,
   noteEmptyPage,
@@ -174,16 +182,10 @@ function guestAccount(): AccountRef {
 
 /**
  * Who restore and completeLogin read as. The adapter is still the guest
- * while they ask, but who the session is is a signed-in question: they take
- * the built-in signed-in order (JSON first, whatever the preference or a
- * remote order says, since only JSON's answer has the modhash) and keep
- * their own route health.
+ * while they ask, but who the session is is a signed-in question: its JSON
+ * hosts' health is kept apart from the guest's.
  */
-const RESTORING: RunnerEnv = {
-  account: rid("user", "__restoring__"),
-  guest: false,
-  builtInOrder: true,
-};
+const RESTORING_ACCOUNT = rid("user", "__restoring__");
 
 /**
  * The most community names one getCommunityIcons call asks the app API:
@@ -250,11 +252,18 @@ export function parseUserMe(res: any): {
   isLoggedIn: boolean;
 } {
   const d = res?.data ?? {};
-  // `inbox_count` is only present on the authenticated user's own t2.
+  // Only the signed-in user's own t2 has these. Any one will do: Reddit has
+  // been trimming this answer, and one field going missing must not read as
+  // "signed out".
+  const own =
+    d.inbox_count !== undefined ||
+    d.has_mail !== undefined ||
+    d.pref_nightmode !== undefined ||
+    !!d.modhash;
   return {
     username: d.name ?? "",
     modhash: d.modhash || undefined,
-    isLoggedIn: d.inbox_count !== undefined,
+    isLoggedIn: own && !!d.name,
   };
 }
 
@@ -1487,10 +1496,10 @@ export class RedditAdapter implements SourceAdapter {
   /**
    * Completes login AFTER the WebView has placed `reddit_session` in the shared
    * cookie jar. The transport's NSURLSession sends that cookie automatically, so
-   * we just confirm the session and grab the modhash (needed for classic
-   * writes). Answered by the app API there is no modhash: the classic writes
-   * then step aside for the app API's and the web app's until a JSON answer
-   * brings one.
+   * we just ask whose it is ({@link identify}). Answered by the app API there
+   * is no modhash: the first classic write that needs one asks JSON for it,
+   * and the writes step aside for the app API's and the web app's if JSON
+   * won't say.
    */
   async completeLogin(
     input: LoginInput,
@@ -1501,22 +1510,28 @@ export class RedditAdapter implements SourceAdapter {
     // A new session: no token, lookup or cooldown of the last one carries over.
     this.gqlRoute?.reset();
     this.forgetModhashLookup();
-    const me = await this.me(lease);
-    if (!me.isLoggedIn || !me.username) {
-      throw new NotAuthenticatedError(
-        "Reddit login didn't complete — please try again.",
-      );
-    }
+    const web = input.mode === "webview" ? input : undefined;
+    const me = await this.identify(lease, web?.page).catch((e) => {
+      if (e instanceof NotAuthenticatedError)
+        throw new NotAuthenticatedError(
+          "Reddit login didn't complete. Please try again.",
+        );
+      throw e;
+    });
     this.auth = me.modhash ? { modhash: me.modhash } : {};
     this.account = redditUser(me.username);
-    const sessionCookie = input.mode === "webview" ? input.capturedCookie : "";
+    const sessionCookie = web?.capturedCookie ?? "";
     return {
       account: this.account,
       secret: { source: "reddit", sessionCookie, modhash: me.modhash ?? "" },
     };
   }
 
-  /** Rehydrate on launch — the cookie must already be back in the jar (RN side). */
+  /**
+   * Rehydrate on launch — the cookie must already be back in the jar (RN
+   * side). Throws NotAuthenticatedError only when Reddit says the session is
+   * over; anything else means it couldn't be asked.
+   */
   async restore(secret: SecretBundle): Promise<AccountRef> {
     // Before the first await, as in completeLogin.
     const lease = heldLease();
@@ -1525,51 +1540,86 @@ export class RedditAdapter implements SourceAdapter {
     this.auth = { modhash: secret.modhash };
     this.gqlRoute?.reset();
     this.forgetModhashLookup();
-    const me = await this.me(lease);
-    if (!me.isLoggedIn)
-      throw new NotAuthenticatedError("Your Reddit session expired.");
+    const me = await this.identify(lease);
     if (me.modhash) this.auth = { modhash: me.modhash };
     this.account = redditUser(me.username);
     return this.account;
   }
 
   /**
-   * Who the cookie jar's session is (restore, completeLogin), asked while
-   * the adapter is still the guest. The app API is told to expect a
-   * signed-in token: by the adapter's account it would mint a guest one,
-   * whose answer reads as "session expired". Asked through
-   * {@link identityTransport}.
+   * Whose session is live, asked while the app is already using it (a
+   * launch signs in from the stored identity first). Nothing in flight is
+   * disturbed: no reset, and the app API's token is the one reads use.
    */
-  private me(lease?: HeldLease): Promise<ReturnType<typeof parseUserMe>> {
-    const self = priorityView(this, "transport", this.identityTransport(lease));
-    return this.read<ReturnType<typeof parseUserMe>>(
-      {
-        op: "user",
-        json: async (c) =>
-          parseUserMe(await self.getJson("/user/me/about", {}, c)),
-        gql: self.viaGql("user", (r, ctx) => r.account(ctx)),
-      },
-      RESTORING,
-    );
+  async confirmSession(): Promise<AccountRef> {
+    const account = this.account;
+    const me = await this.identify();
+    if (this.account === account && me.modhash)
+      this.auth = { modhash: me.modhash };
+    return redditUser(me.username);
   }
 
   /**
-   * The transport {@link me} asks through.
+   * Whose session the cookie jar holds (restore, completeLogin), asked while
+   * the adapter is still the guest; identity.ts weighs the answers.
+   *
+   * The app API goes first: it is what still answers, and its "nobody" is
+   * about this very session. It is told to expect a signed-in token: by the
+   * adapter's account it would mint a guest one, whose answer reads as
+   * "session expired". The JSON hosts are the fallback. Neither is skipped
+   * for cooling down: a person is waiting on this one question, and a route
+   * that refused an hour ago is worth a request.
+   */
+  private identify(
+    lease?: HeldLease,
+    page?: PageIdentity,
+  ): Promise<RedditIdentity> {
+    const transport = this.identityTransport(lease);
+    const g = this.gqlRoute;
+    return identifySession({
+      app:
+        g &&
+        (async () => {
+          const me = await g.reads.account(
+            g.ctx(transport, {
+              routeOp: "user",
+              remember: (posts) => posts,
+              postMeta: () => undefined,
+            }),
+          );
+          return { username: me.username, accountId: me.accountId };
+        }),
+      json: async () => {
+        const me = parseUserMe(
+          await transport.request<any>(withParams("/user/me/about", {}), {
+            routes: DEFAULT_ROUTES.user.filter(isJsonHost),
+          }),
+        );
+        return me.isLoggedIn ? me : null;
+      },
+      page,
+      hasSession: async () => !!(await this.webCookie("reddit_session")),
+      sessionAccount: async () =>
+        sessionAccountId(await this.webCookie("reddit_session")),
+    });
+  }
+
+  /**
+   * The transport {@link identify} asks through.
    *  - Inside an account switch's hold (AccountManager) only the switch's
    *    own requests go out, and `run` covers only what it issues before
    *    its first await. The JSON hosts after a refused one, and the app
    *    API's token and request (which wait on cookies first), go out
    *    later: each re-enters the hold the switch was in when it called
    *    restore or completeLogin.
-   *  - Its JSON hosts' health is kept under RESTORING, the account the
-   *    runner reads their cooling under, not the guest's the adapter
-   *    still is.
+   *  - Its JSON hosts' health is kept under an account of its own, not the
+   *    guest's the adapter still is.
    */
   private identityTransport(lease?: HeldLease): RedditTransport {
     const base = lease
       ? leaseBound(this.baseTransport, lease)
       : this.baseTransport;
-    return routedTransport(base, () => RESTORING.account, this.routing);
+    return routedTransport(base, () => RESTORING_ACCOUNT, this.routing);
   }
 
   /**

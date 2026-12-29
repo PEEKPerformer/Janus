@@ -163,6 +163,7 @@ const manager = new AccountManager({
         clear: () => RedditCookies.clearSessionCookies(),
         install: (username) => RedditCookies.restoreSessionCookies(username),
         forget: (username) => RedditCookies.deleteSessionCookies(username),
+        hasSession: () => RedditCookies.hasSessionCookieBeenSet(),
       },
   lockReddit: DEMO ? undefined : () => redditBudget().acquireExclusive(),
   seedRedditAccounts: DEMO ? demoRedditAccounts() : undefined,

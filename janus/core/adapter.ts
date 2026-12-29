@@ -58,7 +58,12 @@ export type LoginChallenge =
   | { mode: "credentials"; needsTotp: boolean };
 
 export type LoginInput =
-  | { mode: "webview"; capturedCookie: string }
+  | {
+      mode: "webview";
+      capturedCookie: string;
+      /** Who the signed-in web page says it is, when it could tell. */
+      page?: { username: string; accountId?: string };
+    }
   | {
       mode: "credentials";
       usernameOrEmail: string;
@@ -254,6 +259,11 @@ export interface SourceAdapter {
    * reach the server (offline cold start, server down). Must not do I/O.
    */
   restoreOffline?(secret: SecretBundle, account: AccountRef): AccountRef;
+  /**
+   * Ask the server whose session is live, changing nothing about it. Throws
+   * NotAuthenticatedError only when the server says it's over.
+   */
+  confirmSession?(): Promise<AccountRef>;
   logout(): Promise<void>;
 
   // --- Feeds ----------------------------------------------------------------

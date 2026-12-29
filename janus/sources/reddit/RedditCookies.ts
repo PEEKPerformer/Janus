@@ -1,13 +1,27 @@
 import CookieManager from "@preeternal/react-native-cookie-manager";
 import * as SecureStore from "expo-secure-store";
 
+import { sessionAccountId } from "./gql/token";
+
 export default class RedditCookies {
-  /** Put `username`'s stored session into the jar; false when none is stored. */
+  /**
+   * Put `username`'s stored session into the jar; false when none is stored.
+   * A jar that already holds this account's session keeps it: Reddit renews
+   * the cookie as it's used, so the jar's is at least as new as the copy.
+   */
   static async restoreSessionCookies(username: string): Promise<boolean> {
     const redditSession = await SecureStore.getItemAsync(
       `redditSession-${username}`,
     );
     if (!redditSession) return false;
+    const current = (await CookieManager.get("https://www.reddit.com"))
+      ?.reddit_session?.value;
+    const account = sessionAccountId(current);
+    if (
+      account &&
+      account === sessionAccountId(JSON.parse(redditSession).value)
+    )
+      return true;
     await CookieManager.set(
       "https://www.reddit.com",
       JSON.parse(redditSession),
@@ -21,7 +35,7 @@ export default class RedditCookies {
 
   static async hasSessionCookieBeenSet() {
     const cookies = await CookieManager.get("https://www.reddit.com");
-    return cookies?.reddit_session !== undefined;
+    return !!cookies?.reddit_session?.value;
   }
 
   /** Store the jar's current session as `username`'s; returns it (or null). */

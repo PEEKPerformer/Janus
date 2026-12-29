@@ -26,6 +26,7 @@ import {
 import { testJwt } from "../gql/testing/jwt";
 import { listingFixture } from "../__fixtures__/redditSamples";
 import { rid } from "../mappers/shared";
+import { SessionUnconfirmedError, isRedditSignedOut } from "../identity";
 import { RedditAdapter } from "../reddit-adapter";
 import {
   __resetRoutesForTests,
@@ -359,10 +360,8 @@ describe("7. mint guards", () => {
     });
   });
 
-  it("when no route can say who the session is, JSON's refusal stands", async () => {
-    // The session behind the jar is over: the mint hands back a guest
-    // token, which a signed-in question never uses. AccountManager reads
-    // JSON's 403 as "can't reach Reddit" and restores offline.
+  it("a session that only mints guest tokens is over", async () => {
+    // Reddit's own word on this session: it has no account behind it.
     const r = gqlAdapter({
       token: "guest",
       cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
@@ -371,17 +370,79 @@ describe("7. mint guards", () => {
     const e = await r.adapter
       .restore({ source: "reddit", sessionCookie: "", modhash: "" })
       .catch((x) => x);
-    expect(e).toBeInstanceOf(ForbiddenError);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
     expect(r.gqlCalls()).toEqual([]);
     expect(r.adapter.account.isGuest).toBe(true);
   });
 
-  it("JSON's own answer that the session is over says so", async () => {
+  it("a jar with no session at all is signed out", async () => {
     const r = gqlAdapter({ json: () => ({ data: { name: "" } }) });
     await expect(
       r.adapter.restore({ source: "reddit", sessionCookie: "", modhash: "" }),
     ).rejects.toThrow("Your Reddit session expired.");
     expect(r.gqlCalls()).toEqual([]);
+  });
+
+  it("every route refusing says nothing about the session", async () => {
+    // Dec 2026: a live session, /user/me closed on every JSON host, and the
+    // app API turned away. That signed people out, and every new sign-in
+    // failed the same way.
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => new ForbiddenError(),
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
+    });
+    const e = await r.adapter
+      .restore({ source: "reddit", sessionCookie: "", modhash: "" })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(SessionUnconfirmedError);
+    expect(isRedditSignedOut(e)).toBe(false);
+    expect((e as SessionUnconfirmedError).trace).toMatch(/^app:\S+ json:\S+$/);
+  });
+
+  it("JSON answering without the fields that mark your own account isn't a sign-out", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => ({ kind: "t2", data: { name: "me" } }),
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
+    });
+    await expect(
+      r.adapter.restore({ source: "reddit", sessionCookie: "", modhash: "" }),
+    ).rejects.toBeInstanceOf(SessionUnconfirmedError);
+  });
+
+  it("completeLogin takes the login page's word when no route will say", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => new ForbiddenError(),
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
+    });
+    const { account } = await r.adapter.completeLogin({
+      mode: "webview",
+      capturedCookie: "ck",
+      page: { username: "me", accountId: HARNESS_T2 },
+    });
+    expect(account).toEqual(redditAccount("me"));
+  });
+
+  it("but not about another account than the jar's", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => new ForbiddenError(),
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
+    });
+    await expect(
+      r.adapter.completeLogin({
+        mode: "webview",
+        capturedCookie: "ck",
+        page: { username: "someone", accountId: "t2_else" },
+      }),
+    ).rejects.toBeInstanceOf(SessionUnconfirmedError);
+    expect(r.adapter.account.isGuest).toBe(true);
   });
 });
 
@@ -417,11 +478,22 @@ describe("7b. who the session is", () => {
       gql: { GetAccount: GET_ACCOUNT },
     });
 
-  it("is asked of JSON first, whatever the preference or a remote order says", async () => {
-    // Only JSON's answer carries the modhash classic writes and PMs need.
-    setReadPreference("gql");
-    setRouteOverrides({ version: 1, ops: { user: ["gql", "page"] } });
+  it("is asked of the app API first, whatever the preference or a remote order says", async () => {
+    setReadPreference("page");
+    setRouteOverrides({ version: 1, ops: { user: ["www", "page"] } });
     const r = session(() => true);
+    await r.adapter.restore(NO_MODHASH);
+    expect(r.gqlCalls().map((c) => c.op)).toEqual(["GetAccount"]);
+    expect(meCalls(r)).toEqual([]);
+  });
+
+  it("falls back to JSON, whose answer brings the modhash", async () => {
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => ME_JSON,
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
+    });
     const { secret } = await r.adapter.completeLogin({
       mode: "webview",
       capturedCookie: "ck",
@@ -431,12 +503,6 @@ describe("7b. who the session is", () => {
       sessionCookie: "ck",
       modhash: "MH",
     });
-    await r.adapter.restore(NO_MODHASH);
-    expect(r.gqlCalls()).toEqual([]);
-    expect(meCalls(r).map((c) => new URL(c.url).host)).toEqual([
-      "www.reddit.com",
-      "www.reddit.com",
-    ]);
   });
 
   it("a session the app API restored gets its modhash from JSON when a PM needs it", async () => {
@@ -497,21 +563,19 @@ describe("7b. who the session is", () => {
     }
   });
 
-  it("keeps its JSON hosts' health where its cooling is read, not the guest's", async () => {
+  it("asks a host that refused before: signing in never waits out a cooldown", async () => {
+    let up = false;
     const r = gqlAdapter({
-      json: (url) =>
-        url.startsWith("https://www.") ? new ForbiddenError() : ME_JSON,
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: () => (up ? ME_JSON : new ForbiddenError()),
+      gql: { GetAccount: { status: 403, body: "<html>blocked</html>" } },
     });
-    for (let i = 0; i < 3; i++) {
-      await r.adapter.restore(NO_MODHASH);
-      await r.adapter.logout();
-    }
-    // www refused three times: it cools down for this question alone.
-    r.calls.length = 0;
-    await r.adapter.restore(NO_MODHASH);
-    expect(meCalls(r).map((c) => new URL(c.url).host)).toEqual([
-      "oauth.reddit.com",
-    ]);
+    for (let i = 0; i < 4; i++)
+      await expect(r.adapter.restore(NO_MODHASH)).rejects.toBeTruthy();
+    up = true;
+    const me = await r.adapter.restore(NO_MODHASH);
+    expect(me.username).toBe("me");
     // The guest's own profile reads never refused anything.
     expect(isRouteCooling(rid("user", "__guest__"), "user", "www")).toBe(false);
   });
@@ -545,7 +609,7 @@ describe("7c. who the session is, inside an account switch's hold", () => {
     }) as unknown as HttpResponse;
 
   /** A real transport and budget; JSON's /user/me answers on `meHosts`. */
-  function switching(meHosts: string[]) {
+  function switching(meHosts: string[], appApi = true) {
     const jar = new Map<string, string>([
       ["reddit_session", testJwt({ sub: HARNESS_T2 })],
       ["loid", "000000000guestloid.2.1793207000000.sig"],
@@ -559,6 +623,8 @@ describe("7c. who the session is, inside an account switch's hold", () => {
           urls.push(url);
           if (url.endsWith("/svc/shreddit/token"))
             return respond(url, 200, { token: harnessToken("user") });
+          if (url.includes("gql-fed") && !appApi)
+            return respond(url, 403, "<html>blocked</html>");
           if (url.includes("gql-fed"))
             return respond(url, 200, {
               data: {
@@ -584,7 +650,7 @@ describe("7c. who the session is, inside an account switch's hold", () => {
   }
 
   it("a refused host hands over to the next one", async () => {
-    const s = switching(["oauth"]);
+    const s = switching(["oauth"], false);
     const lease = await s.transport.budget.acquireExclusive();
     try {
       const me = await lease.run(() => s.adapter.restore(NO_MODHASH));
@@ -592,13 +658,14 @@ describe("7c. who the session is, inside an account switch's hold", () => {
     } finally {
       lease.release();
     }
-    expect(s.urls.map((u) => new URL(u).host)).toEqual([
-      "www.reddit.com",
-      "oauth.reddit.com",
-    ]);
+    expect(
+      s.urls
+        .filter((u) => u.includes("/user/me/about"))
+        .map((u) => new URL(u).host),
+    ).toEqual(["www.reddit.com", "oauth.reddit.com"]);
   });
 
-  it("the app API answers when JSON refuses, its token and request included", async () => {
+  it("the app API answers, its token and request included", async () => {
     setReadPreference("gql");
     const s = switching([]);
     const lease = await s.transport.budget.acquireExclusive();
