@@ -89,6 +89,7 @@ import type {
   CustomEmoji,
   Post,
 } from "../../core/model";
+import type { SourceKind } from "../../core/ids";
 import {
   SubmissionPendingError,
   type EditPostInput,
@@ -203,7 +204,18 @@ export function ComposeScreen({ route, navigation }: Props) {
     requestLogin,
     redditAccounts,
   } = useAdapters();
-  const { switchTo: switchRedditTo } = useRedditSwitch();
+  const { switchTo: switchRedditTo } = useRedditSwitch((message, expired) =>
+    Alert.alert(
+      "Couldn't switch account",
+      message,
+      expired
+        ? [
+            { text: "Cancel", style: "cancel" },
+            { text: "Sign in", onPress: () => leaveToSignIn("reddit") },
+          ]
+        : undefined,
+    ),
+  );
   const inNavigator = useContext(NavigationContext) != null;
   /** W33: edit mode — the post being edited (no drafts, no community switch). */
   const editPost = route.params?.editPost ?? null;
@@ -911,6 +923,28 @@ export function ComposeScreen({ route, navigation }: Props) {
       );
     else navigation.goBack();
   };
+  /**
+   * The login opens in the app's root (LoginHost), which this sheet covers:
+   * it has to close first. What's written stays behind as a draft.
+   */
+  const leaveToSignIn = (source: SourceKind, instance?: string) => {
+    const go = async () => {
+      if (dirty) await saveDraftNow();
+      else owedSave.current?.();
+      postedRef.current = true; // it's saved: nothing to ask on the way out
+      navigation.goBack();
+      requestLogin(source, instance);
+    };
+    if (!dirty || parkedSlot !== currentSlot) return void go();
+    Alert.alert(
+      "Save this as a draft?",
+      "Signing in closes this post. Saving it replaces the unsent draft you had here.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Save and sign in", onPress: () => void go() },
+      ],
+    );
+  };
 
   // --- Body editor (W9/W12) -----------------------------------------------------
   const editor = useMarkdownEditor({
@@ -1003,7 +1037,7 @@ export function ComposeScreen({ route, navigation }: Props) {
             ? {
                 label: "Sign in",
                 onPress: () =>
-                  requestLogin(community.source, community.instance),
+                  leaveToSignIn(community.source, community.instance),
               }
             : error?.retry
               ? {
@@ -1237,7 +1271,7 @@ export function ComposeScreen({ route, navigation }: Props) {
               variant="ghost"
               size="sm"
               onPress={() =>
-                community && requestLogin(community.source, community.instance)
+                community && leaveToSignIn(community.source, community.instance)
               }
             />
           </View>

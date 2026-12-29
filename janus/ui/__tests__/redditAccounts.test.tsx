@@ -315,4 +315,38 @@ describe("composer: Posting as (Reddit)", () => {
       expect(screen.getByLabelText("Posting as u/night_owl_dev")).toBeTruthy(),
     );
   });
+
+  it("a switch that fails says so over the sheet, and signing in leaves it first", async () => {
+    const goBack = jest.fn(() => expect(requested).toBeNull());
+    const manager = await demoManager();
+    await renderIn(
+      <ComposeScreen
+        navigation={{ ...mockNavigation, goBack } as any}
+        route={mockRoute({ presetCommunity: pics }) as any}
+      />,
+      manager,
+    );
+    const press = (text: string) =>
+      act(async () =>
+        alertSpy.mock.calls
+          .at(-1)[2]
+          .find((b: { text: string }) => b.text === text)
+          .onPress(),
+      );
+    fireEvent.press(await screen.findByTestId("posting-as"));
+    fireEvent.press(screen.getByText("Switch to u/old_throwaway…"));
+    await press("Switch");
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't switch account",
+        expect.stringMatching(/old_throwaway.s session expired/),
+        expect.any(Array),
+      ),
+    );
+    // The app's toasts are under the sheet.
+    expect(screen.queryByText(/session expired/)).toBeNull();
+    await press("Sign in");
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(requested).toBe("reddit");
+  });
 });
