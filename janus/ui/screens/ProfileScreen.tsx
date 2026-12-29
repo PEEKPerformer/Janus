@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -6,10 +12,10 @@ import {
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
-import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -34,20 +40,18 @@ import { CommentComposer } from "../components/CommentComposer";
 import { popularEmojiFor } from "../emojiPopular";
 import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { Button } from "../components/Button";
 import { showToast } from "../components/Toast";
 import {
   compactNumber,
   relativeTime,
-  spokenCount,
   spokenQuantity,
   spokenRelativeTime,
 } from "../format";
 import { a11yActionProps } from "../a11y";
 import { isBlocked, setBlocked, useBlockedVersion } from "../blockUser";
 import { useUserMute } from "../useUserMute";
+import { ProfileCard, type ProfileCardActions } from "./profile/ProfileCard";
 import { spokenExcerpt } from "../spokenExcerpt";
-import { isHttpUrl } from "../links";
 import type { Post, Comment, User } from "../../core/model";
 import { JanusError } from "../../core/errors";
 import { parseId } from "../../core/ids";
@@ -122,8 +126,6 @@ function ArchiveBanner({
 }
 
 export function ProfileScreen({ route, navigation }: Props) {
-  // "Your Janus" distance scrolled.
-  const odometer = useScrollOdometer("profile");
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -273,11 +275,6 @@ export function ProfileScreen({ route, navigation }: Props) {
       () => setArchiveRequested(true),
     );
 
-  const sourceColor = source === "reddit" ? t.colors.reddit : t.colors.lemmy;
-  // Glyphs/text in the source colour use the contrast-safe token (A13).
-  const sourceInk =
-    source === "reddit" ? t.colors.redditText : t.colors.lemmyText;
-
   // Can message/block only when signed in and not viewing your own profile.
   const canInteract = !adapter.account.isGuest && adapter.account.id !== userId;
   // Your own saved items are private — only show the Saved tab on your profile.
@@ -380,164 +377,100 @@ export function ProfileScreen({ route, navigation }: Props) {
     }
   };
 
-  const header = (
-    <View>
-      <View style={{ padding: t.spacing.lg, alignItems: "center" }}>
-        {user.data && isHttpUrl(user.data.avatar) ? (
-          <Image
-            source={{ uri: user.data.avatar }}
-            style={[styles.avatar, { borderColor: sourceColor }]}
-            contentFit="cover"
-          />
-        ) : (
-          <View
+  // The card's handlers, stable so it stays memoized.
+  const act = useRef({ openDm, toggleBlock, toggleMute });
+  act.current = { openDm, toggleBlock, toggleMute };
+  const cardActions = useMemo<ProfileCardActions>(
+    () => ({
+      message: () => act.current.openDm(),
+      toggleMute: () => act.current.toggleMute({ id: userId, handle }),
+      toggleBlock: () => act.current.toggleBlock(),
+    }),
+    [userId, handle],
+  );
+
+  // One list for every tab and state, so the card above it is never redrawn.
+  const listRef = useRef<FlashListRef<Post | Comment>>(null);
+  const scrollY = useRef(0);
+  const cardHeight = useRef(0);
+  const nameBottom = useRef(Infinity);
+  const onNameLayout = useCallback((e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    nameBottom.current = y + height;
+  }, []);
+  // The header takes the name over once the card's has scrolled away.
+  const [nameGone, setNameGone] = useState(false);
+  const odometer = useScrollOdometer("profile", (e) => {
+    scrollY.current = e.nativeEvent.contentOffset?.y ?? 0;
+    setNameGone(scrollY.current > nameBottom.current);
+  });
+  // Another tab starts at its first item. The card stays out of sight if it
+  // was, instead of pushing the tab you asked for back down the screen.
+  useEffect(() => {
+    if (scrollY.current > cardHeight.current)
+      listRef.current?.scrollToOffset({
+        offset: cardHeight.current,
+        animated: false,
+      });
+  }, [tab]);
+
+  const card = (
+    <View
+      onLayout={(e) => {
+        cardHeight.current = e.nativeEvent.layout.height;
+      }}
+    >
+      <ProfileCard
+        handle={handle}
+        source={source}
+        user={user.data}
+        own={isOwnProfile}
+        canInteract={canInteract}
+        muted={muted}
+        blocked={blocked}
+        actions={cardActions}
+        onNameLayout={onNameLayout}
+      />
+    </View>
+  );
+  const tabBar = (
+    <View
+      accessibilityRole="tablist"
+      style={[
+        styles.tabs,
+        {
+          borderBottomColor: t.colors.border,
+        },
+      ]}
+    >
+      {TABS.map((tabDef) => {
+        const active = tabDef.id === tab;
+        return (
+          <Pressable
+            key={tabDef.id}
+            onPress={() => setTab(tabDef.id)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={tabDef.label}
             style={[
-              styles.avatar,
-              styles.avatarFallback,
-              {
-                backgroundColor: t.colors.bgElevated,
-                borderColor: sourceColor,
-              },
+              styles.tab,
+              active && { borderBottomColor: t.colors.accent },
             ]}
           >
-            <Ionicons name="person" size={28} color={sourceInk} />
-          </View>
-        )}
-        <Text
-          style={[t.type.title, { color: t.colors.text, marginTop: 10 }]}
-          numberOfLines={1}
-        >
-          {handle}
-        </Text>
-        {user.data ? (
-          <View style={styles.karmaRow}>
-            {user.data.postScore !== undefined ? (
-              <Text
-                accessibilityLabel={`${spokenCount(user.data.postScore)} ${
-                  source === "reddit" ? "post karma" : "posts"
-                }`}
-                style={[t.type.meta, { color: t.colors.textSecondary }]}
-              >
-                {compactNumber(user.data.postScore)}{" "}
-                {source === "reddit" ? "post karma" : "posts"}
-              </Text>
-            ) : null}
-            {user.data.commentScore !== undefined ? (
-              <Text
-                accessibilityLabel={`${spokenCount(user.data.commentScore)} ${
-                  source === "reddit" ? "comment karma" : "comments"
-                }`}
-                style={[
-                  t.type.meta,
-                  { color: t.colors.textSecondary, marginLeft: 14 },
-                ]}
-              >
-                {compactNumber(user.data.commentScore)}{" "}
-                {source === "reddit" ? "comment karma" : "comments"}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-        {user.data?.createdAt ? (
-          <Text
-            accessibilityLabel={`Joined ${spokenRelativeTime(user.data.createdAt)}`}
-            style={[
-              t.type.small,
-              { color: t.colors.textTertiary, marginTop: spacing.xs },
-            ]}
-          >
-            Joined {relativeTime(user.data.createdAt)}
-          </Text>
-        ) : null}
-        {user.data?.bio?.text ? (
-          <View
-            style={{ marginTop: 10, alignSelf: "stretch" }}
-            pointerEvents="none"
-          >
-            <Markdown
-              source={user.data.bio.text}
-              numberOfLines={3}
-              color={t.colors.textSecondary}
-            />
-          </View>
-        ) : null}
-
-        {isOwnProfile ? null : (
-          <View style={[styles.actions, { gap: t.spacing.sm }]}>
-            {canInteract ? (
-              <Button
-                title="Message"
-                icon="mail-outline"
-                onPress={openDm}
-                accessibilityLabel={`Message ${handle}`}
-              />
-            ) : null}
-            <Button
-              title={muted ? "Unmute" : "Mute"}
-              icon={muted ? "volume-high-outline" : "volume-mute-outline"}
-              variant="secondary"
-              onPress={() => toggleMute(person)}
-              accessibilityLabel={`${muted ? "Unmute" : "Mute"} ${handle}`}
-              hint={
-                muted
-                  ? "Shows their posts and comments again"
-                  : "Hides their posts and comments on this device"
-              }
-              testID="profile-mute"
-            />
-            {canInteract ? (
-              <Button
-                title={blocked ? "Unblock" : "Block"}
-                icon="ban-outline"
-                variant={blocked ? "secondary" : "destructive"}
-                onPress={toggleBlock}
-                accessibilityLabel={`${blocked ? "Unblock" : "Block"} ${handle}`}
-                testID="profile-block"
-              />
-            ) : null}
-          </View>
-        )}
-      </View>
-
-      <View
-        accessibilityRole="tablist"
-        style={[
-          styles.tabs,
-          {
-            borderBottomColor: t.colors.border,
-            borderTopColor: t.colors.border,
-          },
-        ]}
-      >
-        {TABS.map((tabDef) => {
-          const active = tabDef.id === tab;
-          return (
-            <Pressable
-              key={tabDef.id}
-              onPress={() => setTab(tabDef.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={tabDef.label}
+            <Text
               style={[
-                styles.tab,
-                active && { borderBottomColor: t.colors.accent },
+                t.type.meta,
+                {
+                  color: active ? t.colors.text : t.colors.textTertiary,
+                  fontWeight: active ? "700" : "500",
+                },
               ]}
             >
-              <Text
-                style={[
-                  t.type.meta,
-                  {
-                    color: active ? t.colors.text : t.colors.textTertiary,
-                    fontWeight: active ? "700" : "500",
-                  },
-                ]}
-              >
-                {tabDef.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+              {tabDef.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 
@@ -724,236 +657,171 @@ export function ProfileScreen({ route, navigation }: Props) {
 
   const whatTab = tab === "posts" || tab === "comments" ? tab : "post history";
 
-  let body: React.ReactNode;
-  if (content.loading) {
-    body = <SkeletonFeed />;
-  } else if (forbidden && content.items.length === 0) {
-    // A 403 on a user listing means the user hides their history (Reddit's
-    // profile-curation setting; Lemmy instance policy), a fact, not a fault.
-    // Retrying live can never help; offer to recover it from a public archive
-    // on tap (the tap is the consent; nothing is fetched before it).
-    if (!canArchive) {
-      body = (
-        <EmptyView
-          title="History is private"
-          detail={`${handle} has chosen not to show their ${whatTab}.`}
-        />
-      );
-    } else if (!archiveRequested) {
-      body = (
-        <View style={styles.privateState}>
-          <EmptyView
-            title="History is private"
-            detail={`${handle} has chosen not to show their ${whatTab}. You can try to reconstruct it from public archives.`}
-          />
-          <Pressable
-            onPress={requestArchive}
-            accessibilityRole="button"
-            accessibilityLabel="Show archived history"
-            style={[
-              styles.archiveCta,
-              {
-                borderRadius: t.radius.pill,
-                backgroundColor: t.colors.accentActive,
-              },
-            ]}
-          >
-            <Ionicons
-              name="archive-outline"
-              size={t.iconSize.sm}
-              color={t.colors.onAccent}
-            />
-            <Text
-              style={[
-                t.type.body,
-                { color: t.colors.onAccent, marginLeft: spacing.sm },
-              ]}
-            >
-              Show archived history
-            </Text>
-          </Pressable>
-        </View>
-      );
-    } else if (archive.loading) {
-      body = <SkeletonFeed />;
-    } else if (archive.items.length > 0) {
-      body = (
-        <FlashList
-          data={archive.items}
-          keyExtractor={(item) => item.id}
-          onScroll={odometer.onScroll}
-          scrollEventThrottle={odometer.scrollEventThrottle}
-          extraData={aiKey}
-          ListHeaderComponent={
-            <ArchiveBanner handle={handle} whatTab={whatTab} />
-          }
-          renderItem={({ item }) =>
-            isPost(item) ? (
-              <PostCard
-                post={item}
-                onPress={() => openPost(item)}
-                compact
-                showSource={false}
-                aiVerdict={ai.verdicts.get(item.id)}
-                showHumanChip={ai.showHuman}
-                // Archived posts arrive without subreddit icons.
-                resolveCommunityIcon
-              />
-            ) : (
-              commentRow(item)
-            )
-          }
-          onEndReached={archive.loadMore}
-          onEndReachedThreshold={0.6}
-          refreshing={archive.refreshing}
-          onRefresh={archive.refresh}
-          ListFooterComponent={
-            archive.loadingMore ? (
-              <ActivityIndicator
-                color={t.colors.accentText}
-                style={{ marginVertical: 20 }}
-              />
-            ) : (
-              <View style={{ height: 20 }} />
-            )
-          }
-          contentContainerStyle={{
-            ...readable,
-            paddingBottom: insets.bottom + 24,
-          }}
-        />
-      );
-    } else {
-      body = (
-        <EmptyView
-          title="History is private"
-          detail={`${handle} hid their ${whatTab}, and the public archives have nothing for it either.`}
-        />
-      );
-    }
-  } else if (content.error && content.items.length === 0) {
-    body = (
+  const savedTab = tab === "saved";
+  // A 403 on a user listing means the user hides their history (Reddit's
+  // profile-curation setting; Lemmy instance policy), a fact, not a fault.
+  // Retrying live can never help; offer to recover it from a public archive
+  // on tap (the tap is the consent; nothing is fetched before it).
+  const hidden = forbidden && content.items.length === 0;
+  const archived = hidden && archive.items.length > 0;
+  const feed = archived ? archive : content;
+  const rows =
+    savedTab && activeCat
+      ? content.items.filter((i) => getCategory(i.id) === activeCat)
+      : feed.items;
+
+  /** What stands in for the rows when there are none. */
+  let state: React.ReactNode;
+  if (content.loading || (hidden && archiveActive && archive.loading))
+    state = <SkeletonFeed />;
+  else if (hidden)
+    state = !canArchive ? (
+      <EmptyView
+        title="History is private"
+        detail={`${handle} has chosen not to show their ${whatTab}.`}
+      />
+    ) : !archiveRequested ? (
+      <EmptyView
+        title="History is private"
+        detail={`${handle} has chosen not to show their ${whatTab}. You can try to reconstruct it from public archives.`}
+        action={{ label: "Show archived history", onPress: requestArchive }}
+      />
+    ) : (
+      <EmptyView
+        title="History is private"
+        detail={`${handle} hid their ${whatTab}, and the public archives have nothing for it either.`}
+      />
+    );
+  else if (content.error)
+    state = (
       <ErrorView
         error={content.error}
         onRetry={content.refresh}
-        sourceLabel={adapter.instance}
+        sourceLabel={source === "reddit" ? "Reddit" : adapter.instance}
       />
     );
-  } else {
-    const savedTab = tab === "saved";
-    const items =
-      savedTab && activeCat
-        ? content.items.filter((i) => getCategory(i.id) === activeCat)
-        : content.items;
-    const savedChips =
-      savedTab && categories.length > 0 ? (
-        <View style={styles.catChips}>
-          {[null, ...categories].map((c) => {
-            const active = activeCat === c;
-            return (
-              <Pressable
-                key={c ?? "__all"}
-                onPress={() => setActiveCat(c)}
-                accessibilityRole="button"
-                accessibilityLabel={c ? `Category ${c}` : "All saved"}
-                accessibilityState={{ selected: active }}
+  else
+    state = (
+      <EmptyView
+        title="Nothing here yet"
+        detail={
+          savedTab && activeCat
+            ? `Nothing filed under "${activeCat}" on this page.`
+            : `No ${tab} to show.`
+        }
+      />
+    );
+
+  const savedChips =
+    savedTab && categories.length > 0 && !content.loading ? (
+      <View style={styles.catChips}>
+        {[null, ...categories].map((c) => {
+          const active = activeCat === c;
+          return (
+            <Pressable
+              key={c ?? "__all"}
+              onPress={() => setActiveCat(c)}
+              accessibilityRole="button"
+              accessibilityLabel={c ? `Category ${c}` : "All saved"}
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.catChip,
+                {
+                  borderRadius: t.radius.pill,
+                  borderColor: active ? t.colors.accentActive : t.colors.border,
+                  backgroundColor: active
+                    ? t.colors.accentActive
+                    : t.colors.bgElevated,
+                },
+              ]}
+            >
+              <Text
                 style={[
-                  styles.catChip,
+                  t.type.small,
                   {
-                    borderRadius: t.radius.pill,
-                    borderColor: active
-                      ? t.colors.accentActive
-                      : t.colors.border,
-                    backgroundColor: active
-                      ? t.colors.accentActive
-                      : t.colors.bgElevated,
+                    color: active ? t.colors.onAccent : t.colors.textSecondary,
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    t.type.small,
-                    {
-                      color: active
-                        ? t.colors.onAccent
-                        : t.colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {c ?? "All"}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null;
-    body = (
-      <FlashList
-        data={items}
-        keyExtractor={(item) => item.id}
-        onScroll={odometer.onScroll}
-        scrollEventThrottle={odometer.scrollEventThrottle}
-        extraData={`${catVersion}-${activeCat}-${aiKey}`}
-        ListHeaderComponent={savedChips}
-        renderItem={({ item }) =>
-          isPost(item) ? (
-            <PostCard
-              post={item}
-              onPress={() => openPost(item)}
-              onLongPress={savedTab ? () => setCatTarget(item.id) : undefined}
-              moreLabel={savedTab ? "File under category" : undefined}
-              onOpenCommunity={pushCommunity}
-              compact
-              showSource={false}
-              aiVerdict={ai.verdicts.get(item.id)}
-              showHumanChip={ai.showHuman}
-            />
-          ) : savedTab ? (
-            commentRow(item, () => setCatTarget(item.id))
-          ) : (
-            commentRow(item)
-          )
-        }
-        ListEmptyComponent={
-          <EmptyView
-            title="Nothing here yet"
-            detail={
-              savedTab && activeCat
-                ? `Nothing filed under "${activeCat}" on this page.`
-                : `No ${tab} to show.`
-            }
+                {c ?? "All"}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    ) : null;
+
+  const body = (
+    <FlashList
+      ref={listRef}
+      data={rows}
+      keyExtractor={(item) => item.id}
+      onScroll={odometer.onScroll}
+      scrollEventThrottle={odometer.scrollEventThrottle}
+      extraData={`${tab}-${catVersion}-${activeCat}-${aiKey}`}
+      // Tabs share posts: anchoring to one would land you in the middle.
+      maintainVisibleContentPosition={{ disabled: true }}
+      ListHeaderComponent={
+        <>
+          {card}
+          {savedChips}
+          {archived ? (
+            <ArchiveBanner handle={handle} whatTab={whatTab} />
+          ) : null}
+        </>
+      }
+      renderItem={({ item }) =>
+        isPost(item) ? (
+          <PostCard
+            post={item}
+            onPress={() => openPost(item)}
+            onLongPress={savedTab ? () => setCatTarget(item.id) : undefined}
+            moreLabel={savedTab ? "File under category" : undefined}
+            onOpenCommunity={archived ? undefined : pushCommunity}
+            compact
+            showSource={false}
+            aiVerdict={ai.verdicts.get(item.id)}
+            showHumanChip={ai.showHuman}
+            // Archived posts arrive without subreddit icons.
+            resolveCommunityIcon={archived}
           />
-        }
-        onEndReached={content.loadMore}
-        onEndReachedThreshold={0.6}
-        refreshing={content.refreshing}
-        onRefresh={content.refresh}
-        ListFooterComponent={
-          content.loadingMore ? (
-            <ActivityIndicator
-              color={t.colors.accentText}
-              style={{ marginVertical: 20 }}
-            />
-          ) : (
-            <View style={{ height: 20 }} />
-          )
-        }
-        contentContainerStyle={{
-          ...readable,
-          paddingBottom: insets.bottom + 24,
-        }}
-      />
-    );
-  }
+        ) : savedTab ? (
+          commentRow(item, () => setCatTarget(item.id))
+        ) : (
+          commentRow(item)
+        )
+      }
+      ListEmptyComponent={<View style={styles.state}>{state}</View>}
+      // An empty list asks for more by itself; a hidden history has none.
+      onEndReached={rows.length > 0 ? feed.loadMore : undefined}
+      onEndReachedThreshold={0.6}
+      refreshing={feed.refreshing}
+      onRefresh={feed.refresh}
+      ListFooterComponent={
+        feed.loadingMore ? (
+          <ActivityIndicator
+            color={t.colors.accentText}
+            style={{ marginVertical: 20 }}
+          />
+        ) : (
+          <View style={{ height: 20 }} />
+        )
+      }
+      contentContainerStyle={{
+        ...readable,
+        paddingBottom: insets.bottom + 24,
+      }}
+    />
+  );
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       <ScreenHeader
-        title={handle}
+        title={nameGone ? handle : "Profile"}
         back={() => navigation.goBack()}
         testID="profile-header"
       />
-      {header}
+      {tabBar}
       <View style={styles.fill}>{body}</View>
       {dmOpen ? (
         <CommentComposer
@@ -999,14 +867,6 @@ export function ProfileScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  privateState: { flex: 1, alignItems: "center", justifyContent: "center" },
-  archiveCta: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    marginTop: spacing.xs,
-  },
   catChips: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1019,18 +879,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  avatar: { width: 72, height: 72, borderRadius: radius.pill, borderWidth: 2 },
-  avatarFallback: { alignItems: "center", justifyContent: "center" },
-  karmaRow: { flexDirection: "row", marginTop: spacing.sm },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    marginTop: 14,
-  },
+  // The state views fill what holds them; a list header gives them nothing.
+  state: { minHeight: 320 },
   tabs: {
     flexDirection: "row",
-    borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   tab: {

@@ -1,6 +1,7 @@
 import React from "react";
 import { Alert } from "react-native";
 import {
+  act,
   screen,
   fireEvent,
   waitFor,
@@ -70,11 +71,24 @@ describe("ProfileScreen", () => {
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
 
-    // ScreenHeader title + the profile card both show the handle (route param).
-    expect(
-      within(screen.getByTestId("profile-header")).getByText("alice"),
-    ).toBeTruthy();
-    expect(screen.getAllByText("alice")).toHaveLength(2);
+    // The card has the name; the header takes it over once it scrolls away.
+    const header = within(screen.getByTestId("profile-header"));
+    expect(screen.getAllByText("alice")).toHaveLength(1);
+    expect(header.queryByText("alice")).toBeNull();
+    fireEvent(screen.getByText("alice"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 90, width: 100, height: 24 } },
+    });
+    const scrollTo = (y: number) =>
+      act(() =>
+        screen.UNSAFE_root.find(
+          (n: { props: Record<string, any> }) =>
+            typeof n.props.onScroll === "function",
+        ).props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } }),
+      );
+    scrollTo(200);
+    expect(header.getByText("alice")).toBeTruthy();
+    scrollTo(0);
+    expect(header.queryByText("alice")).toBeNull();
     expect(await screen.findByText("1.2k posts")).toBeTruthy(); // post score
     expect(await screen.findByText("A local image post")).toBeTruthy(); // overview default
 
