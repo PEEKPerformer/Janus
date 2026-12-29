@@ -3,6 +3,7 @@ import { Appearance, StyleSheet } from "react-native";
 import { render, screen, waitFor } from "@testing-library/react-native";
 
 import { AccountManager } from "../../app/AccountManager";
+import type { AccountRef } from "../../core/adapter";
 import {
   __resetFirstRunForTests,
   __simulateColdLaunchForTests,
@@ -25,7 +26,18 @@ import { markHintSeen } from "../../app/hints";
 jest.mock("../screens/FeedScreen", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text: T } = require("react-native");
-  return { FeedScreen: () => <T>feed-screen</T> };
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useAdapters } = require("../AdapterContext");
+  const FeedScreen = () => {
+    const { accounts, accountVersion } = useAdapters();
+    return (
+      <>
+        <T>feed-screen</T>
+        <T>{`${accounts[0]?.displayName}, version ${accountVersion}`}</T>
+      </>
+    );
+  };
+  return { FeedScreen };
 });
 jest.mock("../screens/onboarding/OnboardingScreen", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -220,6 +232,53 @@ describe("JanusRoot while accounts load", () => {
     render(<JanusRoot manager={makeManager()} />);
     await waitFor(() => expect(set).toHaveBeenCalledWith("dark"));
     set.mockRestore();
+  });
+});
+
+describe("JanusRoot asking about the sessions it launched with", () => {
+  const ref = {
+    id: "lemmy:hexbear.net:user:1",
+    source: "lemmy",
+    instance: "hexbear.net",
+    username: "alice",
+    displayName: "Alice",
+    isGuest: false,
+  };
+  /** Launch as Alice, the server then giving `answer`. */
+  const launch = async (answer: object) => {
+    await migrateSettings();
+    mockKeychain.set(
+      "janus.accounts.v1",
+      JSON.stringify([{ ref, secret: { source: "lemmy", jwt: "x" } }]),
+    );
+    const adapter = {
+      ...makeMockAdapter("lemmy"),
+      instance: "hexbear.net",
+      restoreOffline(_: unknown, account: AccountRef) {
+        return (adapter.account = account);
+      },
+      async restore() {
+        return (adapter.account = { ...ref, ...answer } as AccountRef);
+      },
+    };
+    const manager = new AccountManager({
+      factories: {
+        createReddit: () => makeMockAdapter("reddit"),
+        createLemmy: () => adapter,
+      },
+      defaultLemmyInstance: "hexbear.net",
+    });
+    render(<JanusRoot manager={manager} />);
+  };
+
+  it("a new name is shown without a reload of the feed", async () => {
+    await launch({ displayName: "Alice B." });
+    expect(await screen.findByText("Alice B., version 0")).toBeTruthy();
+  });
+
+  it("somebody signed out reloads it", async () => {
+    await launch({ id: "lemmy:hexbear.net:user:__guest__", isGuest: true });
+    expect(await screen.findByText("undefined, version 1")).toBeTruthy();
   });
 });
 

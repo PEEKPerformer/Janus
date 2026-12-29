@@ -456,13 +456,20 @@ export class AccountManager {
   /**
    * Ask each server about the sessions init() took on trust. `ended`: the
    * accounts whose session turned out to be over (now browsed as a guest).
-   * `changed`: that, or a new name or avatar, so the UI re-reads who is
-   * signed in. Never throws; asks once per launch.
+   * `changed`: somebody else is signed in than at launch, so what was read is
+   * read again. `restyled`: the same people, with a new name or avatar, or
+   * locked or suspended; that is only shown. Never throws; asks once per
+   * launch.
    */
-  async confirmSessions(): Promise<{ changed: boolean; ended: AccountRef[] }> {
+  async confirmSessions(): Promise<{
+    changed: boolean;
+    restyled: boolean;
+    ended: AccountRef[];
+  }> {
     const due = this.toConfirm;
     this.toConfirm = [];
     let changed = false;
+    let restyled = false;
     const ended: AccountRef[] = [];
     await Promise.all(
       due.map(async ({ acc, confirm }) => {
@@ -474,19 +481,18 @@ export class AccountManager {
         const limit = this.restrictions.get(before.id.toLowerCase());
         await confirm().catch(() => {});
         const after = adapter.account;
-        if (this.restrictions.get(after.id.toLowerCase()) !== limit)
-          changed = true;
         if (
-          before.id === after.id &&
-          before.avatarUrl === after.avatarUrl &&
-          before.displayName === after.displayName
+          this.restrictions.get(after.id.toLowerCase()) !== limit ||
+          before.avatarUrl !== after.avatarUrl ||
+          before.displayName !== after.displayName
         )
-          return;
+          restyled = true;
+        if (before.id === after.id) return;
         changed = true;
         if (after.isGuest && !before.isGuest) ended.push(before);
       }),
     );
-    return { changed, ended };
+    return { changed, restyled, ended };
   }
 
   /**
@@ -614,6 +620,7 @@ export class AccountManager {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
       if (account.isGuest) await this.endLemmySession(acc);
+      else await this.keepIdentity(acc, account);
     } catch (e) {
       // Signed in or out by hand while this waited: that stands.
       if (adapter.account !== before) return;
@@ -633,6 +640,25 @@ export class AccountManager {
         /* stays guest this session; the account is kept for next launch */
       }
     }
+  }
+
+  /**
+   * Store who the server says this is, for the next launch to sign in as. An
+   * old name or avatar left in place would look new at every launch.
+   */
+  private async keepIdentity(
+    { ref }: StoredAccount,
+    now: AccountRef,
+  ): Promise<void> {
+    // Somebody else signed in here while the server was being asked.
+    if (!sameId(now.username, ref.username)) return;
+    if (
+      now.id === ref.id &&
+      now.avatarUrl === ref.avatarUrl &&
+      now.displayName === ref.displayName
+    )
+      return;
+    await updateAccount(ref.id, { ref: now }).catch(() => {});
   }
 
   /**

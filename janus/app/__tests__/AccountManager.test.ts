@@ -174,11 +174,69 @@ describe("AccountManager.init", () => {
     const off = registerAccountCache({ removeForAccount: sweep });
     const { mgr } = makeManager("throw"); // the network is unreachable
     await mgr.init();
-    expect(await mgr.confirmSessions()).toEqual({ changed: false, ended: [] });
+    expect(await mgr.confirmSessions()).toEqual({
+      changed: false,
+      restyled: false,
+      ended: [],
+    });
     off();
     expect(mgr.accounts().map((a) => a.instance)).toEqual(["hexbear.net"]);
     expect(await loadAccounts()).toHaveLength(1);
     expect(sweep).not.toHaveBeenCalled();
+  });
+
+  describe("a stored account the server describes differently", () => {
+    /** A launch on a real adapter; hexbear.net answers for alice. */
+    const launch = async () => {
+      const person = {
+        id: 1,
+        name: "alice",
+        avatar: "https://hexbear.net/pictrs/image/a.png",
+      };
+      const mgr = new AccountManager({
+        factories: {
+          createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+          createLemmy: (instance) =>
+            new LemmyAdapter({
+              instance,
+              fetchJson: async () => ({
+                my_user: { local_user_view: { person } },
+              }),
+            }),
+        },
+        defaultLemmyInstance: "hexbear.net",
+      });
+      await mgr.init();
+      return mgr.confirmSessions();
+    };
+    const same = { changed: false, restyled: false, ended: [] };
+
+    it("a new avatar is only shown, and is news once, not at every launch", async () => {
+      const { ref, secret } = lemmyAccount("hexbear.net");
+      // As 0.7.17 stored it: the avatar at full size.
+      await upsertAccount({
+        ref: {
+          ...ref,
+          id: accountId("lemmy", "hexbear.net", "1"),
+          avatarUrl: "https://hexbear.net/pictrs/image/a.png",
+        },
+        secret,
+      });
+      expect(await launch()).toEqual({ ...same, restyled: true });
+      const [kept] = await loadAccounts();
+      expect(kept.ref.avatarUrl).toContain("thumbnail=256");
+      expect(kept.secret).toEqual(secret);
+      expect(await launch()).toEqual(same);
+    });
+
+    it("an account stored under its name takes its number, once", async () => {
+      await upsertAccount(lemmyAccount("hexbear.net"));
+      expect(await launch()).toMatchObject({ changed: true, ended: [] });
+      expect((await loadAccounts()).map((a) => a.ref.id)).toEqual([
+        "lemmy:hexbear.net:user:1",
+      ]);
+      expect(await launch()).toEqual(same);
+    });
   });
 });
 

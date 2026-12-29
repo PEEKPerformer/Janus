@@ -106,6 +106,11 @@ interface AdapterContextValue {
   clearLogin: () => void;
   accountVersion: number;
   bumpAccountVersion: () => void;
+  /**
+   * The same accounts have a new name, avatar or restriction to show. Unlike
+   * {@link bumpAccountVersion}, no feed or inbox is read again for it.
+   */
+  refreshAccounts: () => void;
   /** Current Lemmy home instance (the focused one) + a switcher. */
   lemmyInstance: string;
   changeLemmyInstance: (instance: string) => void;
@@ -147,6 +152,7 @@ export function AdapterProvider({
     instance?: string;
   } | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
+  const [accountLooks, setAccountLooks] = useState(0);
   const [focusedLemmy, setFocusedLemmy] = useState<string>(
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
   );
@@ -279,6 +285,7 @@ export function AdapterProvider({
       clearLogin: () => setLogin(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),
+      refreshAccounts: () => setAccountLooks((v) => v + 1),
       lemmyInstance: lemmy?.instance ?? focusedLemmy,
       changeLemmyInstance,
       groups,
@@ -286,7 +293,8 @@ export function AdapterProvider({
       reloadGroups,
     };
     // accountVersion is included so post-login/instance-switch re-derives the
-    // registry-backed views (accounts, lemmyAdapters, focused adapter).
+    // registry-backed views (accounts, lemmyAdapters, focused adapter);
+    // accountLooks re-derives only the lists that show them.
   }, [
     manager,
     activeSource,
@@ -294,6 +302,7 @@ export function AdapterProvider({
     setFeedScope,
     login,
     accountVersion,
+    accountLooks,
     focusedLemmy,
     changeLemmyInstance,
     groups,

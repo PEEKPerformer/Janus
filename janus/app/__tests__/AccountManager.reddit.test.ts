@@ -296,9 +296,10 @@ describe("an account Reddit locked", () => {
     seed(w, ["alice", "bob"], "bob");
     await w.manager.init();
     expect(lockOf(w, "bob")).toBeUndefined();
-    // `changed`: the UI has something new to show.
+    // The UI has something new to show, and nothing to read again.
     expect(await w.manager.confirmSessions()).toEqual({
-      changed: true,
+      changed: false,
+      restyled: true,
       ended: [],
     });
     expect(lockOf(w, "bob")).toEqual({ kind: "locked" });
@@ -343,6 +344,7 @@ describe("multiple Reddit accounts — launch", () => {
     expect(w.sent).toEqual([]);
     expect(await w.manager.confirmSessions()).toEqual({
       changed: false,
+      restyled: false,
       ended: [],
     });
     // Its session is stored again: Reddit renews the cookie as it's used.
@@ -383,6 +385,7 @@ describe("multiple Reddit accounts — launch", () => {
     await w.manager.init();
     expect(await w.manager.confirmSessions()).toEqual({
       changed: true,
+      restyled: false,
       ended: [ref("alice")],
     });
     expect(w.adapter.account.isGuest).toBe(true);
@@ -418,6 +421,7 @@ describe("multiple Reddit accounts — launch", () => {
     await w.manager.init();
     expect(await w.manager.confirmSessions()).toEqual({
       changed: false,
+      restyled: false,
       ended: [],
     });
     expect(w.adapter.account.username).toBe("alice");

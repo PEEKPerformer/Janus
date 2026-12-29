@@ -214,12 +214,15 @@ function LemmyLoginHost() {
  * back to guest, with a word about it and the way back in.
  */
 function SessionCheck() {
-  const { manager, bumpAccountVersion, requestLogin } = useAdapters();
+  const { manager, bumpAccountVersion, refreshAccounts, requestLogin } =
+    useAdapters();
   useEffect(() => {
     let live = true;
-    void manager.confirmSessions().then(({ changed, ended }) => {
+    void manager.confirmSessions().then(({ changed, restyled, ended }) => {
       if (!live) return;
+      // The feed is being read by now: only reload it for somebody else.
       if (changed) bumpAccountVersion();
+      else if (restyled) refreshAccounts();
       const gone = ended[0];
       if (!gone) return;
       const who =
