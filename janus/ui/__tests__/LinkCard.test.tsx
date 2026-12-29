@@ -1,7 +1,8 @@
 import React from "react";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { LinkCard } from "../screens/post/LinkCard";
 import { PostCard } from "../components/PostCard";
+import * as links from "../links";
 import { isVideoLink } from "../videoHosts";
 import type { Post } from "../../core/model";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
@@ -101,6 +102,60 @@ describe("a link to a video", () => {
       <PostCard post={{ ...youtube, isNSFW: true }} onPress={() => {}} />,
     );
     expect(badge()).toBeNull();
+  });
+
+  describe("from Lemmy, which sends the still with the link", () => {
+    const peertube = mapLemmyPost(
+      {
+        ...raw,
+        post: {
+          ...raw.post,
+          url: "https://tilvids.com/w/oEdi2WNeMrgup71wnVqRd1",
+          thumbnail_url: PROXIED,
+        },
+      },
+      "lemmy.ml",
+    );
+    const hidden = { includeHiddenElements: true };
+
+    it("the feed draws it like Reddit's: full width, with a play button", () => {
+      const open = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+      render(<PostCard post={peertube} onPress={() => {}} />);
+      expect(screen.getByTestId("post-card-video-link", hidden)).toBeTruthy();
+      expect(sources()).toEqual([expect.stringMatching(/&thumbnail=\d+/)]);
+      fireEvent.press(screen.getByLabelText("Open video", hidden));
+      expect(open).toHaveBeenCalledWith(peertube.externalLink);
+      open.mockRestore();
+    });
+
+    it("without a still it stays a link", () => {
+      const bare = {
+        ...peertube,
+        media: [{ ...peertube.media[0], thumbnailUrl: undefined }],
+      };
+      render(<PostCard post={bare} onPress={() => {}} />);
+      expect(screen.queryByTestId("post-card-video-link", hidden)).toBeNull();
+      expect(screen.getByLabelText(/^Open link: /, hidden)).toBeTruthy();
+    });
+
+    it("VoiceOver's action says it's a video", () => {
+      render(<PostCard post={peertube} onPress={() => {}} />);
+      const { accessibilityActions } = screen.getByTestId("post-card").props;
+      expect(
+        accessibilityActions.map((a: { name: string }) => a.name),
+      ).toContain("Open video");
+    });
+
+    it.each([
+      ["Lemmy", peertube],
+      ["Reddit", youtube],
+    ])("a compact row marks a %s one", (_from, post) => {
+      const play = () => screen.queryByTestId("post-card-play", hidden);
+      render(<PostCard post={post} onPress={() => {}} compact />);
+      expect(play()).toBeTruthy();
+      screen.rerender(<PostCard post={linkPost} onPress={() => {}} compact />);
+      expect(play()).toBeNull();
+    });
   });
 
   it("an article doesn't", () => {

@@ -466,6 +466,27 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     }),
     isSpoiler: true,
   },
+  // Lemmy sends a link's still with the link, not as a picture of its own.
+  demoPost({
+    source: "lemmy",
+    instance: "lemmy.world",
+    native: "9041",
+    title: "Tears of Steel: the robots-in-Amsterdam one (Blender Foundation)",
+    community: "movies",
+    author: "markdown_maven",
+    ageMs: 6.8 * HOUR,
+    score: 173,
+    comments: 22,
+    externalLink: "https://www.youtube.com/watch?v=R6MlUcmOul8",
+    media: [
+      {
+        kind: "link",
+        url: "https://www.youtube.com/watch?v=R6MlUcmOul8",
+        thumbnailUrl: pic("oudekerk", 1280, 720),
+        isNSFW: false,
+      },
+    ],
+  }),
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",

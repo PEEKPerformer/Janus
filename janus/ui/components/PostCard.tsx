@@ -221,13 +221,20 @@ export const PostCard = React.memo(function PostCard({
     : isHttpUrl(crossImage?.url)
       ? crossImage!.url
       : undefined;
-  const image = post.media.find(
-    (m) => m.kind === "image" || m.kind === "gallery",
-  );
+  const link = post.media.find((m) => m.kind === "link");
+  // The off-site URL of a link post, if any. A link post can also carry a
+  // preview image, so this is what decides "link post" — not the media kind.
+  const externalUrl = post.externalLink ?? (link ? link.url : undefined);
+  const videoLink = isVideoLink(externalUrl);
+  const image =
+    post.media.find((m) => m.kind === "image" || m.kind === "gallery") ??
+    // Lemmy sends a link's still with the link, not as an image. A video's is
+    // worth the full width either way.
+    (videoLink && isHttpUrl(link?.thumbnailUrl) ? link : undefined);
   // Post data's shape, else one measured on an earlier load — pinned per post
   // so a measurement landing mid-session never resizes a card on screen.
   const imageAspect = React.useMemo(
-    () => mediaAspectRatio(image),
+    () => mediaAspectRatio(image) ?? (videoLink ? 16 / 9 : undefined),
     [post.id, image?.url],
   );
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
@@ -238,10 +245,6 @@ export const PostCard = React.memo(function PostCard({
     ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
     : undefined;
   const imageUri = imageSrc?.uri;
-  const link = post.media.find((m) => m.kind === "link");
-  // The off-site URL of a link post, if any. A link post can also carry a
-  // preview image, so this is what decides "link post" — not the media kind.
-  const externalUrl = post.externalLink ?? (link ? link.url : undefined);
   // Native (Reddit-hosted / direct) video. HLS preferred, mp4 fallback.
   const video = post.media.find((m) => m.kind === "video");
   const videoUri = video
@@ -313,7 +316,13 @@ export const PostCard = React.memo(function PostCard({
     }
   };
   const thumbA11y =
-    (isVideo ? "Play video" : isLinkPost ? "Open link" : "View image") +
+    (isVideo
+      ? "Play video"
+      : videoLink
+        ? "Open video"
+        : isLinkPost
+          ? "Open link"
+          : "View image") +
     (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
   const obscured =
@@ -412,7 +421,9 @@ export const PostCard = React.memo(function PostCard({
   const mediaAction = isVideo
     ? "Play video"
     : isLinkPost || (link && !galleryImages.length)
-      ? "Open link"
+      ? videoLink
+        ? "Open video"
+        : "Open link"
       : galleryImages.length > 1
         ? "View images"
         : galleryImages.length
@@ -741,8 +752,12 @@ export const PostCard = React.memo(function PostCard({
                     color={t.colors.onMedia}
                   />
                 </View>
-              ) : isVideo ? (
-                <View style={styles.compactPlay} pointerEvents="none">
+              ) : (isVideo || videoLink) && !packImg.missing ? (
+                <View
+                  style={styles.compactPlay}
+                  pointerEvents="none"
+                  testID="post-card-play"
+                >
                   <Ionicons
                     name="play"
                     size={t.iconSize.sm}
@@ -876,7 +891,7 @@ export const PostCard = React.memo(function PostCard({
               transition={150}
             />
           )}
-          {isLinkPost && !obscured && isVideoLink(externalUrl) ? (
+          {videoLink && !obscured && !packImg.missing ? (
             <PlayBadge testID="post-card-video-link" />
           ) : null}
           {obscured && !packImg.missing ? (
