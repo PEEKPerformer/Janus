@@ -1,0 +1,244 @@
+/**
+ * Threads bigger than one answer. The stand-in server follows Lemmy 0.19's
+ * own rules for `/comment/list`: with `max_depth` it sends whole levels, by
+ * parent, 300 comments at most, and takes no notice of `page`; without it a
+ * flat list in pages of 50. It says how many replies a comment has, never
+ * that it left some out.
+ */
+import { LemmyAdapter, type FetchJson } from "../lemmy-adapter";
+import { lid } from "../mappers";
+import { lemmyCommentsFixture } from "../__fixtures__/lemmySamples";
+import {
+  buildCommentTree,
+  countComments,
+  flattenVisible,
+} from "../../../core/comment-tree";
+import { CapabilityError } from "../../../core/errors";
+import type { Comment, LoadMoreRef } from "../../../core/model";
+
+const postId = lid("lemmy.world", "post", 100);
+
+interface Node {
+  id: number;
+  path: string;
+  /** Counted, never sent: removed, or by someone you blocked. */
+  hidden?: boolean;
+}
+
+/** `[id, parent]` pairs; a parent comes before its replies. */
+function thread(pairs: [number, number?][], hidden: number[] = []): Node[] {
+  const paths = new Map<number, string>();
+  return pairs.map(([n, parent]) => {
+    const path = `${parent ? paths.get(parent) : "0"}.${n}`;
+    paths.set(n, path);
+    return { id: n, path, hidden: hidden.includes(n) };
+  });
+}
+
+function server(nodes: Node[]) {
+  const template = lemmyCommentsFixture.comments[0];
+  const under = (n: Node, parent: string) =>
+    n.path === parent || n.path.startsWith(`${parent}.`);
+  const levels = (path: string) => path.split(".").length - 1;
+  const view = (n: Node) => ({
+    ...template,
+    comment: {
+      ...template.comment,
+      id: n.id,
+      path: n.path,
+      content: `c${n.id}`,
+      ap_id: `https://lemmy.world/comment/${n.id}`,
+    },
+    counts: {
+      ...template.counts,
+      child_count: nodes.filter((o) => o !== n && under(o, n.path)).length,
+    },
+  });
+  const urls: string[] = [];
+  const fetchJson: FetchJson = async (url) => {
+    urls.push(url);
+    const q = Object.fromEntries(
+      (url.split("?")[1] ?? "").split("&").map((p) => p.split("=")),
+    );
+    if (/\/comment\?/.test(url)) {
+      const n = nodes.find((o) => o.id === Number(q.id) && !o.hidden);
+      return n ? { comment_view: view(n) } : {};
+    }
+    const parent = q.parent_id
+      ? nodes.find((n) => n.id === Number(q.parent_id))
+      : undefined;
+    if (q.parent_id && !parent) return { comments: [] };
+    let rows = nodes.filter((n) => !n.hidden);
+    if (parent) rows = rows.filter((n) => under(n, parent.path));
+    if (!q.max_depth) {
+      const from = (Number(q.page ?? 1) - 1) * Number(q.limit);
+      return {
+        comments: rows.slice(from, from + Number(q.limit)).map(view),
+      };
+    }
+    const deepest = (parent ? levels(parent.path) : 0) + Number(q.max_depth);
+    const above = (n: Node) => n.path.split(".").slice(0, -1);
+    rows = rows
+      .filter((n) => levels(n.path) <= deepest)
+      .sort((a, b) => {
+        const [x, y] = [above(a), above(b)];
+        for (let i = 0; i < Math.max(x.length, y.length); i++) {
+          if (x[i] === undefined) return -1;
+          if (y[i] === undefined) return 1;
+          if (x[i] !== y[i]) return Number(x[i]) - Number(y[i]);
+        }
+        return 0;
+      });
+    return { comments: rows.slice(0, 300).map(view) };
+  };
+  return {
+    adapter: new LemmyAdapter({ instance: "lemmy.world", fetchJson }),
+    urls,
+  };
+}
+
+const native = (c: Comment) => Number(c.id.split(":").pop());
+/** Every "load more" the thread shows, as `<comment>: <how many>`. */
+const gaps = (items: Comment[]) =>
+  Object.fromEntries(
+    items
+      .filter((c) => c.loadMore)
+      .map((c) => [
+        native(c),
+        (c.loadMore as { missingCount?: number }).missingCount,
+      ]),
+  );
+const byNative = (items: Comment[], n: number) =>
+  items.find((c) => native(c) === n)!;
+
+/** One root with `depth` replies, each under the one before. */
+const chain = (first: number, depth: number): [number, number?][] =>
+  Array.from({ length: depth + 1 }, (_, i) =>
+    i ? [first + i, first + i - 1] : [first],
+  );
+
+describe("replies Lemmy left out", () => {
+  it("past the depth asked for: a row under the last level, which loads them", async () => {
+    const { adapter } = server(thread(chain(1, 11)));
+    const { items } = await adapter.getComments(postId, {});
+    expect(items).toHaveLength(8);
+    expect(gaps(items)).toEqual({ 8: 4 });
+    expect(items[7].loadMore).toEqual({
+      kind: "lemmy-subtree",
+      parentId: 8,
+      depth: 8,
+      missingCount: 4,
+    });
+    const more = await adapter.loadMoreComments(postId, items[7].loadMore!);
+    // The parent comes back too; the thread already has it.
+    expect(more.map(native)).toEqual([8, 9, 10, 11, 12]);
+    expect(gaps(more)).toEqual({});
+    expect(countComments(buildCommentTree([...items, ...more.slice(1)]))).toBe(
+      12,
+    );
+  });
+
+  it("a subtree deep enough to be cut again gets a row again", async () => {
+    const { adapter } = server(thread(chain(1, 25)));
+    const { items } = await adapter.getComments(postId, {});
+    const more = await adapter.loadMoreComments(postId, items[7].loadMore!);
+    expect(gaps(more)).toEqual({ 16: 10 });
+  });
+
+  it("past the 300 it sends: rows wherever it was cut, at any depth", async () => {
+    // 40 roots of 10 replies each: 440 comments, none deeper than a reply.
+    const pairs: [number, number?][] = [];
+    for (let r = 1; r <= 40; r++) pairs.push([r]);
+    for (let r = 1; r <= 40; r++)
+      for (let k = 0; k < 10; k++) pairs.push([1000 + r * 10 + k, r]);
+    const { adapter } = server(thread(pairs));
+    const { items } = await adapter.getComments(postId, {});
+    expect(items).toHaveLength(300);
+    const missing = gaps(items);
+    // 260 replies fit: the first 26 roots', in full.
+    expect(Object.keys(missing)).toHaveLength(14);
+    expect(new Set(Object.values(missing))).toEqual(new Set([10]));
+    // Every root came, so there's no row for more of them.
+    expect(items.some((c) => c.continuation)).toBe(false);
+  });
+
+  it("removed and blocked comments make no row that would load nothing", async () => {
+    const { adapter } = server(thread([[1], [2, 1], [3, 1], [4]], [3]));
+    const { items } = await adapter.getComments(postId, {});
+    expect(byNative(items, 1).childCount).toBe(2);
+    expect(gaps(items)).toEqual({});
+  });
+});
+
+describe("root comments Lemmy left out", () => {
+  /** 420 roots, the first 100 with a reply, in one flat order. */
+  const many = () => {
+    const pairs: [number, number?][] = [];
+    for (let r = 1; r <= 420; r++) {
+      pairs.push([r]);
+      if (r <= 100) pairs.push([1000 + r, r]);
+    }
+    return server(thread(pairs));
+  };
+
+  it("end the thread with a row that loads the next ones, until there are no more", async () => {
+    const { adapter, urls } = many();
+    let items = (await adapter.getComments(postId, {})).items;
+    expect(items).toHaveLength(300);
+    expect(Object.keys(gaps(items))).toHaveLength(100);
+    const seen = new Set(items.map(native));
+    let taps = 0;
+    for (;;) {
+      const last = items.find((c) => c.continuation);
+      if (!last) break;
+      // The row ends the list, whatever the last root has under it.
+      const rows = flattenVisible(buildCommentTree(items), new Set());
+      expect(rows[rows.length - 1].continuation).toBe(true);
+      const before = urls.length;
+      const more = await adapter.loadMoreComments(
+        postId,
+        last.continuation as LoadMoreRef,
+      );
+      expect(urls.length - before).toBeLessThanOrEqual(4);
+      for (const c of more) {
+        expect(seen.has(native(c))).toBe(false);
+        seen.add(native(c));
+      }
+      items = more;
+      expect(++taps).toBeLessThan(20);
+    }
+    expect([...seen].filter((n) => n <= 420)).toHaveLength(420);
+  });
+
+  it("a reply whose own root isn't there is left to its root", async () => {
+    // Page 7 on: roots 301.., with a reply to root 1 in between.
+    const pairs: [number, number?][] = [];
+    for (let r = 1; r <= 320; r++) pairs.push([r]);
+    pairs.push([900, 1], [321], [901, 321], [902, 901]);
+    const { adapter } = server(thread(pairs));
+    const { items } = await adapter.getComments(postId, {});
+    const more = await adapter.loadMoreComments(
+      postId,
+      items[items.length - 1].continuation!,
+    );
+    expect(more.map(native)).toEqual([
+      ...Array.from({ length: 20 }, (_, i) => 301 + i),
+      321,
+      901,
+      902,
+    ]);
+    // …which says it's missing one.
+    expect(gaps(items)).toEqual({ 1: 1 });
+  });
+});
+
+it("another source's stub is refused", async () => {
+  const { adapter } = server([]);
+  await expect(
+    adapter.loadMoreComments(postId, {
+      kind: "count-only",
+      missingCount: 1,
+      depth: 1,
+    }),
+  ).rejects.toBeInstanceOf(CapabilityError);
+});

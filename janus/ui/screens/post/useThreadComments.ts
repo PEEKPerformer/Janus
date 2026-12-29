@@ -154,6 +154,8 @@ export function useThreadComments({
     for (const c of allComments) m.set(c.id, c);
     return m;
   }, [allComments]);
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
 
   const setCommentSort = useCallback(
     (id: string) => {
@@ -215,7 +217,13 @@ export function useThreadComments({
       try {
         const more = await adapter.loadMoreComments(post.id, ref);
         setExtraComments((prev) => [...prev, ...more]);
-        setLoadedMore((prev) => toggled(prev, key, true));
+        // Lemmy and Reddit's app API answer with the whole subtree, comments
+        // already on screen included. One of those that came back complete
+        // has nothing left behind its own row.
+        const complete = more
+          .filter((c) => !c.loadMore && byIdRef.current.get(c.id)?.loadMore)
+          .map((c) => c.id);
+        setLoadedMore((prev) => new Set([...prev, key, ...complete]));
         return more;
       } catch {
         setFailedMore((prev) => toggled(prev, key, true));

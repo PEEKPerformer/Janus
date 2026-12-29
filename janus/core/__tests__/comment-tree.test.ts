@@ -4,6 +4,7 @@ import {
   flattenVisible,
   hangContinuation,
   loadMoreKey,
+  missingReplies,
   type CommentNode,
 } from "../comment-tree";
 import type { Comment, LoadMoreRef } from "../model";
@@ -158,6 +159,47 @@ describe("flattenVisible", () => {
     expect(flattenVisible(forest, new Set(), new Set([a.id]))).toHaveLength(1);
     // Collapsed parents hide the load-more row too.
     expect(flattenVisible(forest, new Set([a.id]))).toHaveLength(1);
+  });
+});
+
+describe("missingReplies (a source that only counts)", () => {
+  const counted = (n: string, childCount: number, parent?: Comment) => ({
+    ...cmt(n, parent?.id),
+    childCount,
+  });
+  const named = (comments: Comment[]) =>
+    Object.fromEntries(
+      [...missingReplies(comments)].map(([id, n]) => [
+        comments.find((c) => c.id === id)!.dedupKey,
+        n,
+      ]),
+    );
+
+  it("counts each missing reply once, on the deepest comment it's under", () => {
+    // a has 9 in all; b is loaded with 2 of its 5, c with none of its 1.
+    const a = counted("a", 9);
+    const b = counted("b", 5, a);
+    const b1 = counted("b1", 0, b);
+    const b2 = counted("b2", 1, b);
+    const c = counted("c", 1, a);
+    // b lacks 2 of its own besides b2's one; a lacks 9 - (b, b1, b2, c) - 4.
+    expect(named([a, b, b1, b2, c])).toEqual({ a: 1, b: 2, b2: 1, c: 1 });
+  });
+
+  it("is empty when everything came, whatever order it came in", () => {
+    const a = counted("a", 2);
+    const b = counted("b", 1, a);
+    const c = counted("c", 0, b);
+    expect(named([c, b, a])).toEqual({});
+    // More loaded than counted (a reply of your own): not a gap either.
+    expect(named([{ ...a, childCount: 1 }, b, c])).toEqual({});
+  });
+
+  it("survives comments that name each other as parents", () => {
+    const a = counted("a", 3);
+    const b = counted("b", 3, a);
+    (a as { parentId?: typeof b.id }).parentId = b.id;
+    expect(() => missingReplies([a, b])).not.toThrow();
   });
 });
 

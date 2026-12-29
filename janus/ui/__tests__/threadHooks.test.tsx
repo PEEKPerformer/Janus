@@ -76,13 +76,13 @@ describe("a level's continuation row", () => {
   const reply = mk(2, "a reply", "0.1.2");
   const later = mk(3, "a later root", "0.3");
 
-  const threadWith = (loadMoreComments: jest.Mock) =>
+  const threadWith = (loadMoreComments: jest.Mock, items: Comment[] = [root]) =>
     renderHook(() =>
       useThreadComments({
         post,
         adapter: {
           capabilities: { sorts: { comment: [{ id: "Hot", label: "Hot" }] } },
-          getComments: jest.fn(async () => ({ items: [root] })),
+          getComments: jest.fn(async () => ({ items })),
           loadMoreComments,
         } as any,
         defaultSortSetting: "hot",
@@ -142,6 +142,41 @@ describe("a level's continuation row", () => {
       "a later root@0",
     ]);
     await act(async () => pending[1]());
+  });
+
+  it("clears the rows the answer filled in along the way", async () => {
+    // Lemmy: a's row loads everything under a, b's four replies included.
+    const a = { ...mk(1, "a"), loadMore: replies };
+    const b = {
+      ...mk(2, "b", "0.1.2"),
+      loadMore: { ...replies, parentId: 2, depth: 2 },
+    };
+    const c = {
+      ...mk(3, "c", "0.1.3"),
+      loadMore: { ...replies, parentId: 3, depth: 2 },
+    };
+    const { result } = threadWith(
+      jest.fn(async () => [
+        a,
+        mk(2, "b", "0.1.2"),
+        mk(4, "b's reply", "0.1.2.4"),
+        c, // still short
+        mk(5, "a's other reply", "0.1.5"),
+      ]),
+      [a, b, c],
+    );
+    await settle();
+    await act(async () => {
+      await result.current.loadMore(a, replies);
+    });
+    expect(shape(result.current.visible)).toEqual([
+      "a@0",
+      "b@1",
+      "b's reply@2",
+      "c@1",
+      "replies@2",
+      "a's other reply@1",
+    ]);
   });
 
   it("a failed load marks only the continuation row", async () => {

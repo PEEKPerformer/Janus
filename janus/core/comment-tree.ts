@@ -111,6 +111,39 @@ export function hangContinuation(
 }
 
 /**
+ * How many of each comment's replies are missing from `comments`, for a
+ * source that only says how many a comment has in all (Lemmy's
+ * `child_count`). Each missing reply counts once, against the deepest loaded
+ * comment it is known to be under, so a gap shows where it is and not again
+ * on every comment above it.
+ */
+export function missingReplies(
+  comments: readonly Comment[],
+): Map<JanusId, number> {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const parentOf = (c: Comment) =>
+    c.parentId === c.id ? undefined : c.parentId && byId.get(c.parentId);
+  const loaded = new Map<JanusId, number>();
+  for (const c of comments) {
+    // Bounded: malformed federated data can name parents in a circle.
+    let up = parentOf(c);
+    for (let hops = 0; up && hops < 200; up = parentOf(up), hops++)
+      loaded.set(up.id, (loaded.get(up.id) ?? 0) + 1);
+  }
+  const short = (c: Comment) =>
+    Math.max(0, c.childCount - (loaded.get(c.id) ?? 0));
+  const out = new Map<JanusId, number>();
+  for (const c of comments) if (short(c)) out.set(c.id, short(c));
+  for (const c of comments) {
+    const parent = parentOf(c);
+    const n = short(c);
+    if (n && parent) out.set(parent.id, (out.get(parent.id) ?? 0) - n);
+  }
+  for (const [id, n] of out) if (n <= 0) out.delete(id);
+  return out;
+}
+
+/**
  * Depth-first flatten of the visible comments given a set of collapsed ids.
  * Subtree sizes are memoized in a single O(n) pass so toggling collapse is cheap
  * even on large threads. Comments whose subtree was truncated emit an extra
