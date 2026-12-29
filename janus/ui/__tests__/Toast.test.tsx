@@ -1,5 +1,5 @@
 import React from "react";
-import { DeviceEventEmitter, Text } from "react-native";
+import { DeviceEventEmitter, StyleSheet, Text, View } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { State } from "react-native-gesture-handler";
 import {
@@ -12,6 +12,7 @@ import {
   ToastProvider,
   showToast,
   hideToast,
+  useToastsAbove,
 } from "../components/Toast";
 import { __setScreenReader } from "../a11y";
 import { playHaptic } from "../haptics";
@@ -197,6 +198,55 @@ describe("Toast", () => {
     expect(lifted.length).toBeGreaterThan(0);
     style.mockRestore();
     keyboard.mockRestore();
+  });
+
+  describe("over a bar the screen keeps at the bottom", () => {
+    const Screen = ({ name, focused }: { name: string; focused: boolean }) => (
+      <View testID={name} onLayout={useToastsAbove(focused)} />
+    );
+    const layOut = (name: string, height: number) =>
+      fireEvent(screen.getByTestId(name), "layout", {
+        nativeEvent: { layout: { height } },
+      });
+    /** How far up the toast's layer starts (the insets are 0 here). */
+    const bottom = () =>
+      StyleSheet.flatten(screen.getByTestId("toast-layer").props.style).bottom;
+    const app = (screens: React.ReactNode) => (
+      <ToastProvider>{screens}</ToastProvider>
+    );
+
+    it("it sits above it, as tall as it gets", () => {
+      render(app(<Screen name="chat" focused />));
+      act(() => showToast({ message: "Not sent" }));
+      const alone = bottom();
+      layOut("chat", 90);
+      expect(bottom()).toBeGreaterThanOrEqual(90);
+      layOut("chat", 150);
+      expect(bottom()).toBeGreaterThanOrEqual(150);
+      screen.rerender(app(null));
+      expect(bottom()).toBe(alone);
+    });
+
+    it("only while that screen is in front", () => {
+      const { rerender } = render(app(<Screen name="chat" focused />));
+      act(() => showToast({ message: "Not sent" }));
+      const alone = bottom();
+      layOut("chat", 90);
+      rerender(app(<Screen name="chat" focused={false} />));
+      expect(bottom()).toBe(alone);
+      rerender(app(<Screen name="chat" focused />));
+      expect(bottom()).toBeGreaterThanOrEqual(90);
+    });
+
+    it("never in a modal's own layer, which covers the bar", () => {
+      const chat = <Screen key="chat" name="chat" focused />;
+      const { rerender } = render(app([chat]));
+      layOut("chat", 90);
+      // "Select text", say, over the conversation.
+      rerender(app([chat, <ToastHost key="modal" />]));
+      act(() => showToast({ message: "Copied" }));
+      expect(bottom()).toBeLessThan(90);
+    });
   });
 
   it("stops responding after the provider unmounts", () => {

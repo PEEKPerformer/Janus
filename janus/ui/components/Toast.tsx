@@ -20,13 +20,15 @@
  *   hideToast(options)          // …only if it's still the one shown with them
  *   <ToastProvider>{app}</ToastProvider>   // already mounted in JanusApp — don't add another
  *   <ToastHost />               // a local layer inside a native modal (see below)
+ *   <View onLayout={useToastsAbove(focused)}>   // a bar toasts mustn't cover (a message box)
  *
  * Example:
  *   showToast({ message: `Muted ${handle}`, haptic: "warning",
  *               action: { label: "Undo", onPress: () => unmute(id) } });
  *
- * It sits above the keyboard while that's up, and a drag or a flick down puts
- * it away (holding it keeps it).
+ * It sits above the keyboard while that's up (and above the message box on it,
+ * if the screen has one), and a drag or a flick down puts it away (holding it
+ * keeps it).
  *
  * VoiceOver: the message is announced on show (queued, so a toast fired as a
  * sheet closes isn't cut off); the toast is non-modal and the action button is
@@ -46,8 +48,9 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
-import { Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -109,6 +112,39 @@ export function hideToast(only?: ToastOptions): boolean {
   return topHost()?.hide() ?? false;
 }
 
+/** The bar along the bottom of the screen in front, if it has one. */
+let bar: { height: number } | null = null;
+const barWatchers = new Set<() => void>();
+const barHeight = () => bar?.height ?? 0;
+const watchBar = (changed: () => void) => {
+  barWatchers.add(changed);
+  return () => void barWatchers.delete(changed);
+};
+function setBar(next: typeof bar) {
+  bar = next;
+  barWatchers.forEach((changed) => changed());
+}
+
+/**
+ * For a screen with a bar of its own along the bottom that rides the keyboard:
+ * a toast there would cover what you're typing and the Send button. Give the
+ * bar the `onLayout` this returns, and toasts sit above it while `on`: while
+ * the screen is in front.
+ */
+export function useToastsAbove(on: boolean): (e: LayoutChangeEvent) => void {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!on || !height) return;
+    const own = { height };
+    setBar(own);
+    return () => {
+      // The next screen's may be up by now.
+      if (bar === own) setBar(null);
+    };
+  }, [on, height]);
+  return useCallback((e) => setHeight(e.nativeEvent.layout.height), []);
+}
+
 // How far the toast travels in from below.
 const RISE = 24;
 // Where one that takes over from another starts from: a dip, so the same
@@ -121,9 +157,10 @@ const DISMISS_VY = 400;
 /**
  * One toast layer. `ToastProvider` mounts the app's; a native modal screen
  * mounts its own so its toasts aren't hidden underneath it. Only the most
- * recently mounted host receives toasts.
+ * recently mounted host receives toasts. `above`: how much of the bottom edge
+ * is taken (the app's layer; a modal covers the screen's bar).
  */
-export function ToastHost() {
+export function ToastHost({ above = 0 }: { above?: number }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Shown | null>(null);
@@ -284,10 +321,13 @@ export function ToastHost() {
 
   return (
     <Animated.View
+      testID="toast-layer"
       pointerEvents="box-none"
       style={[
         styles.layer,
-        { bottom: insets.bottom + t.spacing.lg },
+        {
+          bottom: above ? above + t.spacing.sm : insets.bottom + t.spacing.lg,
+        },
         liftStyle,
       ]}
     >
@@ -375,10 +415,11 @@ export function ToastHost() {
 
 /** Mount once near the app root (JanusApp does). Renders children + the toast layer. */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const above = useSyncExternalStore(watchBar, barHeight);
   return (
     <>
       {children}
-      <ToastHost />
+      <ToastHost above={above} />
     </>
   );
 }

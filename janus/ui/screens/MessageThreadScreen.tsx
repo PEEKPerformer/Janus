@@ -27,7 +27,8 @@ import { ScreenHeader } from "../components/ScreenHeader";
 import { IdentityPill } from "../components/IdentityPill";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
-import { showToast } from "../components/Toast";
+import { showToast, useToastsAbove } from "../components/Toast";
+import { useScreenFocused } from "./post/useLiveThread";
 import { relativeTime, spokenRelativeTime } from "../format";
 import { a11yActionProps, announce } from "../a11y";
 import { spokenExcerpt } from "../spokenExcerpt";
@@ -121,6 +122,8 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardOffset();
+  // "Couldn't send" mustn't cover what you're typing next.
+  const composerLayout = useToastsAbove(useScreenFocused(navigation));
   const { correspondentId, source, instance, handle } = route.params;
   const { adapterForEntity } = useAdapters();
   const adapter = adapterForEntity({ source, instance });
@@ -598,6 +601,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
                 paddingBottom: insets.bottom + 8,
               },
             ]}
+            onLayout={composerLayout}
             testID="dm-composer"
           >
             <View style={styles.identityRow}>

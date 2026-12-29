@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, screen, fireEvent, waitFor } from "@testing-library/react-native";
 import {
   MessageThreadScreen,
@@ -10,6 +11,7 @@ import {
   mockNavigation,
   mockRoute,
 } from "./testUtils";
+import { ToastProvider } from "../components/Toast";
 import { buildId } from "../../core/ids";
 import {
   draftKeys,
@@ -155,6 +157,34 @@ describe("MessageThreadScreen", () => {
       ).not.toBeOnTheScreen(),
     );
     expect(screen.getByText("are you there")).toBeTruthy();
+  });
+
+  it("says a send failed above the message box, not over it", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        ...me,
+        getMessageThread: async () => ({ items: [] }),
+        sendMessage: async () => {
+          throw new Error("x");
+        },
+      },
+    });
+    renderWithAdapters(
+      <ToastProvider>
+        <MessageThreadScreen {...props} />
+      </ToastProvider>,
+      { adapters },
+    );
+    const input = await screen.findByLabelText("Message text");
+    fireEvent(screen.getByTestId("dm-composer"), "layout", {
+      nativeEvent: { layout: { height: 104 } },
+    });
+    fireEvent.changeText(input, "are you there");
+    fireEvent.press(screen.getByLabelText("Send message"));
+    const layer = await screen.findByTestId("toast-layer");
+    expect(StyleSheet.flatten(layer.props.style).bottom).toBeGreaterThanOrEqual(
+      104,
+    );
   });
 
   it("labels bubbles with sender and time, with menu actions (A17)", async () => {
