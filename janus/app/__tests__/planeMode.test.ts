@@ -496,10 +496,8 @@ describe("runPack", () => {
     });
     // Text measured + one image at the fallback estimate.
     expect(summary.bytes).toBeGreaterThan(120_000);
-    expect(reddit.getComments).toHaveBeenCalledWith(target.id, {
-      sort: "top",
-      limit: 100,
-    });
+    // No limit of its own: the page the thread itself would ask for.
+    expect(reddit.getComments).toHaveBeenCalledWith(target.id, { sort: "top" });
     const cached = COMMENTS_CACHE.read(
       commentsCacheKey("reddit", target.id, "top"),
       1_000,
