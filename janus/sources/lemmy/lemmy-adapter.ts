@@ -514,7 +514,7 @@ export class LemmyAdapter implements SourceAdapter {
    */
   private async resolveLocalUrl(url: string): Promise<ResolvedRemote | null> {
     const m =
-      /^https?:\/\/([^/?#]+)\/(?:(post)|post\/\d+\/comment|comment)\/(\d+)\/?(?:[?#].*)?$/i.exec(
+      /^https?:\/\/([^/?#]+)\/(?:(post)|post\/\d+(?:\/comment)?|comment)\/(\d+)\/?(?:[?#].*)?$/i.exec(
         url.trim(),
       );
     if (!m || m[1].toLowerCase() !== this.instance.toLowerCase()) return null;

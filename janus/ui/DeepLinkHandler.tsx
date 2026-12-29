@@ -224,11 +224,14 @@ export function DeepLinkHandler({
       push: Push,
     ): Promise<boolean> => {
       // The address on its home instance, which is the one that federates:
-      // lemmy.world/c/memes@lemmy.ml is lemmy.ml/c/memes.
+      // lemmy.world/c/memes@lemmy.ml is lemmy.ml/c/memes, and a comment is
+      // known by its own address, not the one it has under its post.
       const home =
         target.kind === "community" || target.kind === "user"
           ? `https://${target.instance}/${target.kind === "user" ? "u" : "c"}/${target.name}`
-          : url;
+          : target.kind === "comment"
+            ? `https://${target.instance}/comment/${target.commentId}`
+            : url;
       const resolved = await lemmy.resolveRemoteUrl(home);
       switch (resolved.kind) {
         case "community":

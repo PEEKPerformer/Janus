@@ -130,8 +130,12 @@ describe("LemmyAdapter", () => {
     await expect(
       adapter.resolveRemoteUrl("https://lemmy.world/comment/9"),
     ).resolves.toEqual(resolved);
+    await expect(
+      adapter.resolveRemoteUrl("https://lemmy.world/post/4/9"),
+    ).resolves.toEqual(resolved);
     expect(calls.map((c) => c.url)).toEqual([
       expect.stringContaining("/resolve_object?q="),
+      expect.stringMatching(/\/comment\?id=9$/),
       expect.stringMatching(/\/comment\?id=9$/),
     ]);
   });
