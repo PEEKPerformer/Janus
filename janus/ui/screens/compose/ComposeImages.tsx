@@ -189,7 +189,12 @@ export function ComposeImages({
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ gap: t.spacing.sm }}
+          // Runs to the card's edges, past the padding around this.
+          style={{ marginHorizontal: -t.spacing.lg }}
+          contentContainerStyle={{
+            gap: t.spacing.sm,
+            paddingHorizontal: t.spacing.lg,
+          }}
           testID="image-strip"
         >
           {images.map((img, i) => {
