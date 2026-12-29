@@ -158,6 +158,14 @@ function walk(
   }
 }
 
+/** A token's words. Unlike `content`, without those a spoiler in it hides. */
+function nameOf(tok: InlineToken): string {
+  if (tok.type === "spoiler") return "spoiler";
+  if ("children" in tok && tok.children)
+    return tok.children.map(nameOf).join("");
+  return tok.content;
+}
+
 /**
  * The links and images in a markdown body, in reading order, de-duplicated by
  * URL. A comment row is one VoiceOver element, so these become its "Open
@@ -173,7 +181,7 @@ export function markdownLinks(src: string): MarkdownLink[] {
       if (tok.type !== "link" && tok.type !== "image") return;
       if (seen.has(tok.url)) return;
       seen.add(tok.url);
-      out.push({ kind: tok.type, text: tok.content, url: tok.url });
+      out.push({ kind: tok.type, text: nameOf(tok), url: tok.url });
     },
     () => {},
   );

@@ -36,6 +36,13 @@ describe("spoilers are hidden everywhere the text is read out", () => {
   it("the links inside aren't offered as actions", () => {
     expect(markdownLinks(src)).toEqual([]);
   });
+  it("nor are they said in the name of a link around them", () => {
+    const names = (md: string) => markdownLinks(md).map((l) => l.text);
+    expect(names("[>!He dies!<](https://a.com)")).toEqual(["spoiler"]);
+    expect(names("**[so >!he *dies*!< then](https://a.com)**")).toEqual([
+      "so spoiler then",
+    ]);
+  });
   it("and all of them can be asked for", () => {
     expect(markdownSpoilers(src)).toEqual([
       "Snape dies",
