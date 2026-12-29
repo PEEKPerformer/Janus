@@ -2,6 +2,7 @@ import { Linking } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import type { Comment, Post } from "../core/model";
 import { parseId } from "../core/ids";
+import { hnItemUrl } from "../sources/hn/ids";
 import { absoluteLinkUrl, parseShareUrl } from "../app/deepLinks";
 import { directImageUrl } from "./imageUrls";
 import { openImageViewer } from "./imageViewer";
@@ -187,7 +188,7 @@ export function hostname(url: string): string {
   return m ? m[1].replace(/^www\./, "") : url;
 }
 
-/** Canonical, shareable web URL for a post (Reddit permalink / Lemmy ap_id). */
+/** Canonical, shareable web URL for a post (permalink / Lemmy ap_id). */
 export function postShareUrl(post: Post): string {
   if (post.source === "reddit") {
     const permalink = post.permalinkRoute?.params?.permalink;
@@ -195,6 +196,7 @@ export function postShareUrl(post: Post): string {
       ? `https://www.reddit.com${permalink}`
       : `https://www.reddit.com`;
   }
+  if (post.source === "hn") return hnItemUrl(parseId(post.id).nativeId);
   // Lemmy: the federation ap_id is the canonical cross-instance URL.
   const apId = post.ext.source === "lemmy" ? post.ext.apId : undefined;
   if (apId) return apId;
@@ -215,6 +217,7 @@ export function commentShareUrl(comment: Comment): string {
       ? `https://www.reddit.com${permalink}`
       : `https://www.reddit.com`;
   }
+  if (comment.source === "hn") return hnItemUrl(parseId(comment.id).nativeId);
   const apId = comment.ext.source === "lemmy" ? comment.ext.apId : undefined;
   if (apId) return apId;
   let nativeId: string | undefined;

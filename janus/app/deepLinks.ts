@@ -1,8 +1,11 @@
 /**
- * Parse an incoming share URL (Reddit or Lemmy) into a navigable target. Pure
+ * Parse an incoming share URL (Reddit, Lemmy or Hacker News) into a navigable
+ * target. Pure
  * and source-aware so the shell can route a link tapped in another app — or the
  * app's own "open in Janus" — to the right screen across both networks.
  */
+
+import { parseHnUrl, type HnLink } from "../sources/hn/links";
 
 export type DeepLinkTarget =
   | {
@@ -40,7 +43,9 @@ export type DeepLinkTarget =
   /** `/r/<sub>/search?q=…`, common in stickies and rules. */
   | { kind: "search"; source: "reddit"; community: string; query?: string }
   | { kind: "user"; source: "reddit"; name: string }
-  | { kind: "user"; source: "lemmy"; instance: string; name: string };
+  | { kind: "user"; source: "lemmy"; instance: string; name: string }
+  /** A news.ycombinator.com page: `link` says which. */
+  | { kind: "hn"; source: "hn"; link: HnLink };
 
 const REDDIT_HOSTS = /(^|\.)reddit\.com$/i;
 const REDDIT_SHORT_HOST = /^(www\.)?redd\.it$/i;
@@ -143,6 +148,8 @@ export function parseShareUrl(raw: string): DeepLinkTarget | null {
   if (!parsed) return null;
   const { host, segments, query } = parsed;
 
+  const hn = parseHnUrl(raw);
+  if (hn) return { kind: "hn", source: "hn", link: hn };
   if (REDDIT_SHORT_HOST.test(host))
     return segments.length === 1 ? redditPost(segments) : null;
   if (REDDIT_HOSTS.test(host)) return parseRedditUrl(segments, query);

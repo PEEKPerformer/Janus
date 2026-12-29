@@ -22,6 +22,7 @@ import { buildId, parseId, type EntityKind, type JanusId } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Community } from "../core/model";
 import { directoryEntry } from "../sources/lemmy/instanceDirectory";
+import { hnId } from "../sources/hn/ids";
 
 const REDDIT_INSTANCE = "www.reddit.com";
 
@@ -134,8 +135,8 @@ function whenNavReady(
 }
 
 /**
- * Routes incoming Reddit/Lemmy share URLs (cold-start or while running) to the
- * right screen across both networks: posts (at the linked comment),
+ * Routes incoming Reddit/Lemmy/Hacker News share URLs (cold-start or while
+ * running) to the right screen across the networks: posts (at the linked comment),
  * communities, people, Reddit wikis and searches. Lemmy links use the
  * adapter's federation resolve, Reddit's `/s/` share links the adapter's
  * redirect lookup. A share link we recognise but can't resolve shows a toast
@@ -215,6 +216,39 @@ export function DeepLinkHandler({
           });
           return true;
       }
+    };
+
+    /** Open a Hacker News link: a thread (at a comment), a person, a section. */
+    const openHn = async (
+      { link }: Extract<DeepLinkTarget, { source: "hn" }>,
+      url: string,
+      push: Push,
+    ): Promise<boolean> => {
+      const hn = adaptersRef.current.manager.hn();
+      if (!hn) return false;
+      if (link.kind === "user") {
+        push("Profile", {
+          userId: hnId("user", link.name),
+          source: "hn",
+          handle: link.name,
+        });
+        return true;
+      }
+      if (link.kind === "section") {
+        push("Community", {
+          community: await hn.getCommunity(hnId("community", link.id)),
+        });
+        return true;
+      }
+      // The address doesn't say whether it's a post or a comment.
+      const found = await hn.resolveRemoteUrl(url);
+      const comment = found.kind === "comment";
+      if (comment && !found.postId) return false;
+      push("Post", {
+        post: await hn.getPost(comment ? found.postId! : found.id),
+        ...(comment ? { focusCommentId: found.id } : null),
+      });
+      return true;
     };
 
     /** Open a Lemmy link through one adapter; throws when it can't resolve. */
@@ -333,7 +367,9 @@ export function DeepLinkHandler({
         opened =
           target.source === "reddit"
             ? await openReddit(target, push)
-            : await openLemmy(target, url, push, tapped);
+            : target.source === "hn"
+              ? await openHn(target, url, push)
+              : await openLemmy(target, url, push, tapped);
       } catch {
         /* couldn't be loaded */
       }
