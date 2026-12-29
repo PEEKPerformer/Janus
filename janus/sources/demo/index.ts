@@ -95,6 +95,7 @@ interface Fix {
   stickied?: boolean;
   /** Explicit media (GIFs/videos) instead of a picsum still. */
   media?: MediaItem[];
+  spoiler?: boolean;
 }
 
 function demoPost(f: Fix): Post {
@@ -156,7 +157,7 @@ function demoPost(f: Fix): Post {
     commentCount: f.comments,
     saved: false,
     isNSFW: false,
-    isSpoiler: false,
+    isSpoiler: !!f.spoiler,
     isStickied: !!f.stickied,
     canModerate: false,
     isRemoved: false,
@@ -228,6 +229,22 @@ const demoVideo = (
   isNSFW: false,
 });
 
+const demoPicture = (
+  seed: string,
+  width: number,
+  height: number,
+  more: Partial<MediaItem> = {},
+): MediaItem => ({
+  kind: "image",
+  url: pic(seed, width, height),
+  thumbnailUrl: pic(seed, Math.round((width / height) * 240), 240),
+  width,
+  height,
+  aspectRatio: width / height,
+  isNSFW: false,
+  ...more,
+});
+
 export const DEMO_REDDIT_POSTS: Post[] = [
   demoPost({
     source: "reddit",
@@ -267,6 +284,45 @@ export const DEMO_REDDIT_POSTS: Post[] = [
     score: 32_000,
     comments: 89,
     thumbSeed: "meadow",
+  }),
+  // A gallery whose captions carry the story, in mixed shapes.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo7",
+    title: "Four days on the coast path, in order",
+    community: "hiking",
+    author: "touched_grass_once",
+    ageMs: 2.5 * HOUR,
+    score: 6_700,
+    comments: 152,
+    media: [
+      demoPicture("coastone", 1200, 1600, {
+        caption: "Day 1. Fog until noon, then this.",
+      }),
+      demoPicture("coasttwo", 1600, 1200, {
+        caption:
+          "Day 2. The tide table was right and I was wrong, so this is the long way round: nine extra miles, two farm dogs, one very good sandwich and a stile that has clearly been waiting years for somebody to trust it.",
+      }),
+      demoPicture("coastthree", 1600, 900, {
+        caption: "Day 3. The route, if you want it.",
+        linkUrl: "https://en.wikipedia.org/wiki/South_West_Coast_Path",
+      }),
+      demoPicture("coastfour", 1200, 1600),
+    ].map((m) => ({ ...m, kind: "gallery" as const })),
+  }),
+  // Much taller than a screen: the shape of a long screenshot.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo8",
+    title: "The whole cliff face in one stitched photo",
+    community: "geology",
+    author: "curious_penguin",
+    ageMs: 3.5 * HOUR,
+    score: 3_100,
+    comments: 77,
+    media: [demoPicture("cliffface", 900, 4500)],
   }),
   // Animated media for the gallery grid and the Reel (see DEMO_MEDIA).
   demoPost({
@@ -374,6 +430,24 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     score: 388,
     comments: 64,
     media: [demoVideo(DEMO_MEDIA.sintelMp4, "dragonsky")],
+  }),
+  demoPost({
+    source: "lemmy",
+    instance: "lemmy.world",
+    native: "9006",
+    title:
+      "The view from the last hut (spoiler if you're walking it this week)",
+    community: "hiking",
+    author: "openweb_enjoyer",
+    ageMs: 6.5 * HOUR,
+    score: 264,
+    comments: 31,
+    spoiler: true,
+    media: [
+      demoPicture("lasthut", 1200, 1600, {
+        alt: "A valley at dawn, seen from a doorway high above it",
+      }),
+    ],
   }),
   demoPost({
     source: "lemmy",

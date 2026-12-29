@@ -298,3 +298,20 @@ describe("demo data stays publishable", () => {
       expect([...DEMO_USERS, "thread_regular"]).toContain(name);
   });
 });
+
+describe("demo pictures", () => {
+  const all = [...DEMO_REDDIT_POSTS, ...DEMO_LEMMY_POSTS];
+  const some = (of: (m: Post["media"][number]) => unknown) =>
+    all.some((p) => p.media.some(of));
+
+  it("cover what the viewers draw: captions, links, alt text, a tall one", () => {
+    expect(
+      all.some((p) => p.media.filter((m) => m.kind === "gallery").length > 1),
+    ).toBe(true);
+    expect(some((m) => m.caption)).toBe(true);
+    expect(some((m) => m.linkUrl)).toBe(true);
+    expect(some((m) => m.alt)).toBe(true);
+    expect(some((m) => (m.aspectRatio ?? 1) < 0.3)).toBe(true);
+    expect(all.some((p) => p.isSpoiler && p.media.length)).toBe(true);
+  });
+});
