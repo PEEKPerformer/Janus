@@ -256,6 +256,29 @@ describe("ReelScreen", () => {
     });
   });
 
+  it("shows what the poster wrote about a slide, once it's uncovered", async () => {
+    const post: Post = {
+      ...imagePost,
+      isNSFW: true,
+      media: [
+        {
+          ...imagePost.media[0],
+          caption: "Before the storm",
+          linkUrl: "https://example.com/print",
+          alt: "A beach at dusk",
+        },
+      ],
+    };
+    renderReel({ posts: [post], postId: post.id });
+    expect(screen.queryByText("Before the storm")).toBeNull();
+    fireEvent.press(screen.getByLabelText("NSFW. Tap to reveal."));
+    expect(screen.getByText("Before the storm")).toBeTruthy();
+    expect(screen.getByLabelText("Open link: example.com")).toBeTruthy();
+    // The image is named by its description, not the post's title.
+    expect(screen.getByLabelText("A beach at dusk, image 1 of 1")).toBeTruthy();
+    await settle();
+  });
+
   it("is a live view over a registered session and syncs votes back", async () => {
     const unvoted: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([unvoted]);

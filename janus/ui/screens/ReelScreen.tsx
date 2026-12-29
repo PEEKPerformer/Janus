@@ -26,6 +26,7 @@ import { MEDIA_BLACK } from "../mediaColors";
 import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
+import type { JanusSettings } from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -65,6 +66,7 @@ import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
 import { JText } from "../components/JText";
+import { MediaCaption } from "../components/MediaCaption";
 import { showToast, ToastHost } from "../components/Toast";
 import { noteUsage, noteVote } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
@@ -94,6 +96,10 @@ export interface ReelSlide {
   poster?: string;
   /** Silent looping clip (Reddit gif-as-mp4): muted, no transport controls. */
   isGif?: boolean;
+  /** What the poster wrote about this one (see MediaItem). */
+  caption?: string;
+  linkUrl?: string;
+  alt?: string;
   isNSFW: boolean;
   isSpoiler: boolean;
 }
@@ -113,6 +119,7 @@ export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
       : isHttpUrl(m.thumbnailUrl)
         ? m.thumbnailUrl
         : undefined;
+    const words = { caption: m.caption, linkUrl: m.linkUrl, alt: m.alt };
     if (m.kind === "video") {
       const uri = isHttpUrl(m.hlsUrl)
         ? m.hlsUrl
@@ -126,6 +133,7 @@ export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
           fallbackUri: isHttpUrl(m.url) && m.url !== uri ? m.url : undefined,
           poster: thumb,
           isGif: m.isGif,
+          ...words,
           isNSFW: m.isNSFW || post.isNSFW,
           isSpoiler: post.isSpoiler,
         });
@@ -136,6 +144,7 @@ export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
           type: "image",
           uri,
           poster: thumb && thumb !== uri ? thumb : undefined,
+          ...words,
           isNSFW: m.isNSFW || post.isNSFW,
           isSpoiler: post.isSpoiler,
         });
@@ -531,6 +540,7 @@ function ReelPage({
 }) {
   const t = useTheme();
   const ink = t.colors.onMedia;
+  const { settings } = useSettings();
   const { width } = useWindowDimensions();
   const slides = useMemo(
     () =>
@@ -601,6 +611,9 @@ function ReelPage({
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   const sourceBadge = reelSourceTag(post);
   const current = slides[mediaIndex] ?? slides[0];
+  // A cover hides what was written about the picture too.
+  const covered =
+    !!current && !!coverOf(current, settings) && !revealed.has(mediaIndex);
 
   const onShare = () => {
     if (!current) return;
@@ -660,7 +673,7 @@ function ReelPage({
       width={width}
       height={height}
       active={active && i === mediaIndex}
-      label={`${post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
+      label={`${s.alt ?? post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
       revealed={revealed.has(i)}
@@ -812,91 +825,112 @@ function ReelPage({
         />
       </View>
 
-      {/* Bottom caption — community, title, meta. Tapping opens the post. */}
-      <Pressable
-        ref={captionRef}
-        onPress={onOpenPost}
-        accessibilityRole="button"
-        accessibilityLabel={
-          `${post.title}. ${post.community.handle} on ${sourceBadge}, ` +
-          `by ${post.author.handle}, ${spokenRelativeTime(post.createdAt)}`
-        }
-        accessibilityHint="Opens the post"
-        testID="reel-caption"
-        style={[
-          styles.caption,
-          styles.chrome,
-          {
-            bottom: bottomInset + 16,
-            // A36: a scrim so the caption reads over any image.
+      {/* What the poster wrote about this slide, then the post it's from. */}
+      <View
+        style={[styles.words, styles.chrome, { bottom: bottomInset + 16 }]}
+        pointerEvents="box-none"
+      >
+        <MediaCaption
+          key={mediaIndex}
+          caption={covered ? undefined : current?.caption?.trim()}
+          linkUrl={covered ? undefined : current?.linkUrl}
+          alt={covered ? undefined : current?.alt}
+          style={{ marginBottom: t.spacing.sm }}
+        />
+        {/* Bottom caption — community, title, meta. Tapping opens the post. */}
+        <Pressable
+          ref={captionRef}
+          onPress={onOpenPost}
+          accessibilityRole="button"
+          accessibilityLabel={
+            `${post.title}. ${post.community.handle} on ${sourceBadge}, ` +
+            `by ${post.author.handle}, ${spokenRelativeTime(post.createdAt)}`
+          }
+          accessibilityHint="Opens the post"
+          testID="reel-caption"
+          // A36: a scrim so the caption reads over any image.
+          style={{
             backgroundColor: t.colors.mediaScrim,
             borderRadius: t.radius.md,
             padding: t.spacing.sm,
-          },
-        ]}
-      >
-        <View style={styles.captionRow}>
-          {isHttpUrl(post.community.icon) ? (
-            <Image
-              source={{ uri: post.community.icon }}
-              style={[styles.commIcon, { borderColor: sourceColor }]}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.commIcon,
-                styles.commIconFallback,
-                {
-                  borderColor: sourceColor,
-                  backgroundColor: t.colors.mediaScrim,
-                },
-              ]}
-            >
-              <Ionicons
-                name={post.source === "reddit" ? "logo-reddit" : "planet"}
-                size={12}
-                color={sourceColor}
+          }}
+        >
+          <View style={styles.captionRow}>
+            {isHttpUrl(post.community.icon) ? (
+              <Image
+                source={{ uri: post.community.icon }}
+                style={[styles.commIcon, { borderColor: sourceColor }]}
+                contentFit="cover"
               />
+            ) : (
+              <View
+                style={[
+                  styles.commIcon,
+                  styles.commIconFallback,
+                  {
+                    borderColor: sourceColor,
+                    backgroundColor: t.colors.mediaScrim,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={post.source === "reddit" ? "logo-reddit" : "planet"}
+                  size={12}
+                  color={sourceColor}
+                />
+              </View>
+            )}
+            <Text
+              style={[t.type.label, styles.commHandle, { color: ink }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.5}
+            >
+              {nameBesideOrigin({
+                source: post.source,
+                handle: post.community.handle,
+              })}
+            </Text>
+            <View style={[styles.badge, { backgroundColor: sourceFill }]}>
+              <JText
+                variant="micro"
+                numberOfLines={1}
+                style={{ color: readableOn(sourceFill) }}
+              >
+                {sourceBadge}
+              </JText>
             </View>
-          )}
+          </View>
           <Text
-            style={[t.type.label, styles.commHandle, { color: ink }]}
+            style={[t.type.headline, styles.title, { color: ink }]}
+            numberOfLines={3}
+            maxFontSizeMultiplier={1.5}
+          >
+            {post.title}
+          </Text>
+          <Text
+            style={[t.type.small, styles.meta, { color: withAlpha(ink, 0.85) }]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.5}
           >
-            {nameBesideOrigin({
-              source: post.source,
-              handle: post.community.handle,
-            })}
+            {post.author.handle} · {relativeTime(post.createdAt)}
           </Text>
-          <View style={[styles.badge, { backgroundColor: sourceFill }]}>
-            <JText
-              variant="micro"
-              numberOfLines={1}
-              style={{ color: readableOn(sourceFill) }}
-            >
-              {sourceBadge}
-            </JText>
-          </View>
-        </View>
-        <Text
-          style={[t.type.headline, styles.title, { color: ink }]}
-          numberOfLines={3}
-          maxFontSizeMultiplier={1.5}
-        >
-          {post.title}
-        </Text>
-        <Text
-          style={[t.type.small, styles.meta, { color: withAlpha(ink, 0.85) }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.5}
-        >
-          {post.author.handle} · {relativeTime(post.createdAt)}
-        </Text>
-      </Pressable>
+        </Pressable>
+      </View>
     </View>
   );
+}
+
+/**
+ * What blurs a slide, if anything. The session-wide reveal toggle skips
+ * per-image taps for NSFW; spoilers follow Blur spoilers.
+ */
+function coverOf(
+  slide: ReelSlide,
+  settings: JanusSettings,
+): "NSFW" | "Spoiler" | null {
+  if (slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel)
+    return "NSFW";
+  return slide.isSpoiler && settings.blurSpoilers ? "Spoiler" : null;
 }
 
 function ReelMedia({
@@ -923,14 +957,9 @@ function ReelMedia({
 }) {
   const t = useTheme();
   const { settings } = useSettings();
-  // The session-wide reveal toggle skips per-image taps for NSFW; spoilers
-  // follow Blur spoilers. A single tap reveals just this slide.
-  const nsfwBlur =
-    slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel;
-  const spoilerBlur = slide.isSpoiler && settings.blurSpoilers;
-  const obscure = (nsfwBlur || spoilerBlur) && !revealed;
+  const cover = coverOf(slide, settings);
 
-  if (!obscure) {
+  if (!cover || revealed) {
     return (
       <View style={{ width, height }}>
         {slide.type === "video" ? (
@@ -960,12 +989,11 @@ function ReelMedia({
     );
   }
 
-  const what = nsfwBlur ? "NSFW" : "Spoiler";
   return (
     <Pressable
       onPress={onReveal}
       accessibilityRole="button"
-      accessibilityLabel={`${what}. Tap to reveal.`}
+      accessibilityLabel={`${cover}. Tap to reveal.`}
       style={{ width, height }}
     >
       {slide.type === "video" && !slide.poster ? (
@@ -987,7 +1015,7 @@ function ReelMedia({
       <View style={styles.nsfw} pointerEvents="none">
         <Ionicons name="eye-off" size={26} color={t.colors.onMedia} />
         <JText variant="label" tone="onMedia" style={styles.nsfwText}>
-          {what} · tap to reveal
+          {cover} · tap to reveal
         </JText>
       </View>
     </Pressable>
@@ -1276,7 +1304,7 @@ const styles = StyleSheet.create({
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 3,
   },
-  caption: {
+  words: {
     position: "absolute",
     left: 14,
     right: 70,
