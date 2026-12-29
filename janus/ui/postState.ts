@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import type { SourceAdapter } from "../core/adapter";
 import type { Post } from "../core/model";
@@ -7,8 +7,11 @@ import { isOffline } from "../app/offline";
 import { isSeen, subscribeSeen } from "../app/seenPosts";
 import {
   castPostVote,
+  hidePosts,
+  isPostHidden,
   setPostSaved,
   subscribeViewerPosts,
+  unhidePosts,
   viewerEntry,
   viewerPostsVersion,
   viewerStateOf,
@@ -114,4 +117,30 @@ export async function toggleSavePost(
   if (outcome.status === "failed")
     failed(next ? "Couldn't save — try again" : "Couldn't unsave — try again");
   return outcome;
+}
+
+/**
+ * Hide a post, and the copies folded into its card, from every feed on this
+ * device. Settings → Feed brings hidden posts back.
+ */
+export function hideFromFeeds(posts: readonly Post[]): void {
+  const ids = posts.map((p) => p.id);
+  hidePosts(ids);
+  showToast({
+    message: "Post hidden",
+    icon: "close-circle-outline",
+    action: { label: "Undo", onPress: () => unhidePosts(ids) },
+  });
+}
+
+/** `posts` without the ones you hid, live; the same array when none are. */
+export function useUnhidden(posts: Post[]): Post[] {
+  const version = useViewerPostsVersion();
+  return useMemo(
+    () =>
+      posts.some((p) => isPostHidden(p.id))
+        ? posts.filter((p) => !isPostHidden(p.id))
+        : posts,
+    [posts, version],
+  );
 }

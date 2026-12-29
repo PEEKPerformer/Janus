@@ -185,6 +185,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["reset", "seen", "opened"],
   },
   {
+    id: "feed.unhide",
+    label: "Show hidden posts again",
+    page: "feed",
+    keywords: ["unhide", "hide post", "restore", "reset"],
+  },
+  {
     id: "feed.crossposts",
     label: "Collapse cross-posts",
     page: "feed",

@@ -37,7 +37,12 @@ import { buildId } from "../../core/ids";
 import { hasSeenHint, markHintSeen, resetHints } from "../../app/hints";
 import * as aiLensReminder from "../../app/aiLensReminder";
 import { isReadLater } from "../../app/readLater";
-import { castPostVote } from "../../app/viewerPosts";
+import { isSeen } from "../../app/seenPosts";
+import {
+  castPostVote,
+  clearHiddenPosts,
+  hidePosts,
+} from "../../app/viewerPosts";
 import { ToastProvider } from "../components/Toast";
 import { setPangramState } from "../../app/pangramModel";
 import { aiQueue } from "../../app/aiLensQueue";
@@ -512,6 +517,63 @@ describe("FeedScreen — integration wiring", () => {
     expect(liveSettings.filters.mutedCommunities).toContain(
       posts[0].community.id,
     );
+  });
+
+  it("Hide post takes it out of the feed; Undo and Settings bring it back", async () => {
+    renderWithAdapters(
+      <ToastProvider>
+        {withSettings(<FeedScreen {...feedProps} />)}
+      </ToastProvider>,
+      { adapters: lemmyFeed(), initialSource: "lemmy" },
+    );
+    fireEvent(await screen.findByText("A local image post"), "longPress");
+    fireEvent.press(await screen.findByText("Hide post"));
+    await waitFor(() =>
+      expect(screen.queryByText("A local image post")).toBeNull(),
+    );
+    expect(screen.getByText("A federated link post")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Undo"));
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    act(() => hidePosts([posts[0].id]));
+    expect(screen.queryByText("A local image post")).toBeNull();
+    act(() => clearHiddenPosts());
+    expect(screen.getByText("A local image post")).toBeTruthy();
+  });
+
+  it("View opens the author's profile", async () => {
+    renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
+      adapters: lemmyFeed(),
+      initialSource: "lemmy",
+    });
+    fireEvent(await screen.findByText("A local image post"), "longPress");
+    fireEvent.press(await screen.findByText("View alice"));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Profile", {
+      userId: posts[0].author.id,
+      source: "lemmy",
+      handle: "alice",
+    });
+  });
+
+  it("Mark read as you scroll: a card that leaves past the top is read", async () => {
+    renderWithAdapters(
+      withSettings(<FeedScreen {...feedProps} />, { markReadOnScroll: true }),
+      { adapters: lemmyFeed(), initialSource: "lemmy" },
+    );
+    await screen.findByText("A local image post");
+    const list = screen.UNSAFE_getByType(FlashList as any);
+    const token = (index: number) => ({
+      item: list.props.data[index],
+      index,
+      isViewable: true,
+      key: "",
+      timestamp: 0,
+    });
+    act(() => {
+      list.props.onViewableItemsChanged({ viewableItems: [token(0)] });
+      list.props.onViewableItemsChanged({ viewableItems: [token(1)] });
+    });
+    expect(isSeen(posts[0].id)).toBe(true);
+    expect(isSeen(posts[1].id)).toBe(false);
   });
 
   it("opening a gallery cell registers a live reel session", async () => {

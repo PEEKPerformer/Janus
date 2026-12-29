@@ -10,6 +10,7 @@ import { PackingStrip } from "./feed/PackingStrip";
 import { ActionSheet } from "../components/ActionSheet";
 import { LemmyInstanceModal } from "../components/LemmyInstanceModal";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
+import { hideFromFeeds } from "../postState";
 import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
 
@@ -214,6 +215,19 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     muteUser: mutes.muteUser,
     openMultiPicker: multiPicker.openMultiPicker,
     onSeriesChanged: bumpSeriesVersion,
+    allowDownvote,
+    openAuthor: (p) =>
+      navigation.navigate("Profile", {
+        userId: p.author.id,
+        source: p.source,
+        handle: p.author.handle,
+      }),
+    hidePost: (p) =>
+      hideFromFeeds([
+        p,
+        ...(feedEntries.find((e) => e.post.id === p.id)?.companions ?? []),
+      ]),
+    showsVotes: view.viewMode === "list",
   });
 
   // ── Row + reel wiring ────────────────────────────────────────────────────

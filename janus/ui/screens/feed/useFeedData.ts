@@ -27,6 +27,7 @@ import type { Community, Multireddit, Post } from "../../../core/model";
 import type { TimeWindow } from "../../../core/capabilities";
 import type { Page, PageRequest } from "../../../core/pagination";
 import { noteServerPosts } from "../../../app/viewerPosts";
+import { useUnhidden } from "../../postState";
 import type { FeedAdapterContext } from "./types";
 
 export interface FeedDataInput {
@@ -256,7 +257,9 @@ export function useFeedData({
       canSwap,
     },
   );
-  return { ...feed, cacheKey, offlineFrom };
+  // Posts you hid from their menu are gone from every feed.
+  const items = useUnhidden(feed.items);
+  return { ...feed, items, cacheKey, offlineFrom };
 }
 
 /**
