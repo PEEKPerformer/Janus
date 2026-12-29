@@ -170,6 +170,7 @@ export async function runRead<T>(
 
   let first: unknown;
   let skipped: unknown;
+  let failedOnce = false;
   for (const seg of segments(tryList)) {
     if (plan.signal?.aborted) throw abortError();
     let answered: JsonHost | undefined;
@@ -200,6 +201,13 @@ export async function runRead<T>(
       // without holding it against this one.
       if (isUpstream(e) || serverFailed(e)) {
         first ??= e;
+        // A second route's 5xx is Reddit being down, not one service. The
+        // transport already retried each for some seconds, so asking the
+        // rest only keeps the reader waiting.
+        if (isServerError(e)) {
+          if (failedOnce) throw first;
+          failedOnce = true;
+        }
         continue;
       }
       if (!isRouteBlock(e)) throw e;
@@ -325,6 +333,14 @@ function hostsOf(
  */
 function serverFailed(e: unknown): boolean {
   return e instanceof NetworkError && e.status !== undefined;
+}
+
+/**
+ * A 5xx, or the app API timing out (its 504). Not a 410, which is one host
+ * closed for good, nor an answer that was only missing what was asked for.
+ */
+function isServerError(e: unknown): boolean {
+  return e instanceof NetworkError && (e.status ?? 0) >= 500;
 }
 
 function isHashDead(e: unknown): boolean {

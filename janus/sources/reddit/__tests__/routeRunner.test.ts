@@ -147,6 +147,36 @@ describe("runRead", () => {
     expect(isRouteCooling(ME.account, "user", "www")).toBe(false);
   });
 
+  it("a second route's server error ends the read: Reddit is down", async () => {
+    const down = new NetworkError("HTTP 503", 503);
+    const r = routes({
+      json: () => down,
+      gql: () => upstream(new NetworkError("HTTP 503", 503)),
+      page: () => "page",
+    });
+    await expect(
+      runRead(ME, { op: "user", json: r.json, gql: r.gql, page: r.page }),
+    ).rejects.toBe(down);
+    expect(r.tried()).toEqual(["www+oauth", "gql"]);
+  });
+
+  it("a closed host or an answer with nothing in it isn't Reddit being down", async () => {
+    for (const [json, gql] of [
+      [new NetworkError("HTTP 410", 410), new NetworkError("HTTP 502", 502)],
+      [new NetworkError("HTTP 503", 503), new ParseError("no new comments")],
+      [new ForbiddenError(), new NetworkError("HTTP 502", 502)],
+    ]) {
+      const r = routes({
+        json: (c) => (c.hosts?.includes("old") ? new ForbiddenError() : json),
+        gql: () => upstream(gql),
+        page: () => "page",
+      });
+      await expect(
+        runRead(ME, { op: "user", json: r.json, gql: r.gql, page: r.page }),
+      ).resolves.toBe("page");
+    }
+  });
+
   it("stops when the caller has gone", async () => {
     const ctl = new AbortController();
     const r = routes({
