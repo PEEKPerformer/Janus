@@ -16,11 +16,11 @@ export interface CommunitySearchState {
   results: Community[];
   /** A search for the current query is in flight. */
   loading: boolean;
-  /** Every source failed (nothing to show). */
+  /** Every source that goes out to look failed (nothing to show). */
   error?: string;
   /** Every source that couldn't be searched, a guest's Reddit included. */
   failures: SourceFailure[];
-  /** None of the sources could be searched. */
+  /** None of the sources could be searched, and nothing was found. */
   allFailed: boolean;
   retry: () => void;
   /**
@@ -230,6 +230,9 @@ export function useCommunitySearch(
     if (scope === "all" && hn) list.push(hn);
     return list;
   }, [manager, scope, accountVersion, hn]);
+  // Hacker News names its few lists from memory, offline too: its answer says
+  // nothing about whether the search got through.
+  const asked = sources.filter((s) => s.source !== "hn").length;
 
   useEffect(() => {
     const id = ++reqId.current;
@@ -286,7 +289,9 @@ export function useCommunitySearch(
         if (pending > 0) return;
         if (refused.length > 0) setFailures(refused);
         setError(
-          failed > 0 && failed + unavailable === sources.length
+          failed > 0 &&
+            failed + unavailable === asked &&
+            !lists.some((l) => l.length > 0)
             ? "Couldn't search communities. Check your connection."
             : undefined,
         );
@@ -324,7 +329,7 @@ export function useCommunitySearch(
       clearTimeout(timer);
       for (const c of controllers) c.abort();
     };
-  }, [q, active, sources, limit, debounceMs, attempt]);
+  }, [q, active, sources, asked, limit, debounceMs, attempt]);
 
   return {
     results,
@@ -333,7 +338,8 @@ export function useCommunitySearch(
     active,
     resultsQuery,
     failures,
-    allFailed: failures.length > 0 && failures.length === sources.length,
+    allFailed:
+      failures.length > 0 && failures.length === asked && results.length === 0,
     retry,
     hold,
   };

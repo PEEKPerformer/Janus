@@ -57,6 +57,7 @@ import {
   nameMatchTier,
   useCommunitySearch,
 } from "../useCommunitySearch";
+import { describeUnsearched } from "../feedFailures";
 import { localMatches, returnTarget, type LocalMatch } from "../drawerSearch";
 import { useJump, type JumpPlace } from "../jumpTo";
 import { useSearchField } from "../useSearchField";
@@ -750,6 +751,7 @@ function CommunityDrawerImpl({
     limit: 10,
     hn,
   });
+  const unsearched = describeUnsearched(remote.failures);
 
   // Origin chips (D7: ignored while a query is active; reset when stale).
   const chips = useMemo(() => buildOriginChips(subscriptions), [subscriptions]);
@@ -1386,7 +1388,10 @@ function CommunityDrawerImpl({
             out.push({
               type: "note",
               key: "remote-none",
-              text: remote.error ?? `No other communities match “${q}”.`,
+              text:
+                remote.error ??
+                unsearched ??
+                `No other communities match “${q}”.`,
             });
         } else {
           for (const r of others)
@@ -1573,6 +1578,7 @@ function CommunityDrawerImpl({
     remote.loading,
     remote.resultsQuery,
     remote.error,
+    unsearched,
     onOpenSearchScreen,
     isGuest,
     hasLemmy,
@@ -1599,7 +1605,7 @@ function CommunityDrawerImpl({
     const n = items.filter((i) => SEARCH_RESULT_TYPES.has(i.type)).length;
     if (n > 0) return `${n} ${n === 1 ? "result" : "results"}`;
     if (dest) return jumpLabel(dest);
-    return remote.error ?? `No communities match ${q}`;
+    return remote.error ?? unsearched ?? `No communities match ${q}`;
   }, [
     q,
     dest,
@@ -1608,6 +1614,7 @@ function CommunityDrawerImpl({
     remote.loading,
     remote.resultsQuery,
     remote.error,
+    unsearched,
   ]);
   useAnnounce(searchSummary, { delayMs: 500 });
   // Return can beat the transition that settles the typed text: settle it

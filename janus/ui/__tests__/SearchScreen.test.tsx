@@ -539,6 +539,53 @@ describe("SearchScreen", () => {
     expect(await screen.findByText("trendingcomm")).toBeTruthy();
   });
 
+  it("with Hacker News on, everyone else failing is still a failure", async () => {
+    const down = async () => {
+      throw new RateLimitError(30);
+    };
+    const others = {
+      getTrendingCommunities: down,
+      searchCommunities: down,
+    };
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        lemmy: others,
+        reddit: others,
+        hn: {
+          getTrendingCommunities: async () => [],
+          searchCommunities: async () => ({ items: [] }),
+        },
+      }),
+      initialScope: "all",
+    });
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(await screen.findByText("Couldn't load communities")).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText("Search"), "linux");
+    expect(await screen.findByText("Couldn't search")).toBeTruthy();
+    expect(screen.queryByText(/Hacker News only/)).toBeNull();
+    expect(screen.queryByText("No results")).toBeNull();
+  });
+
+  it("only names Hacker News as still showing when one of its lists is", async () => {
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: {
+          searchCommunities: async () => {
+            throw new RateLimitError(30);
+          },
+        },
+        lemmy: {
+          searchCommunities: async () => ({ items: [techCommunity as any] }),
+        },
+        hn: { searchCommunities: async () => ({ items: [] }) },
+      }),
+      initialScope: "all",
+    });
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    fireEvent.changeText(screen.getByLabelText("Search"), "tech");
+    expect(await screen.findByText(/Showing Lemmy only/)).toBeTruthy();
+  });
+
   it("post results act like the feed's: pictures, long press, your filters", async () => {
     mockNavigation.navigate.mockClear();
     const hidden = {

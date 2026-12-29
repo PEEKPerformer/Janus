@@ -11,14 +11,14 @@ import {
 import { ForbiddenError, NetworkError } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
 import { AdapterProvider } from "../AdapterContext";
-import { makeAdapters } from "./testUtils";
+import { makeAdapters, makeMockAdapter } from "./testUtils";
 import type { Community } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
 
 function com(
   id: string,
   dedupKey: string,
-  source: "reddit" | "lemmy",
+  source: "reddit" | "lemmy" | "hn",
   instance: string,
   handle: string,
   subscriberCount?: number,
@@ -157,6 +157,7 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
     reddit: (q: string, p: PageRequest) => Promise<Page<Community>>,
     lemmy: (q: string, p: PageRequest) => Promise<Page<Community>>,
     scope: "all" | "reddit" | "lemmy" = "all",
+    hn: SourceAdapter | null = null,
   ) {
     const adapters = makeAdapters({
       reddit: { searchCommunities: jest.fn(reddit) },
@@ -174,7 +175,7 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
       );
     const hook = renderHook(
       ({ q }: { q: string }) =>
-        useCommunitySearch(q, { debounceMs: 10, scope }),
+        useCommunitySearch(q, { debounceMs: 10, scope, hn }),
       { wrapper, initialProps: { q: "linux" } },
     );
     return { hook, adapters };
@@ -257,6 +258,31 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
     });
     expect(hook.result.current.loading).toBe(false);
     expect(hook.result.current.error).toMatch(/Couldn't search/);
+  });
+
+  it("Hacker News having no such list doesn't hide that the rest failed", async () => {
+    const down = async () => {
+      throw new NetworkError("offline");
+    };
+    const list = com("hn1", "hn1", "hn", "news.ycombinator.com", "Ask HN");
+    const run = async (items: Community[]) => {
+      const hn = makeMockAdapter("hn", {
+        searchCommunities: async () => ({ items }),
+      });
+      const { hook } = setup(down, down, "all", hn);
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+      return hook.result.current;
+    };
+    const none = await run([]);
+    expect(none.error).toMatch(/Couldn't search/);
+    expect(none.allFailed).toBe(true);
+    // One of its lists is still an answer.
+    const some = await run([list]);
+    expect(some.error).toBeUndefined();
+    expect(some.allFailed).toBe(false);
+    expect(some.results).toEqual([list]);
   });
 
   it("skips guest Reddit quietly when it refuses search (403)", async () => {

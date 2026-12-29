@@ -209,6 +209,20 @@ export function describePartialFailures(
   return `${head} ${tail}`;
 }
 
+/**
+ * "Couldn't search Reddit." under a search that found nothing: a source that
+ * couldn't be asked isn't one with no match. Undefined when all were asked,
+ * or only a guest's Reddit wasn't (it never is, so that's no news).
+ */
+export function describeUnsearched(
+  failures: SourceFailure[],
+): string | undefined {
+  const list = byName(failures.filter((f) => !isGuestRedditBlock(f)));
+  return list.length > 0
+    ? `Couldn't search ${joinNames(list.map(failureName))}.`
+    : undefined;
+}
+
 function joinNames(names: string[]): string {
   if (names.length <= 2) return names.join(" and ");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

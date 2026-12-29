@@ -355,14 +355,22 @@ export function SearchScreen({ navigation, route }: Props) {
     reported.current = q;
     report(
       communities.results.length,
-      communitySources.length,
+      // Hacker News having no such list doesn't make it "No results".
+      communities.allFailed
+        ? communities.failures.length
+        : communitySources.length,
       communities.failures,
     );
   }, [communitiesSettled, q]);
 
   // Before typing, the Communities tab is an Explore surface.
   const showTrending = effectiveScope === "communities" && !typed;
-  const trending = useTrending(sources, showTrending);
+  // Hacker News has no communities to trend: asking it would only hide that
+  // everyone else failed.
+  const trending = useTrending(
+    sources.filter((s) => s.source !== "hn"),
+    showTrending,
+  );
 
   // Text that already names a place ("u/spez", a pasted link) can go straight
   // there; so can a plain word read as what the tab is looking for, which
@@ -486,7 +494,14 @@ export function SearchScreen({ navigation, route }: Props) {
       : found.retry;
   const missing = new Set(failures.map((f) => f.key));
   const answering = (onCommunities && typed ? communitySources : sources)
-    .filter((s) => !missing.has(`${s.source}:${s.instance}`))
+    .filter(
+      (s) =>
+        !missing.has(`${s.source}:${s.instance}`) &&
+        // "Showing Hacker News only" needs one of its lists to be showing.
+        (!onCommunities ||
+          s.source !== "hn" ||
+          rows.some((r) => r.source === "hn")),
+    )
     .map((s) => s.source);
 
   const header = (

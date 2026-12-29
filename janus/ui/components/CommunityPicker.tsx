@@ -32,6 +32,7 @@ import { useHackerNews } from "../useHackerNews";
 import { HN_COMMUNITIES, HN_NAME } from "../../sources/hn";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import { describeUnsearched } from "../feedFailures";
 import { focusOn } from "../a11y";
 import { Button } from "./Button";
 import { CommunityRow, DrawerRow } from "./CommunityRow";
@@ -205,7 +206,11 @@ export function CommunityPicker({
           danger: true,
         });
       else if (!remote.loading)
-        out.push({ type: "note", key: "none", text: "No communities found." });
+        out.push({
+          type: "note",
+          key: "none",
+          text: describeUnsearched(remote.failures) ?? "No communities found.",
+        });
     } else if (!mine.length && !subs.loading) {
       out.push({
         type: "note",
@@ -229,6 +234,7 @@ export function CommunityPicker({
     remote.results,
     remote.loading,
     remote.error,
+    remote.failures,
     q,
     searching,
     tab,

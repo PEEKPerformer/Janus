@@ -364,6 +364,38 @@ describe("CommunityPicker", () => {
     expect(mlSearch).toHaveBeenCalled();
   });
 
+  it("says when a search didn't get through, not that nothing was found", async () => {
+    const down = async () => {
+      throw new Error("refused");
+    };
+    const pick = (lemmy: () => Promise<{ items: never[] }>) =>
+      renderWithAdapters(
+        <CommunityPicker
+          scope="all"
+          initialQuery="linux"
+          onSelect={() => {}}
+          onClose={() => {}}
+          toRead
+        />,
+        {
+          adapters: makeAdapters({
+            reddit: { searchCommunities: down },
+            lemmy: { searchCommunities: lemmy },
+            hn: { searchCommunities: async () => ({ items: [] }) },
+          }),
+        },
+      );
+    pick(down);
+    expect(
+      await screen.findByText(
+        "Couldn't search communities. Check your connection.",
+      ),
+    ).toBeTruthy();
+    screen.unmount();
+    pick(async () => ({ items: [] }));
+    expect(await screen.findByText("Couldn't search Reddit.")).toBeTruthy();
+  });
+
   it("pre-fills the search from initialQuery (D21)", async () => {
     const redditSearch = jest.fn(async () => ({ items: [redditCommunity] }));
     const adapters = makeAdapters({
