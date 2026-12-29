@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -801,36 +802,46 @@ export function SearchScreen({ navigation, route }: Props) {
           accessibilityRole="tablist"
           style={[styles.scopes, { borderBottomColor: t.colors.border }]}
         >
-          {SCOPES.map((s) => {
-            const active = s.id === scope;
-            return (
-              <Pressable
-                key={s.id}
-                onPress={() => setScope(s.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={s.label}
-                style={[
-                  styles.scopeTab,
-                  {
-                    borderBottomColor: active ? t.colors.accent : "transparent",
-                  },
-                ]}
-              >
-                <Text
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            // They're used with the keyboard up: a tap is for the tab.
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scopesScroll}
+          >
+            {SCOPES.map((s) => {
+              const active = s.id === scope;
+              return (
+                <Pressable
+                  key={s.id}
+                  onPress={() => setScope(s.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={s.label}
                   style={[
-                    t.type.meta,
+                    styles.scopeTab,
                     {
-                      color: active ? t.colors.text : t.colors.textTertiary,
-                      fontWeight: active ? "700" : "500",
+                      borderBottomColor: active
+                        ? t.colors.accent
+                        : "transparent",
                     },
                   ]}
                 >
-                  {s.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={[
+                      t.type.meta,
+                      {
+                        color: active ? t.colors.text : t.colors.textTertiary,
+                        fontWeight: active ? "700" : "500",
+                      },
+                    ]}
+                  >
+                    {s.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
       )}
 
@@ -1013,9 +1024,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  scopesScroll: { flexGrow: 1 },
+  // As wide as its label, sharing what's left over: with large text four
+  // equal ones broke "Communities" in two, so past the edge they scroll.
   scopeTab: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: "auto",
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
     paddingVertical: 10,
     borderBottomWidth: 2,
   },

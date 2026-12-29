@@ -1,5 +1,5 @@
 import React from "react";
-import { Keyboard, Text } from "react-native";
+import { Keyboard, ScrollView, StyleSheet, Text } from "react-native";
 import {
   act,
   render,
@@ -349,6 +349,26 @@ describe("SearchScreen", () => {
       expect(screen.queryByText("purring in a nsfw place")).toBeNull();
       expect(screen.getByText("2 NSFW comments hidden")).toBeTruthy();
     });
+  });
+
+  it("the tabs keep their labels whole, and scroll when they don't fit", () => {
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({}),
+      initialScope: "all",
+    });
+    const row = screen
+      .UNSAFE_getAllByType(ScrollView)
+      .find((v) => v.props.horizontal)!;
+    // The keyboard is up on arrival; it mustn't take a tab's first tap.
+    expect(row.props.keyboardShouldPersistTaps).toBe("handled");
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(4);
+    for (const tab of tabs)
+      expect(StyleSheet.flatten(tab.props.style)).toMatchObject({
+        flexShrink: 0,
+        flexBasis: "auto",
+        minHeight: 44,
+      });
   });
 
   it("opens a result on the first tap, with the keyboard still up", async () => {
