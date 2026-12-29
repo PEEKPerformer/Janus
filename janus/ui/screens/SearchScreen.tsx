@@ -5,7 +5,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
@@ -354,9 +361,15 @@ export function SearchScreen({ navigation, route }: Props) {
             ? "Search Reddit"
             : "Search Lemmy";
 
+  // Put the keyboard away first, or it's back up over the results on return.
+  const opening = (go: () => void) => () => {
+    Keyboard.dismiss();
+    go();
+  };
+
   const renderCommunity = (c: Community) => (
     <Pressable
-      onPress={() => navigation.push("Community", { community: c })}
+      onPress={opening(() => navigation.push("Community", { community: c }))}
       accessibilityRole="button"
       accessibilityLabel={`${c.handle}, ${spokenCount(c.subscriberCount)} members${
         unified ? `, ${c.source === "reddit" ? "Reddit" : "Lemmy"}` : ""
@@ -415,13 +428,13 @@ export function SearchScreen({ navigation, route }: Props) {
 
   const renderUser = (u: User) => (
     <Pressable
-      onPress={() =>
+      onPress={opening(() =>
         navigation.navigate("Profile", {
           userId: u.id,
           source: u.source,
           handle: u.handle,
-        })
-      }
+        }),
+      )}
       accessibilityRole="button"
       accessibilityLabel={`${u.handle}${
         u.postScore !== undefined
@@ -491,7 +504,9 @@ export function SearchScreen({ navigation, route }: Props) {
     return (
       <PostCard
         post={item as Post}
-        onPress={() => navigation.navigate("Post", { post: item as Post })}
+        onPress={opening(() =>
+          navigation.navigate("Post", { post: item as Post }),
+        )}
         onOpenCommunity={pushCommunity}
         compact
         showSource={unified}
@@ -561,7 +576,9 @@ export function SearchScreen({ navigation, route }: Props) {
                 setQuery(draft.current);
               }}
               testID="search-input"
-              autoFocus
+              // Opened with a query ("Search posts for …"): the results are
+              // the point, so don't cover them with the keyboard.
+              autoFocus={!initialQuery}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
@@ -765,6 +782,10 @@ export function SearchScreen({ navigation, route }: Props) {
           onScroll={odometer.onScroll}
           scrollEventThrottle={odometer.scrollEventThrottle}
           keyboardDismissMode="on-drag"
+          // Results land while the keyboard is up; by default the first tap
+          // on one only puts the keyboard away.
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           renderItem={renderItem}
           ListHeaderComponent={
             showTrending && trending.length > 0 ? (

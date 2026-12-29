@@ -1,5 +1,7 @@
 import React from "react";
+import { Keyboard } from "react-native";
 import { screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { FlashList } from "@shopify/flash-list";
 import { SearchScreen } from "../screens/SearchScreen";
 import { RateLimitError } from "../../core/errors";
 import {
@@ -130,6 +132,40 @@ describe("SearchScreen", () => {
         if (other !== tab) expect(screen.queryByText(text)).toBeNull();
       expect(await screen.findByText(row[tab])).toBeTruthy();
     }
+  });
+
+  it("opens a result on the first tap, with the keyboard still up", async () => {
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    const search = jest.fn(async () => ({ items: posts }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search } }),
+      initialScope: "lemmy",
+    });
+    expect(screen.getByTestId("search-input").props.autoFocus).toBe(true);
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    const row = await screen.findByText("A local image post");
+    // RN's default ("never") eats the first touch to hide the keyboard.
+    const list = screen.UNSAFE_getByType(FlashList);
+    expect(list.props.keyboardShouldPersistTaps).toBe("handled");
+    fireEvent.press(row);
+    expect(dismiss).toHaveBeenCalled();
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Post", {
+      post: posts[0],
+    });
+    dismiss.mockRestore();
+  });
+
+  it("opened with a query, shows its results without raising the keyboard", async () => {
+    const search = jest.fn(async () => ({ items: posts }));
+    renderWithAdapters(
+      <SearchScreen {...props} route={mockRoute({ query: "cats" }) as any} />,
+      {
+        adapters: makeAdapters({ lemmy: { search } }),
+        initialScope: "lemmy",
+      },
+    );
+    expect(screen.getByTestId("search-input").props.autoFocus).toBe(false);
+    expect(await screen.findByText("A local image post")).toBeTruthy();
   });
 
   it("shows trending communities in the Communities tab before typing", async () => {
