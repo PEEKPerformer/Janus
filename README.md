@@ -83,6 +83,10 @@ conversation across both networks at once.
   `technology@lemmy.world` (and vice-versa), from a curated map.
 - **Merged discussions** — every community's thread about the same content in one
   source-tagged, filterable view.
+- **Hacker News, to read** — its lists in the drawer, its threads, profiles and
+  search, and a "Discussed on Hacker News" line under link posts. No account,
+  so no voting or replying: a button opens the site for that. Mixing its front
+  page into the home feed is a switch, off by default.
 
 **Getting around**
 - **Onboarding** — a skippable, resumable first-run welcome: pick your
@@ -271,6 +275,11 @@ conversation across both networks at once.
 Janus has no server of its own. Accounts, drafts, caches, stats, AI Lens
 verdicts and learned Frequent communities stay on the device, and logging out
 clears an account's cached and learned data.
+
+While Hacker News is switched on (Settings → Accounts & Instances), opening a
+link post sends its address to Hacker News' public search
+([hn.algolia.com](https://hn.algolia.com)) to see whether it was discussed
+there. Posts marked NSFW are never looked up, and switching it off stops it.
 
 Usage analytics (PostHog) are **opt-in, in-app**: nothing is constructed or
 sent unless the user enables Settings → "Share usage analytics" (off by

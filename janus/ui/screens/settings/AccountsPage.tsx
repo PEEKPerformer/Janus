@@ -369,7 +369,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
 
-      <SettingsGroup footer="Read-only, no account needed: vote and reply on the site itself. A link to it opens in Janus either way.">
+      <SettingsGroup footer="Read-only, no account needed. While it's on, Janus looks up the links in posts you open, to say if they were discussed there.">
         <ToggleRow
           label="Hacker News"
           hint="In the community drawer and in search"
