@@ -9,7 +9,7 @@
  *   info.message   // "Slow down — try again in a minute"
  *   info.kind      // "rateLimit"
  *   info.retryable // whether a Retry button makes sense
- *   info.signIn    // true → offer a "Sign in" action (requestLogin(source))
+ *   info.signIn    // true → offer "Sign in" (requestLogin(source, instance))
  *
  * `writeErrorMessage(e, ctx)` is the string-only shorthand.
  */
@@ -52,7 +52,7 @@ export interface WriteErrorInfo {
   kind: WriteErrorKind;
   /** A Retry button makes sense (the same request may succeed). */
   retryable: boolean;
-  /** Offer "Sign in" (requestLogin(source)). */
+  /** Offer "Sign in" (requestLogin(source, instance)). */
   signIn: boolean;
 }
 

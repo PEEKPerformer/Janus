@@ -405,6 +405,7 @@ function CommunityDrawerImpl({
     accounts,
     accountVersion,
     requestLogin,
+    addLemmyAccount,
     adapterForEntity,
     lemmyAdapters,
     feedScope,
@@ -2123,7 +2124,9 @@ function CommunityDrawerImpl({
       <QuickSwitchSheet
         visible={switchOpen}
         onClose={() => setSwitchOpen(false)}
-        onAddAccount={(s) => choose(() => requestLogin(s))}
+        onAddAccount={(s) =>
+          choose(() => (s === "lemmy" ? addLemmyAccount() : requestLogin(s)))
+        }
         onOpenSettings={
           onOpenSettings ? () => choose(onOpenSettings) : undefined
         }

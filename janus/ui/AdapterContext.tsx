@@ -74,13 +74,20 @@ interface AdapterContextValue {
   feedScope: FeedScope;
   setFeedScope: (s: FeedScope) => void;
   loginSource: SourceKind | null;
-  /** Where a Lemmy sign-in was asked for; undefined lets the login choose. */
+  /** Where a Lemmy sign-in was asked for; undefined is the focused server. */
   loginInstance: string | undefined;
   /**
    * Open the login for a network. For Lemmy, `instance` opens it on that
    * server; nothing else about the app changes unless the login succeeds.
+   * Something refused for want of a session passes the server that refused:
+   * the password typed next goes to whichever one the login opens on.
    */
   requestLogin: (s: SourceKind, instance?: string) => void;
+  /**
+   * Open the Lemmy login to add an account: on the focused server, or on a
+   * listed one you're still a guest on when you're already signed in there.
+   */
+  addLemmyAccount: () => void;
   clearLogin: () => void;
   accountVersion: number;
   bumpAccountVersion: () => void;
@@ -245,6 +252,12 @@ export function AdapterProvider({
       loginSource: login?.source ?? null,
       loginInstance: login?.instance,
       requestLogin: (source, instance) => setLogin({ source, instance }),
+      addLemmyAccount: () => {
+        const guest = [lemmy, ...manager.lemmyAdapters()].find(
+          (a) => a?.account.isGuest,
+        );
+        setLogin({ source: "lemmy", instance: guest?.instance });
+      },
       clearLogin: () => setLogin(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),

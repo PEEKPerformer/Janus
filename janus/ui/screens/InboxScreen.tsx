@@ -819,7 +819,7 @@ export function InboxScreen({ navigation }: Props) {
                   label: "Sign in",
                   onPress: () => {
                     setReplyTo(null);
-                    requestLogin(replyTo.source);
+                    requestLogin(replyTo.source, replyTo.instance);
                   },
                 }
               : undefined

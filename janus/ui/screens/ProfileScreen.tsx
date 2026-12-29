@@ -1000,7 +1000,10 @@ export function ProfileScreen({ route, navigation }: Props) {
           error={dmError?.message}
           errorAction={
             dmError?.signIn
-              ? { label: "Sign in", onPress: () => requestLogin(source) }
+              ? {
+                  label: "Sign in",
+                  onPress: () => requestLogin(source, adapter.instance),
+                }
               : undefined
           }
           source={source}

@@ -135,7 +135,7 @@ export function PostScreen({ route, navigation }: Props) {
     embedded = false,
     companions = NO_COMPANIONS,
   } = route.params;
-  const { adapters, adapterForEntity, requestLogin } = useAdapters();
+  const { adapters, adapterForEntity, requestLogin: openLogin } = useAdapters();
   // A post from Reddit's search page is only a title, counts and a thumbnail
   // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
   // show it in place. Offline or on failure the partial stays.
@@ -179,6 +179,12 @@ export function PostScreen({ route, navigation }: Props) {
   }, [adapterForEntity, adapters, post.source, post.instance]);
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
+  // Every "Sign in" here is for this post, so it opens on this post's server:
+  // an account on another one can't vote or comment through this adapter.
+  const requestLogin = useCallback(
+    (source: Post["source"]) => openLogin(source, adapter.instance),
+    [openLogin, adapter.instance],
+  );
 
   // Some instances (Hexbear) disable downvotes — hide the down arrow there.
   const downvotes = useAsync(

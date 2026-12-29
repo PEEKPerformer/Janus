@@ -50,6 +50,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     redditAccounts,
     lemmyAdapters,
     requestLogin,
+    addLemmyAccount,
     bumpAccountVersion,
   } = useAdapters();
   const { switchTo, busy: switching } = useRedditSwitch();
@@ -401,7 +402,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           title="Sign in to Lemmy…"
           icon="log-in-outline"
           accessibilityLabel="Add a Lemmy account"
-          onPress={() => requestLogin("lemmy")}
+          onPress={addLemmyAccount}
           testID="add-lemmy-account"
         />
       </SettingsGroup>

@@ -168,28 +168,21 @@ export function LoginHost() {
 
 /**
  * The Lemmy login: on the server it was asked for, else the one you browse
- * from, or a guest one when you're already signed in there. The server picked
- * in the login stays here until the login succeeds: it goes through an
- * adapter that is in no list (adapterForEntity), so closing the login leaves
- * your feeds and the focused instance as they were.
+ * from. The server picked in the login stays here until the login succeeds:
+ * it goes through an adapter that is in no list (adapterForEntity), so
+ * closing the login leaves your feeds and the focused instance as they were.
  */
 function LemmyLoginHost() {
   const {
     loginInstance,
     adapters,
-    lemmyAdapters,
     manager,
     clearLogin,
     bumpAccountVersion,
     changeLemmyInstance,
   } = useAdapters();
   const [instance, setInstance] = useState(
-    () =>
-      loginInstance ??
-      (adapters.lemmy.account.isGuest
-        ? undefined
-        : lemmyAdapters.find((a) => a.account.isGuest)?.instance) ??
-      adapters.lemmy.instance,
+    loginInstance ?? adapters.lemmy.instance,
   );
   const adapter = manager.adapterForEntity({ source: "lemmy", instance });
   return (
