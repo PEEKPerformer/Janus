@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Share } from "react-native";
+import { Alert } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Post } from "../../../core/model";
@@ -24,6 +24,7 @@ import {
   toastSignIn,
   toastSuccess,
 } from "./feedback";
+import { shareLink } from "../../present";
 
 /**
  * Post-level actions: vote and save (shared with every list through
@@ -123,11 +124,7 @@ export function usePostActions({
 
   const share = useCallback(async () => {
     const url = postShareUrl(post);
-    try {
-      await Share.share({ url, message: `${post.title}\n${url}` });
-    } catch {
-      /* user dismissed the share sheet */
-    }
+    await shareLink({ url, message: `${post.title}\n${url}` });
   }, [post]);
   const copyLink = useCallback(() => {
     void Clipboard.setStringAsync(postShareUrl(post)).then(() =>

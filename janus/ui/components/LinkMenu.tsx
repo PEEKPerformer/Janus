@@ -4,12 +4,13 @@
  * screen that mounts a {@link LinkMenuHost} gets the design-system sheet.
  */
 import React, { useEffect, useState } from "react";
-import { ActionSheetIOS, Share } from "react-native";
+import { ActionSheetIOS } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { isHttpUrl, openExternal, openLink } from "../links";
 import { playHaptic } from "../haptics";
 import { ActionSheet } from "./ActionSheet";
 import { showToast } from "./Toast";
+import { shareLink } from "../present";
 
 type LinkMenuOpener = (url: string) => void;
 /** Mounted hosts, oldest first; the newest one handles the long-press. */
@@ -72,7 +73,7 @@ function actionsFor(url: string): LinkAction[] {
     {
       label: "Share link",
       icon: "share-outline",
-      run: () => void Share.share({ url, message: url }).catch(() => {}),
+      run: () => void shareLink({ url, message: url }),
     },
   ];
 }

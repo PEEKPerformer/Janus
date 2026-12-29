@@ -1,5 +1,6 @@
 import type { JanusFile } from "../core/adapter";
 import { imageExtension } from "./imageTypes";
+import { present } from "./present";
 
 /** A picked photo, with its size so a preview can take its shape. */
 export interface LibraryImage extends JanusFile {
@@ -28,20 +29,22 @@ const nativePicker = (): NativePicker =>
  */
 async function launch(limit: number): Promise<LibraryImage[]> {
   const ImagePicker = nativePicker();
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ["images"],
-    quality: 0.8,
-    // The camera's own format is HEIC, which Reddit and some Lemmy servers
-    // don't take. `quality` doesn't convert it (the picker returns HEIC data
-    // as it is); Compatible makes iOS hand over a JPEG.
-    preferredAssetRepresentationMode:
-      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-    ...(limit > 1 && {
-      allowsMultipleSelection: true,
-      selectionLimit: limit,
-      orderedSelection: true,
+  const result = await present(() =>
+    ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.8,
+      // The camera's own format is HEIC, which Reddit and some Lemmy servers
+      // don't take. `quality` doesn't convert it (the picker returns HEIC data
+      // as it is); Compatible makes iOS hand over a JPEG.
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      ...(limit > 1 && {
+        allowsMultipleSelection: true,
+        selectionLimit: limit,
+        orderedSelection: true,
+      }),
     }),
-  });
+  );
   if (result.canceled) return [];
   return (result.assets ?? []).slice(0, limit).map((asset) => {
     const mimeType = asset.mimeType ?? "image/jpeg";

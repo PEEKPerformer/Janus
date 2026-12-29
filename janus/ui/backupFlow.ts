@@ -11,6 +11,7 @@ import {
 } from "../app/backup";
 import type { JanusSettings } from "../app/settingsStore";
 import { showToast } from "./components/Toast";
+import { present } from "./present";
 
 /**
  * Backing up and restoring, from the screens' side (app/backup.ts knows what's
@@ -45,7 +46,11 @@ const warn = (message: string) =>
  * Write a backup and offer it to the share sheet. False when it couldn't be
  * made or shared.
  */
-export async function shareBackup(settings: JanusSettings): Promise<boolean> {
+export async function shareBackup(
+  settings: JanusSettings,
+  /** The file is made: what's left is up to you and the share sheet. */
+  onReady?: () => void,
+): Promise<boolean> {
   try {
     if (!(await Sharing.isAvailableAsync())) return false;
     const now = new Date();
@@ -55,6 +60,7 @@ export async function shareBackup(settings: JanusSettings): Promise<boolean> {
     });
     const file = new File(Paths.cache, backupFileName(now));
     file.write(text);
+    onReady?.();
     await Sharing.shareAsync(file.uri, {
       mimeType: "application/json",
       UTI: "public.json",
@@ -97,7 +103,7 @@ export async function pickBackup(): Promise<void> {
   let uri: string;
   try {
     // Any file: a backup sent through another app may not look like JSON.
-    const picked = await File.pickFileAsync();
+    const picked = await present(() => File.pickFileAsync());
     uri = (Array.isArray(picked) ? picked[0] : picked).uri;
   } catch (e) {
     if (!/cancel/i.test(String(e))) warn("Couldn't open Files");

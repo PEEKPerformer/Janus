@@ -86,7 +86,9 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
 
   const backUp = async () => {
     setBackingUp(true);
-    const ok = await shareBackup(settings);
+    // Busy only while the file is made: "Save to Files" can leave iOS's share
+    // sheet without a word, and the row would spin until you left the page.
+    const ok = await shareBackup(settings, () => setBackingUp(false));
     setBackingUp(false);
     if (!ok)
       showToast({

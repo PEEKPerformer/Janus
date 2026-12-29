@@ -5,7 +5,6 @@ import {
   Linking,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   View,
@@ -92,6 +91,7 @@ import { noteUsage } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
 import { useScreenFocused } from "./post/useLiveThread";
 import { sourceFill as fillOf, sourceIcon, sourceTint } from "../sourceLook";
+import { shareLink } from "../present";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -690,7 +690,7 @@ function ReelPage({
           });
       });
     // A raw mp4/HLS URL is useless to share; share the post itself.
-    else void Share.share({ url: postShareUrl(post) }).catch(() => {});
+    else void shareLink({ url: postShareUrl(post) });
   };
   const onDownload = async () => {
     if (current?.type !== "image" || saveState === "saving") return;

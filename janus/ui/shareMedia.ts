@@ -6,6 +6,7 @@ import * as MediaLibrary from "expo-media-library";
 import { isOffline } from "../app/offline";
 import { packImageFileUri } from "../app/packImages";
 import { urlHash } from "./imageAspectCache";
+import { present } from "./present";
 
 type ImageExt = "jpg" | "png" | "gif" | "webp" | "avif" | "heic";
 
@@ -108,10 +109,12 @@ export async function shareImage(url: string): Promise<boolean> {
     if (!url || !(await Sharing.isAvailableAsync())) return false;
     const file = await localFileFor(url);
     if (!file) return false;
-    await Sharing.shareAsync(file.uri, {
-      mimeType: file.ext ? MIME[file.ext] : "image/*",
-      UTI: "public.image",
-    });
+    await present(() =>
+      Sharing.shareAsync(file.uri, {
+        mimeType: file.ext ? MIME[file.ext] : "image/*",
+        UTI: "public.image",
+      }),
+    );
     return true;
   } catch {
     return false;

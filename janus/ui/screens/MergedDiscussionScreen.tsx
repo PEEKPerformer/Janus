@@ -5,13 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import {
-  Pressable,
-  RefreshControl,
-  Share,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -50,6 +44,7 @@ import { commentShareUrl } from "../links";
 import { ActionSheet } from "../components/ActionSheet";
 import { toastRefreshFailed } from "./post/feedback";
 import { FoldRow, useFoldMotion } from "./post/foldMotion";
+import { shareLink } from "../present";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MergedDiscussion">;
 
@@ -459,7 +454,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
                   icon: "share-outline",
                   onPress: () => {
                     const url = commentShareUrl(menuComment);
-                    void Share.share({ url, message: url }).catch(() => {});
+                    void shareLink({ url, message: url });
                   },
                 },
               ]

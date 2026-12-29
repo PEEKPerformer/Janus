@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Share } from "react-native";
+
 import * as Clipboard from "expo-clipboard";
 
 import { useHintSeen } from "../../hooks";
@@ -27,6 +27,7 @@ import { Vote } from "../../../core/vote";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community, Post } from "../../../core/model";
 import type { AdapterForEntity } from "./types";
+import { shareLink } from "../../present";
 
 /**
  * The long-press menu over a post. What you do most leads (vote, save), then
@@ -137,10 +138,7 @@ export function usePostMenu({
       {
         label: "Share",
         icon: "share-outline",
-        onPress: () =>
-          void Share.share({ url, message: `${p.title}\n${url}` }).catch(
-            () => {},
-          ),
+        onPress: () => void shareLink({ url, message: `${p.title}\n${url}` }),
       },
       {
         label: "Copy link",

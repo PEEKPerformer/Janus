@@ -1,5 +1,3 @@
-import { Share } from "react-native";
-
 import type { ActionItem } from "../../components/ActionSheet";
 import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
@@ -10,6 +8,7 @@ import { communityShareUrl, MODE_LABELS } from "./constants";
 import type { FeedRouteCaps } from "./feedRoute";
 import type { MuteFn } from "./useMuteActions";
 import type { FeedNavigation, Layout } from "./types";
+import { shareLink } from "../../present";
 
 export interface MoreMenuInput {
   caps: FeedRouteCaps;
@@ -105,7 +104,7 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
       icon: "share-outline",
       onPress: () => {
         const url = communityShareUrl(c);
-        void Share.share({ url, message: url }).catch(() => {});
+        void shareLink({ url, message: url });
       },
     });
     if (

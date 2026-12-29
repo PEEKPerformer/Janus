@@ -7,6 +7,7 @@ import { absoluteLinkUrl, parseShareUrl } from "../app/deepLinks";
 import { directImageUrl } from "./imageUrls";
 import { openImageViewer } from "./imageViewer";
 import { hideToast, showToast } from "./components/Toast";
+import { present } from "./present";
 
 /**
  * Open an external URL safely. Post/comment bodies are untrusted, so we
@@ -146,10 +147,12 @@ export async function openExternal(
   try {
     // mailto: and other non-http schemes always hand off to the OS.
     if (prefs.linkHandling === "in-app" && HTTP_SCHEME.test(target)) {
-      await WebBrowser.openBrowserAsync(target, {
-        readerMode: prefs.readerMode,
-        enableBarCollapsing: true,
-      });
+      await present(() =>
+        WebBrowser.openBrowserAsync(target, {
+          readerMode: prefs.readerMode,
+          enableBarCollapsing: true,
+        }),
+      );
       return true;
     }
     // Browser mode with a specific browser: open its scheme directly and fall

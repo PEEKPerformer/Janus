@@ -62,6 +62,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { JText } from "./JText";
 import { useTheme } from "../theme";
 import { DURATION, SPRING } from "../motion";
+import { noteSheetClosed } from "../present";
 import { useKeyboardOffset } from "../useKeyboardHeight";
 import { useLayoutClass } from "../layout";
 import { focusOn } from "../a11y";
@@ -162,6 +163,8 @@ export function Sheet({
   useEffect(() => {
     if (!mounted && dismissPending.current) {
       dismissPending.current = false;
+      // iOS is still taking the modal down: a system screen waits for it.
+      noteSheetClosed();
       dismissedRef.current?.();
     }
   }, [mounted]);

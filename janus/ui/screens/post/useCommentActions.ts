@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Alert, Share } from "react-native";
+import { Alert } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import type { SourceAdapter, RecoveredComment } from "../../../core/adapter";
 import type { Comment, Post, RichText } from "../../../core/model";
@@ -24,6 +24,7 @@ import { openReportFor } from "../../reportFlow";
 import { markdownToCopyText } from "../../components/Markdown";
 import { toastFailed, toastSignIn, toastSuccess } from "./feedback";
 import { noteUsage, noteVote } from "../../../app/usageStats";
+import { shareLink } from "../../present";
 
 function setToggled<T>(prev: Set<T>, id: T, on: boolean): Set<T> {
   const next = new Set(prev);
@@ -273,7 +274,7 @@ export function useCommentActions({
   );
   const share = useCallback((c: Comment) => {
     const url = commentShareUrl(c);
-    void Share.share({ url, message: url }).catch(() => {});
+    void shareLink({ url, message: url });
   }, []);
   const copy = useCallback(
     (c: Comment) => {
