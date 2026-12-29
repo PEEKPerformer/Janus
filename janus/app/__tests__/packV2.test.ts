@@ -765,7 +765,7 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
       deps(reddit, adapter("lemmy"), {
         feedSortFor: async () => "top",
         topTimeWindow: "week",
-        feedWindowFor: async (id) => remembered[id],
+        feedWindowFor: async (id: string) => remembered[id],
       }),
     );
     expect(

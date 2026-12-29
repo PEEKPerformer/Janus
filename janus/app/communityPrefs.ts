@@ -12,7 +12,8 @@ import { TIME_WINDOWS, type TimeWindow } from "../core/capabilities";
  * - `postWindow`: the time range picked with a windowed post sort (Top · All
  *   time); it outlives a switch to an unwindowed one.
  * - `view`: list vs gallery, written when the user toggles the feed view inside
- *   a community; overrides settings.defaultFeedView there.
+ *   a community; overrides settings.defaultFeedView there. Custom feeds and
+ *   multireddits remember theirs here too, under `group:<id>` / `multi:<id>`.
  * - `galleryOffered`: the one-time "Mostly images here — View as gallery"
  *   suggestion was shown (accepted or dismissed) for this community.
  *

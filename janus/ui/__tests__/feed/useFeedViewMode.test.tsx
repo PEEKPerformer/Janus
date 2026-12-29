@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
 import { useFeedViewMode } from "../../screens/feed/useFeedViewMode";
@@ -7,6 +8,7 @@ import {
   setCommunityView,
 } from "../../../app/communityPrefs";
 import type { JanusSettings } from "../../../app/settingsStore";
+import type { SettingsPatch } from "../../SettingsContext";
 import type { Community } from "../../../core/model";
 import { settle } from "../testUtils";
 
@@ -14,15 +16,26 @@ const community = { id: "lemmy:lemmy.world:community:7" } as Community;
 
 type P = {
   community: Community | null;
+  feedKey?: `group:${string}` | `multi:${string}`;
   postLayout: JanusSettings["postLayout"];
   defaultFeedView: JanusSettings["defaultFeedView"];
 };
 
-function setup(initial: P) {
+function setup(initial: P, homeFeedView: JanusSettings["homeFeedView"] = null) {
   const set = jest.fn();
-  const hook = renderHook((p: P) => useFeedViewMode({ ...p, set }), {
-    initialProps: initial,
-  });
+  // Home's choice is a setting: play its store, the rest stays a prop.
+  const hook = renderHook(
+    (p: P) => {
+      const [home, setHome] = useState(homeFeedView);
+      const write = useCallback((patch: SettingsPatch) => {
+        set(patch);
+        const v = (patch as Partial<JanusSettings>).homeFeedView;
+        if (v !== undefined) setHome(v);
+      }, []);
+      return useFeedViewMode({ ...p, homeFeedView: home, set: write });
+    },
+    { initialProps: initial },
+  );
   return { ...hook, set };
 }
 
@@ -44,6 +57,47 @@ describe("useFeedViewMode", () => {
     });
     expect(result.current.viewMode).toBe("gallery");
     expect(result.current.layout).toBe("gallery");
+    await settle();
+  });
+
+  it("home remembers its own choice, over the default", async () => {
+    const props: P = {
+      community: null,
+      postLayout: "compact",
+      defaultFeedView: "list",
+    };
+    const { result, set } = setup(props);
+    act(() => result.current.chooseLayout("gallery"));
+    expect(set).toHaveBeenCalledWith({ homeFeedView: "gallery" });
+    expect(result.current.viewMode).toBe("gallery");
+    // The next launch: right from the first render.
+    expect(setup(props, "gallery").result.current.viewMode).toBe("gallery");
+    await settle();
+  });
+
+  it("a multireddit's choice is its own: home and other feeds keep theirs", async () => {
+    const home: P = {
+      community: null,
+      postLayout: "compact",
+      defaultFeedView: "list",
+    };
+    const pics: P = { ...home, feedKey: "multi:pics" };
+    const { result, rerender, set } = setup(pics);
+    await settle();
+    act(() => result.current.chooseLayout("gallery"));
+    expect(result.current.viewMode).toBe("gallery");
+    expect(set).not.toHaveBeenCalled();
+    rerender(home);
+    expect(result.current.viewMode).toBe("list");
+    rerender({ ...home, feedKey: "group:news" });
+    expect(result.current.viewMode).toBe("list");
+    rerender(pics);
+    expect(result.current.viewMode).toBe("gallery");
+    await waitFor(async () =>
+      expect(await getCommunityView("multi:pics")).toBe("gallery"),
+    );
+    // Another screen, straight away.
+    expect(setup(pics).result.current.viewMode).toBe("gallery");
     await settle();
   });
 

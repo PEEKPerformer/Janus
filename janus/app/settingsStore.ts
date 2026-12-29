@@ -114,8 +114,14 @@ export interface JanusSettings {
    * rest of the app session (ui/mediaAudio.ts).
    */
   reelStartsMuted: boolean;
-  /** Global default for list vs gallery (a community's own choice wins). */
+  /** Global default for list vs gallery (a feed's own choice wins). */
   defaultFeedView: FeedView;
+  /**
+   * The home feed's own choice, made in its ⋯ menu; null follows
+   * `defaultFeedView`. Kept here, not with the other feeds' (communityPrefs),
+   * because home paints first and settings are read synchronously.
+   */
+  homeFeedView: FeedView | null;
   // Feed behaviour
   defaultFeed: FeedMode;
   feedMix: FeedMix;
@@ -217,6 +223,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   autoplayVideo: false,
   reelStartsMuted: false,
   defaultFeedView: "list",
+  homeFeedView: null,
   defaultFeed: "subscribed",
   feedMix: "balanced",
   defaultScope: "all",
@@ -376,6 +383,10 @@ export function coerceSettings(raw: unknown): JanusSettings {
       ["list", "gallery"] as const,
       "list",
     ),
+    homeFeedView:
+      o.homeFeedView === "list" || o.homeFeedView === "gallery"
+        ? o.homeFeedView
+        : null,
     defaultFeed: oneOf(
       o.defaultFeed,
       ["subscribed", "all", "local"] as const,

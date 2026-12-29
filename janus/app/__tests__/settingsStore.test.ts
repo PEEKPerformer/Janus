@@ -106,6 +106,12 @@ describe("coerceSettings", () => {
     expect(coerceSettings({ defaultFeedView: "grid" }).defaultFeedView).toBe(
       "list",
     );
+    // Home's own choice: unset (or nonsense) follows the default.
+    expect(coerceSettings({}).homeFeedView).toBeNull();
+    expect(coerceSettings({ homeFeedView: "grid" }).homeFeedView).toBeNull();
+    expect(coerceSettings({ homeFeedView: "gallery" }).homeFeedView).toBe(
+      "gallery",
+    );
   });
 
   it("keeps mute labels only for ids that are still muted", () => {

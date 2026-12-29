@@ -133,7 +133,7 @@ describe("FeedScreen", () => {
     const adapters = makeAdapters({
       lemmy: { getFeed: async () => ({ items: posts, nextCursor: "c2" }) },
     });
-    renderWithAdapters(<FeedScreen {...feedProps} />, {
+    renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
       adapters,
       initialSource: "lemmy",
     });
@@ -143,6 +143,9 @@ describe("FeedScreen", () => {
     expect(
       await screen.findByLabelText(/image post: A local image post/),
     ).toBeTruthy();
+    // Home's own choice, kept for the next launch; the default is untouched.
+    expect(liveSettings.homeFeedView).toBe("gallery");
+    expect(liveSettings.defaultFeedView).toBe("list");
   });
 
   it("shows a graceful error state with retry when the feed fails", async () => {
@@ -278,7 +281,7 @@ describe("FeedScreen", () => {
     const adapters = makeAdapters({
       lemmy: { getFeed: async () => ({ items: posts, nextCursor: undefined }) },
     });
-    renderWithAdapters(<FeedScreen {...feedProps} />, {
+    renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
       adapters,
       initialSource: "lemmy",
     });

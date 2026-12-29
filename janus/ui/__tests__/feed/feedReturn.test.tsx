@@ -82,8 +82,9 @@ const cacheOpts = (
 
 describe("useFeed.catchUp", () => {
   it("refetches page 1 only once it's older than freshMs", async () => {
+    let page = 0;
     const fetchPage = jest.fn(async (_: PageRequest) => ({
-      items: [item(`p${fetchPage.mock.calls.length}`)],
+      items: [item(`p${++page}`)],
     }));
     const { result } = renderHook(() =>
       useFeed(fetchPage, ["k"], undefined, cacheOpts()),

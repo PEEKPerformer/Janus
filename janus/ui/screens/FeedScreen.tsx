@@ -126,8 +126,15 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // List vs gallery (G10) + card density; the ⋯ Layout choice writes them.
   const view = useFeedViewMode({
     community,
+    // The selected group, not a guest's starter home (that one IS home).
+    feedKey: multi
+      ? `multi:${multi.id}`
+      : sel.group
+        ? `group:${sel.group.id}`
+        : undefined,
     postLayout: settings.postLayout,
     defaultFeedView: settings.defaultFeedView,
+    homeFeedView: settings.homeFeedView,
     set,
   });
   // Opening a post: the iPad detail pane, or a pushed Post screen. The grid

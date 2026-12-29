@@ -523,6 +523,8 @@ describe("Appearance", () => {
     expect(current.fontScale).toBe(1.1);
     fireEvent.press(screen.getByLabelText("Default feed view: Gallery"));
     expect(current.defaultFeedView).toBe("gallery");
+    // Home stops following what its own menu said earlier.
+    expect(current.homeFeedView).toBeNull();
     // Split view is iPad-only (S21).
     expect(screen.queryByText("Split view")).toBeNull();
   });
