@@ -96,6 +96,26 @@ describe("SettingsScreen (root)", () => {
     });
   });
 
+  it("opens Plane Mode at the row a result names, and says it's there", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "cellular");
+    expect(screen.getByText("Plane Mode")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("settings-result-plane.cellular"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("PlaneMode", {
+      highlight: "Refresh on cellular",
+    });
+  });
+
+  it("points at a row by the name its page gives it", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "reset swi");
+    fireEvent.press(screen.getByLabelText("Reset swipe actions"));
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "gestures",
+      highlight: "Reset to defaults",
+    });
+  });
+
   it("says so when nothing matches, and clears", async () => {
     await renderRoot();
     fireEvent.changeText(screen.getByLabelText("Search settings"), "zzqx");

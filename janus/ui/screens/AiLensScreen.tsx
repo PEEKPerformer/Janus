@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -17,6 +17,10 @@ import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { ListGroup } from "../components/ListGroup";
 import { ListRow } from "../components/ListRow";
+import {
+  SettingsHighlightProvider,
+  useSettingsReveal,
+} from "../components/settingsHighlight";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import {
@@ -160,6 +164,14 @@ const LEVELS: [string, AiLevelKey][] = [
   ["Lightly AI-assisted", "light"],
 ];
 
+/** What Settings search can point at under Advanced. */
+export const ADVANCED_ROWS: readonly string[] = [
+  "What a Verdict Does",
+  "Flag humans too",
+  "Working indicator",
+  "Scan Depth",
+];
+
 /** "Neural Engine" | "XNNPACK" | … — or a promise of one before first use. */
 function engineLabel(backend: string | null): string {
   return backend ?? "Loads on first check";
@@ -178,7 +190,35 @@ const ms = (n: number) =>
  * everything — tokenizing, inference, verdicts — happens locally; no text
  * ever leaves the phone, and it works offline (plane-mode friendly).
  */
-export function AiLensScreen({ navigation }: Props) {
+export function AiLensScreen({ navigation, route }: Props) {
+  const highlight = route?.params?.highlight;
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const reveal = useSettingsReveal(highlight, contentRef, (y, animated) =>
+    scrollRef.current?.scrollTo({ y, animated }),
+  );
+  return (
+    <SettingsHighlightProvider value={reveal}>
+      <AiLensSetup
+        navigation={navigation}
+        highlight={highlight}
+        scrollRef={scrollRef}
+        contentRef={contentRef}
+      />
+    </SettingsHighlightProvider>
+  );
+}
+
+function AiLensSetup({
+  navigation,
+  highlight,
+  scrollRef,
+  contentRef,
+}: Pick<Props, "navigation"> & {
+  highlight: string | undefined;
+  scrollRef: React.RefObject<ScrollView | null>;
+  contentRef: React.RefObject<View | null>;
+}) {
   const readable = useReadableInsets();
   const t = useTheme();
   const [state, setState] = useState<PangramState>(() => getPangramState());
@@ -203,7 +243,10 @@ export function AiLensScreen({ navigation }: Props) {
     setPolicyState(chooseAiLensPolicy(patch));
   const [benchRunning, setBenchRunning] = useState(false);
   const [aneRetrying, setAneRetrying] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
+  // Open when a search hit is in there: a folded row can't be shown.
+  const [advanced, setAdvanced] = useState(
+    () => !!highlight && ADVANCED_ROWS.includes(highlight),
+  );
   const [confirmAutoMute, setConfirmAutoMute] = useState(false);
   const autoMute = useAutoMuteSnapshot();
   const openAutoMuteReview = () =>
@@ -721,7 +764,11 @@ export function AiLensScreen({ navigation }: Props) {
         testID="ai-lens-header"
       />
 
-      <ScrollView contentContainerStyle={{ ...readable, paddingBottom: 48 }}>
+      <ScrollView
+        ref={scrollRef}
+        innerViewRef={contentRef as React.RefObject<View>}
+        contentContainerStyle={{ ...readable, paddingBottom: 48 }}
+      >
         {state.phase !== "ready" ? (
           <Banner
             tone="info"

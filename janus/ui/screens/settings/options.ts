@@ -88,7 +88,7 @@ export const APPEARANCES: readonly ChoiceOption<Appearance>[] = [
 
 export const LINK_HANDLING: readonly ChoiceOption<LinkHandling>[] = [
   { id: "in-app", label: "Janus" },
-  { id: "browser", label: "Browser app" },
+  { id: "browser", label: "Browser" },
 ];
 
 export const BROWSERS: readonly ChoiceOption<ExternalBrowser>[] = [

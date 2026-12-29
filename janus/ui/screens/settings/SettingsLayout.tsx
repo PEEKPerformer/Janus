@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useRef } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -7,12 +7,9 @@ import type { RootStackParamList } from "../../types";
 import { useTheme } from "../../theme";
 import { ScreenHeader, type HeaderAction } from "../../components/ScreenHeader";
 import type { SettingsPageId } from "../../settingsIndex";
-import { useReduceMotion } from "../../motion";
-import { focusOn } from "../../a11y";
 import {
   SettingsHighlightProvider,
-  normalizeHighlight,
-  type SettingsHighlightValue,
+  useSettingsReveal,
 } from "../../components/settingsHighlight";
 
 /** Navigation handle every Settings page receives from its route component. */
@@ -49,9 +46,6 @@ export const SettingsPageIdContext = React.createContext<
   SettingsPageId | undefined
 >(undefined);
 
-/** How long a settings-search hit stays tinted after the page opens. */
-const HIGHLIGHT_MS = 1800;
-
 /**
  * The `highlight` label a Settings search passed in, for the page's rows.
  * SettingsPageScreen provides it; SettingsPageLayout consumes it.
@@ -86,45 +80,13 @@ export function SettingsPageLayout({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReduceMotion();
   const label = React.useContext(HighlightLabelContext);
   const pageId = React.useContext(SettingsPageIdContext);
   const rootTestID = testID ?? (pageId ? `settings-page-${pageId}` : undefined);
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
-  const revealed = useRef(false);
-  const cancelFocus = useRef<(() => void) | null>(null);
-  useEffect(() => () => cancelFocus.current?.(), []);
-  const [active, setActive] = useState(!!label);
-  useEffect(() => {
-    if (!label) return;
-    const id = setTimeout(() => setActive(false), HIGHLIGHT_MS);
-    return () => clearTimeout(id);
-  }, [label]);
-  const highlight = useMemo<SettingsHighlightValue>(
-    () => ({
-      target: label ? normalizeHighlight(label) : undefined,
-      active,
-      reveal: (node) => {
-        if (revealed.current || !contentRef.current) return;
-        revealed.current = true;
-        // VoiceOver: land on the found row once the scroll settles (A35),
-        // after the push transition has moved focus to the new page.
-        cancelFocus.current = focusOn(node, reduceMotion ? 450 : 750);
-        try {
-          node.measureLayout(contentRef.current, (_x, y) => {
-            // Leave a little context above the row.
-            scrollRef.current?.scrollTo({
-              y: Math.max(0, y - 96),
-              animated: !reduceMotion,
-            });
-          });
-        } catch {
-          /* measurement unavailable (tests) — the tint still shows */
-        }
-      },
-    }),
-    [label, active, reduceMotion],
+  const highlight = useSettingsReveal(label, contentRef, (y, animated) =>
+    scrollRef.current?.scrollTo({ y, animated }),
   );
   return (
     <SettingsHighlightProvider value={highlight}>

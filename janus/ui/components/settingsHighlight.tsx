@@ -7,10 +7,23 @@
  * Rows opt in with {@link useSettingsHighlight}(title): ListRow (so ToggleRow,
  * PickerRow, NavRow, ActionRow), SettingRowShell rows (SegmentedRow,
  * StepperRow, the accent picker) and SectionHeader. Outside a provider the hook
- * is inert, so the primitives cost nothing elsewhere.
+ * is inert, so the primitives cost nothing elsewhere. A page is a provider of
+ * {@link useSettingsReveal}'s value: SettingsPageLayout, and the Plane Mode
+ * and AI Lens screens, which lay themselves out.
  */
-import React, { createContext, useCallback, useContext, useRef } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { View } from "react-native";
+
+import { focusOn } from "../a11y";
+import { useReduceMotion } from "../motion";
 
 export interface SettingsHighlightValue {
   /** Normalized label to find (see {@link normalizeHighlight}). */
@@ -54,4 +67,54 @@ export function useSettingsHighlight(title: string | undefined): {
     ref,
     onLayout: matches && reveal ? onLayout : undefined,
   };
+}
+
+/** How long a settings-search hit stays tinted after the page opens. */
+const HIGHLIGHT_MS = 1800;
+
+/**
+ * The provider value for a page a search hit opened at `label`: the matching
+ * row tints for a moment, scrolls into view once, and takes VoiceOver's focus.
+ * `content` is the view the rows are laid out in; `scrollTo` gets the offset
+ * within it.
+ */
+export function useSettingsReveal(
+  label: string | undefined,
+  content: React.RefObject<View | null>,
+  scrollTo: (y: number, animated: boolean) => void,
+): SettingsHighlightValue {
+  const reduceMotion = useReduceMotion();
+  const revealed = useRef(false);
+  const cancelFocus = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocus.current?.(), []);
+  const scroll = useRef(scrollTo);
+  scroll.current = scrollTo;
+  const [active, setActive] = useState(!!label);
+  useEffect(() => {
+    if (!label) return;
+    const id = setTimeout(() => setActive(false), HIGHLIGHT_MS);
+    return () => clearTimeout(id);
+  }, [label]);
+  return useMemo<SettingsHighlightValue>(
+    () => ({
+      target: label ? normalizeHighlight(label) : undefined,
+      active,
+      reveal: (node) => {
+        if (revealed.current || !content.current) return;
+        revealed.current = true;
+        // VoiceOver: land on the found row once the scroll settles (A35),
+        // after the push transition has moved focus to the new page.
+        cancelFocus.current = focusOn(node, reduceMotion ? 450 : 750);
+        try {
+          node.measureLayout(content.current, (_x, y) => {
+            // Leave a little context above the row.
+            scroll.current(Math.max(0, y - 96), !reduceMotion);
+          });
+        } catch {
+          /* measurement unavailable (tests) — the tint still shows */
+        }
+      },
+    }),
+    [label, active, reduceMotion, content],
+  );
 }

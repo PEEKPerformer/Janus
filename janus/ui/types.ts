@@ -66,10 +66,14 @@ export type RootStackParamList = {
   /**
    * Plane Mode — pack threads, comments and images for offline reading.
    * `startPack`: run the one-tap pack on arrival ("Pack for a flight").
+   * `highlight`: a Settings search hit's row, as on SettingsPage.
    */
-  PlaneMode: { startPack?: boolean } | undefined;
-  /** AI Lens — on-device AI-writing detection (Open Pangram) setup. */
-  AiLens: undefined;
+  PlaneMode: { startPack?: boolean; highlight?: string } | undefined;
+  /**
+   * AI Lens — on-device AI-writing detection (Open Pangram) setup.
+   * `highlight`: a Settings search hit's row, as on SettingsPage.
+   */
+  AiLens: { highlight?: string } | undefined;
   /** One watch's current results, newest first, NEW-badged. */
   WatchResults: { id: string };
   /** `placeholders[i]` = a cached low-res copy of `images[i]`, shown until it decodes. */

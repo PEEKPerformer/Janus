@@ -16,6 +16,8 @@ import { JText } from "../components/JText";
 import { NavRow, ToggleRow } from "../components/SettingRows";
 import {
   SETTINGS_PAGES,
+  entryHighlight,
+  entryIcon,
   entryLocation,
   searchSettings,
   type SettingsIndexEntry,
@@ -100,9 +102,12 @@ export function SettingsScreen({ navigation }: Props) {
     [],
   );
   const openEntry = (e: SettingsIndexEntry) => {
-    if (e.route) navigation.navigate(e.route);
+    const highlight = entryHighlight(e);
+    if (e.route === "AiLens" || e.route === "PlaneMode")
+      navigation.navigate(e.route, { highlight });
+    else if (e.route) navigation.navigate(e.route);
     else if (e.page !== "root")
-      openSettingsPage(nav, e.page, undefined, e.label);
+      openSettingsPage(nav, e.page, undefined, highlight);
   };
 
   const f = settings.filters;
@@ -219,12 +224,10 @@ export function SettingsScreen({ navigation }: Props) {
                 <ListRow
                   key={e.id}
                   title={e.label}
-                  subtitle={e.route ? undefined : entryLocation(e)}
-                  icon={
-                    e.page === "root"
-                      ? "settings-outline"
-                      : SETTINGS_PAGES[e.page].icon
+                  subtitle={
+                    entryLocation(e) === e.label ? undefined : entryLocation(e)
                   }
+                  icon={entryIcon(e)}
                   accessory="chevron"
                   onPress={() => openEntry(e)}
                   testID={`settings-result-${e.id}`}
