@@ -88,6 +88,15 @@ export function setPangramState(patch: Partial<PangramState>): PangramState {
   return next;
 }
 
+/**
+ * The model is on this device, so AI Lens shows its settings instead of the
+ * setup steps. Not the same as able to judge: "downloaded" still waits for a
+ * build with the graph (aiLensStatus).
+ */
+export function hasPangramModel(s: PangramState = getPangramState()): boolean {
+  return s.phase === "ready" || s.phase === "downloaded";
+}
+
 export function subscribePangram(fn: (s: PangramState) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);

@@ -10,6 +10,7 @@
  * Keep entries in sync when adding a row to a page — settingsSearch.test
  * renders every page and checks that each entry has a row to land on.
  */
+import { hasPangramModel } from "../app/pangramModel";
 import type { IoniconName } from "./components/IconButton";
 import { isPadDevice } from "./layout";
 
@@ -82,6 +83,8 @@ export interface SettingsIndexEntry {
   keywords?: string[];
   /** The row only exists on iPad (its page hides it elsewhere). */
   padOnly?: boolean;
+  /** The row only exists once the AI Lens model is installed. */
+  needsAiModel?: boolean;
 }
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -458,6 +461,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "root",
     route: "AiLens",
     keywords: ["automatic", "auto", "scan", "battery"],
+    needsAiModel: true,
   },
   {
     id: "ai.autoMute",
@@ -465,6 +469,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "root",
     route: "AiLens",
     keywords: ["automute", "mute", "strikes", "bot"],
+    needsAiModel: true,
   },
   {
     id: "ai.verdict",
@@ -480,6 +485,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       "fully ai-generated",
       "treatment",
     ],
+    needsAiModel: true,
   },
   {
     id: "ai.humans",
@@ -487,6 +493,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "root",
     route: "AiLens",
     keywords: ["green check", "human-written", "marker"],
+    needsAiModel: true,
   },
   {
     id: "ai.working",
@@ -494,6 +501,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "root",
     route: "AiLens",
     keywords: ["judging", "progress", "marker"],
+    needsAiModel: true,
   },
   {
     id: "ai.deleteModel",
@@ -501,6 +509,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "root",
     route: "AiLens",
     keywords: ["storage", "space", "uninstall", "remove"],
+    needsAiModel: true,
   },
   {
     id: "route.plane",
@@ -771,13 +780,15 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  * Rank index entries for a query. Every whitespace-separated term must match
  * the label, a keyword, or the page title; results are ordered label-prefix,
  * label word-prefix, label substring, then keyword/page matches, ties by index
- * order. An empty query returns nothing. iPad-only rows are left out on a
- * phone (they'd land on a row the page doesn't show — I1).
+ * order. An empty query returns nothing. Rows the page wouldn't show are left
+ * out: iPad-only ones on a phone (I1), and AI Lens's own until it has its
+ * model ("AI Lens" itself still leads to the setup).
  */
 export function searchSettings(
   query: string,
   index: readonly SettingsIndexEntry[] = SETTINGS_INDEX,
   isPad: boolean = isPadDevice(),
+  hasAiModel: boolean = hasPangramModel(),
 ): SettingsIndexEntry[] {
   const q = norm(query);
   if (!q) return [];
@@ -785,6 +796,7 @@ export function searchSettings(
   const scored: { e: SettingsIndexEntry; score: number; i: number }[] = [];
   index.forEach((e, i) => {
     if (e.padOnly && !isPad) return;
+    if (e.needsAiModel && !hasAiModel) return;
     const label = norm(e.label);
     const words = label.split(/[\s&,/-]+/);
     const keywords = (e.keywords ?? []).map(norm);

@@ -118,9 +118,32 @@ describe("every search result has a row to land on", () => {
     }
     expect(ADVANCED_ROWS.length).toBeGreaterThan(0);
   });
+
+  it.each(["none", "downloading", "downloaded", "error"] as const)(
+    "AI Lens with its model %s: search offers only what's on the page",
+    async (phase) => {
+      setPangramState({ phase });
+      for (const e of inRoute("AiLens")) {
+        const titles = await titlesOn(
+          <AiLensScreen
+            navigation={nav}
+            route={mockRoute({ highlight: entryHighlight(e) }) as never}
+          />,
+        );
+        expect([e.id, searchSettings(e.label).includes(e)]).toEqual([
+          e.id,
+          titles.has(key(e)),
+        ]);
+      }
+    },
+  );
 });
 
 describe("settings that search used to miss", () => {
+  beforeEach(() => {
+    setPangramState({ phase: "ready" });
+  });
+
   it.each([
     ["cellular", "plane.cellular"],
     ["thread lines", "comments.threadLines"],
@@ -141,5 +164,14 @@ describe("settings that search used to miss", () => {
         "ai.deleteModel",
       ]),
     );
+  });
+
+  it("without the AI Lens model, its rows aren't offered but AI Lens is", () => {
+    setPangramState({ phase: "none" });
+    const ids = (q: string) => searchSettings(q).map((e) => e.id);
+    expect(ids("verdict")).toEqual([]);
+    expect(ids("delete model")).toEqual([]);
+    expect(ids("strikes")).toEqual(["filters.aiAutoMute"]);
+    expect(ids("ai lens")).toEqual(["route.aiLens", "filters.aiAutoMute"]);
   });
 });

@@ -83,7 +83,8 @@ export function SettingsScreen({ navigation }: Props) {
       : null;
   }, [focusTick]);
 
-  const results = useMemo(() => searchSettings(query), [query]);
+  // Again on every return: AI Lens's rows come and go with its model.
+  const results = useMemo(() => searchSettings(query), [query, focusTick]);
   // VoiceOver: speak the result count once typing pauses (A29).
   const trimmed = query.trim();
   useAnnounce(

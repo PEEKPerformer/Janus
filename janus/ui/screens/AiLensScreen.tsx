@@ -64,6 +64,7 @@ import { aiLensFastPath, pauseLabel } from "../../app/aiLensConditions";
 import { todayStats } from "../../app/aiLensStats";
 import {
   getPangramState,
+  hasPangramModel,
   installPangram,
   recoverPangramState,
   subscribePangram,
@@ -439,7 +440,7 @@ function AiLensSetup({
     ]);
   };
 
-  const installed = state.phase === "ready" || state.phase === "downloaded";
+  const installed = hasPangramModel(state);
   const working =
     busy || state.phase === "downloading" || state.phase === "preparing";
 
