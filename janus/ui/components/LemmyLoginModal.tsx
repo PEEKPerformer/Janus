@@ -37,9 +37,9 @@ export function LemmyLoginModal({
   onChangeInstance,
 }: {
   adapter: SourceAdapter;
-  onSuccess: (account: AccountRef, jwt: string) => void;
+  onSuccess: (account: AccountRef, jwt: string) => void | Promise<void>;
   onClose: () => void;
-  /** Switch which instance to log into (and browse). */
+  /** Switch which instance to log into. */
   onChangeInstance?: (instance: string) => void;
 }) {
   const t = useTheme();
@@ -50,12 +50,23 @@ export function LemmyLoginModal({
   const [showTotp, setShowTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [focusTotp, setFocusTotp] = useState(false);
   const titleRef = useRef<View | Text>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const totpRef = useRef<TextInput>(null);
+  // Logging in here again swaps the account this server has.
+  const current = adapter.account?.isGuest === false ? adapter.account : null;
 
   // VoiceOver: land on the title when the overlay opens (A3), and speak a
   // login failure — iOS ignores role="alert" (A2).
   useEffect(() => focusOn(titleRef), []);
   useAnnounce(error ? `Couldn't log in. ${error}` : null);
+  // After the render that shows (and re-enables) the field.
+  useEffect(() => {
+    if (!focusTotp || busy) return;
+    totpRef.current?.focus();
+    setFocusTotp(false);
+  }, [focusTotp, busy]);
 
   const canSubmit =
     identifier.trim().length > 0 && password.length > 0 && !busy;
@@ -73,14 +84,24 @@ export function LemmyLoginModal({
       });
       if (secret.source !== "lemmy")
         throw new Error("Unexpected login result.");
-      onSuccess(account, secret.jwt);
+      await onSuccess(account, secret.jwt);
     } catch (e) {
       const msg =
         e instanceof Error ? e.message : "Login failed. Please try again.";
-      // A 2FA prompt is a normal first-attempt outcome — reveal the field.
-      if (/2fa|totp/i.test(msg)) setShowTotp(true);
-      setError(msg);
+      const wantsCode = /2fa|totp/i.test(msg);
+      setError(
+        wantsCode && showTotp && totp.trim()
+          ? "That code didn't work. Enter the newest one from your authenticator app."
+          : msg,
+      );
       setBusy(false);
+      // A 2FA prompt is a normal first-attempt outcome: reveal the field, and
+      // put the cursor in it.
+      if (wantsCode) {
+        setShowTotp(true);
+        setTotp("");
+        setFocusTotp(true);
+      }
     }
   };
 
@@ -129,7 +150,8 @@ export function LemmyLoginModal({
           >
             <Pressable
               onPress={() => onChangeInstance && setInstancePickerOpen(true)}
-              disabled={!onChangeInstance}
+              // Mid-login the answer would land on the other server's form.
+              disabled={!onChangeInstance || busy}
               accessibilityRole={onChangeInstance ? "button" : "text"}
               accessibilityLabel={`Instance: ${adapter.instance}`}
               accessibilityHint={
@@ -166,6 +188,18 @@ export function LemmyLoginModal({
               ) : null}
             </Pressable>
 
+            {current ? (
+              <JText
+                variant="small"
+                tone="secondary"
+                style={{ marginTop: -12, marginBottom: 20 }}
+              >
+                You&apos;re signed in here as {current.username}. Janus keeps
+                one account per server, so logging in as someone else replaces
+                it.
+              </JText>
+            ) : null}
+
             <Text
               style={[
                 t.type.meta,
@@ -182,6 +216,8 @@ export function LemmyLoginModal({
               autoComplete="username"
               textContentType="username"
               returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordRef.current?.focus()}
               placeholder="yourname"
               placeholderTextColor={t.colors.textTertiary}
               style={inputStyle}
@@ -202,6 +238,7 @@ export function LemmyLoginModal({
               Password
             </Text>
             <TextInput
+              ref={passwordRef}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -209,7 +246,10 @@ export function LemmyLoginModal({
               autoComplete="password"
               textContentType="password"
               returnKeyType={showTotp ? "next" : "go"}
-              onSubmitEditing={showTotp ? undefined : submit}
+              submitBehavior={showTotp ? "submit" : "blurAndSubmit"}
+              onSubmitEditing={
+                showTotp ? () => totpRef.current?.focus() : submit
+              }
               placeholder="••••••••"
               placeholderTextColor={t.colors.textTertiary}
               style={inputStyle}
@@ -232,6 +272,7 @@ export function LemmyLoginModal({
                   Two-factor code
                 </Text>
                 <TextInput
+                  ref={totpRef}
                   value={totp}
                   onChangeText={setTotp}
                   keyboardType="number-pad"
@@ -317,6 +358,7 @@ export function LemmyLoginModal({
           current={adapter.instance}
           onSelect={(instance) => {
             setInstancePickerOpen(false);
+            setError(undefined); // it was the other server's answer
             onChangeInstance(instance);
           }}
           onClose={() => setInstancePickerOpen(false)}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Platform,
   StyleSheet,
@@ -11,9 +12,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 // I11: keyboard-controller's KAV tracks the real keyboard frame (floating
 // iPad keyboard, Stage Manager windows); RN's adds bogus padding there.
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { isValidHost, validateLemmyInstance } from "../../app/AccountManager";
 import { singleLineInputType, useTheme } from "../theme";
-import { focusOn } from "../a11y";
+import { focusOn, useAnnounce } from "../a11y";
+import { useSearchField } from "../useSearchField";
 import { Icon } from "./Icon";
+import { JText } from "./JText";
 import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { ScreenHeader } from "./ScreenHeader";
@@ -26,7 +30,9 @@ import {
 /**
  * Lemmy instance chooser — pick a well-known instance or type a custom one.
  * The Fediverse has no single home server, so (like Voyager) the user selects
- * which instance to browse/post on.
+ * which instance to browse/post on. A typed address is checked before it's
+ * handed back: the caller may keep it, and a typo kept in the browse list
+ * fails on every load.
  */
 export function LemmyInstanceModal({
   current,
@@ -38,9 +44,38 @@ export function LemmyInstanceModal({
   onClose: () => void;
 }) {
   const t = useTheme();
-  const [custom, setCustom] = useState("");
-  const customHost = normalizeInstance(custom);
-  const customValid = customHost.includes(".") && !customHost.includes(" ");
+  // Uncontrolled (useSearchField): a controlled `value` lost the tail of a
+  // fast typing burst on iOS.
+  const custom = useSearchField();
+  const customValid = isValidHost(normalizeInstance(custom.query));
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string>();
+  useAnnounce(error ?? null);
+  // Closing the picker, or picking a listed server, drops a check underway.
+  const check = useRef<AbortController | null>(null);
+  useEffect(() => () => check.current?.abort(), []);
+  const submitCustom = async () => {
+    const host = normalizeInstance(custom.draft.current);
+    if (!host || checking) return;
+    if (host === current || POPULAR_LEMMY_INSTANCES.includes(host)) {
+      onSelect(host);
+      return;
+    }
+    const ctrl = new AbortController();
+    check.current = ctrl;
+    setError(undefined);
+    setChecking(true);
+    const result = await validateLemmyInstance(
+      host,
+      undefined,
+      undefined,
+      ctrl.signal,
+    );
+    if (ctrl.signal.aborted) return;
+    setChecking(false);
+    if (result.ok) onSelect(result.instance);
+    else setError(result.error);
+  };
   const titleRef = useRef<View | Text>(null);
   // VoiceOver: land on the title when the overlay opens (A3).
   useEffect(() => focusOn(titleRef), []);
@@ -94,13 +129,18 @@ export function LemmyInstanceModal({
                 color={t.colors.textTertiary}
               />
               <TextInput
-                value={custom}
-                onChangeText={setCustom}
+                {...custom.inputProps}
+                onChangeText={(text) => {
+                  setError(undefined);
+                  custom.inputProps.onChangeText(text);
+                }}
+                editable={!checking}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
                 returnKeyType="go"
-                onSubmitEditing={() => customValid && onSelect(customHost)}
+                submitBehavior="submit"
+                onSubmitEditing={() => void submitCustom()}
                 placeholder="Custom instance (e.g. lemmy.zip)"
                 placeholderTextColor={t.colors.textTertiary}
                 style={[
@@ -111,17 +151,34 @@ export function LemmyInstanceModal({
                 ]}
                 accessibilityLabel="Custom instance"
               />
-              {custom.length > 0 ? (
+              {checking ? (
+                <ActivityIndicator
+                  color={t.colors.textSecondary}
+                  style={{ width: t.hit }}
+                  accessibilityLabel="Checking the server"
+                />
+              ) : custom.hasText ? (
                 <IconButton
                   icon="arrow-forward-circle"
                   label="Use custom instance"
                   size="lg"
                   tone={customValid ? "accent" : "tertiary"}
                   disabled={!customValid}
-                  onPress={() => customValid && onSelect(customHost)}
+                  onPress={() => void submitCustom()}
                 />
               ) : null}
             </View>
+            {error ? (
+              <JText
+                variant="small"
+                tone="danger"
+                accessibilityRole="alert"
+                style={{ marginTop: t.spacing.sm }}
+                testID="lemmy-instance-error"
+              >
+                {error}
+              </JText>
+            ) : null}
           </View>
 
           <FlatList

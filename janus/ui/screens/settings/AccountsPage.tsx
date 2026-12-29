@@ -44,7 +44,6 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     lemmyAdapters,
     requestLogin,
     bumpAccountVersion,
-    changeLemmyInstance,
   } = useAdapters();
   const { switchTo, busy: switching } = useRedditSwitch();
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -68,12 +67,6 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         },
       },
     ]);
-  };
-
-  const signInLemmy = (instance: string) => {
-    // The login modal signs into the focused instance; focus this one first.
-    changeLemmyInstance(instance);
-    requestLogin("lemmy");
   };
 
   const removeInstance = (a: SourceAdapter) => {
@@ -230,7 +223,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           {
             label: "Sign in",
             icon: "log-in-outline",
-            onPress: () => signInLemmy(a.instance),
+            onPress: () => requestLogin("lemmy", a.instance),
           },
         ]
       : [

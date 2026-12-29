@@ -974,7 +974,7 @@ export function ComposeScreen({ route, navigation }: Props) {
           title="Sign in"
           variant="ghost"
           size="sm"
-          onPress={() => requestLogin(community.source)}
+          onPress={() => requestLogin(community.source, community.instance)}
         />
       ) : null}
     </View>
@@ -1156,7 +1156,9 @@ export function ComposeScreen({ route, navigation }: Props) {
               title="Sign in"
               variant="ghost"
               size="sm"
-              onPress={() => community && requestLogin(community.source)}
+              onPress={() =>
+                community && requestLogin(community.source, community.instance)
+              }
             />
           </View>
         ) : resolveError ? (

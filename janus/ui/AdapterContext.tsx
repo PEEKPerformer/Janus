@@ -74,7 +74,13 @@ interface AdapterContextValue {
   feedScope: FeedScope;
   setFeedScope: (s: FeedScope) => void;
   loginSource: SourceKind | null;
-  requestLogin: (s: SourceKind) => void;
+  /** Where a Lemmy sign-in was asked for; undefined lets the login choose. */
+  loginInstance: string | undefined;
+  /**
+   * Open the login for a network. For Lemmy, `instance` opens it on that
+   * server; nothing else about the app changes unless the login succeeds.
+   */
+  requestLogin: (s: SourceKind, instance?: string) => void;
   clearLogin: () => void;
   accountVersion: number;
   bumpAccountVersion: () => void;
@@ -113,7 +119,10 @@ export function AdapterProvider({
 
   const [activeSource, setActiveSource] = useState<SourceKind>(initialSource);
   const [feedScope, setFeedScopeState] = useState<FeedScope>(initialScope);
-  const [loginSource, setLoginSource] = useState<SourceKind | null>(null);
+  const [login, setLogin] = useState<{
+    source: SourceKind;
+    instance?: string;
+  } | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
   const [focusedLemmy, setFocusedLemmy] = useState<string>(
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
@@ -233,9 +242,10 @@ export function AdapterProvider({
       lemmyAdapters: manager.lemmyAdapters(),
       feedScope,
       setFeedScope,
-      loginSource,
-      requestLogin: setLoginSource,
-      clearLogin: () => setLoginSource(null),
+      loginSource: login?.source ?? null,
+      loginInstance: login?.instance,
+      requestLogin: (source, instance) => setLogin({ source, instance }),
+      clearLogin: () => setLogin(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),
       lemmyInstance: lemmy?.instance ?? focusedLemmy,
@@ -251,7 +261,7 @@ export function AdapterProvider({
     activeSource,
     feedScope,
     setFeedScope,
-    loginSource,
+    login,
     accountVersion,
     focusedLemmy,
     changeLemmyInstance,
