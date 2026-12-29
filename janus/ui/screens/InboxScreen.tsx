@@ -32,6 +32,7 @@ import {
   FailedAccounts,
   failedNames,
   OlderFooter,
+  useSignInAgain,
 } from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -304,7 +305,7 @@ export function InboxScreen({ navigation }: Props) {
     sources,
     (n) => n.id,
     (n) => n.createdAt,
-    [sources.map((s) => s.key).join("|"), filter],
+    [accountIds.join("|"), filter],
     {
       cache: INBOX_CACHE,
       key: signedIn.length > 0 ? inboxKey(accountIds, filter) : null,
@@ -320,6 +321,8 @@ export function InboxScreen({ navigation }: Props) {
           : null,
     },
   );
+
+  const signInAgain = useSignInAgain(inbox);
 
   // The poller reads the inbox every couple of minutes. What it finds goes
   // into this list, with no request of its own, where a toast would go on
@@ -902,7 +905,7 @@ export function InboxScreen({ navigation }: Props) {
           <FailedAccounts
             failures={failed}
             onRetry={inbox.refresh}
-            onSignIn={requestLogin}
+            onSignIn={signInAgain}
           />
         }
         ListEmptyComponent={empty}

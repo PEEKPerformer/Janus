@@ -3,14 +3,16 @@
  * Messages): which accounts it couldn't check, and its footer.
  *
  * API:
- *   <FailedAccounts failures={feed.partialFailures} onRetry onSignIn />
+ *   const signInAgain = useSignInAgain(feed)
+ *   <FailedAccounts failures={feed.partialFailures} onRetry
+ *     onSignIn={signInAgain} />
  *        nothing failed = nothing drawn
  *   <OlderFooter feed={feed} what="messages" />
  */
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import type { SourceKind } from "../../core/ids";
+import { useAdapters } from "../AdapterContext";
 import type { AggregateFeedState } from "../hooks";
 import {
   failureCode,
@@ -30,6 +32,35 @@ export function failedNames(failures: readonly SourceFailure[]): string {
 }
 
 /**
+ * Signs back in to an account the list couldn't check. For Lemmy that is the
+ * instance whose session ended, whichever one is in focus. Once signed in the
+ * account is asked again: it never left the list of accounts, so nothing else
+ * would reload it.
+ */
+export function useSignInAgain(
+  feed: Pick<AggregateFeedState<unknown>, "partialFailures" | "catchUp">,
+): (failure: SourceFailure) => void {
+  const { accountVersion, loginSource, changeLemmyInstance, requestLogin } =
+    useAdapters();
+  const { partialFailures, catchUp } = feed;
+  const asked = useRef(accountVersion);
+  useEffect(() => {
+    // Focusing the instance counts as a change of accounts, too: wait until
+    // the sign-in is done.
+    if (loginSource || asked.current === accountVersion) return;
+    asked.current = accountVersion;
+    for (const f of partialFailures) void catchUp(f.key);
+  }, [accountVersion, loginSource, partialFailures, catchUp]);
+  return useCallback(
+    (failure) => {
+      if (failure.source === "lemmy") changeLemmyInstance(failure.instance);
+      requestLogin(failure.source);
+    },
+    [changeLemmyInstance, requestLogin],
+  );
+}
+
+/**
  * A quiet notice over the list that an account isn't in it. Without one a
  * list missing hexbear.net looks like a quiet day on hexbear.net.
  */
@@ -40,7 +71,7 @@ export function FailedAccounts({
 }: {
   failures: readonly SourceFailure[];
   onRetry: () => void;
-  onSignIn: (source: SourceKind) => void;
+  onSignIn: (failure: SourceFailure) => void;
 }) {
   if (failures.length === 0) return null;
   const names = failedNames(failures);
@@ -57,7 +88,7 @@ export function FailedAccounts({
           ? `Signed out of ${names} — tap to sign in`
           : `Couldn't check ${names} — tap to retry`
       }
-      onPress={signedOut ? () => onSignIn(failures[0].source) : onRetry}
+      onPress={signedOut ? () => onSignIn(failures[0]) : onRetry}
       testID="failed-accounts"
     />
   );

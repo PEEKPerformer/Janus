@@ -7,7 +7,7 @@ import {
   type AggregateSource,
 } from "../hooks";
 import type { Page, PageRequest } from "../../core/pagination";
-import { NetworkError } from "../../core/errors";
+import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 
 interface Item {
   id: string;
@@ -131,6 +131,30 @@ describe("useAggregateFeed failures", () => {
 });
 
 describe("useAggregateFeed.catchUp", () => {
+  it("clears the error of a page 1 nobody answered, or says the new one", async () => {
+    let error: Error | null = new NotAuthenticatedError();
+    const { result } = feedOf([
+      {
+        key: "a",
+        origin: lemmy("lemmy.world"),
+        fetch: async () => {
+          if (error) throw error;
+          return { items: [] };
+        },
+      },
+    ]);
+    await waitFor(() =>
+      expect(result.current.error).toBeInstanceOf(NotAuthenticatedError),
+    );
+    error = new NetworkError("Couldn't reach lemmy.world.");
+    await act(async () => result.current.catchUp("a"));
+    expect(result.current.partialFailures).toMatchObject([{ key: "a", error }]);
+    error = null;
+    await act(async () => result.current.catchUp("a"));
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.partialFailures).toEqual([]);
+  });
+
   it("lays one source's fresh page 1 over the list, losing nothing", async () => {
     let page1 = [item("a2", 2)];
     const a = jest.fn(

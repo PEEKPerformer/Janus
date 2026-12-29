@@ -18,6 +18,7 @@ import {
   FailedAccounts,
   failedNames,
   OlderFooter,
+  useSignInAgain,
 } from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
@@ -72,24 +73,20 @@ export function MessagesScreen({ navigation }: Props) {
       })),
     [signedIn],
   );
+  const accountIds = signedIn.map((a) => a.account.id);
 
   const convos = useAggregateFeed<Conversation>(
     sources,
     (c) => c.id,
     (c) => c.lastMessage.createdAt,
-    [sources.map((s) => s.key).join("|")],
+    [accountIds.join("|")],
     {
       cache: INBOX_CACHE,
-      key:
-        signedIn.length > 0
-          ? inboxKey(
-              signedIn.map((a) => a.account.id),
-              "conversations",
-            )
-          : null,
+      key: signedIn.length > 0 ? inboxKey(accountIds, "conversations") : null,
     },
     mergeConversations,
   );
+  const signInAgain = useSignInAgain(convos);
 
   // Your own reading: a conversation you opened isn't unread any more, up to
   // the message it showed then.
@@ -304,7 +301,7 @@ export function MessagesScreen({ navigation }: Props) {
           <FailedAccounts
             failures={convos.partialFailures}
             onRetry={convos.refresh}
-            onSignIn={requestLogin}
+            onSignIn={signInAgain}
           />
         }
         ListEmptyComponent={

@@ -1149,7 +1149,8 @@ export function useAggregateFeed<T>(
 
   /**
    * Ask for page 1 again and {@link lay} it over the list. `only` asks one
-   * source; one that fails is left as it was, without a word.
+   * source; one that fails is left as it was, without a word. (One already
+   * named in `partialFailures` stays there, with what went wrong this time.)
    */
   const catchUp = useCallback(
     async (only?: string): Promise<void> => {
@@ -1161,10 +1162,14 @@ export function useAggregateFeed<T>(
       );
       if (gen !== genRef.current) return;
       const answered = new Set<string>();
+      const errors = new Map<string, Error>();
       const news: T[] = [];
       for (const [i, r] of settled.entries()) {
-        if (r.status !== "fulfilled") continue;
         const { key } = asked[i];
+        if (r.status !== "fulfilled") {
+          if (r.reason instanceof Error) errors.set(key, r.reason);
+          continue;
+        }
         answered.add(key);
         news.push(...r.value.items);
         // Its first answer (page 1 had failed): page on from here.
@@ -1174,9 +1179,14 @@ export function useAggregateFeed<T>(
         }
       }
       lay(news);
+      // (Nobody answered page 1, and now someone has.)
+      if (answered.size > 0) setError(undefined);
       setPartialFailures((prev) => {
-        const still = prev.filter((f) => !answered.has(f.key));
-        if (still.length === prev.length) return prev;
+        if (!prev.some((f) => answered.has(f.key) || errors.has(f.key)))
+          return prev;
+        const still = prev
+          .filter((f) => !answered.has(f.key))
+          .map((f) => ({ ...f, error: errors.get(f.key) ?? f.error }));
         return still.length ? still : NO_FAILURES;
       });
     },

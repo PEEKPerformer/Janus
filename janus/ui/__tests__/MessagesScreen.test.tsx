@@ -1,6 +1,8 @@
 import React from "react";
-import { act, screen, fireEvent } from "@testing-library/react-native";
+import { act, render, screen, fireEvent } from "@testing-library/react-native";
 import { MessagesScreen } from "../screens/MessagesScreen";
+import { AdapterProvider, useAdapters } from "../AdapterContext";
+import { AccountManager } from "../../app/AccountManager";
 import { cleanName, recipientRows } from "../components/NewMessageSheet";
 import {
   renderWithAdapters,
@@ -283,5 +285,66 @@ describe("MessagesScreen", () => {
     await settle();
     expect(screen.queryByTestId("failed-accounts")).not.toBeOnTheScreen();
     expect(screen.getByText("hello")).toBeTruthy();
+  });
+
+  it("signs back in on the instance that ended, then loads that account", async () => {
+    const { NotAuthenticatedError } = jest.requireActual("../../core/errors");
+    const hexbearId = buildId({
+      source: "lemmy",
+      instance: "hexbear.net",
+      kind: "user",
+      nativeId: "me",
+    });
+    let over = true;
+    const hexbear = jest.fn(async () => {
+      if (over) throw new NotAuthenticatedError();
+      return { items: [{ ...conversation("amy", "back again", 2000) }] };
+    });
+    const world = jest.fn(async () => ({
+      items: [conversation("bob", "hello", 1000)],
+    }));
+    const manager = AccountManager.fromAdapters({
+      reddit: makeMockAdapter("reddit"),
+      lemmy: [
+        makeMockAdapter("lemmy", { ...me, getConversations: world }),
+        makeMockAdapter("lemmy", {
+          instance: "hexbear.net",
+          account: { ...me.account, id: hexbearId, instance: "hexbear.net" },
+          getConversations: hexbear,
+        }),
+      ],
+    });
+    let ctx!: ReturnType<typeof useAdapters>;
+    const Spy = () => {
+      ctx = useAdapters();
+      return null;
+    };
+    render(
+      <AdapterProvider manager={manager}>
+        <MessagesScreen {...props} />
+        <Spy />
+      </AdapterProvider>,
+    );
+    await screen.findByText("hello");
+    expect(ctx.lemmyInstance).toBe("lemmy.world");
+    fireEvent.press(
+      screen.getByRole("button", {
+        name: "Signed out of hexbear.net — tap to sign in",
+      }),
+    );
+    await settle();
+    expect(ctx.loginSource).toBe("lemmy");
+    expect(ctx.lemmyInstance).toBe("hexbear.net");
+    // Nothing to ask while the sign-in is up.
+    expect(hexbear).toHaveBeenCalledTimes(1);
+
+    over = false;
+    await act(async () => {
+      ctx.clearLogin();
+      ctx.bumpAccountVersion();
+    });
+    expect(screen.getByText("back again")).toBeTruthy();
+    expect(screen.queryByTestId("failed-accounts")).not.toBeOnTheScreen();
+    expect(world).toHaveBeenCalledTimes(1);
   });
 });
