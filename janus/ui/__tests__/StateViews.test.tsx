@@ -35,21 +35,27 @@ describe("StateViews", () => {
   });
 
   it("a server's own trouble isn't put down to your connection", () => {
-    const detail = (e: Error, sourceLabel?: string) => {
+    const copy = (e: Error, sourceLabel?: string) => {
       const view = render(<ErrorView error={e} sourceLabel={sourceLabel} />);
-      const text = screen.getByText(/again|retry/i).props.children;
+      const title = screen.getByRole("header").props.children;
+      const detail = screen.getByText(/again|retry/i).props.children;
       view.unmount();
-      return text;
+      return [title, detail];
     };
-    expect(detail(new NetworkError("Lemmy HTTP 502", 502), "hexbear.net")).toBe(
+    expect(
+      copy(new NetworkError("Lemmy HTTP 502", 502), "hexbear.net"),
+    ).toEqual([
+      "Server trouble",
       "hexbear.net is having trouble (error 502). Try again in a moment.",
-    );
-    expect(detail(new NetworkError("hexbear.net timed out."))).toBe(
+    ]);
+    expect(copy(new NetworkError("hexbear.net timed out."))).toEqual([
+      "No answer",
       "The server took too long to answer. Try again in a moment.",
-    );
-    expect(detail(new NetworkError("down"), "hexbear.net")).toBe(
+    ]);
+    expect(copy(new NetworkError("down"), "hexbear.net")).toEqual([
+      "Connection problem",
       "Couldn't reach hexbear.net. Check your connection and retry.",
-    );
+    ]);
   });
 
   it("EmptyView renders its title and detail", () => {

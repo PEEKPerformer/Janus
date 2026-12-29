@@ -58,14 +58,26 @@ export function LoadingView({ label }: { label?: string }) {
 }
 
 /** A server that answers badly, or too late, isn't a connection to check. */
-function networkDetail(error: JanusError, sourceLabel?: string): string {
+function networkCopy(
+  error: JanusError,
+  sourceLabel?: string,
+): { title: string; detail: string } {
   const who = sourceLabel ?? "The server";
   const status = error instanceof NetworkError ? (error.status ?? 0) : 0;
   if (status >= 500)
-    return `${who} is having trouble (error ${status}). Try again in a moment.`;
+    return {
+      title: "Server trouble",
+      detail: `${who} is having trouble (error ${status}). Try again in a moment.`,
+    };
   if (/timed? ?out/i.test(error.message))
-    return `${who} took too long to answer. Try again in a moment.`;
-  return `Couldn't reach ${sourceLabel ?? "the server"}. Check your connection and retry.`;
+    return {
+      title: "No answer",
+      detail: `${who} took too long to answer. Try again in a moment.`,
+    };
+  return {
+    title: "Connection problem",
+    detail: `Couldn't reach ${sourceLabel ?? "the server"}. Check your connection and retry.`,
+  };
 }
 
 function humanError(
@@ -103,10 +115,7 @@ function humanError(
           detail: "Janus was changing Reddit accounts. Try again.",
         };
       case "NETWORK":
-        return {
-          title: "Connection problem",
-          detail: networkDetail(error, sourceLabel),
-        };
+        return networkCopy(error, sourceLabel);
       default:
         return { title: "Something went wrong", detail: error.message };
     }
