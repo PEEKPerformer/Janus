@@ -200,6 +200,10 @@ describe("parseShareUrl — Lemmy", () => {
     expect(parseShareUrl("https://hexbear.net/post/1/comment/55")).toEqual(
       target,
     );
+    // What lemmy.ml's own site has in the address bar for one.
+    expect(parseShareUrl("https://hexbear.net/post/1/55#comments")).toEqual(
+      target,
+    );
   });
 
   it("leaves other sites' lookalike addresses to the browser", () => {

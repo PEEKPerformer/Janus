@@ -17,6 +17,7 @@ import {
   type JanusId,
   type EntityKind,
 } from "../../core/ids";
+import { isPictrsUrl, pictrsSized } from "../../core/mediaRenditions";
 import { toVote } from "../../core/vote";
 import type {
   Post,
@@ -27,6 +28,7 @@ import type {
   AuthorRef,
   CommunityRef,
   MediaItem,
+  OpenGraphData,
   Route,
 } from "../../core/model";
 import type { SubscribedState } from "../../core/capabilities";
@@ -76,9 +78,29 @@ export function subscribedState(s: string | undefined): SubscribedState {
   return "none";
 }
 
+/**
+ * An icon, avatar or banner at the size it's drawn. Lemmy hands out the file
+ * as it was uploaded, up to most of a megabyte for a community icon, and
+ * every feed row has one. The largest avatar is 72pt, on a profile.
+ */
+export function drawnImage(url?: string | null, px = 256): string | undefined {
+  if (!url) return undefined;
+  return isPictrsUrl(url) ? pictrsSized(url, px) : url;
+}
+
 export function markdown(content?: string | null): RichText {
   if (!content) return {};
   return { markdown: content, text: content };
+}
+
+/**
+ * A comment's text. Lemmy blanks what a moderator removed or the author
+ * deleted and says so in a flag; the rest of the app knows the markers
+ * Reddit puts in the text itself. An admin still gets the words.
+ */
+export function commentBody(c: any): RichText {
+  if (c.content) return markdown(c.content);
+  return markdown(c.removed ? "[removed]" : c.deleted ? "[deleted]" : "");
 }
 
 function authorRef(instance: string, person: any): AuthorRef {
@@ -86,7 +108,7 @@ function authorRef(instance: string, person: any): AuthorRef {
     id: lid(instance, "user", person.id),
     username: person.name,
     handle: handle(person.name, !!person.local, person.actor_id ?? ""),
-    avatarUrl: person.avatar || undefined,
+    avatarUrl: drawnImage(person.avatar),
   };
 }
 
@@ -95,7 +117,7 @@ function communityRef(instance: string, community: any): CommunityRef {
     id: lid(instance, "community", community.id),
     name: community.name,
     handle: handle(community.name, !!community.local, community.actor_id ?? ""),
-    icon: community.icon || undefined,
+    icon: drawnImage(community.icon),
     ...(typeof community.nsfw === "boolean" && { nsfw: community.nsfw }),
   };
 }
@@ -172,6 +194,72 @@ function postMedia(
   };
 }
 
+/**
+ * Page titles that are a bot check, a login wall or an error: what the site
+ * told the instance's crawler instead of what the page is.
+ */
+const NOT_A_TITLE = new RegExp(
+  `^(?:${[
+    "[-–|]?\\s*youtube",
+    "just a moment\\b.*",
+    "attention required.*",
+    "access (?:denied|to this page)\\b.*",
+    "error(?::? the request .*| ?\\d{3}\\b.*)?",
+    "(?:[45]\\d\\d\\b[-:|\\s]*)?(?:forbidden|(?:page )?not found)?",
+    "oh noes!?",
+    "are you a robot.*",
+    "robot check",
+    "(?:verify|verifying|making sure) you(?:'re| are)\\b.*",
+    "checking your browser.*",
+    "(?:vercel )?security check.*",
+    "client challenge",
+    "(?:please wait|loading|redirecting)\\W*",
+    "(?:log|sign)[ -]?in\\b.*",
+    "untitled(?: document)?",
+  ].join("|")})$`,
+  "i",
+);
+
+const oneLine = (s: unknown): string =>
+  typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "";
+/** Letters and digits only, for telling two titles apart by what they say. */
+const gist = (s: string): string =>
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Two titles that say the same: equal but for punctuation or a site's name
+ * on the end ("… | Fortune"), or one the other cut short.
+ */
+function sameTitle(a: string, b: string): boolean {
+  const bare = (s: string) => gist(s.replace(/\s[|·–—-]\s[^|·–—]{1,40}$/, ""));
+  if (gist(a) === gist(b) || bare(a) === gist(b) || gist(a) === bare(b))
+    return true;
+  const [short, long] = [gist(a), gist(b)].sort((x, y) => x.length - y.length);
+  return short.length >= 20 && long.startsWith(short);
+}
+
+/**
+ * What the linked page says it is, for the article card. The title is left
+ * out when the post already says it, which most do. Undefined when the page
+ * said nothing usable. No image: Lemmy's is the full-size original, and the
+ * link item's thumbnail already draws a small copy.
+ */
+function linkPreview(post: any): OpenGraphData | undefined {
+  const title = oneLine(post.embed_title);
+  // The description comes off the same page: junk with a junk title.
+  if (title && NOT_A_TITLE.test(title)) return undefined;
+  const description = oneLine(post.embed_description);
+  const og: OpenGraphData = {};
+  if (title && !sameTitle(title, oneLine(post.name))) og.title = title;
+  if (
+    description &&
+    !sameTitle(description, title) &&
+    !sameTitle(description, oneLine(post.name))
+  )
+    og.description = description;
+  return og.title || og.description ? og : undefined;
+}
+
 function postRoute(instance: string, id: number): Route {
   return {
     source: LEMMY_SOURCE,
@@ -212,6 +300,7 @@ export function mapLemmyPost(
     body: markdown(post.body),
     media,
     externalLink,
+    openGraph: externalLink ? linkPreview(post) : undefined,
     thumbnail,
     permalinkRoute: postRoute(instance, post.id),
     ext: {
@@ -254,7 +343,7 @@ export function mapLemmyComment(
       ? lid(instance, "comment", parentNativeId)
       : undefined,
     author: authorRef(instance, cv.creator),
-    body: markdown(c.content),
+    body: commentBody(c),
     createdAt: lemmyTime(c.published),
     editedAt: c.updated ? lemmyTime(c.updated) : undefined,
     score: cv.counts?.score ?? 0,
@@ -309,9 +398,10 @@ export function mapLemmyCommunity(cv: any, instance: string): Community {
     handle: handle(c.name, !!c.local, c.actor_id ?? ""),
     title: c.title || undefined,
     description: markdown(c.description),
-    icon: c.icon || undefined,
-    banner: c.banner || undefined,
+    icon: drawnImage(c.icon),
+    banner: drawnImage(c.banner, 1080),
     subscriberCount: cv.counts?.subscribers ?? 0,
+    localSubscriberCount: cv.counts?.subscribers_local,
     subscription: subscribedState(cv.subscribed),
     isNSFW: !!c.nsfw,
     isModerator: false,
@@ -336,14 +426,14 @@ export function mapLemmyPerson(pv: any, instance: string): User {
     username: p.name,
     handle: handle(p.name, !!p.local, p.actor_id ?? ""),
     displayName: p.display_name || undefined,
-    avatar: p.avatar || undefined,
-    banner: p.banner || undefined,
+    avatar: drawnImage(p.avatar),
+    banner: drawnImage(p.banner, 1080),
     bio: markdown(p.bio),
     createdAt: lemmyTime(p.published),
     isBot: !!p.bot_account,
-    isAdmin: !!p.admin,
-    postScore: pv.counts?.post_score,
-    commentScore: pv.counts?.comment_score,
+    isAdmin: !!pv.is_admin,
+    postScore: pv.counts?.post_count,
+    commentScore: pv.counts?.comment_count,
     ext: { source: "lemmy", apId: p.actor_id, local: !!p.local },
   };
 }

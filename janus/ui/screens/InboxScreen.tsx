@@ -468,6 +468,13 @@ export function InboxScreen({ navigation }: Props) {
           .map((a) => a.account.id),
       },
     );
+    // The accounts that did answer have nothing unread, whatever is listed.
+    if (failedAccounts.length > 0)
+      patchInboxReadState("all", true, "zero", {
+        accounts: signedIn
+          .filter((a) => !failedAccounts.includes(a))
+          .map((a) => a.account.id),
+      });
     results.forEach((r, i) => {
       if (r.status !== "rejected") return;
       const a = signedIn[i];

@@ -44,7 +44,7 @@ const user = mapLemmyPerson(
       local: true,
       published: "2022-01-01T00:00:00Z",
     },
-    counts: { post_score: 1234, comment_score: 5678 },
+    counts: { post_count: 1234, comment_count: 5678 },
   },
   "lemmy.world",
 );
@@ -361,7 +361,7 @@ describe("ProfileScreen", () => {
       },
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
-    expect(await screen.findByText("Connection problem")).toBeTruthy();
+    expect(await screen.findByText("Server trouble")).toBeTruthy();
     expect(screen.queryByText("History is private")).toBeNull();
   });
 

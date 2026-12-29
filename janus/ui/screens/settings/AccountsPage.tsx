@@ -240,6 +240,17 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
             onPress: () => logout(a.account),
           },
         ];
+    const lapsed = manager.lapsedLemmy(a.instance);
+    if (lapsed)
+      items.push({
+        label: `Forget ${lapsed.username}`,
+        icon: "person-remove-outline",
+        subtitle: "Its session ended. You keep browsing as a guest",
+        onPress: () =>
+          void manager
+            .forgetLapsedLemmy(a.instance)
+            .finally(bumpAccountVersion),
+      });
     if (!isHome)
       items.push({
         label: "Make home instance",
@@ -328,26 +339,37 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         header="Lemmy"
         footer="Browse any instance as a guest, or sign in to one account per instance. Your feeds mix every instance listed here; your home instance is always included."
       >
-        {lemmyAdapters.map((a) => (
-          <ListRow
-            key={a.instance}
-            icon="planet-outline"
-            iconTint={t.colors.lemmy}
-            title={a.instance}
-            subtitle={
-              a.instance.toLowerCase() === manager.defaultLemmy
-                ? "Home instance"
-                : undefined
-            }
-            value={a.account.isGuest ? "Guest" : a.account.username}
-            accessibilityLabel={`${a.instance}, ${
-              a.account.isGuest ? "guest" : `signed in as ${a.account.username}`
-            }`}
-            hint="Opens instance actions"
-            onPress={() => openLemmy(a)}
-            testID={`instance-${a.instance}`}
-          />
-        ))}
+        {lemmyAdapters.map((a) => {
+          const lapsed = manager.lapsedLemmy(a.instance)?.username;
+          return (
+            <ListRow
+              key={a.instance}
+              icon="planet-outline"
+              iconTint={t.colors.lemmy}
+              title={a.instance}
+              subtitle={
+                lapsed
+                  ? "Session expired — sign in again"
+                  : a.instance.toLowerCase() === manager.defaultLemmy
+                    ? "Home instance"
+                    : undefined
+              }
+              value={
+                lapsed ?? (a.account.isGuest ? "Guest" : a.account.username)
+              }
+              accessibilityLabel={`${a.instance}, ${
+                lapsed
+                  ? `${lapsed}, session expired`
+                  : a.account.isGuest
+                    ? "guest"
+                    : `signed in as ${a.account.username}`
+              }`}
+              hint="Opens instance actions"
+              onPress={() => openLemmy(a)}
+              testID={`instance-${a.instance}`}
+            />
+          );
+        })}
         <ActionRow
           title="Add Lemmy instance…"
           icon="add-circle-outline"

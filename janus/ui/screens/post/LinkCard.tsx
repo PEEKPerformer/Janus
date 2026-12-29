@@ -114,7 +114,7 @@ export function LinkCard({
             variant="small"
             tone="secondary"
             numberOfLines={2}
-            style={{ marginTop: spacing.xxs }}
+            style={{ marginTop: og.title ? spacing.xxs : 0 }}
           >
             {og.description}
           </JText>
@@ -123,7 +123,7 @@ export function LinkCard({
           variant="small"
           tone="accent"
           numberOfLines={1}
-          style={{ marginTop: og?.title ? 4 : 0 }}
+          style={{ marginTop: og?.title || og?.description ? 4 : 0 }}
         >
           {host}
         </JText>

@@ -132,8 +132,12 @@ describe("LemmyAdapter", () => {
     await expect(
       adapter.resolveRemoteUrl("https://lemmy.world/comment/9"),
     ).resolves.toEqual(resolved);
+    await expect(
+      adapter.resolveRemoteUrl("https://lemmy.world/post/4/9"),
+    ).resolves.toEqual(resolved);
     expect(calls.map((c) => c.url)).toEqual([
       expect.stringContaining("/resolve_object?q="),
+      expect.stringMatching(/\/comment\?id=9$/),
       expect.stringMatching(/\/comment\?id=9$/),
     ]);
   });
@@ -318,7 +322,7 @@ describe("LemmyAdapter", () => {
   });
 
   describe("writes (require JWT)", () => {
-    it("save posts to /post/save and comments to /comment/save", async () => {
+    it("save PUTs to /post/save and /comment/save (a POST there is a 404)", async () => {
       const { adapter, calls } = writeAdapter({
         "/post/save": {},
         "/comment/save": {},
@@ -326,11 +330,15 @@ describe("LemmyAdapter", () => {
       await adapter.save(lid("lemmy.world", "post", 1001), true);
       await adapter.save(lid("lemmy.world", "comment", 11), false);
       expect(calls[0]).toMatchObject({
-        method: "POST",
+        method: "PUT",
         body: { post_id: 1001, save: true },
       });
       expect(calls[0].url).toContain("/post/save");
-      expect(calls[1]).toMatchObject({ body: { comment_id: 11, save: false } });
+      expect(calls[1]).toMatchObject({
+        method: "PUT",
+        body: { comment_id: 11, save: false },
+      });
+      expect(calls[1].url).toContain("/comment/save");
     });
 
     it("save without a JWT throws NotAuthenticated", async () => {
@@ -821,7 +829,8 @@ describe("LemmyAdapter.getCommunityIcons", () => {
     const icons = await adapter.getCommunityIcons(ids);
     expect(urls.every((u) => u.includes("/api/v3/community?id="))).toBe(true);
     expect(icons).toEqual({
-      [ids[0]]: "https://lemmy.world/pictrs/image/pics.png",
+      [ids[0]]:
+        "https://lemmy.world/pictrs/image/pics.png?thumbnail=256&format=webp",
       [ids[1]]: null,
     });
   });
@@ -857,7 +866,7 @@ describe("LemmyAdapter.getCommunityIcons", () => {
       "lemmy.world",
     );
     expect(c.context?.community.icon).toBe(
-      "https://lemmy.world/pictrs/image/pics.png",
+      "https://lemmy.world/pictrs/image/pics.png?thumbnail=256&format=webp",
     );
   });
 });

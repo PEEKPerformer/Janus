@@ -7,11 +7,16 @@ import {
   MAX_AUTO_CHAIN,
   AUTO_CHAIN_GAP_MS,
 } from "../hooks";
-import { __setOffline, __resetOffline, isOffline } from "../../app/offline";
+import {
+  __setOffline,
+  __resetOffline,
+  isOffline,
+  reportConnectivityFailure,
+} from "../../app/offline";
 import type { Page, PageRequest } from "../../core/pagination";
 import type { SwrCache, CacheRead } from "../../app/swrCache";
 import { configureAnalytics } from "../../app/analytics";
-import { RateLimitError } from "../../core/errors";
+import { NetworkError, RateLimitError } from "../../core/errors";
 import { settle } from "./testUtils";
 import { ambientPriority } from "../../core/requestBudget";
 
@@ -150,6 +155,35 @@ describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
     act(() => young.result.current.reload());
     await waitFor(() => expect(young.result.current.data).toBe(2));
     expect(tiers).toEqual(["visible", undefined]);
+  });
+
+  it("with a fallback, a failure is cached and says nothing about the connection", async () => {
+    const cache = memCache();
+    const fetcher = jest.fn(async () => {
+      throw new NetworkError("lemmy.world timed out.");
+    });
+    const load = () =>
+      renderHook(() =>
+        useCachedAsync<number>(cache, "k", 60_000, fetcher, [], {
+          cacheFirst: true,
+          fallback: () => 3,
+        }),
+      );
+    const { result } = load();
+    await waitFor(() => expect(result.current.data).toBe(3));
+    expect(result.current.error).toBeUndefined();
+    load();
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 2; i++) await act(async () => result.current.reload());
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(isOffline()).toBe(false);
+    // Nor does it pass for an answer when Janus has worked out it's offline.
+    reportConnectivityFailure();
+    reportConnectivityFailure();
+    await act(async () => result.current.reload());
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(isOffline()).toBe(true);
   });
 
   it("reload() forces a refetch past the cache-first short-circuit", async () => {

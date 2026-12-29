@@ -613,6 +613,34 @@ export const DEMO_LEMMY_POSTS: Post[] = [
       },
     ],
   }),
+  // An article, with what its page says it is.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9042",
+      title: "There's a squid with elbows, and hardly anyone has met one",
+      community: "science",
+      author: "curious_penguin",
+      ageMs: 6.9 * HOUR,
+      score: 211,
+      comments: 17,
+      externalLink: "https://en.wikipedia.org/wiki/Bigfin_squid",
+      media: [
+        {
+          kind: "link",
+          url: "https://en.wikipedia.org/wiki/Bigfin_squid",
+          thumbnailUrl: pic("bigfin", 640, 480),
+          isNSFW: false,
+        },
+      ],
+    }),
+    openGraph: {
+      title: "Bigfin squid",
+      description:
+        "Bigfin squids are a group of rarely seen deep-sea squid with very long arms held at a bend.",
+    },
+  },
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",
@@ -716,6 +744,11 @@ const FORMAT_COMMENTS: Record<string, { author: string; body: string }[]> = {
       author: "daily_lurker",
       body: `Emoji in a line ![blob](${pic("blob", 96, 96)} "emoji blob") and a picture that isn't there:\n\n![Missing](https://example.com/missing.png)`,
     },
+  ],
+  // The icebergs, in !science: two comments that are gone, with who took them.
+  "9005": [
+    { author: "two_faced_fan", body: "[removed]" },
+    { author: "touched_grass_once", body: "[deleted]" },
   ],
 };
 

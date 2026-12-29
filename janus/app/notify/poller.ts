@@ -139,7 +139,9 @@ async function pollAccount(
   try {
     counts = await withTimeout(readCounts(a), budgetMs, signal);
   } catch (e) {
-    return { ...base, error: classify(e) };
+    // Read again: something may have been marked read while this waited.
+    const { counts: known = base.counts } = getAccountLedger(accountId);
+    return { ...base, counts: known, error: classify(e) };
   }
   if (switched()) return { ...base, error: "auth" };
   const total = counts.inbox + counts.messages;

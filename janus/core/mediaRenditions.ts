@@ -11,8 +11,16 @@ import type { MediaItem, MediaVariant } from "./model";
 const isHttpUrl = (url?: string | null): boolean =>
   !!url && /^https?:\/\/\S+/i.test(url.trim());
 
-/** A Lemmy instance's image proxy (`/api/v3/image_proxy?url=<encoded>`). */
-const IMAGE_PROXY = /\/api\/v\d+\/image_proxy\?(?:[^#]*&)?url=/i;
+/**
+ * A Lemmy instance's image proxy: `/api/v3/image_proxy?url=<encoded>`, or
+ * `/api/v4/image/proxy?url=…` from Lemmy 1.0.
+ */
+const IMAGE_PROXY = /\/api\/v\d+\/image(?:_proxy|\/proxy)\?(?:[^#]*&)?url=/i;
+/**
+ * Lemmy 1.0 serves its own images here rather than at `/pictrs/image/`, and
+ * takes `max_size` and `file_type`; it sends the original if asked the old way.
+ */
+const V4_IMAGE = /\/api\/v4\/image\//i;
 
 /**
  * True when pictrs can be asked for a smaller copy of `url`: an image it
@@ -24,7 +32,7 @@ const IMAGE_PROXY = /\/api\/v\d+\/image_proxy\?(?:[^#]*&)?url=/i;
 export function isPictrsUrl(url?: string): boolean {
   if (!url) return false;
   if (IMAGE_PROXY.test(url)) return !/%3F/i.test(url);
-  return /\/pictrs\/image\//i.test(url);
+  return /\/pictrs\/image\//i.test(url) || V4_IMAGE.test(url);
 }
 
 /** True for media that animates as an image (Reddit gallery gifs, `.gif` links). */
@@ -34,11 +42,14 @@ export function isGifMedia(media: MediaItem): boolean {
 
 /** Lemmy pictrs: ask the server for a `px`-wide webp rendition. */
 export function pictrsSized(url: string, px: number): string {
+  const [size, type] = V4_IMAGE.test(url)
+    ? ["max_size", "file_type"]
+    : ["thumbnail", "format"];
   const base = url
-    .replace(/([?&])(thumbnail|format)=[^&]*/gi, "$1")
+    .replace(/([?&])(thumbnail|format|max_size|file_type)=[^&]*/gi, "$1")
     .replace(/[?&]+$/, "")
     .replace(/\?&+/, "?");
-  return `${base}${base.includes("?") ? "&" : "?"}thumbnail=${px}&format=webp`;
+  return `${base}${base.includes("?") ? "&" : "?"}${size}=${px}&${type}=webp`;
 }
 
 /**
@@ -47,7 +58,9 @@ export function pictrsSized(url: string, px: number): string {
  */
 export function pictrsOriginal(url?: string): string | undefined {
   if (!isPictrsUrl(url)) return undefined;
-  return /^(.*)[?&]thumbnail=\d+&format=webp$/i.exec(url!)?.[1];
+  return /^(.*)[?&](?:thumbnail=\d+&format|max_size=\d+&file_type)=webp$/i.exec(
+    url!,
+  )?.[1];
 }
 
 /**
