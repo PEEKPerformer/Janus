@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import type { Post } from "../core/model";
-import type { Vote } from "../core/vote";
 
 /**
  * A live link between a feed and the full-screen Reel it opened.
@@ -14,15 +13,14 @@ import type { Vote } from "../core/vote";
  *   getPosts: channel.get, subscribe: channel.subscribe,  // see createPostsChannel
  *   loadMore: feed.loadMore,
  *   onActive: (id) => markSeen(id),
- *   onVote: (id, s) => setVoteOverlay((o) => ({ ...o, [id]: s })),
  *   allowDownvote, isGuest: (p) => adapterForEntity(p).account.isGuest,
  * });
  * navigation.navigate("Reel", { postId, sessionId });
  * ```
  *
  * The Reel then pages over the feed's live list (new pages append as the feed
- * loads more), reports each page it lands on, and pushes vote/save results
- * back so the list isn't stale on return. A Reel whose `sessionId` doesn't
+ * loads more) and reports each page it lands on. (Votes and saves need no
+ * session: both sides read app/viewerPosts.) A Reel whose `sessionId` doesn't
  * match the registered session (or that has none) falls back to
  * `route.params.posts`.
  *
@@ -35,12 +33,6 @@ import type { Vote } from "../core/vote";
  * grid can scroll to it, following only the Reel IT opened.
  */
 
-export interface ReelVoteState {
-  userVote: Vote;
-  score: number;
-  saved: boolean;
-}
-
 export interface ReelSession {
   /** Current posts, in feed order. Must return the SAME array until it changes. */
   getPosts(): Post[];
@@ -50,8 +42,6 @@ export interface ReelSession {
   loadMore?(): void;
   /** The Reel settled on this post. */
   onActive?(postId: string): void;
-  /** A vote or save landed (optimistically, then confirmed) in the Reel. */
-  onVote?(postId: string, state: ReelVoteState): void;
   /** Instance allows downvotes for this post (default true). */
   allowDownvote?(post: Post): boolean;
   /** The account that would vote on this post is a guest (default false). */

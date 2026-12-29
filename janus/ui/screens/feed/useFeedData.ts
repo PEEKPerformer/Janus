@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import { useFeed, type FeedState } from "../../hooks";
+import {
+  useFeed,
+  type FeedPageCacheOptions,
+  type FeedState,
+} from "../../hooks";
 import {
   FEED_CACHE,
   FEED_FRESH_MS,
@@ -21,6 +25,8 @@ import type { JanusSettings } from "../../../app/settingsStore";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community, Multireddit, Post } from "../../../core/model";
 import type { TimeWindow } from "../../../core/capabilities";
+import type { Page, PageRequest } from "../../../core/pagination";
+import { noteServerPosts } from "../../../app/viewerPosts";
 import type { FeedAdapterContext } from "./types";
 
 export interface FeedDataInput {
@@ -182,7 +188,8 @@ export function useFeedData({
         : null,
     [offline, feedKey],
   );
-  const feed = useFeed<Post>(
+  const feed = usePostFeed(
+    !offline,
     offline
       ? (page) =>
           Promise.resolve(
@@ -250,6 +257,27 @@ export function useFeedData({
     },
   );
   return { ...feed, cacheKey, offlineFrom };
+}
+
+/**
+ * {@link useFeed}, telling the votes store what each page from a server said,
+ * so one you changed on the website catches up. Not for pages off the disk
+ * (`fromServer` false): a pack's votes are as old as the pack.
+ */
+function usePostFeed(
+  fromServer: boolean,
+  fetchPage: (page: PageRequest) => Promise<Page<Post>>,
+  ...rest: [deps: unknown[], surface: string, cache: FeedPageCacheOptions<Post>]
+): FeedState<Post> {
+  return useFeed<Post>(
+    async (req) => {
+      const requestedAt = Date.now();
+      const page = await fetchPage(req);
+      if (fromServer) noteServerPosts(page.items, requestedAt);
+      return page;
+    },
+    ...rest,
+  );
 }
 
 const postKey = (p: Post) => p.id;

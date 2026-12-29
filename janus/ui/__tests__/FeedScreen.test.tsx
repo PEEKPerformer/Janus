@@ -37,6 +37,7 @@ import { buildId } from "../../core/ids";
 import { hasSeenHint, markHintSeen, resetHints } from "../../app/hints";
 import * as aiLensReminder from "../../app/aiLensReminder";
 import { isReadLater } from "../../app/readLater";
+import { castPostVote } from "../../app/viewerPosts";
 import { ToastProvider } from "../components/Toast";
 import { setPangramState } from "../../app/pangramModel";
 import { aiQueue } from "../../app/aiLensQueue";
@@ -535,17 +536,18 @@ describe("FeedScreen — integration wiring", () => {
     expect(session.getPosts().map((p) => p.id)).toContain(posts[0].id);
     expect(session.isGuest!(posts[0])).toBe(true);
 
-    // A vote in the reel flows back into the feed's posts.
-    act(() =>
-      session.onVote!(posts[0].id, {
-        userVote: Vote.Up,
-        score: 99,
-        saved: true,
-      }),
-    );
-    expect(session.getPosts().find((p) => p.id === posts[0].id)?.score).toBe(
-      99,
-    );
+    // A vote in the Reel (or the thread) shows on the feed's posts.
+    await act(async () => {
+      await castPostVote(
+        { vote: async () => ({ userVote: Vote.Up, score: 99 }) },
+        posts[0],
+        Vote.Up,
+      );
+    });
+    expect(session.getPosts().find((p) => p.id === posts[0].id)).toMatchObject({
+      userVote: Vote.Up,
+      score: 99,
+    });
 
     view.unmount();
     expect(getReelSession(sessionId)).toBeNull();

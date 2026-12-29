@@ -16,6 +16,7 @@ import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { __resetOffline, __setOffline } from "../../app/offline";
 import { enqueueVote, queuedVoteFor } from "../../app/outbox";
+import { viewerStateOf } from "../../app/viewerPosts";
 import * as shareMedia from "../shareMedia";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
@@ -118,11 +119,9 @@ describe("ReelScreen", () => {
   it("draws the action rail above the media, over a scrim, and keeps it tappable", async () => {
     const signedInPost: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([signedInPost]);
-    const onVote = jest.fn();
     const sessionId = registerReelSession({
       getPosts: channel.get,
       subscribe: channel.subscribe,
-      onVote,
       isGuest: () => false,
     });
     renderReel({ postId: imagePost.id, sessionId });
@@ -145,10 +144,7 @@ describe("ReelScreen", () => {
     // The zoomable image is beneath, but taps on the rail still land.
     expect(screen.getByLabelText(/image 1 of 1$/)).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Upvote"));
-    expect(onVote).toHaveBeenCalledWith(
-      imagePost.id,
-      expect.objectContaining({ userVote: Vote.Up }),
-    );
+    expect(viewerStateOf(signedInPost).userVote).toBe(Vote.Up);
     await settle();
   });
 
@@ -198,12 +194,10 @@ describe("ReelScreen", () => {
   it("is a live view over a registered session and syncs votes back", async () => {
     const unvoted: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([unvoted]);
-    const onVote = jest.fn();
     const onActive = jest.fn();
     const sessionId = registerReelSession({
       getPosts: channel.get,
       subscribe: channel.subscribe,
-      onVote,
       onActive,
       isGuest: () => false,
       allowDownvote: () => false,
@@ -213,10 +207,10 @@ describe("ReelScreen", () => {
     // Instance disallows downvotes: hidden even for a signed-in user.
     expect(screen.queryByLabelText("Downvote")).toBeNull();
     fireEvent.press(screen.getByLabelText("Upvote"));
-    expect(onVote).toHaveBeenCalledWith(
-      imagePost.id,
-      expect.objectContaining({ userVote: Vote.Up, score: unvoted.score + 1 }),
-    );
+    expect(viewerStateOf(unvoted)).toMatchObject({
+      userVote: Vote.Up,
+      score: unvoted.score + 1,
+    });
     // New pages from the feed show up without reopening.
     act(() => channel.set([unvoted, galleryPost]));
     expect(screen.UNSAFE_getByType(FlatList).props.data).toHaveLength(2);
@@ -226,11 +220,9 @@ describe("ReelScreen", () => {
   it("a vote Reddit answers without a score keeps the one on screen, and drops the queued vote", async () => {
     const unvoted: Post = { ...imagePost, userVote: Vote.None };
     const channel = createPostsChannel([unvoted]);
-    const onVote = jest.fn();
     const sessionId = registerReelSession({
       getPosts: channel.get,
       subscribe: channel.subscribe,
-      onVote,
       isGuest: () => false,
     });
     // Queued offline earlier; the vote sent now must not lose to its replay.
@@ -253,10 +245,10 @@ describe("ReelScreen", () => {
       fireEvent.press(screen.getByLabelText("Upvote"));
     });
     expect(vote).toHaveBeenCalledWith(unvoted.id, Vote.Up);
-    expect(onVote).toHaveBeenLastCalledWith(
-      unvoted.id,
-      expect.objectContaining({ userVote: Vote.Up, score: unvoted.score + 1 }),
-    );
+    expect(viewerStateOf(unvoted)).toMatchObject({
+      userVote: Vote.Up,
+      score: unvoted.score + 1,
+    });
     expect(queuedVoteFor(unvoted.id)).toBeNull();
     await settle();
   });

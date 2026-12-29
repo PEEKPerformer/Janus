@@ -197,7 +197,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     rememberCommunitySort: settings.rememberCommunitySort,
     navigation,
   });
-  // Optimistic swipe-vote/save state (rows, grid and Reel all read it).
+  // Your votes and saves, wherever you made them (rows, grid and Reel).
   const votes = useVoteOverlay(adapterForEntity);
   // Plane mode: flush the outbox on reconnect (and on mount/focus).
   useOutboxDrain({ offline, adapterForEntity, navigation });
@@ -227,18 +227,16 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     swipeSavePost: votes.swipeSavePost,
     openMenu: menu.openMenu,
   });
-  // What the grid and the reel show: the collapsed feed with optimistic
-  // vote/save state applied (G6). Keyed on `voteOverlay`, NOT on the fresh
-  // `effectivePost` closure — that would re-set the Reel channel every render.
+  // What the grid and the reel show: the collapsed feed with your votes and
+  // saves applied (G6).
   const galleryPosts = useMemo(
     () => feedEntries.map((e) => votes.effectivePost(e.post)),
-    [feedEntries, votes.voteOverlay],
+    [feedEntries, votes.version],
   );
   // This feed's own live Reel session (per instance).
   const reel = useReelBridge({
     galleryPosts,
     loadMore: feed.loadMore,
-    setVoteOverlay: votes.setVoteOverlay,
     allowDownvote,
     adapterForEntity,
     navigation,
@@ -271,12 +269,12 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     longPressTipSeen: menu.longPressTipSeen,
     firstRun,
   });
-  // Re-arm the swap gate per list; write swipe votes into the cached page.
+  // Re-arm the swap gate per list; write votes into the cached page.
   useFeedCacheSync({
     cacheKey: feed.cacheKey,
     listGen: feed.listGen,
     gate: swapGate,
-    voteOverlay: votes.voteOverlay,
+    viewerVersion: votes.version,
   });
 
   // ── ⋯ menu (X3/X6) ───────────────────────────────────────────────────────
@@ -376,12 +374,12 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   const selectedId = splitView ? detailPost?.id : undefined;
   const rowExtra = useMemo(
     () => ({
-      voteOverlay: votes.voteOverlay,
+      viewerVersion: votes.version,
       aiFeedVerdicts,
       aiFeedTick,
       selectedId,
     }),
-    [votes.voteOverlay, aiFeedVerdicts, aiFeedTick, selectedId],
+    [votes.version, aiFeedVerdicts, aiFeedTick, selectedId],
   );
 
   // Compose is available when signed in to at least one source. A community-

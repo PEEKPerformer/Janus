@@ -78,6 +78,8 @@ afterEach(async () => {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("./janus/app/seenPosts").__resetSeenPosts();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/viewerPosts").__resetViewerPosts();
   } catch {
     /* suite may not transpile app code — fine */
   }

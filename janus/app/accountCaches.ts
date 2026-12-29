@@ -67,7 +67,8 @@ export interface IndexedCache extends SwrCache {
   keys(): string[];
   /**
    * Rewrite a cached value in place, KEEPING its timestamp (a patch is not a
-   * refetch — it mustn't make stale data look fresh). No-op on a miss.
+   * refetch — it mustn't make stale data look fresh). No-op on a miss, or
+   * when `fn` hands the same value back.
    */
   patch<T>(key: string, fn: (value: T) => T): void;
   /** Drop every entry written under `accountId`. Returns how many. */
@@ -195,11 +196,10 @@ export function createIndexedCache(
     patch<T>(key: string, fn: (value: T) => T): void {
       const e = readEntry<T>(key);
       if (!e) return;
+      const value = fn(e.value);
+      if (value === e.value) return;
       try {
-        store.set(
-          key,
-          JSON.stringify({ ts: e.ts, value: fn(e.value) } satisfies Entry<T>),
-        );
+        store.set(key, JSON.stringify({ ts: e.ts, value } satisfies Entry<T>));
       } catch {
         /* best-effort */
       }

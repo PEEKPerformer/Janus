@@ -20,6 +20,7 @@ import {
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
 import { useQueuedVote } from "../outboxPending";
+import { useViewerPost } from "../postState";
 import { Icon } from "./Icon";
 import { usePackImage } from "../usePackImage";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
@@ -116,7 +117,7 @@ export interface PostCardProps {
 }
 
 export const PostCard = React.memo(function PostCard({
-  post,
+  post: given,
   onPress,
   onLongPress,
   moreLabel = "More actions",
@@ -139,6 +140,8 @@ export const PostCard = React.memo(function PostCard({
 }: PostCardProps) {
   const t = useTheme();
   const { settings } = useSettings();
+  // Your vote and save, wherever you made them (the thread, the Reel, a swipe).
+  const post = useViewerPost(given);
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
   // Reactive: a memoized card already on screen re-picks its source when

@@ -3,7 +3,8 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 import { patchCachedFeedPosts } from "../../../app/feedCache";
 import type { Post } from "../../../core/model";
-import type { ViewMode, VoteOverlay } from "./types";
+import { withViewerState } from "../../../app/viewerPosts";
+import type { ViewMode } from "./types";
 
 /** Within this many points of the top, the list counts as "not scrolled". */
 export const SWAP_TOP_SLOP = 48;
@@ -65,34 +66,22 @@ export function useFeedCacheSync({
   cacheKey,
   listGen,
   gate,
-  voteOverlay,
+  viewerVersion,
 }: {
   cacheKey: string | null;
   listGen: number | undefined;
   gate: FeedSwapGate;
-  voteOverlay: Record<string, VoteOverlay>;
+  /** Changes with every vote and save (useVoteOverlay's `version`). */
+  viewerVersion: number;
 }): void {
   const { reset } = gate;
   useEffect(() => reset(), [listGen, cacheKey, reset]);
 
-  const written = useRef<Record<string, VoteOverlay>>({});
+  const written = useRef(viewerVersion);
   useEffect(() => {
-    if (!cacheKey) return;
-    const changed: Record<string, VoteOverlay> = {};
-    let any = false;
-    for (const [id, o] of Object.entries(voteOverlay)) {
-      if (written.current[id] !== o) {
-        changed[id] = o;
-        any = true;
-      }
-    }
-    written.current = voteOverlay;
-    if (!any) return;
-    patchCachedFeedPosts<Post>(cacheKey, (p) => {
-      const o = changed[p.id];
-      return o
-        ? { ...p, userVote: o.userVote, score: o.score, saved: o.saved }
-        : p;
-    });
-  }, [voteOverlay, cacheKey]);
+    // Wherever it was cast: here, in the thread, in the Reel.
+    if (!cacheKey || written.current === viewerVersion) return;
+    written.current = viewerVersion;
+    patchCachedFeedPosts<Post>(cacheKey, withViewerState);
+  }, [viewerVersion, cacheKey]);
 }

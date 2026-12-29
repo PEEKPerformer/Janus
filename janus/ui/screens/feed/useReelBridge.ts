@@ -1,4 +1,3 @@
-import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 
 import { markSeen } from "../../../app/seenPosts";
@@ -9,7 +8,7 @@ import {
   unregisterReelSession,
 } from "../../reelSession";
 import type { Post } from "../../../core/model";
-import type { AdapterForEntity, FeedNavigation, VoteOverlay } from "./types";
+import type { AdapterForEntity, FeedNavigation } from "./types";
 
 /**
  * The live link between this feed and the full-screen Reel it opens (G8/G22).
@@ -31,16 +30,12 @@ import type { AdapterForEntity, FeedNavigation, VoteOverlay } from "./types";
 export function useReelBridge({
   galleryPosts,
   loadMore,
-  setVoteOverlay,
   allowDownvote,
   adapterForEntity,
   navigation,
 }: {
   galleryPosts: Post[];
   loadMore: () => void;
-  setVoteOverlay: React.Dispatch<
-    React.SetStateAction<Record<string, VoteOverlay>>
-  >;
   allowDownvote: (p: Post) => boolean;
   adapterForEntity: AdapterForEntity;
   navigation: Pick<FeedNavigation, "navigate">;
@@ -52,7 +47,8 @@ export function useReelBridge({
   latest.current = { allowDownvote, adapterForEntity };
 
   // The reel follows the LIVE feed: it reads posts through this channel, asks
-  // for more pages, marks what you view as seen and reports votes back (G8/G22).
+  // for more pages and marks what you view as seen (G8/G22). Votes need no
+  // channel: both sides read app/viewerPosts.
   const reelChannel = useRef(createPostsChannel()).current;
   useEffect(() => reelChannel.set(galleryPosts), [galleryPosts]);
   const reelSessionId = useRef<string | undefined>(undefined);
@@ -74,7 +70,6 @@ export function useReelBridge({
         subscribe: reelChannel.subscribe,
         loadMore,
         onActive: (id) => markSeen(id),
-        onVote: (id, s) => setVoteOverlay((o) => ({ ...o, [id]: s })),
         allowDownvote: (p) => latest.current.allowDownvote(p),
         isGuest: (p) => latest.current.adapterForEntity(p).account.isGuest,
       });
