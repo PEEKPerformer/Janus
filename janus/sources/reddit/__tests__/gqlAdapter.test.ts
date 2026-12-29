@@ -47,6 +47,7 @@ import {
   type HttpResponse,
   type RequestOptions,
 } from "../transport";
+import { writeErrorMessage } from "../../../ui/writeErrors";
 
 /**
  * The adapter with Reddit's app API wired (deps.gql), through the real
@@ -1190,6 +1191,159 @@ describe("every write has its routes", () => {
     expect(r.events.some((e) => e.outcome === "partial_data")).toBe(false);
   });
 
+  describe("a link or a picture with a body", () => {
+    /** Classic /api/submit answers; so does everything else. */
+    const open = (
+      gql: Record<string, any>,
+      submitted: unknown = { json: { errors: [], data: { name: "t3_c" } } },
+    ) => {
+      const classic: Record<string, any>[] = [];
+      const r = gqlAdapter({
+        account: "me",
+        modhash: "mh",
+        json: (url, o) => {
+          if (!url.includes("/api/submit")) return new ForbiddenError();
+          classic.push(o.body as Record<string, any>);
+          return submitted;
+        },
+        gql,
+      });
+      return { ...r, classic };
+    };
+    const link = {
+      communityId: pics,
+      kind: "link" as const,
+      title: "t",
+      url: "https://example.com/a",
+    };
+    /** The new post as it reads back, with this body. */
+    const readBack = (markdown: string) => (vars: { ids: string[] }) => {
+      const res = postsByIdsFor(vars) as any;
+      res.body.data.postsInfoByIds[0].content = { markdown };
+      return res;
+    };
+
+    it("goes to the app API first, which keeps the body", async () => {
+      const r = open({
+        CreateSubredditPost: "CreateSubredditPost-synthetic-ok",
+        PostsByIds: readBack("Why I'm posting this"),
+      });
+      const onOmitted = jest.fn();
+      await r.adapter.submitPost({
+        ...link,
+        markdown: "Why I'm posting this",
+        onOmitted,
+      });
+      expect(r.classic).toEqual([]);
+      expect(r.gqlCalls()[0].vars.input).toMatchObject({
+        link: { url: "https://example.com/a" },
+        content: { markdown: "Why I'm posting this" },
+      });
+      expect(onOmitted).not.toHaveBeenCalled();
+    });
+
+    it("without a body, a link still goes to the classic API first", async () => {
+      const r = open({ PostsByIds: postsByIdsFor });
+      await r.adapter.submitPost(link);
+      expect(r.classic).toHaveLength(1);
+      expect(r.classic[0].text).toBeUndefined();
+      expect(opsOf(r)).toEqual(["PostsByIds"]);
+    });
+
+    it("says when the text was lost on the way", async () => {
+      // The app API refuses, the classic one posts, and the text is gone.
+      const r = open({
+        CreateSubredditPost: { status: 403, body: "<html>blocked</html>" },
+        PostsByIds: readBack(""),
+      });
+      const onOmitted = jest.fn();
+      const post = await r.adapter.submitPost({
+        ...link,
+        markdown: "Context",
+        onOmitted,
+      });
+      expect(post.id).toBe(rid("post", "t3_c"));
+      expect(r.classic[0].text).toBe("Context");
+      expect(onOmitted.mock.calls).toEqual([["body"]]);
+    });
+
+    it("a post that can't be read back is posted, not failed", async () => {
+      const r = open({ PostsByIds: { status: 403, body: "<html></html>" } });
+      const e = await r.adapter.submitPost(link).catch((x) => x);
+      expect(e).toBeInstanceOf(SubmissionPendingError);
+      expect(r.classic).toHaveLength(1);
+    });
+
+    it("a picture is posted by the app API, which names the post at once", async () => {
+      const r = open({
+        CreateSubredditPost: "CreateSubredditPost-synthetic-ok",
+        PostsByIds: postsByIdsFor,
+      });
+      const post = await r.adapter.submitPost({
+        communityId: pics,
+        kind: "image",
+        title: "t",
+        url: "https://s3/k",
+      });
+      expect(post.id).toBe(rid("post", "t3_1zzzzz"));
+      // No look at my newest posts first, and no polling after.
+      expect(r.jsonCalls().some((c) => c.url.includes("/submitted"))).toBe(
+        false,
+      );
+    });
+  });
+
+  describe("a gallery", () => {
+    const gallery = (n: number, mediaId: (i: number) => string | undefined) =>
+      Array.from({ length: n }, (_, i) => ({
+        url: `https://s3/${i}`,
+        mediaId: mediaId(i),
+      }));
+    const post = (pictures: ReturnType<typeof gallery>) => ({
+      communityId: pics,
+      kind: "image" as const,
+      title: "t",
+      url: pictures[0].url,
+      gallery: pictures,
+    });
+
+    it("is made by the app API and by nothing else", async () => {
+      const r = blocked({
+        CreateSubredditPost: "CreateSubredditPost-synthetic-ok",
+        PostsByIds: postsByIdsFor,
+      });
+      await r.adapter.submitPost(post(gallery(3, (i) => `m${i}`)));
+      expect(r.gqlCalls()[0].vars.input.gallery).toEqual({
+        items: [{ mediaId: "m0" }, { mediaId: "m1" }, { mediaId: "m2" }],
+      });
+      expect(r.jsonCalls().some((c) => c.method === "POST")).toBe(false);
+    });
+
+    it("turned down without a reason, says what to do about it", async () => {
+      const r = blocked({
+        CreateSubredditPost: {
+          status: 400,
+          body: { errors: [{ message: "Invalid input" }] },
+        },
+      });
+      const e = await r.adapter
+        .submitPost(post(gallery(2, (i) => `m${i}`)))
+        .catch((x) => x);
+      expect(writeErrorMessage(e, { source: "reddit" })).toBe(
+        "Reddit turned this gallery down without a reason. Try fewer pictures, or one.",
+      );
+      expect(r.jsonCalls().some((c) => c.method === "POST")).toBe(false);
+    });
+
+    it("needs every picture's id, and asks nobody without", async () => {
+      const r = blocked({});
+      await expect(
+        r.adapter.submitPost(post(gallery(2, (i) => (i ? undefined : "m0")))),
+      ).rejects.toThrow(/added again/);
+      expect(r.calls).toEqual([]);
+    });
+  });
+
   describe("an image through the app API's lease", () => {
     const image = {
       uri: "file:///a.jpg",
@@ -1221,6 +1375,8 @@ describe("every write has its routes", () => {
       expect(out.url).toBe(
         "https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images%2Fabc123def456",
       );
+      // What a gallery names the picture by.
+      expect(out.mediaId).toBe("abc123def456");
       const names = s3.sent[0].fields.map(([n]) => n);
       expect(names[names.length - 1]).toBe("file");
       expect(names.slice(0, 2)).toEqual(["acl", "key"]);

@@ -105,6 +105,12 @@ export interface SourceCapabilities {
    */
   supportsImageAltText?: boolean;
   /**
+   * More than one picture in a post, at most `max`: as a "gallery" (Reddit),
+   * or with those after the first at the end of the "body" (a Lemmy post has
+   * one picture of its own). Absent = one picture per post.
+   */
+  multipleImages?: { as: "gallery" | "body"; max: number };
+  /**
    * The picture types an upload takes (MIME types, lower case). Absent when
    * the server decides, as every Lemmy instance does for itself.
    */

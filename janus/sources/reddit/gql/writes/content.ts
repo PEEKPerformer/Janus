@@ -161,8 +161,10 @@ const CAPTCHA =
   "Reddit wants a captcha for this post. Post it from reddit.com instead.";
 
 /**
- * A text, link or image post, with the flags Reddit's app sends (Hydra's
- * SubmitPost.ts). An image post's URL is the upload's (gqlUploadLease).
+ * A text, link, image or gallery post, with the flags Reddit's app sends
+ * (Hydra's SubmitPost.ts). An image post's URL is the upload's
+ * (gqlUploadLease); a gallery names its pictures by the lease's id. A link
+ * or image post sends a body only when it has one, as the app does.
  *
  * A captcha is refused, not final: nothing was posted, so the web route may
  * try. Any other rejection (a title too long, a link the community doesn't
@@ -172,16 +174,27 @@ const CAPTCHA =
 export async function gqlSubmitPost(
   ctx: GqlCtx,
   input: SubmitPostInput,
-): Promise<{ postFullname: string }> {
-  const body =
+): Promise<{ postFullname: string; captionsDropped?: true }> {
+  const pictures = input.kind === "image" ? (input.gallery ?? []) : [];
+  const attachment = (captions: boolean) =>
     input.kind === "self"
-      ? { content: { markdown: input.markdown ?? "" } }
-      : input.kind === "image"
-        ? { image: { url: input.imageRef ?? input.url ?? "" } }
-        : { link: { url: input.url ?? "" } };
-  let payload: SubmitPayload;
-  try {
-    payload = await ctx.mutate<SubmitPayload>("CreateSubredditPost", {
+      ? {}
+      : pictures.length > 1
+        ? {
+            gallery: {
+              items: pictures.map(({ mediaId, caption }) => ({
+                mediaId,
+                ...(captions && caption?.trim()
+                  ? { caption: caption.trim() }
+                  : null),
+              })),
+            },
+          }
+        : input.kind === "image"
+          ? { image: { url: input.imageRef ?? input.url ?? "" } }
+          : { link: { url: input.url ?? "" } };
+  const send = (captions: boolean) =>
+    ctx.mutate<SubmitPayload>("CreateSubredditPost", {
       input: {
         subredditName: parseId(input.communityId).nativeId,
         title: input.title,
@@ -196,8 +209,23 @@ export async function gqlSubmitPost(
         // `id`, as Hydra and Amqx send it. `templateId` (the key the other
         // flair input takes) gets the whole post refused as INVALID_INPUT.
         ...(input.flairId && { flair: { id: input.flairId } }),
-        ...body,
+        ...attachment(captions),
+        ...(input.kind === "self" || input.markdown?.trim()
+          ? { content: { markdown: input.markdown ?? "" } }
+          : null),
       },
+    });
+  const captioned = pictures.some((p) => p.caption?.trim());
+  let captionsDropped: true | undefined;
+  let payload: SubmitPayload;
+  try {
+    // `caption` is what a gallery's pictures come back with, and Hydra never
+    // sends one. If Reddit turns the input down over it, nothing was posted:
+    // the pictures go without.
+    payload = await send(captioned).catch((e) => {
+      if (!captioned || !mayBeAboutCaptions(e)) throw e;
+      captionsDropped = true;
+      return send(false);
     });
   } catch (e) {
     // Hydra's test: "captcha" in any error's code, field or message.
@@ -206,9 +234,22 @@ export async function gqlSubmitPost(
   }
   const id = payload.post?.id;
   if (typeof id === "string" && id)
-    return { postFullname: asFullname("t3_", id) };
+    return { postFullname: asFullname("t3_", id), captionsDropped };
   throw new SubmissionPendingError(
     "Posted — Reddit hasn't shown the new post yet.",
+  );
+}
+
+/**
+ * A 400 about the input that doesn't name another part of it. Reddit's
+ * router answers those before running anything, so sending again is safe.
+ */
+function mayBeAboutCaptions(e: unknown): boolean {
+  return (
+    e instanceof GqlSchemaError &&
+    e.status === 400 &&
+    // ["variable", "input", "gallery", "items", 0, "caption"], or nothing.
+    e.errors.every((i) => !i.path?.[2] || i.path[2] === "gallery")
   );
 }
 
@@ -243,6 +284,7 @@ const MIME_TYPES: Record<string, string> = {
 type LeasePayload = {
   leases?:
     | ({
+        mediaId?: unknown;
         lease?: {
           uploadUrl?: unknown;
           uploadHeaders?: ({ name?: unknown; value?: unknown } | null)[] | null;
@@ -255,7 +297,8 @@ type LeasePayload = {
  * An S3 slot for one image (Hydra's Media.ts): the form fields to POST
  * with the file to `uploadUrl`. The adapter does the upload. `assetUrl` is
  * where the image will be, `<uploadUrl>/<key>`, for when S3's reply can't be
- * read; its `<Location>` is the better answer.
+ * read; its `<Location>` is the better answer. `mediaId` is what a gallery
+ * names the picture by.
  *
  * A type Reddit doesn't take is refused before anything is sent, so another
  * route may still try it.
@@ -267,6 +310,7 @@ export async function gqlUploadLease(
   uploadUrl: string;
   fields: { name: string; value: string }[];
   assetUrl: string;
+  mediaId?: string;
 }> {
   const mimeType = MIME_TYPES[file.mimeType.toLowerCase()];
   if (!mimeType)
@@ -282,6 +326,7 @@ export async function gqlUploadLease(
     },
   );
   const lease = payload.leases?.[0]?.lease;
+  const mediaId = payload.leases?.[0]?.mediaId;
   const fields = (lease?.uploadHeaders ?? []).flatMap((h) =>
     typeof h?.name === "string" && h.value != null
       ? [{ name: h.name, value: String(h.value) }]
@@ -297,6 +342,7 @@ export async function gqlUploadLease(
     uploadUrl,
     fields,
     assetUrl: `${uploadUrl.replace(/\/+$/, "")}/${key}`,
+    mediaId: typeof mediaId === "string" && mediaId ? mediaId : undefined,
   };
 }
 

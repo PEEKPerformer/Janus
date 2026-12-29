@@ -84,6 +84,12 @@ export interface WritePlan<T> {
   gql?: RouteImpl<T>;
   /** Reddit's web app (route "page"). */
   web?: RouteImpl<T>;
+  /**
+   * The route that carries all of this write where the others may drop a
+   * part of it: tried first, unless it's cooling or a remote order has
+   * taken it out.
+   */
+  prefer?: RouteFamily;
   signal?: AbortSignal;
 }
 
@@ -136,10 +142,7 @@ export async function runRead<T>(
         : [plan.pinned];
   else {
     order = configured.filter((r) => eligible(familyOf(r)));
-    if (plan.prefer) {
-      const first = (r: RouteId) => familyOf(r) === plan.prefer;
-      order = [...order.filter(first), ...order.filter((r) => !first(r))];
-    }
+    order = preferred(order, plan.prefer);
   }
   if (!order.length) {
     if (cursor) {
@@ -222,7 +225,10 @@ export async function runWrite<T>(
   const key: WriteKey = `write:${plan.endpoint}`;
   const impl = (f: RouteFamily) =>
     f === "json" ? plan.classic : f === "gql" ? plan.gql : plan.web;
-  const order = routeOrder(key, env.account).filter((r) => !!impl(familyOf(r)));
+  const order = preferred(
+    routeOrder(key, env.account).filter((r) => !!impl(familyOf(r))),
+    plan.prefer,
+  );
   if (!order.length) throw new ForbiddenError("No route can send this.");
   const tryList = liveRoutes(env.account, key, order);
 
@@ -278,6 +284,13 @@ function liveRoutes(
   const probe = order.find(isJsonHost);
   if (probe && !live.some(isJsonHost)) return [...live, probe];
   return live;
+}
+
+/** The order with a plan's preferred route in front. */
+function preferred(order: RouteId[], prefer?: RouteFamily): RouteId[] {
+  if (!prefer) return order;
+  const first = (r: RouteId) => familyOf(r) === prefer;
+  return [...order.filter(first), ...order.filter((r) => !first(r))];
 }
 
 type Segment =

@@ -6,6 +6,7 @@
    "errors": null,
    "leases": [
     {
+     "mediaId": "abc123def456",
      "lease": {
       "uploadUrl": "https://reddit-uploaded-media.s3-accelerate.amazonaws.com",
       "uploadHeaders": [

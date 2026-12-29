@@ -641,11 +641,12 @@ describe("RedditAdapter writes", () => {
       },
     });
 
-    const { url } = await adapter.uploadImage({
+    const { url, mediaId } = await adapter.uploadImage({
       uri: "file:///tmp/photo.jpg",
       name: "photo.jpg",
       mimeType: "image/jpeg",
     });
+    expect(mediaId).toBe("asset1");
 
     expect(uploads[0].method).toBe("POST");
     expect(uploads[0].url).toBe(

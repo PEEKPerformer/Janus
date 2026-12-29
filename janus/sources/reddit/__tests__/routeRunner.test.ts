@@ -494,6 +494,12 @@ describe("runWrite", () => {
     await expect(runWrite(GUEST, plan(none, true))).rejects.toBe(first);
   });
 
+  it("tries the route that carries all of a write first, then the rest in order", async () => {
+    const r = routes({ json: blocked, gql: blocked, page: () => "web" });
+    await runWrite(ME, { ...plan(r, false), prefer: "gql" });
+    expect(r.tried()).toEqual(["gql", "www+oauth", "page"]);
+  });
+
   it("a write's own remote order wins over every write's", async () => {
     setRouteOverrides({
       version: 1,

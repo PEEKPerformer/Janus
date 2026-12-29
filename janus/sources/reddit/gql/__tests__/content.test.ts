@@ -470,6 +470,125 @@ describe("gqlSubmitPost", () => {
     expect(a).not.toBe(b);
   });
 
+  it("sends a link's or an image's body, and only when there is one", async () => {
+    const ctx = fakeGqlCtx({ responses: wouldBe, account: "me" });
+    const link = { ...selfPost, kind: "link" as const, url: "https://e.com/a" };
+    await gqlSubmitPost(ctx, link);
+    await gqlSubmitPost(ctx, { ...link, markdown: "  \n" });
+    await gqlSubmitPost(ctx, {
+      ...selfPost,
+      kind: "image",
+      url: "https://s3/k",
+      markdown: "Taken last night.",
+    });
+    expect(ctx.calls.map((c) => c.vars)).toEqual([
+      sent({
+        link: { url: "https://e.com/a" },
+        content: { markdown: "Body" },
+      }),
+      sent({ link: { url: "https://e.com/a" } }),
+      sent({
+        image: { url: "https://s3/k" },
+        content: { markdown: "Taken last night." },
+      }),
+    ]);
+  });
+
+  describe("a gallery", () => {
+    const gallery = (captions: (string | undefined)[]): SubmitPostInput => ({
+      ...selfPost,
+      kind: "image",
+      markdown: undefined,
+      url: "https://s3/m0",
+      gallery: captions.map((caption, i) => ({
+        url: `https://s3/m${i}`,
+        mediaId: `m${i}`,
+        caption,
+      })),
+    });
+    /** Reddit turning a variable down: a 400 that names where it is. */
+    const refusedAt = (path: (string | number)[]): FakeRoute => ({
+      status: 400,
+      body: {
+        errors: [
+          {
+            message: "Invalid input",
+            path,
+            extensions: { code: "INVALID_INPUT" },
+          },
+        ],
+      },
+    });
+
+    it("names its pictures by id, in order, with their captions", async () => {
+      const ctx = fakeGqlCtx({ responses: wouldBe, account: "me" });
+      const out = await gqlSubmitPost(ctx, gallery([" Before ", undefined]));
+      expect(out).toEqual({ postFullname: "t3_1zzzzz" });
+      expect(ctx.calls[0].vars).toEqual(
+        sent({
+          gallery: {
+            items: [{ mediaId: "m0", caption: "Before" }, { mediaId: "m1" }],
+          },
+        }),
+      );
+    });
+
+    it("one picture is an image post, as in Reddit's app", async () => {
+      const ctx = fakeGqlCtx({ responses: wouldBe, account: "me" });
+      await gqlSubmitPost(ctx, gallery([undefined]));
+      expect(ctx.calls[0].vars).toEqual(
+        sent({ image: { url: "https://s3/m0" } }),
+      );
+    });
+
+    it("goes without captions Reddit won't take, and says so", async () => {
+      const at = ["variable", "input", "gallery", "items", 0, "caption"];
+      const ctx = fakeGqlCtx({
+        responses: {
+          CreateSubredditPost: (_vars, n) =>
+            n === 0
+              ? (refusedAt(at) as { status: number })
+              : "CreateSubredditPost-synthetic-ok",
+        },
+        account: "me",
+      });
+      await expect(
+        gqlSubmitPost(ctx, gallery(["One", "Two"])),
+      ).resolves.toEqual({ postFullname: "t3_1zzzzz", captionsDropped: true });
+      expect(ctx.calls.map((c) => c.vars.input.gallery.items)).toEqual([
+        [
+          { mediaId: "m0", caption: "One" },
+          { mediaId: "m1", caption: "Two" },
+        ],
+        [{ mediaId: "m0" }, { mediaId: "m1" }],
+      ]);
+    });
+
+    it("isn't sent again over something else, or when it has no captions", async () => {
+      for (const [captions, path] of [
+        [
+          ["One", "Two"],
+          ["variable", "input", "flair"],
+        ],
+        [
+          [undefined, undefined],
+          ["variable", "input", "gallery"],
+        ],
+      ] as const) {
+        const ctx = fakeGqlCtx({
+          responses: { CreateSubredditPost: refusedAt([...path]) },
+          account: "me",
+        });
+        const e = await gqlSubmitPost(ctx, gallery([...captions])).catch(
+          (x) => x,
+        );
+        expect(e).toBeInstanceOf(GqlSchemaError);
+        expect(isRefused(e)).toBe(true);
+        expect(ctx.calls).toHaveLength(1);
+      }
+    });
+  });
+
   it("refuses a captcha, so another route may still post it", async () => {
     const ctx = fakeGqlCtx({
       responses: {
@@ -575,6 +694,7 @@ describe("gqlUploadLease", () => {
       fields: headers,
       assetUrl:
         "https://reddit-uploaded-media.s3-accelerate.amazonaws.com/rte_images/abc123def456",
+      mediaId: "abc123def456",
     });
   });
 

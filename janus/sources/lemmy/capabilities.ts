@@ -59,4 +59,5 @@ export const LEMMY_CAPABILITIES: SourceCapabilities = {
   supportsSpoilers: false,
   postEdit: { title: true, url: true },
   supportsImageAltText: true,
+  multipleImages: { as: "body", max: 10 },
 };

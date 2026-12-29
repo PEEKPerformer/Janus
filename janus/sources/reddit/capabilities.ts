@@ -62,6 +62,8 @@ export const REDDIT_CAPABILITIES: SourceCapabilities = {
   supportsSpoilers: true,
   postEdit: { title: false, url: false },
   supportsImageAltText: false,
+  // Reddit's limit; a community may set a lower one (PostRequirements).
+  multipleImages: { as: "gallery", max: 20 },
   // No HEIC: Reddit's upload lease has no name for it.
   imageTypes: [
     "image/jpeg",
