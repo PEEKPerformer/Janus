@@ -298,4 +298,81 @@ describe("Lemmy identity cache (restore without /site)", () => {
     await adapter.logout();
     expect(readCachedIdentity("hexbear.net", "JWT", Date.now())).toBeNull();
   });
+
+  it.each([
+    ["a proxy's 400", new NetworkError("Lemmy HTTP 400", 400)],
+    ["a server that's down", new NetworkError("Lemmy HTTP 502", 502)],
+    ["a timeout", new NetworkError("hexbear.net timed out.")],
+  ])("restore isn't put off by %s", async (_what, failure) => {
+    writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
+    const { adapter } = adapterWith({
+      "/user/validate_auth": () => {
+        throw failure;
+      },
+    });
+    const got = await adapter.restore({ source: "lemmy", jwt: "JWT" });
+    expect(got.username).toBe("alice");
+  });
+
+  it("restore takes an answer that isn't a site for no answer", async () => {
+    const { adapter } = adapterWith({ "/site": () => ({}) });
+    await expect(
+      adapter.restore({ source: "lemmy", jwt: "JWT" }),
+    ).rejects.toMatchObject({ code: "NETWORK" });
+    // …while a site that doesn't know us is a refusal.
+    const { adapter: other } = adapterWith({ "/site": () => site({}) });
+    const got = await other.restore({ source: "lemmy", jwt: "JWT" });
+    expect(got.isGuest).toBe(true);
+  });
+
+  it("signing in while the old session is checked: the new one stands", async () => {
+    let refuse = () => {};
+    const { adapter, calls } = adapterWith({
+      "/user/validate_auth": () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new NetworkError("Lemmy: not_logged_in", 400));
+        }),
+      "/user/login": () => ({ jwt: "BOB" }),
+      "/site": () => site({ me: "bob" }),
+      "/user/unread_count": () => ({}),
+    });
+    writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
+    adapter.restoreOffline({ source: "lemmy", jwt: "JWT" }, account);
+    const checking = adapter.restore({ source: "lemmy", jwt: "JWT" });
+    await adapter.completeLogin({
+      mode: "credentials",
+      usernameOrEmail: "bob",
+      password: "pw",
+    });
+    refuse();
+    expect((await checking).username).toBe("bob");
+    await adapter.getUnreadCounts();
+    expect(calls[calls.length - 1].headers).toEqual({
+      Authorization: "Bearer BOB",
+    });
+  });
+
+  it("a login that can't find out who you are changes nothing", async () => {
+    const { adapter, calls } = adapterWith({
+      "/user/login": () => ({ jwt: "BOB" }),
+      "/site": () => {
+        throw new NetworkError("hexbear.net timed out.");
+      },
+      "/user/unread_count": () => ({}),
+    });
+    adapter.restoreOffline({ source: "lemmy", jwt: "JWT" }, account);
+    await expect(
+      adapter.completeLogin({
+        mode: "credentials",
+        usernameOrEmail: "bob",
+        password: "pw",
+      }),
+    ).rejects.toThrow("timed out");
+    // Still alice, by name and by token.
+    expect(adapter.account.username).toBe("alice");
+    await adapter.getUnreadCounts();
+    expect(calls[calls.length - 1].headers).toEqual({
+      Authorization: "Bearer JWT",
+    });
+  });
 });

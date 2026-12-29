@@ -153,13 +153,18 @@ const V1_DROPPED =
 /** After a failed /site load, how long downvotes fail open before retrying. */
 const SITE_RETRY_MS = 10 * 60_000;
 
-/** The server refused the token (vs. couldn't be reached / no such route). */
+/**
+ * Lemmy refused the token (vs. couldn't be reached / no such route). 0.19
+ * says so with a 401, or a 400 and its reason (a banned account's
+ * "site_ban"); a 400 without one came from something in front of Lemmy, and
+ * says nothing about the token.
+ */
 function isRejectedAuth(e: unknown): boolean {
   if (e instanceof NotAuthenticatedError) return true;
   const msg = e instanceof Error ? e.message : "";
   if (/not_logged_in|incorrect_login|invalid_?auth|jwt/i.test(msg)) return true;
-  // Lemmy 0.19 reports auth failures as a plain 400 with an error code.
-  return e instanceof NetworkError && (e.status === 400 || e.status === 401);
+  if (!(e instanceof NetworkError)) return false;
+  return e.status === 401 || (e.status === 400 && /^Lemmy: \w/.test(msg));
 }
 
 /** /site `custom_emojis` rows -> insertable CustomEmoji. */
@@ -658,15 +663,26 @@ export class LemmyAdapter implements SourceAdapter {
         throw new NotAuthenticatedError("Enter your 2FA code to continue.");
       throw new NotAuthenticatedError("Incorrect username or password.");
     }
+    // Only once we know whose it is: the token and the name change together,
+    // or a login that fails here would post as one account under another's.
+    const account = await this.fetchIdentity(jwt);
     this.jwt = jwt;
-    this.account = await this.fetchIdentity(jwt);
-    return { account: this.account, secret: { source: "lemmy", jwt } };
+    this.account = account;
+    return { account, secret: { source: "lemmy", jwt } };
   }
 
   async restore(secret: SecretBundle): Promise<AccountRef> {
     if (secret.source !== "lemmy")
       throw new CapabilityError("Wrong secret bundle for Lemmy.");
-    this.jwt = secret.jwt;
+    const had = this.jwt;
+    /** What asking came to: this account, or a refused token (a guest). */
+    const settle = (account?: AccountRef): AccountRef => {
+      // Somebody signed in or out here while we asked: that stands.
+      if (this.jwt !== had) return this.account;
+      this.jwt = account && secret.jwt;
+      this.account = account ?? guestAccount(this.instance);
+      return this.account;
+    };
     // A recently-resolved identity for this exact JWT skips the (huge) /site:
     // the tiny /user/validate_auth (Lemmy 0.19+) proves the token still works.
     const cached = readCachedIdentity(this.instance, secret.jwt, Date.now());
@@ -675,44 +691,31 @@ export class LemmyAdapter implements SourceAdapter {
         await this.fetchJson(this.url("/user/validate_auth", {}), {
           headers: { Authorization: `Bearer ${secret.jwt}` },
         });
-        this.account = cached.value;
-        return this.account;
+        return settle(cached.value);
       } catch (e) {
         if (isRejectedAuth(e)) {
           forgetCachedIdentity(this.instance, secret.jwt);
-          this.jwt = undefined;
-          this.account = guestAccount(this.instance);
-          return this.account;
+          return settle();
         }
         // Couldn't reach the instance: the token was good a moment ago, so
         // keep the session instead of signing the user out while offline.
-        if (!(e instanceof NotFoundError)) {
-          this.account = cached.value;
-          return this.account;
-        }
+        if (!(e instanceof NotFoundError)) return settle(cached.value);
         // 404: a pre-0.19 server without validate_auth — the full /site path.
       }
     }
     try {
-      this.account = await this.fetchIdentity(secret.jwt);
+      return settle(await this.fetchIdentity(secret.jwt));
     } catch (e) {
-      if (!isRejectedAuth(e) && !(e instanceof NotFoundError)) {
-        // Offline cold start with a known identity: stay signed in.
-        if (cached) {
-          this.account = cached.value;
-          return this.account;
-        }
-        // Unreachable and no cached identity: NOT a rejection — never sign
-        // the user out over a dead network. Rethrow so the caller can keep
-        // the account (AccountManager restores it from the stored identity
-        // via restoreOffline).
-        throw e;
-      }
       // Stale/expired JWT — fall back to guest rather than wedging startup.
-      this.jwt = undefined;
-      this.account = guestAccount(this.instance);
+      if (isRejectedAuth(e) || e instanceof NotFoundError) return settle();
+      // Offline cold start with a known identity: stay signed in.
+      if (cached) return settle(cached.value);
+      // Unreachable and no cached identity: NOT a rejection — never sign
+      // the user out over a dead network. Rethrow so the caller can keep
+      // the account (AccountManager restores it from the stored identity
+      // via restoreOffline).
+      throw e;
     }
-    return this.account;
   }
 
   /**
@@ -731,6 +734,9 @@ export class LemmyAdapter implements SourceAdapter {
   private async fetchIdentity(jwt: string): Promise<AccountRef> {
     const site = await this.requestSite({ Authorization: `Bearer ${jwt}` });
     const person = site?.my_user?.local_user_view?.person;
+    // A maintenance page or a half-started server, not an answer about us.
+    if (!person?.name && !site?.site_view)
+      throw new NetworkError(`${this.instance} sent an empty answer.`, 502);
     if (!person?.name)
       throw new NotAuthenticatedError("Could not load your Lemmy account.");
     const account: AccountRef = {
