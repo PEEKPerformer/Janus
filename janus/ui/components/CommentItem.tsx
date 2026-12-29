@@ -30,6 +30,7 @@ import {
   markdownSpoilers,
   markdownToPlainText,
 } from "./Markdown";
+import type { Obscured } from "./MarkdownImage";
 import { a11yActionProps, announce, focusOn } from "../a11y";
 import { isHttpUrl, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
@@ -244,6 +245,7 @@ export const CommentItem = React.memo(function CommentItem({
   muted = null,
   colorizeAuthor = false,
   colorfulRails = false,
+  obscurePictures,
   onToggleSave,
   a11yFocus,
 }: {
@@ -331,6 +333,8 @@ export const CommentItem = React.memo(function CommentItem({
   colorizeAuthor?: boolean;
   /** Six distinct rail hues instead of the neutral ramp. */
   colorfulRails?: boolean;
+  /** The thread is NSFW and such media is blurred: cover its pictures too. */
+  obscurePictures?: Obscured;
   /** VoiceOver "Save" / "Unsave" custom action (A31). */
   onToggleSave?: (comment: Comment) => void;
   /**
@@ -866,7 +870,12 @@ export const CommentItem = React.memo(function CommentItem({
               {/* key: FlashList recycles this cell for other comments — a
                   fresh Markdown per comment means a revealed spoiler or a
                   hidden image can't carry over (T11). */}
-              <Markdown key={comment.id} source={body} color={t.colors.text} />
+              <Markdown
+                key={comment.id}
+                source={body}
+                color={t.colors.text}
+                obscurePictures={obscurePictures}
+              />
             </View>
           ) : null}
           {!collapsed && recoveredNote ? (

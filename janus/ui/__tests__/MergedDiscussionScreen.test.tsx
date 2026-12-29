@@ -82,6 +82,35 @@ describe("MergedDiscussionScreen (T21)", () => {
     });
   });
 
+  it("covers the pictures in an NSFW post's comments, not the other's", async () => {
+    const picture = (p: Post, n: number) => ({
+      ...comments[0],
+      id: `${comments[0].id}${n}` as never,
+      postId: p.id,
+      body: { text: `![shot ${n}](https://a.com/${n}.png)` },
+    });
+    renderWithAdapters(
+      <MergedDiscussionScreen
+        navigation={mockNavigation as any}
+        route={mockRoute({ posts: [{ ...a, isNSFW: true }, b] }) as any}
+      />,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            getComments: async (id: string) => ({
+              items: [id === a.id ? picture(a, 1) : picture(b, 2)],
+            }),
+          } as any,
+        }),
+      },
+    );
+    expect(await screen.findByLabelText("Open image: shot 2")).toBeTruthy();
+    expect(screen.queryByLabelText("Open image: shot 1")).toBeNull();
+    expect(
+      screen.getByLabelText("NSFW image, hidden. Double-tap to reveal."),
+    ).toBeTruthy();
+  });
+
   it("names the networks actually involved", () => {
     expect(discussionsSubtitle([a, b])).toBe("2 communities on Lemmy");
     expect(discussionsSubtitle([a, { ...b, source: "reddit" } as Post])).toBe(

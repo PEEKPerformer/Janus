@@ -13,6 +13,7 @@ import type { AiTreatment } from "../../../app/aiLensPolicy";
 import { CommentItem } from "../../components/CommentItem";
 import { isOwnAuthor } from "./ownership";
 import { LoadMoreRow } from "../../components/LoadMoreRow";
+import type { Obscured } from "../../components/MarkdownImage";
 import {
   SwipeableVoteRow,
   type RowSwipeAction,
@@ -52,6 +53,8 @@ export interface CommentRowConfig {
   allowDownvote: boolean;
   colorizeAuthor: boolean;
   colorfulRails: boolean;
+  /** Cover the pictures in comments, as the post's own are. */
+  obscurePictures?: Obscured;
   showActionBar: boolean;
   showHumanChip: boolean;
   swipeEnabled: boolean;
@@ -174,6 +177,7 @@ export const CommentRow = React.memo(function CommentRow({
         allowDownvote={config.allowDownvote}
         colorizeAuthor={config.colorizeAuthor}
         colorfulRails={config.colorfulRails}
+        obscurePictures={config.obscurePictures}
         showActionBar={config.showActionBar}
         onOpenMenu={actions.openMenu}
         onCollapseThread={actions.collapseThread}

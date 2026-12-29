@@ -750,11 +750,14 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   const showActionBar = settings.showCommentActionBar;
+  const obscurePictures =
+    shownPost.isNSFW && blursNsfw(settings) ? "NSFW" : undefined;
   const rowConfig = useMemo<CommentRowConfig>(
     () => ({
       allowDownvote,
       colorizeAuthor: settings.colorizeUsernames,
       colorfulRails: settings.colorfulThreadLines,
+      obscurePictures,
       showActionBar,
       showHumanChip: ai.aiPolicy.showHuman,
       swipeEnabled: true,
@@ -776,6 +779,7 @@ export function PostScreen({ route, navigation }: Props) {
       allowDownvote,
       settings.colorizeUsernames,
       settings.colorfulThreadLines,
+      obscurePictures,
       showActionBar,
       ai.aiPolicy.showHuman,
       settings.commentSwipe,
@@ -1352,6 +1356,7 @@ export function PostScreen({ route, navigation }: Props) {
               ? {
                   author: composer.composer.parent.author.handle,
                   markdown: commentActions.bodyOf(composer.composer.parent),
+                  obscurePictures,
                 }
               : undefined
           }

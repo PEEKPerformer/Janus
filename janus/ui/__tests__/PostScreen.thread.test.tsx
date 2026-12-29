@@ -499,6 +499,51 @@ describe("composer + report wiring (W1/W3/W7/W17)", () => {
   });
 });
 
+describe("pictures in the comments of an NSFW thread", () => {
+  const withPicture: Comment = {
+    ...comments[0],
+    body: { text: "look\n\n![](https://preview.redd.it/a.png?width=640&s=x)" },
+  };
+  const open = (settings: Partial<JanusSettings> = {}, isNSFW = true) =>
+    renderPost(
+      { ...worldPost, isNSFW },
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            account: signedIn("lemmy.world"),
+            getComments: async () => ({ items: [withPicture] }),
+          },
+        }),
+        settings,
+      },
+    );
+  const covered = () =>
+    screen.queryAllByLabelText("NSFW image, hidden. Double-tap to reveal.", {
+      includeHiddenElements: true,
+    });
+
+  it("are covered like the post's own, and in the reply box too", async () => {
+    open();
+    await screen.findByText("look");
+    expect(screen.queryByLabelText("Open image: Image")).toBeNull();
+    // The post's own picture, and the comment's.
+    expect(covered()).toHaveLength(2);
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[0]);
+    fireEvent.press(await screen.findByLabelText("Reply"));
+    fireEvent.press(await screen.findByLabelText("alice wrote"));
+    expect(covered()).toHaveLength(3);
+  });
+
+  it("show with that blur off, and where the post isn't marked", async () => {
+    open({ blurNsfw: false, hideNsfw: false });
+    expect(await screen.findByLabelText("Open image: Image")).toBeTruthy();
+    screen.unmount();
+    open({}, false);
+    expect(await screen.findByLabelText("Open image: Image")).toBeTruthy();
+    expect(covered()).toHaveLength(0);
+  });
+});
+
 describe("muted authors' comments fold into a stub", () => {
   const carol = comments.find((c: Comment) => c.author.handle === "carol")!;
   const muted = (handle = "carol") => ({
