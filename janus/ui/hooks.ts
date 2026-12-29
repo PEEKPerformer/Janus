@@ -22,7 +22,7 @@ import {
 } from "../app/offline";
 import { GatedContentError, JanusError } from "../core/errors";
 import type { SourceKind } from "../core/ids";
-import { runAtPriority } from "../core/requestBudget";
+import { runAtPriority, type RequestPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
 import { seedCommunityIcons } from "../app/communityIcons";
@@ -75,7 +75,12 @@ export interface AggregateSource<T> {
   key: string;
   /** Whose source this is, so a failure can be named (`partialFailures`). */
   origin?: { source: SourceKind; instance: string };
-  fetch: (page: PageRequest) => Promise<Page<T>>;
+  /**
+   * One page, at `priority` in the request budget. Pass it on with atPriority:
+   * a Reddit inbox read looks up its session before it sends anything, and
+   * runAtPriority's hint is gone by then.
+   */
+  fetch: (page: PageRequest, priority: RequestPriority) => Promise<Page<T>>;
 }
 
 export interface AsyncState<T> {
@@ -1162,16 +1167,13 @@ export function useAggregateFeed<T>(
 
       const active = sourcesRef.current.filter((s) => !done.current.has(s.key));
       // A revalidation behind a painted cache runs at the `visible` tier.
-      const settled = await runAtPriority(
-        mode === "revalidate" ? "visible" : "interactive",
-        () =>
-          Promise.allSettled(
-            active.map((s) =>
-              s
-                .fetch({ cursor: cursors.current.get(s.key), limit: 25 })
-                .then((page) => ({ key: s.key, page })),
-            ),
-          ),
+      const priority = mode === "revalidate" ? "visible" : "interactive";
+      const settled = await Promise.allSettled(
+        active.map((s) =>
+          s
+            .fetch({ cursor: cursors.current.get(s.key), limit: 25 }, priority)
+            .then((page) => ({ key: s.key, page })),
+        ),
       );
       if (gen !== genRef.current) return;
 
@@ -1367,8 +1369,8 @@ export function useAggregateFeed<T>(
       if (inFlight.current === "page1") return;
       const gen = genRef.current;
       const asked = sourcesRef.current.filter((s) => !only || s.key === only);
-      const settled = await runAtPriority("visible", () =>
-        Promise.allSettled(asked.map((s) => s.fetch({ limit: 25 }))),
+      const settled = await Promise.allSettled(
+        asked.map((s) => s.fetch({ limit: 25 }, "visible")),
       );
       if (gen !== genRef.current) return;
       const answered = new Set<string>();

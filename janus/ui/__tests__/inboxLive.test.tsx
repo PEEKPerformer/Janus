@@ -370,6 +370,60 @@ describe("Messages", () => {
   });
 });
 
+it("what the lists ask by themselves waits behind what you ask for", async () => {
+  const asked: string[] = [];
+  const last = dm("1", "first", false, 1000);
+  const adapters = makeAdapters({
+    lemmy: {
+      ...me,
+      // Reddit's reads await their session first, so only a tagged adapter
+      // (not runAtPriority around the call) gets the priority across.
+      withPriority: (priority: string) => ({
+        getConversations: async () => {
+          asked.push(`messages ${priority}`);
+          return {
+            items: [
+              {
+                id: bob.id,
+                source: "lemmy",
+                instance: "lemmy.world",
+                correspondent: bob,
+                lastMessage: last,
+                unreadCount: 1,
+              },
+            ],
+          };
+        },
+        getInbox: async () => {
+          asked.push(`inbox ${priority}`);
+          return { items: [note("1", "commentReply")] };
+        },
+      }),
+    } as object,
+  });
+  const nav = {
+    navigation: mockNavigation as any,
+    route: mockRoute(undefined) as any,
+  };
+  const open = async (screenOf: React.ReactElement) => {
+    const { unmount } = renderWithAdapters(screenOf, { adapters });
+    await settle();
+    return unmount;
+  };
+  (await open(<InboxScreen {...nav} />))();
+  (await open(<MessagesScreen {...nav} />))();
+  expect(asked).toEqual(["inbox interactive", "messages interactive"]);
+  // The second time they're painted from disk and read again behind that.
+  asked.length = 0;
+  (await open(<InboxScreen {...nav} />))();
+  await open(<MessagesScreen {...nav} />);
+  expect(asked).toEqual(["inbox visible", "messages visible"]);
+  // The poller saw a newer message.
+  asked.length = 0;
+  await act(async () => publishPoll(poll([note("2", "privateMessage")])));
+  expect(asked).toEqual(["messages visible"]);
+});
+
 describe("an open conversation", () => {
   const show = (over: object) => {
     const adapters = makeAdapters({
