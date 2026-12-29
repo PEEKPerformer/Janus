@@ -1,3 +1,6 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+
 import {
   NetworkError,
   NotAuthenticatedError,
@@ -7,6 +10,7 @@ import {
 import type { RateLimitHeaders } from "../../../core/requestBudget";
 import { loadGqlFixture } from "../gql/testing/fixtures";
 import { isPreflight, isRedirected } from "../routeMarks";
+import { writeMayFallThrough } from "../routes";
 import {
   RedditTransport,
   type HttpRequest,
@@ -376,6 +380,23 @@ describe("other request options", () => {
     const e = await t.request(url, { method: "POST" }).catch((x) => x);
     expect(e).toBeInstanceOf(ParseError);
     expect(isRedirected(e)).toBe(false);
+  });
+
+  it("Reddit's JS check in place of an answer is a refusal: nothing ran", async () => {
+    const url = "https://www.reddit.com/api/comment";
+    const stub = readFileSync(
+      join(__dirname, "../__fixtures__/jsChallenge.html"),
+      "utf8",
+    );
+    for (const [html, ran] of [
+      [stub, false],
+      ["<html>something else</html>", true],
+    ] as const) {
+      const { t } = transport([res(200, html, {}, url)]);
+      const e = await t.request(url, { method: "POST" }).catch((x) => x);
+      expect(e).toBeInstanceOf(ParseError);
+      expect(writeMayFallThrough(e, false)).toBe(!ran);
+    }
   });
 
   it("an at() view says its priority; the transport itself has none", () => {

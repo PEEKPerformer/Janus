@@ -5,7 +5,7 @@ import {
   ParseError,
   RateLimitError,
 } from "../../../core/errors";
-import { preflight } from "../routeMarks";
+import { isPreflight, preflight } from "../routeMarks";
 import {
   COOLDOWN_BASE_MS,
   COOLDOWN_MAX_MS,
@@ -593,6 +593,27 @@ describe("routedWrite", () => {
       ...signedIn,
     });
     expect(calls[1].opts.headers?.Authorization).toBe("Bearer fresh");
+  });
+
+  it("with no modhash, www is passed over and oauth still asked", async () => {
+    const noModhash = { method: "POST", requireAuth: true, auth: {} };
+    const { routed, calls } = writer(() => ({}), {
+      bearer: async () => "fresh",
+    });
+    await routed.request("https://www.reddit.com/api/compose", noModhash);
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://oauth.reddit.com/api/compose",
+    ]);
+    expect(calls[0].opts.headers?.Authorization).toBe("Bearer fresh");
+
+    // Nor a session to make a token from: nothing goes out.
+    const out = writer(() => ({}), { bearer: async () => undefined });
+    const e = await out.routed
+      .request("https://www.reddit.com/api/compose", noModhash)
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(NotAuthenticatedError);
+    expect(isPreflight(e)).toBe(true);
+    expect(out.calls).toEqual([]);
   });
 
   it("with no token, oauth is skipped without a mark against it", async () => {

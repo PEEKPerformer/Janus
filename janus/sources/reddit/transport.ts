@@ -49,8 +49,9 @@ import {
   type RequestPriority,
 } from "../../core/requestBudget";
 import { jsonAccessError } from "./accessAnswer";
-import { preflight, redirected } from "./routeMarks";
+import { preflight, redirected, refused } from "./routeMarks";
 import { REDDIT_USER_AGENT } from "./userAgent";
+import { isChallengePage } from "./webChallenge";
 /** Minimal response contract; Hydra's SafeFetchResponse satisfies it. */
 export interface HttpResponse {
   ok: boolean;
@@ -486,9 +487,11 @@ export class RedditTransport {
           "Reddit sent a web page where data was expected.",
           res.url,
         );
-        throw res.url && stripQuery(res.url) !== stripQuery(url)
-          ? redirected(e)
-          : e;
+        if (res.url && stripQuery(res.url) !== stripQuery(url))
+          throw redirected(e);
+        // Reddit's JS check stands in front of the request: it never ran.
+        const page = await res.text().catch(() => "");
+        throw isChallengePage(page) ? refused(e) : e;
       }
     }
 

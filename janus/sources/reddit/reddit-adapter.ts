@@ -113,6 +113,7 @@ import {
 import {
   isRefused,
   preflight,
+  refused,
   runRead,
   runWrite,
   upstream,
@@ -441,6 +442,24 @@ function unreadablePage(what: "post" | "posts" | "comments"): ParseError {
   return new ParseError(`Janus couldn't read the ${what} on Reddit's page.`);
 }
 
+/**
+ * A classic write Reddit answered with a 200 and didn't run: it read the
+ * session as signed out, wants a captcha, or its form failed
+ * (`success: false`, from the writes that don't take `api_type`). Nothing was
+ * written, so the next route may send it. Reddit's other errors are about
+ * what was sent, and each write reads those itself.
+ */
+function classicRefusal(res: any): Error | undefined {
+  const errs: unknown = res?.json?.errors;
+  const codes = Array.isArray(errs) ? errs.map((e) => e?.[0]) : [];
+  if (codes.includes("USER_REQUIRED"))
+    return refused(new NotAuthenticatedError());
+  if (codes.includes("BAD_CAPTCHA"))
+    return refused(new ForbiddenError("Reddit wants a captcha for this."));
+  if (res?.success === false) return refused(new ForbiddenError());
+  return undefined;
+}
+
 /** Comments shown above one opened on its own, the most Reddit gives. */
 const CONTEXT = 8;
 
@@ -702,7 +721,7 @@ export class RedditAdapter implements SourceAdapter {
     c: RouteCall,
     body?: RequestOptions["body"],
   ): Promise<T> {
-    return this.transport.request<T>(`${BASE}/api/${path}`, {
+    const res = await this.transport.request<T>(`${BASE}/api/${path}`, {
       method: "POST",
       requireAuth: true,
       auth: await this.signedInAuth(),
@@ -713,6 +732,9 @@ export class RedditAdapter implements SourceAdapter {
       routeKey: `write:${w.endpoint}`,
       idempotent: w.idempotent,
     });
+    const unsent = classicRefusal(res);
+    if (unsent) throw unsent;
+    return res;
   }
 
   /** A JSON read's request, sent to the runner's hosts. */
@@ -1755,13 +1777,20 @@ export class RedditAdapter implements SourceAdapter {
     const g = this.gqlRoute;
     await this.write({
       ...w,
-      classic: (c) =>
-        this.apiPost("report", w, c, {
+      classic: async (c) => {
+        const res = await this.apiPost("report", w, c, {
           api_type: "json",
           thing_id: fullname,
           reason: (reason.trim() || rule || "other").slice(0, 100),
           rule_reason: rule || undefined,
-        }),
+        });
+        // A 200 all the same when Reddit didn't take it.
+        const errs = res?.json?.errors;
+        if (Array.isArray(errs) && errs.length)
+          throw new NotFoundError(
+            `Reddit rejected the report: ${errs[0]?.[1] ?? "unknown error"}`,
+          );
+      },
       // Last, and unverified signed in: the UI's WebView hand-off follows.
       gql:
         g &&

@@ -943,6 +943,9 @@ const SAME_ORIGIN_HEADERS = {
  * answer to a write that mustn't happen twice (`idempotent: false`). The
  * app API and the web app, the routes after these, are the adapter's (they
  * need to know what the write means).
+ *
+ * A session with no modhash to be had skips www, which wants one, and still
+ * asks oauth: a private message has no other route.
  */
 async function routedWrite<T>(
   inner: RedditTransport,
@@ -958,12 +961,13 @@ async function routedWrite<T>(
   // A write not named in WRITE_ENDPOINTS gets the order every write has.
   const key = (options.routeKey ?? `write:${endpoint}`) as WriteKey;
   const plain = plainOptions(options);
-  // Signed out there's nothing to route: the transport's own refusal.
-  if (options.requireAuth && !options.auth?.modhash)
-    return inner.request<T>(url, plain);
+  const modhash = !options.requireAuth || !!options.auth?.modhash;
   const order = (options.routes ?? routeOrder(key, who)).filter(
-    (r): r is "www" | "oauth" => r === "www" || r === "oauth",
+    (r): r is "www" | "oauth" =>
+      (r === "www" && modhash) || (r === "oauth" && (modhash || !!opts.bearer)),
   );
+  // Signed out there's nothing to route: the transport's own refusal.
+  if (!modhash && !order.length) return inner.request<T>(url, plain);
   const live = order.filter((r) => !isRouteCooling(who, key, r));
   const routes = live.length ? live : order.slice(0, 1);
   if (!routes.length)

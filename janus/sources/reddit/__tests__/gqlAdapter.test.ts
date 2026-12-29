@@ -29,6 +29,7 @@ import { listingFixture } from "../__fixtures__/redditSamples";
 import { rid } from "../mappers/shared";
 import { SessionUnconfirmedError, isRedditSignedOut } from "../identity";
 import { RedditAdapter } from "../reddit-adapter";
+import { redirected } from "../routeMarks";
 import {
   __resetRoutesForTests,
   isRouteCooling,
@@ -286,6 +287,60 @@ describe("5. a signed-in vote with the classic API blocked", () => {
 });
 
 describe("6. a comment is never sent twice", () => {
+  const hi = {
+    parentId: rid("post", "t3_1abcde"),
+    postId: rid("post", "t3_1abcde"),
+    markdown: "hello **world**",
+  };
+
+  it.each<[string, string | undefined, () => unknown]>([
+    ["a 403", "mh", () => new ForbiddenError()],
+    ["a 401", "mh", () => new NotAuthenticatedError()],
+    ["a login wall", "mh", () => redirected(new ParseError("a web page"))],
+    ["no modhash to be had", undefined, () => new ForbiddenError()],
+    [
+      "a 200 that says to log in",
+      "mh",
+      () => ({
+        json: { errors: [["USER_REQUIRED", "Please log in to do that.", ""]] },
+      }),
+    ],
+  ])("the app API gets it once after %s", async (_, modhash, json) => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash,
+      json,
+      gql: { CreateComment: "CreateComment-amqx-synthetic-ok" },
+      page: () => new Error("the comment form must not be asked"),
+    });
+    const made = await r.adapter.submitComment(hi);
+    expect(made.id).toBe(rid("comment", "t1_newc0mm"));
+    expect(r.gqlCalls().map((c) => [c.op, c.vars])).toEqual([
+      [
+        "CreateComment",
+        {
+          input: {
+            postId: "t3_1abcde",
+            content: { markdown: "hello **world**" },
+          },
+        },
+      ],
+    ]);
+  });
+
+  it("one www answered with a page it can't read isn't sent to the app API", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new ParseError("a web page"),
+      gql: { CreateComment: "CreateComment-amqx-synthetic-ok" },
+    });
+    await expect(r.adapter.submitComment(hi)).rejects.toBeInstanceOf(
+      ParseError,
+    );
+    expect(r.gqlCalls()).toEqual([]);
+  });
+
   it("a timeout on the app API stops there: no web form", async () => {
     const r = gqlAdapter({
       account: "me",
@@ -603,10 +658,13 @@ describe("7b. who the session is", () => {
           to: rid("user", "bob") as JanusId,
           markdown: "hi",
         }),
-      ).rejects.toBeInstanceOf(NotAuthenticatedError);
-    // One lookup (its three JSON hosts), for both PMs.
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    // One lookup (its three JSON hosts), for both PMs. www wants a modhash,
+    // so only oauth is asked, with the session's token.
     expect(meCalls(r).length - before).toBe(3);
-    expect(r.calls.some((c) => c.url.includes("/api/compose"))).toBe(false);
+    expect(
+      r.calls.filter((c) => c.url.includes("/api/compose")).map((c) => c.url),
+    ).toEqual(Array(2).fill("https://oauth.reddit.com/api/compose"));
 
     // Five minutes on, the next one that needs it asks again.
     const later = Date.now() + 5 * 60_000 + 1;
@@ -1126,6 +1184,64 @@ describe("every write has its routes", () => {
       // Its cached copy was dropped, so the read-back asked again.
       "SubredditInfoByName",
     ]);
+  });
+
+  it("a subscribe that landed isn't failed by its read-back", async () => {
+    const r = blocked({
+      UserProfile: "UserProfile-spez",
+      UpdateProfileFollowState: ok("updateProfileFollowState"),
+      // The lookup by name doesn't know profiles.
+      SubredditInfoByName: "SubredditInfoByName-nonexistent",
+    });
+    const id = rid("community", "u_spez");
+    const community = await r.adapter.setSubscription(id, true);
+    expect(community).toMatchObject({
+      id,
+      name: "u_spez",
+      subscription: "subscribed",
+    });
+  });
+
+  it("a community the app API can't name goes to www, which goes by name", async () => {
+    const asked: string[] = [];
+    const r = blocked(
+      { SubredditInfoByName: "SubredditInfoByName-nonexistent" },
+      {
+        json: (url) => {
+          asked.push(url);
+          return url.includes("/api/subscribe") ? {} : new ForbiddenError();
+        },
+      },
+    );
+    const gone = rid("community", "gone");
+    expect(await r.adapter.setSubscription(gone, false)).toMatchObject({
+      subscription: "none",
+    });
+    expect(asked[0]).toBe("https://www.reddit.com/api/subscribe");
+  });
+
+  it("a report Reddit turns down says so, though the answer is a 200", async () => {
+    const r = blocked(
+      {},
+      {
+        json: () => ({
+          json: { errors: [["ALREADY_REPORTED", "you already did", "id"]] },
+        }),
+      },
+    );
+    await expect(
+      r.adapter.reportContent(rid("post", "t3_abc"), "spam"),
+    ).rejects.toThrow("Reddit rejected the report: you already did");
+    expect(r.gqlCalls()).toEqual([]);
+  });
+
+  it("a delete whose form failed on www goes to the app API", async () => {
+    const r = blocked(
+      { DeletePost: ok("deletePost") },
+      { json: () => ({ jquery: [], success: false }) },
+    );
+    await r.adapter.deleteContent(rid("post", "t3_abc"));
+    expect(opsOf(r)).toEqual(["DeletePost"]);
   });
 
   it("a comment edit is read back through the app API", async () => {
