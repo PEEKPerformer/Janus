@@ -57,7 +57,9 @@ What it does:
    `cp -c -R`, so agents or editors changing the tree can't leak into the
    build. It drops the stale `ios/build_*` dirs.
 4. **Prebuild.** Runs `expo prebuild --clean` + `pod install` inside the
-   snapshot. `--no-prebuild` reuses the snapshot's existing `ios/` instead.
+   snapshot. Pods already in the repo's `ios/Pods` come along, so only new or
+   changed ones are downloaded. `--no-prebuild` reuses the snapshot's existing
+   `ios/` instead.
 5. **Smoke** (`--smoke` only). Builds a Release simulator app, runs
    `onboarding,launch-feed,drawer-jump,post-community` in light mode on
    iPhone 17 Pro (iOS 27), then shuts the simulator down.

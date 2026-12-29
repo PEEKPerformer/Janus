@@ -344,6 +344,13 @@ function prebuild(opts, snap) {
     console.log("    [dry-run] (cd ios && pod install)");
     return;
   }
+  // Pods the repo has already installed come along: CocoaPods keeps each one
+  // whose version and checksum still match (Pods/Manifest.lock) and fetches
+  // the rest. Without them every release downloads all of them again, and one
+  // vendor's broken download host (onnxruntime's, Dec 2026) stops the build.
+  const pods = path.join(snap, "ios/Pods");
+  const kept = path.join(snap, ".pods-kept");
+  if (fs.existsSync(pods)) fs.renameSync(pods, kept);
   sh(
     "npx",
     ["expo", "prebuild", "--platform", "ios", "--clean", "--no-install"],
@@ -352,6 +359,7 @@ function prebuild(opts, snap) {
       env: { CI: "1" },
     },
   );
+  if (fs.existsSync(kept)) fs.renameSync(kept, pods);
   sh("pod", ["install"], { cwd: path.join(snap, "ios") });
 }
 
