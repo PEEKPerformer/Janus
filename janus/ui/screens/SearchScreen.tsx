@@ -144,7 +144,13 @@ export function SearchScreen({ navigation, route }: Props) {
   const [sort, setSort] = useState("relevance");
   const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
-  const [results, setResults] = useState<(Post | Community | User)[]>([]);
+  // Tagged with the scope they answer: a tab switch changes the scope in one
+  // render, before the effect below starts the new search, and a community
+  // drawn as a post card throws.
+  const [results, setResults] = useState<{
+    scope: Scope;
+    items: (Post | Community | User)[];
+  }>({ scope: "posts", items: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error>();
   // Bumped by ErrorView's "Try again" to re-run the current search.
@@ -232,7 +238,7 @@ export function SearchScreen({ navigation, route }: Props) {
       // Invalidate any search still in flight: its answer must not land
       // (and be announced) over a cleared or shortened field.
       reqId.current++;
-      setResults([]);
+      setResults({ scope: effectiveScope, items: [] });
       setLoading(false);
       setError(undefined);
       return;
@@ -282,9 +288,12 @@ export function SearchScreen({ navigation, route }: Props) {
         if (failed.length < sources.length) setFailures(failed);
         const merged =
           lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0];
-        startTransition(() =>
-          setResults(merged as (Post | Community | User)[]),
-        );
+        // Not a transition: `loading` drops in this same batch, and a frame
+        // between the two would paint the previous rows (or "No results").
+        setResults({
+          scope: effectiveScope,
+          items: merged as (Post | Community | User)[],
+        });
         // A21: VoiceOver hears the outcome once the search settles.
         announce(
           merged.length === 0
@@ -325,6 +334,9 @@ export function SearchScreen({ navigation, route }: Props) {
     }, 0);
     return () => clearTimeout(timer);
   }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
+
+  // The rows on hand answer another tab: load, don't draw them.
+  const stale = results.scope !== effectiveScope;
 
   const placeholder = inCommunity
     ? `Search ${inCommunity.handle}`
@@ -738,13 +750,17 @@ export function SearchScreen({ navigation, route }: Props) {
         </View>
       ) : null}
 
-      {(showTrending ? trendingLoading : loading) ? (
+      {(
+        showTrending
+          ? trendingLoading
+          : loading || (stale && !error && query.trim().length >= 2)
+      ) ? (
         <LoadingView label="Searching…" />
       ) : error && !showTrending ? (
         <ErrorView error={error} onRetry={() => setRetryNonce((n) => n + 1)} />
       ) : (
         <FlashList
-          data={showTrending ? trending : results}
+          data={showTrending ? trending : stale ? [] : results.items}
           keyExtractor={(item) => item.id}
           onScroll={odometer.onScroll}
           scrollEventThrottle={odometer.scrollEventThrottle}

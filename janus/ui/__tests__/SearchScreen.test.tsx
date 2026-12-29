@@ -78,6 +78,60 @@ describe("SearchScreen", () => {
     });
   });
 
+  it("switching tabs with results up never draws one kind of row as another", async () => {
+    const community: any = {
+      id: "lemmy:lemmy.world:community:1",
+      dedupKey: "dk",
+      source: "lemmy",
+      instance: "lemmy.world",
+      name: "cats",
+      handle: "cats@lemmy.world",
+      subscriberCount: 1234,
+    };
+    const user: any = {
+      id: "lemmy:lemmy.world:user:9",
+      dedupKey: "u9",
+      source: "lemmy",
+      instance: "lemmy.world",
+      username: "catlady",
+      handle: "catlady@lemmy.world",
+      postScore: 3,
+    };
+    const byKind: Record<string, unknown[]> = {
+      posts,
+      communities: [community],
+      users: [user],
+    };
+    const search = jest.fn(async (_q: string, kind: string) => ({
+      items: byKind[kind],
+    }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ lemmy: { search } as any }),
+      initialScope: "lemmy",
+    });
+    fireEvent.changeText(screen.getByLabelText("Search"), "cats");
+    await screen.findByText("A local image post");
+    const row = {
+      Posts: "A local image post",
+      Communities: "cats@lemmy.world",
+      People: "catlady@lemmy.world",
+    };
+    // Both ways round: community/user rows drawn as post cards used to throw.
+    for (const tab of [
+      "Communities",
+      "Posts",
+      "People",
+      "Posts",
+      "Communities",
+      "People",
+    ] as const) {
+      fireEvent.press(screen.getByRole("tab", { name: tab }));
+      for (const [other, text] of Object.entries(row))
+        if (other !== tab) expect(screen.queryByText(text)).toBeNull();
+      expect(await screen.findByText(row[tab])).toBeTruthy();
+    }
+  });
+
   it("shows trending communities in the Communities tab before typing", async () => {
     const community: any = {
       id: "lemmy:lemmy.world:community:7",
