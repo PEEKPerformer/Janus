@@ -113,16 +113,26 @@ export function coerceSavedSearches(raw: unknown): SavedSearch[] {
     });
 }
 
-/** Load watches into memory once. Safe to call repeatedly. */
-export async function initSavedSearches(): Promise<void> {
-  if (cache) return;
+/**
+ * Load watches into memory once. Safe to call repeatedly. False when
+ * storage couldn't be read: it isn't taken for empty, and the next call tries
+ * again.
+ */
+export async function initSavedSearches(): Promise<boolean> {
+  if (cache) return true;
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
+    raw = await SecureStore.getItemAsync(KEY);
+  } catch {
+    return false;
+  }
+  try {
     const entries = coerceSavedSearches(raw ? JSON.parse(raw) : []);
     cache = new Map(entries.map((s) => [s.id, s]));
   } catch {
-    cache = new Map();
+    cache = new Map(); // corrupt: unrecoverable either way
   }
+  return true;
 }
 
 /** Newest first. */

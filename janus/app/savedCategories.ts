@@ -27,17 +27,27 @@ export function coerceSavedCategories(raw: unknown): Record<string, string> {
   );
 }
 
-/** Load assignments into memory once. Safe to call repeatedly. */
-export async function initSavedCategories(): Promise<void> {
-  if (cache) return;
+/**
+ * Load assignments into memory once. Safe to call repeatedly. False when
+ * storage couldn't be read: it isn't taken for empty, and the next call tries
+ * again.
+ */
+export async function initSavedCategories(): Promise<boolean> {
+  if (cache) return true;
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
+    raw = await SecureStore.getItemAsync(KEY);
+  } catch {
+    return false;
+  }
+  try {
     cache = new Map(
       Object.entries(coerceSavedCategories(raw ? JSON.parse(raw) : {})),
     );
   } catch {
-    cache = new Map();
+    cache = new Map(); // corrupt: unrecoverable either way
   }
+  return true;
 }
 
 /** Synchronous — only meaningful after {@link initSavedCategories} resolves. */

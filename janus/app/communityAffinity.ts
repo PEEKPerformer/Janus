@@ -497,8 +497,12 @@ export function coerceFavorites(raw: unknown): FavoriteChoices {
   return { pinned, hidden };
 }
 
+/** Throws while the Keychain copy of an old install couldn't be moved over. */
 export async function favoriteChoices(): Promise<FavoriteChoices> {
-  return { pinned: await loadPins(), hidden: await readHidden() };
+  const choices = { pinned: await loadPins(), hidden: await readHidden() };
+  if (!store.getString(MIGRATED_KEY))
+    throw new Error("Pinned communities couldn't be read");
+  return choices;
 }
 
 const favoriteListeners = new Set<() => void>();

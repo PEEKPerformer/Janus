@@ -35,28 +35,37 @@ import { getPackPrefs, setPackPrefs } from "../packPrefs";
 import {
   __resetReadLater,
   addReadLater,
+  flushReadLater,
   initReadLater,
   listReadLater,
 } from "../readLater";
 import {
   __resetSavedCategories,
+  flushSavedCategories,
   getCategory,
   setCategory,
 } from "../savedCategories";
 import {
   __resetSavedSearches,
   addSearch,
+  flushSavedSearches,
   listSavedSearches,
   markChecked,
 } from "../savedSearches";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../settingsStore";
 import {
   __resetThreadSeries,
+  flushThreadSeries,
   followSeries,
   isFollowedSeries,
   listAllSeries,
 } from "../threadSeries";
-import { __resetUserTags, getUserTag, setUserTag } from "../userTags";
+import {
+  __resetUserTags,
+  flushUserTags,
+  getUserTag,
+  setUserTag,
+} from "../userTags";
 
 const PICS = "reddit:www.reddit.com:community:pics";
 const LINUX = "lemmy:lemmy.ml:community:12";
@@ -95,6 +104,32 @@ async function reinstall() {
   __resetSavedSearches();
   __resetThreadSeries();
   __resetUserTags();
+}
+
+/** The app started again: what was stored is, and nothing is in memory. */
+async function relaunch() {
+  await flushReadLater();
+  await flushSavedCategories();
+  await flushSavedSearches();
+  await flushThreadSeries();
+  await flushUserTags();
+  __resetCommunityPrefs();
+  __resetReadLater();
+  __resetSavedCategories();
+  __resetSavedSearches();
+  __resetThreadSeries();
+  __resetUserTags();
+}
+
+/** One Keychain item can't be read, until the function this returns is called. */
+function lock(key: string): () => void {
+  const get = SecureStore.getItemAsync as jest.Mock;
+  const real = get.getMockImplementation()!;
+  get.mockImplementation(async (k: string) => {
+    if (k === key) throw new Error("locked");
+    return real(k);
+  });
+  return () => get.mockImplementation(real);
 }
 
 /** The settings as the app holds them, and the way in that restore gets. */
@@ -265,15 +300,31 @@ describe("createBackup", () => {
     ]);
   });
 
-  it("fails when a store can't be read, rather than leave it out", async () => {
-    const get = SecureStore.getItemAsync as jest.Mock;
-    const real = get.getMockImplementation()!;
-    get.mockImplementation(async (k: string) => {
-      if (k === "janus.feedGroups.v1") throw new Error("locked");
-      return real(k);
-    });
-    await expect(createBackup(settings)).rejects.toThrow("locked");
-    get.mockImplementation(real);
+  it.each([
+    "janus.feedGroups.v1",
+    "janus.communitySort.v1",
+    "janus.userTags.v1",
+    "janus.savedSearches.v1",
+    "janus.threadSeries.v1",
+    "janus.savedCategories.v1",
+    "janus.readLater.v1",
+  ])("fails when %s can't be read, rather than leave it out", async (key) => {
+    const text = await setUp();
+    await relaunch();
+    const unlock = lock(key);
+    await expect(createBackup(settings)).rejects.toThrow();
+    unlock();
+    // The failed read wasn't taken for an empty store: the next try has it.
+    expect(
+      await createBackup(settings, { now: MADE, version: "0.8.1" }),
+    ).toEqual(text);
+  });
+
+  it("fails when an old install's pins can't be moved over", async () => {
+    const unlock = lock("janus.pinnedCommunities.v1");
+    await expect(createBackup(settings)).rejects.toThrow("Pinned communities");
+    unlock();
+    await expect(createBackup(settings)).resolves.toBeTruthy();
   });
 
   it("names the file by the phone's date", () => {
@@ -388,6 +439,17 @@ describe("merging into a phone in use", () => {
     expect(listReadLater().map((e) => e.title)).toEqual(["Newer", "Later"]);
     expect(getPackPrefs().feedLimit).toBe(25);
     expect(getPackPrefs().communities.map((c) => c.id)).toEqual([PICS]);
+  });
+
+  it("doesn't write over a list it couldn't read", async () => {
+    const text = await setUp();
+    addReadLater(queued("reddit:www.reddit.com:post:t3_b", "Newer"), 9);
+    await relaunch();
+    const unlock = lock("janus.readLater.v1");
+    expect(await restore(text, "merge")).toEqual(["Read Later"]);
+    unlock();
+    expect(await restore(text, "merge")).toEqual([]);
+    expect(listReadLater().map((e) => e.title)).toEqual(["Newer", "Later"]);
   });
 
   it("twice is the same as once", async () => {

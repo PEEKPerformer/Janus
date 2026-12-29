@@ -369,6 +369,14 @@ function only<T extends object>(value: T, shape: Partial<T>): Partial<T> {
   ) as Partial<T>;
 }
 
+/**
+ * A list kept in memory looks empty when it couldn't be read. A backup would
+ * leave it out without a word, and a merge would write over what's stored.
+ */
+async function loaded(init: () => Promise<boolean>): Promise<void> {
+  if (!(await init())) throw new Error("A list couldn't be read");
+}
+
 const section = <T>(s: Section<T>) => s as unknown as Section<unknown>;
 
 /** In the order the restore sheet lists them. */
@@ -544,14 +552,14 @@ const SECTIONS: readonly Section<unknown>[] = [
     label: "User tags",
     stores: ["janus.userTags.v1"],
     read: async () => {
-      await initUserTags();
+      await loaded(initUserTags);
       return allUserTags();
     },
     check: (raw) => dictOf(raw, coerceUserTags(raw)),
     size: fieldCount,
     detail: (all) => String(fieldCount(all)),
     restore: async (file, mode) => {
-      await initUserTags();
+      await loaded(initUserTags);
       return replaceUserTags(addedTo(file, mode, allUserTags()));
     },
   }),
@@ -560,7 +568,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     label: "Watches",
     stores: ["janus.savedSearches.v1"],
     read: async () => {
-      await initSavedSearches();
+      await loaded(initSavedSearches);
       return listSavedSearches();
     },
     check: (raw, made) =>
@@ -601,7 +609,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     size: (list) => list.length,
     detail: (list) => String(list.length),
     restore: async (file, mode) => {
-      await initSavedSearches();
+      await loaded(initSavedSearches);
       return replaceSavedSearches(
         reversed(
           mode === "replace"
@@ -616,7 +624,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     label: "Followed threads",
     stores: ["janus.threadSeries.v1"],
     read: async () => {
-      await initThreadSeries();
+      await loaded(initThreadSeries);
       return listAllSeries();
     },
     check: (raw) =>
@@ -633,7 +641,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     size: (list) => list.length,
     detail: (list) => String(list.length),
     restore: async (file, mode) => {
-      await initThreadSeries();
+      await loaded(initThreadSeries);
       return replaceSeries(
         reversed(
           mode === "replace" ? file : union(listAllSeries(), file, (s) => s.id),
@@ -646,7 +654,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     label: "Saved categories",
     stores: ["janus.savedCategories.v1"],
     read: async () => {
-      await initSavedCategories();
+      await loaded(initSavedCategories);
       return allCategories();
     },
     check: (raw) =>
@@ -660,7 +668,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     detail: (all) =>
       `${plural(fieldCount(all), "item")} in ${new Set(Object.values(all)).size}`,
     restore: async (file, mode) => {
-      await initSavedCategories();
+      await loaded(initSavedCategories);
       return replaceCategories(addedTo(file, mode, allCategories()));
     },
   }),
@@ -669,7 +677,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     label: "Read Later",
     stores: ["janus.readLater.v1"],
     read: async () => {
-      await initReadLater();
+      await loaded(initReadLater);
       return listReadLater();
     },
     check: (raw) =>
@@ -682,7 +690,7 @@ const SECTIONS: readonly Section<unknown>[] = [
     size: (list) => list.length,
     detail: (list) => plural(list.length, "post"),
     restore: async (file, mode) => {
-      await initReadLater();
+      await loaded(initReadLater);
       return replaceReadLater(
         reversed(
           mode === "replace" ? file : union(listReadLater(), file, idKey),
