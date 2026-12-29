@@ -1368,14 +1368,15 @@ function CommunityDrawerImpl({
       if (!searchable) {
         // Nothing to look for: the text is an address.
       } else if (q.length >= MIN_SEARCH_CHARS) {
-        const localDedup = new Set<string>(
-          subscriptions.map((s) => s.dedupKey),
+        // Only what's listed above is left out: one you follow that just the
+        // server matched (r/autos for "cars") stays, as your own copy of it.
+        const listed = new Set(
+          local.flatMap((l) => [l.row.id, l.full?.dedupKey ?? l.row.id]),
         );
-        const others = remote.results.filter(
-          (r) =>
-            !local.some((l) => l.row.id === r.id) &&
-            !localDedup.has(r.dedupKey),
-        );
+        const yours = new Map(subscriptions.map((s) => [s.dedupKey, s]));
+        const others = remote.results
+          .filter((r) => !listed.has(r.id) && !listed.has(r.dedupKey))
+          .map((r) => yours.get(r.dedupKey) ?? r);
         out.push({
           type: "section",
           key: "s-remote",

@@ -241,6 +241,23 @@ describe("CommunityDrawer search", () => {
     );
   });
 
+  it("one you follow that only the server matched is still listed", async () => {
+    const props = open([sub("privacy")], async () => ({
+      items: [sub("autos")],
+    }));
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("cars");
+    fireEvent.press(await screen.findByLabelText("Follow r/autos"));
+    await act(async () => {});
+    // Its + goes, the row doesn't.
+    expect(screen.queryByLabelText("Follow r/autos")).toBeNull();
+    expect(screen.queryByText(/No other communities match/)).toBeNull();
+    fireEvent.press(screen.getByLabelText("r/autos on reddit"));
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "autos", subscription: "subscribed" }),
+    );
+  });
+
   it("one you just left can be followed again from the same results", async () => {
     const confirm = jest
       .spyOn(Alert, "alert")
