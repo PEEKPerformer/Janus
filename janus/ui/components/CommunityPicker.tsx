@@ -28,6 +28,8 @@ import { sourceInk } from "../sourceLook";
 import { sortCommunities } from "../drawerData";
 import { localMatches } from "../drawerSearch";
 import { useSearchField } from "../useSearchField";
+import { useHackerNews } from "../useHackerNews";
+import { HN_COMMUNITIES, HN_NAME } from "../../sources/hn";
 import { useSubscriptions } from "../useSubscriptions";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { focusOn } from "../a11y";
@@ -88,6 +90,7 @@ export function CommunityPicker({
   initialQuery,
   title,
   isPicked,
+  toRead = false,
 }: {
   /** Kept for API compatibility; adapters come from AdapterContext. */
   adapters?: AdapterMap;
@@ -114,6 +117,11 @@ export function CommunityPicker({
    * until Done.
    */
   isPicked?: (community: Community) => boolean;
+  /**
+   * Picking what to read (a pack, a custom feed) rather than where to post or
+   * what to mute: Hacker News' lists are offered too, while it's on.
+   */
+  toRead?: boolean;
 }) {
   const t = useTheme();
   const c = t.colors;
@@ -137,10 +145,13 @@ export function CommunityPicker({
   useEffect(() => focusOn(titleRef), []);
 
   const subs = useSubscriptions();
+  const hackerNews = useHackerNews();
+  const hn = toRead && tab === "all" ? hackerNews : null;
   const remote = useCommunitySearch(query, {
     scope: tab,
     limit: 25,
     debounceMs: 200, // the field has already waited a little
+    hn,
   });
   const q = query.trim();
   const searching = q.length >= MIN_SEARCH_CHARS;
@@ -176,7 +187,11 @@ export function CommunityPicker({
       out.push({
         type: "header",
         key: "h-results",
-        title: tab === "all" ? "Reddit and Lemmy" : "Results",
+        title: hn
+          ? "Everywhere"
+          : tab === "all"
+            ? "Reddit and Lemmy"
+            : "Results",
         first: mine.length === 0,
       });
       if (others.length)
@@ -201,6 +216,11 @@ export function CommunityPicker({
             : "Search for a community, or sign in to see your subscriptions.",
       });
     }
+    if (hn && !q) {
+      out.push({ type: "header", key: "h-hn", title: HN_NAME });
+      for (const s of HN_COMMUNITIES)
+        out.push({ type: "community", key: s.id, c: s });
+    }
     return out;
   }, [
     subs.subscriptions,
@@ -212,6 +232,7 @@ export function CommunityPicker({
     q,
     searching,
     tab,
+    !!hn,
   ]);
 
   const toggleFollow = async (community: Community) => {

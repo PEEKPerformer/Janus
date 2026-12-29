@@ -250,6 +250,7 @@ export function GroupDetailPage({
         <CommunityPicker
           adapters={adapters}
           scope="all"
+          toRead
           title={`Add to ${group.name}`}
           isPicked={(c) => {
             const key = memberKey(communityToAddress(c));

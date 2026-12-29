@@ -20,6 +20,7 @@ import { SettingsProvider } from "../SettingsContext";
 import { ToastProvider } from "../components/Toast";
 import { SourcePill } from "../components/SourcePill";
 import { CommunityDrawer } from "../components/CommunityDrawer";
+import { CommunityPicker } from "../components/CommunityPicker";
 import { CommunityRow } from "../components/CommunityRow";
 import { moreLabel } from "../components/LoadMoreRow";
 import { FeedScreen } from "../screens/FeedScreen";
@@ -244,6 +245,25 @@ describe("the drawer", () => {
     expect(screen.queryByText(/member/)).toBeNull();
     expect(screen.getByLabelText("Ask HN")).toBeTruthy();
   });
+});
+
+it("the picker offers its lists to read, never to post to", async () => {
+  const onSelect = jest.fn();
+  const picker = (toRead: boolean) => (
+    <CommunityPicker
+      scope="all"
+      toRead={toRead}
+      onSelect={onSelect}
+      onClose={jest.fn()}
+    />
+  );
+  const view = mount(picker(false));
+  await act(async () => {});
+  expect(screen.queryByText("Ask HN")).toBeNull();
+  view.unmount();
+  mount(picker(true));
+  fireEvent.press(await screen.findByText("Ask HN"));
+  expect(onSelect).toHaveBeenCalledWith(await section("ask"));
 });
 
 describe("a section", () => {

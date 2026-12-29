@@ -908,6 +908,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
         <CommunityPicker
           adapters={adapters}
           scope="all"
+          toRead
           onSelect={(sel) => {
             if (sel && sel !== "subscribed") {
               setPrefsState(
