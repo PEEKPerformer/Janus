@@ -87,7 +87,7 @@ describe("imageTypeProblem", () => {
   it("says which type Reddit won't take", () => {
     const types = REDDIT_CAPABILITIES.imageTypes;
     expect(imageTypeProblem(file("image/heic"), types, "Reddit")).toMatch(
-      /^Reddit doesn't take HEIC pictures\./,
+      /^Reddit doesn't take HEIC images\./,
     );
     for (const ok of ["image/jpeg", "image/PNG", "image/gif", "image/webp"])
       expect(imageTypeProblem(file(ok), types, "Reddit")).toBeUndefined();

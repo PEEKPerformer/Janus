@@ -1330,7 +1330,7 @@ describe("every write has its routes", () => {
         .submitPost(post(gallery(2, (i) => `m${i}`)))
         .catch((x) => x);
       expect(writeErrorMessage(e, { source: "reddit" })).toBe(
-        "Reddit turned this gallery down without a reason. Try fewer pictures, or one.",
+        "Reddit turned this gallery down without a reason. Try fewer images, or one.",
       );
       expect(r.jsonCalls().some((c) => c.method === "POST")).toBe(false);
     });

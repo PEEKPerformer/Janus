@@ -10,14 +10,12 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Keyboard,
-  Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
-import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import {
   KeyboardAwareScrollView,
@@ -30,47 +28,58 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useRedditSwitch } from "../useRedditSwitch";
-import { singleLineInputType, useTheme, withAlpha } from "../theme";
+import { useTheme } from "../theme";
 import { CommunityPicker } from "../components/CommunityPicker";
-import { useMarkdownEditor } from "../components/MarkdownInput";
+import {
+  stripUploadPlaceholders,
+  useMarkdownEditor,
+} from "../components/MarkdownInput";
 import { MARKDOWN_TOOLBAR_MIN_HEIGHT } from "../components/MarkdownToolbar";
 import { IdentityPill, identityLabel } from "../components/IdentityPill";
 import { CharCounter, overLimit } from "../components/CharCounter";
 import { JText } from "../components/JText";
 import { Button } from "../components/Button";
-import { Chip } from "../components/Chip";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { ListGroup } from "../components/ListGroup";
 import { ListRow } from "../components/ListRow";
 import { Banner } from "../components/Banner";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { Sheet } from "../components/Sheet";
-import { AltTextSheet } from "../components/AltTextSheet";
 import { showToast } from "../components/Toast";
 import { popularEmojiFor } from "../emojiPopular";
-import { isHttpUrl } from "../links";
 import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
-import { useAnnounce } from "../a11y";
+import { isScreenReaderOn, useAnnounce } from "../a11y";
 import {
+  draftKeys,
   getPostDraft,
   listPostDrafts,
+  peekCommentDraft,
   postDraftSlot,
   savePostDraft,
   clearPostDraft,
+  writeCommentDraft,
   type PostDraft,
 } from "../../app/drafts";
-import { pickLibraryImage } from "../imagePicker";
-import { imageTypeProblem } from "../imageTypes";
+import { pickLibraryImages } from "../imagePicker";
+import { ComposeImages } from "./compose/ComposeImages";
+import { ComposeLink } from "./compose/ComposeLink";
+import {
+  bodyWithImages,
+  draftImages,
+  imagesFromDraft,
+} from "./compose/imageList";
+import { FlairSheet } from "./compose/FlairSheet";
+import { postProblem, webAddress } from "./compose/postCheck";
+import { useComposeImages } from "./compose/useComposeImages";
+import { useFlair, useRequirements } from "./compose/useFlair";
 import { emitPostEdited } from "../postEdits";
 import { bumpUsage } from "../../app/usageStats";
 import { track, trackError } from "../../app/analytics";
 import {
   loadCommunityRules,
   loadExtras,
-  loadPostFlairs,
   peekCommunityRules,
   peekExtras,
-  peekPostFlairs,
   resolvedCommunitySpec,
 } from "../../app/communityExtras";
 import type {
@@ -78,11 +87,11 @@ import type {
   CommunityRule,
   CustomEmoji,
   Post,
-  PostFlairChoice,
 } from "../../core/model";
 import {
   SubmissionPendingError,
   type EditPostInput,
+  type PostOmission,
   type SourceAdapter,
   type SubmitKind,
 } from "../../core/adapter";
@@ -93,22 +102,6 @@ type Props = NativeStackScreenProps<RootStackParamList, "Compose">;
 interface Writer {
   adapter: SourceAdapter;
   community: Community;
-}
-
-/** The attached image (W14): local preview first, then the uploaded copy. */
-interface AttachedImage {
-  localUri: string;
-  status: "uploading" | "done" | "failed";
-  url?: string;
-  deleteToken?: string;
-  error?: string;
-  /** Kept so "Retry" can re-upload the same pick. */
-  file?: { uri: string; name: string; mimeType: string };
-  /**
-   * The instance that HOSTS the upload — a delete must go there, not to
-   * whichever account is writing now (it may have switched since).
-   */
-  hostInstance?: string;
 }
 
 function draftCommunityId(d: PostDraft): string | undefined {
@@ -128,8 +121,8 @@ function postMarkdown(p: Post): string {
 }
 
 /**
- * Whether a post has editable body text: Lemmy posts always do; on Reddit only
- * self posts (link/image/gallery posts have no self text to edit).
+ * Whether a post has editable body text: Lemmy posts always do; on Reddit, a
+ * text post, and any other that was posted with a body.
  */
 export function postBodyEditable(p: Post): boolean {
   if (p.source !== "reddit") return true;
@@ -222,33 +215,41 @@ export function ComposeScreen({ route, navigation }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [kind, setKind] = useState<SubmitKind>(shared?.url ? "link" : "self");
   const [title, setTitle] = useState(editPost?.title ?? shared?.title ?? "");
+  /** An edit of this post's text that never got saved, from last time. */
+  const editKey = editPost ? draftKeys.edit(editPost.id) : null;
+  const [unsavedEdit] = useState(() => {
+    const kept = editKey ? peekCommentDraft(editKey) : undefined;
+    return kept !== undefined && kept !== postMarkdown(editPost!)
+      ? kept
+      : undefined;
+  });
   const [bodyText, setBodyText] = useState(
-    editPost ? postMarkdown(editPost) : (shared?.text ?? ""),
+    unsavedEdit ?? (editPost ? postMarkdown(editPost) : (shared?.text ?? "")),
   );
   const [url, setUrl] = useState(
     editPost ? postLinkUrl(editPost) : (shared?.url ?? ""),
   );
   const [nsfw, setNsfw] = useState(editPost?.isNSFW ?? false);
   const [spoiler, setSpoiler] = useState(editPost?.isSpoiler ?? false);
-  const [image, setImage] = useState<AttachedImage | null>(null);
-  /** Alt text for the attached image post (W14; Lemmy `alt_text`). */
-  const [imageAlt, setImageAlt] = useState("");
-  const [altOpen, setAltOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<WriteErrorInfo>();
+  const [error, setError] = useState<WriteErrorInfo & { retry?: () => void }>();
+  /** Post was pressed on something the community doesn't take. */
+  const [asked, setAsked] = useState(false);
   const [emojis, setEmojis] = useState<CustomEmoji[]>([]);
-  const [flairs, setFlairs] = useState<PostFlairChoice[]>([]);
-  const [flairId, setFlairId] = useState<string>();
-  const [draftRestored, setDraftRestored] = useState(false);
+  const [flairOpen, setFlairOpen] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(unsavedEdit !== undefined);
   /** A saved draft for a DIFFERENT community than the preset (W10). */
   const [otherDraft, setOtherDraft] = useState<PostDraft | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [leaveAction, setLeaveAction] = useState<unknown>(null);
+  /** Whose text the "Discard this draft?" sheet is about. */
+  const [discarding, setDiscarding] = useState<"mine" | "other" | null>(null);
   const [accountSheet, setAccountSheet] = useState(false);
   const [rules, setRules] = useState<CommunityRule[] | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const postedRef = useRef(false);
   const titleRef = useRef<TextInput>(null);
+  const linkRef = useRef<TextInput>(null);
 
   // --- Who posts (W2/W6) ------------------------------------------------------
   // Always the account that OWNS the community: Lemmy ids only mean something
@@ -384,7 +385,6 @@ export function ComposeScreen({ route, navigation }: Props) {
       ],
     );
   // iOS ignores role="alert": speak each error / upload state as it appears (A2).
-  useAnnounce(error?.message);
   useAnnounce(resolveError);
   const where = community
     ? community.source === "reddit"
@@ -392,19 +392,22 @@ export function ComposeScreen({ route, navigation }: Props) {
       : community.instance
     : "";
   useAnnounce(noAccount ? `No signed-in account on ${where}` : null);
-  // Upload progress: "Uploading", then the outcome. "Image uploaded" only
-  // follows an upload seen here (not a restored draft's finished image).
-  const uploadSeen = useRef(false);
-  if (image?.status === "uploading") uploadSeen.current = true;
-  useAnnounce(
-    image?.status === "uploading"
-      ? "Uploading image"
-      : image?.status === "failed"
-        ? `Upload failed${image.error ? `. ${image.error}` : ""}`
-        : image?.status === "done" && uploadSeen.current
-          ? "Image uploaded"
-          : null,
-  );
+  // --- Pictures (W14) -----------------------------------------------------------
+  const pics = useComposeImages({
+    host: writer?.adapter ?? null,
+    hostFor: (source, instance) => {
+      try {
+        return adapterForEntity({ source, instance });
+      } catch {
+        return null; // no adapter for that instance any more
+      }
+    },
+  });
+  const { images } = pics;
+
+  // --- What the community asks (flair, body, pictures) --------------------------
+  const flair = useFlair(editing ? null : active, target?.id);
+  const asks = useRequirements(editing ? null : active, target?.id);
 
   // --- Drafts (W10) -----------------------------------------------------------
   // The draft slot this composer's content lives in (W10 / review #7: one
@@ -420,29 +423,21 @@ export function ComposeScreen({ route, navigation }: Props) {
     setTitle(d.title ?? "");
     setBodyText(d.body ?? "");
     setKind(d.kind ?? "self");
-    if (d.kind === "image" && d.url)
-      setImage({
-        localUri: d.url,
-        url: d.url,
-        status: "done",
-        deleteToken: d.imageDeleteToken,
-        hostInstance: d.imageInstance,
-      });
-    else if (d.url) setUrl(d.url);
-    setImageAlt(d.kind === "image" ? (d.imageAlt ?? "") : "");
+    // An old image draft kept its picture's address where the link goes.
+    setUrl(d.kind === "image" && !d.images ? "" : (d.url ?? ""));
+    pics.restore(imagesFromDraft(d));
     setNsfw(!!d.nsfw);
     setSpoiler(!!d.spoiler);
-    pendingFlair.current = d.flairId;
+    flair.choose(draftCommunityId(d), d.flairId);
     setDraftRestored(true);
   };
-  const pendingFlair = useRef<string | undefined>(undefined);
   const [restoreDone, setRestoreDone] = useState(false);
   const didRestore = useRef(false);
   useEffect(() => {
     if (didRestore.current) return;
     didRestore.current = true;
     // W33: an edit never reads or writes post drafts — it must not clobber
-    // (or be clobbered by) the create-post draft.
+    // (or be clobbered by) the create-post draft. It has its own (editKey).
     if (editing) return;
     void (async () => {
       // Only restore into the community it was written for: a draft for r/A
@@ -463,20 +458,25 @@ export function ComposeScreen({ route, navigation }: Props) {
       if (other) setOtherDraft(other);
     })().finally(() => setRestoreDone(true));
   }, []);
+  // Straight to the title when there's nothing to choose or read first.
+  // VoiceOver starts at the top instead, where it says where this goes.
+  useEffect(() => {
+    if (!restoreDone || editing || !preset || title || isScreenReaderOn())
+      return;
+    titleRef.current?.focus();
+  }, [restoreDone]);
 
   const draftSnapshot = (): PostDraft => ({
     community: community ?? undefined,
     communityId: community?.id,
     title,
-    body: bodyText,
+    body: stripUploadPlaceholders(bodyText),
     kind,
-    url: kind === "image" ? image?.url : url,
-    imageDeleteToken: kind === "image" ? image?.deleteToken : undefined,
-    imageInstance: kind === "image" ? image?.hostInstance : undefined,
-    imageAlt: kind === "image" && imageAlt ? imageAlt : undefined,
+    url,
+    images: images.length ? draftImages(images) : undefined,
     nsfw,
     spoiler: spoiler || undefined,
-    flairId,
+    flairId: flair.id,
     ts: Date.now(),
   });
   /** This composer's slot now (its community's). */
@@ -486,6 +486,10 @@ export function ComposeScreen({ route, navigation }: Props) {
     : null;
   /** Clear this composer's draft (its current slot and any it moved from). */
   const clearOwnDraft = async () => {
+    if (editKey) {
+      writeCommentDraft(editKey, "");
+      return;
+    }
     const prev = slotRef.current;
     if (prev !== null && prev !== currentSlot && prev !== parkedSlot)
       await clearPostDraft(prev);
@@ -493,6 +497,14 @@ export function ComposeScreen({ route, navigation }: Props) {
   };
   /** Save into the current community's slot, moving it from the old one. */
   const saveDraftNow = async () => {
+    if (editKey) {
+      const changed = bodyText !== postMarkdown(editPost!);
+      writeCommentDraft(
+        editKey,
+        changed ? stripUploadPlaceholders(bodyText) : "",
+      );
+      return;
+    }
     const prev = slotRef.current;
     slotRef.current = currentSlot;
     if (prev !== null && prev !== currentSlot && prev !== parkedSlot)
@@ -504,13 +516,18 @@ export function ComposeScreen({ route, navigation }: Props) {
   // never clear a draft that hasn't been read yet. Each community has its own
   // slot, so this never touches another community's draft; a parked draft in
   // THIS community's slot is left alone until the banner is dealt with.
+  /** Saves what the timer below still owes, now. */
+  const owedSave = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (editing || !restoreDone || postedRef.current) return;
-    if (parkedSlot === currentSlot) return;
-    const id = setTimeout(() => {
-      if (postedRef.current) return;
-      void saveDraftNow();
-    }, 600);
+    owedSave.current = null;
+    if (postedRef.current) return;
+    if (!editing && (!restoreDone || parkedSlot === currentSlot)) return;
+    const save = () => {
+      owedSave.current = null;
+      if (!postedRef.current) void saveDraftNow();
+    };
+    owedSave.current = save;
+    const id = setTimeout(save, 600);
     return () => clearTimeout(id);
   }, [
     restoreDone,
@@ -520,28 +537,26 @@ export function ComposeScreen({ route, navigation }: Props) {
     bodyText,
     kind,
     url,
-    image,
-    imageAlt,
+    images,
     nsfw,
     spoiler,
-    flairId,
+    flair.id,
   ]);
+  // The last words typed don't wait for the timer when the app goes away (iOS
+  // may end it there) or the screen does.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") owedSave.current?.();
+    });
+    return () => {
+      sub.remove();
+      owedSave.current?.();
+    };
+  }, []);
 
-  // --- Community data (flairs, emoji, rules) ----------------------------------
+  // --- Community data (rules, emoji) ------------------------------------------
   useEffect(() => {
     let alive = true;
-    setFlairId(pendingFlair.current);
-    pendingFlair.current = undefined;
-    if (target && active?.getPostFlairs) {
-      // Cached per account + community: chips paint instantly, refresh quietly.
-      const cached = peekPostFlairs(active, target.id);
-      setFlairs(cached?.value ?? []);
-      loadPostFlairs(active, target.id, {
-        onRefresh: (f) => alive && setFlairs(f),
-      })
-        .then((f) => alive && setFlairs(f))
-        .catch(() => alive && !cached && setFlairs([]));
-    } else setFlairs([]);
     // Rules: whatever's cached now; warm the cache so the sheet opens filled.
     setRules(
       target && active?.capabilities.supportsRules
@@ -590,113 +605,26 @@ export function ComposeScreen({ route, navigation }: Props) {
     }
   };
 
-  // --- Image (W14) ------------------------------------------------------------
   const canUpload = !!active?.capabilities.supportsImageUpload;
-  const uploadToken = useRef(0);
-  const upload = async (file: NonNullable<AttachedImage["file"]>) => {
-    if (!active) return;
-    const host = active;
-    const token = ++uploadToken.current;
-    setImage({ localUri: file.uri, status: "uploading", file });
+  const several = active?.capabilities.multipleImages;
+  // Before there's a community, whatever the picker brings: it's checked
+  // against the community's own limit once one is chosen.
+  const maxImages = !active ? 20 : (asks?.maxImages ?? several?.max ?? 1);
+  const addImages = async () => {
+    const room = maxImages - images.length;
+    if (room <= 0) return;
+    touchedRef.current = true;
     try {
-      const res = await host.uploadImage(file);
-      if (token !== uploadToken.current) {
-        // Cancelled mid-flight: discard the server copy.
-        if (res.deleteToken)
-          void host
-            .deleteImage?.({ url: res.url, deleteToken: res.deleteToken })
-            .catch(() => {});
-        return;
-      }
-      setImage({
-        localUri: file.uri,
-        status: "done",
-        url: res.url,
-        deleteToken: res.deleteToken,
-        file,
-        hostInstance: host.instance,
-      });
-    } catch (e) {
-      if (token !== uploadToken.current) return;
-      const info = writeErrorInfo(e, {
-        source: host.source,
-        instance: host.instance,
-        action: "upload",
-      });
-      setImage({
-        localUri: file.uri,
-        status: "failed",
-        error: info.message,
-        file,
-      });
-    }
-  };
-
-  const pickImage = async () => {
-    if (!community || !active) {
-      setError(localError("Choose a community first."));
-      return;
-    }
-    if (!canUpload) return;
-    try {
-      const pick = await pickLibraryImage();
-      if (pick.kind !== "picked") return;
-      const wrongType = imageTypeProblem(
-        pick.file,
-        active.capabilities.imageTypes,
-        where,
-      );
-      if (wrongType) {
-        setError(localError(wrongType));
-        return;
-      }
-      setError(undefined);
-      await upload(pick.file);
+      pics.add(await pickLibraryImages(room));
     } catch {
       setError(localError("Couldn't open your photo library."));
     }
-  };
-
-  /**
-   * The adapter for the instance that HOSTS an uploaded image — not whichever
-   * account writes now (switched since, or a restored draft). Unknown host
-   * (pre-fix drafts) falls back to the active adapter.
-   */
-  const imageHost = (img: AttachedImage): SourceAdapter | null => {
-    if (!img.hostInstance || !community) return active;
-    if (active?.instance.toLowerCase() === img.hostInstance.toLowerCase())
-      return active;
-    try {
-      return adapterForEntity({
-        source: community.source,
-        instance: img.hostInstance,
-      });
-    } catch {
-      return null; // no adapter for that instance any more
-    }
-  };
-  const deleteUploaded = (img: AttachedImage | null) => {
-    if (!img?.url || !img.deleteToken) return;
-    const host = imageHost(img);
-    if (host?.deleteImage)
-      void host
-        .deleteImage({ url: img.url, deleteToken: img.deleteToken })
-        .catch(() => {});
-  };
-
-  const removeImage = () => {
-    uploadToken.current++; // cancels an in-flight upload
-    const img = image;
-    setImage(null);
-    setImageAlt("");
-    deleteUploaded(img);
   };
 
   // --- Submit (W2/W4/W9/W13/W15) ------------------------------------------------
   const isReddit = (editPost?.source ?? community?.source) === "reddit";
   const caps = active?.capabilities;
   const canSpoiler = !!caps?.supportsSpoilers && (editing || !!community);
-  const canAlt = !editing && kind === "image" && !!caps?.supportsImageAltText;
   // W33: what this source lets an author change.
   const editCaps = {
     title: !!caps?.postEdit?.title,
@@ -704,19 +632,42 @@ export function ComposeScreen({ route, navigation }: Props) {
     body: editPost ? postBodyEditable(editPost) : false,
     spoiler: canSpoiler,
   };
-  // Reddit link/image posts can't carry body text; Lemmy keeps it for every kind.
-  const bodyAllowed = editing ? editCaps.body : !isReddit || kind === "self";
-  const linkValid = editing
-    ? !editCaps.url || !url.trim() || isHttpUrl(url.trim())
-    : kind !== "link" || isHttpUrl(url.trim());
-  const imageReady = kind !== "image" || image?.status === "done";
-  const tooLong =
-    overLimit(title, limits?.title) ||
-    (bodyAllowed && overLimit(bodyText, limits?.postBody));
+  // A community that takes no text has nowhere to type it, unless there is
+  // some already: that has to be seen to be removed.
+  const noBody = !editing && asks?.body === "not_allowed";
+  const bodyAllowed = editing
+    ? editCaps.body
+    : !noBody || !!bodyText || bodyFocused;
+  // Lemmy: the post holds its first picture, the others go under its text.
+  const outBody =
+    kind === "image" && several?.as === "body"
+      ? bodyWithImages(bodyText, images.slice(1))
+      : bodyText;
+  const problem = editing
+    ? null
+    : postProblem({
+        community: community?.handle,
+        kind,
+        title,
+        body: outBody,
+        link: url,
+        images,
+        maxImages,
+        bodyBusy: stripUploadPlaceholders(bodyText) !== bodyText,
+        limits,
+        asks,
+        flair: { id: flair.id, count: flair.choices.length },
+      });
   const edits = editPost
     ? postEditChanges(
         editPost,
-        { title, body: bodyText, url, nsfw, spoiler },
+        {
+          title,
+          body: bodyText,
+          url: webAddress(url) ?? url,
+          nsfw,
+          spoiler,
+        },
         editCaps,
       )
     : null;
@@ -724,16 +675,11 @@ export function ComposeScreen({ route, navigation }: Props) {
     ? !!active &&
       !!edits &&
       title.trim().length > 0 &&
-      linkValid &&
-      !tooLong &&
+      (!editCaps.url || !url.trim() || !!webAddress(url)) &&
+      !overLimit(title, limits?.title) &&
+      !overLimit(bodyText, limits?.postBody) &&
       !submitting
-    : !!writer &&
-      !resolving &&
-      title.trim().length > 0 &&
-      linkValid &&
-      imageReady &&
-      !tooLong &&
-      !submitting;
+    : !!writer && !resolving && !problem?.unfinished && !submitting;
 
   /** W33: save an edit through the owning adapter, then go back. */
   const saveEdit = async () => {
@@ -752,6 +698,7 @@ export function ComposeScreen({ route, navigation }: Props) {
             : { ...editPost, body: { markdown: bodyText, text: bodyText } };
       }
       postedRef.current = true;
+      void clearOwnDraft();
       emitPostEdited(updated);
       track("post_edited", { source: editPost.source });
       showToast({
@@ -777,6 +724,15 @@ export function ComposeScreen({ route, navigation }: Props) {
   const submit = async () => {
     if (editing) return saveEdit();
     if (!writer || !canSubmit) return;
+    if (problem) {
+      // Finished, but not what the community takes: say so, and go there.
+      setAsked(true);
+      if (problem.about === "flair") {
+        Keyboard.dismiss();
+        setFlairOpen(true);
+      }
+      return;
+    }
     const { adapter, community: dest } = writer;
     setSubmitting(true);
     setError(undefined);
@@ -786,27 +742,59 @@ export function ComposeScreen({ route, navigation }: Props) {
       void bumpUsage("postsCreated", Date.now());
       track("post_created", { source: dest.source, kind, nsfw });
     };
+    const lost: PostOmission[] = [];
     try {
+      const first = images[0];
       const post = await adapter.submitPost({
         communityId: dest.id,
         title: title.trim(),
         kind,
-        markdown: bodyAllowed && bodyText.trim() ? bodyText : undefined,
+        markdown: outBody.trim() ? outBody : undefined,
         url:
           kind === "link"
-            ? url.trim()
+            ? webAddress(url)
             : kind === "image"
-              ? image?.url
+              ? first?.upload?.url
               : undefined,
         nsfw,
         spoiler: canSpoiler && spoiler ? true : undefined,
-        altText: canAlt && imageAlt.trim() ? imageAlt.trim() : undefined,
-        flairId,
+        altText:
+          kind === "image" && caps?.supportsImageAltText
+            ? first?.text
+            : undefined,
+        gallery:
+          kind === "image" && several?.as === "gallery" && images.length > 1
+            ? images.map((i) => ({
+                url: i.upload!.url,
+                mediaId: i.upload!.mediaId,
+                caption: i.text,
+              }))
+            : undefined,
+        flairId: flair.id,
+        onOmitted: (what) => lost.push(what),
       });
       finish();
-      // An image uploaded but not used (switched to Text/Link) is orphaned.
-      if (kind !== "image") deleteUploaded(image);
+      // Uploaded but not used (switched to Text/Link): nothing links to them.
+      if (kind !== "image") pics.removeAll();
       navigation.replace("Post", { post });
+      if (lost.includes("body")) {
+        // The words outlive the post they were left out of: they're the
+        // start of its first comment.
+        writeCommentDraft(draftKeys.reply(post.id), outBody);
+        showToast({
+          message:
+            "Posted, but Reddit left your text out. It's saved as a comment to add.",
+          icon: "alert-circle-outline",
+          tone: "warning",
+          durationMs: 8000,
+        });
+      } else if (lost.includes("captions"))
+        showToast({
+          message: "Posted, but Reddit left the captions out.",
+          icon: "alert-circle-outline",
+          tone: "warning",
+          durationMs: 6000,
+        });
     } catch (e) {
       if (e instanceof SubmissionPendingError) {
         // W4: it WAS posted — never invite a duplicate retry.
@@ -857,14 +845,17 @@ export function ComposeScreen({ route, navigation }: Props) {
 
   const dirty = editing
     ? !!edits
-    : !!title.trim() || !!bodyText.trim() || !!url.trim() || !!image;
+    : !!title.trim() || !!bodyText.trim() || !!url.trim() || images.length > 0;
   const leaveItems: ActionItem[] = editing
     ? [
         {
           label: "Discard changes",
           icon: "trash-outline",
           destructive: true,
-          onPress: () => leave(),
+          onPress: () => {
+            postedRef.current = true; // stop the autosave
+            void clearOwnDraft().then(() => leave());
+          },
         },
         { label: "Keep editing", icon: "create-outline", onPress: () => {} },
       ]
@@ -872,6 +863,10 @@ export function ComposeScreen({ route, navigation }: Props) {
         {
           label: "Save draft",
           icon: "document-text-outline",
+          subtitle:
+            parkedSlot === currentSlot
+              ? "Replaces the unsent draft you had here"
+              : undefined,
           onPress: () => {
             void saveDraftNow().then(() => leave());
           },
@@ -882,7 +877,7 @@ export function ComposeScreen({ route, navigation }: Props) {
           destructive: true,
           onPress: () => {
             postedRef.current = true; // stop the autosave
-            removeImage();
+            pics.removeAll();
             void clearOwnDraft().then(() => leave());
           },
         },
@@ -900,21 +895,16 @@ export function ComposeScreen({ route, navigation }: Props) {
   };
 
   // --- Body editor (W9/W12) -----------------------------------------------------
-  const input = {
-    color: t.colors.text,
-    backgroundColor: t.colors.bgElevated,
-    borderColor: t.colors.border,
-    borderRadius: t.radius.md,
-  };
   const editor = useMarkdownEditor({
     value: bodyText,
     onChangeValue: (v) => {
       touchedRef.current = true;
       setBodyText(v);
     },
-    placeholder: isReddit
-      ? "Body (optional, Markdown supported)"
-      : "Body (optional)",
+    placeholder:
+      !editing && asks?.body === "required" && kind === "self"
+        ? "Text (required)"
+        : "Text (optional)",
     accessibilityLabel: "Post body",
     source: community?.source,
     customEmojis: emojis,
@@ -925,7 +915,21 @@ export function ComposeScreen({ route, navigation }: Props) {
     editable: !submitting,
     limit: limits?.postBody,
     mentionAdapter: active,
-    inputStyle: [styles.bodyInput, input],
+    // Pictures inside the text: Lemmy servers host them. A Reddit body can't
+    // link to an upload of its own.
+    onUploadImage:
+      active?.source === "lemmy" && canUpload && !active.account.isGuest
+        ? (file) => active.uploadImage(file).then((r) => r.url)
+        : undefined,
+    onUploadError: (e, retry) =>
+      setError({
+        ...writeErrorInfo(e, {
+          source: active?.source,
+          instance: active?.instance,
+          action: "upload",
+        }),
+        retry,
+      }),
     onFocus: () => setBodyFocused(true),
     onBlur: () => setBodyFocused(false),
   });
@@ -959,30 +963,90 @@ export function ComposeScreen({ route, navigation }: Props) {
       : []),
   ];
 
-  const errorBlock = error ? (
-    <View style={styles.errorRow} accessibilityRole="alert">
-      <Ionicons
-        name="alert-circle-outline"
-        size={t.iconSize.sm}
-        color={t.colors.danger}
+  // Pinned over the form, not inside it: pressing Post in the header has to
+  // show what went wrong wherever the form is scrolled to. What the community
+  // asks goes away by itself once it's met.
+  const complaint =
+    error?.message ??
+    (asked && problem && !problem.unfinished ? problem.message : undefined);
+  useAnnounce(complaint);
+  const errorBanner = complaint ? (
+    <View
+      accessibilityRole="alert"
+      style={{ padding: t.spacing.md, paddingBottom: 0 }}
+      testID="compose-error"
+    >
+      <Banner
+        tone="warning"
+        icon="alert-circle-outline"
+        message={complaint}
+        primaryAction={
+          error?.signIn && community
+            ? {
+                label: "Sign in",
+                onPress: () => requestLogin(community.source),
+              }
+            : error?.retry
+              ? {
+                  label: "Try again",
+                  onPress: () => {
+                    setError(undefined);
+                    error.retry?.();
+                  },
+                }
+              : undefined
+        }
+        onDismiss={() => {
+          setError(undefined);
+          setAsked(false);
+        }}
+        dismissLabel="Dismiss the error"
       />
-      <JText
-        variant="meta"
-        tone="danger"
-        style={{ marginLeft: t.spacing.xs, flex: 1 }}
-      >
-        {error.message}
-      </JText>
-      {error.signIn && community ? (
-        <Button
-          title="Sign in"
-          variant="ghost"
-          size="sm"
-          onPress={() => requestLogin(community.source)}
-        />
-      ) : null}
     </View>
   ) : null;
+
+  /** Leave what's here for the other draft, which stays on offer in turn. */
+  const swapDrafts = (to: PostDraft) => {
+    owedSave.current?.();
+    const mine = draftSnapshot();
+    applyDraft(to);
+    setOtherDraft(dirty ? mine : null);
+    if (dirty) setDraftRestored(false);
+  };
+  const clearForm = () => {
+    if (editPost) {
+      setBodyText(postMarkdown(editPost));
+      setDraftRestored(false);
+      void clearOwnDraft();
+      return;
+    }
+    setTitle("");
+    setBodyText("");
+    setUrl("");
+    pics.removeAll();
+    setKind("self");
+    setNsfw(false);
+    setSpoiler(false);
+    flair.choose(undefined, undefined);
+    setDraftRestored(false);
+    void clearOwnDraft();
+  };
+  const separator = (
+    <View
+      style={{
+        height: StyleSheet.hairlineWidth,
+        marginLeft: t.spacing.lg,
+        backgroundColor: t.colors.border,
+      }}
+    />
+  );
+  const flairNeeded = !!asks?.flairRequired && flair.choices.length > 0;
+  const afterTitle = () => {
+    if (!editing && kind === "link") linkRef.current?.focus();
+    else if (!editing && kind === "image" && !images.length) Keyboard.dismiss();
+    else if (bodyAllowed) editor.handle.focus();
+    else Keyboard.dismiss();
+  };
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
@@ -1000,6 +1064,7 @@ export function ComposeScreen({ route, navigation }: Props) {
           }}
         />
       ) : null}
+      {errorBanner}
       <KeyboardAwareScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -1007,29 +1072,27 @@ export function ComposeScreen({ route, navigation }: Props) {
           showToolbar && { paddingBottom: 32 + toolbarHeight },
         ]}
         keyboardShouldPersistTaps="handled"
+        // Pulling the form down takes the keyboard with it, as in Mail.
+        keyboardDismissMode="interactive"
         bottomOffset={toolbarSpace + t.spacing.lg}
         testID="compose-scroll"
       >
-        {otherDraft && otherDraft.community ? (
+        {otherDraft ? (
           <Banner
             tone="info"
             icon="document-text-outline"
-            message={`Unsent draft in ${otherDraft.community.handle}`}
+            message={
+              otherDraft.community
+                ? `Unsent draft in ${otherDraft.community.handle}`
+                : `Unsent draft${otherDraft.title.trim() ? `: ${otherDraft.title.trim()}` : ""}`
+            }
             primaryAction={{
               label: "Open",
-              onPress: () => {
-                applyDraft(otherDraft);
-                setOtherDraft(null);
-              },
+              onPress: () => swapDrafts(otherDraft),
             }}
             secondaryAction={{
               label: "Discard",
-              onPress: () => {
-                setOtherDraft(null);
-                void clearPostDraft(
-                  postDraftSlot(draftCommunityId(otherDraft)),
-                );
-              },
+              onPress: () => setDiscarding("other"),
             }}
             style={styles.gap}
             testID="other-draft-banner"
@@ -1039,22 +1102,15 @@ export function ComposeScreen({ route, navigation }: Props) {
           <Banner
             tone="info"
             icon="document-text-outline"
-            message="Restored your draft"
+            message={
+              editing ? "Restored your unsaved changes" : "Restored your draft"
+            }
             secondaryAction={{
               label: "Discard",
-              onPress: () => {
-                setTitle("");
-                setBodyText("");
-                setUrl("");
-                removeImage();
-                setKind("self");
-                setNsfw(false);
-                setSpoiler(false);
-                setFlairId(undefined);
-                setDraftRestored(false);
-                void clearOwnDraft();
-              },
+              onPress: () => setDiscarding("mine"),
             }}
+            onDismiss={() => setDraftRestored(false)}
+            dismissLabel="Keep the draft and hide this"
             style={styles.gap}
             testID="draft-banner"
           />
@@ -1130,15 +1186,6 @@ export function ComposeScreen({ route, navigation }: Props) {
                 }
               />
             ) : null}
-            {canShowRules ? (
-              <ListRow
-                icon="document-text-outline"
-                title="Community rules"
-                accessory="chevron"
-                onPress={() => void openRules()}
-                testID="community-rules"
-              />
-            ) : null}
           </ListGroup>
         )}
 
@@ -1171,34 +1218,6 @@ export function ComposeScreen({ route, navigation }: Props) {
           </View>
         ) : null}
 
-        {/* Flair (Reddit link flair) — radio chips; tap again to clear. */}
-        {flairs.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.flairRow}
-            keyboardShouldPersistTaps="handled"
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Post flair"
-          >
-            {flairs.map((f) => {
-              const selected = f.id === flairId;
-              return (
-                <Chip
-                  key={f.id}
-                  label={f.text}
-                  role="radio"
-                  tone="accent"
-                  selected={selected}
-                  onPress={() => setFlairId(selected ? undefined : f.id)}
-                  accessibilityLabel={`Flair: ${f.text}`}
-                  style={styles.flairChip}
-                />
-              );
-            })}
-          </ScrollView>
-        ) : null}
-
         {editing ? null : (
           <SegmentedControl
             options={kindOptions}
@@ -1220,29 +1239,112 @@ export function ComposeScreen({ route, navigation }: Props) {
           </JText>
         ) : null}
 
-        <TextInput
-          ref={titleRef}
-          value={title}
-          onChangeText={(v) => {
-            touchedRef.current = true;
-            setTitle(v);
-          }}
-          placeholder="Title"
-          placeholderTextColor={t.colors.textTertiary}
-          style={[t.type.headline, styles.input, input]}
-          accessibilityLabel="Post title"
-          multiline
-          submitBehavior="blurAndSubmit"
-          returnKeyType="next"
-          onSubmitEditing={() => {
-            if (bodyAllowed) editor.handle.focus();
-          }}
-          maxLength={limits?.title}
-          editable={!submitting && (!editing || editCaps.title)}
-          accessibilityState={{
-            disabled: editing && !editCaps.title,
-          }}
-        />
+        {/* What the post says: one card, a line between its parts. */}
+        <View
+          style={[
+            styles.card,
+            styles.gapTop,
+            {
+              backgroundColor: t.colors.card,
+              borderColor: t.colors.border,
+              borderRadius: t.radius.md,
+            },
+          ]}
+        >
+          <TextInput
+            ref={titleRef}
+            value={title}
+            onChangeText={(v) => {
+              touchedRef.current = true;
+              setTitle(v);
+            }}
+            placeholder="Title"
+            placeholderTextColor={t.colors.textTertiary}
+            style={[
+              t.type.headline,
+              styles.title,
+              { color: t.colors.text, paddingHorizontal: t.spacing.lg },
+            ]}
+            accessibilityLabel="Post title"
+            multiline
+            submitBehavior="submit"
+            returnKeyType="next"
+            onSubmitEditing={afterTitle}
+            // No maxLength: it would cut the end off a pasted headline
+            // without a word. The counter and Post say it's too long.
+            editable={!submitting && (!editing || editCaps.title)}
+            accessibilityState={{
+              disabled: editing && !editCaps.title,
+            }}
+          />
+          <CharCounter
+            length={title.length}
+            limit={limits?.title}
+            style={[styles.counter, { marginRight: t.spacing.lg }]}
+            testID="title-counter"
+          />
+
+          {(editing ? editCaps.url : kind === "link") ? (
+            <>
+              {separator}
+              <ComposeLink
+                ref={linkRef}
+                value={url}
+                onChange={(v) => {
+                  touchedRef.current = true;
+                  setUrl(v);
+                }}
+                onSubmit={() =>
+                  bodyAllowed ? editor.handle.focus() : Keyboard.dismiss()
+                }
+                editable={!submitting}
+                optional={editing}
+              />
+            </>
+          ) : null}
+
+          {!editing && kind === "image" ? (
+            <>
+              {separator}
+              <View style={{ padding: t.spacing.lg }}>
+                <ComposeImages
+                  pics={pics}
+                  max={maxImages}
+                  words={
+                    caps?.supportsImageAltText
+                      ? "alt"
+                      : several?.as === "gallery" && images.length > 1
+                        ? "caption"
+                        : null
+                  }
+                  waitingFor={
+                    !community
+                      ? "Uploads once you choose a community."
+                      : !writer && !resolving
+                        ? `Uploads once you sign in to ${where}.`
+                        : undefined
+                  }
+                  disabled={submitting || (!!active && !canUpload)}
+                  onAdd={() => void addImages()}
+                />
+              </View>
+            </>
+          ) : null}
+
+          {bodyAllowed ? (
+            <>
+              {separator}
+              <View
+                style={{
+                  paddingHorizontal: t.spacing.lg,
+                  paddingTop: t.spacing.sm,
+                }}
+              >
+                {editor.input}
+              </View>
+            </>
+          ) : null}
+        </View>
         {editing && !editCaps.title ? (
           <JText
             variant="small"
@@ -1254,190 +1356,61 @@ export function ComposeScreen({ route, navigation }: Props) {
             editing a post's title.
           </JText>
         ) : null}
-        <CharCounter
-          length={title.length}
-          limit={limits?.title}
-          style={styles.counter}
-          testID="title-counter"
-        />
+        {!bodyAllowed ? (
+          <JText variant="small" tone="tertiary" style={styles.note}>
+            {editing
+              ? "This post has no text to edit."
+              : `${community?.handle} doesn't allow text in posts.`}
+          </JText>
+        ) : noBody && bodyText ? (
+          <JText variant="small" tone="danger" style={styles.note}>
+            {community?.handle} doesn't allow text in posts.
+          </JText>
+        ) : null}
 
-        {(editing ? editCaps.url : kind === "link") ? (
-          <>
-            <TextInput
-              value={url}
-              onChangeText={(v) => {
-                touchedRef.current = true;
-                setUrl(v);
+        {/* How it's marked, and what the community says about posting. */}
+        <ListGroup inset={false} first style={styles.gapTop}>
+          {flair.choices.length > 0 ? (
+            <ListRow
+              title="Flair"
+              value={flair.selected?.text ?? (flairNeeded ? undefined : "None")}
+              accessory={
+                flairNeeded && !flair.selected ? (
+                  <View style={styles.required}>
+                    <JText variant="label" tone="accent">
+                      Required
+                    </JText>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={t.iconSize.sm}
+                      color={t.colors.textTertiary}
+                    />
+                  </View>
+                ) : (
+                  "chevron"
+                )
+              }
+              onPress={() => {
+                Keyboard.dismiss();
+                setFlairOpen(true);
               }}
-              placeholder={editing ? "Link (optional) https://…" : "https://…"}
-              placeholderTextColor={t.colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              style={[singleLineInputType(t.type.body), styles.input, input]}
-              accessibilityLabel="Link URL"
-              editable={!submitting}
+              accessibilityLabel={flairNeeded ? "Flair, required" : "Flair"}
+              hint="Choose a flair for the post"
+              testID="post-flair"
             />
-            {url.trim().length > 0 && !linkValid ? (
-              <JText variant="small" tone="danger" style={styles.note}>
-                Enter a valid http(s) URL.
-              </JText>
-            ) : null}
-          </>
-        ) : null}
-
-        {!editing && kind === "image" ? (
-          image ? (
-            <View style={styles.gapTop}>
-              <Image
-                source={{ uri: image.localUri }}
-                style={[
-                  styles.imagePreview,
-                  {
-                    borderRadius: t.radius.md,
-                    opacity: image.status === "done" ? 1 : 0.45,
-                  },
-                ]}
-                contentFit="cover"
-                // expo-image is invisible to VoiceOver without `accessible`
-                // (A36); the label carries the alt text and upload state.
-                accessible
-                accessibilityRole="image"
-                accessibilityLabel={`Attached image${
-                  imageAlt.trim() ? `: ${imageAlt.trim()}` : ""
-                }${
-                  image.status === "uploading"
-                    ? ", uploading"
-                    : image.status === "failed"
-                      ? ", upload failed"
-                      : ""
-                }`}
-              />
-              {image.status !== "done" ? (
-                <View style={styles.imageOverlay}>
-                  {image.status === "uploading" ? (
-                    <>
-                      <ActivityIndicator color={t.colors.onMedia} />
-                      <JText
-                        variant="label"
-                        tone="onMedia"
-                        style={{ marginTop: t.spacing.xs }}
-                      >
-                        Uploading…
-                      </JText>
-                      <Button
-                        title="Cancel"
-                        variant="secondary"
-                        size="sm"
-                        accessibilityLabel="Cancel upload"
-                        onPress={removeImage}
-                        style={{ marginTop: t.spacing.sm }}
-                      />
-                    </>
-                  ) : (
-                    <View
-                      style={[
-                        styles.failBox,
-                        {
-                          backgroundColor: t.colors.mediaScrim,
-                          borderRadius: t.radius.md,
-                        },
-                      ]}
-                    >
-                      <JText variant="label" tone="onMedia">
-                        Upload failed
-                        {image.error ? ` · ${image.error}` : ""}
-                      </JText>
-                      <Button
-                        title="Retry"
-                        size="sm"
-                        accessibilityLabel="Retry upload"
-                        onPress={() => image.file && void upload(image.file)}
-                        style={{ marginTop: t.spacing.sm }}
-                      />
-                    </View>
-                  )}
-                </View>
-              ) : null}
-              <Pressable
-                onPress={removeImage}
-                accessibilityRole="button"
-                accessibilityLabel="Remove image"
-                style={[
-                  styles.removeImage,
-                  { backgroundColor: t.colors.mediaScrim },
-                ]}
-              >
-                <Ionicons
-                  name="close"
-                  size={t.iconSize.sm}
-                  color={t.colors.onMedia}
-                />
-              </Pressable>
-              {canAlt && image.status === "done" ? (
-                <View style={styles.altRow}>
-                  <JText
-                    variant="small"
-                    tone={imageAlt ? "secondary" : "tertiary"}
-                    numberOfLines={2}
-                    style={styles.flex1}
-                  >
-                    {imageAlt ? `Alt: ${imageAlt}` : "No alt text"}
-                  </JText>
-                  <Button
-                    title={imageAlt ? "Edit alt text" : "Add alt text"}
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => setAltOpen(true)}
-                    testID="image-alt-button"
-                  />
-                </View>
-              ) : null}
-            </View>
-          ) : (
-            <Pressable
-              onPress={() => void pickImage()}
-              disabled={!canUpload}
-              accessibilityRole="button"
-              accessibilityLabel="Choose image"
-              accessibilityState={{ disabled: !canUpload }}
-              style={({ pressed }) => [
-                styles.attach,
-                {
-                  borderColor: t.colors.border,
-                  borderRadius: t.radius.md,
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : withAlpha(t.colors.bgElevated, 0.6),
-                },
-              ]}
-            >
-              <Ionicons
-                name="image-outline"
-                size={t.iconSize.lg}
-                color={t.colors.accentText}
-              />
-              <JText variant="label" tone="accent" style={styles.gapTopXs}>
-                Choose image
-              </JText>
-            </Pressable>
-          )
-        ) : null}
-
-        {bodyAllowed ? (
-          <View style={styles.gapTop}>{editor.input}</View>
-        ) : editing ? (
-          <JText variant="small" tone="tertiary" style={styles.note}>
-            Only text posts have a body to edit.
-          </JText>
-        ) : (
-          <JText variant="small" tone="tertiary" style={styles.note}>
-            Reddit link and image posts can't have body text
-            {bodyText.trim() ? " — your text is kept in the draft." : "."}
-          </JText>
-        )}
-
-        <ListGroup inset={false} style={styles.gapTop}>
+          ) : flair.status === "failed" && !noAccount ? (
+            <ListRow
+              title="Flair"
+              subtitle={
+                asks?.flairRequired
+                  ? `Couldn't load it, and ${community?.handle} wants one`
+                  : "Couldn't load it"
+              }
+              value="Try again"
+              onPress={flair.retry}
+              testID="post-flair-retry"
+            />
+          ) : null}
           <ListRow
             title="Mark as NSFW"
             accessory="toggle"
@@ -1453,9 +1426,15 @@ export function ComposeScreen({ route, navigation }: Props) {
               testID="spoiler-toggle"
             />
           ) : null}
+          {canShowRules && !editing ? (
+            <ListRow
+              title="Community rules"
+              accessory="chevron"
+              onPress={() => void openRules()}
+              testID="community-rules"
+            />
+          ) : null}
         </ListGroup>
-
-        {errorBlock}
 
         <Button
           title={editing ? "Save changes" : "Post"}
@@ -1467,6 +1446,17 @@ export function ComposeScreen({ route, navigation }: Props) {
           onPress={() => void submit()}
           style={styles.submit}
         />
+        {/* Why Post is off, once there's something to post. */}
+        {problem?.unfinished && dirty ? (
+          <JText
+            variant="small"
+            tone="tertiary"
+            style={styles.why}
+            testID="post-problem"
+          >
+            {problem.message}
+          </JText>
+        ) : null}
       </KeyboardAwareScrollView>
 
       {showToolbar ? (
@@ -1490,6 +1480,9 @@ export function ComposeScreen({ route, navigation }: Props) {
             if (sel && sel !== "subscribed") {
               setCommunity(sel);
               setError(undefined);
+              // Next thing to do, once the picker is out of the way.
+              if (!title.trim() && !isScreenReaderOn())
+                requestAnimationFrame(() => titleRef.current?.focus());
             }
             setPickerOpen(false);
           }}
@@ -1527,12 +1520,46 @@ export function ComposeScreen({ route, navigation }: Props) {
         items={leaveItems}
         onClose={() => setLeaveAction(null)}
       />
-      <AltTextSheet
-        visible={altOpen}
-        imageUri={image?.localUri}
-        initial={imageAlt}
-        onSave={setImageAlt}
-        onClose={() => setAltOpen(false)}
+      <ActionSheet
+        visible={discarding !== null}
+        title={
+          discarding === "other" && otherDraft
+            ? `Discard the draft${otherDraft.community ? ` in ${otherDraft.community.handle}` : ""}?`
+            : editing
+              ? "Go back to the post as it is?"
+              : "Discard this draft?"
+        }
+        items={[
+          {
+            label: editing ? "Discard changes" : "Discard draft",
+            icon: "trash-outline",
+            destructive: true,
+            onPress: () => {
+              if (discarding === "mine") clearForm();
+              else if (otherDraft) {
+                setOtherDraft(null);
+                void clearPostDraft(
+                  postDraftSlot(draftCommunityId(otherDraft)),
+                );
+              }
+            },
+          },
+          { label: "Keep it", icon: "create-outline", onPress: () => {} },
+        ]}
+        onClose={() => setDiscarding(null)}
+      />
+      <FlairSheet
+        visible={flairOpen}
+        title={
+          flairNeeded && !flair.id
+            ? `${community?.handle} needs a flair on every post`
+            : "Flair"
+        }
+        choices={flair.choices}
+        selectedId={flair.id}
+        required={flairNeeded}
+        onChoose={(id) => flair.choose(target?.id, id)}
+        onClose={() => setFlairOpen(false)}
       />
       <Sheet
         visible={rulesOpen}
@@ -1573,56 +1600,18 @@ function localError(message: string): WriteErrorInfo {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   flex1: { flex: 1 },
+  required: { flexDirection: "row", alignItems: "center", gap: 8 },
   body: { padding: 16, paddingBottom: 32 },
   gap: { marginBottom: 12 },
   gapTop: { marginTop: 12 },
-  gapTopXs: { marginTop: 4 },
   note: { marginTop: 6 },
-  counter: { alignSelf: "flex-end", marginTop: 4 },
-  flairRow: { gap: 8, paddingTop: 12, paddingRight: 4 },
-  flairChip: { maxWidth: 200 },
-  attach: {
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 12,
-    minHeight: 120,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderStyle: "dashed",
-  },
-  input: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 12,
-    minHeight: 48,
-  },
-  bodyInput: {
-    minHeight: 140,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  imagePreview: { width: "100%", aspectRatio: 1.4 },
-  imageOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  failBox: { alignItems: "center", padding: 12, marginHorizontal: 24 },
-  removeImage: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  counter: { alignSelf: "flex-end", marginBottom: 8 },
+  card: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  title: { paddingTop: 14, paddingBottom: 14, minHeight: 48 },
   errorRow: { flexDirection: "row", alignItems: "center", marginTop: 14 },
   submit: { marginTop: 20 },
+  why: { marginTop: 8, textAlign: "center" },
   rule: { marginBottom: 12 },
-  altRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
   toolbarBar: {
     borderTopWidth: 0,
     position: "absolute",

@@ -18,5 +18,5 @@ export function imageTypeProblem(
 ): string | undefined {
   const type = file.mimeType.toLowerCase();
   if (!types || types.includes(type)) return undefined;
-  return `${where} doesn't take ${imageExtension(type).toUpperCase()} pictures. Choose another one, or a screenshot of it.`;
+  return `${where} doesn't take ${imageExtension(type).toUpperCase()} images. Choose another one, or a screenshot of it.`;
 }

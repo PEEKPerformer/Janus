@@ -94,7 +94,7 @@ export interface MarkdownEditorOptions {
 }
 
 /** An http(s) URL on the clipboard, without tripping iOS's paste banner when there isn't one. */
-async function clipboardUrl(): Promise<string | undefined> {
+export async function clipboardUrl(): Promise<string | undefined> {
   try {
     if (Platform.OS === "ios") {
       if (!(await Clipboard.hasUrlAsync())) return undefined;

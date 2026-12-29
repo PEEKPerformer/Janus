@@ -2356,7 +2356,7 @@ export class RedditAdapter implements SourceAdapter {
     const isGallery = kind === "image" && (input.gallery?.length ?? 0) > 1;
     if (isGallery && input.gallery!.some((i) => !i.mediaId))
       throw new NotFoundError(
-        "Reddit rejected the post: one of the pictures has to be added again before Reddit takes them together.",
+        "Reddit rejected the post: one of the images has to be added again before Reddit takes them together.",
       );
     let before: Set<string> | null = null;
     const w = { endpoint: "submit", idempotent: false } as const;
@@ -2438,7 +2438,7 @@ export class RedditAdapter implements SourceAdapter {
       // send the same gallery down the only route there is.
       if (isGallery && isRefused(e) && e instanceof ParseError)
         throw new NotFoundError(
-          "Reddit rejected the post: Reddit turned this gallery down without a reason. Try fewer pictures, or one.",
+          "Reddit rejected the post: Reddit turned this gallery down without a reason. Try fewer images, or one.",
         );
       throw e;
     });

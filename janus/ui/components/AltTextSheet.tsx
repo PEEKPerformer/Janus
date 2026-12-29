@@ -9,17 +9,40 @@ import { Sheet } from "./Sheet";
 /** Long enough for a real description; Lemmy stores up to ~1500 characters. */
 export const ALT_TEXT_MAX = 1000;
 
+/** Reddit's cap on the caption of a gallery picture. */
+export const CAPTION_MAX = 180;
+
+const COPY = {
+  alt: {
+    title: "Alt text",
+    a11y: "Describe this image",
+    note: "Describe the image for people who use a screen reader or can't load it.",
+    placeholder: "e.g. A cat asleep on a stack of books",
+    max: ALT_TEXT_MAX,
+  },
+  caption: {
+    title: "Caption",
+    a11y: "Caption this image",
+    note: "Everyone sees it under the image.",
+    placeholder: "e.g. Day three, after the second coat",
+    max: CAPTION_MAX,
+  },
+};
+
 /**
  * W14: describe an image for people using a screen reader. A small keyboard-
  * aware {@link Sheet} with a thumbnail, a multiline field and Save. Used for
  * inline markdown images (`![alt](url)`) and ComposeScreen image posts (Lemmy
- * `alt_text`). Saving an empty field removes the description.
+ * `alt_text`). Saving an empty field removes the description. With
+ * `purpose="caption"` it asks for the words under a gallery picture instead
+ * (Reddit).
  *
  * API:
- *   <AltTextSheet visible imageUri? initial onSave(alt) onClose onDismissed? />
+ *   <AltTextSheet visible purpose? imageUri? initial onSave(alt) onClose onDismissed? />
  */
 export function AltTextSheet({
   visible,
+  purpose = "alt",
   imageUri,
   initial,
   onSave,
@@ -27,6 +50,7 @@ export function AltTextSheet({
   onDismissed,
 }: {
   visible: boolean;
+  purpose?: keyof typeof COPY;
   imageUri?: string;
   initial: string;
   onSave: (alt: string) => void;
@@ -35,6 +59,7 @@ export function AltTextSheet({
 }) {
   const t = useTheme();
   const [alt, setAlt] = useState(initial);
+  const copy = COPY[purpose];
 
   useEffect(() => {
     if (visible) setAlt(initial);
@@ -51,9 +76,9 @@ export function AltTextSheet({
       onClose={onClose}
       onDismissed={onDismissed}
       keyboardAware
-      title="Alt text"
-      dismissLabel="Close alt text"
-      accessibilityLabel="Describe this image"
+      title={copy.title}
+      dismissLabel={`Close ${copy.title.toLowerCase()}`}
+      accessibilityLabel={copy.a11y}
       testID="alt-text-sheet"
     >
       <View style={{ paddingHorizontal: t.spacing.lg }}>
@@ -73,22 +98,21 @@ export function AltTextSheet({
             />
           ) : null}
           <JText variant="small" tone="secondary" style={styles.flex}>
-            Describe the image for people who use a screen reader or can't load
-            it.
+            {copy.note}
           </JText>
         </View>
         <TextInput
           value={alt}
           onChangeText={setAlt}
-          placeholder="e.g. A cat asleep on a stack of books"
+          placeholder={copy.placeholder}
           placeholderTextColor={t.colors.textTertiary}
           autoFocus
           multiline
-          maxLength={ALT_TEXT_MAX}
+          maxLength={copy.max}
           submitBehavior="blurAndSubmit"
           returnKeyType="done"
           onSubmitEditing={save}
-          accessibilityLabel="Alt text"
+          accessibilityLabel={copy.title}
           testID="alt-text-input"
           style={[
             t.type.body,
@@ -108,7 +132,7 @@ export function AltTextSheet({
           title="Save"
           fullWidth
           onPress={save}
-          accessibilityLabel="Save alt text"
+          accessibilityLabel={`Save ${copy.title.toLowerCase()}`}
           testID="alt-text-save"
           style={{ marginTop: t.spacing.md, marginBottom: t.spacing.md }}
         />
