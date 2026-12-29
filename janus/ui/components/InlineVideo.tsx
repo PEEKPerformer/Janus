@@ -89,6 +89,7 @@ export function InlineVideo({
     () => (autoplay || gif) && !obscured && !saver && !isReduceMotionOn(),
   );
   // Did the user start it? A tap always plays, even under Reduce Motion.
+  // Turning its sound on or opening it full screen counts: they're watching.
   const userStarted = useRef(false);
   useEffect(() => {
     // The Reduce Motion answer arrives async, and Wi-Fi can drop to cellular
@@ -127,6 +128,9 @@ export function InlineVideo({
           muted={autoplay && !(saver && userStarted.current)}
           gif={gif}
           itemId={itemId}
+          onTakenUp={() => {
+            userStarted.current = true;
+          }}
         />
       </View>
     );
@@ -194,6 +198,7 @@ function ActiveVideo({
   itemId,
   fallbackUri,
   poster,
+  onTakenUp,
 }: {
   uri: string;
   onLongPress?: () => void;
@@ -202,8 +207,12 @@ function ActiveVideo({
   itemId?: string;
   fallbackUri?: string;
   poster?: string;
+  /** The user turned its sound on, or opened it full screen. */
+  onTakenUp: () => void;
 }) {
   const silent = muted || gif;
+  const takenUp = useRef(onTakenUp);
+  takenUp.current = onTakenUp;
   const player = useVideoPlayer(videoSource(uri), (p) => {
     p.loop = silent; // autoplayed (muted) clips and gifs loop
     p.muted = silent;
@@ -235,6 +244,7 @@ function ActiveVideo({
         if (gif) return;
         player.audioMixingMode = e.muted ? SILENT_MIXING : AUDIBLE_MIXING;
         setAudible(!e.muted);
+        if (!e.muted) takenUp.current();
       }),
     ];
     return () => subs.forEach((s) => s?.remove());
@@ -287,7 +297,10 @@ function ActiveVideo({
       posterFit="cover"
       playing={!standDown && !paused}
       controls={!gif}
-      onFullscreen={setFullscreen}
+      onFullscreen={(on) => {
+        setFullscreen(on);
+        if (on) takenUp.current();
+      }}
       style={StyleSheet.absoluteFill}
     />
   );

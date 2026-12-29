@@ -46,8 +46,10 @@ const expoVideo = require("expo-video") as {
     source: unknown;
     muted: boolean;
     play: jest.Mock;
+    addListener: jest.Mock;
     replaceAsync: jest.Mock;
   }[];
+  VideoView: React.ComponentType<{ onFullscreenEnter: () => void }>;
   __resetPlayers: () => void;
 };
 
@@ -336,6 +338,32 @@ describe("videos and GIFs", () => {
     cellular(false);
     cellular(true);
     expect(screen.getByLabelText("Pause GIF")).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "unmuted",
+      () => {
+        const p = expoVideo.__players[0];
+        for (const [name, fn] of p.addListener.mock.calls)
+          if (name === "mutedChange") fn({ muted: false });
+      },
+    ],
+    [
+      "opened full screen",
+      () =>
+        screen.UNSAFE_getByType(expoVideo.VideoView).props.onFullscreenEnter(),
+    ],
+  ])("one you've %s carries on over cellular", async (_how, takeUp) => {
+    render(<InlineVideo uri="https://v/clip.mp4" autoplay />, {
+      wrapper: wrap({ dataSaver: "cellular" }),
+    });
+    await act(async () => {});
+    act(takeUp);
+    cellular(true);
+    expect(screen.queryByLabelText("Play video")).toBeNull();
+    expect(screen.UNSAFE_queryByType(expoVideo.VideoView)).toBeTruthy();
+    expect(expoVideo.__players).toHaveLength(1);
   });
 
   /** A gallery of one post, on screen. */
