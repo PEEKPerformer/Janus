@@ -774,6 +774,7 @@ function AiLensSetup({
           <Banner
             tone="info"
             icon="scan-outline"
+            messageLines={0}
             message={
               'Ask "was this written by AI?" about any post or comment — judged entirely on this device by Open Pangram (EditLens, roberta-large). Nothing you check ever leaves your phone, and it works offline. English text only; verdicts are probabilistic, not proof.'
             }

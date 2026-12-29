@@ -30,7 +30,8 @@
  *     surface?: "card" | "none"      // row background (default "card"; "none" inside sheets)
  *     haptic?: Haptic | false        // default false ("selection" for toggles)
  *     role?: "button" | "link" | "radio" | "checkbox" | "menuitem"   // a11y role (default "button"); radio/checkbox report `checked` from `selected`
- *     titleLines?: number            // default 1; subtitle wraps to 2
+ *     titleLines?: number            // default 1
+ *     subtitleLines?: number         // default 2; 0 = all of it (an explanation, not a preview)
  *     accessibilityLabel?, hint?, testID?, style?
  *   />
  *
@@ -60,6 +61,8 @@ export type RowPosition = "first" | "middle" | "last" | "only";
 export interface ListRowProps {
   title: string;
   subtitle?: string;
+  /** Lines the subtitle may take (default 2); 0 shows all of it. */
+  subtitleLines?: number;
   icon?: IoniconName;
   iconTint?: string;
   leading?: React.ReactNode;
@@ -94,6 +97,7 @@ const BODY_SIZE = 15;
 export function ListRow({
   title,
   subtitle,
+  subtitleLines = 2,
   icon,
   iconTint,
   leading,
@@ -242,7 +246,7 @@ export function ListRow({
           <JText
             variant="small"
             tone="tertiary"
-            numberOfLines={2}
+            numberOfLines={subtitleLines}
             style={{ marginTop: t.spacing.xxs }}
           >
             {subtitle}

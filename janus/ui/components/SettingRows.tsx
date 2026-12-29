@@ -133,6 +133,7 @@ export function ToggleRow({
     <ListRow
       title={label}
       subtitle={hint}
+      subtitleLines={0}
       icon={icon}
       iconTint={iconTint}
       accessory="toggle"
@@ -250,6 +251,7 @@ export function PickerRow<T extends string>({
       <ListRow
         title={label}
         subtitle={hint}
+        subtitleLines={0}
         icon={icon}
         iconTint={iconTint}
         value={current?.label ?? String(value)}

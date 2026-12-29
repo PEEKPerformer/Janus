@@ -49,6 +49,8 @@ export interface BannerProps {
   icon?: IoniconName;
   title?: string;
   message: string;
+  /** Lines the message may take (default 4, one when compact); 0 = all. */
+  messageLines?: number;
   onPress?: () => void;
   primaryAction?: BannerAction;
   secondaryAction?: BannerAction;
@@ -83,6 +85,7 @@ export function Banner({
   icon,
   title,
   message,
+  messageLines,
   onPress,
   primaryAction,
   secondaryAction,
@@ -118,7 +121,7 @@ export function Banner({
         <JText
           variant={compact ? "meta" : "body"}
           tone={title ? "secondary" : "primary"}
-          numberOfLines={compact ? 1 : 4}
+          numberOfLines={messageLines ?? (compact ? 1 : 4)}
         >
           {message}
         </JText>
