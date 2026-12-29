@@ -871,8 +871,15 @@ class DemoAdapter implements SourceAdapter {
   }
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
-    const post = this.allPosts().find((p) => p.id === target);
-    return { score: (post?.score ?? 0) + vote, userVote: vote };
+    // Reddit's answer has no score, as in the real adapter.
+    const post =
+      this.source === "lemmy"
+        ? this.allPosts().find((p) => p.id === target)
+        : undefined;
+    return {
+      score: post && post.score - post.userVote + vote,
+      userVote: vote,
+    };
   }
   async save(): Promise<void> {}
   async reportContent(

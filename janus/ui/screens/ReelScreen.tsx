@@ -57,7 +57,7 @@ import {
 import { Vote } from "../../core/vote";
 import { isConnectivityError } from "../../core/errors";
 import { isOffline } from "../../app/offline";
-import { enqueueVote } from "../../app/outbox";
+import { dropQueuedVote, enqueueVote } from "../../app/outbox";
 import { markSeen } from "../../app/seenPosts";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
@@ -319,13 +319,18 @@ export function ReelScreen({ route, navigation }: Props) {
     }
     adapterForEntity(post)
       .vote(post.id, voted.userVote)
-      .then((res) =>
+      .then((res) => {
+        // Sent live: a vote queued earlier must not replay over this one.
+        dropQueuedVote(post.id);
+        const now = overlayRef.current[post.id];
+        // Voted again meanwhile: this answer is about the older vote.
+        if (now && now.userVote !== voted.userVote) return;
         commit(post, {
           userVote: res.userVote,
-          score: res.score,
-          saved: overlayRef.current[post.id]?.saved ?? cur.saved,
-        }),
-      )
+          score: res.score ?? now?.score ?? voted.score,
+          saved: now?.saved ?? cur.saved,
+        });
+      })
       .catch((e) => {
         if (isConnectivityError(e)) {
           enqueueVote(post.id, voted.userVote, Date.now(), post.title);

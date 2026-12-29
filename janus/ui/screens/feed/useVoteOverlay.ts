@@ -103,14 +103,19 @@ export function useVoteOverlay(adapterForEntity: AdapterForEntity): {
       .then((res) => {
         // Sent live: a vote queued earlier must not replay over this one.
         dropQueuedVote(post.id);
-        setVoteOverlay((o) => ({
-          ...o,
-          [post.id]: {
-            userVote: res.userVote,
-            score: res.score,
-            saved: o[post.id]?.saved ?? post.saved,
-          },
-        }));
+        setVoteOverlay((o) => {
+          const cur = o[post.id];
+          // Voted again meanwhile: this answer is about the older vote.
+          if (cur && cur.userVote !== voted.userVote) return o;
+          return {
+            ...o,
+            [post.id]: {
+              userVote: res.userVote,
+              score: res.score ?? cur?.score ?? voted.score,
+              saved: cur?.saved ?? post.saved,
+            },
+          };
+        });
       })
       .catch((e) => {
         // Transient connectivity: keep the optimistic state, queue it.

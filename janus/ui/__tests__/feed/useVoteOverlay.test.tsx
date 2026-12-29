@@ -71,6 +71,35 @@ describe("useVoteOverlay", () => {
     expect(result.current.effectivePost(post).score).toBe(42);
   });
 
+  it("keeps the optimistic score when the source sends none (Reddit)", async () => {
+    const d = deferred<{ userVote: Vote }>();
+    const { result } = setup({ vote: jest.fn(() => d.promise) });
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    await act(async () => d.resolve({ userVote: Vote.Up }));
+    expect(result.current.effectivePost(post)).toMatchObject({
+      userVote: Vote.Up,
+      score: 11,
+    });
+  });
+
+  it("a slow answer to an undone vote doesn't bring that vote back", async () => {
+    const up = deferred<{ userVote: Vote; score: number }>();
+    const undo = deferred<{ userVote: Vote; score: number }>();
+    const vote = jest
+      .fn()
+      .mockReturnValueOnce(up.promise)
+      .mockReturnValueOnce(undo.promise);
+    const { result } = setup({ vote });
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    act(() => result.current.swipeVotePost(post, Vote.Up));
+    expect(vote).toHaveBeenLastCalledWith("p1", Vote.None);
+    await act(async () => up.resolve({ userVote: Vote.Up, score: 11 }));
+    expect(result.current.effectivePost(post)).toMatchObject({
+      userVote: Vote.None,
+      score: 10,
+    });
+  });
+
   it("rolls back on a non-connectivity failure", async () => {
     const d = deferred<never>();
     const { result } = setup({ vote: jest.fn(() => d.promise) });

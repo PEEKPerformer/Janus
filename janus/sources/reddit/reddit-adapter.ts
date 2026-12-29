@@ -1413,7 +1413,8 @@ export class RedditAdapter implements SourceAdapter {
               input: { postId: id, voteState: state },
             }),
     });
-    return { score: 0, userVote: vote };
+    // No route's answer carries the new score.
+    return { userVote: vote };
   }
 
   async save(target: JanusId, saved: boolean): Promise<void> {
