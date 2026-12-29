@@ -55,9 +55,8 @@ type Push = <K extends keyof RootStackParamList>(
 /**
  * How long a tapped Lemmy link may look for its screen before the browser
  * gets it: in all, per instance asked, and for a site nothing says is Lemmy.
- * Plenty aren't (any blog's `/post/12` looks like one), and Lemmy requests
- * have no timeout of their own, so a dead site would hold the link for a
- * minute.
+ * Plenty aren't (any blog's `/post/12` looks like one), and a dead site
+ * would hold the link for as long as a feed waits on a slow one.
  */
 const LEMMY_TAP_MS = 8000;
 const LEMMY_TRY_MS = 5000;
