@@ -88,9 +88,6 @@ export function SegmentedControl<T extends string>({
     at.value = was.current < 0 ? index : withSpring(index, SPRING.snappy);
     was.current = index;
   }, [index, at]);
-  const thumb = useAnimatedStyle(() => ({
-    transform: [{ translateX: at.value * segment }],
-  }));
   return (
     <View
       testID={testID}
@@ -107,24 +104,7 @@ export function SegmentedControl<T extends string>({
         style,
       ]}
     >
-      {slides ? (
-        <Animated.View
-          testID="segment-thumb"
-          pointerEvents="none"
-          style={[
-            styles.thumb,
-            {
-              top: inset,
-              bottom: inset,
-              left: inset,
-              width: segment,
-              borderRadius: t.radius.md - 2,
-              backgroundColor: c.accentActive,
-            },
-            thumb,
-          ]}
-        />
-      ) : null}
+      {slides ? <Thumb at={at} segment={segment} inset={inset} /> : null}
       {options.map((o, i) => {
         const active = o.id === value;
         const name = o.accessibilityLabel ?? o.label;
@@ -163,6 +143,45 @@ export function SegmentedControl<T extends string>({
         );
       })}
     </View>
+  );
+}
+
+/**
+ * The fill. A component of its own, so that it first asks for its style once
+ * the control has a width: Reanimated draws a view's first frame with the
+ * first style function its hook was given, and one from before the layout
+ * put the fill over the leftmost segment, whatever was picked.
+ */
+function Thumb({
+  at,
+  segment,
+  inset,
+}: {
+  at: SharedValue<number>;
+  segment: number;
+  inset: number;
+}) {
+  const t = useTheme();
+  const slide = useAnimatedStyle(() => ({
+    transform: [{ translateX: at.value * segment }],
+  }));
+  return (
+    <Animated.View
+      testID="segment-thumb"
+      pointerEvents="none"
+      style={[
+        styles.thumb,
+        {
+          top: inset,
+          bottom: inset,
+          left: inset,
+          width: segment,
+          borderRadius: t.radius.md - 2,
+          backgroundColor: t.colors.accentActive,
+        },
+        slide,
+      ]}
+    />
   );
 }
 

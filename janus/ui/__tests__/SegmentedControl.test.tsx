@@ -72,6 +72,32 @@ describe("SegmentedControl", () => {
     [shared, animated, spring].forEach((m) => m.mockRestore());
   });
 
+  it("the fill is first drawn under what's picked, not under the first segment", () => {
+    // Reanimated draws a view's first frame with the first style function the
+    // hook was given, however many renders ago that was.
+    const first = jest
+      .spyOn(Reanimated, "useAnimatedStyle")
+      .mockImplementation(
+        ((fn: () => object) => React.useRef(fn).current) as never,
+      );
+    render(
+      <SegmentedControl
+        options={OPTIONS}
+        value="lemmy"
+        onChange={() => {}}
+        testID="track"
+      />,
+    );
+    fireEvent(screen.getByTestId("track"), "layout", {
+      nativeEvent: {
+        layout: { width: 304 + 2 * StyleSheet.hairlineWidth, height: 40 },
+      },
+    });
+    const drawn = screen.getByTestId("segment-thumb").props.style.at(-1)();
+    expect(drawn.transform[0].translateX).toBeCloseTo(200);
+    first.mockRestore();
+  });
+
   it("ignores taps on the already-active segment", () => {
     const onChange = jest.fn();
     render(
