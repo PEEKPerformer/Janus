@@ -10,13 +10,15 @@ import { DrawerRow } from "./CommunityRow";
  */
 export function HiddenPostsRow({
   hits: { hidden, nsfwOnly },
+  noun = "post",
   onEdit,
 }: {
-  hits: PostHits;
+  hits: Pick<PostHits, "hidden" | "nsfwOnly">;
+  noun?: "post" | "comment";
   onEdit: (page: "filters" | "sensitive") => void;
 }) {
   if (hidden === 0) return null;
-  const what = `${nsfwOnly ? "NSFW " : ""}${hidden === 1 ? "post" : "posts"}`;
+  const what = `${nsfwOnly ? "NSFW " : ""}${noun}${hidden === 1 ? "" : "s"}`;
   return (
     <DrawerRow
       title={

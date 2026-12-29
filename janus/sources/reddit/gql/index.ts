@@ -21,7 +21,11 @@ import { gqlFeed } from "./reads/feeds";
 import { gqlPostFlairs } from "./reads/flairs";
 import { gqlSubredditId } from "./reads/lookup";
 import { gqlPost, gqlPostsByIds } from "./reads/posts";
-import { gqlSearchPosts, gqlSearchUsers } from "./reads/search";
+import {
+  gqlSearchComments,
+  gqlSearchPosts,
+  gqlSearchUsers,
+} from "./reads/search";
 import {
   gqlAccount,
   gqlAccountPreferences,
@@ -33,7 +37,7 @@ import {
   userSubredditsVariables,
 } from "./reads/signedIn";
 import {
-  gqlUpvoted,
+  gqlOwnPosts,
   gqlUser,
   gqlUserContent,
   upvotedVariables,
@@ -95,10 +99,11 @@ export const GQL_READS = {
   trending: gqlTrending,
   searchCommunities: gqlSearchCommunities,
   searchPosts: gqlSearchPosts,
+  searchComments: gqlSearchComments,
   searchUsers: gqlSearchUsers,
   user: gqlUser,
   userContent: gqlUserContent,
-  upvoted: gqlUpvoted,
+  ownPosts: gqlOwnPosts,
   account: gqlAccount,
   accountPreferences: gqlAccountPreferences,
   subscriptions: gqlSubscriptions,

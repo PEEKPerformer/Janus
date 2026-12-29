@@ -10,7 +10,7 @@ import { mockNavigation, mockRoute, renderWithAdapters } from "./testUtils";
 
 /** Demo mode has something to show on every tab of Search. */
 describe("Search in demo mode", () => {
-  it("lists trending communities, then finds posts, communities and people", async () => {
+  it("lists trending communities, then finds posts, comments, communities and people", async () => {
     renderWithAdapters(
       <SearchScreen
         navigation={mockNavigation as never}
@@ -41,5 +41,10 @@ describe("Search in demo mode", () => {
     ).toBeGreaterThan(0);
     tab("Posts");
     expect(await screen.findByText("No results")).toBeTruthy();
+    tab("Comments");
+    fireEvent.changeText(screen.getByTestId("search-input"), "exactly this");
+    expect(
+      (await screen.findAllByLabelText(/^Comment by .*exactly this/)).length,
+    ).toBeGreaterThan(0);
   });
 });

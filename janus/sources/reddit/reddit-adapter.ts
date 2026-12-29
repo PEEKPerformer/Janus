@@ -24,6 +24,7 @@ import type {
   EditPostInput,
   JanusFile,
   SearchKind,
+  OwnPostList,
   UserContentKind,
   VoteResult,
   ResolvedRemote,
@@ -3181,16 +3182,23 @@ export class RedditAdapter implements SourceAdapter {
 
   /** `/user/<me>/upvoted` — private to the signed-in user (see SourceAdapter). */
   async getUpvotedPosts(page: PageRequest): Promise<Page<Post>> {
+    return this.getOwnPosts("upvoted", page);
+  }
+
+  /** `/user/<me>/upvoted`, `/downvoted` and `/hidden`, all three private. */
+  async getOwnPosts(list: OwnPostList, page: PageRequest): Promise<Page<Post>> {
     const me = this.account.username;
     if (!me || this.account.isGuest)
-      throw new NotAuthenticatedError("Sign in to Reddit to see your upvotes.");
+      throw new NotAuthenticatedError(
+        `Sign in to Reddit to see your ${list} posts.`,
+      );
     return this.read({
       op: "user",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
       json: async (c) => {
         const res = await this.getJson(
-          `/user/${me}/upvoted`,
+          `/user/${me}/${list}`,
           {
             limit: page.limit ?? 25,
             after: jsonAfter(c.cursor),
@@ -3207,9 +3215,9 @@ export class RedditAdapter implements SourceAdapter {
         };
       },
       gql: this.viaGql("user", (r, ctx, c) =>
-        r.upvoted(ctx, { cursor: c.cursor, limit: page.limit }),
+        r.ownPosts(ctx, list, { cursor: c.cursor, limit: page.limit }),
       ),
-      // The app API's upvoted cursor may decode to a fullname, but whether
+      // The app API's cursor here may decode to a fullname, but whether
       // JSON could continue it is unverified: it keeps its own.
       accepts: { gql: (c) => c.tag === "g" },
     });
@@ -3614,6 +3622,7 @@ export class RedditAdapter implements SourceAdapter {
       sort?: string;
       timeWindow?: string;
       communityId?: JanusId;
+      communityIds?: JanusId[];
     } & PageRequest,
   ): Promise<Page<any>> {
     if (kind === "communities") {
@@ -3646,10 +3655,26 @@ export class RedditAdapter implements SourceAdapter {
         accepts: { gql: (c) => c.tag === "g" },
       });
     }
+    if (kind === "comments")
+      // Only the app API searches comments: neither the JSON hosts nor the
+      // search page Janus reads can.
+      return this.read<Page<Comment>>({
+        op: "search",
+        cursor,
+        signal: opts.signal,
+        gql: this.viaGql("search", (r, ctx, c) =>
+          r.searchComments(ctx, q, { cursor: c.cursor, limit: opts.limit }),
+        ),
+        accepts: { gql: (c) => c.tag === "g" },
+      });
     // In-community search restricts to one subreddit via /r/{sub}/search + restrict_sr.
+    // A multireddit is its communities, named together: "a+b" in that path.
+    const several = opts.communityIds?.map((id) => parseId(id).nativeId);
+    // With nobody named, it would cover all of Reddit.
+    if (several && !several.length) return { items: [] };
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId
-      : undefined;
+      : several?.join("+");
     return this.read<Page<Post>>({
       op: "search",
       cursor,
@@ -3659,12 +3684,13 @@ export class RedditAdapter implements SourceAdapter {
         r.searchPosts(ctx, q, {
           sort: opts.sort,
           timeWindow: opts.timeWindow,
-          communityName: sub,
+          communityName: several?.join(",") ?? sub,
           cursor: c.cursor,
           limit: opts.limit,
         }),
       ),
-      page: (c) => this.searchFromPage(q, sub, opts, c),
+      // The search page is only known to keep to one community.
+      page: several ? undefined : (c) => this.searchFromPage(q, sub, opts, c),
       // A page cursor names the route that made it ("j:" JSON, "g:" the
       // app API, "p:" the search page), so load-more stays on that route:
       // mid-pagination one route's offset means nothing to another. An

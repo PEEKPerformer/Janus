@@ -179,6 +179,99 @@ describe("ProfileScreen", () => {
     );
   });
 
+  it("your own Reddit profile lists what you upvoted, downvoted and hid", async () => {
+    const me = buildId({
+      source: "reddit",
+      instance: "www.reddit.com",
+      kind: "user",
+      nativeId: "alice",
+    });
+    const redditProps = {
+      navigation: mockNavigation as any,
+      route: mockRoute({
+        userId: me,
+        source: "reddit",
+        handle: "u/alice",
+      }) as any,
+    };
+    const account = {
+      id: me,
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+      username: "alice",
+      isGuest: false,
+    };
+    const getOwnPosts = jest.fn(async (list: string) => {
+      if (list === "downvoted") throw new ForbiddenError("Reddit said no.");
+      return {
+        items: list === "upvoted" ? posts : [],
+        nextCursor: undefined,
+      };
+    });
+    const reddit = {
+      account,
+      getUser: async () => user,
+      getUserContent: async () => ({ items: [], nextCursor: undefined }),
+      getOwnPosts,
+      recoverUserContent: jest.fn(),
+    };
+    const { unmount } = renderWithAdapters(<ProfileScreen {...redditProps} />, {
+      adapters: makeAdapters({ reddit }),
+      initialSource: "reddit",
+    });
+
+    fireEvent.press(await screen.findByLabelText("Upvoted"));
+    expect(await screen.findByText("A local image post")).toBeTruthy();
+    expect(getOwnPosts).toHaveBeenCalledWith("upvoted", expect.anything());
+
+    fireEvent.press(screen.getByLabelText("Hidden"));
+    expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+    expect(screen.getByText(/hide in Janus stays on this device/)).toBeTruthy();
+
+    // A refusal is a fault here: nobody hides their own list from themselves.
+    fireEvent.press(screen.getByLabelText("Downvoted"));
+    expect(await screen.findByLabelText("Retry")).toBeTruthy();
+    expect(screen.queryByText("History is private")).toBeNull();
+    unmount();
+
+    // Another account signs in with one open: these aren't alice's any more.
+    const adapters = makeAdapters({ reddit });
+    const getUserContent = jest.fn(async () => ({ items: [] }));
+    adapters.reddit.getUserContent = getUserContent as never;
+    const switched = renderWithAdapters(<ProfileScreen {...redditProps} />, {
+      adapters,
+      initialSource: "reddit",
+    });
+    fireEvent.press(await screen.findByLabelText("Upvoted"));
+    await screen.findByText("A local image post");
+    getOwnPosts.mockClear();
+    getUserContent.mockClear();
+    (adapters.reddit as { account: unknown }).account = {
+      ...account,
+      id: userId,
+    };
+    fireEvent.press(screen.getByLabelText("Hidden"));
+    await waitFor(() =>
+      expect(getUserContent).toHaveBeenCalledWith(
+        me,
+        "overview",
+        expect.anything(),
+      ),
+    );
+    expect(getOwnPosts).not.toHaveBeenCalled();
+    switched.unmount();
+
+    // Somebody else's are private, and never offered.
+    renderWithAdapters(<ProfileScreen {...redditProps} />, {
+      adapters: makeAdapters({
+        reddit: { ...reddit, account: { ...account, id: userId } },
+      }),
+      initialSource: "reddit",
+    });
+    await screen.findByLabelText("Comments");
+    expect(screen.queryByLabelText("Upvoted")).toBeNull();
+  });
+
   it("a saved comment can be filed under a category via a custom action (A19)", async () => {
     const getUserContent = jest.fn(async (_id: unknown, kind: string) => ({
       items: kind === "saved" ? [comments[0]] : posts,

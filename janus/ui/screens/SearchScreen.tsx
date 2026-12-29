@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -42,7 +43,12 @@ import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { useJump } from "../jumpTo";
 import { usePostListMenu } from "../usePostListMenu";
-import { postHits, usePostHits } from "../usePostHits";
+import {
+  commentHits,
+  postHits,
+  useCommentHits,
+  usePostHits,
+} from "../usePostHits";
 import { useSettings } from "../SettingsContext";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { useSearchResults } from "../useSearchResults";
@@ -66,7 +72,7 @@ import {
   type SourceFailure,
 } from "../feedFailures";
 import { announce, visuallyHidden } from "../a11y";
-import type { Post, Community, User } from "../../core/model";
+import type { Comment, Post, Community, User } from "../../core/model";
 import type { SourceAdapter } from "../../core/adapter";
 import type { TimeWindow } from "../../core/capabilities";
 import { TIME_WINDOWS, TIME_WINDOW_LABELS } from "../../core/capabilities";
@@ -80,20 +86,23 @@ import {
 import { useReadableInsets } from "../layout";
 import { useScrollOdometer } from "../useScrollOdometer";
 import { FeedFooter } from "./feed/FeedFooter";
-import { CommunityHit, PersonHit } from "./search/HitRow";
+import { CommentHit, CommunityHit, PersonHit } from "./search/HitRow";
 import { RecentSearches } from "./search/RecentSearches";
+import { useOpenComment } from "./search/useOpenComment";
 import { useTrending } from "./search/useTrending";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
-type Scope = "posts" | "communities" | "users";
+type Scope = "posts" | "comments" | "communities" | "users";
 const SCOPES: { id: Scope; label: string }[] = [
   { id: "posts", label: "Posts" },
+  { id: "comments", label: "Comments" },
   { id: "communities", label: "Communities" },
   { id: "users", label: "People" },
 ];
-type Hit = Post | Community | User;
+type Hit = Post | Comment | Community | User;
 const NO_POSTS: Post[] = [];
+const NO_COMMENTS: Comment[] = [];
 
 /**
  * How long typing must pause before the query "settles" and a search runs.
@@ -113,14 +122,14 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
   ];
 
 /**
- * Cross-source search. The scope selector switches between posts, communities
- * (subreddits + Lemmy communities) and people. In "All" feed scope it asks
- * Reddit, Lemmy and (while it's switched on) Hacker News together, otherwise
- * just the active network. "Lemmy" is every instance you have an account on
+ * Cross-source search. The scope selector switches between posts, comments,
+ * communities (subreddits + Lemmy communities) and people. In "All" feed
+ * scope it asks Reddit, Lemmy and (while it's switched on) Hacker News
+ * together, otherwise just the active network. "Lemmy" is every instance you have an account on
  * plus the one you're browsing.
  *
- * Posts and people come from `useSearchResults` (paged, shown as each source
- * answers); communities from the drawer's `useCommunitySearch` (every known
+ * Posts, comments and people come from `useSearchResults` (paged, shown as
+ * each source answers); communities from the drawer's `useCommunitySearch` (every known
  * instance, best name match first). Before you type: your recent searches, and
  * what's trending on the Communities tab.
  */
@@ -138,6 +147,14 @@ export function SearchScreen({ navigation, route }: Props) {
 
   // When opened with a community, the search is scoped to it (posts only).
   const inCommunity = route.params?.community ?? null;
+  // Or with a multireddit: to the communities in it, on Reddit alone.
+  const inMulti = route.params?.multireddit ?? null;
+  const within = inCommunity ?? inMulti;
+  const withinName = inCommunity?.handle ?? inMulti?.name;
+  const multiIds = useMemo(
+    () => inMulti?.communities.map((c) => c.id),
+    [inMulti],
+  );
 
   const [scope, setScope] = useState<Scope>("posts");
   // `query` is the SETTLED query (updated SEARCH_DEBOUNCE_MS after typing
@@ -218,8 +235,8 @@ export function SearchScreen({ navigation, route }: Props) {
     void initSavedSearches().then(() => setWatchVersion((v) => v + 1));
   }, []);
 
-  const mixed = !inCommunity && feedScope === "all";
-  const effectiveScope: Scope = inCommunity ? "posts" : scope;
+  const mixed = !within && feedScope === "all";
+  const effectiveScope: Scope = within ? "posts" : scope;
   const sortMeta = SEARCH_SORTS.find((s) => s.id === sort);
   const showSorts = effectiveScope === "posts";
   // Inside Hacker News there's no "Hot" to offer; elsewhere every source has
@@ -233,10 +250,11 @@ export function SearchScreen({ navigation, route }: Props) {
   const q = query.trim();
   const typed = q.length >= MIN_SEARCH_CHARS;
 
-  // Who gets asked for posts and people. In-community search asks only the
-  // community's own instance: a Lemmy community's id means nothing elsewhere.
+  // Who gets asked for posts, comments and people. Search inside a community
+  // asks only its own instance: a Lemmy community's id means nothing
+  // elsewhere.
   const sources = useMemo<SourceAdapter[]>(() => {
-    if (inCommunity) return [adapterForEntity(inCommunity)];
+    if (within) return [adapterForEntity(within)];
     const lemmy = lemmyAdapters.filter((a) => !a.account.isGuest);
     if (!lemmy.some((a) => a.instance === adapters.lemmy.instance))
       lemmy.push(adapters.lemmy);
@@ -245,20 +263,22 @@ export function SearchScreen({ navigation, route }: Props) {
       ...(feedScope === "reddit" ? [] : lemmy),
       ...(feedScope === "all" && hn ? [hn] : []),
     ];
-  }, [inCommunity, adapterForEntity, adapters, lemmyAdapters, feedScope, hn]);
+  }, [within, adapterForEntity, adapters, lemmyAdapters, feedScope, hn]);
   // Results name their network when they can come from more than one place.
   const showSource =
     mixed ||
     sources.length > 1 ||
-    (feedScope === "lemmy" && lemmyAdapters.length > 1 && !inCommunity);
+    (feedScope === "lemmy" && lemmyAdapters.length > 1 && !within);
 
-  // A post query (2+ chars) can be saved as a cross-network watch.
+  // A post query (2+ chars) can be saved as a cross-network watch. A watch
+  // knows one community, not a multireddit's.
   const watchSource: WatchSource = inCommunity
     ? inCommunity.source
     : feedScope === "all"
       ? "all"
       : feedScope;
-  const canWatch = effectiveScope === "posts" && query.trim().length >= 2;
+  const canWatch =
+    effectiveScope === "posts" && !inMulti && query.trim().length >= 2;
   const watched =
     canWatch &&
     (void watchVersion, isWatched(query, watchSource, inCommunity?.id));
@@ -302,13 +322,14 @@ export function SearchScreen({ navigation, route }: Props) {
 
   const found = useSearchResults({
     q,
-    kind: effectiveScope === "users" ? "users" : "posts",
+    kind: effectiveScope === "communities" ? "posts" : effectiveScope,
     sources,
     sort: showSorts ? sort : undefined,
     timeWindow: showSorts && sortMeta?.needsTimeWindow ? timeWindow : undefined,
     communityId: inCommunity?.id,
+    communityIds: multiIds,
     enabled: effectiveScope !== "communities",
-    onSettled: (view: SearchView<Post | User>) =>
+    onSettled: (view: SearchView<Post | Comment | User>) =>
       report(
         view.items.length,
         sources.length,
@@ -319,13 +340,21 @@ export function SearchScreen({ navigation, route }: Props) {
             : view.failures,
         effectiveScope === "posts"
           ? postHits(view.items as Post[], settings, inCommunity).posts.length
-          : undefined,
+          : effectiveScope === "comments"
+            ? commentHits(view.items as Comment[], settings).comments.length
+            : undefined,
       ),
   });
   const posts = usePostHits(
     effectiveScope === "posts" ? (found.items as Post[]) : NO_POSTS,
     inCommunity,
   );
+  const onComments = effectiveScope === "comments";
+  const comments = useCommentHits(
+    onComments ? (found.items as Comment[]) : NO_COMMENTS,
+  );
+  // What your settings left out, of whichever of the two is showing.
+  const hits = onComments ? comments : posts;
 
   /** Who `useCommunitySearch` asks: every known instance, like the drawer. */
   const communitySources = [
@@ -376,16 +405,16 @@ export function SearchScreen({ navigation, route }: Props) {
   // there; so can a plain word read as what the tab is looking for, which
   // still works while Reddit is refusing to search.
   const address = useMemo(
-    () => (inCommunity ? null : parseJump(query, manager.defaultLemmy)),
-    [query, inCommunity, manager.defaultLemmy],
+    () => (within ? null : parseJump(query, manager.defaultLemmy)),
+    [query, within, manager.defaultLemmy],
   );
   const jumpTarget =
     address ??
-    (inCommunity || effectiveScope === "posts" || feedScope === "lemmy"
+    (within || effectiveScope === "posts" || onComments || feedScope === "lemmy"
       ? null
       : redditJump(query, effectiveScope === "users" ? "user" : "community"));
-  const placeholder = inCommunity
-    ? `Search ${inCommunity.handle}`
+  const placeholder = within
+    ? `Search ${withinName}`
     : scope === "communities"
       ? mixed
         ? "Search communities"
@@ -394,13 +423,18 @@ export function SearchScreen({ navigation, route }: Props) {
           : "Search Lemmy communities"
       : scope === "users"
         ? "Search people"
-        : mixed
-          ? `Search ${everywhereLabel(hn)}`
-          : feedScope === "reddit"
-            ? "Search Reddit"
-            : "Search Lemmy";
+        : scope === "comments"
+          ? "Search comments"
+          : mixed
+            ? `Search ${everywhereLabel(hn)}`
+            : feedScope === "reddit"
+              ? "Search Reddit"
+              : "Search Lemmy";
 
   const list = usePostListMenu(navigation);
+  const thread = useOpenComment(navigation);
+  // Another search or tab: the thread that was opening isn't wanted now.
+  useEffect(thread.cancel, [q, scope, thread.cancel]);
 
   // Opening something means the search was meant: keep it. The keyboard goes
   // away first, or it's back up over the results on return.
@@ -439,6 +473,17 @@ export function SearchScreen({ navigation, route }: Props) {
         />
       );
     }
+    if (onComments) {
+      const c = item as Comment;
+      return (
+        <CommentHit
+          comment={c}
+          showSource={showSource}
+          opening={thread.openingId === c.id}
+          onPress={opening(() => void thread.open(c))}
+        />
+      );
+    }
     const card = list.cardProps(item as Post);
     return (
       <PostCard
@@ -464,7 +509,9 @@ export function SearchScreen({ navigation, route }: Props) {
         ? communities.results
         : effectiveScope === "users"
           ? found.items
-          : posts.posts;
+          : onComments
+            ? comments.comments
+            : posts.posts;
   // Results for the last search stay up (dimmed) until this one's arrive.
   const stale = typed && !answered && rows.length > 0;
   const busy =
@@ -528,9 +575,10 @@ export function SearchScreen({ navigation, route }: Props) {
           Still searching {found.waiting.map(failureName).join(" and ")}…
         </JText>
       ) : null}
-      {typed && answered && effectiveScope === "posts" ? (
+      {typed && answered ? (
         <HiddenPostsRow
-          hits={posts}
+          hits={hits}
+          noun={onComments ? "comment" : "post"}
           onEdit={(page) => navigation.navigate("SettingsPage", { page })}
         />
       ) : null}
@@ -553,15 +601,17 @@ export function SearchScreen({ navigation, route }: Props) {
       hint={
         scope === "users"
           ? "Find people across your sources."
-          : inCommunity
-            ? `Search for posts in ${inCommunity.handle}.`
-            : "Search for posts across your selected sources."
+          : onComments
+            ? "Find something somebody said, and the thread it's in."
+            : within
+              ? `Search for posts in ${withinName}.`
+              : "Search for posts across your selected sources."
       }
       onSearch={searchFor}
       onForget={(text) => setRecents(forgetSearch(text))}
       onClear={() => setRecents(clearRecentSearches())}
     />
-  ) : posts.hidden > 0 ? (
+  ) : hits.hidden > 0 ? (
     <EmptyView
       title="Everything found is hidden"
       detail="Your settings left out all of it."
@@ -579,7 +629,7 @@ export function SearchScreen({ navigation, route }: Props) {
       icon="search-outline"
     />
   );
-  const footed = rows.length > 0 || (posts.hidden > 0 && lookingOn);
+  const footed = rows.length > 0 || (hits.hidden > 0 && lookingOn);
   const footer =
     !typed || onCommunities || !footed ? null : found.atEnd ? (
       <JText
@@ -603,7 +653,7 @@ export function SearchScreen({ navigation, route }: Props) {
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {/* A21: the rotor's screen heading (the bar holds a field, not a title). */}
       <Text accessibilityRole="header" style={visuallyHidden}>
-        {inCommunity ? `Search ${inCommunity.handle}` : "Search"}
+        {within ? `Search ${withinName}` : "Search"}
       </Text>
       {/* Same chrome as ScreenHeader (bgElevated, hairline, 26pt "Back"
           chevron, minHeight 44) — the title slot holds the search field. */}
@@ -673,7 +723,7 @@ export function SearchScreen({ navigation, route }: Props) {
                 setQuery(draft.current);
                 // An address leads somewhere; any other link is as likely
                 // meant as "who has posted this?".
-                const to = inCommunity
+                const to = within
                   ? null
                   : parseJump(draft.current, manager.defaultLemmy);
                 if (to && (to.kind !== "link" || to.post)) jump.go(to);
@@ -729,12 +779,12 @@ export function SearchScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      {inCommunity ? (
+      {within ? (
         <View style={[styles.inComm, { borderBottomColor: t.colors.border }]}>
           <Ionicons
-            name={sourceIcon(inCommunity.source)}
+            name={sourceIcon(within.source)}
             size={t.iconSize.xs}
-            color={sourceInk(t.colors, inCommunity.source)}
+            color={sourceInk(t.colors, within.source)}
             accessible={false}
           />
           <Text
@@ -744,7 +794,7 @@ export function SearchScreen({ navigation, route }: Props) {
             ]}
             numberOfLines={1}
           >
-            Searching in {inCommunity.handle}
+            Searching in {withinName}
           </Text>
         </View>
       ) : (
@@ -752,36 +802,46 @@ export function SearchScreen({ navigation, route }: Props) {
           accessibilityRole="tablist"
           style={[styles.scopes, { borderBottomColor: t.colors.border }]}
         >
-          {SCOPES.map((s) => {
-            const active = s.id === scope;
-            return (
-              <Pressable
-                key={s.id}
-                onPress={() => setScope(s.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={s.label}
-                style={[
-                  styles.scopeTab,
-                  {
-                    borderBottomColor: active ? t.colors.accent : "transparent",
-                  },
-                ]}
-              >
-                <Text
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            // They're used with the keyboard up: a tap is for the tab.
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scopesScroll}
+          >
+            {SCOPES.map((s) => {
+              const active = s.id === scope;
+              return (
+                <Pressable
+                  key={s.id}
+                  onPress={() => setScope(s.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={s.label}
                   style={[
-                    t.type.meta,
+                    styles.scopeTab,
                     {
-                      color: active ? t.colors.text : t.colors.textTertiary,
-                      fontWeight: active ? "700" : "500",
+                      borderBottomColor: active
+                        ? t.colors.accent
+                        : "transparent",
                     },
                   ]}
                 >
-                  {s.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={[
+                      t.type.meta,
+                      {
+                        color: active ? t.colors.text : t.colors.textTertiary,
+                        fontWeight: active ? "700" : "500",
+                      },
+                    ]}
+                  >
+                    {s.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
       )}
 
@@ -890,7 +950,7 @@ export function SearchScreen({ navigation, route }: Props) {
           }
           onRetry={retry}
         />
-      ) : busy && rows.length === 0 && (!answered || posts.hidden === 0) ? (
+      ) : busy && rows.length === 0 && (!answered || hits.hidden === 0) ? (
         // Asking again (Retry) too: "No results" isn't known yet.
         <LoadingView label="Searching…" />
       ) : (
@@ -903,6 +963,8 @@ export function SearchScreen({ navigation, route }: Props) {
                 : `${effectiveScope}:${found.listKey}`
             }
             data={rows}
+            // The row being opened shows it.
+            extraData={thread.openingId}
             keyExtractor={(item) => item.id}
             onScroll={odometer.onScroll}
             scrollEventThrottle={odometer.scrollEventThrottle}
@@ -962,9 +1024,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  scopesScroll: { flexGrow: 1 },
+  // As wide as its label, sharing what's left over: with large text four
+  // equal ones broke "Communities" in two, so past the edge they scroll.
   scopeTab: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: "auto",
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
     paddingVertical: 10,
     borderBottomWidth: 2,
   },

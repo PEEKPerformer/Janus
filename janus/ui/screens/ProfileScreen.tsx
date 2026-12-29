@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -59,7 +60,7 @@ import { originName, parseId } from "../../core/ids";
 import { draftKeys } from "../../app/drafts";
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import { writeErrorInfo, type WriteErrorInfo } from "../writeErrors";
-import type { UserContentKind } from "../../core/adapter";
+import type { OwnPostList, UserContentKind } from "../../core/adapter";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import {
   initSavedCategories,
@@ -76,12 +77,33 @@ import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
-const BASE_TABS: { id: UserContentKind; label: string }[] = [
+type Tab = UserContentKind | OwnPostList;
+const BASE_TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "posts", label: "Posts" },
   { id: "comments", label: "Comments" },
 ];
-const SAVED_TAB = { id: "saved" as UserContentKind, label: "Saved" };
+const SAVED_TAB = { id: "saved" as Tab, label: "Saved" };
+/** Your own lists beside Saved, and what an empty one is waiting for. */
+const OWN_LISTS: Record<OwnPostList, { label: string; empty: string }> = {
+  upvoted: {
+    label: "Upvoted",
+    empty: "Posts you upvote on Reddit show up here.",
+  },
+  downvoted: {
+    label: "Downvoted",
+    empty: "Posts you downvote on Reddit show up here.",
+  },
+  hidden: {
+    label: "Hidden",
+    // Hiding a post in Janus never tells Reddit (postState.ts).
+    empty:
+      "Posts you hide in Reddit's own app or site show up here. What you hide in Janus stays on this device.",
+  },
+};
+const OWN_LIST_TABS = (Object.keys(OWN_LISTS) as OwnPostList[]).map(
+  (id): { id: Tab; label: string } => ({ id, label: OWN_LISTS[id].label }),
+);
 
 function isPost(item: Post | Comment): item is Post {
   return "title" in item;
@@ -150,7 +172,10 @@ export function ProfileScreen({ route, navigation }: Props) {
   const instance = parseId(userId).instance;
   const adapter = adapterForEntity({ source, instance });
 
-  const [tab, setTab] = useState<UserContentKind>("overview");
+  const [tab, setTab] = useState<Tab>("overview");
+  const listTab = tab in OWN_LISTS ? (tab as OwnPostList) : null;
+  // What anybody's profile lists, which is all an archive can recover.
+  const kind = listTab ? "overview" : (tab as UserContentKind);
 
   // Saved categories — a local, cross-network overlay on the saved tab
   // (RES-style folders over Reddit's and Lemmy's flat saved lists).
@@ -203,6 +228,9 @@ export function ProfileScreen({ route, navigation }: Props) {
   // state, and Saved is only ever your own), then revalidate.
   const viewerIds = adapter.account.isGuest ? [] : [adapter.account.id];
   const ownProfile = !adapter.account.isGuest && adapter.account.id === userId;
+  // The lists are the signed-in account's whoever's profile this is: switch
+  // accounts with one open, and it mustn't show the other's as theirs.
+  const ownList = ownProfile ? listTab : null;
   const user = useCachedAsync<User>(
     PROFILE_CACHE,
     profileUserKey(viewerIds, userId),
@@ -229,13 +257,15 @@ export function ProfileScreen({ route, navigation }: Props) {
     (page) =>
       savedFromPack
         ? Promise.resolve(packedSavedPage(adapter.account.id, page))
-        : adapter.getUserContent(userId, tab, page),
-    [userId, tab, savedFromPack],
+        : ownList && adapter.getOwnPosts
+          ? adapter.getOwnPosts(ownList, page)
+          : adapter.getUserContent(userId, kind, page),
+    [userId, tab, ownList, savedFromPack],
     undefined,
     {
       cache: PROFILE_CACHE,
       key:
-        savedFromPack || (tab === "saved" && !ownProfile)
+        savedFromPack || ((tab === "saved" || listTab) && !ownProfile)
           ? null
           : profileTabKey(viewerIds, userId, tab),
       freshMs: PROFILE_FRESH_MS,
@@ -248,8 +278,11 @@ export function ProfileScreen({ route, navigation }: Props) {
   // archive is on-tap (Reddit-only): we never reach the archive until the user
   // taps "Show archived history", which discloses the third-party lookup once.
   const { settings, set } = useSettings();
+  // Your own lists aren't hidden from you: a refusal there is a fault.
   const forbidden =
-    content.error instanceof JanusError && content.error.code === "FORBIDDEN";
+    !ownList &&
+    content.error instanceof JanusError &&
+    content.error.code === "FORBIDDEN";
   const canArchive = typeof adapter.recoverUserContent === "function";
   const [archiveRequested, setArchiveRequested] = useState(false);
   useEffect(() => setArchiveRequested(false), [tab, userId]);
@@ -257,7 +290,7 @@ export function ProfileScreen({ route, navigation }: Props) {
   const archive = useFeed<Post | Comment>(
     (page) =>
       archiveActive && adapter.recoverUserContent
-        ? adapter.recoverUserContent(userId, tab, page)
+        ? adapter.recoverUserContent(userId, kind, page)
         : Promise.resolve({ items: [] }),
     [userId, tab, archiveActive],
   );
@@ -293,7 +326,13 @@ export function ProfileScreen({ route, navigation }: Props) {
   // Your own saved items are private — only show the Saved tab on your profile.
   const isOwnProfile =
     !adapter.account.isGuest && adapter.account.id === userId;
-  const TABS = isOwnProfile ? [...BASE_TABS, SAVED_TAB] : BASE_TABS;
+  const TABS = !isOwnProfile
+    ? BASE_TABS
+    : adapter.getOwnPosts
+      ? [...BASE_TABS, SAVED_TAB, ...OWN_LIST_TABS]
+      : [...BASE_TABS, SAVED_TAB];
+  // More than fit side by side: they keep their own width and scroll.
+  const tabsScroll = TABS.length > BASE_TABS.length + 1;
   const [dmOpen, setDmOpen] = useState(false);
   const [sendingDm, setSendingDm] = useState(false);
   const [dmError, setDmError] = useState<WriteErrorInfo>();
@@ -446,6 +485,35 @@ export function ProfileScreen({ route, navigation }: Props) {
       />
     </View>
   );
+  const tabs = TABS.map((tabDef) => {
+    const active = tabDef.id === tab;
+    return (
+      <Pressable
+        key={tabDef.id}
+        onPress={() => setTab(tabDef.id)}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={tabDef.label}
+        style={[
+          styles.tab,
+          tabsScroll && styles.tabOwnWidth,
+          active && { borderBottomColor: t.colors.accent },
+        ]}
+      >
+        <Text
+          style={[
+            t.type.meta,
+            {
+              color: active ? t.colors.text : t.colors.textTertiary,
+              fontWeight: active ? "700" : "500",
+            },
+          ]}
+        >
+          {tabDef.label}
+        </Text>
+      </Pressable>
+    );
+  });
   const tabBar = (
     <View
       accessibilityRole="tablist"
@@ -456,34 +524,17 @@ export function ProfileScreen({ route, navigation }: Props) {
         },
       ]}
     >
-      {TABS.map((tabDef) => {
-        const active = tabDef.id === tab;
-        return (
-          <Pressable
-            key={tabDef.id}
-            onPress={() => setTab(tabDef.id)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={tabDef.label}
-            style={[
-              styles.tab,
-              active && { borderBottomColor: t.colors.accent },
-            ]}
-          >
-            <Text
-              style={[
-                t.type.meta,
-                {
-                  color: active ? t.colors.text : t.colors.textTertiary,
-                  fontWeight: active ? "700" : "500",
-                },
-              ]}
-            >
-              {tabDef.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {tabsScroll ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsScroll}
+        >
+          {tabs}
+        </ScrollView>
+      ) : (
+        tabs
+      )}
     </View>
   );
 
@@ -727,7 +778,9 @@ export function ProfileScreen({ route, navigation }: Props) {
         detail={
           savedTab && activeCat
             ? `Nothing filed under "${activeCat}" on this page.`
-            : `No ${tab} to show.`
+            : ownList
+              ? OWN_LISTS[ownList].empty
+              : `No ${tab} to show.`
         }
       />
     );
@@ -916,6 +969,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
+  },
+  tabsScroll: { flexGrow: 1 },
+  tabOwnWidth: {
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: "auto",
+    paddingHorizontal: spacing.md,
+    minWidth: 44,
   },
   commentCard: {
     marginHorizontal: spacing.md,

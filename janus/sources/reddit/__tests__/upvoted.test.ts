@@ -89,3 +89,25 @@ describe("RedditAdapter.getUpvotedPosts", () => {
     expect(urls).toHaveLength(0);
   });
 });
+
+describe("RedditAdapter.getOwnPosts", () => {
+  it.each(["downvoted", "hidden"] as const)(
+    "reads /user/<me>/%s and pages by `after`",
+    async (list) => {
+      const { adapter, urls } = adapterWith(listing, me);
+      const page = await adapter.getOwnPosts(list, { cursor: "t3_prev" });
+      expect(urls[0]).toContain(`/user/alice/${list}.json`);
+      expect(urls[0]).toContain("after=t3_prev");
+      expect(page.items).toHaveLength(1);
+      expect(page.nextCursor).toBe("t3_next");
+    },
+  );
+
+  it("asks nobody as a guest", async () => {
+    const { adapter, urls } = adapterWith(listing);
+    await expect(adapter.getOwnPosts("hidden", {})).rejects.toThrow(
+      "Sign in to Reddit to see your hidden posts.",
+    );
+    expect(urls).toHaveLength(0);
+  });
+});

@@ -1,7 +1,7 @@
 import { createDemoRedditAdapter, DEMO_REDDIT_POSTS } from "..";
 import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
 import { GatedContentError } from "../../../core/errors";
-import type { Comment } from "../../../core/model";
+import type { Comment, Post } from "../../../core/model";
 
 const post = DEMO_REDDIT_POSTS.find((p) => p.id.endsWith("demo1"))!;
 
@@ -59,4 +59,39 @@ it("communities Reddit won't show, each with its own words", async () => {
   expect(
     (await a.getFeed({ communityId: quarantined }, {})).items.length,
   ).toBeGreaterThan(0);
+});
+
+it("your own lists: two upvoted, one downvoted, nothing hidden", async () => {
+  const a = createDemoRedditAdapter();
+  const votes = async (list: "upvoted" | "downvoted" | "hidden") =>
+    (await a.getOwnPosts!(list, {})).items.map((p) => p.userVote);
+  expect(await votes("upvoted")).toEqual([1, 1]);
+  expect(await votes("downvoted")).toEqual([-1]);
+  expect(await votes("hidden")).toEqual([]);
+});
+
+it("comment search finds what was said, and which thread it's in", async () => {
+  const a = createDemoRedditAdapter();
+  const { items } = await a.search("exactly this", "comments", {});
+  expect(items.length).toBeGreaterThan(1);
+  const [hit] = items as Comment[];
+  expect(hit.context?.postTitle).toBeTruthy();
+  expect((await a.getPost(hit.postId)).id).toBe(hit.postId);
+});
+
+it("a multireddit whose feed and search keep to its communities", async () => {
+  const a = createDemoRedditAdapter();
+  const [multi] = await a.getMultireddits!();
+  const names = multi.communities.map((c) => c.name);
+  expect(names).toHaveLength(2);
+  const feed = await a.getFeed({ multiId: multi.id }, {});
+  expect(new Set(feed.items.map((p) => p.community.name))).toEqual(
+    new Set(names),
+  );
+  const search = async (communityIds?: (typeof multi.id)[]) =>
+    (await a.search("the", "posts", { communityIds })).items as Post[];
+  const everywhere = await search();
+  const inside = await search(multi.communities.map((c) => c.id));
+  expect(inside.length).toBeLessThan(everywhere.length);
+  expect(inside.every((p) => names.includes(p.community.name))).toBe(true);
 });

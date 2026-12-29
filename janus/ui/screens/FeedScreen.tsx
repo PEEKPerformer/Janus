@@ -628,6 +628,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
               caps={caps}
               navigation={navigation}
               community={community}
+              multi={multi}
               title={labels.targetLabel}
               subtitle={labels.headerSubtitle}
               subtitleA11y={labels.headerSubtitleSpoken}

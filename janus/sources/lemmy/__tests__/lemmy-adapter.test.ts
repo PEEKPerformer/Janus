@@ -444,6 +444,23 @@ describe("LemmyAdapter", () => {
       expect(page.items).toHaveLength(2);
     });
 
+    it("search comments asks for the best first, each naming its thread", async () => {
+      const cv = lemmyCommentsFixture.comments[0];
+      const { adapter, calls } = writeAdapter({
+        "/search": {
+          comments: [{ ...cv, post: { ...cv.post, name: "Cats", nsfw: true } }],
+        },
+      });
+      const page = await adapter.search("cats", "comments", {});
+      expect(calls[0].url).toContain("type_=Comments");
+      expect(calls[0].url).toContain("sort=TopAll");
+      expect(page.items[0].context).toMatchObject({
+        postTitle: "Cats",
+        postNSFW: true,
+      });
+      expect(page.nextCursor).toBe(2);
+    });
+
     it("editContent PUTs a comment edit", async () => {
       const cv = lemmyCommentsFixture.comments[0];
       const { adapter, calls } = writeAdapter({

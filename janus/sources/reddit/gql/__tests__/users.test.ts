@@ -11,7 +11,7 @@ import { rid } from "../../mappers/shared";
 import { isFinal, isPreflight, isRefused, isUpstream } from "../../routeMarks";
 import { __resetGqlRegistryForTests } from "../operations";
 import {
-  gqlUpvoted,
+  gqlOwnPosts,
   gqlUser,
   gqlUserContent,
   submittedCommentsVariables,
@@ -979,7 +979,7 @@ describe("saved", () => {
   });
 });
 
-describe("gqlUpvoted", () => {
+describe("gqlOwnPosts", () => {
   const upvoted = (nodes: unknown[], end?: string): FakeResponse => ({
     body: {
       data: {
@@ -1005,11 +1005,11 @@ describe("gqlUpvoted", () => {
             : upvoted([node("t3_qknx7b")]),
       },
     });
-    const first = await gqlUpvoted(ctx, {});
+    const first = await gqlOwnPosts(ctx, "upvoted", {});
     expect(keys(first.items)).toEqual(["t3_1uz79k3"]);
     // It decodes to a fullname, but the list's cursor format is unverified.
     expect(first.nextCursor).toBe("g:dDNfcWtueDdi");
-    const second = await gqlUpvoted(ctx, {
+    const second = await gqlOwnPosts(ctx, "upvoted", {
       cursor: parseCursor(first.nextCursor),
     });
     expect(keys(second.items)).toEqual(["t3_qknx7b"]);
@@ -1020,8 +1020,43 @@ describe("gqlUpvoted", () => {
     ]);
     expect(keys(ctx.remembered)).toEqual(["t3_1uz79k3", "t3_qknx7b"]);
     await expect(
-      gqlUpvoted(ctx, { cursor: parseCursor("t3_qknx7b") }),
+      gqlOwnPosts(ctx, "upvoted", { cursor: parseCursor("t3_qknx7b") }),
     ).rejects.toBeInstanceOf(ParseError);
+  });
+
+  it.each([
+    ["downvoted", "DownvotedPosts", "downvotedPosts"],
+    ["hidden", "HiddenPosts", "hiddenPosts"],
+  ] as const)("reads %s with %s", async (which, op, field) => {
+    const list = (edges: unknown[], end?: string): FakeResponse => ({
+      body: {
+        data: {
+          identity: {
+            [field]: {
+              edges,
+              pageInfo: { endCursor: end ?? "", hasNextPage: !!end },
+            },
+          },
+        },
+      },
+    });
+    const ctx = fakeGqlCtx({
+      account: "me",
+      responses: { [op]: list([{ node: node("t3_qknx7b") }], "c1") },
+    });
+    const page = await gqlOwnPosts(ctx, which, {});
+    expect(keys(page.items)).toEqual(["t3_qknx7b"]);
+    expect(page.nextCursor).toBe("g:c1");
+    expect(ctx.calls).toEqual([
+      { op, vars: { ...POST_FRAGMENT_VARIABLES, pageSize: 25 } },
+    ]);
+    // Another list's answer isn't this one's: never an empty list.
+    const wrong = fakeGqlCtx({
+      account: "me",
+      responses: { [op]: { body: { data: { identity: {} } } } },
+    });
+    const e = await gqlOwnPosts(wrong, which, {}).catch((x) => x);
+    expect(e).toMatchObject({ name: "GqlSchemaError", op });
   });
 
   it("reads past a page of unavailable posts", async () => {
@@ -1032,7 +1067,7 @@ describe("gqlUpvoted", () => {
           n === 0 ? upvoted([null], "c1") : upvoted([node("t3_qknx7b")], "c2"),
       },
     });
-    const page = await gqlUpvoted(ctx, {});
+    const page = await gqlOwnPosts(ctx, "upvoted", {});
     expect(keys(page.items)).toEqual(["t3_qknx7b"]);
     expect(page.nextCursor).toBe("g:c2");
   });
@@ -1041,7 +1076,7 @@ describe("gqlUpvoted", () => {
     const guest = fakeGqlCtx({
       responses: { UpvotedPosts: "UpvotedPosts-guest" },
     });
-    const pre = await gqlUpvoted(guest, {}).catch((x) => x);
+    const pre = await gqlOwnPosts(guest, "upvoted", {}).catch((x) => x);
     expect(pre).toBeInstanceOf(NotAuthenticatedError);
     expect(isPreflight(pre)).toBe(true);
     expect(guest.calls).toHaveLength(0);
@@ -1050,7 +1085,7 @@ describe("gqlUpvoted", () => {
       account: "me",
       responses: { UpvotedPosts: "UpvotedPosts-guest" },
     });
-    const e = await gqlUpvoted(stale, {}).catch((x) => x);
+    const e = await gqlOwnPosts(stale, "upvoted", {}).catch((x) => x);
     expect(e).toBeInstanceOf(NotAuthenticatedError);
     expect(isRefused(e)).toBe(true);
   });
@@ -1061,7 +1096,7 @@ describe("gqlUpvoted", () => {
       responses: { UpvotedPostsAmqx: "UpvotedPosts-guest-amqxhash" },
       usable: { UpvotedPosts: false },
     });
-    await expect(gqlUpvoted(ctx, {})).rejects.toBeInstanceOf(
+    await expect(gqlOwnPosts(ctx, "upvoted", {})).rejects.toBeInstanceOf(
       NotAuthenticatedError,
     );
     expect(ctx.calls).toEqual([

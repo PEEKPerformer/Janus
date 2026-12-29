@@ -77,6 +77,12 @@ export const COMMUNITY_OPS = {
     root: "search",
     operationName: "SearchPeople",
   },
+  SearchComments: {
+    hash: "168fc25b93376ff2f4f2087770b6b26ee8ce2ea1c404c2ca0e8a7596ccc735ce",
+    kind: "query",
+    auth: "any",
+    root: "search",
+  },
   // The builder sends the union of both documents' variables, so Hydra's
   // community picker can stand in when this hash dies.
   SearchCommunities: {

@@ -54,6 +54,21 @@ describe("RedditAdapter.search posts", () => {
     expect(urls[0]).toContain("/r/aww/search");
     expect(urls[0]).toContain("restrict_sr=on");
   });
+
+  it("a multireddit's search names all its communities, or finds nothing", async () => {
+    const { adapter, urls } = searchAdapter();
+    await adapter.search("cats", "posts", {
+      communityIds: [rid("community", "aww"), rid("community", "u_spez")],
+    });
+    expect(urls[0]).toContain("/r/aww+u_spez/search");
+    expect(urls[0]).toContain("restrict_sr=on");
+    // An empty one mustn't turn into a search of all of Reddit.
+    const asked = urls.length;
+    expect(await adapter.search("cats", "posts", { communityIds: [] })).toEqual(
+      { items: [] },
+    );
+    expect(urls).toHaveLength(asked);
+  });
 });
 
 describe("RedditAdapter.search: oauth, then old.reddit.com JSON, then Reddit's search page", () => {

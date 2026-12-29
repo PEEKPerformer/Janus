@@ -3,13 +3,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SourceAdapter } from "../core/adapter";
 import type { TimeWindow } from "../core/capabilities";
 import type { JanusId } from "../core/ids";
-import type { Post, User } from "../core/model";
+import type { Comment, Post, User } from "../core/model";
 import type { Page } from "../core/pagination";
 import { SearchRun, type SearchView } from "./searchRun";
 import { MIN_SEARCH_CHARS } from "./useCommunitySearch";
 
-type Kind = "posts" | "users";
-type Hit<K extends Kind> = K extends "posts" ? Post : User;
+interface Hits {
+  posts: Post;
+  comments: Comment;
+  users: User;
+}
+type Kind = keyof Hits;
+type Hit<K extends Kind> = Hits[K];
 
 export interface SearchResults<T> extends SearchView<T> {
   /** Nothing to show for this search yet. */
@@ -40,7 +45,7 @@ const NOTHING: SearchView<never> = {
 };
 
 /**
- * Posts or people matching `q`, from every source given, paged. What it
+ * Posts, comments or people matching `q`, from every source given, paged. What it
  * returns always belongs to the arguments of THIS render: a result set is
  * tagged with the search it answers, so switching from people to posts can't
  * hand a person to a post card, not even for a frame.
@@ -55,6 +60,7 @@ export function useSearchResults<K extends Kind>({
   sort,
   timeWindow,
   communityId,
+  communityIds,
   enabled = true,
   onSettled,
 }: {
@@ -65,6 +71,8 @@ export function useSearchResults<K extends Kind>({
   sort?: string;
   timeWindow?: TimeWindow;
   communityId?: JanusId;
+  /** A multireddit's. */
+  communityIds?: JanusId[];
   enabled?: boolean;
   /** Every source has answered or failed. */
   onSettled?: (view: SearchView<Hit<K>>) => void;
@@ -78,6 +86,7 @@ export function useSearchResults<K extends Kind>({
           sort,
           timeWindow,
           communityId,
+          communityIds,
           // The account too: signing in changes what a source answers.
           sources.map((a) => `${a.source}:${a.instance}:${a.account.id}`),
         ])
@@ -109,6 +118,7 @@ export function useSearchResults<K extends Kind>({
             sort,
             timeWindow,
             communityId,
+            communityIds,
           }) as Promise<Page<T>>,
         {
           change: (view) => {

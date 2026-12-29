@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 
-import { communityMuteIdsFor, filterPosts } from "./postFilters";
+import { communityMuteIdsFor, filterPosts, isFiltered } from "./postFilters";
 import { useSettings } from "./SettingsContext";
 import type { SavedSearch } from "../app/savedSearches";
 import type { JanusSettings } from "../app/settingsStore";
 import type { JanusId } from "../core/ids";
-import type { Community, Post } from "../core/model";
+import type { Comment, Community, Post } from "../core/model";
 
 export interface PostHits {
   posts: Post[];
@@ -51,6 +51,51 @@ export function usePostHits(
   return useMemo(
     () => postHits(found, settings, within),
     [found, settings.filters, settings.hideNsfw, within?.id, within?.handle],
+  );
+}
+
+export interface CommentHits extends Omit<PostHits, "posts"> {
+  comments: Comment[];
+}
+
+/**
+ * Found comments under the same rules: a muted person or community, or a
+ * filtered word in what was said or in the title it was said under. One is as
+ * NSFW as its thread, so this hides the threads a post search hides.
+ */
+export function commentHits(
+  found: Comment[],
+  { filters, hideNsfw }: Pick<JanusSettings, "filters" | "hideNsfw">,
+): CommentHits {
+  const clean = found.filter(
+    (c) =>
+      !c.context ||
+      !isFiltered(
+        {
+          title: c.context.postTitle ?? "",
+          body: c.body,
+          author: c.author,
+          community: c.context.community,
+          isNSFW: false,
+        },
+        { filters, hideNsfw: false },
+      ),
+  );
+  const comments = hideNsfw
+    ? clean.filter((c) => !c.context?.postNSFW && !c.context?.community.nsfw)
+    : clean;
+  return {
+    comments,
+    hidden: found.length - comments.length,
+    nsfwOnly: clean.length === found.length,
+  };
+}
+
+export function useCommentHits(found: Comment[]): CommentHits {
+  const { settings } = useSettings();
+  return useMemo(
+    () => commentHits(found, settings),
+    [found, settings.filters, settings.hideNsfw],
   );
 }
 

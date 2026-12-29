@@ -1,20 +1,24 @@
 import { ParseError } from "../../../../core/errors";
-import type { Post, User } from "../../../../core/model";
+import { parseId } from "../../../../core/ids";
+import type { Comment, Post, User } from "../../../../core/model";
 import type { Page } from "../../../../core/pagination";
 import { tagCursor, type ParsedCursor } from "../../cursor";
-import { preflight } from "../../routeMarks";
+import { finalAnswer, preflight } from "../../routeMarks";
 import { nestedFailure } from "../classify";
 import type { GqlCtx, GqlResult } from "../context";
-import { GqlSchemaError } from "../errors";
+import { GqlAuthError, GqlForbiddenError, GqlSchemaError } from "../errors";
 import { mapGqlPostNodes } from "../mappers/post";
 import { mapGqlSearchUser } from "../mappers/searchUser";
 import type { GqlOpName } from "../operations";
 import { POST_FRAGMENT_VARIABLES, PRODUCT_SURFACE, searchSort } from "../vars";
+import { gqlCommentsByIds } from "./comments";
+import { gqlPostsByIds } from "./posts";
 
 /**
  * Search through Reddit's app GraphQL (after Hydra's api/gql/Search.ts):
- * posts with SearchPosts and people with SearchPeople. Community search
- * pages the same way and lives in community.ts.
+ * posts with SearchPosts, comments with SearchComments and people with
+ * SearchPeople. Community search pages the same way and lives in
+ * community.ts.
  *
  * Every search list pages by offset: the endCursor is base64 of the last
  * item's index ("MjQ=" is 24). That means nothing to the JSON hosts or the
@@ -42,7 +46,7 @@ export interface SearchConnection {
 export function searchConnection(
   op: GqlOpName,
   result: GqlResult<any>,
-  list: "posts" | "authors" | "communities",
+  list: "posts" | "comments" | "authors" | "communities",
 ): SearchConnection {
   const conn = result.data?.search?.general?.[list];
   if (conn && typeof conn === "object")
@@ -103,7 +107,9 @@ export async function searchPages<T>(
  *  - `time_range`, lower case, with the sorts that take a window, and never
  *    "all" (Reddit's default);
  *  - `subreddit_names` for a community search, except r/all and r/popular,
- *    which Reddit would take literally and find nothing in.
+ *    which Reddit would take literally and find nothing in. Several (a
+ *    multireddit's) are separated by commas alone: Reddit drops a name that
+ *    follows a space.
  */
 export function searchPostsVariables(
   q: string,
@@ -168,6 +174,85 @@ export async function gqlSearchPosts(
     const { edges, pageInfo } = searchConnection("SearchPosts", res, "posts");
     const posts = mapGqlPostNodes(edges.map((e) => e?.node));
     return { items: ctx.remember(posts), pageInfo };
+  });
+}
+
+/**
+ * Which thread each comment is on: its title, whether it's NSFW, and its
+ * community with the icon and NSFW flag a comment comes without. A thread
+ * that can't be looked up counts as NSFW, since those were asked for too, and
+ * the comment is otherwise left as it is.
+ */
+async function nameThreads(ctx: GqlCtx, comments: Comment[]): Promise<void> {
+  const ids = [...new Set(comments.map((c) => parseId(c.postId).nativeId))];
+  if (!ids.length) return;
+  for (const c of comments)
+    if (c.context) c.context = { ...c.context, postNSFW: true };
+  try {
+    const posts = await gqlPostsByIds(ctx, ids);
+    const byId = new Map(ids.map((id, i) => [id, posts[i]]));
+    for (const c of comments) {
+      const post = byId.get(parseId(c.postId).nativeId);
+      if (post)
+        c.context = {
+          community: post.community,
+          postTitle: post.title,
+          postNSFW: post.isNSFW,
+        };
+    }
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError" || ctx.signal?.aborted) throw e;
+  }
+}
+
+/**
+ * Comments matching `q`, across Reddit. Hydra asks this of one post at a
+ * time (a `post_ids` filter); without one it's the whole site. Results have
+ * no permalink or vote, so the comments themselves come from
+ * LiveCommentsByIds, in the order found.
+ *
+ * Reddit leaves NSFW threads out unless asked for them, so like Hydra this
+ * asks for every account, and Hide NSFW is the UI's to apply. Only the thread
+ * says it's NSFW, though: when the app API's window runs low the threads
+ * aren't looked up, and then NSFW ones aren't asked for either.
+ *
+ * Nothing else searches comments, so Reddit's refusal is the last word on it,
+ * not a reason for post search to avoid the app API: a document it won't
+ * take, a 200 with no list in it, or an account it won't answer, whichever
+ * request it came to.
+ */
+export async function gqlSearchComments(
+  ctx: GqlCtx,
+  q: string,
+  page: { cursor?: ParsedCursor; limit?: number },
+): Promise<Page<Comment>> {
+  const query = q.trim();
+  if (!query) return { items: [] };
+  return searchPages(searchAfter(page.cursor), async (after) => {
+    const op = "SearchComments";
+    const lookUp = !ctx.budgetLow();
+    const res = await ctx.run(op, {
+      query,
+      productSurface: PRODUCT_SURFACE,
+      pageSize: page.limit ?? SEARCH_PAGE_SIZE,
+      ...(lookUp && { filters: [{ key: "nsfw", value: "1" }] }),
+      ...(after && { afterCursor: after }),
+    });
+    const { edges, pageInfo } = searchConnection(op, res, "comments");
+    const ids = edges
+      .map((e) => e?.node?.id)
+      .filter((id): id is string => typeof id === "string");
+    const found = await gqlCommentsByIds(ctx, ids);
+    // A comment on its own always says where it is; one that can't is gone.
+    const items = found.filter((c): c is Comment => c !== null);
+    if (lookUp) await nameThreads(ctx, items);
+    return { items, pageInfo };
+  }).catch((e) => {
+    const refusal =
+      e instanceof GqlSchemaError ||
+      e instanceof GqlAuthError ||
+      e instanceof GqlForbiddenError;
+    throw refusal ? finalAnswer(e) : e;
   });
 }
 

@@ -179,6 +179,8 @@ export interface JanusFile {
 
 export type SearchKind = "posts" | "comments" | "communities" | "users" | "all";
 export type UserContentKind = "overview" | "posts" | "comments" | "saved";
+/** The signed-in user's own lists of posts, by what they did to them. */
+export type OwnPostList = "upvoted" | "downvoted" | "hidden";
 
 /** A removed/deleted comment body recovered from a public archive. */
 export interface RecoveredComment {
@@ -474,6 +476,12 @@ export interface SourceAdapter {
    * rather than passing off unliked posts as likes.
    */
   getUpvotedPosts?(page: PageRequest): Promise<Page<Post>>;
+  /**
+   * The signed-in user's own upvoted, downvoted or hidden posts, for the
+   * tabs on their profile. Private to them; throws NotAuthenticatedError as
+   * a guest. Optional: only a source that keeps all three (Reddit) has it.
+   */
+  getOwnPosts?(list: OwnPostList, page: PageRequest): Promise<Page<Post>>;
   blockUser(id: JanusId, blocked: boolean): Promise<void>;
 
   /**
@@ -535,6 +543,12 @@ export interface SourceAdapter {
       timeWindow?: TimeWindow;
       /** Restrict a post search to one community (in-community search). */
       communityId?: JanusId;
+      /**
+       * Restrict a post search to these communities, a multireddit's; only
+       * when capabilities.supportsMultireddits. None of them finds nothing.
+       * Every page needs the same ones.
+       */
+      communityIds?: JanusId[];
     } & PageRequest,
   ): Promise<Page<Post | Comment | Community | User>>;
 

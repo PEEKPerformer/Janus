@@ -204,6 +204,84 @@ describe("3. a guest's search", () => {
     );
   });
 
+  it("a multireddit's search never reaches the search page, which can't keep to it", async () => {
+    let refuse = false;
+    const r = gqlAdapter({
+      gql: {
+        SearchPosts: () =>
+          refuse
+            ? { status: 403, body: "" }
+            : "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    const communityIds = [
+      rid("community", "sneakers") as JanusId,
+      rid("community", "u_spez") as JanusId,
+    ];
+    await r.adapter.search("killshot 2", "posts", { communityIds });
+    // Commas alone: Reddit drops a name that follows a space.
+    expect(r.gqlCalls()[0].vars.filters).toEqual([
+      { key: "subreddit_names", value: "sneakers,u_spez" },
+    ]);
+    refuse = true;
+    await expect(
+      r.adapter.search("killshot 2", "posts", { communityIds }),
+    ).rejects.toThrow();
+    expect(r.calls.some((c) => c.url.includes("/svc/shreddit/search"))).toBe(
+      false,
+    );
+  });
+
+  it("comments are searched on the app API alone, and only by it", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SearchComments: {
+          status: 400,
+          body: {
+            errors: [{ message: "no", extensions: { code: "BAD_REQUEST" } }],
+          },
+        },
+        SearchPosts: "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    const e = await r.adapter.search("cats", "comments", {}).catch((x) => x);
+    expect(e).toBeInstanceOf(ParseError);
+    expect(r.jsonCalls()).toEqual([]);
+    // Its refusal isn't held against searching posts.
+    const { items } = await r.adapter.search("killshot 2", "posts", {});
+    expect(items.length).toBeGreaterThan(0);
+  });
+
+  it("an account Reddit won't search comments for still searches posts there", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SearchComments: {
+          body: {
+            data: { search: { general: { comments: null } } },
+            errors: [
+              {
+                message: "no",
+                path: ["search", "general", "comments"],
+                extensions: { code: "FORBIDDEN" },
+              },
+            ],
+          },
+        },
+        SearchPosts: "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    // Three refusals in a row are what put a route on hold.
+    for (const q of ["cat", "cats", "cats pur"])
+      await expect(r.adapter.search(q, "comments", {})).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+    const { items } = await r.adapter.search("killshot 2", "posts", {});
+    expect(items.length).toBeGreaterThan(0);
+  });
+
   it("people search too, under the profile reads' route op", async () => {
     const r = gqlAdapter({ gql: { SearchPeople: "SearchPeople-spez" } });
     const page = await r.adapter.search("spez", "users", {});

@@ -1,4 +1,4 @@
-import type { Post, Community } from "../core/model";
+import type { Post, Community, Multireddit } from "../core/model";
 import type { JanusId, SourceKind } from "../core/ids";
 import type { SettingsPageId } from "./settingsIndex";
 
@@ -39,9 +39,12 @@ export type RootStackParamList = {
     | undefined;
   /**
    * Optional `community` scopes a post search to that community (in-community
-   * search); `query` pre-fills the field (the drawer's "Search posts for …").
+   * search), `multireddit` to its communities; `query` pre-fills the field
+   * (the drawer's "Search posts for …").
    */
-  Search: { community?: Community; query?: string } | undefined;
+  Search:
+    | { community?: Community; multireddit?: Multireddit; query?: string }
+    | undefined;
   Inbox: undefined;
   Messages: undefined;
   MessageThread: {
