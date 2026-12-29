@@ -22,9 +22,11 @@ const on = (...rows: number[]) =>
   }));
 
 const setup = (enabled = true) =>
-  renderHook((e: boolean) => useMarkReadOnScroll(e), {
-    initialProps: enabled,
-  });
+  renderHook(
+    ({ on: e, list }: { on: boolean; list: FeedEntry[] }) =>
+      useMarkReadOnScroll(e, list),
+    { initialProps: { on: enabled, list: LIST } },
+  );
 const read = () =>
   ["a", "a-twin", "b", "c", "d"].filter((id) => isSeen(id)).join(" ");
 
@@ -60,12 +62,29 @@ it("a refresh back to the top marks nothing", () => {
   expect(read()).toBe("a a-twin");
 });
 
+it("after a refresh in place, it's the new posts you scroll past", () => {
+  const { result, rerender } = setup();
+  result.current(on(0, 1));
+  // Rows 0 and 1 are still the ones on screen, so the list says nothing.
+  rerender({ on: true, list: [entry("c", "a-twin"), entry("d"), ...LIST] });
+  result.current(on(2, 3));
+  expect(read()).toBe("a-twin c d");
+});
+
+it("a list that got shorter has nothing to mark", () => {
+  const { result, rerender } = setup();
+  result.current(on(1, 2));
+  rerender({ on: true, list: [] });
+  result.current(on(3));
+  expect(read()).toBe("");
+});
+
 it("does nothing while the setting is off", () => {
   const { result, rerender } = setup(false);
   result.current(on(0));
   result.current(on(1));
   expect(read()).toBe("");
-  rerender(true);
+  rerender({ on: true, list: LIST });
   result.current(on(2));
   expect(read()).toBe("b");
 });

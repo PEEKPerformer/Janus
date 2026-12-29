@@ -386,6 +386,7 @@ export function FeedList({
   const odometer = useScrollOdometer("feed", onScroll);
   const markPassed = useMarkReadOnScroll(
     useSettings().settings.markReadOnScroll,
+    rows.entries,
   );
   const countSeen = useViewableCounter<FeedEntry>(
     (e) => e.post.id,
