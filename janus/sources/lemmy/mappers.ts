@@ -27,6 +27,7 @@ import type {
   AuthorRef,
   CommunityRef,
   MediaItem,
+  OpenGraphData,
   Route,
 } from "../../core/model";
 import type { SubscribedState } from "../../core/capabilities";
@@ -182,6 +183,72 @@ function postMedia(
   };
 }
 
+/**
+ * Page titles that are a bot check, a login wall or an error: what the site
+ * told the instance's crawler instead of what the page is.
+ */
+const NOT_A_TITLE = new RegExp(
+  `^(?:${[
+    "[-–|]?\\s*youtube",
+    "just a moment\\b.*",
+    "attention required.*",
+    "access (?:denied|to this page)\\b.*",
+    "error(?::? the request .*| ?\\d{3}\\b.*)?",
+    "(?:[45]\\d\\d\\b[-:|\\s]*)?(?:forbidden|(?:page )?not found)?",
+    "oh noes!?",
+    "are you a robot.*",
+    "robot check",
+    "(?:verify|verifying|making sure) you(?:'re| are)\\b.*",
+    "checking your browser.*",
+    "(?:vercel )?security check.*",
+    "client challenge",
+    "(?:please wait|loading|redirecting)\\W*",
+    "(?:log|sign)[ -]?in\\b.*",
+    "untitled(?: document)?",
+  ].join("|")})$`,
+  "i",
+);
+
+const oneLine = (s: unknown): string =>
+  typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "";
+/** Letters and digits only, for telling two titles apart by what they say. */
+const gist = (s: string): string =>
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Two titles that say the same: equal but for punctuation or a site's name
+ * on the end ("… | Fortune"), or one the other cut short.
+ */
+function sameTitle(a: string, b: string): boolean {
+  const bare = (s: string) => gist(s.replace(/\s[|·–—-]\s[^|·–—]{1,40}$/, ""));
+  if (gist(a) === gist(b) || bare(a) === gist(b) || gist(a) === bare(b))
+    return true;
+  const [short, long] = [gist(a), gist(b)].sort((x, y) => x.length - y.length);
+  return short.length >= 20 && long.startsWith(short);
+}
+
+/**
+ * What the linked page says it is, for the article card. The title is left
+ * out when the post already says it, which most do. Undefined when the page
+ * said nothing usable. No image: Lemmy's is the full-size original, and the
+ * link item's thumbnail already draws a small copy.
+ */
+function linkPreview(post: any): OpenGraphData | undefined {
+  const title = oneLine(post.embed_title);
+  // The description comes off the same page: junk with a junk title.
+  if (title && NOT_A_TITLE.test(title)) return undefined;
+  const description = oneLine(post.embed_description);
+  const og: OpenGraphData = {};
+  if (title && !sameTitle(title, oneLine(post.name))) og.title = title;
+  if (
+    description &&
+    !sameTitle(description, title) &&
+    !sameTitle(description, oneLine(post.name))
+  )
+    og.description = description;
+  return og.title || og.description ? og : undefined;
+}
+
 function postRoute(instance: string, id: number): Route {
   return {
     source: LEMMY_SOURCE,
@@ -222,6 +289,7 @@ export function mapLemmyPost(
     body: markdown(post.body),
     media,
     externalLink,
+    openGraph: externalLink ? linkPreview(post) : undefined,
     thumbnail,
     permalinkRoute: postRoute(instance, post.id),
     ext: {
@@ -351,9 +419,9 @@ export function mapLemmyPerson(pv: any, instance: string): User {
     bio: markdown(p.bio),
     createdAt: lemmyTime(p.published),
     isBot: !!p.bot_account,
-    isAdmin: !!p.admin,
-    postScore: pv.counts?.post_score,
-    commentScore: pv.counts?.comment_score,
+    isAdmin: !!pv.is_admin,
+    postScore: pv.counts?.post_count,
+    commentScore: pv.counts?.comment_count,
     ext: { source: "lemmy", apId: p.actor_id, local: !!p.local },
   };
 }

@@ -609,6 +609,34 @@ export const DEMO_LEMMY_POSTS: Post[] = [
       },
     ],
   }),
+  // An article, with what its page says it is.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9042",
+      title: "There's a squid with elbows, and hardly anyone has met one",
+      community: "science",
+      author: "curious_penguin",
+      ageMs: 6.9 * HOUR,
+      score: 211,
+      comments: 17,
+      externalLink: "https://en.wikipedia.org/wiki/Bigfin_squid",
+      media: [
+        {
+          kind: "link",
+          url: "https://en.wikipedia.org/wiki/Bigfin_squid",
+          thumbnailUrl: pic("bigfin", 640, 480),
+          isNSFW: false,
+        },
+      ],
+    }),
+    openGraph: {
+      title: "Bigfin squid",
+      description:
+        "Bigfin squids are a group of rarely seen deep-sea squid with very long arms held at a bend.",
+    },
+  },
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",
