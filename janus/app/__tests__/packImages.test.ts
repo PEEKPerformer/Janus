@@ -284,6 +284,41 @@ describe("the packer stores durable files", () => {
     expect(packImageFileUri(A)).toMatch(/^file:\/\//);
   });
 
+  describe("a server that won't make the smaller copy", () => {
+    const WHOLE =
+      "https://lemmy.ml/api/v3/image_proxy?url=https%3A%2F%2Fcdn.example%2Fa.jpg";
+    const p = post("1", [{ kind: "image", url: WHOLE }]);
+    const row = () => listPackedItems().find((i) => i.id === p.id)!;
+    beforeEach(() => {
+      env = fakeFs({ fail: (u) => u.includes("thumbnail=") });
+      __setPackImageFs(env.fs);
+    });
+
+    it("packs the whole picture instead", async () => {
+      await run([p], storePackImage);
+      expect(row()).toMatchObject({
+        status: "packed",
+        imagesPacked: 1,
+        imagesFailed: 0,
+      });
+      // What the offline card and thread ask for, and it stays on a re-pack.
+      expect(packImageUrlsOf(p.id)).toEqual([WHOLE]);
+      await run([p], storePackImage);
+      expect(packImageFileUri(WHOLE)).toMatch(/^file:\/\//);
+    });
+
+    it("doesn't ask again once the signal is gone", async () => {
+      let offline = false;
+      const store = jest.fn(async () => {
+        offline = true;
+        throw new Error("network");
+      });
+      await run([p], store, { isOffline: () => offline });
+      expect(store).toHaveBeenCalledTimes(1);
+      expect(row()).toMatchObject({ status: "partial", imagesFailed: 1 });
+    });
+  });
+
   it("a re-pack releases images the post no longer has", async () => {
     await run(
       [post("1", [{ kind: "image", url: A, thumbnailUrl: B }])],

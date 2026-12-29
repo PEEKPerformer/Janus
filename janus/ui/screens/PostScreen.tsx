@@ -72,6 +72,7 @@ import { SelectTextModal } from "../components/SelectTextModal";
 import { CommentComposer } from "../components/CommentComposer";
 import { ActionSheet } from "../components/ActionSheet";
 import { LinkMenuHost } from "../components/Markdown";
+import { obscuredUnder } from "../components/MarkdownImage";
 import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
@@ -766,6 +767,7 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   const showActionBar = settings.showCommentActionBar;
+  const obscurePictures = obscuredUnder(post, settings);
   const rowConfig = useMemo<CommentRowConfig>(
     () => ({
       allowDownvote,
@@ -787,6 +789,7 @@ export function PostScreen({ route, navigation }: Props) {
       aiLensOn: ai.aiLensOn,
       me,
       account: guest ? null : adapter.account,
+      obscurePictures,
     }),
     [
       allowDownvote,
@@ -806,6 +809,7 @@ export function PostScreen({ route, navigation }: Props) {
       ai.aiLensOn,
       me,
       adapter.account,
+      obscurePictures,
     ],
   );
 
@@ -1370,6 +1374,7 @@ export function PostScreen({ route, navigation }: Props) {
               ? {
                   author: composer.composer.parent.author.handle,
                   markdown: commentActions.bodyOf(composer.composer.parent),
+                  obscurePictures,
                 }
               : undefined
           }

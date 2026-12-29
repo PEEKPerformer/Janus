@@ -5,6 +5,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { useSettings } from "../SettingsContext";
+import { usePackImage } from "../usePackImage";
+import { NotInPack } from "./NotInPack";
 import { blursNsfw } from "../../app/settingsStore";
 import {
   compactNumber,
@@ -44,6 +46,8 @@ export function CrosspostCard({
     : isHttpUrl(image?.url)
       ? image!.url
       : undefined;
+  // A crosspost packs with its original's pictures.
+  const img = usePackImage(thumb);
   const isVideo = post.media.some((m) => m.kind === "video");
 
   return (
@@ -80,10 +84,13 @@ export function CrosspostCard({
         </Text>
       </View>
       <View style={styles.body}>
-        {thumb ? (
+        {img.missing ? (
+          <NotInPack compact style={[styles.thumb, styles.thumbWrap]} />
+        ) : thumb ? (
           <View style={styles.thumbWrap}>
             <Image
-              source={{ uri: thumb }}
+              source={{ uri: img.uri }}
+              onError={img.onError}
               style={[styles.thumb, { backgroundColor: t.colors.skeleton }]}
               contentFit="cover"
               blurRadius={obscured ? 30 : 0}

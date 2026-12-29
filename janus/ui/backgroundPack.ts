@@ -5,6 +5,7 @@ import { File } from "expo-file-system";
 
 import { useAdapters, type AdapterMap } from "./AdapterContext";
 import { useSettings } from "./SettingsContext";
+import { picturesIn } from "./components/Markdown";
 import { showToast } from "./components/Toast";
 import { isFiltered } from "./postFilters";
 import type { SourceAdapter } from "../core/adapter";
@@ -150,6 +151,7 @@ export function buildPackDeps(
     // Durable files in the documents dir — expo-image's disk cache evicts
     // anything older than 7 days, which used to empty week-old packs.
     storeImage: storePackImage,
+    bodyImages: picturesIn,
     isOffline,
     savedSources: (ctx.signedIn ?? []).map(tier),
     accountIds: (ctx.signedIn ?? []).map((a) => a.account.id),

@@ -30,6 +30,7 @@ import {
   markdownSpoilers,
   markdownToPlainText,
 } from "./Markdown";
+import type { Obscured } from "./MarkdownImage";
 import { a11yActionProps, announce, focusOn } from "../a11y";
 import { isHttpUrl, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
@@ -246,6 +247,7 @@ export const CommentItem = React.memo(function CommentItem({
   colorfulRails = false,
   onToggleSave,
   a11yFocus,
+  obscurePictures,
 }: {
   item: VisibleComment;
   onToggle: (id: JanusId) => void;
@@ -338,6 +340,8 @@ export const CommentItem = React.memo(function CommentItem({
    * a nonce — focuses it after the scroll settles (jump, find-next, posted).
    */
   a11yFocus?: number | boolean;
+  /** The post is NSFW or a spoiler: pictures in the text wait for a tap. */
+  obscurePictures?: Obscured;
 }) {
   const t = useTheme();
   const rowRef = useRef<View>(null);
@@ -866,7 +870,12 @@ export const CommentItem = React.memo(function CommentItem({
               {/* key: FlashList recycles this cell for other comments — a
                   fresh Markdown per comment means a revealed spoiler or a
                   hidden image can't carry over (T11). */}
-              <Markdown key={comment.id} source={body} color={t.colors.text} />
+              <Markdown
+                key={comment.id}
+                source={body}
+                color={t.colors.text}
+                obscurePictures={obscurePictures}
+              />
             </View>
           ) : null}
           {!collapsed && recoveredNote ? (

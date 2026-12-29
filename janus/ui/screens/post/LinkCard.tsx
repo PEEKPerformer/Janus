@@ -7,7 +7,7 @@ import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openLink } from "../../links";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
-import { gridSource, targetPixels } from "../../mediaSize";
+import { feedPictureWidth, gridSource, targetPixels } from "../../mediaSize";
 import { PlayBadge } from "../../components/PlayBadge";
 import { usePackImage } from "../../usePackImage";
 import { usePaneWidth } from "../../layout";
@@ -49,10 +49,14 @@ export function LinkCard({
     isHttpUrl(og?.image)
       ? og!.image
       : preview &&
-          gridSource(preview, targetPixels(isVideo ? paneWidth - 52 : THUMB), {
-            offline,
-            packed: offline && isPackedPost(post.id),
-          })?.uri,
+          gridSource(
+            preview,
+            targetPixels(isVideo ? feedPictureWidth(paneWidth) : THUMB),
+            {
+              offline,
+              packed: offline && isPackedPost(post.id),
+            },
+          )?.uri,
   );
   const thumb = img.missing ? undefined : img.uri;
   const host = og?.siteName || hostname(url);

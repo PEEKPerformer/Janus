@@ -9,6 +9,7 @@ import {
 } from "../core/mediaRenditions";
 import { isHttpUrl } from "./links";
 import { peekImageAspect, rememberImageAspect } from "./imageAspectCache";
+import { spacing } from "./theme";
 
 /**
  * Pick the right-sized rendition of a media item for the box it's drawn in.
@@ -60,6 +61,16 @@ export function targetPixels(
 ): number {
   if (!Number.isFinite(widthPt) || widthPt <= 0) return MAX_SIZED_PX;
   return Math.min(MAX_SIZED_PX, Math.ceil(widthPt * (scale || 1)));
+}
+
+/**
+ * How wide a feed card draws its picture, in points: the pane less the card's
+ * margins, padding and border. Anything that wants the copy the feed loaded
+ * must ask for this width. A Lemmy server is sent the exact number of pixels,
+ * so one point off is another file.
+ */
+export function feedPictureWidth(paneWidth: number): number {
+  return paneWidth - 2 * (spacing.md + spacing.lg) - 2;
 }
 
 export interface SizedSource {

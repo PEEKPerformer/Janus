@@ -33,6 +33,7 @@ import { useSettings } from "../SettingsContext";
 import { compactNumber, spokenQuantity } from "../format";
 import { SourcePill } from "../components/SourcePill";
 import { CommentItem } from "../components/CommentItem";
+import { obscuredUnder } from "../components/MarkdownImage";
 import { ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Chip } from "../components/Chip";
@@ -70,7 +71,7 @@ type Row =
   | { type: "loading"; key: string }
   | { type: "error"; key: string; post: Post }
   | { type: "empty"; key: string }
-  | { type: "comment"; key: string; vc: VisibleComment }
+  | { type: "comment"; key: string; post: Post; vc: VisibleComment }
   | { type: "more"; key: string; post: Post; remaining: number };
 
 /** "3 communities across Reddit and Lemmy" / "2 communities on Lemmy". */
@@ -105,6 +106,7 @@ export function sectionRows(
   const rows: Row[] = shown.map((vc) => ({
     type: "comment",
     key: `c:${vc.comment.id}`,
+    post,
     vc,
   }));
   const remaining = Math.max(0, comments.length - covered);
@@ -364,6 +366,7 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
             onOpenMenu={openMenu}
             colorizeAuthor={settings.colorizeUsernames}
             colorfulRails={settings.colorfulThreadLines}
+            obscurePictures={obscuredUnder(item.post, settings)}
           />
         );
       case "more":

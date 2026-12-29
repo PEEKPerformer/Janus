@@ -21,6 +21,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
+import type { ImageDetails } from "../imageViewer";
 import { usePushCommunity } from "../communityNav";
 import { useAsync, useCachedAsync, useFeed, useOffline } from "../hooks";
 import {
@@ -136,7 +137,14 @@ export function ProfileScreen({ route, navigation }: Props) {
     images: string[],
     index: number,
     placeholders?: string[],
-  ) => navigation.navigate("ImageViewer", { images, index, placeholders });
+    details?: ImageDetails,
+  ) =>
+    navigation.navigate("ImageViewer", {
+      images,
+      index,
+      placeholders,
+      ...details,
+    });
   // W2: the account that owns this user id (its instance), not whichever
   // Lemmy account happens to be focused — Lemmy user ids are per-instance.
   const instance = parseId(userId).instance;

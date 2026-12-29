@@ -54,8 +54,13 @@ export function usePostListMenu(navigation: PostListNav): {
       onPress: () => navigation.navigate("Post", { post }),
       onLongPress: () => menu.openMenu(post),
       onOpenCommunity: pushCommunity,
-      onOpenImage: (images, index, placeholders) =>
-        navigation.navigate("ImageViewer", { images, index, placeholders }),
+      onOpenImage: (images, index, placeholders, details) =>
+        navigation.navigate("ImageViewer", {
+          images,
+          index,
+          placeholders,
+          ...details,
+        }),
     }),
     sheets: (
       <>

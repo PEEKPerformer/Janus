@@ -20,6 +20,7 @@ import { radius, readableOn, readableText, useTheme } from "../theme";
 import { sourceFill as fillOf } from "../sourceLook";
 import { held } from "../haptics";
 import {
+  feedPictureWidth,
   gridSource,
   isGifMedia,
   measureAspectOnLoad,
@@ -271,7 +272,7 @@ export const PostCard = React.memo(function PostCard({
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
   // placeholder, so images sharpen in place and offline packs still render.
   const compactPx = targetPixels(COMPACT_THUMB);
-  const cardW = winW - 2 * (t.spacing.md + t.spacing.lg) - 2;
+  const cardW = feedPictureWidth(winW);
   const fullPx = targetPixels(cardW);
   const imageSrc = image
     ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
@@ -336,6 +337,9 @@ export const PostCard = React.memo(function PostCard({
     compact ? compactThumbUri : imageUri,
     compact ? compactThumbPlaceholder : imageSrc?.placeholder,
   );
+  // The card's link chip has a picture of its own, from the same places.
+  const linkImg = usePackImage(compact ? undefined : linkThumbUri);
+  const linkThumb = linkImg.missing || linkImg.failed ? undefined : linkImg.uri;
   // Reading it reads the copies folded into the card: with "Hide read posts"
   // on, one of them would come back in its place.
   const markRead = () => markPostsSeen([post, ...(companions ?? [])]);
@@ -1104,11 +1108,12 @@ export const PostCard = React.memo(function PostCard({
             },
           ]}
         >
-          {linkThumbUri ? (
+          {linkThumb ? (
             <Image
-              source={{ uri: linkThumbUri }}
+              source={{ uri: linkThumb }}
               style={styles.linkThumb}
               contentFit="cover"
+              onError={linkImg.onError}
               blurRadius={obscured ? 30 : 0}
               recyclingKey={post.id}
             />
@@ -1126,7 +1131,7 @@ export const PostCard = React.memo(function PostCard({
               <Ionicons name="link" size={18} color={t.colors.textTertiary} />
             </View>
           )}
-          {obscured && isHttpUrl(link.thumbnailUrl) ? (
+          {obscured && linkThumb ? (
             <View style={styles.linkObscure} pointerEvents="none">
               <View
                 style={[
