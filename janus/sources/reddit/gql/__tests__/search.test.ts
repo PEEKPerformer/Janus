@@ -1,9 +1,10 @@
 import { NetworkError, ParseError } from "../../../../core/errors";
 import { parseCursor } from "../../cursor";
-import { isPreflight, isUpstream } from "../../routeMarks";
+import { isFinal, isPreflight, isUpstream } from "../../routeMarks";
 import { GqlSchemaError } from "../errors";
 import { __resetGqlRegistryForTests } from "../operations";
 import {
+  gqlSearchComments,
   gqlSearchPosts,
   gqlSearchUsers,
   searchPostsVariables,
@@ -456,6 +457,129 @@ describe("gqlSearchUsers", () => {
     await expect(
       gqlSearchUsers(ctx, "spez", { cursor: parseCursor("t2_1w72") }),
     ).rejects.toBeInstanceOf(ParseError);
+    expect(ctx.calls).toEqual([]);
+  });
+});
+
+describe("gqlSearchComments", () => {
+  const found = (
+    ids: string[],
+    pageInfo: { endCursor?: string; hasNextPage?: boolean } = {},
+  ): FakeResponse => ({
+    body: {
+      data: {
+        search: {
+          general: {
+            comments: { edges: ids.map((id) => ({ node: { id } })), pageInfo },
+          },
+        },
+      },
+    },
+  });
+  /** PostsByIds' answer for the ids asked, null where the fixture has none. */
+  const postsFor = (vars: { ids: string[] }): FakeResponse => {
+    const nodes: any[] = json("PostsByIds-profile").data.postsInfoByIds;
+    return {
+      body: {
+        data: {
+          postsInfoByIds: vars.ids.map(
+            (id) => nodes.find((n) => n?.id === id) ?? null,
+          ),
+        },
+      },
+    };
+  };
+  const commentsFor = (vars: { ids: string[] }): FakeResponse => {
+    const nodes: any[] = json("LiveCommentsByIds-spez").data.commentsByIds;
+    return {
+      body: {
+        data: {
+          commentsByIds: vars.ids.map(
+            (id) => nodes.find((n) => n?.id === id) ?? null,
+          ),
+        },
+      },
+    };
+  };
+
+  it("finds comments across Reddit, in the order found, and says which thread", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SearchComments: found(["t1_p0rih9t", "t1_gone", "t1_p1wosm9"], {
+          endCursor: "MjQ=",
+          hasNextPage: true,
+        }),
+        LiveCommentsByIds: commentsFor,
+        PostsByIds: postsFor,
+      },
+    });
+    const page = await gqlSearchComments(ctx, " infrastructure ", {});
+    expect(ctx.calls[0]).toEqual({
+      op: "SearchComments",
+      vars: {
+        query: "infrastructure",
+        productSurface: "android",
+        pageSize: 25,
+      },
+    });
+    expect(keys(page.items)).toEqual(["t1_p0rih9t", "t1_p1wosm9"]);
+    expect(page.nextCursor).toBe("g:MjQ=");
+    // The thread Reddit wouldn't show keeps what its permalink says.
+    expect(page.items[0].context?.community.name).toBe("RDDT");
+    expect(page.items[0].context?.postTitle).toBeUndefined();
+    expect(page.items[1].context?.postTitle).toBeTruthy();
+    expect(page.items[1].postId).toMatch(/t3_1vgbkge$/);
+  });
+
+  it("does without the threads' titles when the window is low or they fail", async () => {
+    const low = fakeGqlCtx({
+      responses: {
+        SearchComments: found(["t1_p1wosm9"]),
+        LiveCommentsByIds: commentsFor,
+      },
+      budgetLow: true,
+    });
+    const page = await gqlSearchComments(low, "infrastructure", {
+      cursor: parseCursor("g:MjQ="),
+      limit: 10,
+    });
+    expect(low.calls[0].vars).toMatchObject({
+      pageSize: 10,
+      afterCursor: "MjQ=",
+    });
+    expect(keys(page.items)).toEqual(["t1_p1wosm9"]);
+    expect(page.nextCursor).toBeUndefined();
+
+    const failing = fakeGqlCtx({
+      responses: {
+        SearchComments: found(["t1_p1wosm9"]),
+        LiveCommentsByIds: commentsFor,
+        PostsByIds: { status: 503, body: "" },
+      },
+    });
+    const same = await gqlSearchComments(failing, "infrastructure", {});
+    expect(keys(same.items)).toEqual(["t1_p1wosm9"]);
+  });
+
+  it("a document Reddit refuses is final, so post search keeps the route", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SearchComments: {
+          status: 400,
+          body: {
+            errors: [{ message: "no", extensions: { code: "BAD_REQUEST" } }],
+          },
+        },
+      },
+    });
+    const e = await gqlSearchComments(ctx, "cats", {}).catch((x) => x);
+    expect(e).toMatchObject({ name: "GqlSchemaError", op: "SearchComments" });
+    expect(isFinal(e)).toBe(true);
+  });
+
+  it("asks nothing for an empty query", async () => {
+    const ctx = fakeGqlCtx({ responses: {} });
+    expect(await gqlSearchComments(ctx, " ", {})).toEqual({ items: [] });
     expect(ctx.calls).toEqual([]);
   });
 });

@@ -1788,6 +1788,18 @@ class DemoAdapter implements SourceAdapter {
           p.title.toLowerCase().includes(needle),
         ),
       };
+    if (kind === "comments")
+      return {
+        items: this.posts
+          .filter((p) => p.commentCount > 0)
+          .flatMap((p) =>
+            demoComments(p).map((c) => ({
+              ...c,
+              context: { community: p.community, postTitle: p.title },
+            })),
+          )
+          .filter((c) => c.body.text?.toLowerCase().includes(needle)),
+      };
     return emptyPage();
   }
   /** Its own posts, comments, communities and people; nothing federates. */

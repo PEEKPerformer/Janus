@@ -21,7 +21,11 @@ import { gqlFeed } from "./reads/feeds";
 import { gqlPostFlairs } from "./reads/flairs";
 import { gqlSubredditId } from "./reads/lookup";
 import { gqlPost, gqlPostsByIds } from "./reads/posts";
-import { gqlSearchPosts, gqlSearchUsers } from "./reads/search";
+import {
+  gqlSearchComments,
+  gqlSearchPosts,
+  gqlSearchUsers,
+} from "./reads/search";
 import {
   gqlAccount,
   gqlAccountPreferences,
@@ -95,6 +99,7 @@ export const GQL_READS = {
   trending: gqlTrending,
   searchCommunities: gqlSearchCommunities,
   searchPosts: gqlSearchPosts,
+  searchComments: gqlSearchComments,
   searchUsers: gqlSearchUsers,
   user: gqlUser,
   userContent: gqlUserContent,

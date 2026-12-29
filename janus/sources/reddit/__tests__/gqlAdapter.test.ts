@@ -200,6 +200,27 @@ describe("3. a guest's search", () => {
     );
   });
 
+  it("comments are searched on the app API alone, and only by it", async () => {
+    const r = gqlAdapter({
+      gql: {
+        SearchComments: {
+          status: 400,
+          body: {
+            errors: [{ message: "no", extensions: { code: "BAD_REQUEST" } }],
+          },
+        },
+        SearchPosts: "SearchPosts-killshot2-relevance",
+      },
+      page: () => new Error("the search page must not be asked"),
+    });
+    const e = await r.adapter.search("cats", "comments", {}).catch((x) => x);
+    expect(e).toBeInstanceOf(ParseError);
+    expect(r.jsonCalls()).toEqual([]);
+    // Its refusal isn't held against searching posts.
+    const { items } = await r.adapter.search("killshot 2", "posts", {});
+    expect(items.length).toBeGreaterThan(0);
+  });
+
   it("people search too, under the profile reads' route op", async () => {
     const r = gqlAdapter({ gql: { SearchPeople: "SearchPeople-spez" } });
     const page = await r.adapter.search("spez", "users", {});

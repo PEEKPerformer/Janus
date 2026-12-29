@@ -3610,6 +3610,18 @@ export class RedditAdapter implements SourceAdapter {
         accepts: { gql: (c) => c.tag === "g" },
       });
     }
+    if (kind === "comments")
+      // Only the app API searches comments: neither the JSON hosts nor the
+      // search page Janus reads can.
+      return this.read<Page<Comment>>({
+        op: "search",
+        cursor,
+        signal: opts.signal,
+        gql: this.viaGql("search", (r, ctx, c) =>
+          r.searchComments(ctx, q, { cursor: c.cursor, limit: opts.limit }),
+        ),
+        accepts: { gql: (c) => c.tag === "g" },
+      });
     // In-community search restricts to one subreddit via /r/{sub}/search + restrict_sr.
     const sub = opts.communityId
       ? parseId(opts.communityId).nativeId

@@ -29,8 +29,11 @@ import {
   mockRoute,
   settle,
 } from "./testUtils";
-import { mapLemmyPost } from "../../sources/lemmy/mappers";
-import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
+import {
+  lemmyCommentsFixture,
+  lemmyListFixture,
+} from "../../sources/lemmy/__fixtures__/lemmySamples";
 
 const posts = lemmyListFixture.posts.map((pv: unknown) =>
   mapLemmyPost(pv, "lemmy.world"),
@@ -152,6 +155,137 @@ describe("SearchScreen", () => {
     // Coming back to a tab doesn't ask again.
     expect(search).toHaveBeenCalledTimes(2);
     expect(searchCommunities).toHaveBeenCalledTimes(1);
+  });
+
+  describe("comments", () => {
+    /** A found comment, on the first fixture post. */
+    const said = (source: "reddit" | "lemmy" | "hn", text: string): any => ({
+      ...mapLemmyComment(
+        lemmyCommentsFixture.comments[0],
+        posts[0].id,
+        "lemmy.world",
+      ),
+      id: `${source}:x:comment:${text}`,
+      dedupKey: `${source}:${text}`,
+      source,
+      instance: source === "lemmy" ? "lemmy.world" : `www.${source}.com`,
+      body: { text },
+      context: {
+        community: {
+          id: `${source}:c`,
+          name: "cats",
+          handle: `${source}/cats`,
+        },
+        postTitle: `A ${source} thread`,
+      },
+    });
+    const open = async (over: any, wrap = (ui: any) => ui) => {
+      renderWithAdapters(wrap(<SearchScreen {...props} />), {
+        adapters: makeAdapters(over),
+        initialScope: "all",
+      });
+      await settle();
+      fireEvent.press(screen.getByLabelText("Comments"));
+      expect(screen.getByPlaceholderText("Search comments")).toBeTruthy();
+      fireEvent.changeText(screen.getByLabelText("Search"), "purring");
+    };
+
+    it("finds them on every network, and opens the thread at the one tapped", async () => {
+      mockNavigation.navigate.mockClear();
+      const reddit = jest.fn(async () => ({
+        items: [said("reddit", "purring heals")],
+      }));
+      const lemmy = jest.fn(async () => ({
+        items: [said("lemmy", "purring is loud")],
+      }));
+      const getPost = jest.fn(async () => posts[0]);
+      await open({
+        reddit: { search: reddit },
+        lemmy: { search: lemmy, getPost },
+      });
+      await screen.findByText("purring heals");
+      expect(reddit).toHaveBeenLastCalledWith(
+        "purring",
+        "comments",
+        // No sort to pick: Reddit's comment search takes none.
+        expect.objectContaining({ sort: undefined }),
+      );
+      expect(screen.queryByLabelText("Sort by New")).toBeNull();
+      expect(screen.getByText("A reddit thread")).toBeTruthy();
+
+      fireEvent.press(screen.getByLabelText(/lemmy\/cats.*purring is loud/));
+      await waitFor(() =>
+        expect(mockNavigation.navigate).toHaveBeenCalledWith("Post", {
+          post: posts[0],
+          focusCommentId: "lemmy:x:comment:purring is loud",
+        }),
+      );
+      expect(getPost).toHaveBeenCalledWith(posts[0].id);
+    });
+
+    it("says who failed while another answered", async () => {
+      await open({
+        reddit: {
+          search: async () => {
+            throw new RateLimitError({ retryAfterSec: 60 } as any);
+          },
+        },
+        lemmy: {
+          search: async () => ({ items: [said("lemmy", "purring is loud")] }),
+        },
+      });
+      await screen.findByText("purring is loud");
+      expect(screen.getByTestId("search-partial-failure")).toBeTruthy();
+    });
+
+    it("a thread that finishes opening after you searched on stays shut", async () => {
+      mockNavigation.navigate.mockClear();
+      let answer!: (p: unknown) => void;
+      await open({
+        lemmy: {
+          search: async (_q: string, kind: string) => ({
+            items:
+              kind === "comments" ? [said("lemmy", "purring is loud")] : [],
+          }),
+          getPost: () => new Promise((r) => (answer = r)),
+        },
+      });
+      fireEvent.press(await screen.findByLabelText(/purring is loud/));
+      fireEvent.press(screen.getByLabelText("Posts"));
+      await act(async () => answer(posts[0]));
+      expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
+        "Post",
+        expect.anything(),
+      );
+    });
+
+    it("leaves out what your filters hide, and says so", async () => {
+      await open(
+        {
+          lemmy: {
+            search: async () => ({
+              items: [
+                said("lemmy", "purring is loud"),
+                said("lemmy", "purring about spoilers"),
+              ],
+            }),
+          },
+        },
+        (ui) => (
+          <SettingsProvider
+            initial={{
+              ...DEFAULT_SETTINGS,
+              filters: { ...DEFAULT_SETTINGS.filters, keywords: ["spoilers"] },
+            }}
+          >
+            {ui}
+          </SettingsProvider>
+        ),
+      );
+      await screen.findByText("purring is loud");
+      expect(screen.queryByText("purring about spoilers")).toBeNull();
+      expect(screen.getByText("1 comment hidden by your filters")).toBeTruthy();
+    });
   });
 
   it("opens a result on the first tap, with the keyboard still up", async () => {

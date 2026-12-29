@@ -1,15 +1,30 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 
 import { SourcePill } from "../../components/SourcePill";
 import type { IoniconName } from "../../components/IconButton";
-import { compactNumber, compactQuantity, spokenCount } from "../../format";
+import { Markdown } from "../../components/Markdown";
+import {
+  compactNumber,
+  compactQuantity,
+  relativeTime,
+  spokenCount,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../../format";
 import { isHttpUrl } from "../../links";
+import { spokenExcerpt } from "../../spokenExcerpt";
 import { radius, spacing, useTheme } from "../../theme";
 import { sourceName, type SourceKind } from "../../../core/ids";
-import type { Community, User } from "../../../core/model";
+import type { Comment, Community, User } from "../../../core/model";
 
 /**
  * What a user row's count is. Lemmy's is posts. Reddit's is post karma
@@ -181,6 +196,108 @@ export function PersonHit({
   );
 }
 
+/**
+ * A comment found by search: whose it is and where, the title it was said
+ * under, and the start of it. Opening it fetches its thread, and `opening`
+ * shows that where the arrow was.
+ */
+export function CommentHit({
+  comment: c,
+  showSource,
+  opening,
+  onPress,
+}: {
+  comment: Comment;
+  showSource: boolean;
+  opening: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const place = c.context?.community.handle;
+  const title = c.context?.postTitle;
+  const quiet = [t.type.small, { color: t.colors.textTertiary }];
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[
+        `Comment by ${c.author.handle}${place ? ` in ${place}` : ""}`,
+        showSource && sourceName(c.source) !== place
+          ? sourceName(c.source)
+          : undefined,
+        spokenRelativeTime(c.createdAt),
+        c.scoreHidden ? undefined : spokenQuantity(c.score, "point"),
+        title ? `on ${title}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(", ")
+        .concat(c.body.text ? `. ${spokenExcerpt(c.body.text, 280)}` : "")}
+      accessibilityHint="Opens the thread at this comment"
+      accessibilityState={{ busy: opening }}
+      style={({ pressed }) => [
+        styles.comment,
+        {
+          backgroundColor: pressed ? t.colors.cardPressed : "transparent",
+          borderBottomColor: t.colors.border,
+        },
+      ]}
+    >
+      <View style={styles.nameRow}>
+        <Text
+          style={[t.type.label, styles.name, { color: t.colors.text }]}
+          numberOfLines={1}
+        >
+          {place ?? c.author.handle}
+        </Text>
+        {showSource ? (
+          <SourcePill source={c.source} instance={c.instance} size="xs" />
+        ) : null}
+        <View style={styles.trail}>
+          <Text style={quiet}>{relativeTime(c.createdAt)}</Text>
+          {/* One size for both, so the row doesn't move when it's tapped. */}
+          <View style={{ width: t.iconSize.sm, height: t.iconSize.sm }}>
+            {opening ? (
+              <ActivityIndicator size="small" color={t.colors.accentText} />
+            ) : (
+              <Ionicons
+                name="chevron-forward"
+                size={t.iconSize.sm}
+                color={t.colors.textTertiary}
+              />
+            )}
+          </View>
+        </View>
+      </View>
+      {title ? (
+        <Text
+          style={[t.type.small, { color: t.colors.textSecondary }]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+      ) : null}
+      {c.body.text ? (
+        // A link in it would take the tap meant for the comment.
+        <View style={styles.said} pointerEvents="none">
+          <Markdown
+            source={c.body.text}
+            numberOfLines={4}
+            color={t.colors.text}
+          />
+        </View>
+      ) : null}
+      <Text style={quiet} numberOfLines={1}>
+        {[
+          place ? c.author.handle : undefined,
+          c.scoreHidden ? undefined : compactQuantity(c.score, "point"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
@@ -192,4 +309,16 @@ const styles = StyleSheet.create({
   fallback: { alignItems: "center", justifyContent: "center" },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { flexShrink: 1 },
+  comment: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  trail: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginLeft: "auto",
+  },
+  said: { marginVertical: spacing.xs },
 });

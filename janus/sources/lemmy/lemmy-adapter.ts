@@ -1775,9 +1775,11 @@ export class LemmyAdapter implements SourceAdapter {
       this.url("/search", {
         q,
         type_: typeMap[kind] ?? "Posts",
-        // Communities/users default to TopAll (biggest first) rather than Active.
+        // All but posts default to TopAll (biggest or best first) rather than
+        // Active.
         sort:
-          (kind === "communities" || kind === "users") && !opts.sort
+          (kind === "communities" || kind === "users" || kind === "comments") &&
+          !opts.sort
             ? "TopAll"
             : lemmySort(opts.sort, opts.timeWindow),
         listing_type: "All",

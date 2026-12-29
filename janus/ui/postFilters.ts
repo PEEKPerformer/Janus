@@ -25,8 +25,14 @@ export interface FilterOptions {
   inCommunity?: boolean;
 }
 
+/** What the filters look at: a post, or anything that can say as much. */
+export type Filterable = Pick<
+  Post,
+  "title" | "body" | "author" | "community" | "isNSFW"
+>;
+
 /** Text a keyword filter is matched against: title + plain body. */
-function postText(post: Post): string {
+function postText(post: Filterable): string {
   return `${post.title}\n${post.body.text ?? post.body.markdown ?? ""}`.toLowerCase();
 }
 
@@ -167,7 +173,7 @@ export function isUserMuted(
 }
 
 /** True if the post should be HIDDEN under the given filters. */
-export function isFiltered(post: Post, opts: FilterOptions): boolean {
+export function isFiltered(post: Filterable, opts: FilterOptions): boolean {
   const { filters, hideNsfw, inCommunity } = opts;
   if (hideNsfw && post.isNSFW) return true;
   const mutes = muteIndex(filters);

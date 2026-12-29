@@ -69,3 +69,12 @@ it("your own lists: two upvoted, one downvoted, nothing hidden", async () => {
   expect(await votes("downvoted")).toEqual([-1]);
   expect(await votes("hidden")).toEqual([]);
 });
+
+it("comment search finds what was said, and which thread it's in", async () => {
+  const a = createDemoRedditAdapter();
+  const { items } = await a.search("exactly this", "comments", {});
+  expect(items.length).toBeGreaterThan(1);
+  const [hit] = items as Comment[];
+  expect(hit.context?.postTitle).toBeTruthy();
+  expect((await a.getPost(hit.postId)).id).toBe(hit.postId);
+});

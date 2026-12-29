@@ -42,7 +42,12 @@ import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { useJump } from "../jumpTo";
 import { usePostListMenu } from "../usePostListMenu";
-import { postHits, usePostHits } from "../usePostHits";
+import {
+  commentHits,
+  postHits,
+  useCommentHits,
+  usePostHits,
+} from "../usePostHits";
 import { useSettings } from "../SettingsContext";
 import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
 import { useSearchResults } from "../useSearchResults";
@@ -66,7 +71,7 @@ import {
   type SourceFailure,
 } from "../feedFailures";
 import { announce, visuallyHidden } from "../a11y";
-import type { Post, Community, User } from "../../core/model";
+import type { Comment, Post, Community, User } from "../../core/model";
 import type { SourceAdapter } from "../../core/adapter";
 import type { TimeWindow } from "../../core/capabilities";
 import { TIME_WINDOWS, TIME_WINDOW_LABELS } from "../../core/capabilities";
@@ -80,20 +85,23 @@ import {
 import { useReadableInsets } from "../layout";
 import { useScrollOdometer } from "../useScrollOdometer";
 import { FeedFooter } from "./feed/FeedFooter";
-import { CommunityHit, PersonHit } from "./search/HitRow";
+import { CommentHit, CommunityHit, PersonHit } from "./search/HitRow";
 import { RecentSearches } from "./search/RecentSearches";
+import { useOpenComment } from "./search/useOpenComment";
 import { useTrending } from "./search/useTrending";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
-type Scope = "posts" | "communities" | "users";
+type Scope = "posts" | "comments" | "communities" | "users";
 const SCOPES: { id: Scope; label: string }[] = [
   { id: "posts", label: "Posts" },
+  { id: "comments", label: "Comments" },
   { id: "communities", label: "Communities" },
   { id: "users", label: "People" },
 ];
-type Hit = Post | Community | User;
+type Hit = Post | Comment | Community | User;
 const NO_POSTS: Post[] = [];
+const NO_COMMENTS: Comment[] = [];
 
 /**
  * How long typing must pause before the query "settles" and a search runs.
@@ -113,14 +121,14 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
   ];
 
 /**
- * Cross-source search. The scope selector switches between posts, communities
- * (subreddits + Lemmy communities) and people. In "All" feed scope it asks
- * Reddit, Lemmy and (while it's switched on) Hacker News together, otherwise
- * just the active network. "Lemmy" is every instance you have an account on
+ * Cross-source search. The scope selector switches between posts, comments,
+ * communities (subreddits + Lemmy communities) and people. In "All" feed
+ * scope it asks Reddit, Lemmy and (while it's switched on) Hacker News
+ * together, otherwise just the active network. "Lemmy" is every instance you have an account on
  * plus the one you're browsing.
  *
- * Posts and people come from `useSearchResults` (paged, shown as each source
- * answers); communities from the drawer's `useCommunitySearch` (every known
+ * Posts, comments and people come from `useSearchResults` (paged, shown as
+ * each source answers); communities from the drawer's `useCommunitySearch` (every known
  * instance, best name match first). Before you type: your recent searches, and
  * what's trending on the Communities tab.
  */
@@ -233,8 +241,9 @@ export function SearchScreen({ navigation, route }: Props) {
   const q = query.trim();
   const typed = q.length >= MIN_SEARCH_CHARS;
 
-  // Who gets asked for posts and people. In-community search asks only the
-  // community's own instance: a Lemmy community's id means nothing elsewhere.
+  // Who gets asked for posts, comments and people. In-community search asks
+  // only the community's own instance: a Lemmy community's id means nothing
+  // elsewhere.
   const sources = useMemo<SourceAdapter[]>(() => {
     if (inCommunity) return [adapterForEntity(inCommunity)];
     const lemmy = lemmyAdapters.filter((a) => !a.account.isGuest);
@@ -302,13 +311,13 @@ export function SearchScreen({ navigation, route }: Props) {
 
   const found = useSearchResults({
     q,
-    kind: effectiveScope === "users" ? "users" : "posts",
+    kind: effectiveScope === "communities" ? "posts" : effectiveScope,
     sources,
     sort: showSorts ? sort : undefined,
     timeWindow: showSorts && sortMeta?.needsTimeWindow ? timeWindow : undefined,
     communityId: inCommunity?.id,
     enabled: effectiveScope !== "communities",
-    onSettled: (view: SearchView<Post | User>) =>
+    onSettled: (view: SearchView<Post | Comment | User>) =>
       report(
         view.items.length,
         sources.length,
@@ -319,13 +328,21 @@ export function SearchScreen({ navigation, route }: Props) {
             : view.failures,
         effectiveScope === "posts"
           ? postHits(view.items as Post[], settings, inCommunity).posts.length
-          : undefined,
+          : effectiveScope === "comments"
+            ? commentHits(view.items as Comment[], settings).comments.length
+            : undefined,
       ),
   });
   const posts = usePostHits(
     effectiveScope === "posts" ? (found.items as Post[]) : NO_POSTS,
     inCommunity,
   );
+  const onComments = effectiveScope === "comments";
+  const comments = useCommentHits(
+    onComments ? (found.items as Comment[]) : NO_COMMENTS,
+  );
+  // What your settings left out, of whichever of the two is showing.
+  const hits = onComments ? comments : posts;
 
   /** Who `useCommunitySearch` asks: every known instance, like the drawer. */
   const communitySources = [
@@ -381,7 +398,10 @@ export function SearchScreen({ navigation, route }: Props) {
   );
   const jumpTarget =
     address ??
-    (inCommunity || effectiveScope === "posts" || feedScope === "lemmy"
+    (inCommunity ||
+    effectiveScope === "posts" ||
+    onComments ||
+    feedScope === "lemmy"
       ? null
       : redditJump(query, effectiveScope === "users" ? "user" : "community"));
   const placeholder = inCommunity
@@ -394,13 +414,18 @@ export function SearchScreen({ navigation, route }: Props) {
           : "Search Lemmy communities"
       : scope === "users"
         ? "Search people"
-        : mixed
-          ? `Search ${everywhereLabel(hn)}`
-          : feedScope === "reddit"
-            ? "Search Reddit"
-            : "Search Lemmy";
+        : scope === "comments"
+          ? "Search comments"
+          : mixed
+            ? `Search ${everywhereLabel(hn)}`
+            : feedScope === "reddit"
+              ? "Search Reddit"
+              : "Search Lemmy";
 
   const list = usePostListMenu(navigation);
+  const thread = useOpenComment(navigation);
+  // Another search or tab: the thread that was opening isn't wanted now.
+  useEffect(thread.cancel, [q, scope, thread.cancel]);
 
   // Opening something means the search was meant: keep it. The keyboard goes
   // away first, or it's back up over the results on return.
@@ -439,6 +464,17 @@ export function SearchScreen({ navigation, route }: Props) {
         />
       );
     }
+    if (onComments) {
+      const c = item as Comment;
+      return (
+        <CommentHit
+          comment={c}
+          showSource={showSource}
+          opening={thread.openingId === c.id}
+          onPress={opening(() => void thread.open(c))}
+        />
+      );
+    }
     const card = list.cardProps(item as Post);
     return (
       <PostCard
@@ -464,7 +500,9 @@ export function SearchScreen({ navigation, route }: Props) {
         ? communities.results
         : effectiveScope === "users"
           ? found.items
-          : posts.posts;
+          : onComments
+            ? comments.comments
+            : posts.posts;
   // Results for the last search stay up (dimmed) until this one's arrive.
   const stale = typed && !answered && rows.length > 0;
   const busy =
@@ -528,9 +566,10 @@ export function SearchScreen({ navigation, route }: Props) {
           Still searching {found.waiting.map(failureName).join(" and ")}…
         </JText>
       ) : null}
-      {typed && answered && effectiveScope === "posts" ? (
+      {typed && answered ? (
         <HiddenPostsRow
-          hits={posts}
+          hits={hits}
+          noun={onComments ? "comment" : "post"}
           onEdit={(page) => navigation.navigate("SettingsPage", { page })}
         />
       ) : null}
@@ -553,15 +592,17 @@ export function SearchScreen({ navigation, route }: Props) {
       hint={
         scope === "users"
           ? "Find people across your sources."
-          : inCommunity
-            ? `Search for posts in ${inCommunity.handle}.`
-            : "Search for posts across your selected sources."
+          : onComments
+            ? "Find something somebody said, and the thread it's in."
+            : inCommunity
+              ? `Search for posts in ${inCommunity.handle}.`
+              : "Search for posts across your selected sources."
       }
       onSearch={searchFor}
       onForget={(text) => setRecents(forgetSearch(text))}
       onClear={() => setRecents(clearRecentSearches())}
     />
-  ) : posts.hidden > 0 ? (
+  ) : hits.hidden > 0 ? (
     <EmptyView
       title="Everything found is hidden"
       detail="Your settings left out all of it."
@@ -579,7 +620,7 @@ export function SearchScreen({ navigation, route }: Props) {
       icon="search-outline"
     />
   );
-  const footed = rows.length > 0 || (posts.hidden > 0 && lookingOn);
+  const footed = rows.length > 0 || (hits.hidden > 0 && lookingOn);
   const footer =
     !typed || onCommunities || !footed ? null : found.atEnd ? (
       <JText
@@ -890,7 +931,7 @@ export function SearchScreen({ navigation, route }: Props) {
           }
           onRetry={retry}
         />
-      ) : busy && rows.length === 0 && (!answered || posts.hidden === 0) ? (
+      ) : busy && rows.length === 0 && (!answered || hits.hidden === 0) ? (
         // Asking again (Retry) too: "No results" isn't known yet.
         <LoadingView label="Searching…" />
       ) : (
@@ -903,6 +944,8 @@ export function SearchScreen({ navigation, route }: Props) {
                 : `${effectiveScope}:${found.listKey}`
             }
             data={rows}
+            // The row being opened shows it.
+            extraData={thread.openingId}
             keyExtractor={(item) => item.id}
             onScroll={odometer.onScroll}
             scrollEventThrottle={odometer.scrollEventThrottle}

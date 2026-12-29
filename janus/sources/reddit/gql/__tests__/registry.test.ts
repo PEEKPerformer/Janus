@@ -54,6 +54,7 @@ const EXPECTED_OPS = [
   "SearchPostsAmqx",
   "SearchPeople",
   "SearchPeopleAmqx",
+  "SearchComments",
   "SearchCommunities",
   "CommunityPickerSearchPaginated",
   "ExploreFeedSdui",

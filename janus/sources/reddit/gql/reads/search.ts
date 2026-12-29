@@ -1,8 +1,9 @@
 import { ParseError } from "../../../../core/errors";
-import type { Post, User } from "../../../../core/model";
+import { parseId } from "../../../../core/ids";
+import type { Comment, Post, User } from "../../../../core/model";
 import type { Page } from "../../../../core/pagination";
 import { tagCursor, type ParsedCursor } from "../../cursor";
-import { preflight } from "../../routeMarks";
+import { finalAnswer, preflight } from "../../routeMarks";
 import { nestedFailure } from "../classify";
 import type { GqlCtx, GqlResult } from "../context";
 import { GqlSchemaError } from "../errors";
@@ -10,11 +11,14 @@ import { mapGqlPostNodes } from "../mappers/post";
 import { mapGqlSearchUser } from "../mappers/searchUser";
 import type { GqlOpName } from "../operations";
 import { POST_FRAGMENT_VARIABLES, PRODUCT_SURFACE, searchSort } from "../vars";
+import { gqlCommentsByIds } from "./comments";
+import { gqlPostsByIds } from "./posts";
 
 /**
  * Search through Reddit's app GraphQL (after Hydra's api/gql/Search.ts):
- * posts with SearchPosts and people with SearchPeople. Community search
- * pages the same way and lives in community.ts.
+ * posts with SearchPosts, comments with SearchComments and people with
+ * SearchPeople. Community search pages the same way and lives in
+ * community.ts.
  *
  * Every search list pages by offset: the endCursor is base64 of the last
  * item's index ("MjQ=" is 24). That means nothing to the JSON hosts or the
@@ -42,7 +46,7 @@ export interface SearchConnection {
 export function searchConnection(
   op: GqlOpName,
   result: GqlResult<any>,
-  list: "posts" | "authors" | "communities",
+  list: "posts" | "comments" | "authors" | "communities",
 ): SearchConnection {
   const conn = result.data?.search?.general?.[list];
   if (conn && typeof conn === "object")
@@ -168,6 +172,68 @@ export async function gqlSearchPosts(
     const { edges, pageInfo } = searchConnection("SearchPosts", res, "posts");
     const posts = mapGqlPostNodes(edges.map((e) => e?.node));
     return { items: ctx.remember(posts), pageInfo };
+  });
+}
+
+/**
+ * Which thread each comment is on: its title, and its community with the
+ * icon and NSFW flag a comment comes without. Optional, so skipped when the
+ * app API's window runs low, and a failure leaves the comments as they are.
+ */
+async function nameThreads(ctx: GqlCtx, comments: Comment[]): Promise<void> {
+  const ids = [...new Set(comments.map((c) => parseId(c.postId).nativeId))];
+  if (!ids.length || ctx.budgetLow()) return;
+  try {
+    const posts = await gqlPostsByIds(ctx, ids);
+    const byId = new Map(ids.map((id, i) => [id, posts[i]]));
+    for (const c of comments) {
+      const post = byId.get(parseId(c.postId).nativeId);
+      if (post)
+        c.context = { community: post.community, postTitle: post.title };
+    }
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError" || ctx.signal?.aborted) throw e;
+  }
+}
+
+/**
+ * Comments matching `q`, across Reddit. Hydra asks this of one post at a
+ * time (a `post_ids` filter); without one it's the whole site. Results have
+ * no permalink or vote, so the comments themselves come from
+ * LiveCommentsByIds, in the order found. No `nsfw` filter is sent, which
+ * leaves NSFW threads out, as for a guest's post search.
+ *
+ * Nothing else searches comments, so a document Reddit won't take is the
+ * last word on it, not a reason for post search to avoid the app API.
+ */
+export async function gqlSearchComments(
+  ctx: GqlCtx,
+  q: string,
+  page: { cursor?: ParsedCursor; limit?: number },
+): Promise<Page<Comment>> {
+  const query = q.trim();
+  if (!query) return { items: [] };
+  return searchPages(searchAfter(page.cursor), async (after) => {
+    const op = "SearchComments";
+    const res = await ctx
+      .run(op, {
+        query,
+        productSurface: PRODUCT_SURFACE,
+        pageSize: page.limit ?? SEARCH_PAGE_SIZE,
+        ...(after && { afterCursor: after }),
+      })
+      .catch((e) => {
+        throw e instanceof GqlSchemaError ? finalAnswer(e) : e;
+      });
+    const { edges, pageInfo } = searchConnection(op, res, "comments");
+    const ids = edges
+      .map((e) => e?.node?.id)
+      .filter((id): id is string => typeof id === "string");
+    const found = await gqlCommentsByIds(ctx, ids);
+    // A comment on its own always says where it is; one that can't is gone.
+    const items = found.filter((c): c is Comment => c !== null);
+    await nameThreads(ctx, items);
+    return { items, pageInfo };
   });
 }
 
