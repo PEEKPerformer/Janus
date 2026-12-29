@@ -620,6 +620,36 @@ describe("GqlClient.run", () => {
     expect(r.gqlCalls()[0].headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
+  it("no identity for a token from the jar: a fresh token is asked before it's over", async () => {
+    const stale = jwt({ sub: "user", lid: "t2_me", jti: "old" });
+    const nobody = { file: "GetAccount-guest" };
+    const me = {
+      body: { data: { identity: { redditor: { id: "t2_me", name: "me" } } } },
+    };
+    const jar = {
+      reddit_session: SESSION,
+      token_v2: stale,
+      loid: LOID,
+      csrf_token: "c",
+    };
+    const svc = () => ({ body: { token: USER_TOKEN } });
+    const run = (r: ReturnType<typeof fakeReddit>) =>
+      r.client.run(r.t, "GetAccount", {}, { expectUser: true });
+
+    const r = fakeReddit({ jar, svc, gql: (_b, n) => (n === 0 ? nobody : me) });
+    expect((await run(r)).data.identity.redditor.name).toBe("me");
+    expect(r.gqlCalls().map((c) => c.headers.Authorization)).toEqual([
+      `Bearer ${stale}`,
+      `Bearer ${USER_TOKEN}`,
+    ]);
+
+    // The same word on a new token is Reddit's last: no third request.
+    const over = fakeReddit({ jar, svc, gql: () => nobody });
+    await expect(run(over)).rejects.toBeInstanceOf(GqlAuthError);
+    expect(over.gqlCalls()).toHaveLength(2);
+    expect(over.mints()).toBe(1);
+  });
+
   it("an account's request carries no loid: the jar's may be another's", async () => {
     const r = fakeReddit({
       jar: { reddit_session: SESSION, loid: LOID, csrf_token: "c" },

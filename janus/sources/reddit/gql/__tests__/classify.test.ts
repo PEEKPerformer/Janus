@@ -130,13 +130,9 @@ describe("the transport cases, as probed live", () => {
     "wrong-variable-type": BAD_VARIABLES,
     "missing-required-variable": BAD_VARIABLES,
     "entity-not-found": { cls: NotFoundError, refused: false },
-    // An identity query's null root is "not signed in": a new token
-    // wouldn't change who is asking.
-    "viewer-query-as-guest": {
-      cls: GqlAuthError,
-      reason: "auth_required",
-      refused: true,
-    },
+    // An identity query's null root is "not signed in", once a fresh token
+    // has said so too (the client never sends one with a guest's token).
+    "viewer-query-as-guest": AUTH,
     "mutation-as-guest": AUTH,
   };
 
@@ -186,13 +182,8 @@ describe("the transport cases, as probed live", () => {
 
 describe("guest and error fixtures", () => {
   it.each([
-    ["GetAccount", "GetAccount-guest", 200, { ...AUTH, refresh: undefined }],
-    [
-      "UserSubreddits",
-      "UserSubreddits-guest",
-      200,
-      { ...AUTH, refresh: undefined },
-    ],
+    ["GetAccount", "GetAccount-guest", 200, AUTH],
+    ["UserSubreddits", "UserSubreddits-guest", 200, AUTH],
     ["UpdatePostVoteState", "UpdatePostVoteState-guest", 200, AUTH],
     // NOT_AUTHENTICATED under the inbox's null root (path [root, "elements"]).
     [

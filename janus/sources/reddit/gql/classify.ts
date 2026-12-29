@@ -297,8 +297,15 @@ export function classifyGqlResponse<T>(
     if (onRoot) return fieldFailure(op.name, op.operationName, onRoot);
     // A null with nothing said about it: the op's own reading of a null
     // (a guest's `identity: null`, a thread that doesn't exist).
+    // These ops only go out with an account's token (client.ts), so nobody
+    // behind it may be about that token alone, one left in the jar. A fresh
+    // one settles it: a launch signs the account out on this answer.
     if (op.onNullRoot === "not_authenticated")
-      return { ok: false, error: refused(new GqlAuthError(op.name)) };
+      return {
+        ok: false,
+        error: refused(new GqlAuthError(op.name)),
+        refresh: "auth",
+      };
     if (op.onNullRoot === "not_found")
       return { ok: false, error: new NotFoundError() };
   }
