@@ -20,6 +20,7 @@ import { radius, useTheme, withAlpha, type Theme } from "../theme";
 import { openLink, isHttpUrl } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { playHaptic } from "../haptics";
+import { useReduceMotion } from "../motion";
 import {
   blocksOf,
   tokensOf,
@@ -179,6 +180,8 @@ function InlineEmoji({
 }) {
   // An image in a line of text doesn't follow Dynamic Type by itself.
   const { fontScale } = useWindowDimensions();
+  // Reddit's own emotes are looping GIFs.
+  const reduceMotion = useReduceMotion();
   const size = Math.round(t.type.body.fontSize * scale * (fontScale || 1));
   return (
     <ExpoImage
@@ -189,6 +192,7 @@ function InlineEmoji({
       accessibilityRole="image"
       accessibilityLabel={`${tok.content.replace(/_/g, " ")} emoji`}
       contentFit="contain"
+      autoplay={!reduceMotion}
       cachePolicy="memory-disk"
     />
   );

@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Markdown, displayUrl } from "../components/Markdown";
 import * as links from "../links";
 import { setImageViewerOpener } from "../imageViewer";
+import { __setReduceMotion } from "../motion";
 
 const styleOf = (text: string | RegExp) =>
   StyleSheet.flatten(screen.getByText(text).props.style);
@@ -147,6 +148,22 @@ describe("pictures in the text", () => {
     const inline = width();
     screen.rerender(<Markdown source={sob} />);
     expect(width()).toBeGreaterThan(inline * 1.5);
+  });
+
+  it("nothing moves under Reduce Motion, emotes included", () => {
+    __setReduceMotion(true);
+    render(
+      <Markdown
+        source={
+          "![gif](https://i.giphy.com/a.webp)\n\n![emote](https://a.com/sob.gif)"
+        }
+      />,
+    );
+    const gif = screen.getByLabelText("Open image: GIF").children[0] as any;
+    expect(gif.props.autoplay).toBe(false);
+    expect(screen.getByLabelText("sob emoji").props.autoplay).toBe(false);
+    screen.unmount();
+    __setReduceMotion(undefined);
   });
 
   it("a linked picture follows its link", () => {
