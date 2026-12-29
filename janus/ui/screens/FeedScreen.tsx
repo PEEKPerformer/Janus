@@ -48,6 +48,8 @@ import { useFeedRowActions } from "./feed/useFeedRowActions";
 import { useReelBridge } from "./feed/useReelBridge";
 import { useFailureBanner } from "./feed/useFailureBanner";
 import { useRefreshFailure } from "./feed/useRefreshFailure";
+import { useSteadyHeader } from "./feed/useSteadyHeader";
+import { useHeldNews } from "./feed/useHeldNews";
 import { FeedHeader } from "./feed/FeedHeader";
 import { FailureStrip } from "./feed/FailureStrip";
 import { PromoSlot } from "./feed/PromoSlot";
@@ -324,6 +326,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // ── List header (X3) ─────────────────────────────────────────────────────
   // Everything above the list scrolls away with it: the partial-failure
   // strip, ONE promo card, then the series/flair chips. `null` when empty.
+  // None of it may move the list while it's being read (useSteadyHeader).
   const failureStrip = failureBanner.visible ? (
     <FailureStrip
       message={failureBanner.message}
@@ -336,14 +339,15 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // "While you were away" (InboxPollerService): root feed only; it takes the
   // promo slot while it shows, so there's still one card at most.
   const inboxDigest = useInboxDigest();
+  const openDigest = (target: "inbox" | "messages") => {
+    inboxDigest?.dismissDigest();
+    navigation.navigate(target === "messages" ? "Messages" : "Inbox");
+  };
   const digestCard =
     caps.rootPromos && inboxDigest?.digest ? (
       <InboxDigestCard
         digest={inboxDigest.digest}
-        onOpen={(target) => {
-          inboxDigest.dismissDigest();
-          navigation.navigate(target === "messages" ? "Messages" : "Inbox");
-        }}
+        onOpen={openDigest}
         onDismiss={inboxDigest.dismissDigest}
       />
     ) : null;
@@ -373,22 +377,39 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         onSelect={flair.setActiveFlair}
       />
     ) : null;
+  const part = (key: string, node: React.ReactElement | null) =>
+    node && { key, node };
+  const header = useSteadyHeader(swapGate, [
+    part("failures", failureStrip),
+    part("digest", digestCard),
+    part(`promo-${promo.kind}`, promoCard),
+    part("series", seriesRow),
+    part("flair", flairRow),
+  ]);
+  // News that has to wait for the top is told in a toast meanwhile.
+  useHeldNews({
+    held: header.held,
+    failureMessage: failureBanner.message,
+    digest: inboxDigest?.digest ?? null,
+    openDigest,
+    listKey: feed.firstPageGen,
+  });
   const listHeader =
-    failureStrip || digestCard || promoCard || seriesRow || flairRow ? (
+    header.parts.length > 0 ? (
       // The grid's tiles would butt against a strip; the list's cards carry
       // their own top margin.
       <View
+        testID="feed-list-header"
+        onLayout={header.onLayout}
         style={
           view.viewMode === "gallery"
             ? { marginBottom: t.spacing.sm }
             : undefined
         }
       >
-        {failureStrip}
-        {digestCard}
-        {promoCard}
-        {seriesRow}
-        {flairRow}
+        {header.parts.map((p) => (
+          <React.Fragment key={p.key}>{p.node}</React.Fragment>
+        ))}
       </View>
     ) : null;
 

@@ -21,6 +21,10 @@ export interface FeedSwapGate {
   /** The reader just came back, or asked for fresh posts: earlier touches
    * don't count. The scroll offset does. */
   rearm: () => void;
+  /** How far the list is scrolled right now. */
+  offset: () => number;
+  /** Called each time a scrolled list arrives back at the top. */
+  onReachTop: (fn: () => void) => () => void;
 }
 
 /**
@@ -46,14 +50,27 @@ export function useFeedSwapGate(
       scrollY.current <= SWAP_TOP_SLOP,
     [],
   );
+  const topListeners = useRef(new Set<() => void>());
+  const moveTo = useCallback((y: number) => {
+    const arrived = scrollY.current > SWAP_TOP_SLOP && y <= SWAP_TOP_SLOP;
+    scrollY.current = y;
+    if (arrived) topListeners.current.forEach((fn) => fn());
+  }, []);
+  const offset = useCallback(() => scrollY.current, []);
+  const onReachTop = useCallback((fn: () => void) => {
+    topListeners.current.add(fn);
+    return () => {
+      topListeners.current.delete(fn);
+    };
+  }, []);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollY.current = e.nativeEvent.contentOffset.y;
+    moveTo(e.nativeEvent.contentOffset.y);
   }, []);
   const onTouchStart = useCallback(() => {
     touched.current = true;
   }, []);
   const reset = useCallback(() => {
-    scrollY.current = 0;
+    moveTo(0);
     touched.current = false;
   }, []);
   const rearm = useCallback(() => {
@@ -61,7 +78,15 @@ export function useFeedSwapGate(
   }, []);
   // List ⇄ gallery is a different list, mounted at its top.
   useEffect(() => reset(), [viewMode, reset]);
-  return { canSwap, onScroll, onTouchStart, reset, rearm };
+  return {
+    canSwap,
+    onScroll,
+    onTouchStart,
+    reset,
+    rearm,
+    offset,
+    onReachTop,
+  };
 }
 
 type Focusable = { isFocused?: () => boolean };
