@@ -999,7 +999,8 @@ export function ComposeScreen({ route, navigation }: Props) {
           error?.signIn && community
             ? {
                 label: "Sign in",
-                onPress: () => requestLogin(community.source),
+                onPress: () =>
+                  requestLogin(community.source, community.instance),
               }
             : error?.retry
               ? {
@@ -1232,7 +1233,9 @@ export function ComposeScreen({ route, navigation }: Props) {
               title="Sign in"
               variant="ghost"
               size="sm"
-              onPress={() => community && requestLogin(community.source)}
+              onPress={() =>
+                community && requestLogin(community.source, community.instance)
+              }
             />
           </View>
         ) : resolveError ? (

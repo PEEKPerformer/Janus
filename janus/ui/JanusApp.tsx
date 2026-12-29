@@ -1,10 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  useColorScheme,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -57,6 +52,7 @@ import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
 import { HistoryAffinityService } from "./HistoryAffinityService";
 import { UsageStatsService } from "./UsageStatsService";
 import { RedditBrowserHost } from "./RedditBrowserHost";
+import { AccountRestrictionNotice } from "./accountRestriction";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import type { AccountManager } from "../app/AccountManager";
@@ -65,6 +61,8 @@ import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider, showToast } from "./components/Toast";
 import { ReportSheetHost } from "./components/ReportSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
+import { useAppliedAppearance, useSystemScheme } from "./systemScheme";
+import { releaseSplash } from "./launchSplash";
 import { setImageViewerOpener } from "./imageViewer";
 import { trackScreen } from "../app/analytics";
 import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
@@ -77,6 +75,7 @@ import {
 import {
   hasLegacyKeychainSettings,
   hasPriorSettings,
+  readSettingsSync,
 } from "../app/settingsStore";
 import { loadAccounts } from "../app/accountStore";
 import { hasPriorUseTraces } from "../app/priorUse";
@@ -130,19 +129,13 @@ const navRef = createNavigationContainerRef<RootStackParamList>();
 
 /**
  * Renders whichever login flow was requested and feeds the result into the
- * AccountManager, which persists it as one of N accounts. Lemmy logs into the
- * focused instance (the user can switch instances inside the modal); Reddit's
- * session cookie is read back out of the jar to form the stored secret.
+ * AccountManager, which persists it as one of N accounts. Reddit's session
+ * cookie is read back out of the jar to form the stored secret. Exported for
+ * tests.
  */
-function LoginHost() {
-  const {
-    loginSource,
-    adapters,
-    manager,
-    clearLogin,
-    bumpAccountVersion,
-    changeLemmyInstance,
-  } = useAdapters();
+export function LoginHost() {
+  const { loginSource, manager, clearLogin, bumpAccountVersion } =
+    useAdapters();
 
   if (loginSource === "reddit") {
     // Adding a Reddit account (first or another): the manager empties the
@@ -170,22 +163,48 @@ function LoginHost() {
       />
     );
   }
-  if (loginSource === "lemmy") {
-    return (
-      <LemmyLoginModal
-        adapter={adapters.lemmy}
-        onClose={clearLogin}
-        onChangeInstance={changeLemmyInstance}
-        onSuccess={async (account, jwt) => {
-          await manager.onLoginSuccess(account, { source: "lemmy", jwt });
-          changeLemmyInstance(account.instance); // focus what you logged into
-          clearLogin();
-          bumpAccountVersion();
-        }}
-      />
-    );
-  }
+  if (loginSource === "lemmy") return <LemmyLoginHost />;
   return null;
+}
+
+/**
+ * The Lemmy login: on the server it was asked for, else the one you browse
+ * from. The server picked in the login stays here until the login succeeds:
+ * it goes through an adapter that is in no list (adapterForEntity), so
+ * closing the login leaves your feeds and the focused instance as they were.
+ */
+function LemmyLoginHost() {
+  const {
+    loginInstance,
+    adapters,
+    manager,
+    clearLogin,
+    bumpAccountVersion,
+    changeLemmyInstance,
+  } = useAdapters();
+  const [instance, setInstance] = useState(
+    loginInstance ?? adapters.lemmy.instance,
+  );
+  const adapter = manager.adapterForEntity({ source: "lemmy", instance });
+  return (
+    <LemmyLoginModal
+      adapter={adapter}
+      onClose={clearLogin}
+      onChangeInstance={setInstance}
+      onSuccess={async (account, jwt) => {
+        await manager.onLoginSuccess(account, { source: "lemmy", jwt });
+        changeLemmyInstance(account.instance); // focus what you logged into
+        clearLogin();
+        bumpAccountVersion();
+        showToast({
+          message: `Signed in as ${account.username}@${account.instance}`,
+          icon: "checkmark-circle",
+          tone: "success",
+          haptic: "success",
+        });
+      }}
+    />
+  );
 }
 
 /**
@@ -194,8 +213,7 @@ function LoginHost() {
  * back to guest, with a word about it and the way back in.
  */
 function SessionCheck() {
-  const { manager, bumpAccountVersion, requestLogin, changeLemmyInstance } =
-    useAdapters();
+  const { manager, bumpAccountVersion, requestLogin } = useAdapters();
   useEffect(() => {
     let live = true;
     void manager.confirmSessions().then(({ changed, ended }) => {
@@ -212,10 +230,7 @@ function SessionCheck() {
         icon: "log-out-outline",
         action: {
           label: "Sign in",
-          onPress: () => {
-            if (gone.source === "lemmy") changeLemmyInstance(gone.instance);
-            requestLogin(gone.source);
-          },
+          onPress: () => requestLogin(gone.source, gone.instance),
         },
       });
     });
@@ -270,9 +285,11 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
     }, 6000);
     return () => clearTimeout(id);
   }, []);
-  const system = useColorScheme() === "light" ? "light" : "dark";
+  const system = useSystemScheme();
   const scheme =
     settings.appearance === "system" ? system : settings.appearance;
+  // The keyboard, alerts and sheets iOS draws follow the setting as well.
+  useAppliedAppearance(settings.appearance);
 
   // Only for the pre-ready splash; everything inside ThemeProvider reads
   // useTheme() so OLED black + a custom accent are respected (X10).
@@ -331,6 +348,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
             <NavShell />
             <LoginHost />
             <SessionCheck />
+            <AccountRestrictionNotice />
             <DeepLinkHandler navRef={navRef} />
             <AiAutoMuteBridge
               onReview={() => {
@@ -399,7 +417,10 @@ function NavShell() {
       ref={navRef}
       theme={navTheme}
       initialState={navState.current}
-      onReady={reportCurrentScreen}
+      onReady={() => {
+        requestAnimationFrame(releaseSplash);
+        reportCurrentScreen();
+      }}
       onStateChange={(state) => {
         navState.current = state;
         reportCurrentScreen();
@@ -553,7 +574,12 @@ function NavShell() {
 }
 
 export function JanusRoot({ manager }: { manager: AccountManager }) {
-  const scheme = useColorScheme() ?? "dark";
+  // What's behind the splash (and shows if launching takes long) is already
+  // in the user's theme. Null before the settings were ever migrated.
+  const system = useSystemScheme();
+  const [stored] = useState(readSettingsSync);
+  const scheme =
+    !stored || stored.appearance === "system" ? system : stored.appearance;
   const [ready, setReady] = useState(false);
 
   // Restore every stored account (Reddit + each Lemmy instance) before mounting
@@ -572,13 +598,18 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
     };
   }, [manager]);
 
-  const colors = scheme === "light" ? palettes.light : palettes.dark;
-
   if (!ready) {
+    const colors = applyOverrides(
+      scheme === "light" ? palettes.light : palettes.dark,
+      scheme,
+      stored?.themeAccent,
+      stored?.oledBlack,
+    );
     return (
       <SafeAreaProvider>
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
         <View
+          testID="janus-loading"
           style={{
             flex: 1,
             backgroundColor: colors.bg,

@@ -47,7 +47,19 @@ export interface AccountRef {
   displayName?: string;
   avatarUrl?: string;
   isGuest: boolean;
+  /**
+   * Set when the source has limited the account itself, as its last answer
+   * about who this is said. Never stored: it can be lifted at any time.
+   */
+  restriction?: AccountRestriction;
 }
+
+/** A limit on the whole account: it still reads, but every write is refused. */
+export type AccountRestriction =
+  /** Until its password is reset (Reddit saw unusual activity). */
+  | { kind: "locked" }
+  /** `until` is epoch ms, absent for a suspension without an end. */
+  | { kind: "suspended"; until?: number };
 
 /** Opaque secret bundle, persisted to the device Keychain by the shell. */
 export type SecretBundle =

@@ -451,6 +451,7 @@ function CommunityDrawerImpl({
     accounts,
     accountVersion,
     requestLogin,
+    addLemmyAccount,
     adapterForEntity,
     lemmyAdapters,
     feedScope,
@@ -2298,10 +2299,14 @@ function CommunityDrawerImpl({
       <QuickSwitchSheet
         visible={switchOpen}
         onClose={() => setSwitchOpen(false)}
-        // An expired Lemmy account's row also names its server, as a second
-        // argument. requestLogin can't open on one yet; night/settings adds
-        // that. When merging it: with a server, requestLogin(s, server).
-        onAddAccount={(s) => choose(() => requestLogin(s))}
+        // An expired Lemmy account's row also names its server.
+        onAddAccount={(s, server) =>
+          choose(() =>
+            s === "lemmy" && !server
+              ? addLemmyAccount()
+              : requestLogin(s, server),
+          )
+        }
         onOpenSettings={
           onOpenSettings ? () => choose(onOpenSettings) : undefined
         }

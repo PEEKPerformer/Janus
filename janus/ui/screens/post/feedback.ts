@@ -52,11 +52,15 @@ export const toastFailed = (message: string) =>
 /** A guest tried to write: say so, with a Sign-in action (W16). */
 export const toastSignIn = (
   message: string,
-  source: SourceKind,
-  requestLogin: (s: SourceKind) => void,
+  /** Whose account it takes: the post's own server. */
+  at: { source: SourceKind; instance: string },
+  requestLogin: (s: SourceKind, instance?: string) => void,
 ) =>
   showToast({
     message,
     icon: "person-circle-outline",
-    action: { label: "Sign in", onPress: () => requestLogin(source) },
+    action: {
+      label: "Sign in",
+      onPress: () => requestLogin(at.source, at.instance),
+    },
   });

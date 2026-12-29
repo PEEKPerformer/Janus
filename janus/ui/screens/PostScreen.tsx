@@ -48,6 +48,7 @@ import {
 } from "../outboxPending";
 import { treatmentFor } from "../../app/aiLensPolicy";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw } from "../../app/settingsStore";
 import {
   initUserTags,
   getUserTag,
@@ -159,7 +160,7 @@ export function PostScreen({ route, navigation }: Props) {
     embedded = false,
     companions = NO_COMPANIONS,
   } = route.params;
-  const { adapters, adapterForEntity, requestLogin } = useAdapters();
+  const { adapters, adapterForEntity, requestLogin: openLogin } = useAdapters();
   // A post from Reddit's search page is only a title, counts and a thumbnail
   // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
   // show it in place. Offline or on failure the partial stays. A
@@ -204,6 +205,12 @@ export function PostScreen({ route, navigation }: Props) {
   }, [adapterForEntity, adapters, post.source, post.instance]);
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
+  // Every "Sign in" here is for this post, so it opens on this post's server:
+  // an account on another one can't vote or comment through this adapter.
+  const requestLogin = useCallback(
+    (source: Post["source"]) => openLogin(source, adapter.instance),
+    [openLogin, adapter.instance],
+  );
 
   // Some instances (Hexbear) disable downvotes — hide the down arrow there.
   const downvotes = useAsync(
@@ -944,7 +951,7 @@ export function PostScreen({ route, navigation }: Props) {
         post={shownPost}
         postBody={postActions.postBody}
         authorTag={authorTag}
-        blurNsfw={settings.blurNsfw}
+        blurNsfw={blursNsfw(settings)}
         blurSpoilers={settings.blurSpoilers}
         locked={locked}
         pinned={mod.postPinned}
@@ -1128,7 +1135,10 @@ export function PostScreen({ route, navigation }: Props) {
       title="No comments yet"
       detail="Sign in to start the conversation."
       icon="chatbubbles-outline"
-      action={{ label: "Sign in", onPress: () => requestLogin(post.source) }}
+      action={{
+        label: "Sign in",
+        onPress: () => requestLogin(post.source, post.instance),
+      }}
     />
   ) : (
     <EmptyView

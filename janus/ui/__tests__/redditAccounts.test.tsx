@@ -18,6 +18,11 @@ import { AccountManager } from "../../app/AccountManager";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { QuickSwitchSheet } from "../components/QuickSwitchSheet";
 import { ToastProvider } from "../components/Toast";
+import {
+  AccountRestrictionNotice,
+  restrictionLabel,
+  restrictionNotice,
+} from "../accountRestriction";
 import { AccountsPage } from "../screens/settings/AccountsPage";
 import { ComposeScreen } from "../screens/ComposeScreen";
 import { SettingsProvider } from "../SettingsContext";
@@ -187,11 +192,82 @@ describe("Settings → Accounts & Instances", () => {
       expect(manager.redditAccounts().map((r) => r.username)).toEqual([
         "night_owl_dev",
         "old_throwaway",
+        "locked_out",
       ]),
     );
 
     fireEvent.press(screen.getByLabelText("Add another Reddit account"));
     expect(requested).toBe("reddit");
+  });
+});
+
+describe("an account Reddit locked", () => {
+  it("is explained once when you browse as it, and on Settings → Accounts", async () => {
+    const manager = await demoManager();
+    await renderIn(
+      <>
+        <AccountRestrictionNotice />
+        <AccountsPage navigation={mockNavigation as any} />
+      </>,
+      manager,
+    );
+    expect(screen.queryByTestId("account-restricted")).toBeNull();
+    fireEvent.press(screen.getByTestId("account-reddit-locked_out"));
+    fireEvent.press(screen.getByLabelText("Switch to u/locked_out"));
+    // The switch, then a pause to let "Now browsing as…" be read.
+    await waitFor(
+      () =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Reddit locked u/locked_out",
+          expect.stringContaining("reset the password"),
+          expect.any(Array),
+        ),
+      { timeout: 5000 },
+    );
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("account-restricted")).toBeTruthy();
+    expect(
+      screen.getByLabelText("Reddit, u/locked_out, active, Locked by Reddit"),
+    ).toBeTruthy();
+    // Its menu has the way out.
+    fireEvent.press(screen.getByTestId("account-reddit-locked_out"));
+    expect(screen.getByLabelText("Reset password on reddit.com")).toBeTruthy();
+  });
+
+  it("a suspension says when it ends", () => {
+    expect(restrictionLabel({ kind: "suspended" })).toBe("Suspended by Reddit");
+    const until = new Date(2027, 0, 3).getTime();
+    expect(restrictionLabel({ kind: "suspended", until })).toMatch(
+      /^Suspended until .*2027/,
+    );
+    expect(
+      restrictionNotice({ kind: "suspended", until }, "bob").message,
+    ).toMatch(/2027.*refuses votes/);
+  });
+
+  it("a suspension is a toast that fits its two lines", async () => {
+    const manager = await demoManager();
+    const [first, ...rest] = manager.redditAccounts();
+    const until = new Date(2027, 8, 30).getTime();
+    jest.spyOn(manager, "redditAccounts").mockReturnValue([
+      {
+        ...first,
+        active: true,
+        username: "a_twenty_letter_name",
+        restriction: { kind: "suspended", until },
+      },
+      ...rest,
+    ]);
+    await renderIn(<AccountRestrictionNotice />, manager);
+    const toast = await screen.findByText(
+      /^Reddit suspended u\/a_twenty_letter_name until .*2027\. You can only read\.$/,
+      {},
+      { timeout: 5000 },
+    );
+    // A phone fits about 45 characters to a line at the usual text size; what
+    // is over is cut, and the end is what it means for you.
+    expect(String(toast.props.children).length).toBeLessThanOrEqual(80);
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 });
 

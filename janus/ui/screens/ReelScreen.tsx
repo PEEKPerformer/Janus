@@ -32,7 +32,11 @@ import { MEDIA_BLACK } from "../mediaColors";
 import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import type { JanusSettings } from "../../app/settingsStore";
+import {
+  blursNsfw,
+  revealsNsfwInReel,
+  type JanusSettings,
+} from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -274,11 +278,12 @@ export function ReelScreen({ route, navigation }: Props) {
     return next as Post[];
   }, [posts]);
   // Show the reveal toggle only when blur is on and there's actually NSFW here.
+  // While NSFW posts are hidden each one keeps its own tap.
   const hasNsfw = useMemo(
     () => reelPosts.some((p) => p.isNSFW || p.media.some((m) => m.isNSFW)),
     [reelPosts],
   );
-  const showRevealToggle = settings.blurNsfw && hasNsfw;
+  const showRevealToggle = settings.blurNsfw && !settings.hideNsfw && hasNsfw;
   // initialScrollIndex is read once, at mount.
   const start = useRef(
     Math.max(
@@ -986,7 +991,7 @@ function coverOf(
   slide: ReelSlide,
   settings: JanusSettings,
 ): "NSFW" | "Spoiler" | null {
-  if (slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel)
+  if (slide.isNSFW && blursNsfw(settings) && !revealsNsfwInReel(settings))
     return "NSFW";
   return slide.isSpoiler && settings.blurSpoilers ? "Spoiler" : null;
 }

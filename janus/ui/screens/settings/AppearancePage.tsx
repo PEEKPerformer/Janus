@@ -287,15 +287,17 @@ export function AppearancePage({ navigation }: SettingsPageProps) {
           onChange={(v) => set({ appearance: v })}
         />
         <AccentPicker />
-        {t.scheme === "dark" ? (
-          <ToggleRow
-            label="True black"
-            hint="Pure-black backgrounds for OLED screens."
-            value={settings.oledBlack}
-            onChange={(v) => set({ oledBlack: v })}
-            testID="toggle-oled"
-          />
-        ) : null}
+        <ToggleRow
+          label="True black"
+          hint={
+            t.scheme === "dark"
+              ? "Pure-black backgrounds for OLED screens."
+              : "Pure-black backgrounds when Janus is dark."
+          }
+          value={settings.oledBlack}
+          onChange={(v) => set({ oledBlack: v })}
+          testID="toggle-oled"
+        />
       </SettingsGroup>
 
       <SettingsGroup

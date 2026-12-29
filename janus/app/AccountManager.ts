@@ -1,6 +1,7 @@
 import type {
   SourceAdapter,
   AccountRef,
+  AccountRestriction,
   SecretBundle,
   LoginInput,
 } from "../core/adapter";
@@ -110,6 +111,8 @@ export interface RedditAccountEntry {
   active: boolean;
   /** Its stored session was refused — sign in again to use it. */
   needsSignIn: boolean;
+  /** Reddit locked or suspended it (known once it has been active here). */
+  restriction?: AccountRestriction;
 }
 
 export type RedditSwitchResult =
@@ -222,6 +225,11 @@ export class AccountManager {
   /** Serializes every Reddit session operation (switch, login, removal). */
   private redditOp: Promise<unknown> = Promise.resolve();
   private redditSwapping = 0;
+  /**
+   * Reddit accounts it has locked or suspended, by lowercase id, as each
+   * one's last identity answer said. This session only: it can be lifted.
+   */
+  private restrictions = new Map<string, AccountRestriction>();
   /** The account to put back if an "add account" login is cancelled. */
   private loginReturnTo: string | null = null;
 
@@ -456,8 +464,11 @@ export class AccountManager {
         );
         if (!adapter) return;
         const before = adapter.account;
+        const limit = this.restrictions.get(before.id.toLowerCase());
         await confirm().catch(() => {});
         const after = adapter.account;
+        if (this.restrictions.get(after.id.toLowerCase()) !== limit)
+          changed = true;
         if (
           before.id === after.id &&
           before.avatarUrl === after.avatarUrl &&
@@ -490,6 +501,7 @@ export class AccountManager {
     try {
       const who = await adapter.confirmSession();
       over = who.isGuest || !sameId(who.username, acc.ref.username);
+      if (!over) this.noteRestriction(who);
     } catch (e) {
       over = isRedditSignedOut(e);
       if (!over) return; // couldn't ask: nothing learned
@@ -566,6 +578,7 @@ export class AccountManager {
         await this.endRedditSession(acc);
         return;
       }
+      this.noteRestriction(account);
       // Reddit renews the cookie as it's used; keep the newest one stored,
       // so a later switch or reinstall doesn't put an old one back.
       await this.redditJar?.save(acc.ref.username).catch(() => null);
@@ -857,11 +870,32 @@ export class AccountManager {
       return;
     }
     this.ensureLemmy(account.instance);
+    await this.dropReplacedLemmy(account);
     await upsertAccount({ ref: account, secret });
     await addBrowseInstance(account.instance);
     // What was read there as a guest says you follow nothing and voted on
     // nothing.
     invalidateViewerCaches();
+  }
+
+  /**
+   * One account per instance: forget the one this sign-in replaces. Left
+   * stored, both would sign in at the next launch and the older one could
+   * win.
+   */
+  private async dropReplacedLemmy(account: AccountRef): Promise<void> {
+    const stored = await loadAccounts().catch(() => [] as StoredAccount[]);
+    for (const { ref } of stored) {
+      if (
+        ref.source !== "lemmy" ||
+        !sameId(ref.instance, account.instance) ||
+        sameId(ref.id, account.id)
+      )
+        continue;
+      await removeAccount(ref.id);
+      invalidateAccountCaches(ref.id);
+      dropOutboxForAccount(ref.id);
+    }
   }
 
   /**
@@ -907,6 +941,7 @@ export class AccountManager {
       addedAt: a.addedAt ?? 0,
       active: liveId !== null && sameId(a.ref.id, liveId),
       needsSignIn: !!a.needsSignIn,
+      restriction: this.restrictions.get(a.ref.id.toLowerCase()),
     }));
     if (live && liveId && !list.some((e) => e.active))
       list.push({
@@ -953,6 +988,11 @@ export class AccountManager {
     }
   }
 
+  private noteRestriction({ id, restriction }: AccountRef): void {
+    if (restriction) this.restrictions.set(id.toLowerCase(), restriction);
+    else this.restrictions.delete(id.toLowerCase());
+  }
+
   private async persistActiveReddit(id: string | null): Promise<void> {
     if (this.ephemeral) return;
     await saveActiveRedditId(id).catch(() => {});
@@ -960,7 +1000,7 @@ export class AccountManager {
 
   /** Store (or refresh) a signed-in Reddit account and make it the active one. */
   private async rememberReddit(
-    account: AccountRef,
+    { restriction: _, ...account }: AccountRef,
     secret: SecretBundle,
   ): Promise<void> {
     const i = this.redditStored.findIndex((a) => sameId(a.ref.id, account.id));
@@ -1099,6 +1139,7 @@ export class AccountManager {
           const now = await lease.run(() => adapter.restore(target.secret));
           if (now.isGuest || !sameId(now.username, target.ref.username))
             outcome = "expired";
+          else this.noteRestriction(now);
         } catch (e) {
           // Reddit is there but no route would say whose session this is:
           // it's the one stored for this account, so go by that.
@@ -1190,6 +1231,7 @@ export class AccountManager {
               : secret;
           this.loginReturnTo = null;
           await this.rememberReddit(account, stored);
+          this.noteRestriction(account);
           invalidateViewerCaches();
           return account;
         } finally {

@@ -251,7 +251,7 @@ function unreadOf(page: Page<Notification>): Page<Notification> {
   return items.length > 0 ? { ...page, items } : { items };
 }
 
-function redditUser(username: string): AccountRef {
+function redditUser({ username, restriction }: RedditIdentity): AccountRef {
   return {
     id: buildId({
       source: "reddit",
@@ -263,6 +263,7 @@ function redditUser(username: string): AccountRef {
     instance: REDDIT_INSTANCE,
     username,
     isGuest: false,
+    ...(restriction ? { restriction } : null),
   };
 }
 
@@ -1805,7 +1806,7 @@ export class RedditAdapter implements SourceAdapter {
       throw e;
     });
     this.auth = me.modhash ? { modhash: me.modhash } : {};
-    this.account = redditUser(me.username);
+    this.account = redditUser(me);
     const sessionCookie = web?.capturedCookie ?? "";
     return {
       account: this.account,
@@ -1828,7 +1829,7 @@ export class RedditAdapter implements SourceAdapter {
     this.forgetModhashLookup();
     const me = await this.identify(lease);
     if (me.modhash) this.auth = { modhash: me.modhash };
-    this.account = redditUser(me.username);
+    this.account = redditUser(me);
     return this.account;
   }
 
@@ -1842,7 +1843,7 @@ export class RedditAdapter implements SourceAdapter {
     const me = await this.identify();
     if (this.account === account && me.modhash)
       this.auth = { modhash: me.modhash };
-    return redditUser(me.username);
+    return redditUser(me);
   }
 
   /**
@@ -1873,7 +1874,11 @@ export class RedditAdapter implements SourceAdapter {
               postMeta: () => undefined,
             }),
           );
-          return { username: me.username, accountId: me.accountId };
+          return {
+            username: me.username,
+            accountId: me.accountId,
+            restriction: me.restriction,
+          };
         }),
       json: async () => {
         const me = parseUserMe(

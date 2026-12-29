@@ -1,4 +1,5 @@
 import React from "react";
+import { Appearance, StyleSheet } from "react-native";
 import { render, screen, waitFor } from "@testing-library/react-native";
 
 import { AccountManager } from "../../app/AccountManager";
@@ -9,7 +10,12 @@ import {
   getFirstRun,
   shouldShowOnboarding,
 } from "../../app/firstRun";
-import { hasPriorSettings, migrateSettings } from "../../app/settingsStore";
+import {
+  hasPriorSettings,
+  migrateSettings,
+  updateSettings,
+} from "../../app/settingsStore";
+import { __resetAppearance } from "../systemScheme";
 import { makeMockAdapter } from "./testUtils";
 import { COMMENTS_CACHE } from "../../app/contentCaches";
 import { markHintSeen } from "../../app/hints";
@@ -39,6 +45,12 @@ jest.mock("../../sources/reddit/RedditCookies", () => ({
 // eslint-disable-next-line import/first
 import { JanusRoot, prepareLaunch } from "../JanusApp";
 
+const mockHideSplash = jest.fn(async () => {});
+jest.mock("expo-splash-screen", () => ({
+  preventAutoHideAsync: async () => true,
+  hideAsync: () => mockHideSplash(),
+}));
+
 const mockKeychain = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async (k: string) => mockKeychain.get(k) ?? null),
@@ -64,6 +76,7 @@ function makeManager() {
 beforeEach(() => {
   mockKeychain.clear();
   __resetFirstRunForTests();
+  __resetAppearance();
 });
 
 describe("prepareLaunch — evidence before migrations", () => {
@@ -173,6 +186,40 @@ describe("prepareLaunch — evidence before migrations", () => {
         },
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("JanusRoot while accounts load", () => {
+  it("waits in the user's own theme, not iOS's", async () => {
+    await migrateSettings();
+    // A light phone (jest's default), Janus set to true black.
+    await updateSettings({ appearance: "dark", oledBlack: true });
+    const manager = {
+      init: () => new Promise<void>(() => {}),
+    } as never as AccountManager;
+    render(<JanusRoot manager={manager} />);
+    const waiting = screen.getByTestId("janus-loading");
+    expect(StyleSheet.flatten(waiting.props.style).backgroundColor).toBe(
+      "#000000",
+    );
+  });
+
+  it("takes the splash down once the first screen is up, not before", async () => {
+    mockHideSplash.mockClear();
+    await migrateSettings();
+    render(<JanusRoot manager={makeManager()} />);
+    expect(mockHideSplash).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText("feed-screen")).toBeTruthy());
+    await waitFor(() => expect(mockHideSplash).toHaveBeenCalled());
+  });
+
+  it("forces the window's scheme so the keyboard and alerts follow", async () => {
+    const set = jest.spyOn(Appearance, "setColorScheme").mockReturnValue();
+    await migrateSettings();
+    await updateSettings({ appearance: "dark" });
+    render(<JanusRoot manager={makeManager()} />);
+    await waitFor(() => expect(set).toHaveBeenCalledWith("dark"));
+    set.mockRestore();
   });
 });
 

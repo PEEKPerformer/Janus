@@ -65,7 +65,7 @@ export function useCommentActions({
   /** Settings → archive recovery acknowledged (skips the consent prompt). */
   archiveRecovery: boolean;
   enableArchiveRecovery: () => void;
-  requestLogin: (s: SourceKind) => void;
+  requestLogin: (s: SourceKind, instance?: string) => void;
 }) {
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
@@ -91,7 +91,7 @@ export function useCommentActions({
   const vote = useCallback(
     (comment: Comment, next: Vote) => {
       if (guest) {
-        toastSignIn("Sign in to vote", post.source, requestLogin);
+        toastSignIn("Sign in to vote", post, requestLogin);
         return;
       }
       if (archived) {
@@ -144,7 +144,7 @@ export function useCommentActions({
           }
           setVotes((prev) => new Map(prev).set(comment.id, out.agreed));
           if (e instanceof NotAuthenticatedError)
-            toastSignIn("Sign in to vote", post.source, requestLogin);
+            toastSignIn("Sign in to vote", post, requestLogin);
           else toastFailed("Couldn't vote — try again");
         },
       );
@@ -170,7 +170,7 @@ export function useCommentActions({
   const toggleSave = useCallback(
     (comment: Comment) => {
       if (guest) {
-        toastSignIn("Sign in to save", post.source, requestLogin);
+        toastSignIn("Sign in to save", post, requestLogin);
         return;
       }
       if (isOffline()) {

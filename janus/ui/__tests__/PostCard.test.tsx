@@ -779,6 +779,14 @@ describe("PostCard: spoilers and NSFW", () => {
     const nsfw = show({ ...link, isNSFW: true });
     expect(blur()).toBeGreaterThan(0);
     nsfw.unmount();
+    // Hidden from feeds, but this one turned up somewhere (a profile, Saved):
+    // Blur NSFW being off mustn't leave it sharp.
+    const hidden = show({ ...link, isNSFW: true }, undefined, {
+      hideNsfw: true,
+      blurNsfw: false,
+    });
+    expect(blur()).toBeGreaterThan(0);
+    hidden.unmount();
     show(link);
     expect(blur()).toBe(0);
   });

@@ -6,6 +6,7 @@ import {
   SessionSwitchError,
   isConnectivityError,
 } from "../../core/errors";
+import type { AccountRestriction } from "../../core/adapter";
 
 /**
  * Whose session is in the cookie jar? Asked at sign-in, at launch and on an
@@ -29,6 +30,8 @@ export interface RedditIdentity {
   modhash?: string;
   /** `t2_…`, when the route says. */
   accountId?: string;
+  /** Said alongside; it has no part in deciding who is signed in. */
+  restriction?: AccountRestriction;
 }
 
 /** What the signed-in web page itself said about its account (sign-in only). */

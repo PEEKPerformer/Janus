@@ -5,6 +5,7 @@ import { SettingsScreen } from "../screens/SettingsScreen";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { renderWithAdapters, mockNavigation } from "./testUtils";
+import { setPangramState } from "../../app/pangramModel";
 import * as aiLensService from "../../app/aiLensService";
 
 async function renderRoot() {
@@ -21,6 +22,7 @@ async function renderRoot() {
 beforeEach(() => {
   mockNavigation.navigate.mockClear();
   mockNavigation.goBack.mockClear();
+  mockNavigation.addListener.mockClear();
 });
 
 describe("SettingsScreen (root)", () => {
@@ -94,6 +96,40 @@ describe("SettingsScreen (root)", () => {
       page: "appearance",
       highlight: "True black",
     });
+  });
+
+  it("opens Plane Mode at the row a result names, and says it's there", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "cellular");
+    expect(screen.getByText("Plane Mode")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("settings-result-plane.cellular"));
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("PlaneMode", {
+      highlight: "Refresh on cellular",
+    });
+  });
+
+  it("points at a row by the name its page gives it", async () => {
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "reset swi");
+    fireEvent.press(screen.getByLabelText("Reset swipe actions"));
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("SettingsPage", {
+      page: "gestures",
+      highlight: "Reset to defaults",
+    });
+  });
+
+  it("drops AI Lens's rows when you come back from deleting its model", async () => {
+    setPangramState({ phase: "downloaded" });
+    await renderRoot();
+    fireEvent.changeText(screen.getByLabelText("Search settings"), "model");
+    expect(screen.getByLabelText("Delete model from device")).toBeTruthy();
+    setPangramState({ phase: "none" });
+    act(() => {
+      for (const [event, run] of mockNavigation.addListener.mock
+        .calls as unknown as [string, () => void][])
+        if (event === "focus") run();
+    });
+    expect(screen.queryByLabelText("Delete model from device")).toBeNull();
   });
 
   it("says so when nothing matches, and clears", async () => {

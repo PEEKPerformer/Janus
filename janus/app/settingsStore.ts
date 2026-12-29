@@ -197,6 +197,20 @@ export interface JanusSettings {
   filters: PostFilters;
 }
 
+/**
+ * Whether NSFW media is covered until tapped. Hiding NSFW posts implies it:
+ * they only leave feeds, and one can still turn up on a profile, in Saved or
+ * behind a link.
+ */
+export const blursNsfw = (
+  s: Pick<JanusSettings, "blurNsfw" | "hideNsfw">,
+): boolean => s.blurNsfw || s.hideNsfw;
+
+/** Whether the full-screen gallery skips that cover (never while hiding). */
+export const revealsNsfwInReel = (
+  s: Pick<JanusSettings, "revealNsfwInReel" | "hideNsfw">,
+): boolean => s.revealNsfwInReel && !s.hideNsfw;
+
 /** Hydra-style comment defaults: right votes, left replies / collapses. */
 export const DEFAULT_COMMENT_SWIPE: CommentSwipeConfig = {
   rightShort: "upvote",

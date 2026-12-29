@@ -197,7 +197,7 @@ export function AiAutoMutePage({ navigation }: SettingsPageProps) {
   const confirmResetAllow = () =>
     Alert.alert(
       "Reset the allowlist?",
-      "Everyone on it can be auto-muted again if AI Lens strikes them twice more. Nobody is muted by this.",
+      `Everyone on it can be auto-muted again after ${strikes} new strikes. Nobody is muted by this.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Reset", style: "destructive", onPress: clearAllowlist },

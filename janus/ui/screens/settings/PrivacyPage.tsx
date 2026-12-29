@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Alert } from "react-native";
 import { Image } from "expo-image";
 
@@ -12,6 +12,11 @@ import {
   ToggleRow,
 } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
+import {
+  browsingBytes,
+  confirmClearBrowsing,
+} from "../../confirmClearBrowsing";
+import { formatBytes } from "../../../app/packPlanner";
 import { resetHints } from "../../../app/hints";
 import { resetFirstRun } from "../../../app/firstRun";
 import { clearLearnedHistory } from "../../../app/historyAffinity";
@@ -73,6 +78,7 @@ export function confirmClearLearnedHistory(accountIds: string[]): void {
 export function PrivacyPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   const accountIds = (useOptionalAdapters()?.accounts ?? []).map((a) => a.id);
+  const [browsing, setBrowsing] = useState(browsingBytes);
 
   const setArchive = (mode: ArchiveMode) => {
     if (mode === "ask") set({ archiveRecovery: false });
@@ -135,7 +141,7 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
         />
         <NavRow
           title="Your Janus"
-          subtitle="All-time stats, kept on this device"
+          subtitle="How far you've scrolled, and other all-time stats"
           icon="stats-chart-outline"
           onPress={() => navigation.navigate("Stats")}
         />
@@ -188,6 +194,17 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
             navigation.navigate("Onboarding");
           }}
           testID="show-welcome-again"
+        />
+        <ActionRow
+          title="Clear cached browsing data"
+          subtitle="Saved copies of feeds, threads, profiles and your inbox"
+          value={`~${formatBytes(browsing)}`}
+          icon="trash-outline"
+          destructive
+          onPress={() =>
+            confirmClearBrowsing(() => setBrowsing(browsingBytes()))
+          }
+          testID="clear-browsing"
         />
         <ActionRow
           title="Clear image cache"

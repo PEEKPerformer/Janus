@@ -582,6 +582,84 @@ describe("scope: saved posts, paging, feed-cache seeding", () => {
     ]);
   });
 
+  it("reads on past posts the filters hide, so the pack still gets its count", async () => {
+    let n = 0;
+    // Every other post is hidden.
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async (_q: unknown, page: { limit: number }) => ({
+        items: Array.from({ length: page.limit }, () => rPost(`p${n++}`)),
+        nextCursor: `t3_${n}`,
+      })),
+    });
+    const odd = (p: Post) => Number(p.id.split(":p").pop()) % 2 === 1;
+    const page = await fetchPostsUpTo(reddit, {}, 30, undefined, odd);
+    expect(page.items).toHaveLength(30);
+    expect(page.items.some(odd)).toBe(false);
+    // One full page, then make-up pages of a sensible size.
+    expect(reddit.getFeed.mock.calls.map((c: any[]) => c[1].limit)).toEqual([
+      30, 25, 25,
+    ]);
+    // The cursor continues what was read, hidden posts included.
+    expect(page.raw).toHaveLength(80);
+    expect(page.nextCursor).toBe("t3_80");
+  });
+
+  it("gives up on a listing the filters hide whole, after a few pages", async () => {
+    const reddit = adapter("reddit", {
+      getFeed: jest.fn(async () => ({
+        items: Array.from({ length: 25 }, (_, i) => rPost(`x${i}`)),
+        nextCursor: "t3_more",
+      })),
+    });
+    const page = await fetchPostsUpTo(reddit, {}, 25, undefined, () => true);
+    expect(page.items).toEqual([]);
+    expect(reddit.getFeed).toHaveBeenCalledTimes(4);
+  });
+
+  it("filters the home feed and communities, never your own picks, and caches the page unfiltered", async () => {
+    await addReadLater(rPost("rl", { title: "hide me" }));
+    const reddit = adapter("reddit", {
+      getPost: jest.fn(async () => rPost("rl", { title: "hide me" })),
+      getFeed: jest.fn(async (q: { communityId?: string }) => ({
+        items: q.communityId
+          ? [rPost("c1"), rPost("c2", { title: "hide me" })]
+          : [rPost("f1", { title: "hide me" }), rPost("f2")],
+      })),
+    });
+    const community = "reddit:www.reddit.com:community:pics";
+    const asked: boolean[] = [];
+    await runPack(
+      {
+        readLater: true,
+        series: false,
+        feedSnapshot: true,
+        communities: [{ id: community, handle: "r/pics" }],
+      },
+      deps(reddit, adapter("lemmy"), {
+        accountIds: ["reddit:x:user:me"],
+        feedSortFor: async () => "new",
+        exclude: (p: Post, where: { pickedCommunity: boolean }) => {
+          asked.push(where.pickedCommunity);
+          return p.title === "hide me";
+        },
+      }),
+    );
+    expect(
+      listPackedItems()
+        .map((r) => r.id.split(":").pop())
+        .sort(),
+    ).toEqual(["c1", "f2", "rl"]);
+    expect(asked).toEqual([true, true, false, false]);
+    const key = communityFeedCacheKey({
+      accountIds: ["reddit:x:user:me"],
+      communityId: community,
+      sort: "new",
+    });
+    expect(
+      FEED_CACHE.read<{ items: Post[] }>(key, 1_000, 1)?.value.items,
+    ).toHaveLength(2);
+  });
+
   it("seeds a packed community's page 1 into the feed cache under the community screen's key", async () => {
     const reddit = adapter("reddit", {
       getFeed: jest

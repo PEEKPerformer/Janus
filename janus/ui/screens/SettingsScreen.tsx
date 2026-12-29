@@ -16,6 +16,8 @@ import { JText } from "../components/JText";
 import { NavRow, ToggleRow } from "../components/SettingRows";
 import {
   SETTINGS_PAGES,
+  entryHighlight,
+  entryIcon,
   entryLocation,
   searchSettings,
   type SettingsIndexEntry,
@@ -43,6 +45,7 @@ import {
   versionLabel,
 } from "./settings/options";
 import { accountHandle } from "./settings/AccountsPage";
+import { restrictionLabel } from "../accountRestriction";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
 
@@ -56,7 +59,7 @@ export function SettingsScreen({ navigation }: Props) {
   const t = useTheme();
   const nav = navigation as unknown as SettingsNav;
   const { settings, set } = useSettings();
-  const { accounts, lemmyAdapters, groups } = useAdapters();
+  const { accounts, redditAccounts, lemmyAdapters, groups } = useAdapters();
   const [query, setQuery] = useState("");
   // AI Lens / Plane Mode keep their own MMKV prefs; re-read on every return.
   const [focusTick, setFocusTick] = useState(0);
@@ -80,7 +83,8 @@ export function SettingsScreen({ navigation }: Props) {
       : null;
   }, [focusTick]);
 
-  const results = useMemo(() => searchSettings(query), [query]);
+  // Again on every return: AI Lens's rows come and go with its model.
+  const results = useMemo(() => searchSettings(query), [query, focusTick]);
   // VoiceOver: speak the result count once typing pauses (A29).
   const trimmed = query.trim();
   useAnnounce(
@@ -99,9 +103,12 @@ export function SettingsScreen({ navigation }: Props) {
     [],
   );
   const openEntry = (e: SettingsIndexEntry) => {
-    if (e.route) navigation.navigate(e.route);
+    const highlight = entryHighlight(e);
+    if (e.route === "AiLens" || e.route === "PlaneMode")
+      navigation.navigate(e.route, { highlight });
+    else if (e.route) navigation.navigate(e.route);
     else if (e.page !== "root")
-      openSettingsPage(nav, e.page, undefined, e.label);
+      openSettingsPage(nav, e.page, undefined, highlight);
   };
 
   const f = settings.filters;
@@ -111,11 +118,14 @@ export function SettingsScreen({ navigation }: Props) {
     accounts.length === 0
       ? "Not signed in"
       : accounts.map(accountHandle).join(", ");
-  const accountSubtitle = `${accounts.length} ${
-    accounts.length === 1 ? "account" : "accounts"
-  } · ${lemmyAdapters.length} Lemmy ${
-    lemmyAdapters.length === 1 ? "instance" : "instances"
-  }`;
+  const limited = redditAccounts.find((r) => r.active && r.restriction);
+  const accountSubtitle = limited?.restriction
+    ? `u/${limited.username}: ${restrictionLabel(limited.restriction)}`
+    : `${accounts.length} ${
+        accounts.length === 1 ? "account" : "accounts"
+      } · ${lemmyAdapters.length} Lemmy ${
+        lemmyAdapters.length === 1 ? "instance" : "instances"
+      }`;
   const sensitiveValue = settings.hideNsfw
     ? "NSFW hidden"
     : settings.blurNsfw
@@ -215,12 +225,10 @@ export function SettingsScreen({ navigation }: Props) {
                 <ListRow
                   key={e.id}
                   title={e.label}
-                  subtitle={e.route ? undefined : entryLocation(e)}
-                  icon={
-                    e.page === "root"
-                      ? "settings-outline"
-                      : SETTINGS_PAGES[e.page].icon
+                  subtitle={
+                    entryLocation(e) === e.label ? undefined : entryLocation(e)
                   }
+                  icon={entryIcon(e)}
                   accessory="chevron"
                   onPress={() => openEntry(e)}
                   testID={`settings-result-${e.id}`}

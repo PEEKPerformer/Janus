@@ -29,6 +29,7 @@ import {
 import type { Post, MediaItem } from "../../core/model";
 import { radius, useTheme } from "../theme";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw, revealsNsfwInReel } from "../../app/settingsStore";
 import { isHttpUrl } from "../links";
 import { spokenQuantity } from "../format";
 import { a11yActionProps } from "../a11y";
@@ -342,7 +343,7 @@ export function GalleryGrid({
     [onLongPressPost],
   );
 
-  const blurNsfw = settings.blurNsfw && !settings.revealNsfwInReel;
+  const blurNsfw = blursNsfw(settings) && !revealsNsfwInReel(settings);
   const blurSpoilers = settings.blurSpoilers;
   const isObscured = (c: GalleryCell) =>
     (c.post.isNSFW && blurNsfw) || (c.post.isSpoiler && blurSpoilers);

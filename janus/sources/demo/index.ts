@@ -18,6 +18,7 @@ import { createMMKV } from "react-native-mmkv";
 import type {
   SourceAdapter,
   AccountRef,
+  AccountRestriction,
   FeedQuery,
   LoginChallenge,
   LoginInput,
@@ -63,6 +64,11 @@ import { setAiLensPolicy } from "../../app/aiLensPolicy";
 import { setPangramState } from "../../app/pangramModel";
 import { MANIFEST } from "../../app/pangramGraphAsset";
 import { FEED_FRESH_MS, setFeedReturnMs } from "../../app/feedCache";
+import {
+  flushThreadSeries,
+  followSeries,
+  initThreadSeries,
+} from "../../app/threadSeries";
 import {
   initThreadVisits,
   recordVisit,
@@ -1214,6 +1220,7 @@ class DemoAdapter implements SourceAdapter {
         instance: this.instance,
         username: secret.sessionCookie,
         isGuest: false,
+        restriction: DEMO_RESTRICTIONS[secret.sessionCookie],
       };
     }
     return this.account;
@@ -1814,7 +1821,16 @@ class DemoAdapter implements SourceAdapter {
  * fixtures are written as, a second healthy one, and one whose session the
  * demo jar "lost" — switching to it exercises the expired-session fallback.
  */
-const DEMO_REDDIT_USERNAMES = ["demo_reader", "night_owl_dev", "old_throwaway"];
+const DEMO_REDDIT_USERNAMES = [
+  "demo_reader",
+  "night_owl_dev",
+  "old_throwaway",
+  "locked_out",
+];
+/** Reddit has limited this one: switching to it shows what the app says then. */
+const DEMO_RESTRICTIONS: Record<string, AccountRestriction> = {
+  locked_out: { kind: "locked" },
+};
 const DEMO_EXPIRED_REDDIT = new Set(["old_throwaway"]);
 
 export function demoRedditAccounts(): {
@@ -1947,4 +1963,14 @@ export async function seedDemoState(): Promise<void> {
   seedVisit(DEMO_REDDIT_POSTS[1], DEMO_REDDIT_POSTS[1].commentCount - 164);
   seedVisit(DEMO_LEMMY_POSTS[2], DEMO_LEMMY_POSTS[2].commentCount - 54);
   await flushThreadVisits();
+
+  // The Briefing: a followed megathread with news, and one whose editions
+  // have stopped (a card with nothing to open, only to unfollow).
+  await initThreadSeries();
+  followSeries(DEMO_LEMMY_POSTS[0], NOW - 1 * DAY);
+  followSeries(
+    { ...DEMO_LEMMY_POSTS[0], title: "Weekly Good News Thread" },
+    NOW - 2 * DAY,
+  );
+  await flushThreadSeries();
 }

@@ -108,6 +108,41 @@ describe("gqlAccount", () => {
     await expectSignedOut(gqlAccount(lapsed), "Your Reddit session expired.");
   });
 
+  it("says when the account is locked or suspended (synthetic)", async () => {
+    const answer = async (flags: object) => {
+      const ctx = signedIn({
+        GetAccount: {
+          body: {
+            data: {
+              identity: {
+                redditor: { id: "t2_abc123", name: "someone" },
+                ...flags,
+              },
+            },
+          },
+        },
+      });
+      const { username, restriction } = await gqlAccount(ctx);
+      // Whatever it says, this is still who is signed in.
+      expect(username).toBe("someone");
+      return restriction;
+    };
+    expect(await answer({ isSuspended: false })).toBeUndefined();
+    // A lock comes with isSuspended too; the lock is what can be fixed.
+    expect(
+      await answer({ isForcePasswordReset: true, isSuspended: true }),
+    ).toEqual({ kind: "locked" });
+    expect(
+      await answer({
+        isSuspended: true,
+        suspensionExpiresAt: "2027-01-03T00:00:00.000000+0000",
+      }),
+    ).toEqual({ kind: "suspended", until: Date.UTC(2027, 0, 3) });
+    expect(
+      await answer({ isSuspended: true, suspensionExpiresAt: null }),
+    ).toEqual({ kind: "suspended" });
+  });
+
   it("won't take an identity without an account name (synthetic)", async () => {
     for (const redditor of [null, { id: "t2_abc123" }]) {
       const ctx = signedIn({ GetAccount: me(redditor) });

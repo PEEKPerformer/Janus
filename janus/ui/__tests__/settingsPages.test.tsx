@@ -26,6 +26,13 @@ import {
   PREVIEW_POST,
 } from "../screens/settings/AppearancePage";
 import { FeedPage } from "../screens/settings/FeedPage";
+import { MediaPage } from "../screens/settings/MediaPage";
+import { COMMENTS_CACHE } from "../../app/contentCaches";
+import {
+  clearOutbox,
+  enqueueVote,
+  setOutboxAccountResolver,
+} from "../../app/outbox";
 import { GroupsPage } from "../screens/settings/GroupsPage";
 import {
   GroupDetailPage,
@@ -33,6 +40,7 @@ import {
   withMember,
 } from "../screens/settings/GroupDetailPage";
 import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
+import { buildId } from "../../core/ids";
 import type { Community, Post } from "../../core/model";
 import { hidePosts, isPostHidden } from "../../app/viewerPosts";
 import type { SourceAdapter } from "../../core/adapter";
@@ -231,6 +239,39 @@ describe("Accounts & Instances", () => {
     expect(screen.getByLabelText("Sign in")).toBeTruthy();
     const remove = screen.getByLabelText("Remove instance");
     expect(remove.props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("signing out of Lemmy says what stays and what queued actions go", async () => {
+    const alice = {
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "user",
+        nativeId: "1",
+      }),
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "alice",
+      isGuest: false,
+    };
+    setOutboxAccountResolver(() => ({ id: alice.id, label: "alice" }));
+    enqueueVote("lemmy:lemmy.world:post:1", 1 as never);
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({ lemmy: { account: alice } }),
+    );
+    try {
+      await renderPage(<AccountsPage navigation={nav} />, { manager });
+      fireEvent.press(screen.getByLabelText("lemmy.world, signed in as alice"));
+      fireEvent.press(screen.getByLabelText("Sign out alice"));
+      const [title, body] = alertSpy.mock.calls.at(-1)!;
+      expect(title).toBe("Sign out of alice@lemmy.world?");
+      expect(body).toBe(
+        "lemmy.world stays in your list, and you read it as a guest. 1 queued action for it will be discarded.",
+      );
+    } finally {
+      setOutboxAccountResolver(null);
+      clearOutbox();
+    }
   });
 
   it("rejects an address that isn't a host without a request", async () => {
@@ -457,6 +498,35 @@ describe("Privacy & Data", () => {
   });
 });
 
+describe("Privacy & Data: storage", () => {
+  it("clears cached browsing data, with its size, after asking", async () => {
+    COMMENTS_CACHE.write("lemmy:lemmy:1:Hot", { items: [] }, Date.now());
+    await renderPage(<PrivacyPage navigation={nav} />);
+    const row = screen.getByTestId("clear-browsing");
+    expect(row.props.accessibilityValue.text).toMatch(/^~/);
+    fireEvent.press(row);
+    expect(COMMENTS_CACHE.keys()).toContain("lemmy:lemmy:1:Hot");
+    await pressAlertButton("Clear");
+    expect(COMMENTS_CACHE.keys()).not.toContain("lemmy:lemmy:1:Hot");
+    expect(screen.getByText("Cached browsing data cleared")).toBeTruthy();
+  });
+});
+
+describe("Media & Links", () => {
+  it("keeps both link options in place, greying the one that doesn't apply", async () => {
+    await renderPage(<MediaPage navigation={nav} />);
+    const reader = () =>
+      screen.getByRole("switch", { name: "Reader mode" }).props
+        .accessibilityState.disabled;
+    const browser = () =>
+      screen.getByRole("button", { name: "Browser app" }).props
+        .accessibilityState.disabled;
+    expect([!!reader(), !!browser()]).toEqual([false, true]);
+    fireEvent.press(screen.getByLabelText("Open links in: Browser"));
+    expect([!!reader(), !!browser()]).toEqual([true, false]);
+  });
+});
+
 describe("Privacy & Data: learned history for Frequent", () => {
   const me = {
     id: "reddit:www.reddit.com:user:me",
@@ -520,17 +590,21 @@ describe("Privacy & Data: learned history for Frequent", () => {
 });
 
 describe("Sensitive Content", () => {
-  it("disables blur/reveal while NSFW is hidden (S21)", async () => {
+  it("settles blur/reveal while NSFW is hidden (S21)", async () => {
     await renderPage(<SensitivePage navigation={nav} />, {
-      settings: { hideNsfw: true },
+      settings: { hideNsfw: true, blurNsfw: false, revealNsfwInReel: true },
     });
     const blur = screen.getByRole("switch", { name: "Blur NSFW" });
-    expect(blur.props.accessibilityState.disabled).toBe(true);
+    // Shown as they act: what still turns up is blurred, tap by tap.
+    expect(blur.props.accessibilityState).toMatchObject({
+      disabled: true,
+      checked: true,
+    });
     expect(
       screen.getByRole("switch", { name: "Reveal NSFW in gallery" }).props
-        .accessibilityState.disabled,
-    ).toBe(true);
-    expect(screen.getByText(/blurring doesn't apply/)).toBeTruthy();
+        .accessibilityState,
+    ).toMatchObject({ disabled: true, checked: false });
+    expect(screen.getByText(/it's blurred until you tap it/)).toBeTruthy();
   });
 });
 
@@ -572,6 +646,15 @@ describe("Appearance", () => {
       expect.any(String),
     );
     expect(current.themeAccent).toBe("#e1a100");
+  });
+
+  it("offers True black in light mode too, for when it's dark", async () => {
+    await renderPage(<AppearancePage navigation={nav} />, {
+      settings: { appearance: "light" },
+    });
+    expect(screen.getByText(/when Janus is dark/)).toBeTruthy();
+    fireEvent.press(screen.getByRole("switch", { name: "True black" }));
+    expect(current.oledBlack).toBe(true);
   });
 
   it("steps text size through the seven stops and sets the feed view", async () => {
@@ -633,11 +716,16 @@ describe("Feed", () => {
     ).toBe(true);
   });
 
-  it("labels launch-only defaults as such (S5)", async () => {
+  it("says when each default takes effect (S5)", async () => {
     await renderPage(<FeedPage navigation={nav} />);
     expect(screen.getByLabelText("Start on")).toBeTruthy();
     expect(
-      screen.getByText(/take effect the next time Janus launches/),
+      screen.getByText(
+        /Default sort and Default Top range apply to the next feed you open/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Start on take effect the next time Janus launches/),
     ).toBeTruthy();
   });
 });

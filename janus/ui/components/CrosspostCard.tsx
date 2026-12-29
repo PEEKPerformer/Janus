@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { radius, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw } from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -33,7 +34,7 @@ export function CrosspostCard({
   const { settings } = useSettings();
   // Same rule as the feed card: NSFW/spoiler thumbnails blur per Settings.
   const obscured =
-    (post.isNSFW && settings.blurNsfw) ||
+    (post.isNSFW && blursNsfw(settings)) ||
     (post.isSpoiler && settings.blurSpoilers);
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
