@@ -8,7 +8,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../theme";
+import { readableOn, useTheme } from "../theme";
 import { Vote } from "../../core/vote";
 import { DEFAULT_THRESHOLDS } from "../swipeVote";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../app/settingsStore";
 import { SPRING, rubberBand } from "../motion";
 import { playHaptic } from "../haptics";
+import { Icon } from "./Icon";
 
 // Horizontal travel before the swipe claims the gesture. Because this runs on
 // react-native-gesture-handler, once the swipe activates it OWNS the touch — the
@@ -28,6 +29,11 @@ const MAX_TRAVEL = t2 + 36;
 // Extra give past MAX_TRAVEL, heavily damped — the row gets "heavy" rather than
 // sliding free, signalling you've armed the strongest action.
 const RUBBER_GIVE = 80;
+// The backing is fully there once the row has moved this far; at rest it's
+// invisible, so it never shows around a card's rounded corners.
+const BACKING_IN = 16;
+// An icon that isn't armed yet waits at this size, then springs to full.
+const UNARMED_SCALE = 0.75;
 
 /** Any slot action: the feed's (vote/save) plus the comment-only ones. */
 export type RowSwipeAction = CommentSwipeActionId;
@@ -80,6 +86,10 @@ export function tierAction(
  *    continues your throw instead of restarting.
  * The action commits only on release past a real threshold; a short drag snaps
  * back and does nothing.
+ *
+ * What's uncovered says which: a neutral backing with the first action's icon
+ * from the start of the drag, flooded with that action's colour (orange up,
+ * blue down) the moment letting go would do it.
  */
 export function SwipeableVoteRow({
   children,
@@ -89,6 +99,7 @@ export function SwipeableVoteRow({
   config = DEFAULT_SWIPE,
   haptics = true,
   edgeBackInset = 0,
+  backing,
   onUpvote,
   onDownvote,
   onSave,
@@ -108,6 +119,8 @@ export function SwipeableVoteRow({
    * (the feed, which has no back gesture).
    */
   edgeBackInset?: number;
+  /** The row's own margins and corners, so the backing matches a card. */
+  backing?: { horizontal: number; vertical: number; radius: number };
   onUpvote?: () => void;
   onDownvote?: () => void;
   onSave?: () => void;
@@ -119,7 +132,9 @@ export function SwipeableVoteRow({
   // pan worklet can debounce tier crossings without a JS round-trip per frame.
   const translateX = useSharedValue(0);
   const armedTier = useSharedValue(0);
+  const iconScale = useSharedValue(UNARMED_SCALE);
   const [armed, setArmed] = useState<RowSwipeAction>("none");
+  // The side being uncovered: 1 = left (dragging right), -1 = right.
   const [dir, setDir] = useState(0);
 
   // tier sentinel → the action that tier would commit, honouring the user's slot
@@ -127,17 +142,24 @@ export function SwipeableVoteRow({
   const tierToAction = (tier: number): RowSwipeAction =>
     tierAction(tier, config, allowDownvote);
 
-  // Runs on the JS thread when a new tier arms (or disarms): reveal the icon and
-  // fire the escalating haptic at the moment of the crossing.
-  const onTierChange = (tier: number) => {
-    setDir(tier > 0 ? 1 : tier < 0 ? -1 : 0);
-    setArmed(tierToAction(tier));
-    if (tier !== 0)
+  // Runs on the JS thread when a new tier arms (or disarms): colour the backing
+  // and fire the escalating haptic at the moment of the crossing. A slot set
+  // to nothing arms nothing: no colour, no tick.
+  const onTierChange = (tier: number, side: number) => {
+    const action = tierToAction(tier);
+    setDir(side);
+    setArmed(action);
+    iconScale.value = withSpring(
+      action === "none" ? UNARMED_SCALE : 1,
+      SPRING.snappy,
+    );
+    if (action !== "none")
       playHaptic(Math.abs(tier) === 2 ? "medium" : "selection", haptics);
   };
   const resetReveal = () => {
     setArmed("none");
     setDir(0);
+    iconScale.value = UNARMED_SCALE;
   };
   const commit = (dx: number) => {
     const action = tierToAction(swipeTier(dx));
@@ -148,7 +170,10 @@ export function SwipeableVoteRow({
     onAction?.(action);
   };
 
+  // Which side was last reported, so turning back mid-drag swaps the icon.
+  const shownSide = useSharedValue(0);
   let pan = Gesture.Pan()
+    .withTestId("swipe-row")
     .activeOffsetX([-ACTIVATE_X, ACTIVATE_X])
     .onUpdate((e) => {
       const x = e.translationX;
@@ -166,27 +191,41 @@ export function SwipeableVoteRow({
       else if (x >= t1) tier = 1;
       else if (x <= -t2) tier = -2;
       else if (x <= -t1) tier = -1;
-      if (tier !== armedTier.value) {
+      const side = x > 0 ? 1 : x < 0 ? -1 : 0;
+      if (tier !== armedTier.value || side !== shownSide.value) {
         armedTier.value = tier;
-        runOnJS(onTierChange)(tier);
+        shownSide.value = side;
+        runOnJS(onTierChange)(tier, side);
       }
     })
-    .onEnd((e) => {
-      runOnJS(commit)(e.translationX);
+    .onEnd((e, finished) => {
+      // Cancelled (a call, a notification pulled down) isn't letting go.
+      if (finished) runOnJS(commit)(e.translationX);
       // Reset the tier here (not via a reaction) so the snap-back spring crossing
       // thresholds on its way home doesn't re-fire haptics.
       armedTier.value = 0;
-      runOnJS(resetReveal)();
-      translateX.value = withSpring(0, {
-        ...SPRING.snappy,
-        velocity: e.velocityX,
-      });
+      shownSide.value = 0;
+      // The colour stays until the row is home: it's what just happened.
+      translateX.value = withSpring(
+        0,
+        { ...SPRING.snappy, velocity: e.velocityX },
+        (home) => {
+          if (home) runOnJS(resetReveal)();
+        },
+      );
     });
   // Leave the OS back-swipe zone untouched on pushed screens.
   if (edgeBackInset > 0) pan = pan.hitSlop({ left: -edgeBackInset });
 
   const cardStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
+  }));
+
+  const backingStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.abs(translateX.value) / BACKING_IN),
+  }));
+  const iconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.value }],
   }));
 
   if (!enabled) return <>{children}</>;
@@ -200,43 +239,56 @@ export function SwipeableVoteRow({
     return "arrow-up";
   };
   // Same tokens as VoteControl so the swipe and the buttons agree: upvote warm
-  // (orange), downvote cool (blue), save the app accent.
-  const colorFor = (a: RowSwipeAction): string =>
-    a === "downvote"
-      ? t.colors.downvoteText
-      : a === "upvote"
-        ? t.colors.upvoteText
-        : a === "none"
-          ? t.colors.textTertiary
-          : t.colors.accentText;
-  const showLeft = dir > 0;
-  const showRight = dir < 0;
+  // (orange), downvote cool (blue), the rest the app accent.
+  const fillFor = (a: RowSwipeAction): string =>
+    a === "none"
+      ? t.colors.cardPressed
+      : a === "downvote"
+        ? t.colors.downvote
+        : a === "upvote"
+          ? t.colors.upvote
+          : t.colors.accentActive;
+  // Before anything arms, the icon is the first thing this side can do.
+  const next =
+    armed !== "none" || dir === 0
+      ? armed
+      : tierToAction(dir) !== "none"
+        ? tierToAction(dir)
+        : tierToAction(2 * dir);
+  const fill = fillFor(armed);
 
   return (
     <View>
-      {/* Action reveal sits behind the card. */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={styles.bg}>
-          <View style={styles.side}>
-            {showLeft && armed !== "none" ? (
-              <Ionicons
-                name={iconFor(armed)}
-                size={22}
-                color={colorFor(armed)}
-              />
-            ) : null}
-          </View>
-          <View style={[styles.side, styles.right]}>
-            {showRight && armed !== "none" ? (
-              <Ionicons
-                name={iconFor(armed)}
-                size={22}
-                color={colorFor(armed)}
-              />
-            ) : null}
-          </View>
-        </View>
-      </View>
+      {/* What the row uncovers. */}
+      <Animated.View
+        style={[
+          styles.backing,
+          {
+            backgroundColor: fill,
+            left: backing?.horizontal ?? 0,
+            right: backing?.horizontal ?? 0,
+            top: backing?.vertical ?? 0,
+            bottom: backing?.vertical ?? 0,
+            borderRadius: backing?.radius ?? 0,
+            justifyContent: dir < 0 ? "flex-end" : "flex-start",
+          },
+          backingStyle,
+        ]}
+        pointerEvents="none"
+        testID="swipe-backing"
+      >
+        {next !== "none" ? (
+          <Animated.View style={iconStyle} testID={`swipe-icon-${next}`}>
+            <Icon
+              name={iconFor(next)}
+              size={t.iconSize.lg}
+              color={
+                armed === "none" ? t.colors.textTertiary : readableOn(fill)
+              }
+            />
+          </Animated.View>
+        ) : null}
+      </Animated.View>
       <GestureDetector gesture={pan}>
         <Animated.View style={cardStyle}>{children}</Animated.View>
       </GestureDetector>
@@ -245,12 +297,10 @@ export function SwipeableVoteRow({
 }
 
 const styles = StyleSheet.create({
-  bg: {
-    flex: 1,
+  backing: {
+    position: "absolute",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    paddingHorizontal: 24,
   },
-  side: { paddingHorizontal: 28, justifyContent: "center" },
-  right: { alignItems: "flex-end" },
 });
