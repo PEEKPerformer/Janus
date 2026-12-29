@@ -1,4 +1,5 @@
-import { getCommunitySort } from "./communityPrefs";
+import { getCommunityPostSort, getCommunitySort } from "./communityPrefs";
+import type { TimeWindow } from "../core/capabilities";
 
 /**
  * Comment-sort resolution, shared between PostScreen and the plane-mode
@@ -69,4 +70,21 @@ export async function resolveFeedSort(opts: {
     /* fall through */
   }
   return fallback;
+}
+
+/**
+ * The time range that goes with {@link resolveFeedSort} when the sort is a
+ * windowed one: the range last picked in this community, else undefined (the
+ * caller falls back to Settings' default, as the screen does).
+ */
+export async function resolveFeedWindow(opts: {
+  communityId: string;
+  rememberCommunitySort: boolean;
+}): Promise<TimeWindow | undefined> {
+  if (!opts.rememberCommunitySort) return undefined;
+  try {
+    return (await getCommunityPostSort(opts.communityId)).window;
+  } catch {
+    return undefined;
+  }
 }

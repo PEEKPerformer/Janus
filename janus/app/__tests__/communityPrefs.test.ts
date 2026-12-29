@@ -1,16 +1,20 @@
 import * as SecureStore from "expo-secure-store";
 import {
   __resetCommunityPrefs,
+  getCommunityPostSort,
   getCommunitySort,
   getCommunityView,
   markGalleryOffered,
+  peekCommunityPostSort,
   peekCommunityView,
   peekGalleryOffered,
   preloadCommunityPrefs,
+  setCommunityPostSort,
   setCommunitySort,
   setCommunityView,
   wasGalleryOffered,
 } from "../communityPrefs";
+import { resolveFeedWindow } from "../commentSortResolve";
 
 const KEY = "janus.communitySort.v1";
 
@@ -61,6 +65,39 @@ describe("communityPrefs view + galleryOffered", () => {
       JSON.stringify({ c1: { view: "grid" } }),
     );
     expect(await getCommunityView("c1")).toBeUndefined();
+  });
+});
+
+describe("communityPrefs post sort + time range", () => {
+  const id = "lemmy:lemmy.world:community:31";
+  it("remembers the range with the sort, and keeps it through an unwindowed one", async () => {
+    expect(peekCommunityPostSort(id)).toBeNull(); // not read yet
+    await setCommunityPostSort(id, "top", "all");
+    expect(peekCommunityPostSort(id)).toEqual({ sort: "top", window: "all" });
+    await setCommunityPostSort(id, "hot");
+    __resetCommunityPrefs();
+    expect(await getCommunityPostSort(id)).toEqual({
+      sort: "hot",
+      window: "all",
+    });
+    expect(
+      await resolveFeedWindow({ communityId: id, rememberCommunitySort: true }),
+    ).toBe("all");
+    expect(
+      await resolveFeedWindow({
+        communityId: id,
+        rememberCommunitySort: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("ignores a range it doesn't know", async () => {
+    await SecureStore.setItemAsync(
+      KEY,
+      JSON.stringify({ [id]: { post: "top", postWindow: "fortnight" } }),
+    );
+    __resetCommunityPrefs();
+    expect(await getCommunityPostSort(id)).toEqual({ sort: "top" });
   });
 });
 

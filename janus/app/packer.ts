@@ -252,11 +252,13 @@ export interface PackDeps {
     communityId: string,
   ) => Promise<string>;
   /**
-   * The Top/Controversial window a feed opens with (Settings' default — the
-   * screen's `topWindow` seed). A windowed community sort fetches and seeds
-   * under it, so the seeded page sits at the key the screen reads.
+   * The Top/Controversial window a feed opens with (Settings' default). A
+   * windowed community sort fetches and seeds under it, so the seeded page
+   * sits at the key the screen reads.
    */
   topTimeWindow?: TimeWindow;
+  /** The window remembered for a community; it beats `topTimeWindow`. */
+  feedWindowFor?: (communityId: string) => Promise<TimeWindow | undefined>;
   /** Signed-in account ids — set to seed the page-1 feed cache. */
   accountIds?: readonly string[];
   /** Posts per source in the feed snapshot. */
@@ -694,12 +696,14 @@ async function collectTargets(
           (await deps.feedSortFor?.(adapter, c.id).catch(() => "")) ||
           adapter.capabilities.sorts.feed[0]?.id;
         // Top/Controversial compose with a window (useFeedSort parity: the
-        // screen seeds it from Settings). Without it the fetch and the seeded
-        // key would both miss what the screen asks for.
+        // community's remembered one, else Settings'). Without it the fetch
+        // and the seeded key would both miss what the screen asks for.
         const timeWindow = adapter.capabilities.sorts.feed.find(
           (s) => s.id === sort,
         )?.needsTimeWindow
-          ? (deps.topTimeWindow ?? "day")
+          ? ((await deps.feedWindowFor?.(c.id).catch(() => undefined)) ??
+            deps.topTimeWindow ??
+            "day")
           : undefined;
         const listings = scope.sort
           ? packListings(scope.sort)

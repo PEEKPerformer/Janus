@@ -34,7 +34,11 @@ import {
   isPackingNow,
   waitForPackIdle,
 } from "../app/packLock";
-import { resolveCommentSort, resolveFeedSort } from "../app/commentSortResolve";
+import {
+  resolveCommentSort,
+  resolveFeedSort,
+  resolveFeedWindow,
+} from "../app/commentSortResolve";
 import { aiLensStatus } from "../app/aiLensService";
 import { aiQueue, createLaneJudge } from "../app/aiLensQueue";
 import { noteAiVerdict, type AiStrikeSubject } from "../app/aiLensAutoMute";
@@ -133,6 +137,11 @@ export function buildPackDeps(
         rememberCommunitySort: settings.rememberCommunitySort,
       }),
     topTimeWindow: settings.topTimeWindow,
+    feedWindowFor: (communityId) =>
+      resolveFeedWindow({
+        communityId,
+        rememberCommunitySort: settings.rememberCommunitySort,
+      }),
     // Fallback only (storeImage wins): disk-only prefetch, so a 1 GB pack
     // never decodes hundreds of stills into RAM.
     prefetchImage: (url) => Image.prefetch(url, { cachePolicy: "disk" }),
