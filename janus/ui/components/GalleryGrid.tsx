@@ -49,6 +49,7 @@ import {
 import { subscribeReelActive } from "../reelSession";
 import { DURATION, useReduceMotion } from "../motion";
 import { SILENT_MIXING, useReelOpen } from "../mediaAudio";
+import { useMediaFocused } from "../mediaStage";
 import { useLowPowerMode } from "../useLowPowerMode";
 import {
   autoPreviewAllowed,
@@ -329,7 +330,10 @@ export function GalleryGrid({
   // --- Live previews: which on-screen cells animate.
   const reduceMotion = useReduceMotion();
   const lowPower = useLowPowerMode();
-  const reelOpen = useReelOpen();
+  // Another screen in front of the grid counts as the Reel does: with a post
+  // opened from the Reel, the grid is two screens down.
+  const covered = !useMediaFocused();
+  const reelOpen = useReelOpen() || covered;
   const gate = {
     reduceMotion,
     lowPower,

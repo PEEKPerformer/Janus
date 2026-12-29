@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { NavigationContext } from "@react-navigation/native";
 import { GalleryGrid, galleryCells } from "../components/GalleryGrid";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
@@ -344,6 +345,28 @@ describe("GalleryGrid live previews", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("stands down while any screen covers it (a post opened from the Reel)", () => {
+    const on: Record<string, () => void> = {};
+    const nav = {
+      isFocused: () => true,
+      addListener: (e: string, fn: () => void) => {
+        on[e] = fn;
+        return () => {};
+      },
+    };
+    render(
+      <NavigationContext.Provider value={nav as never}>
+        {grid(gifs.slice(0, 1))}
+      </NavigationContext.Provider>,
+    );
+    showOnScreen(gifs.slice(0, 1));
+    expect(previews()).toHaveLength(1);
+    act(() => on.blur());
+    expect(previews()).toEqual([]);
+    act(() => on.focus());
+    expect(previews()).toHaveLength(1);
   });
 
   it("VoiceOver: says GIF/video, and Play/Pause preview toggles the cell", () => {

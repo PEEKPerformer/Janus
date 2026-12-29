@@ -33,6 +33,7 @@ import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
 import { NewPostsPill } from "./NewPostsPill";
 import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
+import { ListStageContext, useListStage } from "../../mediaStage";
 import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
 
@@ -317,7 +318,9 @@ export function FeedList({
     (e) => e.post.id,
     (e) => notePostsSeen(e.post.source),
   );
-  return (
+  // Clips pause when their card scrolls away (ui/mediaStage.ts).
+  const stage = useListStage(rows.entries, (e: FeedEntry) => e.post.id);
+  const list = (
     <FlashList
       data={rows.entries}
       keyExtractor={(e) => e.post.id}
@@ -357,6 +360,7 @@ export function FeedList({
       scrollEventThrottle={odometer.scrollEventThrottle}
       viewabilityConfig={SEEN_VIEWABILITY}
       onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
+      viewabilityConfigCallbackPairs={stage.pairs}
       refreshing={feed.refreshing}
       onRefresh={feed.refresh}
       contentContainerStyle={{
@@ -366,6 +370,9 @@ export function FeedList({
       }}
       ListFooterComponent={footer}
     />
+  );
+  return (
+    <ListStageContext.Provider value={stage}>{list}</ListStageContext.Provider>
   );
 }
 

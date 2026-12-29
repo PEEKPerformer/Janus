@@ -108,6 +108,7 @@ export function PostMedia({
     return (
       <View style={{ marginTop: t.spacing.md }}>
         <InlineVideo
+          key={post.id}
           uri={videoUri}
           poster={imageUri ?? video?.thumbnailUrl}
           aspectRatio={video?.aspectRatio ?? 1.4}

@@ -808,6 +808,9 @@ export const PostCard = React.memo(function PostCard({
       {isVideo ? (
         <View style={{ marginTop: t.spacing.md }}>
           <InlineVideo
+            // Lists recycle cards: "playing" belongs to the post, not the row.
+            key={post.id}
+            itemId={post.id}
             uri={videoUri!}
             poster={videoPoster}
             aspectRatio={clampRatio(video?.aspectRatio)}
