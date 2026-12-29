@@ -8,13 +8,14 @@ import type {
   CommunityRule,
   Multireddit,
   PostFlairChoice,
+  PostRequirements,
 } from "../core/model";
 import type { JanusId } from "../core/ids";
 
 /**
  * Disk caches for the slow-changing community data used while WRITING:
  * community rules (compose rules row, report sheet, About), Reddit post flairs
- * (compose flair chips), the signed-in user's multireddits (drawer section +
+ * (compose flair sheet), what a community asks of a new post, the signed-in user's multireddits (drawer section +
  * "Add to multireddit" picker), and the cross-instance community resolution
  * the composer does when posting to a remote Lemmy community from your home
  * account. All stale-while-revalidate:
@@ -40,10 +41,12 @@ const DAY = 24 * 60 * MINUTE;
 export const RULES_FRESH_MS = DAY;
 export const FLAIRS_FRESH_MS = DAY;
 /**
- * An empty flair list is also what the adapter returns when the request
- * FAILED (it swallows 403s/network errors), so "none" re-checks sooner.
+ * "No flair" re-checks sooner: a community that turns flair on usually
+ * insists on it too, and an empty list hides the row it's picked from.
  */
 export const EMPTY_FLAIRS_FRESH_MS = 60 * MINUTE;
+/** What a community asks of a post: mods change it, but rarely. */
+export const REQUIREMENTS_FRESH_MS = 6 * 60 * MINUTE;
 /**
  * Multireddits paint from cache for a day, but revalidate in the background
  * once older than this (edits made on reddit.com still show up quickly).
@@ -64,6 +67,13 @@ const acct = (accountId: string) => accountId.toLowerCase();
 
 export function flairsKey(accountId: string, communityId: string): string {
   return `flairs:${acct(accountId)}:${communityIconKey(communityId)}`;
+}
+/** Per account: a moderator may be excused from what members must do. */
+export function requirementsKey(
+  accountId: string,
+  communityId: string,
+): string {
+  return `requirements:${acct(accountId)}:${communityIconKey(communityId)}`;
 }
 export function multisKey(accountId: string): string {
   return `multis:${acct(accountId)}`;
@@ -176,7 +186,7 @@ export function invalidateExtras(key: string): void {
 }
 
 /**
- * Drop every account-scoped entry (flairs, multireddits) for `accountId` —
+ * Drop every account-scoped entry (flairs, requirements, multireddits) for `accountId` —
  * call on sign-out / account removal. O(1): entries written before now read
  * as misses.
  */
@@ -186,9 +196,12 @@ export function invalidateCommunityExtrasForAccount(
 ): void {
   COMMUNITY_EXTRAS_CACHE.write(epochKey(accountId), now + 1, now);
   // Orphan this account's in-flight fetches so they can't write back.
-  const flairPrefix = `flairs:${acct(accountId)}:`;
+  const mine = [
+    `flairs:${acct(accountId)}:`,
+    `requirements:${acct(accountId)}:`,
+  ];
   for (const key of [...inflight.keys()]) {
-    if (key.startsWith(flairPrefix)) invalidateExtras(key);
+    if (mine.some((prefix) => key.startsWith(prefix))) invalidateExtras(key);
   }
   invalidateExtras(multisKey(accountId));
 }
@@ -212,7 +225,10 @@ type Adapter = Pick<SourceAdapter, "account"> &
   Partial<
     Pick<
       SourceAdapter,
-      "getCommunityRules" | "getPostFlairs" | "getMultireddits"
+      | "getCommunityRules"
+      | "getPostFlairs"
+      | "getPostRequirements"
+      | "getMultireddits"
     >
   >;
 
@@ -267,6 +283,39 @@ export function loadPostFlairs(
   return loadExtras(
     flairsSpec(adapter.account.id, communityId),
     () => adapter.getPostFlairs!(communityId),
+    opts,
+  );
+}
+
+export function requirementsSpec(
+  accountId: string,
+  communityId: string,
+): Spec<PostRequirements | null> {
+  return {
+    key: requirementsKey(accountId, communityId),
+    accountId,
+    freshMs: REQUIREMENTS_FRESH_MS,
+  };
+}
+
+export function peekPostRequirements(
+  adapter: Adapter,
+  communityId: string,
+): PostRequirements | undefined {
+  const hit = peekExtras(requirementsSpec(adapter.account.id, communityId));
+  return hit?.value ?? undefined;
+}
+
+/** Null when the source asks nothing of a post, or didn't say. */
+export function loadPostRequirements(
+  adapter: Adapter,
+  communityId: JanusId,
+  opts?: { onRefresh?: (v: PostRequirements | null) => void },
+): Promise<PostRequirements | null> {
+  if (!adapter.getPostRequirements) return Promise.resolve(null);
+  return loadExtras(
+    requirementsSpec(adapter.account.id, communityId),
+    () => adapter.getPostRequirements!(communityId),
     opts,
   );
 }

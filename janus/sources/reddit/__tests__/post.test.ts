@@ -24,6 +24,12 @@ describe("mapPost", () => {
     expect(post.interactionStatus).toBeNull();
   });
 
+  it("keeps the upvote ratio when the listing has one", () => {
+    const data = { ...selfChild.data, upvote_ratio: 0.93 };
+    expect(mapPost({ data }).upvoteRatio).toBe(0.93);
+    expect(mapPost(selfChild).upvoteRatio).toBeUndefined();
+  });
+
   it("extracts a preview image with source + resolution variants", () => {
     const post = mapPost(imageChild);
     expect(post.saved).toBe(true);

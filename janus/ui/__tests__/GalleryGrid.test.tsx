@@ -136,9 +136,16 @@ describe("GalleryGrid", () => {
     expect(screen.getByLabelText(/^NSFW image post: Spicy/)).toBeTruthy();
     expect(screen.getByText("NSFW")).toBeTruthy();
     first.unmount();
-    renderGrid({ posts: [nsfwPost] }, { blurNsfw: false });
+    const off = renderGrid({ posts: [nsfwPost] }, { blurNsfw: false });
     expect(screen.getByLabelText(/^image post: Spicy/)).toBeTruthy();
     expect(screen.queryByText("NSFW")).toBeNull();
+    off.unmount();
+    // Hide NSFW covers what still turns up, whatever the other two say.
+    renderGrid(
+      { posts: [nsfwPost] },
+      { hideNsfw: true, blurNsfw: false, revealNsfwInReel: true },
+    );
+    expect(screen.getByLabelText(/^NSFW image post: Spicy/)).toBeTruthy();
   });
 
   it("an obscured cell gets no (unblurred) placeholder", () => {

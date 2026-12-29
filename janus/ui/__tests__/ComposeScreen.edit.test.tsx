@@ -24,10 +24,9 @@ import { listPostDrafts, savePostDraft } from "../../app/drafts";
 import { onPostEdited } from "../postEdits";
 
 jest.mock("../imagePicker", () => ({
-  pickLibraryImage: jest.fn(async () => ({
-    kind: "picked",
-    file: { uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg" },
-  })),
+  pickLibraryImages: jest.fn(async () => [
+    { uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg" },
+  ]),
 }));
 
 function me(source: "reddit" | "lemmy"): AccountRef {
@@ -307,7 +306,7 @@ describe("ComposeScreen image alt text (W14)", () => {
     });
     await screen.findByTestId("posting-as");
     fireEvent.press(screen.getByLabelText("Image post"));
-    fireEvent.press(screen.getByLabelText("Choose image"));
+    fireEvent.press(screen.getByLabelText("Choose images"));
     fireEvent.press(await screen.findByTestId("image-alt-button"));
     fireEvent.changeText(
       await screen.findByTestId("alt-text-input"),

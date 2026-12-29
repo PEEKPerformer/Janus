@@ -18,6 +18,7 @@ import { createMMKV } from "react-native-mmkv";
 import type {
   SourceAdapter,
   AccountRef,
+  AccountRestriction,
   FeedQuery,
   LoginChallenge,
   LoginInput,
@@ -32,6 +33,7 @@ import type {
   ReportOptions,
   InboxView,
   UnreadCounts,
+  UploadedImage,
 } from "../../core/adapter";
 import type {
   Post,
@@ -47,6 +49,7 @@ import type {
   AuthorRef,
   CommunityRule,
   PostFlairChoice,
+  PostRequirements,
 } from "../../core/model";
 import { buildId, dedupKey, parseId, type JanusId } from "../../core/ids";
 import { NetworkError } from "../../core/errors";
@@ -61,6 +64,11 @@ import { setAiLensPolicy } from "../../app/aiLensPolicy";
 import { setPangramState } from "../../app/pangramModel";
 import { MANIFEST } from "../../app/pangramGraphAsset";
 import { FEED_FRESH_MS, setFeedReturnMs } from "../../app/feedCache";
+import {
+  flushThreadSeries,
+  followSeries,
+  initThreadSeries,
+} from "../../app/threadSeries";
 import {
   initThreadVisits,
   recordVisit,
@@ -160,6 +168,7 @@ function demoPost(f: Fix): Post {
     createdAt: NOW - f.ageMs,
     score: f.score,
     scoreHidden: false,
+    upvoteRatio: 0.9 + (f.comments % 10) / 100,
     userVote: Vote.None,
     commentCount: f.comments,
     saved: false,
@@ -615,6 +624,34 @@ export const DEMO_LEMMY_POSTS: Post[] = [
       },
     ],
   }),
+  // An article, with what its page says it is.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9042",
+      title: "There's a squid with elbows, and hardly anyone has met one",
+      community: "science",
+      author: "curious_penguin",
+      ageMs: 6.9 * HOUR,
+      score: 211,
+      comments: 17,
+      externalLink: "https://en.wikipedia.org/wiki/Bigfin_squid",
+      media: [
+        {
+          kind: "link",
+          url: "https://en.wikipedia.org/wiki/Bigfin_squid",
+          thumbnailUrl: pic("bigfin", 640, 480),
+          isNSFW: false,
+        },
+      ],
+    }),
+    openGraph: {
+      title: "Bigfin squid",
+      description:
+        "Bigfin squids are a group of rarely seen deep-sea squid with very long arms held at a bend.",
+    },
+  },
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",
@@ -718,6 +755,11 @@ const FORMAT_COMMENTS: Record<string, { author: string; body: string }[]> = {
       author: "daily_lurker",
       body: `Emoji in a line ![blob](${pic("blob", 96, 96)} "emoji blob") and a picture that isn't there:\n\n![Missing](https://example.com/missing.png)`,
     },
+  ],
+  // The icebergs, in !science: two comments that are gone, with who took them.
+  "9005": [
+    { author: "two_faced_fan", body: "[removed]" },
+    { author: "touched_grass_once", body: "[deleted]" },
   ],
 };
 
@@ -1038,10 +1080,41 @@ export const DEMO_RULES: CommunityRule[] = [
 ];
 
 const DEMO_FLAIRS: PostFlairChoice[] = [
-  { id: "discussion", text: "Discussion" },
-  { id: "question", text: "Question" },
+  { id: "discussion", text: "Discussion", backgroundColor: "#0079D3" },
+  { id: "question", text: "Question", backgroundColor: "#46D160" },
   { id: "meta", text: "Meta" },
 ];
+/** Enough of them for the flair sheet to show its search. */
+const DEMO_TOPICS: PostFlairChoice[] = [
+  "Ancient history",
+  "Animals",
+  "Architecture",
+  "Astronomy",
+  "Biology",
+  "Chemistry",
+  "Computing",
+  "Engineering",
+  "Food & drink",
+  "Geography",
+  "Language",
+  "Mythology",
+  "Music",
+  "Sport",
+].map((topic, i) => ({
+  id: `topic-${i}`,
+  text: topic,
+  backgroundColor: ["#FF66AC", "#0079D3", "#2EE619", "#FFB000"][i % 4],
+}));
+/**
+ * What the demo's Reddit communities ask of a new post. The rest ask
+ * nothing. r/todayilearned wants a flair, r/hiking takes four images at
+ * most, and r/news takes no text and no galleries.
+ */
+const DEMO_REQUIREMENTS: Record<string, Partial<PostRequirements>> = {
+  todayilearned: { flairRequired: true },
+  hiking: { maxImages: 4 },
+  news: { body: "not_allowed", maxImages: 1 },
+};
 
 let uploadSeq = 0;
 let writeSeq = 0;
@@ -1150,6 +1223,7 @@ class DemoAdapter implements SourceAdapter {
         instance: this.instance,
         username: secret.sessionCookie,
         isGuest: false,
+        restriction: DEMO_RESTRICTIONS[secret.sessionCookie],
       };
     }
     return this.account;
@@ -1296,8 +1370,19 @@ class DemoAdapter implements SourceAdapter {
     await wait(150);
     return DEMO_RULES;
   }
-  async getPostFlairs(): Promise<PostFlairChoice[]> {
-    return this.source === "reddit" ? DEMO_FLAIRS : [];
+  async getPostFlairs(id: JanusId): Promise<PostFlairChoice[]> {
+    if (this.source !== "reddit") return [];
+    return parseId(id).nativeId === "todayilearned" ? DEMO_TOPICS : DEMO_FLAIRS;
+  }
+  async getPostRequirements(id: JanusId): Promise<PostRequirements | null> {
+    if (this.source !== "reddit") return null;
+    return {
+      flairRequired: false,
+      body: "optional",
+      maxImages: 20,
+      minGalleryImages: 2,
+      ...DEMO_REQUIREMENTS[parseId(id).nativeId],
+    };
   }
 
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
@@ -1339,30 +1424,35 @@ class DemoAdapter implements SourceAdapter {
       body: input.markdown,
       externalLink: input.kind === "link" ? input.url : undefined,
     });
-    // Compose hands the uploaded image over as `url` (Lemmy) or `imageRef`.
-    const imageUrl =
-      input.kind === "image" ? (input.imageRef ?? input.url) : undefined;
-    const image = imageUrl
-      ? [
-          {
-            kind: "image" as const,
-            url: imageUrl,
-            thumbnailUrl: imageUrl,
-            width: 1200,
-            height: 900,
-            aspectRatio: 4 / 3,
-            isNSFW: !!input.nsfw,
-            altText: input.altText,
-          },
-        ]
-      : post.media;
+    const pictures =
+      input.kind !== "image"
+        ? []
+        : (input.gallery ?? [{ url: input.url ?? input.imageRef ?? "" }]);
+    const media: MediaItem[] = pictures.map(({ url, caption }) => ({
+      kind: pictures.length > 1 ? ("gallery" as const) : ("image" as const),
+      url,
+      thumbnailUrl: url,
+      width: 1200,
+      height: 900,
+      aspectRatio: 4 / 3,
+      isNSFW: !!input.nsfw,
+      caption,
+      alt: input.altText,
+    }));
+    const flair = (await this.getPostFlairs(input.communityId)).find(
+      (f) => f.id === input.flairId,
+    );
     const created: Post = {
       ...post,
       createdAt: Date.now(), // fixtures age from module load; this is new
       isNSFW: !!input.nsfw,
       isSpoiler: !!input.spoiler,
-      media: image,
-      thumbnail: image[0],
+      media,
+      thumbnail: media[0],
+      flair: flair && {
+        text: flair.text,
+        backgroundColor: flair.backgroundColor,
+      },
       userVote: Vote.Up,
     };
     this.ownPosts.unshift(created);
@@ -1486,9 +1576,7 @@ class DemoAdapter implements SourceAdapter {
       );
   }
 
-  async uploadImage(
-    _file: JanusFile,
-  ): Promise<{ url: string; deleteToken?: string }> {
+  async uploadImage(_file: JanusFile): Promise<UploadedImage> {
     await wait(DEMO_UPLOAD_MS);
     maybeFail("upload");
     const n = ++uploadSeq;
@@ -1496,6 +1584,7 @@ class DemoAdapter implements SourceAdapter {
       url: pic(`janus-upload-${n}`, 1200, 900),
       // Lemmy (pict-rs) uploads can be deleted again before posting.
       deleteToken: this.source === "lemmy" ? `demo-delete-${n}` : undefined,
+      mediaId: this.source === "reddit" ? `demo-media-${n}` : undefined,
     };
   }
   async deleteImage(): Promise<void> {}
@@ -1735,7 +1824,16 @@ class DemoAdapter implements SourceAdapter {
  * fixtures are written as, a second healthy one, and one whose session the
  * demo jar "lost" — switching to it exercises the expired-session fallback.
  */
-const DEMO_REDDIT_USERNAMES = ["demo_reader", "night_owl_dev", "old_throwaway"];
+const DEMO_REDDIT_USERNAMES = [
+  "demo_reader",
+  "night_owl_dev",
+  "old_throwaway",
+  "locked_out",
+];
+/** Reddit has limited this one: switching to it shows what the app says then. */
+const DEMO_RESTRICTIONS: Record<string, AccountRestriction> = {
+  locked_out: { kind: "locked" },
+};
 const DEMO_EXPIRED_REDDIT = new Set(["old_throwaway"]);
 
 export function demoRedditAccounts(): {
@@ -1868,4 +1966,14 @@ export async function seedDemoState(): Promise<void> {
   seedVisit(DEMO_REDDIT_POSTS[1], DEMO_REDDIT_POSTS[1].commentCount - 164);
   seedVisit(DEMO_LEMMY_POSTS[2], DEMO_LEMMY_POSTS[2].commentCount - 54);
   await flushThreadVisits();
+
+  // The Briefing: a followed megathread with news, and one whose editions
+  // have stopped (a card with nothing to open, only to unfollow).
+  await initThreadSeries();
+  followSeries(DEMO_LEMMY_POSTS[0], NOW - 1 * DAY);
+  followSeries(
+    { ...DEMO_LEMMY_POSTS[0], title: "Weekly Good News Thread" },
+    NOW - 2 * DAY,
+  );
+  await flushThreadSeries();
 }

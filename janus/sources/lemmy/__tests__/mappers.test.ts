@@ -2,6 +2,7 @@ import {
   mapLemmyPost,
   mapLemmyComment,
   mapLemmyCommunity,
+  mapLemmyPerson,
   isThreadiverseCommunity,
   parsePath,
   handle,
@@ -13,8 +14,10 @@ import {
 import {
   lemmyListFixture,
   lemmyCommentsFixture,
+  lemmyPersonFixture,
 } from "../__fixtures__/lemmySamples";
 import { Vote } from "../../../core/vote";
+import { missingReason } from "../../../ui/components/CommentItem";
 
 const INSTANCE = "lemmy.world";
 const [localPost, remotePost] = lemmyListFixture.posts;
@@ -71,6 +74,14 @@ describe("mapLemmyPost", () => {
       height: 500,
     });
     expect(post.createdAt).toBe(Date.parse("2024-05-01T12:00:00Z"));
+  });
+
+  it("works out the upvotes' share of the votes, when there are any", () => {
+    const withCounts = (counts: object) =>
+      mapLemmyPost({ ...localPost, counts }, INSTANCE).upvoteRatio;
+    expect(withCounts({ score: 6, upvotes: 9, downvotes: 3 })).toBe(0.75);
+    expect(withCounts({ score: 0, upvotes: 0, downvotes: 0 })).toBeUndefined();
+    expect(withCounts({ score: 5 })).toBeUndefined();
   });
 
   it("maps a remote link post with instance-qualified handles", () => {
@@ -204,6 +215,145 @@ describe("mapLemmyComment", () => {
     expect(c12.author.handle).toBe("dave@beehaw.org");
     expect(c12.dedupKey).toBe("https://beehaw.org/comment/12");
   });
+});
+
+describe("what a linked page says it is", () => {
+  const preview = (
+    embed_title: string | undefined,
+    embed_description?: string,
+    name = "A federated link post",
+  ) =>
+    mapLemmyPost(
+      {
+        ...remotePost,
+        post: { ...remotePost.post, name, embed_title, embed_description },
+      },
+      INSTANCE,
+    ).openGraph;
+
+  it("its headline and summary, on one line each", () => {
+    expect(preview("Bigfin  squid\n", "A rarely seen\u00a0squid.")).toEqual({
+      title: "Bigfin squid",
+      description: "A rarely seen squid.",
+    });
+  });
+
+  // Pairs (post title, page title) from live hexbear.net and lemmy.ml pages.
+  it.each([
+    ["AI is an anti-tool", "AI is an anti-tool"],
+    [
+      "Salgamos a las calles. Este martes",
+      "Salgamos a las calles.\u00a0Este martes",
+    ],
+    ["Rents fall again", "Rents Fall Again | Fortune"],
+    [
+      "China boosts Pakistan’s satellite positioning accuracy to 0.4 metres amid India tensions",
+      "China boosts Pakistan's satellite positioning accuracy to 0.4 metres",
+    ],
+  ])("doesn't repeat the post's own title: %s", (name, page) => {
+    expect(preview(page, "Why it matters.", name)).toEqual({
+      description: "Why it matters.",
+    });
+  });
+
+  it("a headline the poster replaced is worth showing", () => {
+    expect(
+      preview("Release V0.19.23 · mangowm/mango", "", "[Mango new release]"),
+    ).toEqual({ title: "Release V0.19.23 · mangowm/mango" });
+    // Said in a word more than the post does.
+    expect(preview("Cuba", "", "US attacks Cuba")).toEqual({ title: "Cuba" });
+  });
+
+  it.each([
+    "- YouTube",
+    "Just a moment...",
+    "ERROR: The request could not be satisfied",
+    "Oh noes!",
+    "403 Forbidden",
+    "404",
+    "Making sure you're not a bot!",
+    "Log in to continue",
+  ])("nothing when the crawler was turned away: %s", (page) => {
+    expect(
+      preview(page, "Profitez des vidéos et de la musique que vous aimez"),
+    ).toBeUndefined();
+  });
+
+  it.each(["Error handling in Rust", "Loading docks of Europe"])(
+    "but a page about that keeps its title: %s",
+    (page) => {
+      expect(preview(page)).toEqual({ title: page });
+    },
+  );
+
+  it("nothing said, or a picture post: no preview", () => {
+    expect(preview(undefined)).toBeUndefined();
+    expect(mapLemmyPost(localPost, INSTANCE).openGraph).toBeUndefined();
+  });
+});
+
+describe("mapLemmyPerson", () => {
+  it("reads the totals and the admin flag from the view", () => {
+    expect(mapLemmyPerson(lemmyPersonFixture, INSTANCE)).toMatchObject({
+      username: "alice",
+      displayName: "Alice",
+      postScore: 1195,
+      commentScore: 9292,
+      isAdmin: true,
+    });
+  });
+});
+
+describe("a comment that's gone", () => {
+  const gone = (flags: object) => {
+    const cv = lemmyCommentsFixture.comments[1];
+    return mapLemmyComment(
+      { ...cv, comment: { ...cv.comment, content: "", ...flags } },
+      lid(INSTANCE, "post", 1001),
+      INSTANCE,
+    );
+  };
+
+  it("says who took it away, as a Reddit one does", () => {
+    // Lemmy sends "" and a flag; the row is told by its text.
+    const removed = gone({ removed: true });
+    expect(removed.body.text).toBe("[removed]");
+    expect(missingReason(removed)).toBe("moderator");
+    const deleted = gone({ deleted: true });
+    expect(deleted.body.text).toBe("[deleted]");
+    expect(missingReason(deleted)).toBe("author");
+  });
+
+  it("an admin, who is still sent the words, reads them", () => {
+    const seen = gone({ removed: true, content: "spam" });
+    expect(seen.body.text).toBe("spam");
+  });
+});
+
+it("icons, avatars and banners are asked for at the size they're drawn", () => {
+  // hexbear.net's own: an 806 KB PNG, 10 KB like this.
+  const png = "https://hexbear.net/pictrs/image/88b584e3.png";
+  const small = `${png}?thumbnail=256&format=webp`;
+  const community = { ...localPost.community, icon: png, banner: png };
+  const post = mapLemmyPost(
+    { ...localPost, community, creator: { ...localPost.creator, avatar: png } },
+    INSTANCE,
+  );
+  expect(post.community.icon).toBe(small);
+  expect(post.author.avatarUrl).toBe(small);
+  expect(mapLemmyCommunity({ community }, INSTANCE)).toMatchObject({
+    icon: small,
+    banner: `${png}?thumbnail=1080&format=webp`,
+  });
+  const { person, ...rest } = lemmyPersonFixture;
+  const user = { ...rest, person: { ...person, avatar: png } };
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBe(small);
+  // One from elsewhere can't be resized, and none stays none.
+  const other = "https://example.com/me.png";
+  user.person.avatar = other;
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBe(other);
+  user.person.avatar = null;
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBeUndefined();
 });
 
 describe("isThreadiverseCommunity", () => {

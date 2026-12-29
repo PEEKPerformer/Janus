@@ -23,6 +23,7 @@ import Animated, {
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -32,7 +33,11 @@ import { MEDIA_BLACK } from "../mediaColors";
 import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
-import type { JanusSettings } from "../../app/settingsStore";
+import {
+  blursNsfw,
+  revealsNsfwInReel,
+  type JanusSettings,
+} from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -275,11 +280,12 @@ export function ReelScreen({ route, navigation }: Props) {
     return next as Post[];
   }, [posts]);
   // Show the reveal toggle only when blur is on and there's actually NSFW here.
+  // While NSFW posts are hidden each one keeps its own tap.
   const hasNsfw = useMemo(
     () => reelPosts.some((p) => p.isNSFW || p.media.some((m) => m.isNSFW)),
     [reelPosts],
   );
-  const showRevealToggle = settings.blurNsfw && hasNsfw;
+  const showRevealToggle = settings.blurNsfw && !settings.hideNsfw && hasNsfw;
   // initialScrollIndex is read once, at mount.
   const start = useRef(
     Math.max(
@@ -436,6 +442,8 @@ export function ReelScreen({ route, navigation }: Props) {
         decelerationRate="fast"
       />
 
+      {/* The page is black in every theme. */}
+      <StatusBar style="light" animated />
       {/* Close — sits above every page. */}
       <IconButton
         icon="chevron-down"
@@ -985,7 +993,7 @@ function coverOf(
   slide: ReelSlide,
   settings: JanusSettings,
 ): "NSFW" | "Spoiler" | null {
-  if (slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel)
+  if (slide.isNSFW && blursNsfw(settings) && !revealsNsfwInReel(settings))
     return "NSFW";
   return slide.isSpoiler && settings.blurSpoilers ? "Spoiler" : null;
 }

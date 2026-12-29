@@ -213,7 +213,7 @@ export function LemmyHomeStep({ state, next }: StepProps) {
     setBusy("signin");
     const ok = await commitHome(selected);
     setBusy(null);
-    if (ok) requestLogin("lemmy");
+    if (ok) requestLogin("lemmy", selected);
   };
 
   const statsFor = (host: string) => {

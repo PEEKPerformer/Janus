@@ -1,4 +1,9 @@
-import { playHaptic, setHapticsEnabled, hapticsAllowed } from "../haptics";
+import {
+  held,
+  playHaptic,
+  setHapticsEnabled,
+  hapticsAllowed,
+} from "../haptics";
 import * as Haptics from "expo-haptics";
 
 jest.mock("expo-haptics", () => ({
@@ -55,5 +60,18 @@ describe("playHaptic", () => {
     setHapticsEnabled(true);
     playHaptic("selection");
     expect(h.selectionAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("held", () => {
+  it("ticks as the long press takes, then does it", () => {
+    const open = jest.fn();
+    held(open)("a", 2);
+    expect(h.impactAsync).toHaveBeenCalledWith("medium");
+    expect(open).toHaveBeenCalledWith("a", 2);
+  });
+
+  it("is nothing when there's nothing to do", () => {
+    expect(held(undefined)).toBeUndefined();
   });
 });

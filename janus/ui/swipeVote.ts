@@ -52,6 +52,20 @@ export function resolveSwipeAction(
   return action;
 }
 
+/**
+ * Which ways a row set up like this can be dragged. A side with nothing on
+ * either throw isn't the row's: to the right, that leaves the drag to iOS,
+ * whose own swipe back starts anywhere on the screen since iOS 26.
+ */
+export function swipeSides(config: {
+  [K in keyof SwipeConfig]: string;
+}): { left: boolean; right: boolean } {
+  return {
+    left: config.leftShort !== "none" || config.leftLong !== "none",
+    right: config.rightShort !== "none" || config.rightLong !== "none",
+  };
+}
+
 /** Toggle semantics: voting the same way again clears the vote. */
 export function nextVote(current: Vote, target: Vote): Vote {
   return current === target ? Vote.None : target;

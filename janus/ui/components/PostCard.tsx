@@ -18,6 +18,7 @@ import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
 import { sourceFill as fillOf } from "../sourceLook";
+import { held } from "../haptics";
 import {
   gridSource,
   isGifMedia,
@@ -34,6 +35,7 @@ import { usePackImage } from "../usePackImage";
 import { MediaBadge } from "./MediaBadge";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw } from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -142,7 +144,7 @@ export interface PostCardProps {
 export const PostCard = React.memo(function PostCard({
   post: given,
   onPress,
-  onLongPress,
+  onLongPress: openMenu,
   moreLabel = "More actions",
   dimRead = false,
   selected,
@@ -169,6 +171,7 @@ export const PostCard = React.memo(function PostCard({
   const read = useIsSeen(given.id) && dimRead;
   // Everything tappable inside the card takes the touch from it, so each has
   // to open the menu itself: holding a picture used to open the picture.
+  const onLongPress = React.useMemo(() => held(openMenu), [openMenu]);
   const hold = { onLongPress, delayLongPress: 300 };
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
@@ -380,7 +383,7 @@ export const PostCard = React.memo(function PostCard({
     (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
   const blurs = (p: Pick<Post, "isNSFW" | "isSpoiler">) =>
-    (p.isNSFW && settings.blurNsfw) || (p.isSpoiler && settings.blurSpoilers);
+    (p.isNSFW && blursNsfw(settings)) || (p.isSpoiler && settings.blurSpoilers);
   const obscured =
     blurs(post) ||
     // Compact draws the original's picture for a crosspost: its flags count.
@@ -469,7 +472,7 @@ export const PostCard = React.memo(function PostCard({
 
   // VoiceOver can't reach the swipe gestures or the nested community button,
   // so expose them as actions on the card itself.
-  const more = onMore ?? onLongPress;
+  const more = onMore ?? openMenu;
   const a11yActions: AccessibilityActionInfo[] = [];
   if (onUpvote)
     a11yActions.push({

@@ -27,12 +27,13 @@ export interface StoredAccount {
    */
   addedAt?: number;
   /**
-   * Reddit: its stored session was refused (expired, or signed out on the
-   * web). Kept in the list so the user can sign in again; never activated.
+   * Its stored session was refused (expired, or signed out on the web).
+   * Kept in the list so the user can sign in again; never activated.
    */
   needsSignIn?: boolean;
   /**
-   * Reddit itself said that session is over. Absent on accounts builds before
+   * Lemmy: it was refused again at the next launch, so it isn't tried any
+   * more. Reddit: Reddit itself said that session is over. Absent on accounts builds before
    * 0.7.18 marked `needsSignIn`, which also did so when Reddit merely refused
    * an endpoint: those get another try at launch.
    */
@@ -108,6 +109,23 @@ async function writeAccounts(list: StoredAccount[]): Promise<void> {
   await SecureStore.setItemAsync(ACCOUNTS_KEY, JSON.stringify(list));
 }
 
+let lastEdit: Promise<unknown> = Promise.resolve();
+/**
+ * Change the stored list, one change at a time: launch settles every
+ * account's session at once, and two that each read the list before the
+ * other wrote it would lose a change.
+ */
+function editAccounts(
+  change: (list: StoredAccount[]) => StoredAccount[] | null,
+): Promise<void> {
+  const edit = lastEdit.then(async () => {
+    const next = change(await loadAccounts());
+    if (next) await writeAccounts(next);
+  });
+  lastEdit = edit.catch(() => {});
+  return edit;
+}
+
 /**
  * Add or replace an account (keyed by ref.id), then persist. A replaced entry
  * keeps its place and `addedAt`; a fresh sign-in clears `needsSignIn` unless
@@ -117,16 +135,17 @@ export async function upsertAccount(
   account: StoredAccount,
   now: number = Date.now(),
 ): Promise<void> {
-  const list = await loadAccounts();
-  const i = list.findIndex((a) => a.ref.id === account.ref.id);
-  const merged: StoredAccount = {
-    ...account,
-    addedAt: account.addedAt ?? (i >= 0 ? list[i].addedAt : undefined) ?? now,
-  };
-  const next = [...list];
-  if (i >= 0) next[i] = merged;
-  else next.push(merged);
-  await writeAccounts(next);
+  await editAccounts((list) => {
+    const i = list.findIndex((a) => a.ref.id === account.ref.id);
+    const merged: StoredAccount = {
+      ...account,
+      addedAt: account.addedAt ?? (i >= 0 ? list[i].addedAt : undefined) ?? now,
+    };
+    const next = [...list];
+    if (i >= 0) next[i] = merged;
+    else next.push(merged);
+    return next;
+  });
 }
 
 /** Patch a stored account in place (no-op when it's gone). */
@@ -136,14 +155,15 @@ export async function updateAccount(
     Pick<StoredAccount, "secret" | "needsSignIn" | "sessionRefused">
   >,
 ): Promise<void> {
-  const list = await loadAccounts();
-  const i = list.findIndex((a) => a.ref.id === id);
-  if (i < 0) return;
-  const next = [...list];
-  next[i] = { ...next[i], ...patch };
-  if (!next[i].needsSignIn) delete next[i].needsSignIn;
-  if (!next[i].sessionRefused) delete next[i].sessionRefused;
-  await writeAccounts(next);
+  await editAccounts((list) => {
+    const i = list.findIndex((a) => a.ref.id === id);
+    if (i < 0) return null;
+    const next = [...list];
+    next[i] = { ...next[i], ...patch };
+    if (!next[i].needsSignIn) delete next[i].needsSignIn;
+    if (!next[i].sessionRefused) delete next[i].sessionRefused;
+    return next;
+  });
 }
 
 /** The stored Reddit accounts in switcher order (oldest added first). */
@@ -198,8 +218,7 @@ export async function migrateRedditAccountsIfNeeded(): Promise<{
 }
 
 export async function removeAccount(id: string): Promise<void> {
-  const list = await loadAccounts();
-  await writeAccounts(list.filter((a) => a.ref.id !== id));
+  await editAccounts((list) => list.filter((a) => a.ref.id !== id));
 }
 
 export async function loadBrowseInstances(): Promise<string[]> {

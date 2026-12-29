@@ -1,4 +1,7 @@
-import type { UnreadCounts } from "../../../../core/adapter";
+import type {
+  AccountRestriction,
+  UnreadCounts,
+} from "../../../../core/adapter";
 import { NotAuthenticatedError, ParseError } from "../../../../core/errors";
 import type {
   Comment,
@@ -19,7 +22,7 @@ import {
 } from "../mappers/notification";
 import { mapGqlMultireddit, multiredditPath } from "../mappers/multireddit";
 import { mapGqlSubscriptions } from "../mappers/subscription";
-import { asFullname } from "../mappers/shared";
+import { asFullname, parseGqlTimeMs } from "../mappers/shared";
 import type { GqlOpName } from "../operations";
 import { sduiElements } from "../sdui";
 import {
@@ -83,9 +86,12 @@ function signedInRoot(op: GqlOpName, result: GqlResult<any>, root: string) {
  * restore's words. `accountId` is the `t2_` fullname, empty should Reddit
  * leave the id out (Hydra doesn't rely on it either).
  */
-export async function gqlAccount(
-  ctx: GqlCtx,
-): Promise<{ username: string; isLoggedIn: true; accountId: string }> {
+export async function gqlAccount(ctx: GqlCtx): Promise<{
+  username: string;
+  isLoggedIn: true;
+  accountId: string;
+  restriction?: AccountRestriction;
+}> {
   let identity: any;
   try {
     const res = await ctx.run("GetAccount", GET_ACCOUNT_VARIABLES, {
@@ -109,7 +115,20 @@ export async function gqlAccount(
       typeof redditor.id === "string" && redditor.id
         ? asFullname("t2_", redditor.id)
         : "",
+    restriction: restrictionOf(identity),
   };
+}
+
+/**
+ * Why the account's writes would all be refused, if they would (after
+ * Hydra's getRestriction). Reddit reports a lock as a permanent suspension
+ * too, so the lock is asked first: it's the one the user can lift.
+ */
+function restrictionOf(identity: any): AccountRestriction | undefined {
+  if (identity.isForcePasswordReset === true) return { kind: "locked" };
+  if (identity.isSuspended !== true) return undefined;
+  const until = parseGqlTimeMs(identity.suspensionExpiresAt);
+  return { kind: "suspended", ...(until ? { until } : null) };
 }
 
 /** What Reddit hides from this account (its NSFW preferences); unknown fields are undefined. */

@@ -63,6 +63,8 @@ import {
   handle,
   lemmyTime,
   markdown,
+  commentBody,
+  drawnImage,
   LEMMY_SOURCE,
 } from "./mappers";
 import { readEmojiCache, writeEmojiCache } from "./emojiCache";
@@ -157,16 +159,31 @@ function lemmySort(sort?: string, timeWindow?: string): string {
   }
 }
 
+/**
+ * Lemmy 1.0 still answers most of /api/v3, but not these: the inbox and
+ * private messages. They come back as a 404, like something deleted.
+ */
+const V1_DROPPED =
+  /\/api\/v3\/(?:user\/(?:replies|mention)\b|private_message\b|comment\/mark_as_read)/;
+
 /** After a failed /site load, how long downvotes fail open before retrying. */
 const SITE_RETRY_MS = 10 * 60_000;
 
-/** The server refused the token (vs. couldn't be reached / no such route). */
+/** The reasons Lemmy gives for refusing the account rather than the request. */
+const SESSION_REFUSED =
+  /not_logged_in|incorrect_login|invalid_?auth|jwt|^Lemmy: (?:site_ban|person_is_banned_from_site|deleted)$/i;
+
+/**
+ * Lemmy refused the token (vs. couldn't be reached / no such route). 0.19
+ * says so with a 401, or a 400 and its reason (a banned account's
+ * "site_ban"). Every other failure is a 400 as well, being throttled
+ * included, and so is one from something in front of Lemmy: those say
+ * nothing about the token.
+ */
 function isRejectedAuth(e: unknown): boolean {
   if (e instanceof NotAuthenticatedError) return true;
-  const msg = e instanceof Error ? e.message : "";
-  if (/not_logged_in|incorrect_login|invalid_?auth|jwt/i.test(msg)) return true;
-  // Lemmy 0.19 reports auth failures as a plain 400 with an error code.
-  return e instanceof NetworkError && (e.status === 400 || e.status === 401);
+  if (e instanceof Error && SESSION_REFUSED.test(e.message)) return true;
+  return e instanceof NetworkError && e.status === 401;
 }
 
 /** /site `custom_emojis` rows -> insertable CustomEmoji. */
@@ -232,7 +249,15 @@ export class LemmyAdapter implements SourceAdapter {
 
   constructor(deps: LemmyAdapterDeps) {
     this.instance = deps.instance;
-    this.fetchJson = deps.fetchJson;
+    this.fetchJson = async (url, init) => {
+      try {
+        return await deps.fetchJson(url, init);
+      } catch (e) {
+        throw e instanceof NotFoundError && V1_DROPPED.test(url) && this.isV1
+          ? this.notOnV1()
+          : e;
+      }
+    };
     this.uploadFetch =
       deps.uploadFetch ??
       ((url, init) =>
@@ -257,6 +282,25 @@ export class LemmyAdapter implements SourceAdapter {
     const bound: FetchJson = (url, init) =>
       base(url, { ...init, priority: init?.priority ?? priority });
     return priorityView(this, "fetchJson", bound);
+  }
+
+  /** The instance runs Lemmy 1.0 or later, as far as we've been told. */
+  private get isV1(): boolean {
+    const known =
+      this.siteInfo ?? readSiteInfo(this.instance, Date.now())?.value;
+    return Number(known?.version?.split(".")[0]) >= 1;
+  }
+
+  /** For what 1.0 has only in its new API, which Janus doesn't speak yet. */
+  private notOnV1(): NotFoundError {
+    return new NotFoundError(`Not supported on ${this.instance} yet.`, {
+      title: "Not in Janus yet",
+      detail: `${this.instance} has moved to Lemmy 1.0, and Janus can't do this there yet. You can on its website.`,
+      link: {
+        label: `Open ${this.instance}`,
+        url: `https://${this.instance}`,
+      },
+    });
   }
 
   private url(
@@ -296,11 +340,18 @@ export class LemmyAdapter implements SourceAdapter {
     }
   }
 
-  /** Authenticated POST of a JSON body to a v3 endpoint. */
-  private async authedPost(path: string, body: object): Promise<any> {
+  /**
+   * Authenticated write of a JSON body to a v3 endpoint. Most are POST; the
+   * wrong verb is a 404, as if the endpoint didn't exist.
+   */
+  private async authedPost(
+    path: string,
+    body: object,
+    method: "POST" | "PUT" = "POST",
+  ): Promise<any> {
     this.requireJwt();
     return this.fetchJson(`${this.base}${path}`, {
-      method: "POST",
+      method,
       headers: { ...this.authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
@@ -669,7 +720,7 @@ export class LemmyAdapter implements SourceAdapter {
    */
   private async resolveLocalUrl(url: string): Promise<ResolvedRemote | null> {
     const m =
-      /^https?:\/\/([^/?#]+)\/(?:(post)|post\/\d+\/comment|comment)\/(\d+)\/?(?:[?#].*)?$/i.exec(
+      /^https?:\/\/([^/?#]+)\/(?:(post)|post\/\d+(?:\/comment)?|comment)\/(\d+)\/?(?:[?#].*)?$/i.exec(
         url.trim(),
       );
     if (!m || m[1].toLowerCase() !== this.instance.toLowerCase()) return null;
@@ -735,17 +786,16 @@ export class LemmyAdapter implements SourceAdapter {
   async save(target: JanusId, saved: boolean): Promise<void> {
     this.assertLocal(target);
     const { kind, nativeId } = parseId(target);
-    if (kind === "comment") {
-      await this.authedPost("/comment/save", {
-        comment_id: Number(nativeId),
-        save: saved,
-      });
-    } else {
-      await this.authedPost("/post/save", {
-        post_id: Number(nativeId),
-        save: saved,
-      });
-    }
+    const id = Number(nativeId);
+    // PUT, unlike every other write here that isn't an edit.
+    if (kind === "comment")
+      await this.authedPost(
+        "/comment/save",
+        { comment_id: id, save: saved },
+        "PUT",
+      );
+    else
+      await this.authedPost("/post/save", { post_id: id, save: saved }, "PUT");
   }
 
   async reportContent(
@@ -809,7 +859,7 @@ export class LemmyAdapter implements SourceAdapter {
       const msg = e instanceof Error ? e.message : "";
       if (/totp/i.test(msg))
         throw new NotAuthenticatedError("Enter your 2FA code to continue.");
-      if (/incorrect_login|password|not_found/i.test(msg))
+      if (/incorrect_login|password|not_found|couldnt_find/i.test(msg))
         throw new NotAuthenticatedError("Incorrect username or password.");
       throw e;
     }
@@ -819,15 +869,26 @@ export class LemmyAdapter implements SourceAdapter {
         throw new NotAuthenticatedError("Enter your 2FA code to continue.");
       throw new NotAuthenticatedError("Incorrect username or password.");
     }
+    // Only once we know whose it is: the token and the name change together,
+    // or a login that fails here would post as one account under another's.
+    const account = await this.fetchIdentity(jwt);
     this.jwt = jwt;
-    this.account = await this.fetchIdentity(jwt);
-    return { account: this.account, secret: { source: "lemmy", jwt } };
+    this.account = account;
+    return { account, secret: { source: "lemmy", jwt } };
   }
 
   async restore(secret: SecretBundle): Promise<AccountRef> {
     if (secret.source !== "lemmy")
       throw new CapabilityError("Wrong secret bundle for Lemmy.");
-    this.jwt = secret.jwt;
+    const had = this.jwt;
+    /** What asking came to: this account, or a refused token (a guest). */
+    const settle = (account?: AccountRef): AccountRef => {
+      // Somebody signed in or out here while we asked: that stands.
+      if (this.jwt !== had) return this.account;
+      this.jwt = account && secret.jwt;
+      this.account = account ?? guestAccount(this.instance);
+      return this.account;
+    };
     // A recently-resolved identity for this exact JWT skips the (huge) /site:
     // the tiny /user/validate_auth (Lemmy 0.19+) proves the token still works.
     const cached = readCachedIdentity(this.instance, secret.jwt, Date.now());
@@ -836,44 +897,31 @@ export class LemmyAdapter implements SourceAdapter {
         await this.fetchJson(this.url("/user/validate_auth", {}), {
           headers: { Authorization: `Bearer ${secret.jwt}` },
         });
-        this.account = cached.value;
-        return this.account;
+        return settle(cached.value);
       } catch (e) {
         if (isRejectedAuth(e)) {
           forgetCachedIdentity(this.instance, secret.jwt);
-          this.jwt = undefined;
-          this.account = guestAccount(this.instance);
-          return this.account;
+          return settle();
         }
         // Couldn't reach the instance: the token was good a moment ago, so
         // keep the session instead of signing the user out while offline.
-        if (!(e instanceof NotFoundError)) {
-          this.account = cached.value;
-          return this.account;
-        }
+        if (!(e instanceof NotFoundError)) return settle(cached.value);
         // 404: a pre-0.19 server without validate_auth — the full /site path.
       }
     }
     try {
-      this.account = await this.fetchIdentity(secret.jwt);
+      return settle(await this.fetchIdentity(secret.jwt));
     } catch (e) {
-      if (!isRejectedAuth(e) && !(e instanceof NotFoundError)) {
-        // Offline cold start with a known identity: stay signed in.
-        if (cached) {
-          this.account = cached.value;
-          return this.account;
-        }
-        // Unreachable and no cached identity: NOT a rejection — never sign
-        // the user out over a dead network. Rethrow so the caller can keep
-        // the account (AccountManager restores it from the stored identity
-        // via restoreOffline).
-        throw e;
-      }
       // Stale/expired JWT — fall back to guest rather than wedging startup.
-      this.jwt = undefined;
-      this.account = guestAccount(this.instance);
+      if (isRejectedAuth(e) || e instanceof NotFoundError) return settle();
+      // Offline cold start with a known identity: stay signed in.
+      if (cached) return settle(cached.value);
+      // Unreachable and no cached identity: NOT a rejection — never sign
+      // the user out over a dead network. Rethrow so the caller can keep
+      // the account (AccountManager restores it from the stored identity
+      // via restoreOffline).
+      throw e;
     }
-    return this.account;
   }
 
   /**
@@ -892,6 +940,9 @@ export class LemmyAdapter implements SourceAdapter {
   private async fetchIdentity(jwt: string): Promise<AccountRef> {
     const site = await this.requestSite({ Authorization: `Bearer ${jwt}` });
     const person = site?.my_user?.local_user_view?.person;
+    // A maintenance page or a half-started server, not an answer about us.
+    if (!person?.name && !site?.site_view)
+      throw new NetworkError(`${this.instance} sent an empty answer.`, 502);
     if (!person?.name)
       throw new NotAuthenticatedError("Could not load your Lemmy account.");
     const account: AccountRef = {
@@ -900,7 +951,7 @@ export class LemmyAdapter implements SourceAdapter {
       instance: this.instance,
       username: person.name,
       displayName: person.display_name || undefined,
-      avatarUrl: person.avatar || undefined,
+      avatarUrl: drawnImage(person.avatar),
       isGuest: false,
     };
     writeCachedIdentity(this.instance, jwt, account, Date.now());
@@ -939,7 +990,13 @@ export class LemmyAdapter implements SourceAdapter {
     this.siteInfo = siteInfoFromResponse(site);
     this.siteInfoAt = now;
     writeSiteInfo(this.instance, this.siteInfo, now);
-    if (Array.isArray(site.custom_emojis)) {
+    // 1.0 always sends an empty list here; that isn't the instance dropping
+    // its emoji, so what we had stays for as long as the cache keeps it.
+    if (
+      Array.isArray(site.custom_emojis) &&
+      (site.custom_emojis.length > 0 ||
+        !readEmojiCache(this.instance, now)?.length)
+    ) {
       this.customEmojis = mapCustomEmojis(site.custom_emojis);
       writeEmojiCache(this.instance, this.customEmojis, now);
     }
@@ -1018,6 +1075,7 @@ export class LemmyAdapter implements SourceAdapter {
     // capped at `LIMIT`; a single request truncates users with more subs).
     const LIMIT = 50;
     const all: Community[] = [];
+    const seen = new Set<JanusId>();
     for (let page = 1; page <= 20; page++) {
       const res = await this.fetchJson(
         this.url("/community/list", {
@@ -1029,9 +1087,13 @@ export class LemmyAdapter implements SourceAdapter {
         { headers: this.authHeaders() },
       );
       const communities: any[] = res?.communities ?? [];
-      for (const cv of communities)
-        all.push(mapLemmyCommunity(cv, this.instance));
-      if (communities.length < LIMIT) break;
+      // 1.0 ignores `page` and sends the first one again.
+      const fresh = communities
+        .map((cv) => mapLemmyCommunity(cv, this.instance))
+        .filter((c) => !seen.has(c.id));
+      for (const c of fresh) seen.add(c.id);
+      all.push(...fresh);
+      if (communities.length < LIMIT || !fresh.length) break;
     }
     return all;
   }
@@ -1194,6 +1256,7 @@ export class LemmyAdapter implements SourceAdapter {
       throw new NetworkError(`Image too large for ${this.instance}.`, 413);
     if (res.status === 401 || res.status === 403)
       throw new NotAuthenticatedError(`Sign in to ${this.instance} to upload.`);
+    if (res.status === 404 && this.isV1) throw this.notOnV1();
     let data: any;
     try {
       data = await res.json();
@@ -1226,6 +1289,8 @@ export class LemmyAdapter implements SourceAdapter {
     };
     if (kind === "saved") {
       this.requireJwt();
+      // 1.0 ignores `saved_only`: it would list your own posts as saved.
+      if (this.isV1) throw this.notOnV1();
       params.saved_only = "true";
     }
     const res = await this.fetchJson(this.url("/user", params), {
@@ -1247,7 +1312,9 @@ export class LemmyAdapter implements SourceAdapter {
     else if (kind === "comments") items = mappedComments;
     else items = [...mappedPosts, ...mappedComments]; // overview / saved
     const nextPage = (typeof page.cursor === "number" ? page.cursor : 1) + 1;
-    const hasMore = mappedPosts.length > 0 || mappedComments.length > 0;
+    // 1.0 ignores `page` too: the next one would be this one again.
+    const hasMore =
+      !this.isV1 && (mappedPosts.length > 0 || mappedComments.length > 0);
     return { items, nextCursor: hasMore ? nextPage : undefined };
   }
 
@@ -1310,34 +1377,20 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async getUnreadCount(): Promise<number> {
-    if (!this.jwt) return 0;
-    try {
-      const res = await this.fetchJson(this.url("/user/unread_count", {}), {
-        headers: this.authHeaders(),
-      });
-      return (
-        (res?.replies ?? 0) +
-        (res?.mentions ?? 0) +
-        (res?.private_messages ?? 0)
-      );
-    } catch {
-      return 0;
-    }
+    const { inbox, messages } = await this.getUnreadCounts();
+    return inbox + messages;
   }
 
+  /** Throws when the instance won't say: not knowing isn't zero unread. */
   async getUnreadCounts(): Promise<UnreadCounts> {
     if (!this.jwt) return { inbox: 0, messages: 0 };
-    try {
-      const res = await this.fetchJson(this.url("/user/unread_count", {}), {
-        headers: this.authHeaders(),
-      });
-      return {
-        inbox: (res?.replies ?? 0) + (res?.mentions ?? 0),
-        messages: res?.private_messages ?? 0,
-      };
-    } catch {
-      return { inbox: 0, messages: 0 };
-    }
+    const res = await this.fetchJson(this.url("/user/unread_count", {}), {
+      headers: this.authHeaders(),
+    });
+    return {
+      inbox: (res?.replies ?? 0) + (res?.mentions ?? 0),
+      messages: res?.private_messages ?? 0,
+    };
   }
 
   async getInbox(
@@ -1423,7 +1476,7 @@ export class LemmyAdapter implements SourceAdapter {
           }
         : undefined,
       subject: r.post?.name,
-      body: markdown(c.content),
+      body: commentBody(c),
       contextRoute: {
         source: LEMMY_SOURCE,
         instance: this.instance,
@@ -1457,7 +1510,7 @@ export class LemmyAdapter implements SourceAdapter {
           }
         : undefined,
       subject: m.post?.name,
-      body: markdown(c.content),
+      body: commentBody(c),
       contextRoute: {
         source: LEMMY_SOURCE,
         instance: this.instance,
@@ -1606,7 +1659,7 @@ export class LemmyAdapter implements SourceAdapter {
       id: lid(this.instance, "user", p?.id ?? 0),
       username: p?.name ?? "",
       handle: handle(p?.name ?? "", !!p?.local, p?.actor_id ?? ""),
-      avatarUrl: p?.avatar || undefined,
+      avatarUrl: drawnImage(p?.avatar),
     };
   }
 
@@ -1757,6 +1810,10 @@ export class LemmyAdapter implements SourceAdapter {
         .map((cv) => mapLemmyCommunity(cv, this.instance));
     else items = posts.map((pv) => mapLemmyPost(pv, this.instance));
     const cur = typeof opts.cursor === "number" ? opts.cursor : 1;
-    return { items, nextCursor: items.length > 0 ? cur + 1 : undefined };
+    return {
+      items,
+      // 1.0 ignores `page`: the next one would be this one again.
+      nextCursor: items.length > 0 && !this.isV1 ? cur + 1 : undefined,
+    };
   }
 }

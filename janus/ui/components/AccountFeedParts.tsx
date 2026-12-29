@@ -40,8 +40,7 @@ export function failedNames(failures: readonly SourceFailure[]): string {
 export function useSignInAgain(
   feed: Pick<AggregateFeedState<unknown>, "partialFailures" | "catchUp">,
 ): (failure: SourceFailure) => void {
-  const { accountVersion, loginSource, changeLemmyInstance, requestLogin } =
-    useAdapters();
+  const { accountVersion, loginSource, requestLogin } = useAdapters();
   const { partialFailures, catchUp } = feed;
   const asked = useRef(accountVersion);
   useEffect(() => {
@@ -53,10 +52,9 @@ export function useSignInAgain(
   }, [accountVersion, loginSource, partialFailures, catchUp]);
   return useCallback(
     (failure) => {
-      if (failure.source === "lemmy") changeLemmyInstance(failure.instance);
-      requestLogin(failure.source);
+      requestLogin(failure.source, failure.instance);
     },
-    [changeLemmyInstance, requestLogin],
+    [requestLogin],
   );
 }
 

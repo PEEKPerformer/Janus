@@ -86,8 +86,6 @@ export function AboutPage({ navigation }: SettingsPageProps) {
           testID="about-version"
         />
       </SettingsGroup>
-      <NetworkBudgetGroup />
-      <RedditRoutesGroup />
       <SettingsGroup>
         <NavRow
           title="Source code on GitHub"
@@ -96,10 +94,14 @@ export function AboutPage({ navigation }: SettingsPageProps) {
         />
         <NavRow
           title="Report a problem"
+          subtitle="Opens the issue list on GitHub"
           icon="bug-outline"
           onPress={() => void openExternal(`${GITHUB_URL}/issues`)}
         />
       </SettingsGroup>
+      {/* The rest is for working out why something won't load. */}
+      <NetworkBudgetGroup />
+      <RedditRoutesGroup />
     </SettingsPageLayout>
   );
 }
@@ -196,6 +198,7 @@ function RedditRoutesGroup() {
       />
       <ActionRow
         title="Retry all hosts"
+        subtitle="Try the servers that refused again, now"
         icon="refresh-outline"
         hint="Forgets which servers refused, so each is tried again"
         onPress={() => {

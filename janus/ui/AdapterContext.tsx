@@ -88,8 +88,21 @@ interface AdapterContextValue {
   feedScope: FeedScope;
   setFeedScope: (s: FeedScope) => void;
   loginSource: AccountSource | null;
-  /** Does nothing for a source without accounts (Hacker News). */
-  requestLogin: (s: SourceKind) => void;
+  /** Where a Lemmy sign-in was asked for; undefined is the focused server. */
+  loginInstance: string | undefined;
+  /**
+   * Open the login for a network. For Lemmy, `instance` opens it on that
+   * server; nothing else about the app changes unless the login succeeds.
+   * Something refused for want of a session passes the server that refused:
+   * the password typed next goes to whichever one the login opens on.
+   * Does nothing for a source without accounts (Hacker News).
+   */
+  requestLogin: (s: SourceKind, instance?: string) => void;
+  /**
+   * Open the Lemmy login to add an account: on the focused server, or on a
+   * listed one you're still a guest on when you're already signed in there.
+   */
+  addLemmyAccount: () => void;
   clearLogin: () => void;
   accountVersion: number;
   bumpAccountVersion: () => void;
@@ -129,10 +142,10 @@ export function AdapterProvider({
   const [activeSource, setActiveSource] =
     useState<AccountSource>(initialSource);
   const [feedScope, setFeedScopeState] = useState<FeedScope>(initialScope);
-  const [loginSource, setLoginSource] = useState<AccountSource | null>(null);
-  const requestLogin = useCallback((s: SourceKind) => {
-    if (isAccountSource(s)) setLoginSource(s);
-  }, []);
+  const [login, setLogin] = useState<{
+    source: AccountSource;
+    instance?: string;
+  } | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
   const [focusedLemmy, setFocusedLemmy] = useState<string>(
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
@@ -252,9 +265,18 @@ export function AdapterProvider({
       lemmyAdapters: manager.lemmyAdapters(),
       feedScope,
       setFeedScope,
-      loginSource,
-      requestLogin,
-      clearLogin: () => setLoginSource(null),
+      loginSource: login?.source ?? null,
+      loginInstance: login?.instance,
+      requestLogin: (source, instance) => {
+        if (isAccountSource(source)) setLogin({ source, instance });
+      },
+      addLemmyAccount: () => {
+        const guest = [lemmy, ...manager.lemmyAdapters()].find(
+          (a) => a?.account.isGuest,
+        );
+        setLogin({ source: "lemmy", instance: guest?.instance });
+      },
+      clearLogin: () => setLogin(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),
       lemmyInstance: lemmy?.instance ?? focusedLemmy,
@@ -270,8 +292,7 @@ export function AdapterProvider({
     activeSource,
     feedScope,
     setFeedScope,
-    loginSource,
-    requestLogin,
+    login,
     accountVersion,
     focusedLemmy,
     changeLemmyInstance,

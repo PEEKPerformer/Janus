@@ -10,7 +10,14 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { ActionRow, ToggleRow } from "../../components/SettingRows";
 import { ActionSheet, type ActionItem } from "../../components/ActionSheet";
+import { Banner } from "../../components/Banner";
 import { showToast } from "../../components/Toast";
+import { openExternal } from "../../links";
+import {
+  REDDIT_PASSWORD_URL,
+  restrictionLabel,
+  restrictionNotice,
+} from "../../accountRestriction";
 import { normalizeInstance } from "../../../sources/lemmy/LemmyInstance";
 import {
   validateLemmyInstance,
@@ -46,38 +53,50 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     redditAccounts,
     lemmyAdapters,
     requestLogin,
+    addLemmyAccount,
     bumpAccountVersion,
-    changeLemmyInstance,
   } = useAdapters();
   const { settings, set } = useSettings();
   const { switchTo, busy: switching } = useRedditSwitch();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [adding, setAdding] = useState(false);
+  // The account in use can't vote or post: that comes before its row.
+  const limited = redditAccounts.find((r) => r.active && r.restriction);
 
-  const logout = (account: AccountRef) => {
-    Alert.alert("Log out", `Sign out of ${accountHandle(account)}?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Log out",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await manager.logout(account);
-            showToast({ message: `Signed out of ${accountHandle(account)}` });
-          } catch {
-            Alert.alert("Couldn't log out", "Please try again.");
-          } finally {
-            bumpAccountVersion();
-          }
-        },
-      },
-    ]);
+  /** What signing out throws away that you may not expect. */
+  const queuedLine = (id: string): string | null => {
+    const n = outboxCountFor(id);
+    return n > 0
+      ? `${n} queued ${n === 1 ? "action" : "actions"} for it will be discarded.`
+      : null;
   };
 
-  const signInLemmy = (instance: string) => {
-    // The login modal signs into the focused instance; focus this one first.
-    changeLemmyInstance(instance);
-    requestLogin("lemmy");
+  const logout = (account: AccountRef) => {
+    const lines = [
+      `${account.instance} stays in your list, and you read it as a guest.`,
+      queuedLine(account.id),
+    ];
+    Alert.alert(
+      `Sign out of ${accountHandle(account)}?`,
+      lines.filter(Boolean).join(" "),
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign out",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await manager.logout(account);
+              showToast({ message: `Signed out of ${accountHandle(account)}` });
+            } catch {
+              Alert.alert("Couldn't sign out", "Please try again.");
+            } finally {
+              bumpAccountVersion();
+            }
+          },
+        },
+      ],
+    );
   };
 
   const removeInstance = (a: SourceAdapter) => {
@@ -155,15 +174,12 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
    * switches to the next healthy account (if any) — say so.
    */
   const removeReddit = (r: RedditAccountEntry) => {
-    const queued = outboxCountFor(r.id);
+    const queued = queuedLine(r.id);
     const next = redditAccounts.find((o) => o.id !== r.id && !o.needsSignIn);
     const lines = [
       `Janus forgets u/${r.username}'s session and cached feeds on this device.`,
     ];
-    if (queued > 0)
-      lines.push(
-        `${queued} queued ${queued === 1 ? "action" : "actions"} for it will be discarded.`,
-      );
+    if (queued) lines.push(queued);
     if (r.active && next) lines.push(`You'll switch to u/${next.username}.`);
     Alert.alert(`Remove u/${r.username}?`, lines.join(" "), [
       { text: "Cancel", style: "cancel" },
@@ -187,6 +203,13 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
 
   const openReddit = (r: RedditAccountEntry) => {
     const items: ActionItem[] = [];
+    if (r.restriction?.kind === "locked")
+      items.push({
+        label: "Reset password on reddit.com",
+        icon: "key-outline",
+        subtitle: "Reddit unlocks the account when you do",
+        onPress: () => void openExternal(REDDIT_PASSWORD_URL),
+      });
     if (r.needsSignIn)
       items.push({
         label: "Sign in again",
@@ -234,16 +257,27 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           {
             label: "Sign in",
             icon: "log-in-outline",
-            onPress: () => signInLemmy(a.instance),
+            onPress: () => requestLogin("lemmy", a.instance),
           },
         ]
       : [
           {
-            label: `Log out ${a.account.username}`,
+            label: `Sign out ${a.account.username}`,
             icon: "log-out-outline",
             onPress: () => logout(a.account),
           },
         ];
+    const lapsed = manager.lapsedLemmy(a.instance);
+    if (lapsed)
+      items.push({
+        label: `Forget ${lapsed.username}`,
+        icon: "person-remove-outline",
+        subtitle: "Its session ended. You keep browsing as a guest",
+        onPress: () =>
+          void manager
+            .forgetLapsedLemmy(a.instance)
+            .finally(bumpAccountVersion),
+      });
     if (!isHome)
       items.push({
         label: "Make home instance",
@@ -272,6 +306,21 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
       navigation={navigation}
       testID="settings-accounts-page"
     >
+      {limited?.restriction ? (
+        <Banner
+          tone="warning"
+          {...restrictionNotice(limited.restriction, limited.username)}
+          primaryAction={
+            limited.restriction.kind === "locked"
+              ? {
+                  label: "Reset password",
+                  onPress: () => void openExternal(REDDIT_PASSWORD_URL),
+                }
+              : undefined
+          }
+          testID="account-restricted"
+        />
+      ) : null}
       <SettingsGroup
         header="Reddit"
         first
@@ -302,15 +351,19 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
               subtitle={
                 r.needsSignIn
                   ? "Session expired — sign in again"
-                  : r.active
-                    ? "Active"
-                    : undefined
+                  : r.restriction
+                    ? restrictionLabel(r.restriction)
+                    : r.active
+                      ? "Active"
+                      : undefined
               }
               accessory={r.active ? "check" : undefined}
               selected={r.active}
               accessibilityLabel={`Reddit, u/${r.username}${
                 r.active ? ", active" : ""
-              }${r.needsSignIn ? ", session expired" : ""}`}
+              }${r.needsSignIn ? ", session expired" : ""}${
+                r.restriction ? `, ${restrictionLabel(r.restriction)}` : ""
+              }`}
               hint="Opens account actions"
               onPress={() => openReddit(r)}
               testID={`account-reddit-${r.username}`}
@@ -332,26 +385,37 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         header="Lemmy"
         footer="Browse any instance as a guest, or sign in to one account per instance. Your feeds mix every instance listed here; your home instance is always included."
       >
-        {lemmyAdapters.map((a) => (
-          <ListRow
-            key={a.instance}
-            icon="planet-outline"
-            iconTint={t.colors.lemmy}
-            title={a.instance}
-            subtitle={
-              a.instance.toLowerCase() === manager.defaultLemmy
-                ? "Home instance"
-                : undefined
-            }
-            value={a.account.isGuest ? "Guest" : a.account.username}
-            accessibilityLabel={`${a.instance}, ${
-              a.account.isGuest ? "guest" : `signed in as ${a.account.username}`
-            }`}
-            hint="Opens instance actions"
-            onPress={() => openLemmy(a)}
-            testID={`instance-${a.instance}`}
-          />
-        ))}
+        {lemmyAdapters.map((a) => {
+          const lapsed = manager.lapsedLemmy(a.instance)?.username;
+          return (
+            <ListRow
+              key={a.instance}
+              icon="planet-outline"
+              iconTint={t.colors.lemmy}
+              title={a.instance}
+              subtitle={
+                lapsed
+                  ? "Session expired — sign in again"
+                  : a.instance.toLowerCase() === manager.defaultLemmy
+                    ? "Home instance"
+                    : undefined
+              }
+              value={
+                lapsed ?? (a.account.isGuest ? "Guest" : a.account.username)
+              }
+              accessibilityLabel={`${a.instance}, ${
+                lapsed
+                  ? `${lapsed}, session expired`
+                  : a.account.isGuest
+                    ? "guest"
+                    : `signed in as ${a.account.username}`
+              }`}
+              hint="Opens instance actions"
+              onPress={() => openLemmy(a)}
+              testID={`instance-${a.instance}`}
+            />
+          );
+        })}
         <ActionRow
           title="Add Lemmy instance…"
           icon="add-circle-outline"
@@ -364,7 +428,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           title="Sign in to Lemmy…"
           icon="log-in-outline"
           accessibilityLabel="Add a Lemmy account"
-          onPress={() => requestLogin("lemmy")}
+          onPress={addLemmyAccount}
           testID="add-lemmy-account"
         />
       </SettingsGroup>

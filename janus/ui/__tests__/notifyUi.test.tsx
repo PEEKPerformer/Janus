@@ -30,7 +30,7 @@ import {
   liveContainerMessage,
 } from "../screens/settings/NotificationsPage";
 import * as environment from "../../app/notify/environment";
-import { getNotifyPrefs } from "../../app/notify/prefs";
+import { getNotifyPrefs, setNotifyPrefs } from "../../app/notify/prefs";
 import { buildId } from "../../core/ids";
 import type { Notification } from "../../core/model";
 import type { PollResult } from "../../app/notify/poller";
@@ -375,6 +375,42 @@ describe("Settings → Notifications", () => {
     expect(Notifications.requestPermissionsAsync).toHaveBeenCalled();
     expect(getNotifyPrefs().enabled).toBe(true);
     expect(BackgroundFetch.registerTaskAsync).toHaveBeenCalled();
+  });
+
+  it("greys what only a notification uses while they're off", async () => {
+    await renderPage();
+    const off = () => [
+      screen.getByRole("switch", { name: "Quiet hours" }).props
+        .accessibilityState.disabled,
+      screen.getByTestId("notify-content").props.accessibilityState.disabled,
+    ];
+    expect(off()).toEqual([true, true]);
+    // The per-account choices go on: banners and the summary use them too.
+    expect(
+      screen.getByRole("switch", { name: "Replies" }).props.accessibilityState
+        .disabled,
+    ).toBeFalsy();
+    expect(
+      screen.getByText(/With notifications off, these still/),
+    ).toBeTruthy();
+    act(() => void setNotifyPrefs({ enabled: true }));
+    expect(off()).toEqual([false, false]);
+  });
+
+  it("says when quiet hours start and end at the same time", async () => {
+    setNotifyPrefs({
+      enabled: true,
+      quietHours: { enabled: true, start: 22 * 60, end: 22 * 60 },
+    });
+    await renderPage();
+    expect(screen.getByText(/there are no quiet hours/)).toBeTruthy();
+    act(
+      () =>
+        void setNotifyPrefs({
+          quietHours: { enabled: true, start: 22 * 60, end: 7 * 60 },
+        }),
+    );
+    expect(screen.queryByText(/there are no quiet hours/)).toBeNull();
   });
 
   it("explains a denied permission instead of turning on", async () => {

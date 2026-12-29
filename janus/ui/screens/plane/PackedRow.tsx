@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { useTheme, spacing } from "../../theme";
+import { held } from "../../haptics";
 import { compactNumber, spokenQuantity } from "../../format";
 import { sourceTint } from "../../sourceLook";
 import type { SourceKind } from "../../../core/ids";
@@ -60,7 +61,7 @@ export function PackedRow({
   return (
     <Pressable
       onPress={onPress}
-      onLongPress={onLongPress}
+      onLongPress={held(onLongPress)}
       delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={`${item.title}. ${spokenHome(item.community, item.source)}, ${spokenQuantity(item.commentCount, "comment")}${

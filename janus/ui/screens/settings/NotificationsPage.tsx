@@ -14,7 +14,6 @@ import { showToast } from "../../components/Toast";
 import { relativeTime } from "../../format";
 import {
   accountPrefs,
-  formatMinutes,
   getNotifyPrefs,
   setAccountPrefs,
   setNotifyPrefs,
@@ -36,6 +35,7 @@ import { syncBackgroundFetch } from "../../../app/notify/background";
 import { getLastBackgroundRun } from "../../../app/notify/ledger";
 import { accountLabel } from "../../../app/notify/poller";
 import type { NotifyContent } from "../../../app/notify/types";
+import { hourLabel } from "../../../app/usageInsights";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 
 export const NOTIFY_CONTENT_OPTIONS: readonly ChoiceOption<NotifyContent>[] = [
@@ -46,7 +46,7 @@ export const NOTIFY_CONTENT_OPTIONS: readonly ChoiceOption<NotifyContent>[] = [
 
 const HOURS: readonly ChoiceOption<string>[] = Array.from(
   { length: 24 },
-  (_, h) => ({ id: String(h * 60), label: formatMinutes(h * 60) }),
+  (_, h) => ({ id: String(h * 60), label: hourLabel(h) }),
 );
 
 const BG_RESULT: Record<string, string> = {
@@ -103,6 +103,9 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
   const [env, setEnv] = useState<NotifyEnvironment | null>(null);
   const [sending, setSending] = useState(false);
   const lastRun = getLastBackgroundRun();
+  const hourOf = (m: number) => String(Math.floor(m / 60) * 60);
+  const quietStart = hourOf(prefs.quietHours.start);
+  const quietEnd = hourOf(prefs.quietHours.end);
 
   const refresh = useCallback(() => {
     void getPermission().then(setPermission);
@@ -242,7 +245,7 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
           />
         </SettingsGroup>
       ) : (
-        accounts.map((a) => {
+        accounts.map((a, i) => {
           const p = accountPrefs(prefs, a.account.id);
           const id = a.account.id;
           return (
@@ -250,13 +253,15 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
               key={id}
               header={accountLabel(a)}
               footer={
-                a.source === "reddit" && idleReddit.length > 0
-                  ? `Only the Reddit account you're browsing as is checked. ${idleReddit
-                      .map((r) => `u/${r.username}`)
-                      .join(
-                        ", ",
-                      )} won't notify until you switch to ${idleReddit.length === 1 ? "it" : "one of them"}.`
-                  : undefined
+                !prefs.enabled && i === accounts.length - 1
+                  ? "With notifications off, these still choose what the banners and the summary below tell you about."
+                  : a.source === "reddit" && idleReddit.length > 0
+                    ? `Only the Reddit account you're browsing as is checked. ${idleReddit
+                        .map((r) => `u/${r.username}`)
+                        .join(
+                          ", ",
+                        )} won't notify until you switch to ${idleReddit.length === 1 ? "it" : "one of them"}.`
+                    : undefined
               }
             >
               <ToggleRow
@@ -287,13 +292,18 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Privacy"
-        footer="What a notification shows on the lock screen and in Notification Center."
+        footer={
+          prefs.enabled
+            ? "What a notification shows on the lock screen and in Notification Center."
+            : "What a notification shows on the lock screen. Turn on Notifications to change it."
+        }
       >
         <PickerRow
           label="Show in notifications"
           value={prefs.content}
           options={NOTIFY_CONTENT_OPTIONS}
           onChange={(v) => setNotifyPrefs({ content: v })}
+          disabled={!prefs.enabled}
           icon="eye-outline"
           testID="notify-content"
         />
@@ -301,7 +311,11 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Quiet hours"
-        footer="During quiet hours notifications still arrive, silently, in Notification Center."
+        footer={
+          prefs.quietHours.enabled && quietStart === quietEnd
+            ? "From and Until are the same hour, so there are no quiet hours. Pick two different ones."
+            : "During quiet hours notifications still arrive, silently, in Notification Center."
+        }
       >
         <ToggleRow
           label="Quiet hours"
@@ -310,13 +324,15 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
             setNotifyPrefs({ quietHours: { ...prefs.quietHours, enabled: v } })
           }
           icon="moon-outline"
+          disabled={!prefs.enabled}
           testID="notify-quiet"
         />
         {prefs.quietHours.enabled ? (
           <>
             <PickerRow
               label="From"
-              value={String(Math.floor(prefs.quietHours.start / 60) * 60)}
+              value={quietStart}
+              disabled={!prefs.enabled}
               options={HOURS}
               onChange={(v) =>
                 setNotifyPrefs({
@@ -327,7 +343,8 @@ export function NotificationsPage({ navigation }: SettingsPageProps) {
             />
             <PickerRow
               label="Until"
-              value={String(Math.floor(prefs.quietHours.end / 60) * 60)}
+              value={quietEnd}
+              disabled={!prefs.enabled}
               options={HOURS}
               onChange={(v) =>
                 setNotifyPrefs({

@@ -209,4 +209,12 @@ describe("RedditAdapter.getUnreadCounts (W23)", () => {
       messages: 1,
     });
   });
+
+  it("a check that fails is not zero unread", async () => {
+    const { adapter } = adapterWith(() => {
+      throw new NetworkError("Network request timed out");
+    });
+    await expect(adapter.getUnreadCounts()).rejects.toBeTruthy();
+    await expect(adapter.getUnreadCount()).rejects.toBeTruthy();
+  });
 });

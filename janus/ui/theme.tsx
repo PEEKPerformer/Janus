@@ -18,7 +18,8 @@
  *    them by hand in a palette.
  */
 import React, { createContext, useContext, useMemo } from "react";
-import { useColorScheme } from "react-native";
+
+import { useSystemScheme } from "./systemScheme";
 
 export interface Palette {
   bg: string;
@@ -475,7 +476,7 @@ export function ThemeProvider({
   oledBlack?: boolean;
   children: React.ReactNode;
 }) {
-  const system = useColorScheme() === "light" ? "light" : "dark";
+  const system = useSystemScheme();
   const scheme = appearance === "system" ? system : appearance;
   const theme = useMemo(
     () => buildTheme(scheme, fontScale, accent, oledBlack),
@@ -495,7 +496,7 @@ export function useTheme(): Theme {
   const ctx = useContext(ThemeContext);
   // Hook order must be stable, so always read the system scheme; only use it
   // when no provider is present (tests, isolated component renders).
-  const system = useColorScheme() === "light" ? "light" : "dark";
+  const system = useSystemScheme();
   if (ctx) return ctx;
   return fallbackThemes[system];
 }

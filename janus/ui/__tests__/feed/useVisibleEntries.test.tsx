@@ -108,3 +108,35 @@ describe("useVisibleEntries: Hide read posts", () => {
     expect(by()).toBeNull();
   });
 });
+
+describe("useVisibleEntries: one post from two instances", () => {
+  const copy = (instance: string) =>
+    post(`lemmy:${instance}:post:1`, {
+      source: "lemmy",
+      instance,
+      dedupKey: "https://lemmy.world/post/1" as Post["dedupKey"],
+      ext: { source: "lemmy", apId: "", local: false },
+    });
+
+  it("shows once even with the repost collapse off, and keeps its copy till the list starts over", () => {
+    const [guest, mine] = [copy("lemmy.zip"), copy("lemmy.ml")];
+    const { rerender, shown } = setup({
+      items: [guest],
+      generation: 1,
+      lemmyAccounts: "hexbear.net,lemmy.ml",
+    });
+    const more = [guest, post("a"), mine];
+    rerender({
+      items: more,
+      generation: 1,
+      lemmyAccounts: "hexbear.net,lemmy.ml",
+    });
+    expect(shown()).toEqual([guest.id, "a"]);
+    rerender({
+      items: more,
+      generation: 2,
+      lemmyAccounts: "hexbear.net,lemmy.ml",
+    });
+    expect(shown()).toEqual([mine.id, "a"]);
+  });
+});

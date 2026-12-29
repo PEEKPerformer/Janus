@@ -41,6 +41,7 @@ import { SourcePill } from "./SourcePill";
 import type { IoniconName } from "./IconButton";
 import { useTheme, withAlpha } from "../theme";
 import { sourceIcon, sourceTint } from "../sourceLook";
+import { held } from "../haptics";
 import { isHttpUrl } from "../links";
 import { compactNumber, spokenCount } from "../format";
 import { a11yActionProps } from "../a11y";
@@ -97,7 +98,7 @@ export function DrawerRow({
     <Pressable
       testID={testID}
       onPress={onPress}
-      onLongPress={onLongPress}
+      onLongPress={held(onLongPress)}
       delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}

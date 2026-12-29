@@ -46,6 +46,21 @@ export interface PostFlairChoice {
   textColor?: string;
 }
 
+/**
+ * What a community asks of a new post. The composer says it before sending:
+ * Reddit's app API turns a post that breaks one of these down with a bare
+ * "invalid input", and doesn't check the picture counts at all.
+ */
+export interface PostRequirements {
+  flairRequired: boolean;
+  /** "required" is about text posts; "not_allowed" is about every kind. */
+  body: "optional" | "required" | "not_allowed";
+  /** The most pictures one post may have: 1 where galleries aren't allowed. */
+  maxImages: number;
+  /** The fewest a gallery may have. One picture isn't a gallery. */
+  minGalleryImages: number;
+}
+
 export interface AuthorRef {
   id: JanusId;
   username: string;
@@ -379,6 +394,8 @@ export interface Post extends EntityBase {
   score: number;
   /** Reddit's score_hidden, and a Hacker News job; always false on Lemmy. */
   scoreHidden: boolean;
+  /** How much of the voting is upvotes, 0–1; absent when nobody said. */
+  upvoteRatio?: number;
   userVote: Vote;
   commentCount: number;
   saved: boolean;
@@ -455,6 +472,11 @@ export interface Community extends EntityBase {
   icon?: string;
   banner?: string;
   subscriberCount: number;
+  /**
+   * Lemmy: how many of them are on the instance this was read through. With
+   * none, that instance isn't sent the community's posts.
+   */
+  localSubscriberCount?: number;
   subscription: import("./capabilities").SubscribedState;
   isNSFW: boolean;
   isModerator: boolean;

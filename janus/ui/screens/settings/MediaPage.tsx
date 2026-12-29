@@ -72,21 +72,27 @@ export function MediaPage({ navigation }: SettingsPageProps) {
           options={LINK_HANDLING}
           onChange={(v) => set({ linkHandling: v })}
         />
-        {inApp ? (
-          <ToggleRow
-            label="Reader mode"
-            hint="Open articles in a clutter-free reader when possible."
-            value={settings.readerMode}
-            onChange={(v) => set({ readerMode: v })}
-          />
-        ) : (
-          <PickerRow
-            label="Browser app"
-            value={settings.externalBrowser}
-            options={browsers}
-            onChange={(v) => set({ externalBrowser: v })}
-          />
-        )}
+        {/* Both stay, the one that doesn't apply greyed: a search for it
+            lands on its row, and the row says what it goes with. */}
+        <ToggleRow
+          label="Reader mode"
+          hint={
+            inApp
+              ? "Open articles in a clutter-free reader when possible."
+              : "For links that open in Janus."
+          }
+          value={settings.readerMode}
+          onChange={(v) => set({ readerMode: v })}
+          disabled={!inApp}
+        />
+        <PickerRow
+          label="Browser app"
+          hint={inApp ? "For links that leave Janus." : undefined}
+          value={settings.externalBrowser}
+          options={browsers}
+          onChange={(v) => set({ externalBrowser: v })}
+          disabled={inApp}
+        />
       </SettingsGroup>
     </SettingsPageLayout>
   );

@@ -38,6 +38,60 @@ function retryAfterSeconds(header: string | null): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
+/**
+ * How long a request may take, body and all, before it counts as timed out.
+ * RN's fetch has no limit of its own beyond iOS's (a minute with nothing
+ * arriving), and a merged feed waits for its slowest instance.
+ */
+const GET_TIMEOUT_MS = 15_000;
+/**
+ * Two answers run to megabytes: a megathread's comments (4.7 MB on hexbear,
+ * 16 s on a fast connection) and a /site full of custom emoji.
+ */
+const BIG_GET_TIMEOUT_MS = 60_000;
+const BIG_GET = /\/api\/v3\/(?:comment\/list|site)(?:\?|$)/;
+/** Giving up on a write leaves "did it post?" open, so it gets longer. */
+const WRITE_TIMEOUT_MS = 30_000;
+
+/** The proxy in front of Lemmy answered, not Lemmy: often gone a moment later. */
+const GATEWAY_ERRORS = [502, 503, 504];
+const RETRY_AFTER_MS = 500;
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * One request's time limit. `signal` stops the request, for the caller's own
+ * reason or because time is up; `race` rejects the moment it is, since an
+ * aborted request says so in its own time and in words that read as the
+ * caller having cancelled it.
+ */
+function timeLimit(ms: number, url: string, outer?: AbortSignal) {
+  const ctrl = new AbortController();
+  const cancel = () => ctrl.abort();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let up: Promise<never> | undefined;
+  return {
+    signal: ctrl.signal,
+    start() {
+      if (outer?.aborted) cancel();
+      else outer?.addEventListener("abort", cancel);
+      up = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new NetworkError(`${hostOf(url)} timed out.`));
+          cancel();
+        }, ms);
+      });
+      up.catch(() => {}); // raced, or no longer waited for
+    },
+    race: <T>(work: Promise<T>): Promise<T> =>
+      up ? Promise.race([work, up]) : work,
+    stop() {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", cancel);
+    },
+  };
+}
+
 /** At most one rate-limit report per adapter per this long (no 429 storms). */
 const RATE_LIMIT_REPORT_GAP_MS = 60_000;
 
@@ -89,20 +143,41 @@ export const makeLemmyFetchJson = (
       method === "GET" && !init?.signal
         ? `${url}|${init?.headers?.Authorization ?? ""}`
         : undefined;
-    return budgetOf(hostOf(url).toLowerCase()).schedule(
+    const limit = timeLimit(
+      method !== "GET"
+        ? WRITE_TIMEOUT_MS
+        : BIG_GET.test(url)
+          ? BIG_GET_TIMEOUT_MS
+          : GET_TIMEOUT_MS,
+      url,
+      init?.signal,
+    );
+    const send = () =>
+      limit.race(
+        fetch(url, {
+          method,
+          headers: {
+            "User-Agent": LEMMY_USER_AGENT,
+            Accept: "application/json",
+            ...init?.headers,
+          },
+          body: init?.body,
+          signal: limit.signal,
+        }),
+      );
+    const answer = budgetOf(hostOf(url).toLowerCase()).schedule(
       async (ctx) => {
+        // From here, so that waiting its turn doesn't use up the time.
+        limit.start();
         let res: Response;
         try {
-          res = await fetch(url, {
-            method,
-            headers: {
-              "User-Agent": LEMMY_USER_AGENT,
-              Accept: "application/json",
-              ...init?.headers,
-            },
-            body: init?.body,
-            signal: init?.signal,
-          });
+          res = await send();
+          // Never a write: the instance may have taken it.
+          if (method === "GET" && GATEWAY_ERRORS.includes(res.status)) {
+            await limit.race(pause(RETRY_AFTER_MS));
+            ctx.noteRetry();
+            res = await send();
+          }
         } catch (e) {
           if (e instanceof Error && e.name === "AbortError") throw e;
           // A timeout stays one: the request went out, so a new post or
@@ -111,30 +186,37 @@ export const makeLemmyFetchJson = (
             throw new NetworkError(`${hostOf(url)} timed out.`);
           throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
         }
-        const seen = ctx.report(
-          res.status,
-          (n) => res.headers?.get?.(n) ?? null,
-          { pauseOn429: method === "GET" },
-        );
+        // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
+        // Carry that code into the thrown message so callers (e.g. login) can map
+        // it to a friendly, specific message instead of a bare status.
+        let detail = "";
         if (!res.ok) {
-          // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
-          // Carry that code into the thrown message so callers (e.g. login) can map
-          // it to a friendly, specific message instead of a bare status.
-          let detail = "";
           try {
             const body = await res.clone().json();
             if (body?.error) detail = String(body.error);
           } catch {
             /* non-JSON body — ignore */
           }
+        }
+        // 0.19 sends its own throttling as a 400, like any other refusal.
+        const throttled = res.status === 429 || detail === "rate_limit_error";
+        const seen = ctx.report(
+          throttled ? 429 : res.status,
+          (n) => res.headers?.get?.(n) ?? null,
+          { pauseOn429: method === "GET" },
+        );
+        if (!res.ok) {
           if (res.status === 401)
             throw new NotAuthenticatedError(detail || undefined);
           if (res.status === 403)
             throw LEMMY_LOGIN_ERRORS.test(detail)
               ? new NotAuthenticatedError(detail)
               : new ForbiddenError(detail ? `Lemmy: ${detail}` : undefined);
-          if (res.status === 404) throw new NotFoundError();
-          if (res.status === 429) {
+          // A post or comment that's gone is a 400 with a reason, where a
+          // community or a person is a 404.
+          if (res.status === 404 || /^(?:couldnt_find|not_found)/.test(detail))
+            throw new NotFoundError(detail ? `Lemmy: ${detail}` : undefined);
+          if (throttled) {
             const retryAfter = retryAfterSeconds(
               res.headers.get("Retry-After"),
             );
@@ -160,10 +242,11 @@ export const makeLemmyFetchJson = (
             res.status,
           );
         }
-        return res.json();
+        return limit.race(res.json());
       },
       { priority, key, signal: init?.signal, clone: cloneJson },
     );
+    return answer.finally(limit.stop);
   };
 };
 

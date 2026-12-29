@@ -7,6 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react-native";
+import * as Haptics from "expo-haptics";
 import * as Reanimated from "react-native-reanimated";
 import { PostCard } from "../components/PostCard";
 import { SPRING } from "../motion";
@@ -309,6 +310,19 @@ describe("PostCard", () => {
       expect(onLongPress).toHaveBeenCalledTimes(1);
       view.unmount();
     }
+  });
+
+  it("a long press ticks as it takes", () => {
+    const tick = jest.spyOn(Haptics, "impactAsync");
+    render(
+      <PostCard post={imagePost} onPress={() => {}} onLongPress={() => {}} />,
+    );
+    const card = screen.getByLabelText(/A local image post.*by alice/);
+    fireEvent.press(card);
+    expect(tick).not.toHaveBeenCalled();
+    fireEvent(card, "longPress");
+    expect(tick).toHaveBeenCalledTimes(1);
+    tick.mockRestore();
   });
 
   it("holding a picture, link, video or crosspost opens the menu too", () => {
@@ -779,6 +793,14 @@ describe("PostCard: spoilers and NSFW", () => {
     const nsfw = show({ ...link, isNSFW: true });
     expect(blur()).toBeGreaterThan(0);
     nsfw.unmount();
+    // Hidden from feeds, but this one turned up somewhere (a profile, Saved):
+    // Blur NSFW being off mustn't leave it sharp.
+    const hidden = show({ ...link, isNSFW: true }, undefined, {
+      hideNsfw: true,
+      blurNsfw: false,
+    });
+    expect(blur()).toBeGreaterThan(0);
+    hidden.unmount();
     show(link);
     expect(blur()).toBe(0);
   });

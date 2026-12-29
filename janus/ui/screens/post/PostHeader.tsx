@@ -364,6 +364,8 @@ export const PostHeader = React.memo(function PostHeader({
           vote={vote}
           votePending={votePending}
           scoreHidden={post.scoreHidden}
+          // Where nobody can downvote, it's always all of them.
+          upvoteRatio={allowDownvote ? post.upvoteRatio : undefined}
           allowDownvote={allowDownvote}
           canVote={canVote}
           commentCount={post.commentCount}

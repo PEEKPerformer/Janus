@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Pressable, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -11,8 +11,9 @@ import { useAnnounce } from "../../a11y";
 import { playHaptic } from "../../haptics";
 import { SPRING } from "../../motion";
 import { JText } from "../../components/JText";
+import { Glass, useGlass } from "../../components/Glass";
 import { Icon } from "../../components/Icon";
-import { SHADOW_COLOR } from "../../mediaColors";
+import { PressableScale } from "../../components/PressableScale";
 
 /**
  * "N new posts" — floats over the top of the feed when a fresh page 1 landed
@@ -35,13 +36,18 @@ export function NewPostsPill({
   useEffect(() => {
     shown.value = withSpring(1, SPRING.snappy);
   }, [shown]);
+  const glass = useGlass();
   const dropIn = useAnimatedStyle(() => ({
-    opacity: shown.value,
-    transform: [{ translateY: (shown.value - 1) * DROP }],
+    // Glass can't fade, so it grows instead.
+    opacity: glass ? 1 : shown.value,
+    transform: [
+      { translateY: (shown.value - 1) * DROP },
+      { scale: glass ? shown.value : 1 },
+    ],
   }));
   return (
     <Animated.View style={[styles.wrap, dropIn]} pointerEvents="box-none">
-      <Pressable
+      <PressableScale
         onPress={() => {
           playHaptic("selection");
           onPress();
@@ -51,25 +57,22 @@ export function NewPostsPill({
         accessibilityHint="Shows the latest posts at the top"
         hitSlop={8}
         testID="feed-new-posts"
-        style={({ pressed }) => [
-          styles.pill,
-          {
-            backgroundColor: t.colors.accentActive,
-            borderRadius: t.radius.pill,
-            paddingHorizontal: t.spacing.md,
-            opacity: pressed ? 0.85 : 1,
-          },
-        ]}
       >
-        <Icon name="arrow-up" size={14} color={t.colors.onAccent} />
-        <JText
-          variant="label"
-          style={{ color: t.colors.onAccent, marginLeft: 6 }}
-          numberOfLines={1}
+        <Glass
+          prominent
+          fill={t.colors.accentActive}
+          style={[styles.pill, { paddingHorizontal: t.spacing.md }]}
         >
-          {label}
-        </JText>
-      </Pressable>
+          <Icon name="arrow-up" size={14} color={t.colors.onAccent} />
+          <JText
+            variant="label"
+            style={{ color: t.colors.onAccent, marginLeft: 6 }}
+            numberOfLines={1}
+          >
+            {label}
+          </JText>
+        </Glass>
+      </PressableScale>
     </Animated.View>
   );
 }
@@ -89,9 +92,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: 36,
-    shadowColor: SHADOW_COLOR,
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
+    borderRadius: 18,
   },
 });

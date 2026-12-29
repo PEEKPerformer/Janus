@@ -119,6 +119,20 @@ describe("Lemmy request budget", () => {
     ).resolves.toEqual({});
   });
 
+  it("0.19's own throttling, a 400 with a reason, is a rate limit too", async () => {
+    mockFetch(() => ({ status: 400, body: { error: "rate_limit_error" } }));
+    const f = makeLemmyFetchJson();
+    await expect(
+      f("https://lemmy.world/api/v3/user/validate_auth"),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    expect(peekBudget("lemmy:lemmy.world")!.pausedForSeconds()).toBe(30);
+    // At launch that's no reason to sign anybody out.
+    const adapter = new LemmyAdapter({ instance: "lemmy.world", fetchJson: f });
+    await expect(
+      adapter.restore({ source: "lemmy", jwt: "JWT" }),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+  });
+
   it("an injected budget is used for its host", async () => {
     mockFetch(() => ({ status: 200 }));
     const mine = new RequestBudget({ label: "x", minSpacingMs: 0 });
@@ -126,6 +140,30 @@ describe("Lemmy request budget", () => {
     await f("https://lemmy.world/api/v3/site");
     expect(mine.status().sent).toBe(1);
     expect(peekBudget("lemmy:lemmy.world")).toBeUndefined();
+  });
+});
+
+describe("a post that's gone", () => {
+  it.each([
+    [400, "couldnt_find_post"],
+    [400, "couldnt_find_object"],
+    [404, "couldnt_find_community"],
+  ])("is not found, whatever status says so (%s %s)", async (status, error) => {
+    mockFetch(() => ({ status, body: { error } }));
+    // Not "check your connection", which is what a bare 400 reads as.
+    await expect(
+      makeLemmyFetchJson()("https://lemmy.world/api/v3/post?id=9"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: `Lemmy: ${error}`, // writeErrors.ts words it from this
+    });
+  });
+
+  it("any other 400 is still the request's", async () => {
+    mockFetch(() => ({ status: 400, body: { error: "invalid_url" } }));
+    await expect(
+      makeLemmyFetchJson()("https://lemmy.world/api/v3/post?id=9"),
+    ).rejects.toMatchObject({ code: "NETWORK", status: 400 });
   });
 });
 

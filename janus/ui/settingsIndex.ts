@@ -7,9 +7,10 @@
  * lives on and extra search words, so the root page's search field can jump
  * straight to "blur", "swipe", "oled", … ({@link searchSettings}).
  *
- * Keep entries in sync when adding a row to a page — the index test checks
- * every entry points at a real page/route.
+ * Keep entries in sync when adding a row to a page — settingsSearch.test
+ * renders every page and checks that each entry has a row to land on.
  */
+import { hasPangramModel } from "../app/pangramModel";
 import type { IoniconName } from "./components/IconButton";
 import { isPadDevice } from "./layout";
 
@@ -58,6 +59,12 @@ export type SettingsExternalRoute =
   | "History"
   | "Stats";
 
+/** The screens among them that hold settings, as a result names them. */
+const ROUTE_META: Partial<Record<SettingsExternalRoute, SettingsPageMeta>> = {
+  AiLens: { title: "AI Lens", icon: "scan-outline" },
+  PlaneMode: { title: "Plane Mode", icon: "airplane-outline" },
+};
+
 export interface SettingsIndexEntry {
   /** Stable id (also the result row's testID suffix). */
   id: string;
@@ -66,10 +73,18 @@ export interface SettingsIndexEntry {
   /** Where it lives: a sub-page, the root page itself, or another screen. */
   page: SettingsPageId | "root";
   route?: SettingsExternalRoute;
+  /**
+   * What the page calls the row (or section) to scroll to, when that isn't
+   * `label`: a result is read without its page around it, so it may need more
+   * words ("Reset swipe actions" for the Gestures page's "Reset to defaults").
+   */
+  highlight?: string;
   /** Synonyms and related words (lowercase). */
   keywords?: string[];
   /** The row only exists on iPad (its page hides it elsewhere). */
   padOnly?: boolean;
+  /** The row only exists once the AI Lens model is installed. */
+  needsAiModel?: boolean;
 }
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -78,12 +93,14 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: "accounts.reddit",
     label: "Reddit account",
     page: "accounts",
+    highlight: "Reddit",
     keywords: ["sign in", "log in", "login", "log out", "logout", "user"],
   },
   {
     id: "accounts.lemmy",
     label: "Lemmy accounts",
     page: "accounts",
+    highlight: "Lemmy",
     keywords: [
       "sign in",
       "log in",
@@ -104,12 +121,14 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: "accounts.homeInstance",
     label: "Home instance",
     page: "accounts",
+    highlight: "Lemmy",
     keywords: ["default instance", "home", "lemmy", "server", "make home"],
   },
   {
     id: "accounts.removeInstance",
     label: "Remove instance",
     page: "accounts",
+    highlight: "Lemmy",
     keywords: ["server", "delete", "forget"],
   },
   {
@@ -227,6 +246,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "comments",
     keywords: ["usernames", "colour", "color"],
   },
+  {
+    id: "comments.actionBar",
+    label: "Show comment action bar",
+    page: "comments",
+    keywords: ["buttons", "vote buttons", "reply button", "inline actions"],
+  },
+  {
+    id: "comments.threadLines",
+    label: "Colorful thread lines",
+    page: "comments",
+    keywords: ["depth", "indent", "nesting", "rails", "colour", "color"],
+  },
   // Groups
   {
     id: "groups.list",
@@ -245,6 +276,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: "gestures.swipe",
     label: "Swipe actions",
     page: "gestures",
+    highlight: "Post swipes",
     keywords: [
       "swipe",
       "gesture",
@@ -258,9 +290,17 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     ],
   },
   {
+    id: "gestures.commentSwipe",
+    label: "Comment swipe actions",
+    page: "gestures",
+    highlight: "Comment swipes",
+    keywords: ["swipe", "gesture", "reply", "collapse", "upvote", "downvote"],
+  },
+  {
     id: "gestures.reset",
     label: "Reset swipe actions",
     page: "gestures",
+    highlight: "Reset to defaults",
     keywords: ["defaults", "swipe"],
   },
   {
@@ -319,17 +359,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["ipad", "two pane", "sidebar"],
     padOnly: true,
   },
-  {
-    id: "appearance.appIcon",
-    label: "App icon",
-    page: "appearance",
-    keywords: ["icon"],
-  },
   // Muted & Filtered
   {
     id: "filters.keywords",
     label: "Filtered keywords",
     page: "filters",
+    highlight: "Keywords",
     keywords: ["filter", "keyword", "words", "block", "hide"],
   },
   {
@@ -433,11 +468,123 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["ai", "detection", "pangram", "chatgpt", "llm", "generated"],
   },
   {
+    id: "ai.auto",
+    label: "Check automatically",
+    page: "root",
+    route: "AiLens",
+    keywords: ["automatic", "auto", "scan", "battery"],
+    needsAiModel: true,
+  },
+  {
+    id: "ai.autoMute",
+    label: "Auto-mute repeat AI posters",
+    page: "root",
+    route: "AiLens",
+    keywords: ["automute", "mute", "strikes", "bot"],
+    needsAiModel: true,
+  },
+  {
+    id: "ai.verdict",
+    label: "What a verdict does",
+    page: "root",
+    route: "AiLens",
+    highlight: "What a Verdict Does",
+    keywords: [
+      "label",
+      "fold",
+      "hide",
+      "collapse",
+      "fully ai-generated",
+      "treatment",
+    ],
+    needsAiModel: true,
+  },
+  {
+    id: "ai.humans",
+    label: "Flag humans too",
+    page: "root",
+    route: "AiLens",
+    keywords: ["green check", "human-written", "marker"],
+    needsAiModel: true,
+  },
+  {
+    id: "ai.working",
+    label: "Working indicator",
+    page: "root",
+    route: "AiLens",
+    keywords: ["judging", "progress", "marker"],
+    needsAiModel: true,
+  },
+  {
+    id: "ai.deleteModel",
+    label: "Delete model from device",
+    page: "root",
+    route: "AiLens",
+    keywords: ["storage", "space", "uninstall", "remove"],
+    needsAiModel: true,
+  },
+  {
     id: "route.plane",
     label: "Plane Mode",
     page: "root",
     route: "PlaneMode",
     keywords: ["offline", "pack", "download", "flight", "auto-refresh"],
+  },
+  {
+    id: "plane.autoRefresh",
+    label: "Auto-refresh the pack",
+    page: "root",
+    route: "PlaneMode",
+    highlight: "Auto-refresh",
+    keywords: [
+      "background",
+      "while browsing",
+      "on open",
+      "automatic",
+      "offline",
+    ],
+  },
+  {
+    id: "plane.cellular",
+    label: "Refresh on cellular",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["mobile data", "wifi", "wi-fi", "data usage"],
+  },
+  {
+    id: "plane.keep",
+    label: "Keep a pack on my phone",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["always", "offline", "automatic"],
+  },
+  {
+    id: "plane.maxSize",
+    label: "Max size",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["storage", "space", "limit", "mb", "pack size"],
+  },
+  {
+    id: "plane.images",
+    label: "Include images",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["text only", "pictures", "pack"],
+  },
+  {
+    id: "plane.frequent",
+    label: "Include my frequent communities",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["favorites", "pinned", "pack"],
+  },
+  {
+    id: "plane.expire",
+    label: "Delete pack automatically",
+    page: "root",
+    route: "PlaneMode",
+    keywords: ["storage", "expire", "old pack", "days"],
   },
   {
     id: "route.history",
@@ -563,6 +710,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["cache", "storage", "space", "images"],
   },
   {
+    id: "privacy.clearBrowsing",
+    label: "Clear cached browsing data",
+    page: "privacy",
+    keywords: ["storage", "space", "cache", "offline", "free up", "feeds"],
+  },
+  {
     id: "privacy.resetTips",
     label: "Reset tips",
     page: "privacy",
@@ -585,14 +738,52 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: "about.github",
     label: "Source code on GitHub",
     page: "about",
-    keywords: ["github", "source", "open source", "bug", "issue"],
+    keywords: ["github", "source", "open source"],
+  },
+  {
+    id: "about.report",
+    label: "Report a problem",
+    page: "about",
+    keywords: ["bug", "issue", "feedback", "help", "support"],
+  },
+  {
+    id: "about.routing",
+    label: "Reddit routing",
+    page: "about",
+    keywords: ["hosts", "servers", "blocked", "api", "network"],
+  },
+  {
+    id: "about.readThrough",
+    label: "Read Reddit through",
+    page: "about",
+    keywords: ["routing", "api", "web pages", "app api", "automatic", "hosts"],
+  },
+  {
+    id: "about.retryHosts",
+    label: "Retry all hosts",
+    page: "about",
+    keywords: ["routing", "reset", "blocked", "servers"],
   },
 ];
 
+const metaOf = (e: SettingsIndexEntry): SettingsPageMeta =>
+  (e.page === "root" ? e.route && ROUTE_META[e.route] : undefined) ??
+  (e.page === "root"
+    ? { title: "Settings", icon: "settings-outline" }
+    : SETTINGS_PAGES[e.page]);
+
 /** Where a result lives, as shown under it ("Appearance", "AI Lens"). */
 export function entryLocation(e: SettingsIndexEntry): string {
-  if (e.page === "root") return "Settings";
-  return SETTINGS_PAGES[e.page].title;
+  return metaOf(e).title;
+}
+
+export function entryIcon(e: SettingsIndexEntry): IoniconName {
+  return metaOf(e).icon;
+}
+
+/** What to scroll to and tint on the page a result opens. */
+export function entryHighlight(e: SettingsIndexEntry): string {
+  return e.highlight ?? e.label;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -601,13 +792,15 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  * Rank index entries for a query. Every whitespace-separated term must match
  * the label, a keyword, or the page title; results are ordered label-prefix,
  * label word-prefix, label substring, then keyword/page matches, ties by index
- * order. An empty query returns nothing. iPad-only rows are left out on a
- * phone (they'd land on a row the page doesn't show — I1).
+ * order. An empty query returns nothing. Rows the page wouldn't show are left
+ * out: iPad-only ones on a phone (I1), and AI Lens's own until it has its
+ * model ("AI Lens" itself still leads to the setup).
  */
 export function searchSettings(
   query: string,
   index: readonly SettingsIndexEntry[] = SETTINGS_INDEX,
   isPad: boolean = isPadDevice(),
+  hasAiModel: boolean = hasPangramModel(),
 ): SettingsIndexEntry[] {
   const q = norm(query);
   if (!q) return [];
@@ -615,6 +808,7 @@ export function searchSettings(
   const scored: { e: SettingsIndexEntry; score: number; i: number }[] = [];
   index.forEach((e, i) => {
     if (e.padOnly && !isPad) return;
+    if (e.needsAiModel && !hasAiModel) return;
     const label = norm(e.label);
     const words = label.split(/[\s&,/-]+/);
     const keywords = (e.keywords ?? []).map(norm);

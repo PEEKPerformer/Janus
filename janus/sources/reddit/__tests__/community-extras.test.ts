@@ -1,7 +1,11 @@
 import { RedditAdapter } from "../reddit-adapter";
 import type { RedditTransport } from "../transport";
 import { rid } from "../mappers/shared";
-import { NotFoundError } from "../../../core/errors";
+import {
+  ForbiddenError,
+  NetworkError,
+  NotFoundError,
+} from "../../../core/errors";
 
 /** A RedditAdapter wired to a stub transport that matches request URLs to canned JSON. */
 function stubAdapter(routes: [string, unknown][]) {
@@ -10,7 +14,9 @@ function stubAdapter(routes: [string, unknown][]) {
     request: async (url: string) => {
       urls.push(url);
       for (const [frag, res] of routes) {
-        if (url.includes(frag)) return res;
+        if (!url.includes(frag)) continue;
+        if (res instanceof Error) throw res;
+        return res;
       }
       throw new NotFoundError(`unexpected url ${url}`);
     },
@@ -85,9 +91,26 @@ describe("RedditAdapter post flairs", () => {
     });
   });
 
-  it("returns [] when flair fetch fails (403 / disabled)", async () => {
-    const { adapter } = stubAdapter([]); // any url throws NotFound
+  it("a 403 is a community with flair off: none", async () => {
+    const { adapter } = stubAdapter([
+      ["/api/link_flair_v2", new ForbiddenError()],
+    ]);
     expect(await adapter.getPostFlairs(rid("community", "x"))).toEqual([]);
+  });
+
+  it("any other failure is a failure, so nobody caches it as none", async () => {
+    const { adapter } = stubAdapter([
+      ["/api/link_flair_v2", new NetworkError("HTTP 502", 502)],
+    ]);
+    await expect(
+      adapter.getPostFlairs(rid("community", "x")),
+    ).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it("without the app API nobody says what a post needs", async () => {
+    const { adapter, urls } = stubAdapter([]);
+    expect(await adapter.getPostRequirements(rid("community", "x"))).toBeNull();
+    expect(urls).toEqual([]);
   });
 });
 

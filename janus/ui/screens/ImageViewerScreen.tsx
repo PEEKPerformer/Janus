@@ -17,6 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { ScrollView } from "react-native-gesture-handler";
 import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -30,6 +31,7 @@ import { IconButton } from "../components/IconButton";
 import { showToast, ToastHost } from "../components/Toast";
 import { announce, useScreenReader } from "../a11y";
 import { DURATION } from "../motion";
+import { isPadDevice } from "../layout";
 import { isWritten } from "../imageViewer";
 import { noteUsage } from "../../app/usageStats";
 
@@ -39,6 +41,11 @@ type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
 // to eager-mount every full-res page; we keep a small window and let the rest be
 // cheap spacers, preloading the immediate neighbours so paging still feels instant.
 const WINDOW = 1;
+
+// The least a notch or a Dynamic Island takes at the top. Anywhere else (an
+// iPad, an iPhone with a Home button) what's up there is the status bar, 20 to
+// 40pt of it.
+const NOTCH = 42;
 
 /**
  * Full-screen in-app image viewer (lightbox). Pinch / double-tap to zoom, pan
@@ -90,6 +97,10 @@ export function ImageViewerScreen({ route, navigation }: Props) {
   const [chrome, setChrome] = useState(true);
   const screenReader = useScreenReader();
   const shown = chrome || screenReader;
+  // Without a notch, hiding the clock takes away the space it stood in: these
+  // buttons would jump up as they fade, and the screen behind would move, then
+  // move back when you pull the picture away. There it stays.
+  const clockCanGo = insets.top >= NOTCH && !isPadDevice();
   const chromeOpacity = useSharedValue(1);
   useEffect(() => {
     chromeOpacity.value = withTiming(shown ? 1 : 0, {
@@ -204,6 +215,14 @@ export function ImageViewerScreen({ route, navigation }: Props) {
       accessibilityViewIsModal
       onAccessibilityEscape={close}
     >
+      {/* Light on the black whatever the theme, and out of the way with the
+          buttons where it can be. */}
+      <StatusBar
+        style="light"
+        animated
+        hidden={!shown && clockCanGo}
+        hideTransitionAnimation="fade"
+      />
       <Animated.View
         style={[styles.backdrop, backdropStyle]}
         pointerEvents="none"

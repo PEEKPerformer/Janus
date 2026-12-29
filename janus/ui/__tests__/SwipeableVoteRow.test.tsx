@@ -101,6 +101,51 @@ describe("SwipeableVoteRow", () => {
       expect(fill()).toBe(neutral);
     });
 
+    it("a side with nothing on it stays put, and leaves the drag to iOS", () => {
+      render(
+        <SwipeableVoteRow
+          enabled
+          allowDownvote
+          userVote={Vote.None}
+          saved={false}
+          config={{ ...config, rightShort: "none", rightLong: "none" }}
+          onAction={onAction}
+        >
+          <Text>card body</Text>
+        </SwipeableVoteRow>,
+      );
+      const pan = getByGestureTestId("swipe-row") as PanGesture;
+      expect(pan.config.failOffsetXEnd).toBeGreaterThan(0);
+      expect(pan.config.activeOffsetXEnd).toBeUndefined();
+      expect(pan.config.activeOffsetXStart).toBeLessThan(0);
+      // Pulled left, then all the way back past where it started.
+      act(() => pan.handlers.onUpdate!({ translationX: 80 } as never));
+      expect(icon("upvote")).toBeNull();
+      expect(screen.queryByTestId(/^swipe-icon-/, opts)).toBeNull();
+    });
+
+    it("nothing on either side: no gesture at all", () => {
+      const none = {
+        rightShort: "none",
+        rightLong: "none",
+        leftShort: "none",
+        leftLong: "none",
+      } as const;
+      render(
+        <SwipeableVoteRow
+          enabled
+          allowDownvote
+          userVote={Vote.None}
+          saved={false}
+          config={none}
+        >
+          <Text>card body</Text>
+        </SwipeableVoteRow>,
+      );
+      expect(screen.getByText("card body")).toBeTruthy();
+      expect(screen.queryByTestId("swipe-backing", opts)).toBeNull();
+    });
+
     it("letting go does it; a drag the system cancels doesn't", () => {
       const release = (state: typeof State.END | typeof State.CANCELLED) =>
         act(() =>

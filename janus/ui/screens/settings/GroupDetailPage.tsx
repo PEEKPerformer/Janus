@@ -78,7 +78,7 @@ export function GroupDetailPage({
       if (r === "saved") await reloadGroups();
       return r;
     } catch {
-      Alert.alert("Couldn't save the group", "Please try again.");
+      Alert.alert("Couldn't save the feed", "Please try again.");
       return "error";
     }
   };
@@ -124,7 +124,7 @@ export function GroupDetailPage({
 
   const rename = () =>
     Alert.prompt?.(
-      "Rename group",
+      "Rename custom feed",
       undefined,
       async (raw) => {
         const name = (raw ?? "").trim();
@@ -186,7 +186,7 @@ export function GroupDetailPage({
             title="Name"
             value={group.name}
             accessory="chevron"
-            hint="Rename the group"
+            hint="Renames this feed"
             onPress={rename}
             testID="group-rename"
           />

@@ -121,10 +121,3 @@ export function inQuietHours(q: QuietHours, now: Date): boolean {
     ? m >= q.start && m < q.end
     : m >= q.start || m < q.end;
 }
-
-/** "22:00" for a minutes-after-midnight value. */
-export function formatMinutes(m: number): string {
-  const h = Math.floor(m / 60);
-  const mm = m % 60;
-  return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
-}

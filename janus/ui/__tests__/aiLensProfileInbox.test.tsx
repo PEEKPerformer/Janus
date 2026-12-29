@@ -77,7 +77,7 @@ const user = mapLemmyPerson(
       local: true,
       published: "2022-01-01T00:00:00Z",
     },
-    counts: { post_score: 1, comment_score: 1 },
+    counts: { post_count: 1, comment_count: 1 },
   },
   "lemmy.world",
 );

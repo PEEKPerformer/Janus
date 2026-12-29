@@ -170,13 +170,10 @@ export function parseShareUrl(raw: string): DeepLinkTarget | null {
     return { kind: "community", source: "lemmy", instance, name, handle };
   }
   if (head === "post" && DIGITS.test(id ?? "")) {
-    if (sub === "comment" && DIGITS.test(subId ?? ""))
-      return {
-        kind: "comment",
-        source: "lemmy",
-        instance: host,
-        commentId: subId,
-      };
+    // Lemmy 0.19's own site: /post/<id>/<comment>; PieFed's puts a word in.
+    const commentId = sub === "comment" ? subId : sub;
+    if (commentId && DIGITS.test(commentId))
+      return { kind: "comment", source: "lemmy", instance: host, commentId };
     return { kind: "post", source: "lemmy", instance: host, postId: id };
   }
   if (head === "comment" && DIGITS.test(id ?? ""))

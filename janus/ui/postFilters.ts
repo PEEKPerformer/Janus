@@ -17,6 +17,11 @@ import { federatedAddress } from "../app/federatedAddress";
 export interface FilterOptions {
   filters: PostFilters;
   hideNsfw: boolean;
+  /**
+   * The posts are from a community the user asked for by name, so its own
+   * mute doesn't hide them. Every other filter still applies.
+   */
+  inCommunity?: boolean;
 }
 
 /** Text a keyword filter is matched against: title + plain body. */
@@ -148,12 +153,12 @@ export function isUserMuted(
 
 /** True if the post should be HIDDEN under the given filters. */
 export function isFiltered(post: Post, opts: FilterOptions): boolean {
-  const { filters, hideNsfw } = opts;
+  const { filters, hideNsfw, inCommunity } = opts;
   if (hideNsfw && post.isNSFW) return true;
   const mutes = muteIndex(filters);
-  if (mutes.communities.has(post.community.id)) return true;
+  if (!inCommunity && mutes.communities.has(post.community.id)) return true;
   if (mutes.users.has(post.author.id)) return true;
-  if (mutes.communityAddrs.size) {
+  if (!inCommunity && mutes.communityAddrs.size) {
     const a = federatedAddress(
       post.community.id,
       post.community.handle,

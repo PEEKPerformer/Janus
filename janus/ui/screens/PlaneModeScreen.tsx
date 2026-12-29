@@ -1,6 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, StyleSheet, View } from "react-native";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Paths } from "expo-file-system";
@@ -28,6 +34,10 @@ import {
   ToggleRow,
   type ChoiceOption,
 } from "../components/SettingRows";
+import {
+  SettingsHighlightProvider,
+  useSettingsReveal,
+} from "../components/settingsHighlight";
 import { CommunityPicker } from "../components/CommunityPicker";
 import {
   maybeAutoPack,
@@ -35,6 +45,7 @@ import {
   stopAutoPack,
 } from "../backgroundPack";
 import { packSummaryMessage } from "../planeCopy";
+import { browsingBytes, confirmClearBrowsing } from "../confirmClearBrowsing";
 import { initReadLater, listReadLater } from "../../app/readLater";
 import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
 import {
@@ -81,10 +92,6 @@ import {
 } from "../../app/offlinePack";
 import { drainOutbox } from "../../app/outbox";
 import { aiLensStatus } from "../../app/aiLensService";
-import {
-  browsingCacheStats,
-  clearBrowsingCache,
-} from "../../app/browsingCache";
 import { useReadableInsets } from "../layout";
 import { sourceTint } from "../sourceLook";
 import type { SourceKind } from "../../core/ids";
@@ -181,6 +188,14 @@ function contentsLine(parts: string[]): string {
 export function PlaneModeScreen({ navigation, route }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
+  // A Settings search hit: every option is in the list's header.
+  const listRef = useRef<FlashListRef<PackedItem>>(null);
+  const headerRef = useRef<View>(null);
+  const reveal = useSettingsReveal(
+    route?.params?.highlight,
+    headerRef,
+    (offset, animated) => listRef.current?.scrollToOffset({ offset, animated }),
+  );
   const { adapters, adapterForEntity, manager } = useAdapters();
   const { settings } = useSettings();
   const offline = useOffline();
@@ -414,40 +429,14 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       ],
     );
 
-  const confirmClearBrowsing = () =>
-    Alert.alert(
-      "Clear cached browsing data?",
-      "Removes saved copies of feeds, threads, profiles and your inbox. Your pack isn't affected.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear",
-          style: "destructive",
-          onPress: () => {
-            clearBrowsingCache();
-            setStorageTick((n) => n + 1);
-            showToast({
-              message: "Cached browsing data cleared",
-              icon: "checkmark-circle",
-              tone: "success",
-            });
-          },
-        },
-      ],
-    );
-
   const sendOutboxNow = () => void drainOutbox(adapterForEntity, "manual");
 
   // Storage numbers (re-measured on focus and after a clear/pack).
   const storage = useMemo(() => {
     void storageTick;
     void packing;
-    const browsing = browsingCacheStats().bytes;
-    // Packed comment pages live in the shared comments cache; don't count
-    // them twice.
-    const packedText = items.reduce((n, i) => n + (i.textBytes ?? 0), 0);
     return {
-      browsingBytes: Math.max(0, browsing - packedText),
+      browsingBytes: browsingBytes(items),
       freeBytes: freeDiskBytes(),
     };
   }, [storageTick, packing, items]);
@@ -480,16 +469,19 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       | "aiScan"
       | "autoOnCellular"
       | "keepPack",
+    off = false,
   ) => (
     <ToggleRow
       label={label}
       hint={hint}
       value={prefs[key]}
       onChange={(v) => patch({ [key]: v })}
-      disabled={packing}
+      disabled={packing || off}
       testID={`pack-${key}`}
     />
   );
+
+  const autoOff = prefs.autoRefresh === "off";
 
   const customSummary = `~${customEstimate.threads} threads · ~${formatBytes(
     customEstimate.bytes,
@@ -506,7 +498,11 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       }
     />
   ) : (
-    <View style={{ paddingTop: t.spacing.sm }}>
+    <View
+      ref={headerRef}
+      collapsable={false}
+      style={{ paddingTop: t.spacing.sm }}
+    >
       {packing && packSource === "background" ? (
         <Banner
           tone="info"
@@ -583,7 +579,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       <SettingsGroup
         first
         header="What to pack"
-        footer="Threads pack with their top 100 comments, ready to read with zero signal. To pack one specific thread, add it to Read Later."
+        footer="Threads pack with the comments they open with, ready to read with zero signal. Posts your mutes and filters hide are left out. To pack one specific thread, add it to Read Later."
       >
         {toggle(
           `Read Later (${readLaterCount})`,
@@ -792,20 +788,22 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           disabled={packing}
           testID="pack-auto-refresh"
         />
-        {prefs.autoRefresh !== "off"
-          ? toggle(
-              "Keep a pack on my phone",
-              "With no pack, Janus builds one on Wi-Fi while you browse",
-              "keepPack",
-            )
-          : null}
-        {prefs.autoRefresh !== "off"
-          ? toggle(
-              "Refresh on cellular",
-              "Off = routine refreshes wait for Wi-Fi. Finishing a cut-off pack always goes ahead.",
-              "autoOnCellular",
-            )
-          : null}
+        {toggle(
+          "Keep a pack on my phone",
+          autoOff
+            ? "Turn on Auto-refresh to use this."
+            : "With no pack, Janus builds one on Wi-Fi while you browse",
+          "keepPack",
+          autoOff,
+        )}
+        {toggle(
+          "Refresh on cellular",
+          autoOff
+            ? "Turn on Auto-refresh to use this."
+            : "Off = routine refreshes wait for Wi-Fi. Finishing a cut-off pack always goes ahead.",
+          "autoOnCellular",
+          autoOff,
+        )}
       </SettingsGroup>
 
       <Button
@@ -838,7 +836,9 @@ export function PlaneModeScreen({ navigation, route }: Props) {
         browsingBytes={storage.browsingBytes}
         expireDays={prefs.expireDays}
         onExpireDays={(d) => patch({ expireDays: d })}
-        onClearBrowsing={confirmClearBrowsing}
+        onClearBrowsing={() =>
+          confirmClearBrowsing(() => setStorageTick((n) => n + 1))
+        }
         onDeletePack={confirmDeletePack}
         disabled={packing}
       />
@@ -875,7 +875,12 @@ export function PlaneModeScreen({ navigation, route }: Props) {
       <FlashList
         data={manualPacking ? [] : items}
         keyExtractor={(i) => i.id}
-        ListHeaderComponent={header}
+        ref={listRef}
+        ListHeaderComponent={
+          <SettingsHighlightProvider value={reveal}>
+            {header}
+          </SettingsHighlightProvider>
+        }
         renderItem={({ item, index }) => (
           <PackedRow
             item={item}

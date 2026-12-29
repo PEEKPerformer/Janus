@@ -1,6 +1,7 @@
 import React from "react";
 import { Dimensions, FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
+import { StatusBar } from "expo-status-bar";
 import { State } from "react-native-gesture-handler";
 import {
   fireGestureHandler,
@@ -175,6 +176,12 @@ describe("ReelScreen", () => {
     renderReel({ posts: [imagePost, linkPost], postId: imagePost.id });
     expect(screen.getByText("A local image post")).toBeTruthy();
     expect(getLastReelActive()).toBe(imagePost.id);
+    await settle();
+  });
+
+  it("keeps the clock readable on its black page, whatever the theme", async () => {
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    expect(screen.UNSAFE_getByType(StatusBar).props.style).toBe("light");
     await settle();
   });
 

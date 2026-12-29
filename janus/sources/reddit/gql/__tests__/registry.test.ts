@@ -49,6 +49,7 @@ const EXPECTED_OPS = [
   "SubredditInfoByNameAmqx",
   "GetRules",
   "GetSubredditRules",
+  "PostComposerCommunity",
   "SearchPosts",
   "SearchPostsAmqx",
   "SearchPeople",

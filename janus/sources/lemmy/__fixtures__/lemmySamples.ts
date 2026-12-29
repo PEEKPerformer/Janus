@@ -98,6 +98,21 @@ export const lemmyListFixture = {
   next_page: "PAGECURSOR2",
 } as any;
 
+/** `GET /user`: the totals and the admin flag sit beside `person`. */
+export const lemmyPersonFixture = {
+  person: {
+    id: 7,
+    name: "alice",
+    display_name: "Alice",
+    actor_id: "https://lemmy.world/u/alice",
+    published: "2020-07-28T02:26:58.136393Z",
+    local: true,
+    bot_account: false,
+  },
+  counts: { person_id: 7, post_count: 1195, comment_count: 9292 },
+  is_admin: true,
+} as any;
+
 export const lemmyPostFixture = { post_view: localImagePost } as any;
 
 // Comment thread for post 1001: c10 (top) -> c11 (child); c12 (top, remote author).

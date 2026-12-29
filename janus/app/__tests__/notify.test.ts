@@ -43,6 +43,7 @@ import {
   whenSignedIn,
 } from "../notify/runtime";
 import { parseAppUrl } from "../deepLinks";
+import { patchInboxReadState } from "../userCaches";
 import { DEFAULT_ACCOUNT_PREFS, type FreshItem } from "../notify/types";
 
 const NOW = Date.UTC(2026, 9, 13, 12, 0, 0);
@@ -375,6 +376,28 @@ describe("pollInbox", () => {
     expect(next.fresh.map((f) => f.item.dedupKey)).toEqual(["n:0"]);
     // Reddit contributes its last known count.
     expect(next.unread).toEqual({ inbox: 4, messages: 1 });
+  });
+
+  it("what you marked read stays read when the next check fails", async () => {
+    const inbox: FakeInbox = {
+      items: [1, 2, 3].map((n) => note(n, "commentReply")),
+    };
+    const lemmy = fakeAdapter("lemmy", "you", inbox);
+    const only = { accounts: [lemmy.account.id] };
+    const first = await pollInbox([lemmy], { now: () => NOW });
+    expect(first.unread).toEqual({ inbox: 3, messages: 0 });
+    inbox.rateLimited = true;
+    patchInboxReadState(["n:1"], true, -1, only);
+    const second = await pollInbox([lemmy], { now: () => NOW + MIN });
+    expect(second.unread).toEqual({ inbox: 2, messages: 0 });
+    // Marked read while the check is still waiting for its answer.
+    const third = pollInbox([lemmy], { now: () => NOW + 2 * MIN });
+    patchInboxReadState("all", true, "zero", only);
+    expect((await third).unread).toEqual({ inbox: 0, messages: 0 });
+    expect((await pollInbox([lemmy], { now: () => NOW })).unread).toEqual({
+      inbox: 0,
+      messages: 0,
+    });
   });
 
   it("routine passes poll at background priority; forced ones at visible", async () => {

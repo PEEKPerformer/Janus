@@ -9,6 +9,7 @@ import { registerRootComponent } from "expo";
 import React from "react";
 
 import { JanusRoot } from "./ui/JanusApp";
+import { holdSplash } from "./ui/launchSplash";
 import { AccountManager } from "./app/AccountManager";
 import { createRedditAdapter, redditBudget } from "./sources/reddit";
 import { createLemmyAdapter, DEFAULT_LEMMY_INSTANCE } from "./sources/lemmy";
@@ -49,6 +50,8 @@ import type { RedditBrowserBridge } from "./sources/reddit/reddit-adapter";
 // fetch launch must find it before the root component mounts.
 import "./app/notify/background";
 import { setNotifyManager } from "./app/notify/runtime";
+
+holdSplash();
 
 // Demo mode (screenshots / UI work): fixture adapters through the real UI.
 // Inlined at bundle time; absent in any normal build.

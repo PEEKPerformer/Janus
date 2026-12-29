@@ -476,6 +476,7 @@ function CommunityDrawerImpl({
     accounts,
     accountVersion,
     requestLogin,
+    addLemmyAccount,
     adapterForEntity,
     lemmyAdapters,
     feedScope,
@@ -2370,7 +2371,14 @@ function CommunityDrawerImpl({
       <QuickSwitchSheet
         visible={switchOpen}
         onClose={() => setSwitchOpen(false)}
-        onAddAccount={(s) => choose(() => requestLogin(s))}
+        // An expired Lemmy account's row also names its server.
+        onAddAccount={(s, server) =>
+          choose(() =>
+            s === "lemmy" && !server
+              ? addLemmyAccount()
+              : requestLogin(s, server),
+          )
+        }
         onOpenSettings={
           onOpenSettings ? () => choose(onOpenSettings) : undefined
         }

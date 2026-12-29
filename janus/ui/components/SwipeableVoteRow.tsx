@@ -10,7 +10,7 @@ import Animated, {
 import { Ionicons } from "@expo/vector-icons";
 import { readableOn, useTheme } from "../theme";
 import { Vote } from "../../core/vote";
-import { DEFAULT_THRESHOLDS } from "../swipeVote";
+import { DEFAULT_THRESHOLDS, swipeSides } from "../swipeVote";
 import {
   DEFAULT_SWIPE,
   type CommentSwipeActionId,
@@ -172,11 +172,15 @@ export function SwipeableVoteRow({
 
   // Which side was last reported, so turning back mid-drag swaps the icon.
   const shownSide = useSharedValue(0);
+  // A side with nothing on it isn't the row's to drag.
+  const { left, right } = swipeSides(config);
   let pan = Gesture.Pan()
     .withTestId("swipe-row")
-    .activeOffsetX([-ACTIVATE_X, ACTIVATE_X])
     .onUpdate((e) => {
-      const x = e.translationX;
+      const x = Math.max(
+        left ? -Infinity : 0,
+        Math.min(right ? Infinity : 0, e.translationX),
+      );
       // 1:1 to the last threshold, then rubber-band the excess.
       if (Math.abs(x) <= MAX_TRAVEL) translateX.value = x;
       else {
@@ -214,6 +218,10 @@ export function SwipeableVoteRow({
         },
       );
     });
+  // Going the other way first fails it, so whatever else wants that drag
+  // (iOS's swipe back) gets it.
+  pan = right ? pan.activeOffsetX(ACTIVATE_X) : pan.failOffsetX(ACTIVATE_X);
+  pan = left ? pan.activeOffsetX(-ACTIVATE_X) : pan.failOffsetX(-ACTIVATE_X);
   // Leave the OS back-swipe zone untouched on pushed screens.
   if (edgeBackInset > 0) pan = pan.hitSlop({ left: -edgeBackInset });
 
@@ -228,7 +236,7 @@ export function SwipeableVoteRow({
     transform: [{ scale: iconScale.value }],
   }));
 
-  if (!enabled) return <>{children}</>;
+  if (!enabled || !(left || right)) return <>{children}</>;
 
   const iconFor = (a: RowSwipeAction): keyof typeof Ionicons.glyphMap => {
     if (a === "downvote") return "arrow-down";

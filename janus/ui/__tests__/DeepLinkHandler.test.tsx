@@ -257,7 +257,7 @@ describe("DeepLinkHandler", () => {
     it("a Lemmy comment link opens its post at the comment", async () => {
       const comment = "lemmy:lemmy.world:comment:9";
       const lemmyPost = { id: "lemmy:lemmy.world:post:4" };
-      const resolveRemoteUrl = jest.fn(async () => ({
+      const resolveRemoteUrl = jest.fn(async (_url: string) => ({
         kind: "comment",
         id: comment,
         postId: lemmyPost.id,
@@ -271,6 +271,13 @@ describe("DeepLinkHandler", () => {
       expect(pushed(navRef)).toEqual([
         ["Post", { post: lemmyPost, focusCommentId: comment }],
       ]);
+      // Under its post, it's still looked up by the address it federates by.
+      await openLink("https://lemmy.world/post/4/9");
+      expect(resolveRemoteUrl.mock.calls).toEqual([
+        ["https://lemmy.world/comment/9"],
+        ["https://lemmy.world/comment/9"],
+      ]);
+      expect(pushed(navRef)).toHaveLength(2);
     });
 
     it("asks for a remote community by its home address", async () => {

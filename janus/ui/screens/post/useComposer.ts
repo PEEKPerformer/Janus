@@ -205,7 +205,10 @@ export function useComposer({
     error,
     /** "Sign in" next to the inline error when the failure was auth. */
     errorAction: error?.signIn
-      ? { label: "Sign in", onPress: () => requestLogin(post.source) }
+      ? {
+          label: "Sign in",
+          onPress: () => requestLogin(post.source),
+        }
       : undefined,
     startReply,
     startEditComment,

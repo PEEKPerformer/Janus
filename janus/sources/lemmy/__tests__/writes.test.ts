@@ -163,6 +163,16 @@ describe("LemmyAdapter DMs (W20, W23)", () => {
       messages: 3,
     });
   });
+
+  it("a check that fails is not zero unread", async () => {
+    const { adapter } = writeAdapter({
+      "/user/unread_count": () => {
+        throw new NetworkError("lemmy.world timed out.");
+      },
+    });
+    await expect(adapter.getUnreadCounts()).rejects.toThrow("timed out");
+    await expect(adapter.getUnreadCount()).rejects.toThrow("timed out");
+  });
 });
 
 describe("LemmyAdapter images (W14)", () => {

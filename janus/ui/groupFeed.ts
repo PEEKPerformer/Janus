@@ -5,17 +5,25 @@
  *
  * Reddit communities resolve offline (the subreddit name IS the routing id),
  * and so do Hacker News sections.
- * Lemmy needs a real numeric id, so we resolve `https://instance/c/name` through
- * that instance's adapter (federation-aware). Resolution is cached in the
- * fetcher closure so it happens once per feed, not once per page; a member that
- * fails to resolve (instance down, gone) is simply dropped, never fatal.
+ * Lemmy needs a real numeric id, so `https://instance/c/name` is looked up:
+ * through an account of yours when one can read it (you can vote and reply from
+ * the feed then), else on its own instance as a guest. The lookups are cached
+ * (app/communityVia.ts). A member that fails (instance down, gone) is left out,
+ * never fatal, and tried again when the feed next starts over.
  */
-import { buildId } from "../core/ids";
+import { buildId, type JanusId } from "../core/ids";
+import type { SourceAdapter } from "../core/adapter";
+import { JanusError } from "../core/errors";
 import type { AccountManager } from "../app/AccountManager";
+import { communityIdOn, communityVia } from "../app/communityVia";
 import type { CommunityAddress } from "../app/feedGroups";
-import { createAggregateFeed, type FeedSourceSpec } from "./unifiedFeed";
-import type { Post } from "../core/model";
-import type { Page, PageRequest } from "../core/pagination";
+import {
+  createAggregateFeed,
+  type AggregatePage,
+  type FeedSourceSpec,
+} from "./unifiedFeed";
+import type { SourceFailure } from "./feedFailures";
+import type { PageRequest } from "../core/pagination";
 import type { TimeWindow } from "../core/capabilities";
 import { hnId } from "../sources/hn/ids";
 
@@ -24,11 +32,51 @@ interface GroupOpts {
   timeWindow?: TimeWindow;
 }
 
+/**
+ * How long a group waits for your accounts' instances to say whether they
+ * carry a member: one that doesn't know it asks its home first, which can
+ * take many seconds. The answer is kept for the next time.
+ */
+const VIA_MS = 4000;
+
+function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([work.catch(() => null), late]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+/** The account of yours to read `url` through: one that follows it first. */
+async function throughAccount(
+  manager: AccountManager,
+  url: string,
+): Promise<{ adapter: SourceAdapter; communityId: JanusId } | null> {
+  const accounts = manager
+    .signedInAdapters()
+    .filter((a) => a.source === "lemmy");
+  const found = await Promise.all(
+    accounts.map((a) => within(VIA_MS, communityVia(a, url))),
+  );
+  let best: number | null = null;
+  found.forEach((via, i) => {
+    if (via?.id && (best === null || (via.followed && !found[best]!.followed)))
+      best = i;
+  });
+  if (best === null) return null;
+  return { adapter: accounts[best], communityId: found[best]!.id! };
+}
+
+const memberKeyOf = (m: CommunityAddress, instance: string) =>
+  `lemmy:${instance}:${m.name.toLowerCase()}`;
+
 async function resolveMember(
   manager: AccountManager,
   m: CommunityAddress,
   opts: GroupOpts,
-): Promise<FeedSourceSpec | null> {
+): Promise<FeedSourceSpec> {
   if (m.source === "reddit") {
     const adapter = manager.reddit();
     const communityId = buildId({
@@ -46,36 +94,31 @@ async function resolveMember(
 
   if (m.source === "hn") {
     const adapter = manager.hn();
+    if (!adapter) throw new Error("Hacker News isn't set up");
     // A section has the one order, whatever the feed is sorted by.
-    return adapter
-      ? {
-          key: `hn:${m.name}`,
-          adapter,
-          query: { communityId: hnId("community", m.name) },
-        }
-      : null;
+    return {
+      key: `hn:${m.name}`,
+      adapter,
+      query: { communityId: hnId("community", m.name) },
+    };
   }
 
   const instance = (m.instance ?? manager.defaultLemmy).toLowerCase();
-  const adapter = manager.adapterForEntity({ source: "lemmy", instance });
-  if (!adapter.resolveRemoteUrl) return null;
-  try {
-    const resolved = await adapter.resolveRemoteUrl(
-      `https://${instance}/c/${m.name}`,
-    );
-    if (resolved.kind !== "community") return null;
-    return {
-      key: `lemmy:${instance}:${m.name.toLowerCase()}`,
-      adapter,
-      query: {
-        communityId: resolved.id,
-        sort: opts.sort,
-        timeWindow: opts.timeWindow,
-      },
-    };
-  } catch {
-    return null; // member unresolvable right now — skip, don't sink the group
-  }
+  const url = `https://${instance}/c/${m.name}`;
+  const home = manager.adapterForEntity({ source: "lemmy", instance });
+  const via = home.account.isGuest ? await throughAccount(manager, url) : null;
+  const key = memberKeyOf(m, instance);
+  return {
+    // A cursor only means something to the instance that gave it, and the
+    // feed's first page is kept on disk with its cursors.
+    key: via ? `${key}@${via.adapter.instance}` : key,
+    adapter: via?.adapter ?? home,
+    query: {
+      communityId: via?.communityId ?? (await communityIdOn(home, url)),
+      sort: opts.sort,
+      timeWindow: opts.timeWindow,
+    },
+  };
 }
 
 /**
@@ -96,27 +139,61 @@ export function createGroupFeed(
     base?: FeedSourceSpec[];
     weightFor?: (spec: FeedSourceSpec) => number;
   } = {},
-): (page: PageRequest) => Promise<Page<Post>> {
-  let specsPromise: Promise<FeedSourceSpec[]> | null = null;
+): (page: PageRequest) => Promise<AggregatePage> {
   const base = extra.base ?? [];
+  let failed: { member: CommunityAddress; error: Error }[] = [];
   const resolveAll = async (): Promise<FeedSourceSpec[]> => {
     const settled = await Promise.allSettled(
       members.map((m) => resolveMember(manager, m, opts)),
     );
-    return settled.flatMap((r) =>
-      r.status === "fulfilled" && r.value ? [r.value] : [],
+    failed = settled.flatMap((r, i) =>
+      r.status === "rejected"
+        ? [{ member: members[i], error: r.reason as Error }]
+        : [],
     );
+    return settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   };
-  return async function fetchPage(page: PageRequest): Promise<Page<Post>> {
-    if (!specsPromise) specsPromise = resolveAll();
+  let specsPromise: Promise<FeedSourceSpec[]> | null = null;
+  return async function fetchPage(page: PageRequest): Promise<AggregatePage> {
+    const first = page.cursor === undefined;
+    if (!specsPromise || (first && failed.length > 0))
+      specsPromise = resolveAll();
     const resolved = await specsPromise;
     const specs = [...base, ...resolved];
-    if (specs.length === 0) return { items: [] };
+    if (specs.length === 0) {
+      // Nobody could be looked up: that's a failure, not an empty feed.
+      if (failed.length > 0) throw failed[0].error;
+      return { items: [] };
+    }
     const weightFor = extra.weightFor;
-    return createAggregateFeed(
+    const out = await createAggregateFeed(
       specs,
       weightFor ? specs.map((s) => weightFor(s)) : undefined,
     )(page);
+    // Say who's missing when it may come back; a community that's gone for
+    // good would have the feed complain about its instance forever.
+    const unreachable = first
+      ? failed.flatMap(({ member, error }): SourceFailure[] => {
+          if (member.source !== "lemmy") return []; // nothing to look up
+          if (!(error instanceof JanusError) || error.code !== "NETWORK")
+            return [];
+          const instance = (
+            member.instance ?? manager.defaultLemmy
+          ).toLowerCase();
+          return [
+            {
+              key: memberKeyOf(member, instance),
+              source: "lemmy",
+              instance,
+              guest: true,
+              error,
+            },
+          ];
+        })
+      : [];
+    if (unreachable.length > 0)
+      out.partialFailures = [...(out.partialFailures ?? []), ...unreachable];
+    return out;
   };
 }
 

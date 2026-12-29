@@ -10,7 +10,9 @@ import {
   initThreadSeries,
   isFollowedSeries,
   followSeries,
+  restoreSeries,
   unfollowSeries,
+  unfollowSeriesById,
   seriesForCommunity,
   listAllSeries,
   flushThreadSeries,
@@ -194,6 +196,30 @@ describe("followed series store", () => {
     expect(listAllSeries()).toHaveLength(2);
     unfollowSeries(post.community.id, post.title);
     expect(isFollowedSeries(post.community.id, post.title)).toBe(false);
+  });
+
+  it("an edition whose tail drifted is the same series, to unfollow too", async () => {
+    await initThreadSeries();
+    followSeries({
+      ...post,
+      title: "Daily Discussion Thread and Game Index | Finals",
+    });
+    const drifted = "Daily Discussion Thread and Game Index | Playoffs";
+    expect(isFollowedSeries(post.community.id, drifted)).toBe(true);
+    // Another community's thread of the same name isn't.
+    expect(isFollowedSeries(lemmyPost.community.id, drifted)).toBe(false);
+    unfollowSeries(post.community.id, drifted);
+    expect(listAllSeries()).toEqual([]);
+  });
+
+  it("unfollows by id, and Undo puts it back where it was", async () => {
+    await initThreadSeries();
+    const old = followSeries(post, 1000)!;
+    followSeries(lemmyPost, 2000);
+    unfollowSeriesById(old.id);
+    expect(listAllSeries()).toHaveLength(1);
+    restoreSeries(old);
+    expect(listAllSeries().map((s) => s.followedAt)).toEqual([2000, 1000]);
   });
 
   it("persists across a reload", async () => {
