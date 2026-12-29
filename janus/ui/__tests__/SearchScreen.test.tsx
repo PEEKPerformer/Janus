@@ -19,6 +19,7 @@ import { SettingsProvider } from "../SettingsContext";
 import { AccountManager } from "../../app/AccountManager";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { RateLimitError } from "../../core/errors";
+import { setInAppUrlRouter } from "../links";
 import type { Community } from "../../core/model";
 import {
   renderWithAdapters,
@@ -226,6 +227,26 @@ describe("SearchScreen", () => {
     fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
     expect(screen.getByText("Go to r/spez")).toBeTruthy();
     await settle();
+  });
+
+  it("Return on a pasted share link opens it, and isn't a search", async () => {
+    const opened: string[] = [];
+    setInAppUrlRouter(async (url) => !!opened.push(url));
+    const search = jest.fn(async () => ({ items: [] }));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ reddit: { search } }),
+      initialSource: "reddit",
+    });
+    const url = "https://www.reddit.com/r/pics/s/Ab12Cd";
+    const input = screen.getByTestId("search-input");
+    fireEvent.changeText(input, url);
+    fireEvent(input, "submitEditing");
+    await settle();
+    expect(opened).toEqual([url]);
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    await settle();
+    expect(screen.queryByText(url)).toBeNull(); // nor a recent one
+    setInAppUrlRouter(null);
   });
 
   it("an address found after you opened something else stays shut", async () => {
