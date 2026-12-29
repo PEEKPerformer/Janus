@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet, type ViewStyle } from "react-native";
 import { render, fireEvent, screen } from "@testing-library/react-native";
 import { Vote } from "../../core/vote";
 import type { VisibleComment } from "../../core/comment-tree";
@@ -311,6 +312,41 @@ describe("CommentItem (T1/T6/T7/T11/T14/T15)", () => {
     expect(label).toContain(reply.comment.author.handle);
     expect(label).toMatch(/points?/);
     expect(label).toContain("A reply");
+  });
+
+  it("reads the author's flair after their name", () => {
+    const { comment } = visible[2];
+    const author = { ...comment.author, flair: { text: "Roman history" } };
+    render(
+      <CommentItem
+        item={{ ...visible[2], comment: { ...comment, author } }}
+        onToggle={() => {}}
+      />,
+    );
+    expect(
+      screen.getByLabelText(
+        new RegExp(`^${author.handle}, flair: Roman history, `),
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a long flair gives way before the author's name", () => {
+    const { comment } = visible[2];
+    const text =
+      "CFI CFII MEI, tailwheel, will talk about weather all day long";
+    const author = { ...comment.author, flair: { text } };
+    render(
+      <CommentItem
+        item={{ ...visible[2], comment: { ...comment, author } }}
+        onToggle={() => {}}
+      />,
+    );
+    const shrink = (node: { props: { style?: object } }) =>
+      StyleSheet.flatten(node.props.style as ViewStyle).flexShrink ?? 0;
+    // What a 120 pt name loses beside a 350 pt flair with 240 pt for both.
+    // Under half a pixel, it draws whole.
+    const [name, flair] = [120, 350 * shrink(screen.getByText(text))];
+    expect((230 * name) / (name + flair)).toBeLessThan(0.15);
   });
 
   it("announces a collapsed leaf without '0 replies hidden'", () => {
