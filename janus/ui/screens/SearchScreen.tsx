@@ -866,7 +866,11 @@ export function SearchScreen({ navigation, route }: Props) {
             keyExtractor={(item) => item.id}
             onScroll={odometer.onScroll}
             scrollEventThrottle={odometer.scrollEventThrottle}
-            onScrollBeginDrag={found.hold}
+            onScrollBeginDrag={onCommunities ? communities.hold : found.hold}
+            // By default FlashList keeps the first row where it is when
+            // others land above it, so a late network's best hit went in off
+            // the top of the screen. Once you scroll, `hold` adds below.
+            maintainVisibleContentPosition={{ disabled: true }}
             onEndReached={typed && !onCommunities ? found.loadMore : undefined}
             onEndReachedThreshold={0.6}
             keyboardDismissMode="on-drag"

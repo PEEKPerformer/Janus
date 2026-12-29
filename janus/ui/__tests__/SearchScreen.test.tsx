@@ -340,6 +340,46 @@ describe("SearchScreen", () => {
     expect(screen.getByText("No results")).toBeTruthy();
   });
 
+  it("a late network's best hit goes on top in view, or below once you scroll", async () => {
+    const hit = (source: "reddit" | "lemmy", handle: string) =>
+      ({
+        ...techCommunity,
+        id: `${source}:x:community:${handle}`,
+        source,
+        name: handle.replace("r/", ""),
+        handle,
+      }) as unknown as Community;
+    let answer: (v: { items: Community[] }) => void = () => {};
+    const searchCommunities = () =>
+      new Promise<{ items: Community[] }>((r) => (answer = r));
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: { searchCommunities },
+        lemmy: {
+          searchCommunities: async () => ({
+            items: [hit("lemmy", "linuxfans")],
+          }),
+        },
+      }),
+      initialScope: "all",
+    });
+    const order = () =>
+      screen
+        .getAllByText(/^(r\/linux|linuxfans)$/)
+        .map((n) => n.props.children);
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    fireEvent.changeText(screen.getByTestId("search-input"), "linux");
+    await screen.findByText("linuxfans");
+    const list = screen.UNSAFE_getByType(FlashList);
+    // On by default, it scrolls past anything that lands above the first row.
+    expect(list.props.maintainVisibleContentPosition).toEqual({
+      disabled: true,
+    });
+    act(() => list.props.onScrollBeginDrag());
+    await act(async () => answer({ items: [hit("reddit", "r/linux")] }));
+    expect(order()).toEqual(["linuxfans", "r/linux"]);
+  });
+
   it("remembers what you searched for, and searches it again on a tap", async () => {
     const search = jest.fn(async () => ({ items: posts }));
     const adapters = makeAdapters({ lemmy: { search } });

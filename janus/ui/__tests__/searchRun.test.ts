@@ -91,6 +91,16 @@ describe("SearchRun", () => {
     expect(ids(s.last())).toEqual(["l1", "l2", "r1"]);
   });
 
+  it("a drag on the last search's results doesn't hold this one's", async () => {
+    const s = setup([reddit, world]);
+    await s.flush();
+    s.run.hold();
+    await s.asked[1].answer(rows("l1", "l2"));
+    jest.advanceTimersByTime(SEARCH_GRACE_MS);
+    await s.asked[0].answer(rows("r1"));
+    expect(ids(s.last())).toEqual(["r1", "l1", "l2"]);
+  });
+
   it("alternates the networks however many Lemmy instances there are, each post once", async () => {
     const s = setup([reddit, world, hexbear]);
     await s.flush();

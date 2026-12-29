@@ -113,9 +113,12 @@ export class SearchRun<T extends Row> {
     this.emit();
   }
 
-  /** The reader is into the list: from here on, only add to its end. */
+  /**
+   * The reader is into the list: from here on, only add to its end. (Before
+   * there is one, it's the previous search's they're scrolling.)
+   */
   hold(): void {
-    this.held = true;
+    if (this.shown) this.held = true;
   }
 
   /**

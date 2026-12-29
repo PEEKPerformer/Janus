@@ -23,6 +23,11 @@ export interface CommunitySearchState {
   /** None of the sources could be searched. */
   allFailed: boolean;
   retry: () => void;
+  /**
+   * The reader started scrolling these results: whatever arrives for this
+   * query from here on goes below them, not in at its rank.
+   */
+  hold: () => void;
   /** The query is long enough to search (≥ 2 chars). */
   active: boolean;
   /**
@@ -140,6 +145,22 @@ export function mergeSearchResults(
   return ranked.map((r) => r.c);
 }
 
+/** `ranked`, with the rows already on screen left where they are. */
+export function keepPlaces(
+  onScreen: Community[],
+  ranked: Community[],
+): Community[] {
+  const keyOf = (c: Community) => c.dedupKey || c.id;
+  const left = new Map(ranked.map((c) => [keyOf(c), c]));
+  const kept = onScreen.map((c) => {
+    // A better copy of the same community may have come in since.
+    const best = left.get(keyOf(c)) ?? c;
+    left.delete(keyOf(c));
+    return best;
+  });
+  return [...kept, ...left.values()];
+}
+
 /**
  * Reddit's anonymous web API refuses subreddit search (403) for some clients.
  * For a guest that's "Reddit search is unavailable", not a failed search: the
@@ -190,6 +211,10 @@ export function useCommunitySearch(
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const reqId = useRef(0);
+  const held = useRef(false);
+  const hold = useCallback(() => {
+    held.current = true;
+  }, []);
 
   const sources = useMemo(() => {
     const list: SourceAdapter[] = [];
@@ -228,6 +253,7 @@ export function useCommunitySearch(
       // failures — "every source failed" is judged over the rest.
       let unavailable = 0;
       let shown = false;
+      let onScreen: Community[] = [];
       const refused: SourceFailure[] = [];
       const settle = (i: number, items: Community[] | null, e?: unknown) => {
         if (id !== reqId.current) return;
@@ -241,8 +267,12 @@ export function useCommunitySearch(
         // Swap in the new query's results on its first answer (the previous
         // ones stay up until then), then grow as more sources answer.
         if (items?.length || (!shown && pending === 0)) {
+          const ranked = mergeSearchResults(lists, signedInLemmy, q);
+          // A drag before now was over the previous query's results.
+          if (!shown) held.current = false;
           shown = true;
-          setResults(mergeSearchResults(lists, signedInLemmy, q));
+          onScreen = held.current ? keepPlaces(onScreen, ranked) : ranked;
+          setResults(onScreen);
           setResultsQuery(q);
         }
         if (pending > 0) return;
@@ -297,5 +327,6 @@ export function useCommunitySearch(
     failures,
     allFailed: failures.length > 0 && failures.length === sources.length,
     retry,
+    hold,
   };
 }
