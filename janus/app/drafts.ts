@@ -1,6 +1,7 @@
 import { createMMKV } from "react-native-mmkv";
 import * as SecureStore from "expo-secure-store";
-import type { SubmitKind } from "../core/adapter";
+import type { JanusFile, SubmitKind, UploadedImage } from "../core/adapter";
+import type { SourceKind } from "../core/ids";
 import type { Community } from "../core/model";
 
 /**
@@ -26,6 +27,19 @@ const COMMENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const store = createMMKV({ id: "janus.drafts.v2" });
 
+/** One attached picture of a draft: the picked file, its upload, or both. */
+export interface DraftImage {
+  /**
+   * The picker's copy, to show and to upload again. It sits in the app's
+   * cache, so iOS (or an update) may have removed it since.
+   */
+  file?: JanusFile & { width?: number; height?: number };
+  /** The uploaded copy, with where it is: a delete must go there. */
+  upload?: UploadedImage & { source: SourceKind; instance: string };
+  /** Its caption or alt text. */
+  text?: string;
+}
+
 export interface PostDraft {
   /** Snapshot of the target community, so the draft restores into it (W10). */
   community?: Community;
@@ -38,7 +52,12 @@ export interface PostDraft {
   nsfw?: boolean;
   spoiler?: boolean;
   flairId?: string;
-  /** Uploaded image (kind "image"), so a restored draft keeps its upload. */
+  /** The attached pictures, in order, whatever `kind` is now. */
+  images?: DraftImage[];
+  /**
+   * Before `images`: a draft had one uploaded picture, its address in `url`
+   * (kind "image"). Read from old drafts, never written.
+   */
   imageDeleteToken?: string;
   /** The instance that hosts the uploaded image — where a delete must go. */
   imageInstance?: string;
@@ -150,8 +169,14 @@ function slotOf(d: PostDraft): string {
   return postDraftSlot(d.community?.id ?? d.communityId);
 }
 
-function isEmptyPost(d: PostDraft): boolean {
-  return !d.title.trim() && !d.body.trim() && !(d.url ?? "").trim();
+/** Nothing in it worth keeping: saving it clears its slot instead. */
+export function isEmptyPost(d: PostDraft): boolean {
+  return (
+    !d.title.trim() &&
+    !d.body.trim() &&
+    !(d.url ?? "").trim() &&
+    !d.images?.length
+  );
 }
 
 function readPosts(): Record<string, PostDraft> {

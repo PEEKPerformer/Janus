@@ -211,7 +211,7 @@ describe("ComposeScreen", () => {
     fireEvent.changeText(screen.getByLabelText("Link URL"), "not-a-url");
     fireEvent.press(screen.getByLabelText("Submit post"));
     expect(submitPost).not.toHaveBeenCalled();
-    expect(screen.getByText("Enter a valid http(s) URL.")).toBeTruthy();
+    expect(screen.getByText(/^That isn.t a web address/)).toBeTruthy();
 
     fireEvent.changeText(
       screen.getByLabelText("Link URL"),

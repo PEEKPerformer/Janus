@@ -94,7 +94,7 @@ export interface MarkdownEditorOptions {
 }
 
 /** An http(s) URL on the clipboard, without tripping iOS's paste banner when there isn't one. */
-async function clipboardUrl(): Promise<string | undefined> {
+export async function clipboardUrl(): Promise<string | undefined> {
   try {
     if (Platform.OS === "ios") {
       if (!(await Clipboard.hasUrlAsync())) return undefined;
@@ -234,12 +234,6 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
     if (!onUploadImage || previewing) return;
     try {
       const pick = await pickLibraryImage();
-      if (pick.kind === "denied") {
-        onUploadError?.(
-          new Error("Photo library access is needed to attach an image."),
-        );
-        return;
-      }
       if (pick.kind !== "picked") return;
       await uploadFile(pick.file);
     } catch (e) {

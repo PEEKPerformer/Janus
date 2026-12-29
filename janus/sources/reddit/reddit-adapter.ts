@@ -32,6 +32,7 @@ import type {
   ReportOptions,
   InboxView,
   UnreadCounts,
+  UploadedImage,
 } from "../../core/adapter";
 import { SubmissionPendingError } from "../../core/adapter";
 import type {
@@ -47,6 +48,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  PostRequirements,
   RichText,
 } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
@@ -108,6 +110,7 @@ import {
   type WriteEndpoint,
 } from "./routes";
 import {
+  isRefused,
   preflight,
   runRead,
   runWrite,
@@ -2165,10 +2168,26 @@ export class RedditAdapter implements SourceAdapter {
       op: "community",
       json: (c) => this.flairsFromJson(name, c),
       gql: this.viaGql("community", (r, ctx) => r.postFlairs(ctx, name)),
-    }).catch(
-      // Subs with flair disabled / no permission return 403 — treat as none.
-      () => [],
+    }).catch((e) => {
+      // JSON answers 403 where flair is off or yours to pick isn't, which
+      // looks just like a host turning Janus away. The app API tells the two
+      // apart (it answers none), so with it a 403 left over here means nobody
+      // would say. "None" would then hide a flair the community may insist on.
+      if (e instanceof ForbiddenError && !this.gqlRoute) return [];
+      throw e;
+    });
+  }
+
+  /**
+   * Only the app API has this (it's what Reddit's own composer asks); the
+   * classic API says it one rejected post at a time.
+   */
+  async getPostRequirements(id: JanusId): Promise<PostRequirements | null> {
+    const name = parseId(id).nativeId;
+    const gql = this.viaGql("community", (r, ctx) =>
+      r.postRequirements(ctx, name),
     );
+    return gql ? this.read({ op: "community", gql }) : null;
   }
 
   private async flairsFromJson(
@@ -2177,6 +2196,8 @@ export class RedditAdapter implements SourceAdapter {
   ): Promise<PostFlairChoice[]> {
     const res = await this.getJson(`/r/${name}/api/link_flair_v2`, {}, c, {
       requireAuth: true,
+      // A 403 here is about this community's flair, not about the host.
+      forgiveBlocks: true,
     });
     const list: any[] = Array.isArray(res) ? res : [];
     return list
@@ -2424,10 +2445,13 @@ export class RedditAdapter implements SourceAdapter {
         : input.kind === "image"
           ? "image"
           : "link";
-    // Image submits resolve by polling "my newest submissions" — note what's
-    // already there, so an earlier same-title post can't be mistaken for it.
-    const before =
-      kind === "image" ? await this.recentSubmissionNames() : undefined;
+    const body = input.markdown?.trim() ? input.markdown : undefined;
+    const isGallery = kind === "image" && (input.gallery?.length ?? 0) > 1;
+    if (isGallery && input.gallery!.some((i) => !i.mediaId))
+      throw new NotFoundError(
+        "Reddit rejected the post: one of the images has to be added again before Reddit takes them together.",
+      );
+    let before: Set<string> | null = null;
     const w = { endpoint: "submit", idempotent: false } as const;
     const g = this.gqlRoute;
     let viaGql = false;
@@ -2435,36 +2459,47 @@ export class RedditAdapter implements SourceAdapter {
     // write is done: a failed read mustn't send the post down another route.
     const fullname = await this.write<string | undefined>({
       ...w,
-      classic: async (c) => {
-        const res = await this.apiPost("submit", w, c, {
-          api_type: "json",
-          sr,
-          kind,
-          title: input.title,
-          text: kind === "self" ? (input.markdown ?? "") : undefined,
-          url: kind === "self" ? undefined : (input.url ?? input.imageRef),
-          nsfw: input.nsfw ? "true" : "false",
-          spoiler: input.spoiler ? "true" : undefined,
-          flair_id: input.flairId || undefined,
-          resubmit: "true",
-        });
-        const errs = res?.json?.errors;
-        if (Array.isArray(errs) && errs.length) {
-          throw new NotFoundError(
-            `Reddit rejected the post: ${errs[0]?.[1] ?? "unknown error"}`,
-          );
-        }
-        return res?.json?.data?.name;
-      },
-      // Text, link and image posts, the image by the URL uploadImage gave.
+      // The app API is how Reddit's own app sends a body with a link or a
+      // picture; whether classic /api/submit keeps one is unknown. It also
+      // names a new image post at once, where classic has to be polled.
+      prefer: kind === "image" || (kind === "link" && body) ? "gql" : undefined,
+      // Only the app API makes a gallery.
+      classic: isGallery
+        ? undefined
+        : async (c) => {
+            // Image submits resolve by polling "my newest submissions": note
+            // what's already there, so an earlier same-title post can't be
+            // mistaken for it.
+            if (kind === "image") before = await this.recentSubmissionNames();
+            const res = await this.apiPost("submit", w, c, {
+              api_type: "json",
+              sr,
+              kind,
+              title: input.title,
+              text: kind === "self" ? (input.markdown ?? "") : body,
+              url: kind === "self" ? undefined : (input.url ?? input.imageRef),
+              nsfw: input.nsfw ? "true" : "false",
+              spoiler: input.spoiler ? "true" : undefined,
+              flair_id: input.flairId || undefined,
+              resubmit: "true",
+            });
+            const errs = res?.json?.errors;
+            if (Array.isArray(errs) && errs.length) {
+              throw new NotFoundError(
+                `Reddit rejected the post: ${errs[0]?.[1] ?? "unknown error"}`,
+              );
+            }
+            return res?.json?.data?.name;
+          },
       gql:
         g &&
         (async (c) => {
-          const { postFullname } = await g.writes.submitPost(
+          const { postFullname, captionsDropped } = await g.writes.submitPost(
             this.gqlCtx("write:submit", c.signal),
             input,
           );
           viaGql = true;
+          if (captionsDropped) input.onOmitted?.("captions");
           return postFullname;
         }),
       // A text post can go through reddit.com's own composer (CreatePost);
@@ -2491,33 +2526,49 @@ export class RedditAdapter implements SourceAdapter {
               return postId;
             }
           : undefined,
+    }).catch((e) => {
+      // Nothing was posted, and Reddit gives no reason. "Try again" would
+      // send the same gallery down the only route there is.
+      if (isGallery && isRefused(e) && e instanceof ParseError)
+        throw new NotFoundError(
+          "Reddit rejected the post: Reddit turned this gallery down without a reason. Try fewer images, or one.",
+        );
+      throw e;
     });
-    if (fullname) {
-      // The post is up from here on. Failing because it couldn't be read
-      // back would have the user post it again.
-      const post = await this.getPost(rid("post", fullname)).catch(() => {
-        throw new SubmissionPendingError(
-          "Posted. Reddit is slow to show it, so look for it in your profile.",
-        );
-      });
-      // Reddit's app takes the flair as `templateId` (Hydra's, in
-      // production); Amqx sends `id`. A post that came back without the
-      // chosen flair says the key is wrong.
-      if (viaGql && input.flairId && !post.flair)
-        this.reportGql(
-          {
-            kind: "op",
-            op: "CreateSubredditPost",
-            outcome: "partial_data",
-            code: "flair",
-          },
-          "write:submit",
-        );
-      return post;
+    if (!fullname && kind !== "image")
+      throw new NotFoundError("Reddit didn't return the new post.");
+    const post = fullname
+      ? await this.readBackPost(rid("post", fullname))
+      : await this.awaitImageSubmission(sr, input.title, before, !!body);
+    // A post that came back without the flair it was sent with says the
+    // app API reads that input another way now.
+    if (viaGql && input.flairId && !post.flair)
+      this.reportGql(
+        {
+          kind: "op",
+          op: "CreateSubredditPost",
+          outcome: "partial_data",
+          code: "flair",
+        },
+        "write:submit",
+      );
+    if (body && kind !== "self" && !(post.body.markdown ?? "").trim())
+      input.onOmitted?.("body");
+    return post;
+  }
+
+  /**
+   * The post just made. It's up whatever happens to this read, so a failed
+   * one is never "couldn't post": the user would post it again.
+   */
+  private async readBackPost(id: JanusId): Promise<Post> {
+    try {
+      return await this.getPost(id);
+    } catch {
+      throw new SubmissionPendingError(
+        "Posted — Reddit hasn't shown the new post yet.",
+      );
     }
-    if (kind === "image")
-      return this.awaitImageSubmission(sr, input.title, before ?? null);
-    throw new NotFoundError("Reddit didn't return the new post.");
   }
 
   /**
@@ -2557,6 +2608,8 @@ export class RedditAdapter implements SourceAdapter {
     title: string,
     /** My submissions from before the submit (null: couldn't fetch). */
     before: Set<string> | null,
+    /** It was sent with text that this route may not have kept. */
+    withBody: boolean,
   ): Promise<Post> {
     const me = this.account.username;
     const since = Date.now() / 1000 - 120;
@@ -2586,7 +2639,9 @@ export class RedditAdapter implements SourceAdapter {
       }
     }
     throw new SubmissionPendingError(
-      "Posted — Reddit is still processing your image.",
+      withBody
+        ? "Posted — Reddit is still processing your image. Check that your text is under it."
+        : "Posted — Reddit is still processing your image.",
     );
   }
 
@@ -2821,15 +2876,16 @@ export class RedditAdapter implements SourceAdapter {
    * public i.redd.it-style URL is `<action>/<key>`, which submitPost(kind:image)
    * then posts. Needs an authenticated (modhash) session.
    */
-  async uploadImage(
-    file: JanusFile,
-  ): Promise<{ url: string; deleteToken?: string }> {
+  async uploadImage(file: JanusFile): Promise<UploadedImage> {
     if (!this.signedIn) throw new NotAuthenticatedError();
     // A lease nobody uploads to is harmless, so it may be asked twice.
     const w = { endpoint: "media/asset", idempotent: true } as const;
     const g = this.gqlRoute;
-    return this.write({
+    return this.write<UploadedImage>({
       ...w,
+      // The app API's lease is the one a gallery is known to take the id of,
+      // and the picture may yet get company.
+      prefer: "gql",
       classic: async (c) =>
         this.uploadToLease(
           await this.apiPost("media/asset.json", w, c, {
@@ -2845,12 +2901,13 @@ export class RedditAdapter implements SourceAdapter {
             this.gqlCtx("write:media/asset", c.signal),
             file,
           );
-          return this.uploadToS3(
+          const { url } = await this.uploadToS3(
             lease.uploadUrl,
             lease.fields,
             file,
             lease.assetUrl,
           );
+          return { url, mediaId: lease.mediaId };
         }),
       // Reported 403 for cookie sessions (Oct 2026): lease the upload the way
       // reddit.com's composer does.
@@ -2898,7 +2955,7 @@ export class RedditAdapter implements SourceAdapter {
   private async uploadToLease(
     lease: any,
     file: JanusFile,
-  ): Promise<{ url: string }> {
+  ): Promise<UploadedImage> {
     const action: string | undefined = lease?.args?.action;
     const fields: { name: string; value: string }[] = lease?.args?.fields ?? [];
     if (!action || fields.length === 0) {
@@ -2923,7 +2980,11 @@ export class RedditAdapter implements SourceAdapter {
     const key = fields.find((f) => f.name === "key")?.value;
     if (!key)
       throw new NetworkError("Reddit upload response was missing a key.");
-    return { url: `${uploadUrl}/${key}` };
+    const assetId = lease?.asset?.asset_id;
+    return {
+      url: `${uploadUrl}/${key}`,
+      ...(typeof assetId === "string" && assetId && { mediaId: assetId }),
+    };
   }
   async moderate(target: JanusId, action: ModAction): Promise<void> {
     const id = parseId(target).nativeId; // fullname (t3_/t1_)

@@ -26,6 +26,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  PostRequirements,
   RichText,
 } from "./model";
 import type { JanusId, SourceKind } from "./ids";
@@ -95,6 +96,7 @@ export interface SubmitPostInput {
   communityId: JanusId;
   title: string;
   kind: SubmitKind;
+  /** The body. Link and image posts may have one too. */
   markdown?: string;
   url?: string;
   /** Result of a prior uploadImage. */
@@ -108,7 +110,38 @@ export interface SubmitPostInput {
    * !capabilities.supportsImageAltText.
    */
   altText?: string;
+  /**
+   * Every picture of an image post with two or more, in order, where
+   * capabilities.multipleImages is a "gallery". `url` is still the first one's.
+   */
+  gallery?: PostImage[];
+  /**
+   * Told when the post is up but the source left a part of it out: say so,
+   * and keep what was lost.
+   */
+  onOmitted?: (what: PostOmission) => void;
 }
+
+/** One uploaded picture of a gallery. */
+export interface PostImage {
+  url: string;
+  /** What Reddit's galleries know a picture by ({@link UploadedImage}). */
+  mediaId?: string;
+  /** Shown under it. */
+  caption?: string;
+}
+
+/** What {@link SourceAdapter.uploadImage} resolves to. */
+export interface UploadedImage {
+  url: string;
+  /** Deletes the copy again, where the source has {@link SourceAdapter.deleteImage}. */
+  deleteToken?: string;
+  /** Reddit's id for it, when the route it went through gave one. */
+  mediaId?: string;
+}
+
+/** A part of a post the source left out while taking the rest. */
+export type PostOmission = "body" | "captions";
 
 /**
  * A post edit. Only the fields present are changed; `title`/`url` are honoured
@@ -342,9 +375,15 @@ export interface SourceAdapter {
   getCommunityRules?(id: JanusId): Promise<CommunityRule[]>;
   /**
    * Selectable post flairs for composing in a community (Reddit link flair).
-   * Returns [] when the community has none; absent on sources without flair.
+   * Returns [] when the community has none you may pick, and throws when it
+   * couldn't be asked; absent on sources without flair.
    */
   getPostFlairs?(id: JanusId): Promise<PostFlairChoice[]>;
+  /**
+   * What the community asks of a new post (Reddit). Null when it doesn't
+   * say, and absent on sources where a community asks nothing.
+   */
+  getPostRequirements?(id: JanusId): Promise<PostRequirements | null>;
   /**
    * Accept a quarantine/gated subreddit interstitial so its feed loads. Called
    * by the shell after the user accepts a {@link GatedContentError}. Reddit-only.
@@ -391,7 +430,7 @@ export interface SourceAdapter {
    */
   editPost?(input: EditPostInput): Promise<Post>;
   deleteContent(id: JanusId): Promise<void>;
-  uploadImage(file: JanusFile): Promise<{ url: string; deleteToken?: string }>;
+  uploadImage(file: JanusFile): Promise<UploadedImage>;
   /**
    * Delete a previously uploaded image (the user removed it before posting).
    * Optional — only sources whose upload returns a `deleteToken` (Lemmy

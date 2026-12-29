@@ -2,8 +2,8 @@ import type { GqlOperationDef } from "../opTypes";
 
 /**
  * Communities, their rules, search and discovery (after Hydra's
- * api/gql/SubredditAccess.ts, SubredditDetails.ts and Search.ts, and
- * Amqx/reddit-gql's operations).
+ * api/gql/SubredditAccess.ts, SubredditDetails.ts, SubmitPost.ts and Search.ts,
+ * and Amqx/reddit-gql's operations).
  */
 export const COMMUNITY_OPS = {
   // Subreddit, UnavailableSubreddit (banned, private, quarantined, gated) or
@@ -39,6 +39,15 @@ export const COMMUNITY_OPS = {
     auth: "any",
     root: "subredditInfoByName",
     onNullRoot: "not_found",
+  },
+  // The app's own post composer: the community's rules for a new post and
+  // which kinds of post it takes (Hydra's SubmitPost.ts).
+  PostComposerCommunity: {
+    hash: "f1a29ca73fcaa3acf880a71516c7216a73659bcc2284eabcbacd58c683608c07",
+    kind: "query",
+    auth: "any",
+    root: "subredditInfoByName",
+    onNullRoot: "empty",
   },
   SearchPosts: {
     hash: "c3d31b88bfa15180fdcd0c8f6f13b8c0e131d0c981c9b9c8a7c537ddd0ed3348",

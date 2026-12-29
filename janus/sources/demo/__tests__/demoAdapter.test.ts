@@ -147,9 +147,40 @@ describe("demo adapters: writes for composer QA", () => {
         altText: "A meadow",
       }),
     );
-    expect(post.media[0]).toMatchObject({ url: up.url, altText: "A meadow" });
+    expect(post.media[0]).toMatchObject({ url: up.url, alt: "A meadow" });
     // New, not "6m" old (the fixtures age from module load).
     expect(Date.now() - post.createdAt).toBeLessThan(5_000);
+  });
+
+  it("a Reddit gallery keeps its order, captions and flair", async () => {
+    const a = createDemoRedditAdapter();
+    const til = (await a.getSubscriptions()).find(
+      (c) => c.name === "todayilearned",
+    )!;
+    expect(await a.getPostRequirements!(til.id)).toMatchObject({
+      flairRequired: true,
+    });
+    const [flair] = await a.getPostFlairs!(til.id);
+    const post = await settle(
+      a.submitPost({
+        communityId: til.id,
+        title: "Two",
+        kind: "image",
+        url: "https://i/1",
+        markdown: "Under the images",
+        flairId: flair.id,
+        gallery: [
+          { url: "https://i/1", mediaId: "1", caption: "First" },
+          { url: "https://i/2", mediaId: "2" },
+        ],
+      }),
+    );
+    expect(post.media.map((m) => [m.kind, m.url, m.caption])).toEqual([
+      ["gallery", "https://i/1", "First"],
+      ["gallery", "https://i/2", undefined],
+    ]);
+    expect(post.flair?.text).toBe(flair.text);
+    expect(post.body.markdown).toBe("Under the images");
   });
 
   it("uploadImage takes a moment (progress is visible) and Reddit has no delete token", async () => {
