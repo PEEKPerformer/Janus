@@ -316,8 +316,8 @@ export function useThreadComments({
   const busyRef = useRef(new Set<JanusId>());
   const loadMore = useCallback(
     /**
-     * Resolves with the comments that are new to the thread, or null when
-     * busy / failed.
+     * Resolves with the comments that are new to the thread (or, when none
+     * are, the one now showing the row for more), or null when busy / failed.
      * `continuation` says the row is `parent`'s continuation, not its
      * replies.
      */
@@ -337,11 +337,26 @@ export function useThreadComments({
         // already on screen included.
         const shown = byIdRef.current;
         const fresh = more.filter((c) => !shown.has(c.id));
+        // The row for the rest of a level comes on its last comment. When that
+        // one is here already (a conversation you came from, your own reply),
+        // the last new one beside it takes the row, or it does itself.
+        const enders = more.filter(
+          (c) =>
+            c.continuation && shown.has(c.id) && !shown.get(c.id)!.continuation,
+        );
+        for (const { id, parentId, continuation } of enders) {
+          const last = fresh.map((c) => c.parentId).lastIndexOf(parentId);
+          if (last >= 0) fresh[last] = { ...fresh[last], continuation };
+          else
+            setExtraComments((prev) =>
+              withChanges(prev, new Map([[id, { continuation }]])),
+            );
+        }
         beforeInsertRef.current?.();
         addComments(fresh);
         setLoadedMore((prev) => toggled(prev, key, true));
         hideFilled(more, shown);
-        return fresh;
+        return fresh.length ? fresh : enders;
       } catch {
         setFailedMore((prev) => toggled(prev, key, true));
         return null;
