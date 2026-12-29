@@ -150,6 +150,8 @@ export interface VoteResult {
 export interface ResolvedRemote {
   kind: "post" | "comment" | "community" | "user";
   id: JanusId;
+  /** For a comment: the post it's on. */
+  postId?: JanusId;
 }
 
 /**
@@ -457,4 +459,10 @@ export interface SourceAdapter {
 
   // --- Federation (Lemmy-only; Reddit throws CapabilityError) ---------------
   resolveRemoteUrl(url: string): Promise<ResolvedRemote>;
+
+  /**
+   * The full address behind one of the source's own short share links
+   * (Reddit's `/r/<sub>/s/<id>`), or null when it won't say.
+   */
+  resolveShareLink?(url: string): Promise<string | null>;
 }

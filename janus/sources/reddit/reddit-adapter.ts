@@ -63,6 +63,7 @@ import {
 import {
   RedditTransport,
   type RedditAuth,
+  type RawResponse,
   type RequestOptions,
 } from "./transport";
 import {
@@ -3308,6 +3309,37 @@ export class RedditAdapter implements SourceAdapter {
       nextCursor:
         page.cursor && page.items.length ? `p:${page.cursor}` : undefined,
     };
+  }
+
+  /** Share links already followed: following one is a request of its own. */
+  private readonly shareLinks = new Map<string, string>();
+
+  /**
+   * Reddit answers a share link with a redirect to the post or comment, so
+   * a HEAD does: the permalink is where it ends up. When Reddit answers the
+   * app with a refusal instead, the page (which the hidden browser can load)
+   * names its permalink as the canonical address.
+   */
+  async resolveShareLink(url: string): Promise<string | null> {
+    const known = this.shareLinks.get(url);
+    if (known) return known;
+    const isThread = (u?: string) => !!u && /\/comments\/[a-z0-9]+/i.test(u);
+    const head = await this.transport.request<RawResponse>(url, {
+      method: "HEAD",
+      parse: "raw",
+      resendOnTimeout: false,
+    });
+    let found = [head.url, head.headers.location].find(isThread);
+    if (!found) {
+      const html = await this.webPage(url).catch(() => "");
+      const tag = /<link\b[^>]*\brel="canonical"[^>]*>/i.exec(html)?.[0] ?? "";
+      const canonical = /\bhref="([^"]+)"/i.exec(tag)?.[1];
+      if (isThread(canonical)) found = decodeEntities(canonical!);
+    }
+    if (!found) return null;
+    if (found.startsWith("/")) found = `${BASE}${found}`;
+    this.shareLinks.set(url, found);
+    return found;
   }
 
   resolveRemoteUrl(_url: string): Promise<ResolvedRemote> {

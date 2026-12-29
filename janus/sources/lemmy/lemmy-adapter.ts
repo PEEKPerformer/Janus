@@ -459,17 +459,44 @@ export class LemmyAdapter implements SourceAdapter {
 
   // --- Federation -----------------------------------------------------------
 
+  /**
+   * This instance's own post and comment links carry its own ids, so they
+   * need no lookup (a comment's only to find its post). resolve_object goes
+   * by an object's home address, which such a link isn't when the content
+   * came from somewhere else.
+   */
+  private async resolveLocalUrl(url: string): Promise<ResolvedRemote | null> {
+    const m =
+      /^https?:\/\/([^/?#]+)\/(?:(post)|post\/\d+\/comment|comment)\/(\d+)\/?(?:[?#].*)?$/i.exec(
+        url.trim(),
+      );
+    if (!m || m[1].toLowerCase() !== this.instance.toLowerCase()) return null;
+    if (m[2]) return { kind: "post", id: lid(this.instance, "post", m[3]) };
+    const res = await this.fetchJson(this.url("/comment", { id: m[3] }), {
+      headers: this.authHeaders(),
+    });
+    const view = res?.comment_view;
+    if (!view) throw new NotFoundError("Comment not found.");
+    return this.resolvedComment(view);
+  }
+
+  private resolvedComment(view: any): ResolvedRemote {
+    return {
+      kind: "comment",
+      id: lid(this.instance, "comment", view.comment.id),
+      postId: lid(this.instance, "post", view.comment.post_id ?? view.post.id),
+    };
+  }
+
   async resolveRemoteUrl(url: string): Promise<ResolvedRemote> {
+    const local = await this.resolveLocalUrl(url);
+    if (local) return local;
     const res = await this.fetchJson(this.url("/resolve_object", { q: url }), {
       headers: this.authHeaders(),
     });
     if (res?.post)
       return { kind: "post", id: lid(this.instance, "post", res.post.post.id) };
-    if (res?.comment)
-      return {
-        kind: "comment",
-        id: lid(this.instance, "comment", res.comment.comment.id),
-      };
+    if (res?.comment) return this.resolvedComment(res.comment);
     if (res?.community)
       return {
         kind: "community",

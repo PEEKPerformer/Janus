@@ -112,6 +112,41 @@ describe("LemmyAdapter", () => {
     });
   });
 
+  it("a comment link resolves to the comment and the post it's on", async () => {
+    const view = { comment: { id: 9, post_id: 4 }, post: { id: 4 } };
+    const { adapter, calls } = writeAdapter({
+      "/resolve_object": { comment: view },
+      "/comment?": { comment_view: view },
+    });
+    const resolved = {
+      kind: "comment",
+      id: lid("lemmy.world", "comment", 9),
+      postId: lid("lemmy.world", "post", 4),
+    };
+    await expect(
+      adapter.resolveRemoteUrl("https://beehaw.org/comment/77"),
+    ).resolves.toEqual(resolved);
+    // Its own link: by id, whatever the comment's home address is.
+    await expect(
+      adapter.resolveRemoteUrl("https://lemmy.world/comment/9"),
+    ).resolves.toEqual(resolved);
+    expect(calls.map((c) => c.url)).toEqual([
+      expect.stringContaining("/resolve_object?q="),
+      expect.stringMatching(/\/comment\?id=9$/),
+    ]);
+  });
+
+  it("its own post link needs no request at all", async () => {
+    const { adapter, urls } = fixtureAdapter();
+    await expect(
+      adapter.resolveRemoteUrl("https://lemmy.world/post/1001?scroll=1"),
+    ).resolves.toEqual({
+      kind: "post",
+      id: lid("lemmy.world", "post", 1001),
+    });
+    expect(urls).toEqual([]);
+  });
+
   describe("community search", () => {
     const cv = (id: number, actor: string, subscribers = 0) => ({
       community: { id, name: `c${id}`, actor_id: actor, local: false },
