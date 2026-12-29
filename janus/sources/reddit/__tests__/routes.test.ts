@@ -648,6 +648,65 @@ describe("routedWrite", () => {
     expect(isRouteCooling(ME, "write:multi", "www")).toBe(true);
   });
 
+  it.each([
+    [
+      "to log in",
+      {
+        json: { errors: [["USER_REQUIRED", "Please log in to do that.", ""]] },
+      },
+    ],
+    [
+      "to solve a captcha",
+      { json: { errors: [["BAD_CAPTCHA", "care to try these again?", "c"]] } },
+    ],
+    ["its form failed", { jquery: [], success: false }],
+  ])(
+    "a 200 from www that says %s sends the message to oauth, once",
+    async (_, said) => {
+      const { routed, calls } = writer(
+        (u) => (u.startsWith("https://www.") ? said : { json: { errors: [] } }),
+        { bearer: async () => "fresh" },
+      );
+      const send = (answered: string[]) =>
+        routed.request("https://www.reddit.com/api/compose", {
+          method: "POST",
+          ...signedIn,
+          idempotent: false,
+          onRoute: (h) => answered.push(h),
+        });
+      const answered: string[] = [];
+      await expect(send(answered)).resolves.toEqual({ json: { errors: [] } });
+      const hosts = () => calls.map((c) => new URL(c.url).host);
+      expect(hosts()).toEqual(["www.reddit.com", "oauth.reddit.com"]);
+      expect(answered).toEqual(["oauth"]);
+
+      // It counts against www: after three the next message starts at oauth.
+      await send(answered);
+      await send(answered);
+      expect(isRouteCooling(ME, "write:compose", "www")).toBe(true);
+      calls.length = 0;
+      await send(answered);
+      expect(hosts()).toEqual(["oauth.reddit.com"]);
+    },
+  );
+
+  it("Reddit's no to the message itself is www's answer: oauth isn't asked", async () => {
+    const no = {
+      json: {
+        errors: [["USER_DOESNT_EXIST", "that user doesn't exist", "to"]],
+      },
+    };
+    const { routed, calls } = writer(() => no, { bearer: async () => "fresh" });
+    await expect(
+      routed.request("https://www.reddit.com/api/compose", {
+        method: "POST",
+        ...signedIn,
+        idempotent: false,
+      }),
+    ).resolves.toBe(no);
+    expect(calls).toHaveLength(1);
+  });
+
   it("never resends a write that mustn't land twice after an answer it can't read", async () => {
     const { routed, calls } = writer(
       () => new ParseError("Reddit sent a web page."),

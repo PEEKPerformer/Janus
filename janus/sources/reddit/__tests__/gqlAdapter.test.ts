@@ -617,6 +617,43 @@ describe("7b. who the session is", () => {
     expect(meCalls(r)).toHaveLength(asked);
   });
 
+  it("a PM www reads as signed out goes to oauth, once", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: (url) => ({
+        json: {
+          errors: url.startsWith("https://www.")
+            ? [["USER_REQUIRED", "Please log in to do that.", ""]]
+            : [],
+        },
+      }),
+    });
+    const to = rid("user", "bob") as JanusId;
+    await r.adapter.sendMessage({ to, markdown: "hi" });
+    expect(r.jsonCalls().map((c) => c.url)).toEqual([
+      "https://www.reddit.com/api/compose",
+      "https://oauth.reddit.com/api/compose",
+    ]);
+  });
+
+  it("a PM Reddit wants a captcha for says so to the user", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => ({
+        json: { errors: [["BAD_CAPTCHA", "care to try these again?", ""]] },
+      }),
+    });
+    const e = await r.adapter
+      .sendMessage({ to: rid("user", "bob") as JanusId, markdown: "hi" })
+      .catch((x) => x);
+    expect(writeErrorMessage(e, { source: "reddit", action: "message" })).toBe(
+      "Reddit wants a captcha for it. Use reddit.com instead.",
+    );
+    expect(r.jsonCalls()).toHaveLength(2);
+  });
+
   it.each([
     ["is replaced before the first write", true, "MH"],
     ["still serves while JSON is closed", false, "OLD"],

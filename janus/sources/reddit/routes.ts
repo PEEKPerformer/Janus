@@ -15,6 +15,7 @@ import {
   isRefused,
   isUpstream,
   preflight,
+  refused,
 } from "./routeMarks";
 import type { RedditTransport, RequestOptions } from "./transport";
 
@@ -936,6 +937,35 @@ const SAME_ORIGIN_HEADERS = {
 };
 
 /**
+ * A classic write a host answered with a 200 and didn't run: it read the
+ * session as signed out, wants a captcha, or its form failed
+ * (`success: false`, from the writes that don't take `api_type`). Nothing was
+ * written, so the next host or route may send it. Reddit's other errors are
+ * about what was sent, and each write reads those itself (reddit-adapter.ts).
+ */
+function classicRefusal(answer: unknown): Error | undefined {
+  const res = answer as
+    | { json?: { errors?: unknown }; success?: unknown }
+    | null
+    | undefined;
+  const errs = res?.json?.errors;
+  const codes = Array.isArray(errs) ? errs.map((e) => e?.[0]) : [];
+  if (codes.includes("USER_REQUIRED"))
+    return refused(new NotAuthenticatedError());
+  // Worded as a rejection, so the user reads it (ui/writeErrors.ts).
+  // Reddit's own words here ("care to try these again?") don't say what
+  // to do.
+  if (codes.includes("BAD_CAPTCHA"))
+    return refused(
+      new ForbiddenError(
+        "Reddit rejected the request: Reddit wants a captcha for it. Use reddit.com instead.",
+      ),
+    );
+  if (res?.success === false) return refused(new ForbiddenError());
+  return undefined;
+}
+
+/**
  * A classic write (POST www /api/*): www with the cookie + modhash, then
  * oauth.reddit.com with the same form and the session's own `token_v2` as
  * bearer (no modhash). Reports say it takes classic writes that www turns
@@ -943,7 +973,8 @@ const SAME_ORIGIN_HEADERS = {
  * "write:compose", …; `options.routeKey`, else the endpoint in the URL):
  * /api/compose 401ing for cookies (reported Oct 2026) mustn't send votes
  * elsewhere. A write moves to oauth only when www provably didn't take it
- * ({@link writeMayFallThrough}): a timeout, lost signal or rate limit
+ * ({@link writeMayFallThrough}, or a 200 that says so,
+ * {@link classicRefusal}): a timeout, lost signal or rate limit
  * never resends one that may have landed, and neither does an unreadable
  * answer to a write that mustn't happen twice (`idempotent: false`). The
  * app API and the web app, the routes after these, are the adapter's (they
@@ -1000,6 +1031,9 @@ async function routedWrite<T>(
           headers: { ...plain.headers, Authorization: `Bearer ${token}` },
         });
       }
+      // Before the host counts as working: the next one gets the write.
+      const unsent = classicRefusal(res);
+      if (unsent) throw unsent;
       noteRouteOk(who, key, route);
       options.onRoute?.(route);
       if (i > 0 && !options.routes)
