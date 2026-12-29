@@ -5,7 +5,7 @@ import type { Post } from "../core/model";
 import type { Vote } from "../core/vote";
 import { postAddress } from "../app/federatedAddress";
 import { isOffline } from "../app/offline";
-import { isSeen, subscribeSeen } from "../app/seenPosts";
+import { isPostSeen, subscribeSeen } from "../app/seenPosts";
 import {
   castPostVote,
   hiddenPostsVersion,
@@ -57,8 +57,8 @@ export function useViewerPostsVersion(): number {
 }
 
 /** Have you read this post (opened it, its picture or its link)? Live. */
-export function useIsSeen(postId: string): boolean {
-  const get = useCallback(() => isSeen(postId), [postId]);
+export function useIsSeen(post: Post): boolean {
+  const get = useCallback(() => isPostSeen(post), [post]);
   return useSyncExternalStore(subscribeSeen, get, get);
 }
 

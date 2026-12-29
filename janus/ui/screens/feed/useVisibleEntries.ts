@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 
 import { filterPosts } from "../../postFilters";
 import { filterByFlair } from "../../flairFilter";
-import { isSeen } from "../../../app/seenPosts";
+import { isPostSeen } from "../../../app/seenPosts";
 import {
   collapseCrossposts,
   foldEchoes,
@@ -91,7 +91,7 @@ export function useVisibleEntries({
     if (hideSeenPosts && seenReady) {
       const known = read.current.ids;
       for (const p of items)
-        if (!known.has(p.id)) known.set(p.id, isSeen(p.id));
+        if (!known.has(p.id)) known.set(p.id, isPostSeen(p));
       filtered = nowEmpty(
         filtered.filter((p) => !known.get(p.id)),
         "read",

@@ -16,6 +16,7 @@ import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
 import { sourceCan } from "../../core/capabilities";
 import { communityKey } from "../../core/ids";
+import type { Post } from "../../core/model";
 
 import type { FeedProps } from "./feed/types";
 import { FEED_ROUTE_CAPS, feedRouteOf } from "./feed/feedRoute";
@@ -67,7 +68,7 @@ import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
 import { filterByFlair } from "../flairFilter";
 import { communityMuteIdsFor, isFiltered } from "../postFilters";
-import { isSeen } from "../../app/seenPosts";
+import { isPostSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
 import { InboxDigestCard } from "../components/InboxDigestCard";
 
@@ -199,7 +200,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     // Called when a page lands, so `flair` (below) is there by then.
     wouldShow: (p) =>
       !isFiltered(p, settings) &&
-      !(settings.hideSeenPosts && isSeen(p.id)) &&
+      !(settings.hideSeenPosts && isPostSeen(p)) &&
       filterByFlair([p], flair.activeFlair).length > 0,
   });
   useFeedReturn({ navigation, rearm: swapGate.rearm, catchUp: feed.catchUp });
@@ -252,6 +253,11 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   const mutes = useMuteActions({ filters: settings.filters, set });
   // Second-stage sheet: pick which multireddit to add a community to.
   const multiPicker = useMultiredditPicker(adapters.reddit);
+  // A post, and the copies folded into its card.
+  const cardOf = (p: Post): Post[] => [
+    p,
+    ...(feedEntries.find((e) => e.post.id === p.id)?.companions ?? []),
+  ];
   // Long-press context menu over a post (retires the shared long-press tip).
   const menu = usePostMenu({
     adapterForEntity,
@@ -267,11 +273,8 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         source: p.source,
         handle: p.author.handle,
       }),
-    hidePost: (p) =>
-      hideFromFeeds([
-        p,
-        ...(feedEntries.find((e) => e.post.id === p.id)?.companions ?? []),
-      ]),
+    cardOf,
+    hidePost: (p) => hideFromFeeds(cardOf(p)),
     showsVotes: view.viewMode === "list",
   });
 
@@ -297,6 +300,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     loadMore: feed.loadMore,
     allowDownvote,
     adapterForEntity,
+    cardOf,
     navigation,
   });
   // "Mostly images here" → offer the gallery once per community (G12).

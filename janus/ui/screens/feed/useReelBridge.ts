@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 
-import { markSeen } from "../../../app/seenPosts";
+import { markPostsSeen } from "../../../app/seenPosts";
 import { track } from "../../../app/analytics";
 import {
   createPostsChannel,
@@ -21,7 +21,7 @@ import type { AdapterForEntity, FeedNavigation } from "./types";
  *   `undefined`, never another feed's session);
  * - `followsReelSession` (stable, deps `[]`): the grid follows only the Reel
  *   THIS feed opened.
- * `allowDownvote` / `adapterForEntity` are read through a `latest` ref.
+ * `allowDownvote` / `adapterForEntity` / `cardOf` are read through a `latest` ref.
  * `openReel` deps stay `[loadMore, navigation, reelChannel]`.
  *
  * Note: `createPostsChannel()` still runs eagerly every render (the ref keeps
@@ -32,19 +32,22 @@ export function useReelBridge({
   loadMore,
   allowDownvote,
   adapterForEntity,
+  cardOf = (p) => [p],
   navigation,
 }: {
   galleryPosts: Post[];
   loadMore: () => void;
   allowDownvote: (p: Post) => boolean;
   adapterForEntity: AdapterForEntity;
+  /** A post with the copies folded into its card: seen here, all are read. */
+  cardOf?: (p: Post) => Post[];
   navigation: Pick<FeedNavigation, "navigate">;
 }): {
   openReel: (post: Post, mediaIndex?: number) => void;
   followsReelSession: (id: string | undefined) => boolean;
 } {
-  const latest = useRef({ allowDownvote, adapterForEntity });
-  latest.current = { allowDownvote, adapterForEntity };
+  const latest = useRef({ allowDownvote, adapterForEntity, cardOf });
+  latest.current = { allowDownvote, adapterForEntity, cardOf };
 
   // The reel follows the LIVE feed: it reads posts through this channel, asks
   // for more pages and marks what you view as seen (G8/G22). Votes need no
@@ -61,7 +64,7 @@ export function useReelBridge({
   );
   const openReel = useCallback(
     (post: Post, mediaIndex?: number) => {
-      markSeen(post.id);
+      markPostsSeen(latest.current.cardOf(post));
       // One live session per feed: re-opening replaces this feed's previous
       // one (another mounted feed's session is left alone).
       unregisterReelSession(reelSessionId.current);
@@ -69,7 +72,10 @@ export function useReelBridge({
         getPosts: reelChannel.get,
         subscribe: reelChannel.subscribe,
         loadMore,
-        onActive: (id) => markSeen(id),
+        onActive: (id) => {
+          const active = reelChannel.get().find((p) => p.id === id);
+          if (active) markPostsSeen(latest.current.cardOf(active));
+        },
         allowDownvote: (p) => latest.current.allowDownvote(p),
         isGuest: (p) => latest.current.adapterForEntity(p).account.isGuest,
       });

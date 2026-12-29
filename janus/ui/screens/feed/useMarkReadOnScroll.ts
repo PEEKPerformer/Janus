@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type { ViewToken } from "@shopify/flash-list";
 
-import { markAllSeen } from "../../../app/seenPosts";
+import { markPostsSeen } from "../../../app/seenPosts";
 import type { FeedEntry } from "../../../app/crosspostCollapse";
 
 const indexOf = (v: ViewToken<FeedEntry>) => v.index ?? Infinity;
@@ -30,10 +30,8 @@ export function useMarkReadOnScroll(
     const top = Math.min(...viewable.map(indexOf));
     const passed = before.filter((v) => v.item && indexOf(v) < top);
     if (passed.length)
-      markAllSeen(
-        passed.flatMap(({ item }) =>
-          [item.post, ...item.companions].map((p) => p.id),
-        ),
+      markPostsSeen(
+        passed.flatMap(({ item }) => [item.post, ...item.companions]),
       );
   }, []);
 }

@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS } from "../../../app/settingsStore";
 import {
   __resetSeenPosts,
   initSeenPosts,
+  markPostsSeen,
   markSeen,
 } from "../../../app/seenPosts";
 import { hiddenPostCount } from "../../../app/viewerPosts";
@@ -144,6 +145,12 @@ describe("useVisibleEntries: one post from two instances", () => {
       lemmyAccounts: "hexbear.net,lemmy.ml",
     });
     expect(shown()).toEqual([mine.id, "a"]);
+  });
+
+  it("read through one instance, another's copy of it is read", () => {
+    markPostsSeen([copy("lemmy.world")]);
+    const { shown } = setup({ items: [copy("lemmy.ml"), post("a")] });
+    expect(shown()).toEqual(["a"]);
   });
 
   it("hiding it hides every copy, also one that comes later; Undo brings it back", () => {

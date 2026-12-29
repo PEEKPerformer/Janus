@@ -12,7 +12,7 @@ import type { Post } from "../core/model";
  * const sessionId = registerReelSession({
  *   getPosts: channel.get, subscribe: channel.subscribe,  // see createPostsChannel
  *   loadMore: feed.loadMore,
- *   onActive: (id) => markSeen(id),
+ *   onActive: (id) => markRead(id),
  *   allowDownvote, isGuest: (p) => adapterForEntity(p).account.isGuest,
  * });
  * navigation.navigate("Reel", { postId, sessionId });

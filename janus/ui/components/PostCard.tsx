@@ -60,7 +60,7 @@ import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, openLink, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
-import { markSeen } from "../../app/seenPosts";
+import { markPostsSeen } from "../../app/seenPosts";
 
 /** Compact layout thumbnail edge (pt). */
 const COMPACT_THUMB = 60;
@@ -168,7 +168,7 @@ export const PostCard = React.memo(function PostCard({
   const { settings } = useSettings();
   // Your vote and save, wherever you made them (the thread, the Reel, a swipe).
   const post = useViewerPost(given);
-  const read = useIsSeen(given.id) && dimRead;
+  const read = useIsSeen(given) && dimRead;
   // Everything tappable inside the card takes the touch from it, so each has
   // to open the menu itself: holding a picture used to open the picture.
   const onLongPress = React.useMemo(() => held(openMenu), [openMenu]);
@@ -336,12 +336,15 @@ export const PostCard = React.memo(function PostCard({
     compact ? compactThumbUri : imageUri,
     compact ? compactThumbPlaceholder : imageSrc?.placeholder,
   );
+  // Reading it reads the copies folded into the card: with "Hide read posts"
+  // on, one of them would come back in its place.
+  const markRead = () => markPostsSeen([post, ...(companions ?? [])]);
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
   // clicks through to the LINK (even when it has a preview image); an image-only
   // post opens the in-app image viewer. Distinct from tapping the card body,
   // but it still counts as reading the post.
   const openThumb = () => {
-    markSeen(post.id);
+    markRead();
     if (isVideo) {
       onPress();
     } else if (isLinkPost) {
@@ -362,12 +365,12 @@ export const PostCard = React.memo(function PostCard({
     }
   };
   const followLink = (url: string) => {
-    markSeen(post.id);
+    markRead();
     openLink(url);
   };
   const openCrossPost = () => {
     if (!crossPost || !onOpenPost) return onPress();
-    markSeen(post.id);
+    markRead();
     onOpenPost(crossPost);
   };
   const thumbA11y =
@@ -524,7 +527,7 @@ export const PostCard = React.memo(function PostCard({
         onOpenCommunity?.(post.community);
         break;
       case "media":
-        markSeen(post.id);
+        markRead();
         if (!isVideo && !isLinkPost && !galleryImages.length && link)
           followLink(link.url);
         else openThumb();
@@ -985,7 +988,7 @@ export const PostCard = React.memo(function PostCard({
             aspectRatio={clampRatio(mediaAspectRatio(video))}
             obscured={obscured}
             obscureLabel={obscureLabel}
-            onStart={() => markSeen(post.id)}
+            onStart={markRead}
             onLongPress={onLongPress}
             autoplay={settings.autoplayVideo}
             gif={!!video?.isGif}
