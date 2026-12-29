@@ -1,10 +1,11 @@
 import React from "react";
 import { act, screen, fireEvent } from "@testing-library/react-native";
 import { MessagesScreen } from "../screens/MessagesScreen";
-import { ToastProvider } from "../components/Toast";
+import { cleanName, recipientRows } from "../components/NewMessageSheet";
 import {
   renderWithAdapters,
   makeAdapters,
+  makeMockAdapter,
   mockNavigation,
   mockRoute,
   settle,
@@ -31,6 +32,14 @@ const me = {
   },
 };
 
+const redditUser = (name: string) =>
+  buildId({
+    source: "reddit",
+    instance: "www.reddit.com",
+    kind: "user",
+    nativeId: name,
+  });
+
 describe("MessagesScreen", () => {
   it("offers Sign in when no account is signed in", async () => {
     renderWithAdapters(<MessagesScreen {...props} />);
@@ -39,21 +48,77 @@ describe("MessagesScreen", () => {
     await settle();
   });
 
-  it("explains where new messages start", async () => {
-    const adapters = makeAdapters({
-      lemmy: { ...me, getConversations: async () => ({ items: [] }) },
+  it("starts a new message by looking the person up", async () => {
+    jest.useFakeTimers();
+    try {
+      const amy = {
+        id: buildId({
+          source: "lemmy",
+          instance: "lemmy.world",
+          kind: "user",
+          nativeId: "31",
+        }),
+        username: "amy",
+        handle: "amy@lemmy.ml",
+      };
+      const search = jest.fn(async (_q: string) => ({ items: [amy] as any[] }));
+      const adapters = makeAdapters({
+        lemmy: { ...me, getConversations: async () => ({ items: [] }), search },
+      });
+      renderWithAdapters(<MessagesScreen {...props} />, { adapters });
+      await settle();
+      // The empty state leads there too.
+      expect(screen.getByText("No messages")).toBeTruthy();
+      fireEvent.press(screen.getByText("New message"));
+      await act(async () =>
+        fireEvent.changeText(screen.getByLabelText("Who to message"), "@amy"),
+      );
+      expect(search).not.toHaveBeenCalled(); // waits for a pause
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(400);
+      });
+      expect(search).toHaveBeenCalledWith("amy", "users", expect.anything());
+      expect(screen.getByText("From me@lemmy.world")).toBeTruthy();
+      await act(async () => {
+        fireEvent.press(screen.getByText("amy@lemmy.ml"));
+        await jest.advanceTimersByTimeAsync(500);
+      });
+      expect(mockNavigation.navigate).toHaveBeenCalledWith("MessageThread", {
+        correspondentId: amy.id,
+        source: "lemmy",
+        instance: "lemmy.world",
+        handle: "amy@lemmy.ml",
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("offers the exact Reddit name when search leaves it out", () => {
+    const reddit = makeMockAdapter("reddit", {
+      account: {
+        ...me.account,
+        source: "reddit",
+        instance: "www.reddit.com",
+        id: redditUser("me"),
+      },
     });
-    renderWithAdapters(
-      <ToastProvider>
-        <MessagesScreen {...props} />
-      </ToastProvider>,
-      { adapters },
-    );
-    await screen.findByText("No messages");
-    fireEvent.press(screen.getByLabelText("New message"));
-    expect(
-      await screen.findByText("Open someone's profile and tap Message"),
-    ).toBeTruthy();
+    const found = (n: string): any => ({ id: redditUser(n), handle: `u/${n}` });
+    const handles = (name: string, items: any[]) =>
+      recipientRows(reddit, name, items).map((r) => r.handle);
+    expect(handles("Quiet_One", [found("quiet_ones")])).toEqual([
+      "u/Quiet_One",
+      "u/quiet_ones",
+    ]);
+    // Found: once, first, spelled Reddit's way.
+    expect(handles("alice", [found("alice_b"), found("Alice")])).toEqual([
+      "u/Alice",
+      "u/alice_b",
+    ]);
+    // Not a name Reddit allows, and never yourself.
+    expect(handles("a b", [])).toEqual([]);
+    expect(handles("me", [found("me")])).toEqual([]);
+    expect(cleanName(" /u/alice ")).toBe("alice");
   });
 
   it("labels a conversation with who, unread, source, time and excerpt (A18)", async () => {

@@ -21,7 +21,7 @@ import {
 } from "../components/AccountFeedParts";
 import { ErrorView, EmptyView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { showToast } from "../components/Toast";
+import { NewMessageSheet } from "../components/NewMessageSheet";
 import { relativeTime, spokenRelativeTime } from "../format";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
@@ -89,10 +89,13 @@ export function MessagesScreen({ navigation }: Props) {
   const isUnread = (c: Conversation) =>
     c.unreadCount > 0 && opened.get(c.id) !== c.lastMessage.id;
   const stale = useRef<string | null>(null);
+  const openThread = (to: RootStackParamList["MessageThread"]) => {
+    stale.current = `${to.source}:${to.instance}`;
+    navigation.navigate("MessageThread", to);
+  };
   const open = (c: Conversation) => {
     setOpened((prev) => new Map(prev).set(c.id, c.lastMessage.id));
-    stale.current = `${c.source}:${c.instance}`;
-    navigation.navigate("MessageThread", {
+    openThread({
       correspondentId: c.id,
       source: c.source,
       instance: c.instance,
@@ -137,22 +140,22 @@ export function MessagesScreen({ navigation }: Props) {
     [catchUp],
   );
 
+  const [composing, setComposing] = useState(false);
   const header = (
     <ScreenHeader
       title="Messages"
       back={() => navigation.goBack()}
-      actions={[
-        {
-          icon: "create-outline",
-          label: "New message",
-          // DMs need a recipient; they start from that person's profile.
-          onPress: () =>
-            showToast({
-              message: "Open someone's profile and tap Message",
-              icon: "person-circle-outline",
-            }),
-        },
-      ]}
+      actions={
+        signedIn.length > 0
+          ? [
+              {
+                icon: "create-outline",
+                label: "New message",
+                onPress: () => setComposing(true),
+              },
+            ]
+          : undefined
+      }
     />
   );
 
@@ -297,8 +300,9 @@ export function MessagesScreen({ navigation }: Props) {
         ListEmptyComponent={
           <EmptyView
             title="No messages"
-            detail="Start a conversation from someone's profile."
+            detail="Conversations with people on Reddit and Lemmy show up here."
             icon="chatbubbles-outline"
+            action={{ label: "New message", onPress: () => setComposing(true) }}
           />
         }
         onEndReached={convos.loadMore}
@@ -317,6 +321,20 @@ export function MessagesScreen({ navigation }: Props) {
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       {header}
       <View style={styles.fill}>{body}</View>
+      <NewMessageSheet
+        visible={composing}
+        onClose={() => setComposing(false)}
+        adapters={signedIn}
+        recent={convos.items}
+        onPick={(to) =>
+          openThread({
+            correspondentId: to.id,
+            source: to.source,
+            instance: to.instance,
+            handle: to.handle,
+          })
+        }
+      />
     </View>
   );
 }
