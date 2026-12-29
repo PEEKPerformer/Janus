@@ -9,6 +9,11 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
@@ -40,6 +45,7 @@ import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import { chipLabelFor } from "../../app/aiLensPolicy";
 import { AiLensChip } from "./AiLensChip";
 import { a11yActionProps } from "../a11y";
+import { SPRING } from "../motion";
 import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
 import { InlineVideo } from "./InlineVideo";
@@ -635,12 +641,7 @@ export const PostCard = React.memo(function PostCard({
       style={[styles.footer, compact ? null : { marginTop: t.spacing.md }]}
       importantForAccessibility="no-hide-descendants"
     >
-      <Ionicons
-        name={post.userVote === Vote.Down ? "arrow-down" : "arrow-up"}
-        size={t.iconSize.xs}
-        color={scoreColor}
-        style={styles.scoreGlyph}
-      />
+      <ScoreArrow postId={post.id} vote={post.userVote} color={scoreColor} />
       <Text style={[t.type.label, { color: scoreColor }]}>
         {post.scoreHidden ? "• points" : `${compactNumber(post.score)} points`}
       </Text>
@@ -1133,6 +1134,42 @@ export const PostCard = React.memo(function PostCard({
     </Pressable>
   );
 });
+
+/** The arrow by the score, with a small bounce as your vote lands. */
+function ScoreArrow({
+  postId,
+  vote,
+  color,
+}: {
+  postId: string;
+  vote: Vote;
+  color: string;
+}) {
+  const t = useTheme();
+  const scale = useSharedValue(1);
+  const last = React.useRef({ postId, vote });
+  React.useEffect(() => {
+    const was = last.current;
+    last.current = { postId, vote };
+    // Lists recycle cards: another post's vote isn't one landing.
+    if (was.postId !== postId || was.vote === vote || vote === Vote.None)
+      return;
+    scale.value = 1.6;
+    scale.value = withSpring(1, SPRING.playful);
+  }, [postId, vote]);
+  const bounce = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+  return (
+    <Animated.View style={[styles.scoreGlyph, bounce]}>
+      <Ionicons
+        name={vote === Vote.Down ? "arrow-down" : "arrow-up"}
+        size={t.iconSize.xs}
+        color={color}
+      />
+    </Animated.View>
+  );
+}
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1 },

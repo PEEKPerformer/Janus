@@ -7,7 +7,9 @@ import {
   screen,
   within,
 } from "@testing-library/react-native";
+import * as Reanimated from "react-native-reanimated";
 import { PostCard } from "../components/PostCard";
+import { SPRING } from "../motion";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import * as links from "../links";
@@ -329,6 +331,20 @@ describe("PostCard", () => {
     );
     expect(screen.getByLabelText(/points, upvoted/)).toBeTruthy();
     expect(screen.getByText("321 points", opts)).toBeTruthy();
+  });
+
+  it("the arrow bounces as your vote lands, not when a list reuses the card", () => {
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const none = { ...imagePost, userVote: Vote.None };
+    const card = (post: Post) => <PostCard post={post} onPress={() => {}} />;
+    const { rerender } = render(card(none));
+    rerender(card({ ...none, userVote: Vote.Up }));
+    expect(spring).toHaveBeenCalledWith(1, SPRING.playful);
+    spring.mockClear();
+    rerender(card(none)); // taken back: nothing to celebrate
+    rerender(card({ ...linkPost, userVote: Vote.Up }));
+    expect(spring).not.toHaveBeenCalled();
+    spring.mockRestore();
   });
 
   it("exposes vote/save/community/menu as accessibility actions", () => {
