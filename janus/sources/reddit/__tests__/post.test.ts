@@ -1,4 +1,5 @@
 import { mapPost } from "../mappers/post";
+import { rawPlaylist } from "../mappers/shared";
 import { listingFixture } from "../__fixtures__/redditSamples";
 import { Vote } from "../../../core/vote";
 
@@ -213,7 +214,7 @@ describe("mapPost — animated media (gifs and videos)", () => {
     const videos = post.media.filter((m) => m.kind === "video");
     expect(videos).toHaveLength(1);
     expect(videos[0]).toMatchObject({
-      hlsUrl: "https://v.redd.it/abc/HLSPlaylist.m3u8",
+      hlsUrl: "https://v.redd.it/abc/HLSPlaylist%2Em3u8",
       isGif: true,
     });
     // The preview image folds in as the poster instead of a second medium.
@@ -347,8 +348,129 @@ describe("mapPost — animated media (gifs and videos)", () => {
     });
     expect(post.media[0]).toMatchObject({
       kind: "video",
-      hlsUrl: "https://v.redd.it/parent1/HLSPlaylist.m3u8",
+      hlsUrl: "https://v.redd.it/parent1/HLSPlaylist%2Em3u8",
     });
+  });
+});
+
+describe("where a link post leads", () => {
+  const link = (over: object) =>
+    mapPost({
+      data: {
+        ...linkChild.data,
+        name: "t3_own1",
+        id: "own1",
+        permalink: "/r/bestof/comments/own1/look/",
+        is_self: false,
+        post_hint: undefined,
+        preview: undefined,
+        media: null,
+        ...over,
+      },
+    });
+  const still = {
+    images: [
+      {
+        source: {
+          url: "https://preview.redd.it/still.jpg",
+          width: 480,
+          height: 360,
+        },
+        resolutions: [],
+      },
+    ],
+  };
+
+  it("an embed Reddit has no copy of is a link, with its still", () => {
+    for (const url of [
+      "https://youtu.be/abc",
+      "https://streamable.com/xyz",
+      "https://www.redgifs.com/watch/untranscoded",
+    ]) {
+      const post = link({ url, post_hint: "rich:video", preview: still });
+      expect(post.externalLink).toBe(url);
+      expect(post.media.map((m) => m.kind)).toEqual(["image"]);
+    }
+  });
+
+  it("an embed Reddit does have a copy of plays, and isn't one", () => {
+    const post = link({
+      url: "https://www.redgifs.com/watch/thing",
+      post_hint: "rich:video",
+      preview: {
+        ...still,
+        reddit_video_preview: {
+          fallback_url: "https://v.redd.it/abc/DASH_720.mp4",
+          is_gif: true,
+        },
+      },
+    });
+    expect(post.externalLink).toBeUndefined();
+    expect(post.media.map((m) => m.kind)).toEqual(["video"]);
+  });
+
+  it("another thread, a community or a share link on Reddit is a link", () => {
+    for (const url of [
+      "https://www.reddit.com/r/AskReddit/comments/abc12/title/def34/?context=3",
+      "https://old.reddit.com/r/pics/comments/abc12/",
+      "https://www.reddit.com/r/SomeSub/",
+      "https://www.reddit.com/r/pics/s/AbC123",
+      "https://redd.it/abc12",
+    ]) {
+      const post = link({ url });
+      expect(post.externalLink).toBe(url);
+      expect(post.media).toEqual([{ kind: "link", url, isNSFW: false }]);
+    }
+  });
+
+  it("the post itself, a media host or the front page isn't", () => {
+    for (const over of [
+      { url: "https://www.reddit.com/r/bestof/comments/own1/look/" },
+      { url: "https://www.reddit.com/gallery/own1", is_gallery: true },
+      { url: "https://www.reddit.com/poll/own1" },
+      { url: "https://v.redd.it/gone" },
+      { url: "https://reddit.com" },
+    ])
+      expect(link(over).externalLink).toBeUndefined();
+  });
+
+  it("a crosspost shows its parent instead of linking to it", () => {
+    const post = link({
+      url: "/r/aww/comments/par1/cat/",
+      crosspost_parent_list: [{ ...linkChild.data, name: "t3_par1" }],
+    });
+    expect(post.externalLink).toBeUndefined();
+    expect(
+      link({
+        url: "https://www.reddit.com/r/aww/comments/par1/cat/",
+        crosspost_parent_list: [{ ...linkChild.data, name: "t3_par1" }],
+      }).externalLink,
+    ).toBeUndefined();
+  });
+
+  it("an upload whose URL has no extension is still an image", () => {
+    const url = "https://media.redd.it/v1/abc?s=1";
+    const post = link({ url, post_hint: "image" });
+    expect(post.media).toEqual([{ kind: "image", url, isNSFW: false }]);
+    expect(post.externalLink).toBeUndefined();
+  });
+});
+
+describe("rawPlaylist", () => {
+  it("asks for a v.redd.it playlist by its uncached name, without the query", () => {
+    expect(
+      rawPlaylist("https://v.redd.it/ab1/HLSPlaylist.m3u8?f=hd%2CsubsAll&a=1"),
+    ).toBe("https://v.redd.it/ab1/HLSPlaylist%2Em3u8");
+  });
+
+  it("leaves every other playlist alone", () => {
+    for (const url of [
+      "https://v.redd.it/link/p1/asset/ab1/HLSPlaylist.m3u8?a=1",
+      "https://example.com/HLSPlaylist.m3u8",
+      "https://v.redd.it/ab1/DASH_720.mp4",
+    ])
+      expect(rawPlaylist(url)).toBe(url);
+    expect(rawPlaylist(undefined)).toBeUndefined();
   });
 });
 

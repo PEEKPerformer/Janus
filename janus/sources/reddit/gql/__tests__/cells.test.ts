@@ -1,4 +1,5 @@
 import { Vote } from "../../../../core/vote";
+import { rawPlaylist } from "../../mappers/shared";
 import { partialPostFromCellGroup } from "../mappers/cells";
 import { loadGqlFixture } from "../testing/fixtures";
 
@@ -127,8 +128,8 @@ describe("partialPostFromCellGroup", () => {
     expect(post.media).toHaveLength(1);
     expect(post.media[0]).toMatchObject({
       kind: "video",
-      url: video.media.path,
-      hlsUrl: video.media.path,
+      url: rawPlaylist(video.media.path),
+      hlsUrl: rawPlaylist(video.media.path),
       width: 720,
       height: 1280,
       thumbnailUrl: video.preview.path,
@@ -152,14 +153,16 @@ describe("partialPostFromCellGroup", () => {
     ]);
   });
 
-  it("a YouTube video shows its still, as the full post does", () => {
+  it("a YouTube video links to it under its still, as the full post does", () => {
     const post = partialPostFromCellGroup(
       group("SubredditFeedSdui-videos-rising", "t3_1xhrbli"),
       "videos",
     )!;
     expect(post.media.map((m) => m.kind)).toEqual(["image"]);
     expect(post.media[0].url).toMatch(/^https:\/\/external-preview\.redd\.it/);
-    expect(post.externalLink).toBeUndefined();
+    expect(post.externalLink).toBe(
+      "https://www.youtube.com/watch?v=yJyQXGynwsg",
+    );
   });
 
   it("a link: its address and thumbnail; a self post's thumbnail is left out", () => {

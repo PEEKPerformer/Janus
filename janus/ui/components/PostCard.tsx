@@ -42,7 +42,7 @@ import { InlineVideo } from "./InlineVideo";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
-import { openExternal, isHttpUrl, hostname } from "../links";
+import { openExternal, openLink, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
 
 /** Compact layout thumbnail edge (pt). */
@@ -294,7 +294,7 @@ export const PostCard = React.memo(function PostCard({
     if (isVideo) {
       onPress();
     } else if (isLinkPost) {
-      void openExternal(externalUrl!);
+      openLink(externalUrl!);
     } else if (galleryImages.length) {
       if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
@@ -428,7 +428,7 @@ export const PostCard = React.memo(function PostCard({
         break;
       case "media":
         if (!isVideo && !isLinkPost && !galleryImages.length && link)
-          void openExternal(link.url);
+          openLink(link.url);
         else openThumb();
         break;
       case "merged":
@@ -741,7 +741,7 @@ export const PostCard = React.memo(function PostCard({
             </Pressable>
           ) : link ? (
             <Pressable
-              onPress={() => openExternal(link.url)}
+              onPress={() => openLink(link.url)}
               accessibilityRole="link"
               accessibilityLabel={`Open link: ${hostname(link.url)}`}
               style={[
@@ -882,7 +882,7 @@ export const PostCard = React.memo(function PostCard({
         </Pressable>
       ) : link ? (
         <Pressable
-          onPress={() => openExternal(link.url)}
+          onPress={() => openLink(link.url)}
           accessibilityRole="link"
           accessibilityLabel={`Open link: ${post.openGraph?.title ?? hostname(link.url)}`}
           style={[

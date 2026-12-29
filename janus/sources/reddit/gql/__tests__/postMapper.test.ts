@@ -1,5 +1,6 @@
 import { Vote } from "../../../../core/vote";
 import { mapPost } from "../../mappers/post";
+import { rawPlaylist } from "../../mappers/shared";
 import {
   gqlPostToRaw,
   isShownGqlPost,
@@ -353,7 +354,7 @@ describe("mapGqlPost matches the JSON route", () => {
     expect(post.media[0]).toMatchObject({
       kind: "video",
       url: largest,
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       width: 720,
       height: 1280,
       thumbnailUrl: n.media.still.small.url,
@@ -506,7 +507,7 @@ describe("mapGqlPost matches the JSON route", () => {
     );
     expect(post.media[0]).toMatchObject({
       kind: "video",
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       isGif: true,
       isNSFW: true,
     });
@@ -529,7 +530,7 @@ describe("mapGqlPost matches the JSON route", () => {
       }).media[0];
     expect(clip(perms)).toMatchObject({
       url: at(720),
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       isGif: true,
     });
     // Order doesn't matter.
@@ -564,7 +565,7 @@ describe("mapGqlPost matches the JSON route", () => {
     expect(clip(perms, false).url).toBe(at(1080));
   });
 
-  it("a YouTube embed: its still, and no link (as on JSON)", () => {
+  it("a YouTube embed: the link, and its still (as on JSON)", () => {
     const n = node("t3_1xhp6f9");
     const post = mapGqlPost(n);
     expect(post).toEqual(
@@ -590,7 +591,9 @@ describe("mapGqlPost matches the JSON route", () => {
       }),
     );
     expect(post.media.map((m) => m.kind)).toEqual(["image"]);
-    expect(post.externalLink).toBeUndefined();
+    expect(post.externalLink).toBe(
+      "https://www.youtube.com/watch?v=bc-eWoigu4A",
+    );
   });
 
   it("a link with a preview: the link, and its image", () => {

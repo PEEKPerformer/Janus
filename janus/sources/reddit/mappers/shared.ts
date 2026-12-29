@@ -126,6 +126,46 @@ export interface ExtractedMedia {
   externalLink?: string;
 }
 
+/**
+ * A v.redd.it playlist by a name Reddit's CDN hasn't cached. It sometimes
+ * keeps a 403 for `HLSPlaylist.m3u8`, mostly on a post a few hours old and
+ * climbing, and the player then says "you do not have permission". With the
+ * dot written `%2E` the path misses that cache and the service in front of
+ * the bucket, so the playlist itself answers (after Hydra's
+ * toRawHLSPlaylist, which found it). It takes no query, and the name still
+ * ends in "m3u8", which is how expo-video knows HLS.
+ */
+export function rawPlaylist<T extends string | undefined>(url: T): T {
+  return url?.replace(
+    /^(https:\/\/v\.redd\.it\/\w+\/)HLSPlaylist\.m3u8.*$/,
+    "$1HLSPlaylist%2Em3u8",
+  ) as T;
+}
+
+const httpUrl = (url: unknown): string | undefined =>
+  typeof url === "string" && /^https?:\/\/\S+$/i.test(url.trim())
+    ? url.trim()
+    : undefined;
+
+/** Reddit's image hosts, whose URLs may have no file extension. */
+const REDDIT_IMAGE_HOST =
+  /^https:\/\/(?:cf\.)?(?:i|preview|media)\.redd\.it\//i;
+
+/**
+ * Where a link post on reddit.com or redd.it leads, when that's somewhere
+ * else on Reddit: another thread, a community, a wiki page, a share link.
+ * Not the post itself, which every self post, gallery and poll "links" to,
+ * nor a media host.
+ */
+function redditLink(url: string, postId: unknown): string | undefined {
+  const m = /^https?:\/\/(?:(?:[a-z]+\.)?reddit\.com|redd\.it)\/([^?#]+)/i.exec(
+    url,
+  );
+  if (!m) return undefined;
+  const own = String(postId ?? "").replace(/^t3_/, "");
+  return own && m[1].split("/").includes(own) ? undefined : url;
+}
+
 /** Pure subset of Hydra's formatImages/formatVideos producing unified MediaItem[]. */
 export function extractMedia(data: any): ExtractedMedia {
   const isNSFW = !!data.over_18;
@@ -137,8 +177,8 @@ export function extractMedia(data: any): ExtractedMedia {
   if (redditVideo?.hls_url) {
     media.push({
       kind: "video",
-      url: redditVideo.fallback_url ?? redditVideo.hls_url,
-      hlsUrl: redditVideo.hls_url,
+      url: redditVideo.fallback_url ?? rawPlaylist(redditVideo.hls_url),
+      hlsUrl: rawPlaylist(redditVideo.hls_url),
       width: redditVideo.width,
       height: redditVideo.height,
       isGif: !!redditVideo.is_gif || undefined,
@@ -152,8 +192,8 @@ export function extractMedia(data: any): ExtractedMedia {
   if (media.length === 0 && (rvp?.hls_url || rvp?.fallback_url)) {
     media.push({
       kind: "video",
-      url: rvp.fallback_url ?? rvp.hls_url,
-      hlsUrl: rvp.hls_url,
+      url: rvp.fallback_url ?? rawPlaylist(rvp.hls_url),
+      hlsUrl: rawPlaylist(rvp.hls_url),
       width: rvp.width,
       height: rvp.height,
       isGif: !!rvp.is_gif || undefined,
@@ -299,10 +339,13 @@ export function extractMedia(data: any): ExtractedMedia {
       media.push({
         kind: "video",
         url: directUrl,
-        hlsUrl: directUrl,
+        hlsUrl: rawPlaylist(directUrl),
         isNSFW,
       });
-    } else if (/\.(gif|jpe?g|png|webp|bmp)(\?|$)/i.test(directUrl)) {
+    } else if (
+      /\.(gif|jpe?g|png|webp|bmp)(\?|$)/i.test(directUrl) ||
+      (data.post_hint === "image" && REDDIT_IMAGE_HOST.test(directUrl))
+    ) {
       media.push({ kind: "image", url: directUrl, isNSFW });
     }
   }
@@ -314,29 +357,33 @@ export function extractMedia(data: any): ExtractedMedia {
     media.push(...parent.media.filter((m) => m.kind !== "link"));
   }
 
-  // External link: an off-site http(s) url. A link post can ALSO carry a preview
-  // image (Reddit attaches one), so this must NOT be gated on "no media" — doing
-  // so misclassified link-with-preview posts as image posts and hid the link.
-  // Direct images/videos/galleries/self-posts are excluded so they stay viewable
-  // rather than being treated as click-through links.
+  // External link: the page a link post leads to. A link post can ALSO carry
+  // a preview image (Reddit attaches one), so this must NOT be gated on "no
+  // media": doing so misclassified link-with-preview posts as image posts
+  // and hid the link. Direct images, videos, galleries and self posts are
+  // excluded so they stay viewable rather than being click-through links.
+  // A YouTube or other embed is a link too, whose preview is only a still,
+  // unless Reddit made a copy that plays here (some RedGifs).
   let externalLink: string | undefined;
-  const url: string | undefined = data.url;
+  const url = httpUrl(data.url);
   const isDirectMedia =
     data.post_hint === "image" ||
     data.post_hint === "hosted:video" ||
-    data.post_hint === "rich:video" ||
+    (data.post_hint === "rich:video" &&
+      media.some((m) => m.kind === "video")) ||
     !!data.is_gallery ||
-    (typeof url === "string" &&
-      /\.(jpe?g|png|gif|gifv|webp|bmp|mp4|mov|m3u8)(\?|$)/i.test(url));
-  if (
-    url &&
-    /^https?:\/\//.test(url) &&
-    !data.is_self &&
-    !isDirectMedia &&
-    !/https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url)
-  ) {
-    externalLink = url;
-    if (media.length === 0) media.push({ kind: "link", url, isNSFW });
+    (!!url && /\.(jpe?g|png|gif|gifv|webp|bmp|mp4|mov|m3u8)(\?|$)/i.test(url));
+  if (url && !data.is_self && !isDirectMedia) {
+    if (!/^https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url))
+      externalLink = url;
+    // A crosspost's url is its parent's thread, which it already shows.
+    else if (
+      !data.crosspost_parent_list?.length &&
+      (media.length === 0 || data.post_hint === "link")
+    )
+      externalLink = redditLink(url, data.name ?? data.id);
+    if (externalLink && media.length === 0)
+      media.push({ kind: "link", url: externalLink, isNSFW });
   }
 
   const thumbnail =

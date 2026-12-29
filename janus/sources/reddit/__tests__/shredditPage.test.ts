@@ -132,9 +132,7 @@ describe("parseListingPartial (community feed page)", () => {
     expect(p.media).toHaveLength(1);
     const v = p.media[0];
     expect(v.kind).toBe("video");
-    expect(v.hlsUrl).toMatch(
-      /^https:\/\/v\.redd\.it\/f0897ynip1xh1\/HLSPlaylist\.m3u8\?f=sd%2CsubsAll/,
-    );
+    expect(v.hlsUrl).toBe("https://v.redd.it/f0897ynip1xh1/HLSPlaylist%2Em3u8");
     // The biggest MP4 rendition is the fallback, and gives the size.
     expect(v.url).toMatch(
       /^https:\/\/packaged-media\.redd\.it\/f0897ynip1xh1\/pb\/m2-res_480p\.mp4\?/,

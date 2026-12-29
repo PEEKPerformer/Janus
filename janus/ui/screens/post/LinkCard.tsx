@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
 import { spacing, useTheme } from "../../theme";
-import { hostname, isHttpUrl, openExternal } from "../../links";
+import { hostname, isHttpUrl, openLink } from "../../links";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
 
@@ -26,7 +26,7 @@ export function LinkCard({ post, url }: { post: Post; url: string }) {
   const host = og?.siteName || hostname(url);
   return (
     <Pressable
-      onPress={() => void openExternal(url)}
+      onPress={() => void openLink(url)}
       onLongPress={() => showLinkMenu(url)}
       accessibilityRole="link"
       accessibilityLabel={`Open link: ${og?.title ?? host}`}
