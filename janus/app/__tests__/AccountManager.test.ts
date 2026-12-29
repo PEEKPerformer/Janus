@@ -7,6 +7,7 @@ import {
 } from "../accountStore";
 import { registerAccountCache } from "../accountCaches";
 import { NetworkError, NotAuthenticatedError } from "../../core/errors";
+import { LemmyAdapter } from "../../sources/lemmy/lemmy-adapter";
 import type {
   SourceAdapter,
   AccountRef,
@@ -232,6 +233,65 @@ describe("a Lemmy session that's over", () => {
     expect(await stored()).toEqual(["ok"]);
     await mgr.logout(alice.ref);
     expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+  });
+
+  describe("signing in while the old session is still being asked about", () => {
+    const TIMEOUT = new NetworkError("hexbear.net timed out.");
+    const REFUSED = new NetworkError("Lemmy: not_logged_in", 400);
+
+    /** Launch on a server that keeps the old token waiting; sign in as `me`. */
+    async function signInMeanwhile(me: string, answer: Error) {
+      let settle = () => {};
+      const adapter = new LemmyAdapter({
+        instance: "hexbear.net",
+        fetchJson: async (url, init) => {
+          if (url.includes("/user/login")) return { jwt: "NEW" };
+          if (init?.headers?.Authorization !== "Bearer NEW")
+            return new Promise((_, reject) => {
+              settle = () => reject(answer);
+            });
+          const person = { id: me === "alice" ? 1 : 2, name: me };
+          return { my_user: { local_user_view: { person } } };
+        },
+      });
+      const mgr = new AccountManager({
+        factories: {
+          createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+          createLemmy: (i) =>
+            i === "hexbear.net" ? adapter : fakeAdapter("lemmy", i),
+        },
+        defaultLemmyInstance: "lemmy.ml",
+      });
+      await mgr.init();
+      const asked = mgr.confirmSessions();
+      const { account, secret } = await adapter.completeLogin({
+        mode: "credentials",
+        usernameOrEmail: me,
+        password: "pw",
+      });
+      await mgr.onLoginSuccess(account, secret);
+      settle();
+      return { mgr, adapter, asked: await asked };
+    }
+
+    it.each([
+      ["times out", "alice", TIMEOUT],
+      ["is refused", "alice", REFUSED],
+      ["times out, as someone else", "bob", TIMEOUT],
+      ["is refused, as someone else", "bob", REFUSED],
+    ])("the sign-in stands when that %s", async (_how, me, answer) => {
+      await launch("rejected");
+      const { mgr, adapter, asked } = await signInMeanwhile(me, answer);
+      expect(adapter.account.username).toBe(me);
+      expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+      expect(asked).toMatchObject({ changed: true, ended: [] });
+      expect(await stored()).not.toContain("refused");
+    });
+
+    it("so does one made before the launch check of a good session failed", async () => {
+      const { adapter } = await signInMeanwhile("bob", TIMEOUT);
+      expect(adapter.account.username).toBe("bob");
+    });
   });
 
   it("can be forgotten, and goes with its instance", async () => {

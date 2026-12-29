@@ -589,11 +589,14 @@ export class AccountManager {
       adapterKey(acc.ref.source, acc.ref.instance),
     );
     if (!adapter) return;
+    const before = adapter.account;
     try {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
       if (account.isGuest) await this.endLemmySession(acc);
     } catch (e) {
+      // Signed in or out by hand while this waited: that stands.
+      if (adapter.account !== before) return;
       if (isAuthRejection(e)) {
         await adapter.logout().catch(() => {});
         await this.endLemmySession(acc);
@@ -642,10 +645,13 @@ export class AccountManager {
       try {
         refused = (await adapter.restore(acc.secret)).isGuest;
       } catch (e) {
-        await adapter.logout().catch(() => {});
+        // Nothing to undo: a restore that fails has signed nobody in.
         if (!isAuthRejection(e)) return; // couldn't ask: next launch does
         refused = true;
       }
+      // Somebody signed in by hand while this waited: that settled it.
+      const { username, isGuest } = adapter.account;
+      if (refused ? !isGuest : !sameId(username, acc.ref.username)) return;
       await updateAccount(
         acc.ref.id,
         refused ? { sessionRefused: true } : { needsSignIn: false },
