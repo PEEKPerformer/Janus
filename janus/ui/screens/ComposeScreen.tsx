@@ -69,7 +69,7 @@ import {
   imagesFromDraft,
 } from "./compose/imageList";
 import { FlairSheet } from "./compose/FlairSheet";
-import { postProblem, webAddress } from "./compose/postCheck";
+import { BODY_BUSY, postProblem, webAddress } from "./compose/postCheck";
 import { useComposeImages } from "./compose/useComposeImages";
 import { useFlair, useRequirements } from "./compose/useFlair";
 import { emitPostEdited } from "../postEdits";
@@ -643,6 +643,8 @@ export function ComposeScreen({ route, navigation }: Props) {
     kind === "image" && several?.as === "body"
       ? bodyWithImages(bodyText, images.slice(1))
       : bodyText;
+  // An image still going up into the text, which has a placeholder for it.
+  const bodyBusy = stripUploadPlaceholders(bodyText) !== bodyText;
   const problem = editing
     ? null
     : postProblem({
@@ -653,7 +655,7 @@ export function ComposeScreen({ route, navigation }: Props) {
         link: url,
         images,
         maxImages,
-        bodyBusy: stripUploadPlaceholders(bodyText) !== bodyText,
+        bodyBusy,
         limits,
         asks,
         flair: { id: flair.id, count: flair.choices.length },
@@ -674,12 +676,22 @@ export function ComposeScreen({ route, navigation }: Props) {
   const canSubmit = editing
     ? !!active &&
       !!edits &&
+      !bodyBusy &&
       title.trim().length > 0 &&
       (!editCaps.url || !url.trim() || !!webAddress(url)) &&
       !overLimit(title, limits?.title) &&
       !overLimit(bodyText, limits?.postBody) &&
       !submitting
     : !!writer && !resolving && !problem?.unfinished && !submitting;
+
+  /** Why the button is off, said under it. */
+  const why = editing
+    ? bodyBusy
+      ? BODY_BUSY
+      : undefined
+    : problem?.unfinished
+      ? problem.message
+      : undefined;
 
   /** W33: save an edit through the owning adapter, then go back. */
   const saveEdit = async () => {
@@ -1446,15 +1458,15 @@ export function ComposeScreen({ route, navigation }: Props) {
           onPress={() => void submit()}
           style={styles.submit}
         />
-        {/* Why Post is off, once there's something to post. */}
-        {problem?.unfinished && dirty ? (
+        {/* Only once there's something to post. */}
+        {why && dirty ? (
           <JText
             variant="small"
             tone="tertiary"
             style={styles.why}
             testID="post-problem"
           >
-            {problem.message}
+            {why}
           </JText>
         ) : null}
       </KeyboardAwareScrollView>

@@ -54,6 +54,9 @@ export interface PostProblem {
 const plural = (n: number, one: string) =>
   n === 1 ? `1 ${one}` : `${n} ${one}s`;
 
+/** Said of an edit too: its text can be waiting for an image just the same. */
+export const BODY_BUSY = "Waiting for the image in your text to upload.";
+
 /** The first thing to fix, or null when the post can go out. */
 export function postProblem(f: PostFacts): PostProblem | null {
   const unfinished = (
@@ -98,8 +101,7 @@ export function postProblem(f: PostFacts): PostProblem | null {
         `Waiting for ${plural(pending, "image")} to upload.`,
       );
   }
-  if (f.bodyBusy)
-    return unfinished("body", "Waiting for the image in your text to upload.");
+  if (f.bodyBusy) return unfinished("body", BODY_BUSY);
   const longBody = f.body.length - (f.limits?.postBody ?? Infinity);
   if (longBody > 0)
     return unfinished(

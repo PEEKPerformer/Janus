@@ -632,7 +632,7 @@ describe("drafts keep everything", () => {
       ...createdPost,
       body: { markdown: "As posted", text: "As posted" },
     };
-    const edit = async () => {
+    const edit = async (over: Partial<SourceAdapter> = {}) => {
       const view = renderWithAdapters(
         <ComposeScreen
           navigation={mockNavigation as any}
@@ -640,7 +640,11 @@ describe("drafts keep everything", () => {
         />,
         {
           adapters: makeAdapters({
-            lemmy: { account: me("lemmy"), editPost: async () => mine },
+            lemmy: {
+              account: me("lemmy"),
+              editPost: async () => mine,
+              ...over,
+            },
           }),
         },
       );
@@ -660,6 +664,37 @@ describe("drafts keep everything", () => {
       await choose("Discard changes");
       expect(screen.getByLabelText("Post body").props.value).toBe("As posted");
       expect(peekCommentDraft(draftKeys.edit(mine.id))).toBeUndefined();
+    });
+
+    it("can't be saved while an image is still going up into it", async () => {
+      let done!: (r: { url: string }) => void;
+      const editPost = jest.fn(async () => mine);
+      await edit({
+        editPost,
+        uploadImage: () =>
+          new Promise<{ url: string }>((resolve) => (done = resolve)),
+      });
+      fireEvent(screen.getByLabelText("Post body"), "focus");
+      mockPick.mockResolvedValueOnce([file(1)]);
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText("Insert image"));
+      });
+      const save = () =>
+        act(async () => {
+          fireEvent.press(screen.getByLabelText("Save changes"));
+        });
+      await save();
+      expect(editPost).not.toHaveBeenCalled();
+      expect(screen.getByTestId("post-problem")).toHaveTextContent(
+        /image in your text/,
+      );
+      await act(async () => done({ url: "https://l/p.jpg" }));
+      expect(screen.queryByTestId("post-problem")).toBeNull();
+      await save();
+      expect(editPost).toHaveBeenCalledWith({
+        id: mine.id,
+        markdown: expect.stringContaining("![](https://l/p.jpg)"),
+      });
     });
 
     it("that was saved isn't", async () => {
