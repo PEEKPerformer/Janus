@@ -124,12 +124,20 @@ describe("ProfileScreen", () => {
     });
   });
 
-  it("a post's picture opens in the image viewer, not the browser", async () => {
+  it("a post's picture opens in the image viewer, caption and all", async () => {
     mockNavigation.navigate.mockClear();
+    const [first, ...rest] = posts;
+    const captioned = {
+      ...first,
+      media: [{ ...first.media[0], caption: "Day one" }],
+    };
     const adapters = makeAdapters({
       lemmy: {
         getUser: async () => user,
-        getUserContent: async () => ({ items: posts, nextCursor: undefined }),
+        getUserContent: async () => ({
+          items: [captioned, ...rest],
+          nextCursor: undefined,
+        }),
       },
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
@@ -141,7 +149,7 @@ describe("ProfileScreen", () => {
     );
     expect(mockNavigation.navigate).toHaveBeenCalledWith(
       "ImageViewer",
-      expect.objectContaining({ index: 0 }),
+      expect.objectContaining({ index: 0, captions: ["Day one"] }),
     );
   });
 

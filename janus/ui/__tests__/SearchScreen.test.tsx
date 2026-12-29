@@ -547,7 +547,14 @@ describe("SearchScreen", () => {
       dedupKey: "h",
       title: "Spoilers ahead",
     };
-    const search = jest.fn(async () => ({ items: [...posts, hidden] }));
+    const [first, ...rest] = posts;
+    const captioned = {
+      ...first,
+      media: [{ ...first.media[0], caption: "Day one" }],
+    };
+    const search = jest.fn(async () => ({
+      items: [captioned, ...rest, hidden],
+    }));
     renderWithAdapters(
       <SettingsProvider
         initial={{
@@ -576,7 +583,7 @@ describe("SearchScreen", () => {
     );
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith(
       "ImageViewer",
-      expect.objectContaining({ index: 0 }),
+      expect.objectContaining({ index: 0, captions: ["Day one"] }),
     );
     fireEvent(title, "longPress");
     expect(await screen.findByText("Copy link")).toBeTruthy();
