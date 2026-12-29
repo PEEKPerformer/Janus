@@ -1121,6 +1121,9 @@ export function useAggregateFeed<T>(
   // Runaway auto-pagination guard (see AUTO_CHAIN_GAP_MS).
   const lastMoreEnd = useRef(-Infinity);
   const moreChain = useRef(0);
+  // Nobody answered for the next page (`loadMoreError`): the footer's button
+  // asks again, not the list, which would do it at once.
+  const moreFailed = useRef(false);
 
   const recompute = useCallback(() => {
     const list = [...merged.current.values()].sort(
@@ -1133,7 +1136,7 @@ export function useAggregateFeed<T>(
   const run = useCallback(
     async (mode: "initial" | "refresh" | "more" | "revalidate") => {
       if (mode === "more") {
-        if (inFlight.current || atEndRef.current) return;
+        if (inFlight.current || atEndRef.current || moreFailed.current) return;
         moreChain.current =
           Date.now() - lastMoreEnd.current < AUTO_CHAIN_GAP_MS
             ? moreChain.current + 1
@@ -1230,6 +1233,16 @@ export function useAggregateFeed<T>(
         setRefreshing(false);
         return;
       }
+      if (mode === "more" && firstErr && !anyOk) {
+        // The rows stay the same array: a new one reads as a new page, and
+        // the list asks for the next.
+        moreFailed.current = true;
+        setLoadMoreError(firstErr);
+        lastMoreEnd.current = Date.now();
+        inFlight.current = null;
+        setLoadingMore(false);
+        return;
+      }
       const list = recompute();
       if (cacheKey && anyOk && cacheRef.current)
         cacheRef.current.cache.write(cacheKey, { items: list }, Date.now());
@@ -1238,11 +1251,7 @@ export function useAggregateFeed<T>(
         sourcesRef.current.every((s) => done.current.has(s.key));
       atEndRef.current = allDone;
       setAtEnd(allDone);
-      if (mode === "more") {
-        if (!anyOk && firstErr) setLoadMoreError(firstErr);
-      } else if (!anyOk && firstErr) {
-        setError(firstErr);
-      }
+      if (!anyOk && firstErr) setError(firstErr);
       if (mode === "more") lastMoreEnd.current = Date.now();
       inFlight.current = null;
       setLoading(false);
@@ -1271,6 +1280,7 @@ export function useAggregateFeed<T>(
       merged.current = new Map();
       lastMoreEnd.current = -Infinity;
       moreChain.current = 0;
+      moreFailed.current = false;
       atEndRef.current = false;
       setAtEnd(false);
       setMorePaused(false);
@@ -1398,6 +1408,7 @@ export function useAggregateFeed<T>(
   const loadMoreNow = useCallback(() => {
     lastMoreEnd.current = -Infinity;
     moreChain.current = 0;
+    moreFailed.current = false;
     return run("more");
   }, [run]);
 

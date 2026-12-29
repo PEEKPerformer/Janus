@@ -106,6 +106,31 @@ describe("useAggregateFeed failures", () => {
     expect(result.current.partialFailures).toEqual([]);
   });
 
+  it("a next page nobody answers waits for the button, not for the list", async () => {
+    let down = true;
+    const fetch = jest.fn(async (req: PageRequest): Promise<Page<Item>> => {
+      if (!req.cursor) return { items: [item("p1", 9)], nextCursor: 2 };
+      if (down) throw new NetworkError("Network request failed");
+      return { items: [item("p2", 8)], nextCursor: 3 };
+    });
+    const { result } = feedOf([{ key: "a", fetch }]);
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    const { items } = result.current;
+    await act(async () => result.current.loadMore());
+    expect(result.current.loadMoreError).toBeInstanceOf(NetworkError);
+    expect(result.current.loadingMore).toBe(false);
+    // The same array: a new one has the list ask for the next page.
+    expect(result.current.items).toBe(items);
+    await act(async () => result.current.loadMore());
+    expect(fetch).toHaveBeenCalledTimes(2);
+    down = false;
+    await act(async () => result.current.loadMoreNow());
+    expect(ids(result.current.items)).toEqual(["p1", "p2"]);
+    expect(result.current.loadMoreError).toBeUndefined();
+    await act(async () => result.current.loadMore());
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
   it("a pull-to-refresh nobody answers keeps the list and its place", async () => {
     let down = false;
     const fetch = async (req: PageRequest): Promise<Page<Item>> => {
