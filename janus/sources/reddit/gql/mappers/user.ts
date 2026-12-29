@@ -72,6 +72,8 @@ export function mapGqlUser(
     isAdmin: !!r.isEmployee,
     postScore: karma(r.karma?.fromPosts),
     commentScore: karma(r.karma?.fromComments),
+    // Only a yes: a guest's token is told no about everybody.
+    blocked: r.isBlocked === true ? true : undefined,
     ext: { source: "reddit" },
   };
 }

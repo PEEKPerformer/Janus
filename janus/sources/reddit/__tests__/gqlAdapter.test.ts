@@ -1296,6 +1296,33 @@ describe("every write has its routes", () => {
     });
   });
 
+  it("an unblock tells the classic API whose list it is, then tries the app API", async () => {
+    let form: any;
+    const r = blocked(
+      {
+        UserProfile: "UserProfile-spez",
+        UpdateRedditorBlockState: ok("updateRedditorBlockState"),
+      },
+      {
+        cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+        json: (url: string, o: any) => {
+          if (url.includes("/api/unfriend")) form = o?.body;
+          return new ForbiddenError();
+        },
+      },
+    );
+    await r.adapter.blockUser(rid("user", "spez"), false);
+    expect(form).toMatchObject({
+      name: "spez",
+      type: "enemy",
+      container: HARNESS_T2,
+    });
+    expect(r.gqlCalls().at(-1)).toMatchObject({
+      op: "UpdateRedditorBlockState",
+      vars: { redditorId: "t2_1w72", blockState: "NONE" },
+    });
+  });
+
   it("a lapsed session's block spends nothing on the app API", async () => {
     const r = blocked(
       { UserProfile: "UserProfile-spez" },

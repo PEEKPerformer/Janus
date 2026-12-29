@@ -49,6 +49,17 @@ describe("mapGqlUser", () => {
     });
   });
 
+  it("says when you've blocked them", () => {
+    const node = profile("UserProfile-spez");
+    expect(mapGqlUser(node, "spez").blocked).toBeUndefined();
+    expect(
+      mapGqlUser({ ...node, isBlocked: true } as typeof node, "spez").blocked,
+    ).toBe(true);
+    expect(mapRedditUser({ name: "spez", is_blocked: true }).blocked).toBe(
+      true,
+    );
+  });
+
   it("maps an old account with no profile: no date, avatar or bio", () => {
     const user = mapGqlUser(profile("UserProfile-noprofile"), "unidan");
     expect(user).toEqual({

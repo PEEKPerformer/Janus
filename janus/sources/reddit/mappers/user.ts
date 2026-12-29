@@ -33,6 +33,7 @@ export function mapRedditUser(child: any): User {
     isAdmin: !!d.is_employee,
     postScore: d.link_karma ?? undefined,
     commentScore: d.comment_karma ?? undefined,
+    blocked: d.is_blocked === true ? true : undefined,
     ext: { source: "reddit" },
   };
 }

@@ -2834,12 +2834,22 @@ export class RedditAdapter implements SourceAdapter {
     const g = this.gqlRoute;
     await this.write({
       ...w,
-      classic: (c) =>
+      classic: async (c) =>
         this.apiPost(
           w.endpoint,
           w,
           c,
-          blocked ? { name } : { name, type: "enemy" },
+          blocked
+            ? { name }
+            : {
+                name,
+                type: "enemy",
+                // Unfriend serves every kind of list. For this one Reddit
+                // wants to be told whose it is, by the account's t2 id.
+                container: sessionAccountId(
+                  await this.webCookie("reddit_session"),
+                ),
+              },
         ),
       gql:
         g &&
