@@ -212,6 +212,81 @@ describe("root comments Lemmy left out", () => {
     expect([...seen].filter((n) => n <= 420)).toHaveLength(420);
   });
 
+  /** `n` roots in one flat order, each of the first `talked` with `replies`. */
+  const talkative = (n: number, replies: number, talked = n) => {
+    const pairs: [number, number?][] = [];
+    for (let r = 1; r <= n; r++) {
+      pairs.push([r]);
+      if (r > talked) continue;
+      for (let k = 0; k < replies; k++) pairs.push([r * 1000 + k, r]);
+    }
+    return server(thread(pairs));
+  };
+  const rootsOf = (items: Comment[]) =>
+    items.map(native).filter((n) => n < 1000);
+  const pageOf = (url: string) => Number(/[?&]page=(\d+)/.exec(url)?.[1]);
+
+  it("far down a list full of replies: a tap goes on until it has some", async () => {
+    // Root 301 is the 1201st comment of the flat list, on its 25th page.
+    const { adapter, urls } = talkative(420, 3);
+    let { items } = await adapter.getComments(postId, {});
+    const roots = rootsOf(items);
+    expect(roots).toHaveLength(300);
+    for (let taps = 0; ; taps++) {
+      const last = items.find((c) => c.continuation);
+      if (!last) break;
+      expect(taps).toBeLessThan(20);
+      const before = urls.length;
+      items = await adapter.loadMoreComments(postId, last.continuation!);
+      expect(rootsOf(items).length).toBeGreaterThan(0);
+      if (taps) expect(urls.length - before).toBeLessThanOrEqual(4);
+      roots.push(...rootsOf(items));
+    }
+    // Every one, once.
+    expect(roots).toHaveLength(420);
+    expect(new Set(roots).size).toBe(420);
+  });
+
+  it("further than a tap goes: that's no end, and the next tap goes on from there", async () => {
+    // Root 301 is on page 49; a tap from page 7 gets to page 30.
+    const { adapter, urls } = talkative(310, 7, 300);
+    const { items } = await adapter.getComments(postId, {});
+    const ref = items[items.length - 1].continuation!;
+    await expect(adapter.loadMoreComments(postId, ref)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(pageOf(urls[urls.length - 1])).toBe(30);
+    const before = urls.length;
+    const more = await adapter.loadMoreComments(postId, ref);
+    expect(pageOf(urls[before])).toBe(31);
+    expect(rootsOf(more)).toEqual(
+      Array.from({ length: 10 }, (_, i) => 301 + i),
+    );
+    expect(more.some((c) => c.continuation)).toBe(false);
+  });
+
+  it("a search cut short by an error goes on from where it was", async () => {
+    let down = false;
+    const pairs: [number, number?][] = [];
+    for (let r = 1; r <= 310; r++) {
+      pairs.push([r]);
+      if (r <= 300) pairs.push([1000 + r, r]);
+    }
+    const { adapter, urls } = server(thread(pairs), {
+      fail: (url) => down && pageOf(url) >= 10,
+    });
+    const { items } = await adapter.getComments(postId, {});
+    const ref = items[items.length - 1].continuation!;
+    down = true;
+    await expect(adapter.loadMoreComments(postId, ref)).rejects.toThrow("503");
+    down = false;
+    const before = urls.length;
+    expect(rootsOf(await adapter.loadMoreComments(postId, ref))).toHaveLength(
+      10,
+    );
+    expect(pageOf(urls[before])).toBe(10);
+  });
+
   it("a reply whose own root isn't there is left to its root", async () => {
     // Page 7 on: roots 301.., with a reply to root 1 in between.
     const pairs: [number, number?][] = [];

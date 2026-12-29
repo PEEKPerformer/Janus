@@ -85,6 +85,9 @@ const PAGE_CAP = 50;
 /** New roots one "Load more comments" is after, and the pages it may read. */
 const ROOTS_A_TAP = 20;
 const ROOT_PAGES = 4;
+/** …while it has found none yet, and how many of those it asks for at once. */
+const ROOT_SEARCH_PAGES = 24;
+const PAGES_AT_ONCE = 4;
 
 /** Public URL for a pict-rs upload result. */
 export function pictrsUrl(instance: string, file: string): string {
@@ -477,6 +480,9 @@ export class LemmyAdapter implements SourceAdapter {
     });
   }
 
+  /** Where a "Load more comments" that found nothing yet had got to. */
+  private readonly rootsSearched = new WeakMap<LoadMoreRef, number>();
+
   async loadMoreComments(
     postId: JanusId,
     more: LoadMoreRef,
@@ -499,8 +505,14 @@ export class LemmyAdapter implements SourceAdapter {
    * A big thread's further roots, off the flat list (`/comment/list` without
    * `max_depth`), which mixes every level together. New roots are kept, with
    * the replies that came along under them; the other rows are replies to
-   * comments elsewhere in the thread, which have their own "load more". A
-   * page can hold few new roots, so up to {@link ROOT_PAGES} are read a tap.
+   * comments elsewhere in the thread, which have their own "load more".
+   *
+   * The list repeats the roots already shown and their replies first, so in a
+   * talkative thread the next root can be many pages on. A tap stops after
+   * {@link ROOT_PAGES} once it has any, and goes on up to
+   * {@link ROOT_SEARCH_PAGES} until then, a few at a time. Still nothing is a
+   * failure and not the end: the row stays, and the next tap goes on from
+   * there.
    */
   private async moreRoots(
     postId: JanusId,
@@ -509,26 +521,40 @@ export class LemmyAdapter implements SourceAdapter {
     const shown = new Set(more.shown);
     const rows = new Map<number, any>();
     const roots: number[] = [];
-    let page = more.page;
+    let page = this.rootsSearched.get(more) ?? more.page;
+    let read = 0;
     let ended = false;
-    for (
-      let read = 0;
-      !ended && read < ROOT_PAGES && roots.length < ROOTS_A_TAP;
-      read++, page++
-    ) {
-      const got = await this.commentRows(postId, {
-        sort: more.sort ?? "Hot",
-        limit: PAGE_CAP,
-        page,
-      });
-      for (const cv of got) {
+    const goOn = () =>
+      !ended &&
+      roots.length < ROOTS_A_TAP &&
+      read < (roots.length ? ROOT_PAGES : ROOT_SEARCH_PAGES);
+    while (goOn()) {
+      // One page is often enough: only a search that goes on asks for more.
+      const n = roots.length
+        ? 1
+        : Math.min(read + 1, PAGES_AT_ONCE, ROOT_SEARCH_PAGES - read);
+      const pages = await Promise.all(
+        Array.from({ length: n }, (_, i) =>
+          this.commentRows(postId, {
+            sort: more.sort ?? "Hot",
+            limit: PAGE_CAP,
+            page: page + i,
+          }),
+        ),
+      );
+      read += n;
+      page += n;
+      for (const cv of pages.flat()) {
         const { id, path } = cv.comment;
         if (rows.has(id) || shown.has(id)) continue;
         rows.set(id, cv);
         if (String(path).split(".").length === 2) roots.push(id);
       }
-      ended = got.length < PAGE_CAP;
+      ended = pages.some((got) => got.length < PAGE_CAP);
+      if (!roots.length) this.rootsSearched.set(more, page);
     }
+    if (!ended && !roots.length)
+      throw new NotFoundError("No further comments found yet.");
     const kept = new Set(roots);
     const wanted = [...rows.values()].filter((cv) => {
       const [, root, ...rest] = String(cv.comment.path).split(".").map(Number);
