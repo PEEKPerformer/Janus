@@ -23,7 +23,10 @@ export interface FeedSource {
   /** The account whose profile/saved the drawer opens. */
   ownAccount: SourceAdapter["account"] | undefined;
   effectiveMode: FeedMode;
+  /** What the feed fans out over, Hacker News included when it's mixed in. */
   activePool: SourceAdapter[];
+  /** Hacker News, when this feed has its front page mixed in. */
+  hnInFeed: SourceAdapter | null;
   multiOrigin: boolean;
   mixed: boolean;
   /** Pool identity ("source:instance,…") — rebuilds the feed on change. */
@@ -83,6 +86,8 @@ export function useFeedSource(
   >,
   /** Onboarding's saved guest picks (the starter home's seed). */
   starterPicks: FirstRunState["choices"]["picks"],
+  /** Settings: mix the Hacker News front page into the merged feed. */
+  mixHackerNews = false,
 ): FeedSource {
   const { community, multi, group, mode } = sel;
   // A community pins the feed to its OWN instance's adapter — routed by origin,
@@ -145,11 +150,21 @@ export function useFeedSource(
       : mode === "local" && !hasLemmy
         ? "all"
         : mode;
-  const activePool = effectiveMode === "subscribed" ? signedIn : pool;
+  // Hacker News joins the merged home feed, never a feed picked by name, and
+  // has no "Local" to offer.
+  const hnInFeed =
+    mixHackerNews &&
+    nothingSelected &&
+    feedScope === "all" &&
+    effectiveMode !== "local"
+      ? (adapters.hn ?? null)
+      : null;
+  const accountPool = effectiveMode === "subscribed" ? signedIn : pool;
+  const activePool = hnInFeed ? [...accountPool, hnInFeed] : accountPool;
   const multiOrigin = activePool.length > 1 || !!starterExtra;
-  const mixed =
-    activePool.some((a) => a.source === "reddit") &&
-    (!!starterExtra || activePool.some((a) => a.source === "lemmy"));
+  const kinds = new Set(activePool.map((a) => a.source));
+  if (starterExtra) kinds.add("lemmy");
+  const mixed = kinds.size > 1;
 
   const feedSorts: readonly SortOption[] = community
     ? communityAdapter!.capabilities.sorts.feed
@@ -178,6 +193,7 @@ export function useFeedSource(
     ownAccount,
     effectiveMode,
     activePool,
+    hnInFeed,
     multiOrigin,
     mixed,
     poolKey,

@@ -6,8 +6,9 @@ import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
 import type { PostFilters } from "../../../app/settingsStore";
 import type { SourceAdapter } from "../../../core/adapter";
-import type { JanusId } from "../../../core/ids";
+import { isAccountSource, type JanusId } from "../../../core/ids";
 import type { Community, Multireddit } from "../../../core/model";
+import { HN_HOME } from "../../../sources/hn/ids";
 import { communityShareUrl, MODE_LABELS } from "./constants";
 import type { FeedRouteCaps } from "./feedRoute";
 import type { MuteFn } from "./useMuteActions";
@@ -45,9 +46,10 @@ export function communityMuteIdsFor(
   filters: PostFilters,
   community: Community | null,
 ): JanusId[] {
-  return community
-    ? matchingMuteIds(filters, "community", community.id, community.handle)
-    : [];
+  if (!community) return [];
+  // Hacker News is muted as one: its posts all say they're from the front page.
+  const { id, handle } = community.source === "hn" ? HN_HOME : community;
+  return matchingMuteIds(filters, "community", id, handle);
 }
 
 /**
@@ -88,11 +90,13 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
   const moreItems: ActionItem[] = [];
   if (community) {
     const c = community;
-    moreItems.push({
-      label: "About",
-      icon: "information-circle-outline",
-      onPress: () => navigation.navigate("CommunityAbout", { community: c }),
-    });
+    // A Hacker News section is a list, not a community: no rules, no members.
+    if (isAccountSource(c.source))
+      moreItems.push({
+        label: "About",
+        icon: "information-circle-outline",
+        onPress: () => navigation.navigate("CommunityAbout", { community: c }),
+      });
     if (
       communityAdapter!.capabilities.supportsWiki &&
       communityAdapter!.getWikiPage
@@ -191,7 +195,7 @@ export function buildFeedMoreItems(i: MoreMenuInput): ActionItem[] {
         icon: "eye-outline",
         onPress: () => unmuteCommunity(ids, c.handle),
       });
-    } else {
+    } else if (isAccountSource(c.source)) {
       moreItems.push({
         label: `Mute ${targetLabel}`,
         icon: "eye-off-outline",

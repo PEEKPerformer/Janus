@@ -4,6 +4,8 @@ import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community, Multireddit } from "../../../core/model";
+import { originName, sourceName } from "../../../core/ids";
+import { HN_NAME } from "../../../sources/hn/ids";
 import type { SortOption, TimeWindow } from "../../../core/capabilities";
 import { TIME_WINDOW_LABELS } from "../../../core/capabilities";
 import { MODE_LABELS, SHORT_WINDOW_LABELS } from "./constants";
@@ -21,6 +23,8 @@ export interface FeedLabelsInput {
   feedScope: FeedScope;
   /** The guest starter home, when the feed reads it (nothing selected). */
   starterHome?: FeedGroup | null;
+  /** A guest's Lemmy picks, merged in next to the pool. */
+  starterExtra?: FeedGroup | null;
 }
 
 export interface FeedLabels {
@@ -49,15 +53,22 @@ export function deriveFeedLabels({
   activePool,
   feedScope,
   starterHome,
+  starterExtra,
 }: FeedLabelsInput): FeedLabels {
   // A remote Lemmy handle ("workreform@lemmy.world") is titled by its name;
   // the home instance moves to the subtitle so neither truncates.
   const atAt =
     community?.source === "lemmy" ? community.handle.indexOf("@") : -1;
+  // A Hacker News section reads "Ask HN" over "Hacker News"; the front page is
+  // titled with the site's name already, so it says which list it is.
   const communityHome =
-    community && atAt > 0
-      ? community.handle.slice(atAt + 1)
-      : (community?.instance ?? "");
+    community?.source === "hn"
+      ? community.handle === HN_NAME
+        ? "Front page"
+        : HN_NAME
+      : community && atAt > 0
+        ? community.handle.slice(atAt + 1)
+        : (community?.instance ?? "");
   const targetLabel = community
     ? atAt > 0
       ? community.handle.slice(0, atAt)
@@ -67,6 +78,13 @@ export function deriveFeedLabels({
       : group
         ? group.name
         : MODE_LABELS[effectiveMode];
+  // "Reddit + Lemmy", and Hacker News where it's mixed in.
+  const kinds = new Set(activePool.map((a) => a.source));
+  if (starterExtra) kinds.add("lemmy");
+  const networks = (["reddit", "lemmy", "hn"] as const)
+    .filter((s) => kinds.has(s))
+    .map((s) => (s === "hn" ? "HN" : sourceName(s)))
+    .join(" + ");
   // The starter home keeps the mode as its title ("Subscribed") and names
   // itself below: "Your communities · 12 communities".
   const starterLabel =
@@ -76,22 +94,22 @@ export function deriveFeedLabels({
   const sourceLabel = starterLabel
     ? starterLabel
     : community
-      ? community.source === "reddit"
-        ? "Reddit"
-        : communityAdapter!.instance
+      ? originName(communityAdapter!)
       : multi
         ? `Multireddit · ${multi.communities.length} subs`
         : group
           ? `${group.members.length} communities`
           : mixed
-            ? "Reddit + Lemmy"
+            ? networks
             : multiOrigin
               ? `${activePool.length} Lemmy instances`
               : (activePool[0]?.instance ?? "Feed");
   // The header's small second line: which sources this feed draws from, or
   // for a community its network and size ("Reddit · 1.2M members").
   const memberCount =
-    community && typeof community.subscriberCount === "number"
+    community &&
+    community.source !== "hn" &&
+    typeof community.subscriberCount === "number"
       ? community.subscriberCount
       : null;
   const members =
@@ -105,7 +123,7 @@ export function deriveFeedLabels({
       : multi || group
         ? sourceLabel
         : mixed
-          ? "Reddit + Lemmy"
+          ? networks
           : activePool.length === 0
             ? feedScope === "reddit"
               ? "Reddit"

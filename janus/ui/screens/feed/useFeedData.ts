@@ -41,6 +41,8 @@ export interface FeedDataInput {
   /** A guest's starter Lemmy picks merged into a signed-in Subscribed feed. */
   starterExtra?: FeedGroup | null;
   activePool: SourceAdapter[];
+  /** Hacker News, when its front page is mixed into this feed. */
+  hnInFeed?: SourceAdapter | null;
   effectiveMode: FeedMode;
   mixed: boolean;
   sort: string;
@@ -91,6 +93,7 @@ export function useFeedData({
   group,
   starterExtra = null,
   activePool,
+  hnInFeed = null,
   effectiveMode,
   mixed,
   sort,
@@ -104,7 +107,7 @@ export function useFeedData({
   canSwap,
   wouldShow,
 }: FeedDataInput): FeedData {
-  // Feed-blend weights — only bites when the pool actually mixes Reddit + Lemmy.
+  // Feed-blend weights — only bites when the pool actually mixes networks.
   const mixWeight = (source: SourceAdapter["source"]): number => {
     if (feedMix === "reddit") return source === "reddit" ? 3 : 1;
     if (feedMix === "lemmy") return source === "lemmy" ? 3 : 1;
@@ -117,9 +120,22 @@ export function useFeedData({
   const groupFetch = useMemo(
     () =>
       group
-        ? createGroupFeed(manager, group.members, { sort, timeWindow })
+        ? createGroupFeed(
+            manager,
+            group.members,
+            { sort, timeWindow },
+            // Only a guest's starter home has any: it stands in for a
+            // Subscribed feed, which would carry Hacker News too.
+            {
+              base: buildAggregateSpecs(
+                hnInFeed ? [hnInFeed] : [],
+                effectiveMode,
+                { sort, timeWindow },
+              ),
+            },
+          )
         : null,
-    [groupKey, sort, timeWindow, accountVersion, manager],
+    [groupKey, sort, timeWindow, accountVersion, manager, !!hnInFeed],
   );
   const extraFetch = useMemo(() => {
     if (!starterExtra) return null;

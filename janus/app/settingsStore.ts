@@ -179,6 +179,16 @@ export interface JanusSettings {
   /** Collapse the same content reposted across communities/networks into one card. */
   collapseCrossNetwork: boolean;
   /**
+   * Hacker News in the drawer, in search, and on link posts it discussed.
+   * Off, it's nowhere, though a link to it still opens in Janus.
+   */
+  hackerNews: boolean;
+  /**
+   * Mix the Hacker News front page into the merged home feed, whether that's
+   * showing Subscribed or All. Only while `hackerNews` is on.
+   */
+  hackerNewsInAll: boolean;
+  /**
    * Recover content Reddit no longer serves from public archives (Arctic Shift /
    * PullPush): reconstruct a hidden profile's history and fill in
    * `[removed]`/`[deleted]` comment bodies in threads. Off by default — opt-in,
@@ -247,6 +257,8 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   splitView: true,
   sidebarHidden: false,
   collapseCrossNetwork: true,
+  hackerNews: true,
+  hackerNewsInAll: false,
   archiveRecovery: false,
   linkHandling: "in-app",
   externalBrowser: "default",
@@ -456,6 +468,9 @@ export function coerceSettings(raw: unknown): JanusSettings {
       typeof o.collapseCrossNetwork === "boolean"
         ? o.collapseCrossNetwork
         : true,
+    hackerNews: typeof o.hackerNews === "boolean" ? o.hackerNews : true,
+    hackerNewsInAll:
+      typeof o.hackerNewsInAll === "boolean" ? o.hackerNewsInAll : false,
     archiveRecovery:
       typeof o.archiveRecovery === "boolean" ? o.archiveRecovery : false,
     linkHandling: oneOf(

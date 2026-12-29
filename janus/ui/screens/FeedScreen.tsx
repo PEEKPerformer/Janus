@@ -13,6 +13,7 @@ import { useOfferGalleryMode } from "../useOfferGalleryMode";
 import { hideFromFeeds } from "../postState";
 import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
+import { sourceCan } from "../../core/capabilities";
 
 import type { FeedProps } from "./feed/types";
 import { FEED_ROUTE_CAPS, feedRouteOf } from "./feed/feedRoute";
@@ -107,7 +108,12 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   const { community, multi } = sel;
   // The adapter pool this selection reads from, and what derives from it
   // (incl. a guest's starter home: `feedGroup` is what the feed reads).
-  const src = useFeedSource(sel, ctx, firstRun.choices.picks);
+  const src = useFeedSource(
+    sel,
+    ctx,
+    firstRun.choices.picks,
+    settings.hackerNews && settings.hackerNewsInAll,
+  );
   const { communityAdapter, effectiveMode, activePool, poolKey } = src;
   // The root feed's drawer. Called on both routes (identical hook structure).
   const drawer = useFeedDrawer({ navigation, ownAccount: src.ownAccount });
@@ -455,9 +461,11 @@ export function FeedScreen({ navigation, route }: FeedProps) {
 
   // Compose is available when signed in to at least one source. A community-
   // scoped feed preselects that community (if the user can post there).
+  // In a Hacker News section it would post anywhere but there, so it's not.
   const canCompose =
-    adapters.reddit.account.isGuest === false ||
-    ctx.lemmyAdapters.some((a) => !a.account.isGuest);
+    (adapters.reddit.account.isGuest === false ||
+      ctx.lemmyAdapters.some((a) => !a.account.isGuest)) &&
+    (!communityAdapter || sourceCan(communityAdapter.capabilities, "post"));
   const composePreset =
     community && !communityAdapter!.account.isGuest ? community : undefined;
   // X22: room under the last card for the compose FAB (56pt + 20pt offset).
@@ -603,7 +611,9 @@ export function FeedScreen({ navigation, route }: FeedProps) {
               subtitleA11y={labels.headerSubtitleSpoken}
               sortLabel={sort.label}
               sortA11yLabel={sort.a11yLabel}
-              onOpenSort={sort.sortSheet.open}
+              onOpenSort={
+                src.feedSorts.length > 1 ? sort.sortSheet.open : undefined
+              }
               showFollow={follow.canFollow && !follow.following}
               onFollow={() => void follow.toggleFollow()}
               showInbox={!community && manager.signedInAdapters().length > 0}

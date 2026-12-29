@@ -15,6 +15,9 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
+import { useHackerNews } from "../useHackerNews";
+import { sourceIcon, sourceInk } from "../sourceLook";
+import { HN_INSTANCE } from "../../sources/hn/ids";
 import { radius, singleLineInputType, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
@@ -22,7 +25,7 @@ import { EmptyView, ErrorView, LoadingView } from "../components/StateViews";
 import { IconButton } from "../components/IconButton";
 import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
-import { interleave } from "../unifiedFeed";
+import { interleaveN } from "../unifiedFeed";
 import { track } from "../../app/analytics";
 import { Banner } from "../components/Banner";
 import {
@@ -33,9 +36,9 @@ import {
 import { compactNumber, spokenCount } from "../format";
 import { announce, visuallyHidden } from "../a11y";
 import { isHttpUrl } from "../links";
-import type { Post, Community, User } from "../../core/model";
-import type { SourceKind } from "../../core/ids";
-import type { SearchKind } from "../../core/adapter";
+import type { Post, Comment, Community, User } from "../../core/model";
+import { sourceName, type SourceKind } from "../../core/ids";
+import type { SearchKind, SourceAdapter } from "../../core/adapter";
 import type { TimeWindow } from "../../core/capabilities";
 import { TIME_WINDOWS, TIME_WINDOW_LABELS } from "../../core/capabilities";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
@@ -78,9 +81,10 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
  * What a user row's count is. Lemmy's is posts. Reddit's is post karma
  * when comment karma comes alongside (the JSON route), and the account's
  * whole karma when it doesn't (the app API's search gives one total).
+ * Hacker News only has the one.
  */
 export function scoreNoun(u: Pick<User, "source" | "commentScore">): string {
-  if (u.source !== "reddit") return "posts";
+  if (u.source === "lemmy") return "posts";
   return u.commentScore === undefined ? "karma" : "post karma";
 }
 
@@ -97,6 +101,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { adapters, feedScope, adapterForEntity } = useAdapters();
+  const hn = useHackerNews();
   const pushCommunity = usePushCommunity(navigation, adapterForEntity);
 
   // When opened with a community, the search is scoped to it (posts only).
@@ -166,8 +171,13 @@ export function SearchScreen({ navigation, route }: Props) {
   const sources: SourceKind[] = inCommunity
     ? [inCommunity.source]
     : feedScope === "all"
-      ? ["reddit", "lemmy"]
+      ? ["reddit", "lemmy", ...(hn ? (["hn"] as const) : [])]
       : [feedScope];
+  /** The adapter searched for a source (Hacker News is optional in tests). */
+  const searched = (s: SourceKind): SourceAdapter =>
+    s === "hn"
+      ? adapterForEntity({ source: s, instance: HN_INSTANCE })
+      : adapters[s];
   const unified = !inCommunity && feedScope === "all";
   const effectiveScope: Scope = inCommunity ? "posts" : scope;
   const kind = SCOPES.find((s) => s.id === effectiveScope)!.kind;
@@ -176,7 +186,7 @@ export function SearchScreen({ navigation, route }: Props) {
 
   // A post query (2+ chars) can be saved as a cross-network watch.
   const watchSource: WatchSource = inCommunity
-    ? (inCommunity.source as WatchSource)
+    ? inCommunity.source
     : feedScope === "all"
       ? "all"
       : feedScope;
@@ -203,7 +213,7 @@ export function SearchScreen({ navigation, route }: Props) {
     setTrendingLoading(true);
     Promise.allSettled(
       sources.map(
-        (s) => adapters[s].getTrendingCommunities?.() ?? Promise.resolve([]),
+        (s) => searched(s).getTrendingCommunities?.() ?? Promise.resolve([]),
       ),
     )
       .then((settled) => {
@@ -211,10 +221,7 @@ export function SearchScreen({ navigation, route }: Props) {
         const lists = settled.map((r) =>
           r.status === "fulfilled" ? r.value : [],
         );
-        setTrending(
-          (lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0]) ??
-            [],
-        );
+        setTrending(interleaveN(lists));
       })
       .finally(() => {
         if (alive) setTrendingLoading(false);
@@ -222,7 +229,7 @@ export function SearchScreen({ navigation, route }: Props) {
     return () => {
       alive = false;
     };
-  }, [scope, feedScope]);
+  }, [scope, feedScope, !!hn]);
 
   const showTrending = scope === "communities" && query.trim().length < 2;
 
@@ -247,7 +254,7 @@ export function SearchScreen({ navigation, route }: Props) {
       try {
         const settled = await Promise.allSettled(
           sources.map((s) =>
-            adapters[s].search(q, kind, {
+            searched(s).search(q, kind, {
               limit: 25,
               sort: showSorts ? sort : undefined,
               timeWindow:
@@ -269,8 +276,8 @@ export function SearchScreen({ navigation, route }: Props) {
                 {
                   key: sources[i],
                   source: sources[i],
-                  instance: adapters[sources[i]].instance,
-                  guest: adapters[sources[i]].account.isGuest,
+                  instance: searched(sources[i]).instance,
+                  guest: searched(sources[i]).account.isGuest,
                   error:
                     r.reason instanceof Error
                       ? r.reason
@@ -280,8 +287,7 @@ export function SearchScreen({ navigation, route }: Props) {
             : [],
         );
         if (failed.length < sources.length) setFailures(failed);
-        const merged =
-          lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0];
+        const merged = interleaveN<Post | Comment | Community | User>(lists);
         startTransition(() =>
           setResults(merged as (Post | Community | User)[]),
         );
@@ -324,7 +330,7 @@ export function SearchScreen({ navigation, route }: Props) {
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
+  }, [query, feedScope, !!hn, effectiveScope, sort, timeWindow, retryNonce]);
 
   const placeholder = inCommunity
     ? `Search ${inCommunity.handle}`
@@ -337,7 +343,7 @@ export function SearchScreen({ navigation, route }: Props) {
       : scope === "users"
         ? "Search people"
         : unified
-          ? "Search Reddit + Lemmy"
+          ? `Search Reddit + Lemmy${hn ? " + HN" : ""}`
           : feedScope === "reddit"
             ? "Search Reddit"
             : "Search Lemmy";
@@ -346,9 +352,9 @@ export function SearchScreen({ navigation, route }: Props) {
     <Pressable
       onPress={() => navigation.push("Community", { community: c })}
       accessibilityRole="button"
-      accessibilityLabel={`${c.handle}, ${spokenCount(c.subscriberCount)} members${
-        unified ? `, ${c.source === "reddit" ? "Reddit" : "Lemmy"}` : ""
-      }`}
+      accessibilityLabel={`${c.handle}${
+        c.source === "hn" ? "" : `, ${spokenCount(c.subscriberCount)} members`
+      }${unified ? `, ${sourceName(c.source)}` : ""}`}
       accessibilityHint="Opens the community"
       style={({ pressed }) => [
         styles.entityRow,
@@ -389,8 +395,12 @@ export function SearchScreen({ navigation, route }: Props) {
           style={[t.type.small, { color: t.colors.textTertiary, marginTop: 1 }]}
           numberOfLines={1}
         >
-          {compactNumber(c.subscriberCount)} members
-          {c.description?.text ? ` · ${c.description.text}` : ""}
+          {[
+            c.source !== "hn" && `${compactNumber(c.subscriberCount)} members`,
+            c.description?.text,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </Text>
       </View>
       <Ionicons
@@ -415,7 +425,7 @@ export function SearchScreen({ navigation, route }: Props) {
         u.postScore !== undefined
           ? `, ${spokenCount(u.postScore)} ${scoreNoun(u)}`
           : ""
-      }${unified ? `, ${u.source === "reddit" ? "Reddit" : "Lemmy"}` : ""}`}
+      }${unified ? `, ${sourceName(u.source)}` : ""}`}
       accessibilityHint="Opens the profile"
       style={({ pressed }) => [
         styles.entityRow,
@@ -599,13 +609,9 @@ export function SearchScreen({ navigation, route }: Props) {
       {inCommunity ? (
         <View style={[styles.inComm, { borderBottomColor: t.colors.border }]}>
           <Ionicons
-            name={inCommunity.source === "reddit" ? "logo-reddit" : "planet"}
+            name={sourceIcon(inCommunity.source)}
             size={t.iconSize.xs}
-            color={
-              inCommunity.source === "reddit"
-                ? t.colors.redditText
-                : t.colors.lemmyText
-            }
+            color={sourceInk(t.colors, inCommunity.source)}
             accessible={false}
           />
           <Text

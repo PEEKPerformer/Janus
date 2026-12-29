@@ -7,6 +7,7 @@ import { Chip } from "../../components/Chip";
 import { IconButton } from "../../components/IconButton";
 import { InboxButton } from "../../components/InboxButton";
 import { ScreenHeader } from "../../components/ScreenHeader";
+import { isAccountSource } from "../../../core/ids";
 import type { Community } from "../../../core/model";
 import type { FeedRouteCaps } from "./feedRoute";
 import type { FeedNavigation } from "./types";
@@ -22,7 +23,8 @@ export interface FeedHeaderProps {
   subtitleA11y?: string;
   sortLabel: string;
   sortA11yLabel: string;
-  onOpenSort: () => void;
+  /** Absent where there's only the one order (a Hacker News section). */
+  onOpenSort?: () => void;
   /** Show the header Follow button (signed in, not yet following). */
   showFollow: boolean;
   onFollow: () => void;
@@ -70,6 +72,8 @@ export function FeedHeader({
   titleRef,
 }: FeedHeaderProps) {
   const t = useTheme();
+  // A Hacker News section: a list, with nothing to say about itself.
+  const listOnly = !!community && !isAccountSource(community.source);
   const sortButton = (
     <Chip
       label={sortLabel}
@@ -94,7 +98,7 @@ export function FeedHeader({
           style={{ marginRight: t.spacing.xs }}
         />
       ) : null}
-      {sortButton}
+      {onOpenSort ? sortButton : null}
       <IconButton
         icon="search"
         label={community ? `Search in ${community.handle}` : "Search"}
@@ -146,14 +150,20 @@ export function FeedHeader({
       // its search focused); on a pushed community it opens the About page.
       onTitlePress={
         caps.titleAction === "about" && community
-          ? () => navigation.navigate("CommunityAbout", { community })
+          ? listOnly
+            ? undefined
+            : () => navigation.navigate("CommunityAbout", { community })
           : onOpenDrawerSearch
       }
-      titleAccessibilityLabel={`${title}, ${subtitleA11y ?? subtitle}. ${
-        caps.titleAction === "about"
-          ? "About this community"
-          : "Jump to community"
-      }`}
+      titleAccessibilityLabel={
+        listOnly
+          ? undefined
+          : `${title}, ${subtitleA11y ?? subtitle}. ${
+              caps.titleAction === "about"
+                ? "About this community"
+                : "Jump to community"
+            }`
+      }
       // A pushed community's title opens its About page; the root feed's is
       // the community jumper. Distinct ids tell the two screens apart.
       titleRef={titleRef}

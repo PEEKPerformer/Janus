@@ -7,6 +7,9 @@
  *  - all        → Reddit "popular"  + Lemmy "All"         (the broad/federated firehose)
  *  - local      → (Reddit: n/a)     + Lemmy "Local"       (posts native to the instance)
  *
+ * Hacker News, for a reader who mixes it in, brings its front page to either of
+ * the first two: asking for it is the only subscribing there is.
+ *
  * "Local" is a Lemmy-only concept, so Reddit is simply absent from a Local view
  * rather than faked.
  */
@@ -25,6 +28,7 @@ export function listingFor(source: SourceKind, mode: FeedMode): string | null {
     if (mode === "all") return "popular";
     return null; // Reddit has no "local"
   }
+  if (source === "hn") return mode === "local" ? null : "front";
   // lemmy
   if (mode === "subscribed") return "Subscribed";
   if (mode === "local") return "Local";

@@ -36,7 +36,7 @@ export const SOURCE_TIMEOUT_MS = 6000;
  */
 function copyRank(c: Community, signedIn: ReadonlySet<string>): number {
   if (c.source === "lemmy" && signedIn.has(c.instance)) return 2;
-  if (c.source === "reddit") return 2;
+  if (c.source !== "lemmy") return 2;
   return originKeyOf(c) === c.instance ? 1 : 0;
 }
 
@@ -143,11 +143,17 @@ export function useCommunitySearch(
     enabled = true,
     limit = 15,
     debounceMs = 300,
+    hn = null,
   }: {
     scope?: FeedScope;
     enabled?: boolean;
     limit?: number;
     debounceMs?: number;
+    /**
+     * Find Hacker News sections too (pass `useHackerNews()`). Not for
+     * picking somewhere to post.
+     */
+    hn?: SourceAdapter | null;
   } = {},
 ): CommunitySearchState {
   const { manager, accountVersion } = useAdapters();
@@ -163,8 +169,9 @@ export function useCommunitySearch(
     const list: SourceAdapter[] = [];
     if (scope !== "lemmy") list.push(manager.reddit());
     if (scope !== "reddit") list.push(...manager.lemmyAdapters());
+    if (scope === "all" && hn) list.push(hn);
     return list;
-  }, [manager, scope, accountVersion]);
+  }, [manager, scope, accountVersion, hn]);
 
   useEffect(() => {
     const id = ++reqId.current;
