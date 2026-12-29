@@ -144,16 +144,21 @@ describe("SearchRun", () => {
     expect(s.asked).toHaveLength(byItself + 1);
   });
 
-  it("a page that fails can be asked for again", async () => {
+  it("a page that fails is asked for again by the reader, not by the list", async () => {
     const s = setup([reddit]);
     await s.flush();
     await s.asked[0].answer(rows("r1"), "c");
+    const { items } = s.last();
     void s.run.loadMore();
     await s.flush();
     await s.asked[1].fail();
     expect(s.last().loadMoreError?.message).toBe("down");
-    expect(ids(s.last())).toEqual(["r1"]);
+    // The same array: a new one has the list ask for the next page.
+    expect(s.last().items).toBe(items);
     void s.run.loadMore();
+    await s.flush();
+    expect(s.asked).toHaveLength(2);
+    void s.run.loadMore(true); // Retry
     await s.flush();
     expect(s.last().loadMoreError).toBeUndefined();
     expect(s.asked[2].page.cursor).toBe("c");

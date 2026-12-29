@@ -375,10 +375,18 @@ export function estimatePackTotal(
   return n;
 }
 
-/** Pages past the usual number a listing may cost to replace excluded posts. */
-const EXCLUDE_EXTRA_PAGES = 3;
-/** Smallest page asked for while replacing them: one post is a whole request. */
+/**
+ * Some posts may turn out to be excluded, so a page asks for this many more
+ * than it's short of: they ride along for free, where replacing even one
+ * afterwards is a whole request.
+ */
+const EXCLUDE_SPARE = 10;
+/** Smallest page asked for with exclusions. */
 const EXCLUDE_MIN_PAGE = 25;
+/** A listing this close to its limit isn't worth another request. */
+const EXCLUDE_SHORT_OK = 0.2;
+/** Pages past the usual number a listing may cost to replace excluded posts. */
+const EXCLUDE_EXTRA_PAGES = 1;
 
 export interface PackPage {
   /** The posts to pack. */
@@ -392,8 +400,8 @@ export interface PackPage {
  * Up to `limit` posts from one listing, paging at the source's cap — a single
  * `limit: 100` request is rejected by Lemmy (max 50), which used to sink the
  * whole Lemmy side of a 100-post snapshot. Posts `exclude` turns down don't
- * count toward the limit; a few more pages are read to make up for them, but
- * not without end (a listing that's all excluded would page forever).
+ * count toward the limit: spare ones come along to stand in for them, and if
+ * that leaves the listing well short, one more page is read.
  */
 export async function fetchPostsUpTo(
   adapter: SourceAdapter,
@@ -408,13 +416,19 @@ export async function fetchPostsUpTo(
   let cursor: string | number | undefined;
   let extraPages = 0;
   while (items.length < limit) {
+    const want = limit - items.length;
     // Short only because of exclusions: that's a page this listing wouldn't
     // have cost otherwise.
-    const extra = raw.length >= limit;
-    if (extra && ++extraPages > EXCLUDE_EXTRA_PAGES) break;
-    const want = limit - items.length;
+    if (
+      raw.length >= limit &&
+      (want <= limit * EXCLUDE_SHORT_OK || ++extraPages > EXCLUDE_EXTRA_PAGES)
+    )
+      break;
     const page = await adapter.getFeed(query, {
-      limit: Math.min(cap, extra ? Math.max(want, EXCLUDE_MIN_PAGE) : want),
+      limit: Math.min(
+        cap,
+        exclude ? Math.max(want + EXCLUDE_SPARE, EXCLUDE_MIN_PAGE) : want,
+      ),
       ...(cursor !== undefined ? { cursor } : {}),
     });
     raw.push(...page.items);

@@ -22,7 +22,7 @@ import {
 } from "../app/offline";
 import { GatedContentError, JanusError } from "../core/errors";
 import type { SourceKind } from "../core/ids";
-import { runAtPriority } from "../core/requestBudget";
+import { runAtPriority, type RequestPriority } from "../core/requestBudget";
 import { track, trackError } from "../app/analytics";
 import { foregroundElapsed, foregroundMark } from "../app/foregroundClock";
 import { seedCommunityIcons } from "../app/communityIcons";
@@ -75,7 +75,12 @@ export interface AggregateSource<T> {
   key: string;
   /** Whose source this is, so a failure can be named (`partialFailures`). */
   origin?: { source: SourceKind; instance: string };
-  fetch: (page: PageRequest) => Promise<Page<T>>;
+  /**
+   * One page, at `priority` in the request budget. Pass it on with atPriority:
+   * a Reddit inbox read looks up its session before it sends anything, and
+   * runAtPriority's hint is gone by then.
+   */
+  fetch: (page: PageRequest, priority: RequestPriority) => Promise<Page<T>>;
 }
 
 export interface AsyncState<T> {
@@ -1151,6 +1156,9 @@ export function useAggregateFeed<T>(
   // Runaway auto-pagination guard (see AUTO_CHAIN_GAP_MS).
   const lastMoreEnd = useRef(-Infinity);
   const moreChain = useRef(0);
+  // Nobody answered for the next page (`loadMoreError`): the footer's button
+  // asks again, not the list, which would do it at once.
+  const moreFailed = useRef(false);
 
   const recompute = useCallback(() => {
     const list = [...merged.current.values()].sort(
@@ -1163,7 +1171,7 @@ export function useAggregateFeed<T>(
   const run = useCallback(
     async (mode: "initial" | "refresh" | "more" | "revalidate") => {
       if (mode === "more") {
-        if (inFlight.current || atEndRef.current) return;
+        if (inFlight.current || atEndRef.current || moreFailed.current) return;
         moreChain.current =
           Date.now() - lastMoreEnd.current < AUTO_CHAIN_GAP_MS
             ? moreChain.current + 1
@@ -1189,16 +1197,13 @@ export function useAggregateFeed<T>(
 
       const active = sourcesRef.current.filter((s) => !done.current.has(s.key));
       // A revalidation behind a painted cache runs at the `visible` tier.
-      const settled = await runAtPriority(
-        mode === "revalidate" ? "visible" : "interactive",
-        () =>
-          Promise.allSettled(
-            active.map((s) =>
-              s
-                .fetch({ cursor: cursors.current.get(s.key), limit: 25 })
-                .then((page) => ({ key: s.key, page })),
-            ),
-          ),
+      const priority = mode === "revalidate" ? "visible" : "interactive";
+      const settled = await Promise.allSettled(
+        active.map((s) =>
+          s
+            .fetch({ cursor: cursors.current.get(s.key), limit: 25 }, priority)
+            .then((page) => ({ key: s.key, page })),
+        ),
       );
       if (gen !== genRef.current) return;
 
@@ -1260,6 +1265,16 @@ export function useAggregateFeed<T>(
         setRefreshing(false);
         return;
       }
+      if (mode === "more" && firstErr && !anyOk) {
+        // The rows stay the same array: a new one reads as a new page, and
+        // the list asks for the next.
+        moreFailed.current = true;
+        setLoadMoreError(firstErr);
+        lastMoreEnd.current = Date.now();
+        inFlight.current = null;
+        setLoadingMore(false);
+        return;
+      }
       const list = recompute();
       if (cacheKey && anyOk && cacheRef.current)
         cacheRef.current.cache.write(cacheKey, { items: list }, Date.now());
@@ -1268,11 +1283,7 @@ export function useAggregateFeed<T>(
         sourcesRef.current.every((s) => done.current.has(s.key));
       atEndRef.current = allDone;
       setAtEnd(allDone);
-      if (mode === "more") {
-        if (!anyOk && firstErr) setLoadMoreError(firstErr);
-      } else if (!anyOk && firstErr) {
-        setError(firstErr);
-      }
+      if (!anyOk && firstErr) setError(firstErr);
       if (mode === "more") lastMoreEnd.current = Date.now();
       inFlight.current = null;
       setLoading(false);
@@ -1301,6 +1312,7 @@ export function useAggregateFeed<T>(
       merged.current = new Map();
       lastMoreEnd.current = -Infinity;
       moreChain.current = 0;
+      moreFailed.current = false;
       atEndRef.current = false;
       setAtEnd(false);
       setMorePaused(false);
@@ -1387,8 +1399,8 @@ export function useAggregateFeed<T>(
       if (inFlight.current === "page1") return;
       const gen = genRef.current;
       const asked = sourcesRef.current.filter((s) => !only || s.key === only);
-      const settled = await runAtPriority("visible", () =>
-        Promise.allSettled(asked.map((s) => s.fetch({ limit: 25 }))),
+      const settled = await Promise.allSettled(
+        asked.map((s) => s.fetch({ limit: 25 }, "visible")),
       );
       if (gen !== genRef.current) return;
       const answered = new Set<string>();
@@ -1428,6 +1440,7 @@ export function useAggregateFeed<T>(
   const loadMoreNow = useCallback(() => {
     lastMoreEnd.current = -Infinity;
     moreChain.current = 0;
+    moreFailed.current = false;
     return run("more");
   }, [run]);
 

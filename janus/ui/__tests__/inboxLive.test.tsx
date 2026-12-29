@@ -4,6 +4,7 @@
  * what the screen in front doesn't show.
  */
 import React from "react";
+import { AppState, Text } from "react-native";
 import {
   act,
   fireEvent,
@@ -18,8 +19,8 @@ import {
   publishUnread,
   useLiveUnread,
 } from "../inboxLive";
-import { offScreen } from "../InboxPollerService";
-import { LIVE_DM_MS } from "../useLiveConversation";
+import { InboxPollerService, offScreen } from "../InboxPollerService";
+import { BACK_AFTER_MS, LIVE_DM_MS } from "../useLiveConversation";
 import { InboxScreen } from "../screens/InboxScreen";
 import { MessagesScreen } from "../screens/MessagesScreen";
 import { MessageThreadScreen } from "../screens/MessageThreadScreen";
@@ -30,6 +31,10 @@ import {
   patchInboxReadState,
   unreadKey,
 } from "../../app/userCaches";
+import {
+  __resetForegroundClock,
+  noteAppState,
+} from "../../app/foregroundClock";
 import type { PollResult } from "../../app/notify/poller";
 import type { FreshItem } from "../../app/notify/types";
 import type { Notification, NotificationKind } from "../../core/model";
@@ -101,8 +106,21 @@ const dm = (n: string, text: string, fromMe: boolean, at: number): any => ({
 
 afterEach(() => {
   __resetLiveUnread();
+  __resetForegroundClock();
   mockNavigation.navigate.mockClear();
 });
+
+/** What iOS tells the screens' own listeners. */
+const appState = (...states: string[]) => {
+  const { calls } = (AppState.addEventListener as jest.Mock).mock;
+  for (const state of states)
+    for (const [event, fn] of calls) if (event === "change") fn(state);
+};
+/** Off to another app and back. */
+const leaveAndReturn = () => {
+  noteAppState("background");
+  noteAppState("active");
+};
 
 describe("the poller's toast", () => {
   const fresh = (item: Notification): FreshItem => ({
@@ -370,15 +388,91 @@ describe("Messages", () => {
   });
 });
 
+it("what the lists ask by themselves waits behind what you ask for", async () => {
+  const asked: string[] = [];
+  const last = dm("1", "first", false, 1000);
+  const adapters = makeAdapters({
+    lemmy: {
+      ...me,
+      // Reddit's reads await their session first, so only a tagged adapter
+      // (not runAtPriority around the call) gets the priority across.
+      withPriority: (priority: string) => ({
+        getConversations: async () => {
+          asked.push(`messages ${priority}`);
+          return {
+            items: [
+              {
+                id: bob.id,
+                source: "lemmy",
+                instance: "lemmy.world",
+                correspondent: bob,
+                lastMessage: last,
+                unreadCount: 1,
+              },
+            ],
+          };
+        },
+        getInbox: async () => {
+          asked.push(`inbox ${priority}`);
+          return { items: [note("1", "commentReply")] };
+        },
+      }),
+    } as object,
+  });
+  const nav = {
+    navigation: mockNavigation as any,
+    route: mockRoute(undefined) as any,
+  };
+  const open = async (screenOf: React.ReactElement) => {
+    const { unmount } = renderWithAdapters(screenOf, { adapters });
+    await settle();
+    return unmount;
+  };
+  (await open(<InboxScreen {...nav} />))();
+  (await open(<MessagesScreen {...nav} />))();
+  expect(asked).toEqual(["inbox interactive", "messages interactive"]);
+  // The second time they're painted from disk and read again behind that.
+  asked.length = 0;
+  (await open(<InboxScreen {...nav} />))();
+  await open(<MessagesScreen {...nav} />);
+  expect(asked).toEqual(["inbox visible", "messages visible"]);
+  // The poller saw a newer message.
+  asked.length = 0;
+  await act(async () => publishPoll(poll([note("2", "privateMessage")])));
+  expect(asked).toEqual(["messages visible"]);
+});
+
+describe("the poller", () => {
+  const { currentState } = AppState;
+  const setState = (s: unknown) =>
+    ((AppState as { currentState: unknown }).currentState = s);
+  afterEach(() => void setState(currentState));
+
+  it("asks when you come back to the app, not after Control Center", async () => {
+    setState("active");
+    const getUnreadCounts = jest.fn(async () => ({ inbox: 0, messages: 0 }));
+    renderWithAdapters(
+      <InboxPollerService navRef={{ isReady: () => false } as any}>
+        <Text>app</Text>
+      </InboxPollerService>,
+      { adapters: makeAdapters({ lemmy: { ...me, getUnreadCounts } }) },
+    );
+    await act(async () => appState("inactive", "active"));
+    expect(getUnreadCounts).not.toHaveBeenCalled();
+    await act(async () => leaveAndReturn());
+    expect(getUnreadCounts).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("an open conversation", () => {
-  const show = (over: object) => {
+  const show = (over: object, navigation: object = mockNavigation) => {
     const adapters = makeAdapters({
       lemmy: { ...me, markRead: jest.fn(async () => {}), ...over },
     });
     renderWithAdapters(
       <ToastProvider>
         <MessageThreadScreen
-          navigation={mockNavigation as any}
+          navigation={navigation as any}
           route={
             mockRoute({
               correspondentId: bob.id,
@@ -412,6 +506,46 @@ describe("an open conversation", () => {
     expect(
       (globalThis as { __announcements?: string[] }).__announcements,
     ).toContain("New message from bob: answer");
+  });
+
+  it("coming back asks only when it wasn't read moments ago", async () => {
+    jest.useFakeTimers();
+    let focus!: () => void;
+    const getMessageThread = jest.fn(async () => ({
+      items: [dm("1", "question", true, 1000)],
+    }));
+    show(
+      { getMessageThread },
+      {
+        ...mockNavigation,
+        addListener: jest.fn((event: string, fn: () => void) => {
+          if (event === "focus") focus = fn;
+          return () => {};
+        }),
+      },
+    );
+    await act(async () => {});
+    const wait = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    // Just opened: a glance at another app or screen has nothing to catch up on.
+    await act(async () => {
+      focus();
+      leaveAndReturn();
+    });
+    expect(getMessageThread).toHaveBeenCalledTimes(1);
+    await wait(BACK_AFTER_MS);
+    // Control Center, down and up.
+    await act(async () => appState("inactive", "active"));
+    expect(getMessageThread).toHaveBeenCalledTimes(1);
+    await act(async () => leaveAndReturn());
+    expect(getMessageThread).toHaveBeenCalledTimes(2);
+    // The timer waits its full time from that answer.
+    await wait(LIVE_DM_MS.lemmy - 10);
+    expect(getMessageThread).toHaveBeenCalledTimes(2);
+    await wait(20);
+    expect(getMessageThread).toHaveBeenCalledTimes(3);
   });
 
   it("asks when the poller saw one from them, not from someone else", async () => {

@@ -61,6 +61,7 @@ import {
 import type { InboxView } from "../../core/adapter";
 import type { JanusId } from "../../core/ids";
 import type { Notification, NotificationKind } from "../../core/model";
+import { atPriority } from "../../core/requestBudget";
 import { useReadableInsets } from "../layout";
 import { useAiLensVerdicts } from "../useAiLensVerdicts";
 import { AiLensChip } from "../components/AiLensChip";
@@ -340,11 +341,13 @@ export function InboxScreen({ navigation }: Props) {
       signedIn.map((a) => ({
         key: `${a.source}:${a.instance}`,
         origin: { source: a.source, instance: a.instance },
-        fetch: (page) =>
-          a.getInbox(view, page).then((p) => ({
-            ...p,
-            items: p.items.filter((n) => n.kind !== "privateMessage"),
-          })),
+        fetch: (page, priority) =>
+          atPriority(a, priority)
+            .getInbox(view, page)
+            .then((p) => ({
+              ...p,
+              items: p.items.filter((n) => n.kind !== "privateMessage"),
+            })),
       })),
     [signedIn, view],
   );

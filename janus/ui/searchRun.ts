@@ -125,13 +125,16 @@ export class SearchRun<T extends Row> {
    * The next page from each source that has one. The list asks for it by
    * itself near its end; when pages keep adding little (your filters hide most
    * of them) it would ask again at once, forever, so after a few in a row it
-   * waits for a scroll, or for `byHand`.
+   * waits for a scroll, or for `byHand`. After a page nobody answered it waits
+   * for `byHand` alone (the footer has a Retry): asking a server in trouble
+   * again at once only adds to it.
    */
   async loadMore(byHand = false): Promise<void> {
     const open = this.slots.filter(
       (s) => s.status === "ok" && s.next !== undefined,
     );
     if (!this.shown || this.loadingMore || open.length === 0) return;
+    if (this.loadMoreError && !byHand) return;
     this.chain =
       !byHand && Date.now() - this.lastPageAt < AUTO_CHAIN_GAP_MS
         ? this.chain + 1
@@ -156,10 +159,11 @@ export class SearchRun<T extends Row> {
       s.next = r.value.nextCursor;
       return { adapter: s.adapter, items: r.value.items };
     });
-    this.items = unique([...this.items, ...this.merge(rows)]);
     this.loadingMore = false;
     this.lastPageAt = Date.now();
-    if (failures.length === open.length)
+    if (failures.length < open.length)
+      this.items = unique([...this.items, ...this.merge(rows)]);
+    else
       this.loadMoreError =
         failures.length === 1
           ? failures[0].error

@@ -17,6 +17,7 @@ import type { IoniconName } from "./components/IconButton";
 import { routeAppUrl } from "./DeepLinkHandler";
 import { publishPoll, publishUnread, sameUser } from "./inboxLive";
 import { readConditions } from "../app/aiLensConditions";
+import { onForeground } from "../app/foregroundClock";
 import { INBOX_CACHE, unreadKey } from "../app/userCaches";
 import { getLastActiveAt, setLastActiveAt } from "../app/notify/ledger";
 import { pollInbox, type PollResult } from "../app/notify/poller";
@@ -274,18 +275,21 @@ export function InboxPollerService({
   // Foreground / background: stamp when you left, digest on a long return.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background") setLastActiveAt(Date.now());
+    });
+    // A real return: "active" also follows every look at Control Center, and
+    // each of those would be a request per account.
+    const offForeground = onForeground(() => {
       const now = Date.now();
-      if (state === "background") {
-        setLastActiveAt(now);
-        return;
-      }
-      if (state !== "active") return;
       const last = getLastActiveAt();
       if (last && now - last >= AWAY_MS)
         awayRef.current = { since: last, awayMs: now - last };
       void poll();
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      offForeground();
+    };
   }, [poll]);
 
   // While active: every 2 min (6 in Low Power Mode).

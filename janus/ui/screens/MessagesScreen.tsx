@@ -28,6 +28,7 @@ import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
 import { INBOX_CACHE, inboxKey } from "../../app/userCaches";
 import type { Conversation } from "../../core/model";
+import { atPriority } from "../../core/requestBudget";
 import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Messages">;
@@ -69,7 +70,8 @@ export function MessagesScreen({ navigation }: Props) {
       signedIn.map((a) => ({
         key: `${a.source}:${a.instance}`,
         origin: { source: a.source, instance: a.instance },
-        fetch: (page) => a.getConversations(page),
+        fetch: (page, priority) =>
+          atPriority(a, priority).getConversations(page),
       })),
     [signedIn],
   );
