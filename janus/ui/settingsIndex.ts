@@ -173,6 +173,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["seen", "opened", "viewed"],
   },
   {
+    id: "feed.markOnScroll",
+    label: "Mark read as you scroll",
+    page: "feed",
+    keywords: ["seen", "automatic", "scrolled past", "hide read"],
+  },
+  {
     id: "feed.clearSeen",
     label: "Clear read posts",
     page: "feed",

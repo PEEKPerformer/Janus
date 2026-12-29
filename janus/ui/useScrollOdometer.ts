@@ -76,16 +76,18 @@ export function useScrollOdometer(
  * per mount: `noteViewable(viewableItems)` from an onViewableItemsChanged.
  * `keyOf` returns the item's id, or null to skip it (a "load more" row).
  * The seen-set lives only as long as the list — nothing about WHICH items
- * is stored, just the count.
+ * is stored, just the count. `onEach` hears every change, new items or not.
  */
 export function useViewableCounter<T>(
   keyOf: (item: T) => string | null,
   onNew: (item: T) => void,
+  onEach?: (viewable: ViewToken<T>[]) => void,
 ): (viewable: ViewToken<T>[]) => void {
   const seen = useRef(new Set<string>());
-  const fns = useRef({ keyOf, onNew });
-  fns.current = { keyOf, onNew };
+  const fns = useRef({ keyOf, onNew, onEach });
+  fns.current = { keyOf, onNew, onEach };
   return useCallback((viewable: ViewToken<T>[]) => {
+    fns.current.onEach?.(viewable);
     for (const v of viewable) {
       if (!v.isViewable || v.item == null) continue;
       const k = fns.current.keyOf(v.item);
