@@ -1,0 +1,22 @@
+{
+ "_synthetic": "SYNTHETIC: nobody has captured this one. Built from the fields Hydra (api/gql/SubmitPost.ts @ 16289d3, production 2026-12-19) reads. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture.",
+ "data": {
+  "subredditInfoByName": {
+   "__typename": "Subreddit",
+   "id": "t5_2qh0u",
+   "name": "pics",
+   "allAllowedPostTypes": [
+    "TEXT",
+    "LINK",
+    "IMAGE",
+    "GALLERY"
+   ],
+   "postRequirements": {
+    "isFlairRequired": true,
+    "bodyRestrictionPolicy": "NONE",
+    "galleryMinItems": null,
+    "galleryMaxItems": 10
+   }
+  }
+ }
+}

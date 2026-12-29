@@ -46,6 +46,21 @@ export interface PostFlairChoice {
   textColor?: string;
 }
 
+/**
+ * What a community asks of a new post. The composer says it before sending:
+ * Reddit's app API turns a post that breaks one of these down with a bare
+ * "invalid input", and doesn't check the picture counts at all.
+ */
+export interface PostRequirements {
+  flairRequired: boolean;
+  /** "required" is about text posts; "not_allowed" is about every kind. */
+  body: "optional" | "required" | "not_allowed";
+  /** The most pictures one post may have: 1 where galleries aren't allowed. */
+  maxImages: number;
+  /** The fewest a gallery may have. One picture isn't a gallery. */
+  minGalleryImages: number;
+}
+
 export interface AuthorRef {
   id: JanusId;
   username: string;

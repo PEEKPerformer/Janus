@@ -15,6 +15,7 @@ import {
   gqlSearchCommunities,
   gqlTrending,
 } from "./reads/community";
+import { gqlPostRequirements } from "./reads/composer";
 import { gqlFeed } from "./reads/feeds";
 import { gqlPostFlairs } from "./reads/flairs";
 import { gqlSubredditId } from "./reads/lookup";
@@ -103,6 +104,7 @@ export const GQL_READS = {
   inbox: gqlInbox,
   unreadCounts: gqlUnreadCounts,
   postFlairs: gqlPostFlairs,
+  postRequirements: gqlPostRequirements,
   subredditId: gqlSubredditId,
 };
 export type GqlReads = typeof GQL_READS;

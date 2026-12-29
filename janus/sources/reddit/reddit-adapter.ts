@@ -46,6 +46,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  PostRequirements,
   RichText,
 } from "../../core/model";
 import type { Page, PageRequest } from "../../core/pagination";
@@ -2072,10 +2073,26 @@ export class RedditAdapter implements SourceAdapter {
       op: "community",
       json: (c) => this.flairsFromJson(name, c),
       gql: this.viaGql("community", (r, ctx) => r.postFlairs(ctx, name)),
-    }).catch(
-      // Subs with flair disabled / no permission return 403 — treat as none.
-      () => [],
+    }).catch((e) => {
+      // JSON answers 403 where flair is off or yours to pick isn't, which
+      // looks just like a host turning Janus away. The app API tells the two
+      // apart (it answers none), so with it a 403 left over here means nobody
+      // would say. "None" would then hide a flair the community may insist on.
+      if (e instanceof ForbiddenError && !this.gqlRoute) return [];
+      throw e;
+    });
+  }
+
+  /**
+   * Only the app API has this (it's what Reddit's own composer asks); the
+   * classic API says it one rejected post at a time.
+   */
+  async getPostRequirements(id: JanusId): Promise<PostRequirements | null> {
+    const name = parseId(id).nativeId;
+    const gql = this.viaGql("community", (r, ctx) =>
+      r.postRequirements(ctx, name),
     );
+    return gql ? this.read({ op: "community", gql }) : null;
   }
 
   private async flairsFromJson(
@@ -2084,6 +2101,8 @@ export class RedditAdapter implements SourceAdapter {
   ): Promise<PostFlairChoice[]> {
     const res = await this.getJson(`/r/${name}/api/link_flair_v2`, {}, c, {
       requireAuth: true,
+      // A 403 here is about this community's flair, not about the host.
+      forgiveBlocks: true,
     });
     const list: any[] = Array.isArray(res) ? res : [];
     return list

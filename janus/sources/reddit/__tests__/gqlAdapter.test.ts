@@ -1478,7 +1478,7 @@ describe("every other read has an app API route", () => {
     expect(r.calls).toEqual([]);
   });
 
-  it("flairs come off the app API, and a failure is still 'none'", async () => {
+  it("flairs come off the app API, and nobody answering isn't 'none'", async () => {
     const r = gqlAdapter({
       gql: {
         SubredditInfoByName: "SubredditInfoByName-pics",
@@ -1487,8 +1487,52 @@ describe("every other read has an app API route", () => {
       },
     });
     expect((await r.adapter.getPostFlairs(pics)).length).toBeGreaterThan(0);
-    const none = gqlAdapter({});
-    await expect(none.adapter.getPostFlairs(pics)).resolves.toEqual([]);
+    // Every host refused: that says nothing about the community's flair.
+    const refused = { status: 403, body: "<html>blocked</html>" };
+    const none = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      json: () => new ForbiddenError(),
+      gql: { SubredditInfoByName: refused, GetPostFlairSettings: refused },
+    });
+    await expect(none.adapter.getPostFlairs(pics)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+
+  it("a community with flair off is 'none' in Reddit's own words", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      modhash: "mh",
+      // What the JSON hosts say about it: the same 403 as a block.
+      json: () => new ForbiddenError(),
+      gql: {
+        SubredditInfoByName: "SubredditInfoByName-pics",
+        GetPostFlairSettings: {
+          body: {
+            data: {
+              subredditInfoByName: {
+                __typename: "Subreddit",
+                postFlairSettings: { isEnabled: false },
+              },
+            },
+          },
+        },
+      },
+    });
+    await expect(r.adapter.getPostFlairs(pics)).resolves.toEqual([]);
+  });
+
+  it("what a post needs comes from the app API alone", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      gql: { PostComposerCommunity: "PostComposerCommunity-synthetic" },
+    });
+    await expect(r.adapter.getPostRequirements(pics)).resolves.toMatchObject({
+      flairRequired: true,
+      maxImages: 10,
+    });
+    expect(r.jsonCalls()).toEqual([]);
   });
 });
 

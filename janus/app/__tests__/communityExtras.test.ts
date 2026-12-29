@@ -1,6 +1,7 @@
 import {
   COMMUNITY_EXTRAS_CACHE,
   EMPTY_FLAIRS_FRESH_MS,
+  FLAIRS_FRESH_MS,
   MULTIS_FRESH_MS,
   RULES_FRESH_MS,
   flairsKey,
@@ -9,9 +10,11 @@ import {
   loadCommunityRules,
   loadMultireddits,
   loadPostFlairs,
+  loadPostRequirements,
   multisKey,
   peekCommunityRules,
   peekPostFlairs,
+  peekPostRequirements,
   rulesKey,
 } from "../communityExtras";
 import { invalidateAccountCaches } from "../contentCaches";
@@ -117,6 +120,42 @@ describe("communityExtras", () => {
     await expect(loadCommunityRules(adapter, COMMUNITY)).rejects.toThrow(
       "offline",
     );
+  });
+
+  it("a refresh that fails leaves the flairs you had", async () => {
+    const { adapter } = fakeAdapter();
+    await loadPostFlairs(adapter, COMMUNITY);
+    age(flairsKey(adapter.account.id, COMMUNITY), FLAIRS_FRESH_MS + 1000);
+    adapter.getPostFlairs.mockRejectedValueOnce(new Error("blocked"));
+    const onRefresh = jest.fn();
+    await loadPostFlairs(adapter, COMMUNITY, { onRefresh });
+    await flush();
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(peekPostFlairs(adapter, COMMUNITY)?.value).toHaveLength(1);
+  });
+
+  it("what a post needs is kept per account, and 'didn't say' isn't kept", async () => {
+    const id = "reddit:reddit.com:user:alice";
+    const asks = {
+      flairRequired: true,
+      body: "optional" as const,
+      maxImages: 20,
+      minGalleryImages: 2,
+    };
+    const getPostRequirements = jest
+      .fn<Promise<typeof asks | null>, []>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(asks);
+    const adapter = { ...fakeAdapter(id).adapter, getPostRequirements };
+    await expect(loadPostRequirements(adapter, COMMUNITY)).resolves.toBeNull();
+    expect(peekPostRequirements(adapter, COMMUNITY)).toBeUndefined();
+    await loadPostRequirements(adapter, COMMUNITY);
+    await loadPostRequirements(adapter, COMMUNITY);
+    expect(getPostRequirements).toHaveBeenCalledTimes(2);
+    expect(peekPostRequirements(adapter, COMMUNITY)).toEqual(asks);
+
+    invalidateCommunityExtrasForAccount(id);
+    expect(peekPostRequirements(adapter, COMMUNITY)).toBeUndefined();
   });
 
   it("flairs are account-scoped; empty lists re-check sooner", async () => {

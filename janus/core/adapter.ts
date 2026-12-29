@@ -26,6 +26,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  PostRequirements,
   RichText,
 } from "./model";
 import type { JanusId, SourceKind } from "./ids";
@@ -322,9 +323,15 @@ export interface SourceAdapter {
   getCommunityRules?(id: JanusId): Promise<CommunityRule[]>;
   /**
    * Selectable post flairs for composing in a community (Reddit link flair).
-   * Returns [] when the community has none; absent on sources without flair.
+   * Returns [] when the community has none you may pick, and throws when it
+   * couldn't be asked; absent on sources without flair.
    */
   getPostFlairs?(id: JanusId): Promise<PostFlairChoice[]>;
+  /**
+   * What the community asks of a new post (Reddit). Null when it doesn't
+   * say, and absent on sources where a community asks nothing.
+   */
+  getPostRequirements?(id: JanusId): Promise<PostRequirements | null>;
   /**
    * Accept a quarantine/gated subreddit interstitial so its feed loads. Called
    * by the shell after the user accepts a {@link GatedContentError}. Reddit-only.
