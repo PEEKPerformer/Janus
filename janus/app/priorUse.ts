@@ -62,11 +62,14 @@ export const PRIOR_USE_MMKV: readonly MmkvTrace[] = [
   },
   // 0.6.0 drawer prefs (collapsed sections, scope).
   { id: "janus.drawer.v1" },
+  // Read posts, moved here from the Keychain ("0" = the first ones marked;
+  // the store's migration marker is written without any).
+  { id: "janus.seenPosts.v2", keys: ["0"] },
 ];
 
 /** Keychain keys 0.5.x wrote while browsing (most still live there). */
 export const PRIOR_USE_KEYCHAIN: readonly string[] = [
-  "janus.seenPosts.v1", // every opened post
+  "janus.seenPosts.v1", // every opened post (up to 0.7.17)
   "janus.threadVisits.v1", // history + scroll position
   "janus.usageStats.v1", // posts opened, votes cast
   "janus.communityVisits.v1", // 0.5.x affinity (0.6.0 moved it to MMKV)

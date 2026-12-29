@@ -75,6 +75,12 @@ afterEach(async () => {
   } catch {
     /* suite may not transpile app code — fine */
   }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./janus/app/seenPosts").__resetSeenPosts();
+  } catch {
+    /* suite may not transpile app code — fine */
+  }
   // VoiceOver mocks (jest.setup.js) and the a11y helper's module state.
   if (Array.isArray(globalThis.__announcements))
     globalThis.__announcements.length = 0;

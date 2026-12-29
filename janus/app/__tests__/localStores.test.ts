@@ -1,3 +1,4 @@
+import * as SecureStore from "expo-secure-store";
 import { getCommunitySort, setCommunitySort } from "../communityPrefs";
 import {
   getPostDraft,
@@ -9,8 +10,11 @@ import {
 import {
   initSeenPosts,
   isSeen,
+  markAllSeen,
   markSeen,
-  flushSeen,
+  markUnseen,
+  seenCount,
+  subscribeSeen,
   __resetSeenPosts,
 } from "../seenPosts";
 
@@ -88,10 +92,59 @@ describe("seenPosts", () => {
     await initSeenPosts();
     markSeen("p1");
     markSeen("p2");
-    await flushSeen();
     __resetSeenPosts();
     await initSeenPosts();
     expect(isSeen("p1")).toBe(true);
     expect(isSeen("p2")).toBe(true);
+  });
+
+  it("brings over the Keychain history once, keeping what was marked meanwhile", async () => {
+    mockStore.set("janus.seenPosts.v1", JSON.stringify(["old1", "old2"]));
+    // Before init: this used to start an empty set that then overwrote the
+    // whole history on the next save.
+    markSeen("p1");
+    await initSeenPosts();
+    __resetSeenPosts();
+    expect(["old1", "old2", "p1"].map(isSeen)).toEqual([true, true, true]);
+    expect(mockStore.has("janus.seenPosts.v1")).toBe(false);
+  });
+
+  it("a Keychain that can't be read is tried again", async () => {
+    mockStore.set("janus.seenPosts.v1", JSON.stringify(["old1"]));
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("locked"),
+    );
+    await initSeenPosts();
+    expect(isSeen("old1")).toBe(false);
+    await initSeenPosts();
+    expect(isSeen("old1")).toBe(true);
+  });
+
+  it("marks unread again, across a relaunch", () => {
+    markAllSeen(["p1", "p2"]);
+    markUnseen("p1");
+    __resetSeenPosts();
+    expect(isSeen("p1")).toBe(false);
+    expect(isSeen("p2")).toBe(true);
+  });
+
+  it("tells subscribers about real changes only", () => {
+    const fn = jest.fn();
+    const off = subscribeSeen(fn);
+    markSeen("p1");
+    markSeen("p1");
+    markUnseen("never-read");
+    expect(fn).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("forgets the oldest once it's full, on disk too", () => {
+    const ids = Array.from({ length: 10_050 }, (_, i) => `p${i}`);
+    markAllSeen(ids);
+    expect(seenCount()).toBeLessThanOrEqual(10_000);
+    __resetSeenPosts();
+    expect(isSeen("p0")).toBe(false);
+    expect(isSeen("p10049")).toBe(true);
+    expect(isSeen("p5000")).toBe(true);
   });
 });
