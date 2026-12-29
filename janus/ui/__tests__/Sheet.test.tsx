@@ -253,6 +253,86 @@ describe("Sheet", () => {
     shared.mockRestore();
   });
 
+  describe("where a slide in starts", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    /** Shared values that persist, and how far down each spring began. */
+    function watchSprings() {
+      const starts: number[] = [];
+      let down = () => NaN;
+      jest
+        .spyOn(Reanimated, "useSharedValue")
+        .mockImplementation(
+          ((init: unknown) => React.useRef({ value: init }).current) as never,
+        );
+      jest.spyOn(Reanimated, "useAnimatedStyle").mockImplementation(((
+        fn: () => { transform?: { translateY: number }[] },
+      ) => {
+        if (fn().transform) down = () => fn().transform![0].translateY;
+        return {};
+      }) as never);
+      jest.spyOn(Reanimated, "withSpring").mockImplementation(((
+        to: unknown,
+      ) => {
+        starts.push(down());
+        return to;
+      }) as never);
+      return starts;
+    }
+    const layout = (height: number) =>
+      screen
+        .getByTestId("sheet")
+        .props.onLayout({ nativeEvent: { layout: { height } } });
+    const sheet = (visible: boolean, body: React.ReactNode = null) => (
+      <Sheet visible={visible} onClose={() => {}} testID="sheet">
+        {body}
+      </Sheet>
+    );
+
+    it("one that comes back longer starts below its new height, not its old one", () => {
+      const starts = watchSprings();
+      const { rerender } = render(sheet(false));
+      rerender(sheet(true));
+      layout(200);
+      expect(starts.at(-1)).toBe(200);
+      rerender(sheet(false));
+      starts.length = 0;
+      rerender(sheet(true));
+      layout(400);
+      expect(starts.at(-1)).toBe(400);
+      expect(Math.min(...starts)).toBe(400);
+    });
+
+    it("laid out the moment it mounts, it still opens only once", () => {
+      const starts = watchSprings();
+      // Fires before the sheet's own effects have run for this commit.
+      const LaidOutAtOnce = () => {
+        React.useLayoutEffect(() => layout(240), []);
+        return null;
+      };
+      const { rerender } = render(sheet(false));
+      rerender(sheet(true, <LaidOutAtOnce />));
+      starts.length = 0;
+      // The keyboard's spacer, or content that has loaded.
+      layout(500);
+      expect(starts).toEqual([]);
+    });
+
+    it("called back on its way out, it turns around where it is", () => {
+      const starts = watchSprings();
+      // A slide out that hasn't finished: a third of the way there.
+      jest
+        .spyOn(Reanimated, "withTiming")
+        .mockImplementation(((to: number) => to / 3) as never);
+      const { rerender } = render(sheet(true));
+      layout(300);
+      rerender(sheet(false));
+      starts.length = 0;
+      rerender(sheet(true));
+      expect(starts).toEqual([100]);
+    });
+  });
+
   describe("I6: iPad layout", () => {
     afterEach(() => jest.restoreAllMocks());
     const sheetStyle = () =>

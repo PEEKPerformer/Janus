@@ -136,11 +136,12 @@ export function Sheet({
   liftRef.current = wide ? wideBottom : 0;
   // Stay mounted through the close animation so the slide-out can play.
   const [mounted, setMounted] = useState(visible);
-  const translateY = useSharedValue(0);
-  // Before it's been laid out, the window's: whatever it turns out to be, none
-  // of it shows.
+  // Until it's been laid out, a sheet waits a window's height down: however
+  // tall it turns out to be, none of it shows.
+  const translateY = useSharedValue(winH);
   const sheetH = useSharedValue(winH);
-  const opening = useRef(false);
+  // Opened, and not laid out yet.
+  const opening = useRef(visible);
   const [viewportH, setViewportH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const needsScroll = scrollable && contentH > viewportH + 1;
@@ -176,12 +177,19 @@ export function Sheet({
   }, [visible, hasTitle]);
 
   useEffect(() => {
-    if (visible) {
-      setMounted(true);
+    if (visible && !mounted) {
+      // Not from the height it had the last time: the drawer and the feed
+      // each show all their menus in one sheet, and a longer one would start
+      // with its top already on screen.
+      sheetH.value = winH;
+      translateY.value = winH;
       opening.current = true;
-      translateY.value = sheetH.value; // start just below its own height
+      setMounted(true); // comes back here, to rise
+    } else if (visible) {
+      // From wherever it is: called back on its way out, that's partway down.
       translateY.value = withSpring(0, SPRING.gentle);
     } else if (mounted) {
+      opening.current = false;
       translateY.value = withTiming(
         sheetH.value,
         { duration: DURATION.dismiss },
@@ -190,7 +198,8 @@ export function Sheet({
         },
       );
     }
-    // finishClose reads refs/setters only.
+    // finishClose reads refs/setters only; winH is only where an opening
+    // starts, and turning the phone isn't one.
   }, [visible, mounted, translateY, sheetH]);
 
   const makePan = () =>
@@ -285,12 +294,11 @@ export function Sheet({
               const h = e.nativeEvent.layout.height;
               if (!h) return;
               const own = h + liftRef.current;
-              const known = own === sheetH.value;
               sheetH.value = own;
-              // The first time, the slide in began from further down than its
-              // own height. Start it at its own edge, or a short menu spends
-              // the first half of the spring getting to the screen.
-              if (opening.current && !known) {
+              // The slide in began a window's height down. Start it at the
+              // sheet's own edge, or a short menu spends the first half of
+              // the spring getting to the screen.
+              if (opening.current) {
                 translateY.value = own;
                 translateY.value = withSpring(0, SPRING.gentle);
               }
