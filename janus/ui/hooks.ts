@@ -293,6 +293,11 @@ export interface FeedState<T> {
   partialFailures: SourceFailure[];
   refresh: () => void;
   loadMore: () => void;
+  /**
+   * A refresh failed while posts stay on screen (they're the earlier ones).
+   * Cleared when the next refresh starts. An empty list gets `error` instead.
+   */
+  refreshError?: Error;
   /** Showing the disk-cached page 1 (not yet replaced by a fresh fetch). */
   fromCache?: boolean;
   /** A background refetch of page 1 is in flight over the cached page. */
@@ -447,6 +452,8 @@ export function feedPageShape<T>(
  *  - first-page error and pagination error are SEPARATE: a single transient
  *    load-more failure surfaces as `loadMoreError` (retryable) and does not
  *    permanently dead-end infinite scroll.
+ *  - a failed refresh leaves the list it was refreshing untouched (posts,
+ *    cursor, end mark) and surfaces as `refreshError`.
  *
  * With `cache` (see {@link FeedPageCacheOptions}) page 1 is painted from disk
  * and revalidated. The cache key is read from the latest render at each
@@ -474,6 +481,7 @@ export function useFeed<T>(
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error>();
   const [loadMoreError, setLoadMoreError] = useState<Error>();
+  const [refreshError, setRefreshError] = useState<Error>();
   const [atEnd, setAtEnd] = useState(false);
   const [partialFailures, setPartialFailures] =
     useState<SourceFailure[]>(NO_FAILURES);
@@ -525,8 +533,12 @@ export function useFeed<T>(
     setItems(page.items);
     const { failed } = failuresOf(page);
     setPartialFailures(failed?.length ? failed : NO_FAILURES);
+    // A pull-to-refresh still running belongs to the old generation: its
+    // `finally` won't stop the spinner.
+    setRefreshing(false);
     setLoadingMore(false);
     setLoadMoreError(undefined);
+    setRefreshError(undefined);
     setError(undefined);
     setPending(null);
     setFromCache(false);
@@ -643,6 +655,7 @@ export function useFeed<T>(
         setLoadMoreError(undefined);
       } else {
         setError(undefined);
+        setRefreshError(undefined);
       }
       try {
         const cursor = mode === "more" ? cursorRef.current : undefined;
@@ -670,6 +683,8 @@ export function useFeed<T>(
         if (mode !== "more") {
           setFromCache(false);
           setPending(null);
+          // The page it was about is gone with the old list.
+          setLoadMoreError(undefined);
         }
         const { failed, okKeys } = failuresOf(page);
         setPartialFailures((prev) => {
@@ -692,11 +707,13 @@ export function useFeed<T>(
         report(null, e);
         if (gen !== genRef.current) return;
         const err = e instanceof Error ? e : new Error(String(e));
-        if (mode === "more") setLoadMoreError(err);
-        else setError(err);
         // A stale cached page beats an error screen (never over a list).
-        const stale = staleRef.current;
-        if (mode === "initial" && stale) {
+        const stale = mode === "initial" ? staleRef.current : null;
+        if (mode === "more") setLoadMoreError(err);
+        else if (stale || (mode === "refresh" && itemsRef.current.length > 0))
+          setRefreshError(err);
+        else setError(err);
+        if (stale) {
           staleRef.current = null;
           cursorRef.current = stale.nextCursor;
           atEndRef.current = stale.nextCursor === undefined;
@@ -721,18 +738,23 @@ export function useFeed<T>(
     (mode: "initial" | "refresh") => {
       genRef.current++;
       inFlight.current = false;
-      extraPages.current = 0;
       moreChain.current = 0;
       lastMoreEnd.current = -Infinity;
       revalidation.current = null; // a waiting load-more re-checks the new list
-      cursorRef.current = undefined;
-      atEndRef.current = false;
-      setAtEnd(false);
-      setPending(null);
       setRevalidating(false);
       keyRef.current = cacheRef.current?.key ?? null;
       staleRef.current = null;
+      // A refresh keeps the list it's refreshing whole — posts, cursor, end
+      // mark, a held page — until the new page lands and replaces them. If it
+      // fails, paging carries on from where it was (nothing can page in the
+      // meantime: `run` marks the refresh in flight).
       if (mode === "initial") {
+        extraPages.current = 0;
+        cursorRef.current = undefined;
+        atEndRef.current = false;
+        setAtEnd(false);
+        setPending(null);
+        setRefreshError(undefined);
         const first = bootPending.current;
         bootPending.current = false;
         const hit =
@@ -793,6 +815,7 @@ export function useFeed<T>(
     loadingMore,
     error,
     loadMoreError,
+    refreshError,
     atEnd,
     partialFailures,
     refresh,

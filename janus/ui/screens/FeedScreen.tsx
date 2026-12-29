@@ -43,6 +43,7 @@ import { usePostMenu } from "./feed/usePostMenu";
 import { useFeedRowActions } from "./feed/useFeedRowActions";
 import { useReelBridge } from "./feed/useReelBridge";
 import { useFailureBanner } from "./feed/useFailureBanner";
+import { useRefreshFailure } from "./feed/useRefreshFailure";
 import { FeedHeader } from "./feed/FeedHeader";
 import { FailureStrip } from "./feed/FailureStrip";
 import { PromoSlot } from "./feed/PromoSlot";
@@ -260,6 +261,12 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     failures: feed.partialFailures,
     offline,
     items: feed.items,
+  });
+  // A refresh that failed outright, over posts that are still there: a toast.
+  useRefreshFailure({
+    error: feed.refreshError,
+    retry: feed.refresh,
+    navigation,
   });
   // At most one promo card (root-only, except the gallery offer).
   const promo = usePromoSlot({

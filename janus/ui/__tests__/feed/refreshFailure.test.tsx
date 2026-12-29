@@ -1,0 +1,94 @@
+/**
+ * A pull-to-refresh that fails over posts still on screen: a toast says so,
+ * with Retry (or the wait, when the server is rate-limiting).
+ */
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { FlashList } from "@shopify/flash-list";
+
+import { refreshFailureToast } from "../../screens/feed/useRefreshFailure";
+import { FeedScreen } from "../../screens/FeedScreen";
+import { ToastProvider } from "../../components/Toast";
+import { SettingsProvider } from "../../SettingsContext";
+import { DEFAULT_SETTINGS } from "../../../app/settingsStore";
+import { __resetFirstRunForTests, updateFirstRun } from "../../../app/firstRun";
+import { ForbiddenError, RateLimitError } from "../../../core/errors";
+import { mapLemmyPost } from "../../../sources/lemmy/mappers";
+import { lemmyListFixture } from "../../../sources/lemmy/__fixtures__/lemmySamples";
+import type { Post } from "../../../core/model";
+import {
+  makeAdapters,
+  mockNavigation,
+  mockRoute,
+  renderWithAdapters,
+} from "../testUtils";
+
+const posts: Post[] = lemmyListFixture.posts.map((pv: unknown) =>
+  mapLemmyPost(pv, "lemmy.world"),
+);
+
+describe("refreshFailureToast", () => {
+  it("offers Retry, except under a rate limit, which gives the wait", () => {
+    const retry = jest.fn();
+    const plain = refreshFailureToast(new ForbiddenError(), retry);
+    expect(plain.message).toBe("Couldn't refresh. Showing earlier posts.");
+    plain.action!.onPress();
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    const limited = refreshFailureToast(new RateLimitError(90), retry);
+    expect(limited.message).toBe(
+      "Rate-limited by the server. Try again in about 2 minutes.",
+    );
+    expect(limited.action).toBeUndefined();
+    expect(refreshFailureToast(new RateLimitError(), retry).message).toBe(
+      "Rate-limited by the server. Try again in a minute.",
+    );
+  });
+});
+
+describe("FeedScreen", () => {
+  beforeEach(() => {
+    __resetFirstRunForTests();
+    updateFirstRun({ status: "legacy" });
+  });
+
+  function renderFeed(
+    getFeed: () => Promise<{ items: Post[] }>,
+    focused = true,
+  ) {
+    return renderWithAdapters(
+      <SettingsProvider initial={DEFAULT_SETTINGS}>
+        <ToastProvider>
+          <FeedScreen
+            navigation={{ ...mockNavigation, isFocused: () => focused } as any}
+            route={mockRoute(undefined) as any}
+          />
+        </ToastProvider>
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({ lemmy: { getFeed } }),
+        initialSource: "lemmy",
+      },
+    );
+  }
+
+  it("keeps the posts, says the refresh failed, and Retry tries again", async () => {
+    let failing = false;
+    const getFeed = jest.fn(async () => {
+      if (failing) throw new ForbiddenError();
+      return { items: posts, nextCursor: "c2" };
+    });
+    renderFeed(getFeed);
+    await screen.findByText("A local image post");
+    failing = true;
+    await act(async () => screen.UNSAFE_getByType(FlashList).props.onRefresh());
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    expect(
+      screen.getByText("Couldn't refresh. Showing earlier posts."),
+    ).toBeTruthy();
+    failing = false;
+    const before = getFeed.mock.calls.length;
+    await act(async () => fireEvent.press(screen.getByLabelText("Retry")));
+    expect(getFeed.mock.calls.length).toBe(before + 1);
+  });
+});
