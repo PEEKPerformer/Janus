@@ -39,6 +39,15 @@ export function restrictionNotice(
       };
 }
 
+/** The suspension as a toast: two lines are all it gets (Toast), so short. */
+export function suspendedToast(
+  r: Extract<AccountRestriction, { kind: "suspended" }>,
+  username: string,
+): string {
+  const end = r.until ? `until ${day(r.until)}` : "with no end date";
+  return `Reddit suspended u/${username} ${end}. You can only read.`;
+}
+
 /**
  * Says once that the account you browse Reddit as is locked or suspended,
  * after a launch, a sign-in or a switch: Reddit itself only refuses each
@@ -55,11 +64,11 @@ export function AccountRestrictionNotice(): null {
   useEffect(() => {
     if (!key || !active?.restriction || said.current.has(key)) return;
     const { restriction, username } = active;
-    const { title, message } = restrictionNotice(restriction, username);
     // After "Now browsing as…", which the same change brings up.
     const id = setTimeout(() => {
       said.current.add(key);
-      if (restriction.kind === "locked")
+      if (restriction.kind === "locked") {
+        const { title, message } = restrictionNotice(restriction, username);
         Alert.alert(title, message, [
           { text: "Not now", style: "cancel" },
           {
@@ -67,9 +76,9 @@ export function AccountRestrictionNotice(): null {
             onPress: () => void openExternal(REDDIT_PASSWORD_URL),
           },
         ]);
-      else
+      } else
         showToast({
-          message: `${title}. ${message}`,
+          message: suspendedToast(restriction, username),
           icon: "alert-circle-outline",
           tone: "warning",
           durationMs: 8000,

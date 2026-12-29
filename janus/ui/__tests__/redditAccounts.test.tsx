@@ -244,6 +244,31 @@ describe("an account Reddit locked", () => {
       restrictionNotice({ kind: "suspended", until }, "bob").message,
     ).toMatch(/2027.*refuses votes/);
   });
+
+  it("a suspension is a toast that fits its two lines", async () => {
+    const manager = await demoManager();
+    const [first, ...rest] = manager.redditAccounts();
+    const until = new Date(2027, 8, 30).getTime();
+    jest.spyOn(manager, "redditAccounts").mockReturnValue([
+      {
+        ...first,
+        active: true,
+        username: "a_twenty_letter_name",
+        restriction: { kind: "suspended", until },
+      },
+      ...rest,
+    ]);
+    await renderIn(<AccountRestrictionNotice />, manager);
+    const toast = await screen.findByText(
+      /^Reddit suspended u\/a_twenty_letter_name until .*2027\. You can only read\.$/,
+      {},
+      { timeout: 5000 },
+    );
+    // A phone fits about 45 characters to a line at the usual text size; what
+    // is over is cut, and the end is what it means for you.
+    expect(String(toast.props.children).length).toBeLessThanOrEqual(80);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("composer: Posting as (Reddit)", () => {
