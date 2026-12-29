@@ -1,6 +1,6 @@
 import { NotAuthenticatedError } from "../../../../core/errors";
 import { communityRoute, rid } from "../../mappers/shared";
-import { isPreflight, isRefused } from "../../routeMarks";
+import { isPreflight, isRefused, isUpstream } from "../../routeMarks";
 import { GqlAuthError, GqlSchemaError } from "../errors";
 import { mapGqlMultireddit, multiredditPath } from "../mappers/multireddit";
 import { mapGqlSubscriptions } from "../mappers/subscription";
@@ -141,6 +141,29 @@ describe("gqlAccount", () => {
     expect(
       await answer({ isSuspended: true, suspensionExpiresAt: null }),
     ).toEqual({ kind: "suspended" });
+  });
+
+  it("a field beside the account asking for more doesn't end the session (synthetic)", async () => {
+    const ctx = signedIn({
+      GetAccount: {
+        body: {
+          data: {
+            identity: {
+              redditor: { id: "t2_abc123", name: "someone" },
+              premium: null,
+            },
+          },
+          errors: [
+            {
+              message: "Authentication required",
+              path: ["identity", "premium"],
+              extensions: { code: "NOT_AUTHENTICATED" },
+            },
+          ],
+        },
+      },
+    });
+    expect((await gqlAccount(ctx)).username).toBe("someone");
   });
 
   it("won't take an identity without an account name (synthetic)", async () => {
@@ -346,6 +369,40 @@ describe("gqlSubscriptions (synthetic)", () => {
   it("reads a null identity as signed out, not as no subscriptions", async () => {
     const ctx = signedIn({ UserSubreddits: "UserSubreddits-guest" });
     await expectSignedOut(gqlSubscriptions(ctx));
+  });
+
+  it("a list Reddit failed to load is never an empty one (synthetic)", async () => {
+    const failed = (list: string, rest: object = {}) => ({
+      body: {
+        data: { identity: { [list]: null, ...rest } },
+        errors: [
+          {
+            message: "internal error",
+            path: ["identity", list],
+            extensions: { code: 0 },
+          },
+        ],
+      },
+    });
+    const { subscribedSubredditInfos } = fixture("UserSubreddits-synthetic")
+      .data.identity;
+    const e = await gqlSubscriptions(
+      signedIn({ UserSubreddits: failed("subscribedSubredditInfos") }),
+    ).catch((x) => x);
+    expect(isUpstream(e)).toBe(true);
+    const m = await gqlMultireddits(
+      signedIn({ MyAuthoredMultireddits: failed("authoredMultireddits") }),
+    ).catch((x) => x);
+    expect(isUpstream(m)).toBe(true);
+    // The followed users are an extra: without them, the subscriptions.
+    const rows = await gqlSubscriptions(
+      signedIn({
+        UserSubreddits: failed("followedRedditorsInfo", {
+          subscribedSubredditInfos,
+        }),
+      }),
+    );
+    expect(rows.map((c) => c.name)).toEqual(["AskReddit", "pics"]);
   });
 });
 

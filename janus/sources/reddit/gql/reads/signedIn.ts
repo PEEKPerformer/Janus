@@ -12,6 +12,7 @@ import type {
 import type { Page } from "../../../../core/pagination";
 import { tagCursor, type ParsedCursor } from "../../cursor";
 import { isPreflight, isRefused, preflight, refused } from "../../routeMarks";
+import { nestedFailure } from "../classify";
 import type { GqlCtx, GqlResult } from "../context";
 import { GqlAuthError, GqlSchemaError, isGqlHashDead } from "../errors";
 import {
@@ -42,7 +43,7 @@ import { gqlPostsByIds } from "./posts";
  * Every op here needs a signed-in token, so the client refuses a guest
  * before sending. A session that has lapsed answers quietly instead: the
  * identity ops send `identity: null` with no error at all, and the inbox
- * NOT_AUTHENTICATED beside its data. Both read as "not signed in" here,
+ * NOT_AUTHENTICATED with nothing in it. Both read as "not signed in" here,
  * never as an empty list.
  */
 
@@ -64,17 +65,31 @@ const isAbort = (e: unknown, ctx: GqlCtx) =>
 /**
  * `data[root]` of a signed-in op, or the "not signed in" it means: a null
  * root (the classifier passes it through for the ops whose registry entry
- * doesn't say), or NOT_AUTHENTICATED anywhere in `errors`, even beside
- * data.
+ * doesn't say), or NOT_AUTHENTICATED in `errors` without what the read is
+ * for (`has`). Beside the account's own data that code is about some other
+ * field, one Janus doesn't read: taking it for the end of the session would
+ * sign the account out (Hydra takes the data).
  */
-function signedInRoot(op: GqlOpName, result: GqlResult<any>, root: string) {
+function signedInRoot(
+  op: GqlOpName,
+  result: GqlResult<any>,
+  root: string,
+  has: (value: any) => boolean,
+) {
   const value = result.data?.[root];
   if (
     value == null ||
-    result.errors.some((e) => e.extensions?.code === "NOT_AUTHENTICATED")
+    (!has(value) &&
+      result.errors.some((e) => e.extensions?.code === "NOT_AUTHENTICATED"))
   )
     throw signedOut(op);
   return value;
+}
+
+/** Throws what Reddit said about a null list of `identity`, if it did. */
+function throwIfFailed(op: GqlOpName, result: GqlResult<any>, list: string) {
+  const error = nestedFailure(op, result.errors, ["identity", list]);
+  if (error) throw error;
 }
 
 // ── Account ─────────────────────────────────────────────────────────────────
@@ -97,7 +112,12 @@ export async function gqlAccount(ctx: GqlCtx): Promise<{
     const res = await ctx.run("GetAccount", GET_ACCOUNT_VARIABLES, {
       expectUser: true,
     });
-    identity = signedInRoot("GetAccount", res, "identity");
+    identity = signedInRoot(
+      "GetAccount",
+      res,
+      "identity",
+      (i) => !!i.redditor?.name,
+    );
   } catch (e) {
     // A refusal that went out (a null identity, a 401) means the session
     // is gone. A preflight (no token to send) already says why.
@@ -152,6 +172,7 @@ export async function gqlAccountPreferences(
     "GetAccountPreferences",
     res,
     "identity",
+    (i) => !!i.preferences,
   ).preferences;
   const flag = (v: unknown) => (typeof v === "boolean" ? v : undefined);
   return {
@@ -210,7 +231,16 @@ export async function gqlSubscriptions(ctx: GqlCtx): Promise<Community[]> {
       "UserSubreddits",
       userSubredditsVariables(cursors),
     );
-    const identity = signedInRoot("UserSubreddits", res, "identity");
+    const identity = signedInRoot(
+      "UserSubreddits",
+      res,
+      "identity",
+      (i) => !!i.subscribedSubredditInfos,
+    );
+    // The moderated and followed lists are extras. The subscriptions
+    // themselves failing is a failure, never an account with none.
+    if (cursors.subscribed !== false && !identity.subscribedSubredditInfos)
+      throwIfFailed("UserSubreddits", res, "subscribedSubredditInfos");
     const lists: Record<ListName, any> = {
       subscribed: identity.subscribedSubredditInfos,
       moderated: identity.redditor?.moderatedSubreddits,
@@ -249,7 +279,10 @@ export async function gqlMultireddits(ctx: GqlCtx): Promise<Multireddit[]> {
       "MyAuthoredMultireddits",
       res,
       "identity",
+      (i) => !!i.authoredMultireddits,
     ).authoredMultireddits;
+    if (!page)
+      throwIfFailed("MyAuthoredMultireddits", res, "authoredMultireddits");
     // A multireddit without a path couldn't be opened or written to.
     for (const edge of page?.edges ?? [])
       if (multiredditPath(edge?.node?.path))
@@ -278,7 +311,12 @@ export function inboxVariables(after?: string): Record<string, unknown> {
 /** One page of the notification feed. */
 async function inboxPage(ctx: GqlCtx, after?: string) {
   const res = await ctx.run(INBOX, inboxVariables(after));
-  signedInRoot(INBOX, res, "notificationInboxV2");
+  signedInRoot(
+    INBOX,
+    res,
+    "notificationInboxV2",
+    (i) => !!i.elements?.edges?.length,
+  );
   const { edges, pageInfo } = sduiElements(INBOX, res, "notificationInboxV2");
   const endCursor =
     typeof pageInfo.endCursor === "string" && pageInfo.endCursor
