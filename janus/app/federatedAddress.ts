@@ -1,4 +1,5 @@
 import { parseId, type JanusId, type SourceKind } from "../core/ids";
+import type { Post } from "../core/model";
 
 export type AddressKind = "community" | "user";
 
@@ -33,4 +34,15 @@ export function federatedAddress(
   if (!h) return null;
   if (source === "lemmy" && !h.includes("@")) h = `${h}@${instance}`;
   return `${source}:${kind}:${h}`;
+}
+
+/**
+ * What names a post whichever instance it was read through: a Lemmy post's
+ * address (each instance has its own id for it), any other post's id. Keep
+ * this, not the id, for what's true of every copy.
+ */
+export function postAddress(
+  post: Pick<Post, "id" | "source" | "dedupKey">,
+): string {
+  return (post.source === "lemmy" && post.dedupKey) || post.id;
 }

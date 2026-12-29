@@ -3,8 +3,9 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { SourceAdapter } from "../core/adapter";
 import type { Post } from "../core/model";
 import type { Vote } from "../core/vote";
+import { postAddress } from "../app/federatedAddress";
 import { isOffline } from "../app/offline";
-import { isSeen, subscribeSeen } from "../app/seenPosts";
+import { isPostSeen, subscribeSeen } from "../app/seenPosts";
 import {
   castPostVote,
   hiddenPostsVersion,
@@ -56,8 +57,8 @@ export function useViewerPostsVersion(): number {
 }
 
 /** Have you read this post (opened it, its picture or its link)? Live. */
-export function useIsSeen(postId: string): boolean {
-  const get = useCallback(() => isSeen(postId), [postId]);
+export function useIsSeen(post: Post): boolean {
+  const get = useCallback(() => isPostSeen(post), [post]);
   return useSyncExternalStore(subscribeSeen, get, get);
 }
 
@@ -123,10 +124,11 @@ export async function toggleSavePost(
 
 /**
  * Hide a post, and the copies folded into its card, from every feed on this
- * device. Settings → Feed brings hidden posts back.
+ * device. Settings → Feed brings hidden posts back. A Lemmy post goes by its
+ * address: another instance's copy of it would only take its place.
  */
 export function hideFromFeeds(posts: readonly Post[]): void {
-  const ids = posts.map((p) => p.id);
+  const ids = posts.map(postAddress);
   hidePosts(ids);
   showToast({
     message: "Post hidden",
@@ -134,6 +136,10 @@ export function hideFromFeeds(posts: readonly Post[]): void {
     action: { label: "Undo", onPress: () => unhidePosts(ids) },
   });
 }
+
+/** Did you hide this post, or another instance's copy of it? */
+export const isHiddenFromFeeds = (p: Post): boolean =>
+  isPostHidden(postAddress(p)) || isPostHidden(p.id);
 
 /**
  * `posts` without the ones you hid, live; the same array when none are, and
@@ -147,8 +153,8 @@ export function useUnhidden(posts: Post[]): Post[] {
   );
   return useMemo(
     () =>
-      posts.some((p) => isPostHidden(p.id))
-        ? posts.filter((p) => !isPostHidden(p.id))
+      posts.some(isHiddenFromFeeds)
+        ? posts.filter((p) => !isHiddenFromFeeds(p))
         : posts,
     [posts, version],
   );

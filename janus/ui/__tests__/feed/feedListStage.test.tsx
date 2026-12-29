@@ -24,31 +24,35 @@ const entries = lemmyListFixture.posts.map((pv: unknown) => ({
   post: mapLemmyPost(pv, "lemmy.world"),
 }));
 
+let isGuest = true;
+const show = () =>
+  render(
+    <FeedList
+      feed={
+        { refreshing: false, refresh: () => {}, loadMore: () => {} } as never
+      }
+      rows={
+        {
+          entries,
+          galleryPosts: [],
+          effectivePost: (p: unknown) => p,
+          adapterForEntity: () => ({ account: { isGuest } }),
+          allowDownvote: () => true,
+          aiFeedVerdicts: new Map(),
+          isAiPending: () => false,
+        } as never
+      }
+      showSource={false}
+      listHeader={null}
+      footer={<></>}
+      bottomInset={0}
+      emptyComponent={<></>}
+    />,
+  );
+
 describe("FeedList", () => {
   it("tells the clips in its rows when they scroll off screen", () => {
-    render(
-      <FeedList
-        feed={
-          { refreshing: false, refresh: () => {}, loadMore: () => {} } as never
-        }
-        rows={
-          {
-            entries,
-            galleryPosts: [],
-            effectivePost: (p: unknown) => p,
-            adapterForEntity: () => ({ account: { isGuest: true } }),
-            allowDownvote: () => true,
-            aiFeedVerdicts: new Map(),
-            isAiPending: () => false,
-          } as never
-        }
-        showSource={false}
-        listHeader={null}
-        footer={<></>}
-        bottomInset={0}
-        emptyComponent={<></>}
-      />,
-    );
+    show();
     const state = (i: number) =>
       screen.getByTestId(entries[i].post.id).props.children;
     expect([state(0), state(1)]).toEqual(["on", "on"]);
@@ -58,5 +62,13 @@ describe("FeedList", () => {
       pair.onViewableItemsChanged({ viewableItems: [{ item: entries[1] }] }),
     );
     expect([state(0), state(1)]).toEqual(["off", "on"]);
+  });
+
+  it("never reuses a guest's row, which can't be swiped, for a signed-in one", () => {
+    show();
+    const { getItemType } = screen.UNSAFE_getByType(FlashList).props as any;
+    const asGuest = getItemType(entries[0], 0);
+    isGuest = false;
+    expect(getItemType(entries[0], 0)).not.toBe(asGuest);
   });
 });

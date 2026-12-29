@@ -20,6 +20,7 @@ import {
 } from "../../hooks";
 import { useFeedReturn } from "../../screens/feed/useFeedCache";
 import { FeedScreen } from "../../screens/FeedScreen";
+import { hideFromFeeds } from "../../postState";
 import { ToastProvider } from "../../components/Toast";
 import { SettingsProvider } from "../../SettingsContext";
 import {
@@ -364,6 +365,7 @@ const fresh = (n: number): Post => ({
     kind: "post",
     nativeId: `${9000 + n}`,
   }),
+  dedupKey: `https://lemmy.world/post/${9000 + n}` as Post["dedupKey"],
   title: `Fresh ${n}`,
   media: [],
   externalLink: undefined,
@@ -451,6 +453,31 @@ describe("FeedScreen after hours away", () => {
     later(8 * 3600_000);
     await comeBack();
     expect(await screen.findByText("1 new post")).toBeTruthy();
+  });
+
+  it("the pill counts cards: no other instance's copy, no hidden post, no repost of a card", async () => {
+    let items = [...posts, fresh(3)];
+    renderFeed(async (_, page) => ({ items: page.cursor ? [] : items }));
+    await screen.findByText("A local image post");
+    act(() => hideFromFeeds([fresh(2)]));
+    scrollTo(900);
+    const viaMl = (p: Post): Post => ({
+      ...p,
+      instance: "lemmy.ml",
+      id: p.id.replace("lemmy.world", "lemmy.ml") as Post["id"],
+    });
+    const repost = { ...fresh(4), externalLink: posts[1].externalLink };
+    expect(repost.externalLink).toBeTruthy();
+    const twice = [fresh(1), fresh(2), fresh(3)].flatMap((p) => [p, viaMl(p)]);
+    items = [...twice, repost, ...posts];
+    later(8 * 3600_000);
+    await comeBack();
+    expect(await screen.findByText("1 new post")).toBeTruthy();
+    // Nothing would be new: no pill, though the page is.
+    items = [viaMl(posts[0]), ...posts, viaMl(fresh(3))];
+    later(8 * 3600_000);
+    await comeBack();
+    expect(screen.queryByTestId("feed-new-posts")).toBeNull();
   });
 
   it("at the top but touched meanwhile: the card under the finger stays put", async () => {

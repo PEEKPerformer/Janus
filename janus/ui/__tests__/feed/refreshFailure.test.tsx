@@ -130,7 +130,13 @@ describe("FeedScreen", () => {
     await act(async () => screen.UNSAFE_getByType(FlashList).props.onRefresh());
     failing = false;
     items = [
-      { ...posts[0], id: `${posts[0].id}9` as JanusId, title: "Just posted" },
+      {
+        ...posts[0],
+        id: `${posts[0].id}9` as JanusId,
+        dedupKey: "https://lemmy.world/post/just-posted" as Post["dedupKey"],
+        title: "Just posted",
+        media: [],
+      },
       ...posts,
     ];
     await act(async () => fireEvent.press(screen.getByLabelText("Retry")));

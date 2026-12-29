@@ -6,7 +6,7 @@ import { makeMockAdapter } from "../testUtils";
 import type { Post } from "../../../core/model";
 import { openReportFor } from "../../reportFlow";
 import { showToast } from "../../components/Toast";
-import { isSeen } from "../../../app/seenPosts";
+import { isPostSeen, isSeen, markPostsSeen } from "../../../app/seenPosts";
 import { Vote } from "../../../core/vote";
 
 jest.mock("../../reportFlow", () => ({ openReportFor: jest.fn() }));
@@ -31,6 +31,7 @@ function setup(
     reddit?: any;
     adapter?: any;
     allowDownvote?: () => boolean;
+    cardOf?: (p: Post) => Post[];
     showsVotes?: boolean;
   } = {},
 ) {
@@ -44,6 +45,7 @@ function setup(
     openAuthor: jest.fn(),
     hidePost: jest.fn(),
     allowDownvote: over.allowDownvote,
+    cardOf: over.cardOf,
     showsVotes: over.showsVotes,
   };
   return { ...renderHook(() => usePostMenu(deps)), deps };
@@ -227,6 +229,27 @@ describe("usePostMenu", () => {
       expect(r.deps.hidePost).toHaveBeenCalledWith({ ...mine });
       await tap(r, "View bob");
       expect(r.deps.openAuthor).toHaveBeenCalled();
+    });
+
+    it("reads and unreads the copies folded into the card with it", async () => {
+      const twin = { ...mine, id: "hn:news:post:9" as Post["id"] };
+      const r = setup({ cardOf: (p) => [p, twin] });
+      act(() => r.result.current.openMenu(mine));
+      await tap(r, "Mark as read");
+      expect([mine, twin].map(isPostSeen)).toEqual([true, true]);
+      act(() => r.result.current.openMenu({ ...mine }));
+      await tap(r, "Mark as unread");
+      expect([mine, twin].map(isPostSeen)).toEqual([false, false]);
+    });
+
+    it("a post read through another instance can be marked unread", async () => {
+      const dedupKey = "https://lemmy.world/post/1" as Post["dedupKey"];
+      const here = { ...mine, dedupKey };
+      markPostsSeen([{ ...here, id: "lemmy:lemmy.ml:post:9" as Post["id"] }]);
+      const r = setup();
+      act(() => r.result.current.openMenu(here));
+      await tap(r, "Mark as unread");
+      expect(isPostSeen(here)).toBe(false);
     });
 
     it("a deleted author has no profile to view", () => {

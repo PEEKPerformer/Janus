@@ -61,6 +61,8 @@ export interface FeedDataInput {
   canSwap?: () => boolean;
   /** Do the reader's filters let this post through ("N new posts" counts)? */
   wouldShow?: (p: Post) => boolean;
+  /** Posts that share a card share this key (counted as one there). */
+  cardKeyOf?: (p: Post) => string;
 }
 
 export interface FeedData extends FeedState<Post> {
@@ -107,6 +109,7 @@ export function useFeedData({
   reddit,
   canSwap,
   wouldShow,
+  cardKeyOf,
 }: FeedDataInput): FeedData {
   // Feed-blend weights — only bites when the pool actually mixes networks.
   const mixWeight = (source: SourceAdapter["source"]): number => {
@@ -279,6 +282,7 @@ export function useFeedData({
       catchUpAfterMs: feedReturnMs(),
       keyOf: postKey,
       wouldShow,
+      rowKeyOf: cardKeyOf,
       canSwap,
     },
   );

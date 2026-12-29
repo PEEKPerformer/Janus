@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { recordCommunityVisit } from "../../../app/communityAffinity";
-import { markSeen } from "../../../app/seenPosts";
+import { markPostsSeen } from "../../../app/seenPosts";
 import { track } from "../../../app/analytics";
 import type { Post } from "../../../core/model";
 import { useLayoutClass } from "../../layout";
@@ -112,7 +112,7 @@ export function useSplitDetail({
       },
       Date.now(),
     );
-    markSeen(post.id);
+    markPostsSeen([post, ...companions]);
     track("post_opened", {
       source: post.source,
       has_image: post.media.some(

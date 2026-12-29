@@ -1,5 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { createMMKV } from "react-native-mmkv";
+import type { Post } from "../core/model";
+import { postAddress } from "./federatedAddress";
 import { createPostIdStore } from "./postIdStore";
 
 /**
@@ -64,6 +66,26 @@ export function markAllSeen(ids: readonly string[]): void {
 
 export function markUnseen(id: string): void {
   seen.remove([id]);
+}
+
+type Named = Pick<Post, "id" | "source" | "dedupKey">;
+
+/** Its id, and a Lemmy post's address, which other instances' copies share. */
+const namesOf = (posts: readonly Named[]): string[] =>
+  posts.flatMap((p) => [...new Set([p.id, postAddress(p)])]);
+
+/** Have you read this post, or another instance's copy of it? */
+export function isPostSeen(post: Named): boolean {
+  return seen.has(post.id) || seen.has(postAddress(post));
+}
+
+/** Read, as one change: a post, and the copies folded into its card. */
+export function markPostsSeen(posts: readonly Named[]): void {
+  seen.add(namesOf(posts));
+}
+
+export function markPostsUnseen(posts: readonly Named[]): void {
+  seen.remove(namesOf(posts));
 }
 
 /** Told whenever a post becomes read or unread. Returns the unsubscribe. */

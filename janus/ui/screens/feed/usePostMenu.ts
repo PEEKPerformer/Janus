@@ -6,7 +6,11 @@ import { useHintSeen } from "../../hooks";
 import { markHintSeen } from "../../../app/hints";
 import { isOffline } from "../../../app/offline";
 import { isReadLater, toggleReadLater } from "../../../app/readLater";
-import { isSeen, markSeen, markUnseen } from "../../../app/seenPosts";
+import {
+  isPostSeen,
+  markPostsSeen,
+  markPostsUnseen,
+} from "../../../app/seenPosts";
 import { viewerStateOf } from "../../../app/viewerPosts";
 import {
   followSeries,
@@ -46,6 +50,7 @@ export function usePostMenu({
   onSeriesChanged,
   allowDownvote = () => true,
   openAuthor,
+  cardOf = (p) => [p],
   hidePost,
   showsVotes = true,
 }: {
@@ -60,6 +65,8 @@ export function usePostMenu({
   allowDownvote?: (p: Post) => boolean;
   /** "View u/name". Omitted: not offered. */
   openAuthor?: (p: Post) => void;
+  /** A post with the copies folded into its card: read and unread as one. */
+  cardOf?: (p: Post) => Post[];
   /** "Hide post", for a list that leaves hidden posts out. */
   hidePost?: (p: Post) => void;
   /**
@@ -89,7 +96,7 @@ export function usePostMenu({
     const adapter = adapterForEntity(p);
     const signedIn = !adapter.account.isGuest;
     const mine = viewerStateOf(p);
-    const read = isSeen(p.id);
+    const read = isPostSeen(p);
     const confirm = (message: string) => {
       if (!showsVotes)
         showToast({ message, icon: "checkmark-circle", tone: "success" });
@@ -171,7 +178,7 @@ export function usePostMenu({
       {
         label: read ? "Mark as unread" : "Mark as read",
         icon: read ? "mail-unread-outline" : "checkmark-done-outline",
-        onPress: () => (read ? markUnseen(p.id) : markSeen(p.id)),
+        onPress: () => (read ? markPostsUnseen : markPostsSeen)(cardOf(p)),
       },
       ...(hidePost
         ? [

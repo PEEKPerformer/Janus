@@ -386,6 +386,7 @@ export function FeedList({
   const odometer = useScrollOdometer("feed", onScroll);
   const markPassed = useMarkReadOnScroll(
     useSettings().settings.markReadOnScroll,
+    rows.entries,
   );
   const countSeen = useViewableCounter<FeedEntry>(
     (e) => e.post.id,
@@ -401,7 +402,13 @@ export function FeedList({
       {...statusBarReturn}
       data={rows.entries}
       keyExtractor={(e) => e.post.id}
-      getItemType={(e) => feedRowType(e.post, rows.compact)}
+      // A guest's row (Hacker News beside your accounts) has no swipe around
+      // its card: reused for one that has, the card would be built all over.
+      getItemType={({ post }) => {
+        const type = feedRowType(post, rows.compact);
+        const { isGuest } = rows.adapterForEntity(post).account;
+        return isGuest ? `guest-${type}` : type;
+      }}
       renderItem={({ item, index }) => {
         const post = item.post;
         const shown = rows.galleryPosts[index] ?? rows.effectivePost(post);

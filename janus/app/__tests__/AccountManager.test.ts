@@ -112,6 +112,14 @@ const lemmyAccount = (instance: string): StoredAccount => ({
   secret: { source: "lemmy", jwt: `jwt-${instance}` },
 });
 
+/** A Lemmy adapter's own id for her: a number. */
+const LEMMY_ALICE = buildId({
+  source: "lemmy",
+  instance: "hexbear.net",
+  kind: "user",
+  nativeId: "7",
+});
+
 beforeEach(() => mockStore.clear());
 
 describe("adapterKey / keyForEntity", () => {
@@ -179,6 +187,62 @@ describe("AccountManager.init", () => {
     expect(mgr.accounts().map((a) => a.instance)).toEqual(["hexbear.net"]);
     expect(await loadAccounts()).toHaveLength(1);
     expect(sweep).not.toHaveBeenCalled();
+  });
+
+  it("a new avatar or name is stored, without starting the feeds over", async () => {
+    // Builds up to 0.7.17 stored the avatar's plain address; the adapter now
+    // asks for a small copy of it.
+    const alice = lemmyAccount("hexbear.net");
+    const avatar = "https://hexbear.net/pictrs/image/abc.png";
+    await upsertAccount({
+      ...alice,
+      ref: { ...alice.ref, id: LEMMY_ALICE, avatarUrl: avatar },
+    });
+    const launch = async () => {
+      const mgr = new AccountManager({
+        factories: {
+          createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+          createLemmy: (instance) =>
+            new LemmyAdapter({
+              instance,
+              fetchJson: async () => ({
+                my_user: {
+                  local_user_view: {
+                    person: { id: 7, name: "alice", display_name: "A", avatar },
+                  },
+                },
+              }),
+            }),
+        },
+        defaultLemmyInstance: "hexbear.net",
+      });
+      await mgr.init();
+      return { mgr, ...(await mgr.confirmSessions()) };
+    };
+    const first = await launch();
+    expect(first).toMatchObject({ changed: false, ended: [] });
+    const live = first.mgr.get("lemmy:hexbear.net")!.account;
+    expect(live.avatarUrl).toMatch(/abc\.png\?/);
+    expect(await loadAccounts()).toMatchObject([
+      { ref: live, secret: alice.secret },
+    ]);
+    expect(live.displayName).toBe("A");
+    expect((await launch()).changed).toBe(false);
+  });
+
+  it("an account an old build stored under another id settles in one launch", async () => {
+    await upsertAccount({
+      ...lemmyAccount("hexbear.net"),
+      ref: { ...lemmyAccount("hexbear.net").ref, id: LEMMY_ALICE },
+    });
+    const changed = async () => {
+      const { mgr } = makeManager("ok"); // the server's id for alice differs
+      await mgr.init();
+      return (await mgr.confirmSessions()).changed;
+    };
+    expect(await changed()).toBe(true);
+    expect(await changed()).toBe(false);
+    expect(await loadAccounts()).toHaveLength(1);
   });
 });
 

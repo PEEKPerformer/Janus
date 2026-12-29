@@ -359,7 +359,7 @@ export interface FeedState<T> {
   revalidating?: boolean;
   /**
    * Fresh page 1 landed while the user was reading the cached one, and was
-   * HELD rather than reflowing the list under them: this many of its posts
+   * HELD rather than reflowing the list under them: this many of its rows
    * aren't in the list. 0 = nothing held. {@link applyPending} swaps it in.
    */
   pendingCount?: number;
@@ -423,6 +423,11 @@ export interface FeedPageCacheOptions<T> {
    */
   wouldShow?: (item: T) => boolean;
   /**
+   * What the list draws as one row: "new posts" counts these, so another copy
+   * of something already listed isn't new. Default: `keyOf`.
+   */
+  rowKeyOf?: (item: T) => string;
+  /**
    * May fresh data replace the painted cache right now? Default: yes —
    * unless the reader has already loaded more pages past the cached one
    * (swapping would cut the list back to page 1 under them).
@@ -441,6 +446,25 @@ export interface FeedPageCacheOptions<T> {
 interface CachedPage<T> {
   items: T[];
   nextCursor?: PageCursor;
+}
+
+/**
+ * `items` without a second copy of any of them, nor of what's in `have`. One
+ * page can repeat a post: Hacker News lists overlap, so a custom feed of two
+ * of them has a story once from each. A list keyed by id leaves holes where
+ * two rows share one.
+ */
+function withoutRepeats<T>(
+  items: T[],
+  keyOf: ((item: T) => string) | undefined,
+  have: readonly T[] = [],
+): T[] {
+  if (!keyOf) return items;
+  const seen = new Set(have.map(keyOf));
+  return items.filter((i) => {
+    const key = keyOf(i);
+    return !seen.has(key) && seen.add(key);
+  });
 }
 
 function readCachedPage<T>(
@@ -558,7 +582,9 @@ export function useFeed<T>(
   });
   const boot = bootHit?.page ?? null;
   const bootPending = useRef(true);
-  const [items, setItems] = useState<T[]>(() => boot?.items ?? []);
+  const [items, setItems] = useState<T[]>(() =>
+    withoutRepeats(boot?.items ?? [], cache?.keyOf),
+  );
   const [loading, setLoading] = useState(!boot);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -578,7 +604,7 @@ export function useFeed<T>(
   const [listGen, setListGen] = useState(0);
   const [firstPageGen, setFirstPageGen] = useState(0);
   const startOver = useCallback((next: T[]) => {
-    setItems(next);
+    setItems(withoutRepeats(next, cacheRef.current?.keyOf));
     setFirstPageGen((g) => g + 1);
   }, []);
 
@@ -742,13 +768,18 @@ export function useFeed<T>(
           if (gen !== genRef.current) return;
           fetchedAt.current = Date.now();
           catchUpFrom.current = 0;
-          const { keyOf, wouldShow } = cacheRef.current ?? {};
-          const have = new Set(keyOf ? itemsRef.current.map(keyOf) : []);
-          const count = keyOf
-            ? page.items.filter(
-                (i) => !have.has(keyOf(i)) && (wouldShow?.(i) ?? true),
-              ).length
-            : 0;
+          const c = cacheRef.current;
+          const rowKeyOf = c?.rowKeyOf ?? c?.keyOf;
+          const rowsOf = (list: T[]) =>
+            new Set(
+              rowKeyOf
+                ? list.filter((i) => c?.wouldShow?.(i) ?? true).map(rowKeyOf)
+                : [],
+            );
+          const have = rowsOf(itemsRef.current);
+          const count = [...rowsOf(page.items)].filter(
+            (row) => !have.has(row),
+          ).length;
           result =
             count > 0
               ? "new"
@@ -813,12 +844,11 @@ export function useFeed<T>(
         const keyOf = cacheRef.current?.keyOf;
         if (mode !== "more") startOver(page.items);
         else
-          setItems((prev) => {
-            if (!keyOf) return [...prev, ...page.items];
+          setItems((prev) => [
+            ...prev,
             // A cursor carried over from a cached page can overlap what's shown.
-            const have = new Set(prev.map(keyOf));
-            return [...prev, ...page.items.filter((i) => !have.has(keyOf(i)))];
-          });
+            ...withoutRepeats(page.items, keyOf, prev),
+          ]);
         if (mode !== "more") {
           setFromCache(false);
           setPending(null);

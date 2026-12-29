@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { useReelBridge } from "../../screens/feed/useReelBridge";
 import { useFeedRowActions } from "../../screens/feed/useFeedRowActions";
 import { getReelSession, __resetReelSession } from "../../reelSession";
+import { isSeen } from "../../../app/seenPosts";
 import type { Post } from "../../../core/model";
 
 jest.mock("../../../app/analytics", () => ({ track: jest.fn() }));
@@ -13,6 +14,7 @@ const post = (id: string) =>
 type P = {
   galleryPosts: Post[];
   allowDownvote?: (p: Post) => boolean;
+  cardOf?: (p: Post) => Post[];
   guest?: boolean;
 };
 
@@ -28,6 +30,7 @@ function bridge(initial: P) {
         adapterForEntity: (() => ({
           account: { isGuest: p.guest ?? false },
         })) as any,
+        cardOf: p.cardOf,
         navigation,
       }),
     { initialProps: initial },
@@ -107,6 +110,19 @@ describe("useReelBridge", () => {
     a.rerender({ galleryPosts: next });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(session.getPosts()).toBe(next);
+  });
+
+  it("what the Reel shows is read, with the copies folded into its card", () => {
+    const posts = [post("a"), post("b")];
+    const a = bridge({
+      galleryPosts: posts,
+      cardOf: (p) => [p, post(`${p.id}-twin`)],
+    });
+    const read = () => ["a", "a-twin", "b", "b-twin"].filter(isSeen).join(" ");
+    act(() => a.result.current.openReel(posts[0]));
+    expect(read()).toBe("a a-twin");
+    getReelSession(a.sessionOf(0))!.onActive!("b");
+    expect(read()).toBe("a a-twin b b-twin");
   });
 
   it("the session reads the latest downvote/guest rules", () => {

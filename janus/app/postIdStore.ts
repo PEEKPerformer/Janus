@@ -2,7 +2,8 @@ import { createMMKV } from "react-native-mmkv";
 
 /**
  * A bounded, on-device set of post ids (read posts, hidden posts), read
- * synchronously while lists render. Source-agnostic: ids are JanusIds.
+ * synchronously while lists render. Source-agnostic: ids are JanusIds, or a
+ * Lemmy post's address (see postAddress), which its copies share.
  *
  * Kept on disk in chunks of {@link CHUNK} ids, oldest chunk first, so marking
  * a post rewrites a few kilobytes instead of the whole history. Past the cap

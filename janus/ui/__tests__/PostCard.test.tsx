@@ -858,4 +858,24 @@ describe("PostCard: read posts", () => {
     }
     spy.mockRestore();
   });
+
+  it("reading a folded card reads the copies in it; another instance's copy shows as read", () => {
+    const spy = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    const twin = { ...linkPost, id: "hn:news:post:9" as Post["id"] };
+    const card = render(
+      <PostCard post={linkPost} companions={[twin]} onPress={() => {}} />,
+    );
+    fireEvent.press(screen.getByLabelText(/^Open link/));
+    expect(isSeen(twin.id)).toBe(true);
+    card.unmount();
+    spy.mockRestore();
+
+    const elsewhere = {
+      ...linkPost,
+      id: "lemmy:lemmy.ml:post:9" as Post["id"],
+    };
+    render(<PostCard post={elsewhere} onPress={() => {}} dimRead />);
+    expect(isSeen(elsewhere.id)).toBe(false);
+    expect(label()).toMatch(/, read$/);
+  });
 });

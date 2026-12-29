@@ -17,6 +17,7 @@ import {
 import { makeMockAdapter } from "../testUtils";
 import { rememberCommunity } from "../../../app/communityAbout";
 import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
+import { isPostSeen } from "../../../app/seenPosts";
 import {
   DEFAULT_SETTINGS,
   type JanusSettings,
@@ -433,6 +434,17 @@ describe("useSplitDetail", () => {
       .mockReturnValue(true);
   });
   afterEach(() => isPad.mockRestore());
+
+  it("opening a folded card reads the copies in it too", () => {
+    const { result } = renderHook(() =>
+      useSplitDetail({
+        navigation: { navigate: jest.fn() } as any,
+        splitViewSetting: false,
+      }),
+    );
+    act(() => result.current.openPost(post, [companion]));
+    expect([post, companion].map(isPostSeen)).toEqual([true, true]);
+  });
 
   it("a phone never splits, even in a wide (landscape) window", () => {
     isPad.mockReturnValue(false);
