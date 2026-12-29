@@ -1,6 +1,6 @@
 /** What the shared markdown renderer draws, beyond the parser's own tests. */
 import React from "react";
-import { ActionSheetIOS, StyleSheet } from "react-native";
+import { ActionSheetIOS, ScrollView, StyleSheet } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Markdown, displayUrl } from "../components/Markdown";
 import * as links from "../links";
@@ -249,5 +249,20 @@ describe("pictures in the text", () => {
     render(<Markdown source="![img](abc123)" />);
     const chip = screen.getByLabelText("Image: unavailable");
     expect(chip.props.accessibilityRole).toBeUndefined();
+  });
+});
+
+describe("code and wide tables, which scroll sideways", () => {
+  it.each([
+    ["code", "```\nnpm test\n```"],
+    ["a wide table", "|a|b|c|d|\n|-|-|-|-|\n|1|2|3|4|"],
+  ])("%s leaves the status bar tap to the list it's in", (_name, source) => {
+    render(<Markdown source={source} />);
+    expect(screen.UNSAFE_getByType(ScrollView).props).toMatchObject({
+      horizontal: true,
+      scrollsToTop: false,
+      // Nothing to scroll: a drag on it is the comment's swipe.
+      alwaysBounceHorizontal: false,
+    });
   });
 });

@@ -356,13 +356,25 @@ function MarkdownTable({
   );
   if (!wide) return table;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator>
+    <ScrollView {...SIDEWAYS} showsHorizontalScrollIndicator>
       {table}
     </ScrollView>
   );
 }
 
 const TABLE_COL_WIDTH = 120;
+
+/**
+ * Code and wide tables scroll sideways inside a list. iOS ignores a tap on
+ * the status bar while two scroll views on screen would both answer it, so
+ * these don't; and one that fits doesn't bounce, which would take the drag
+ * from the comment's own swipe.
+ */
+const SIDEWAYS = {
+  horizontal: true,
+  scrollsToTop: false,
+  alwaysBounceHorizontal: false,
+} as const;
 
 /**
  * A paragraph. Pictures get a line of their own between the runs of text
@@ -530,7 +542,7 @@ function renderBlock(b: Block, i: number, style: BlockStyle): React.ReactNode {
             },
           ]}
         >
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <ScrollView {...SIDEWAYS} showsHorizontalScrollIndicator={false}>
             <Text
               style={{
                 fontFamily: "SpaceMono",
