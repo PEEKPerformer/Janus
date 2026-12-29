@@ -548,6 +548,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
           offline={offline}
           busy={packBusy}
           autoContinues={prefs.autoRefresh === "background"}
+          refreshing={packing && packSource === "background"}
           onContinue={() => void runner.start(prefs, { resume: true })}
           onRefresh={() => void runner.start(prefs)}
         />

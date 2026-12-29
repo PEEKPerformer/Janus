@@ -25,6 +25,7 @@ export function PackSummaryCard({
   onRefresh,
   imagesOnCache = false,
   autoContinues = false,
+  refreshing = false,
 }: {
   packedAt: number;
   stats: PackStats;
@@ -34,6 +35,11 @@ export function PackSummaryCard({
   offline: boolean;
   /** Something is packing (buttons disabled). */
   busy: boolean;
+  /**
+   * The automatic refresh is at it now (the banner above says so): what the
+   * last run left undone, and the ways to restart it, would contradict that.
+   */
+  refreshing?: boolean;
   /** Auto-refresh is on: a cut-off pack finishes itself (see shouldAutoRefresh). */
   autoContinues?: boolean;
   onContinue: () => void;
@@ -46,14 +52,16 @@ export function PackSummaryCard({
 }) {
   const t = useTheme();
   const gaps = packGapsLine(stats);
-  const tone =
-    freshness === "fresh"
+  const tone = refreshing
+    ? t.colors.textSecondary
+    : freshness === "fresh"
       ? t.colors.success
       : freshness === "aging"
         ? t.colors.textSecondary
         : t.colors.warning;
-  const interrupted =
-    openSession?.reason === "offline"
+  const interrupted = refreshing
+    ? null
+    : openSession?.reason === "offline"
       ? "Packing lost its connection before it finished."
       : openSession?.reason === "rateLimited"
         ? "Packing paused: the server asked Janus to slow down. Continue in a few minutes."
@@ -78,7 +86,7 @@ export function PackSummaryCard({
           Your pack
         </JText>
         <JText variant="label" style={{ color: tone }}>
-          {freshnessLabel(freshness)}
+          {refreshing ? "Refreshing" : freshnessLabel(freshness)}
         </JText>
       </View>
       <JText variant="body" style={{ marginTop: t.spacing.xs }}>
@@ -115,7 +123,7 @@ export function PackSummaryCard({
             testID="pack-continue"
           />
         </>
-      ) : (
+      ) : refreshing ? null : (
         <Button
           title={offline ? "Refresh when you're online" : "Refresh pack"}
           icon="refresh"
