@@ -27,6 +27,10 @@ describe("settings search index", () => {
     expect(searchSettings("chrome").map((e) => e.id)).toContain(
       "media.browser",
     );
+    expect(searchSettings("hacker news").map((e) => e.id)).toEqual([
+      "accounts.hackerNews",
+      "accounts.hackerNewsInAll",
+    ]);
   });
 
   it("ranks label-prefix hits above keyword hits", () => {

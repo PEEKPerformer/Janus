@@ -3,10 +3,12 @@ import { Alert } from "react-native";
 
 import type { AccountRef, SourceAdapter } from "../../../core/adapter";
 import { useAdapters } from "../../AdapterContext";
+import { useSettings } from "../../SettingsContext";
+import { sourceIcon } from "../../sourceLook";
 import { useTheme } from "../../theme";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
-import { ActionRow } from "../../components/SettingRows";
+import { ActionRow, ToggleRow } from "../../components/SettingRows";
 import { ActionSheet, type ActionItem } from "../../components/ActionSheet";
 import { showToast } from "../../components/Toast";
 import { normalizeInstance } from "../../../sources/lemmy/LemmyInstance";
@@ -35,6 +37,7 @@ interface Menu {
  * device (one active; switch / sign in again / remove), then one row per
  * Lemmy instance you browse (signed in or guest). Tapping a row opens its
  * actions; "Add Lemmy instance…" validates the server before saving it (S9).
+ * Hacker News has no accounts here, only whether you want it.
  */
 export function AccountsPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
@@ -46,6 +49,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
     bumpAccountVersion,
     changeLemmyInstance,
   } = useAdapters();
+  const { settings, set } = useSettings();
   const { switchTo, busy: switching } = useRedditSwitch();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [adding, setAdding] = useState(false);
@@ -362,6 +366,26 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
           accessibilityLabel="Add a Lemmy account"
           onPress={() => requestLogin("lemmy")}
           testID="add-lemmy-account"
+        />
+      </SettingsGroup>
+
+      <SettingsGroup footer="Read-only, no account needed: vote and reply on the site itself. A link to it opens in Janus either way.">
+        <ToggleRow
+          label="Hacker News"
+          hint="In the community drawer and in search"
+          icon={sourceIcon("hn")}
+          iconTint={t.colors.hn}
+          value={settings.hackerNews}
+          onChange={(v) => set({ hackerNews: v })}
+          testID="settings-hacker-news"
+        />
+        <ToggleRow
+          label="Show in the All feed"
+          hint="Mixes its front page into All and Subscribed"
+          value={settings.hackerNews && settings.hackerNewsInAll}
+          disabled={!settings.hackerNews}
+          onChange={(v) => set({ hackerNewsInAll: v })}
+          testID="settings-hacker-news-all"
         />
       </SettingsGroup>
 

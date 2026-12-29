@@ -112,6 +112,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "accounts",
     keywords: ["server", "delete", "forget"],
   },
+  {
+    id: "accounts.hackerNews",
+    label: "Hacker News",
+    page: "accounts",
+    keywords: ["hn", "ycombinator", "y combinator", "source", "drawer"],
+  },
+  {
+    id: "accounts.hackerNewsInAll",
+    label: "Show in the All feed",
+    page: "accounts",
+    keywords: ["hacker news", "hn", "merge", "mix", "front page", "home feed"],
+  },
   // Feed
   {
     id: "feed.startOn",

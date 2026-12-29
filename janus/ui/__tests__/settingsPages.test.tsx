@@ -233,6 +233,24 @@ describe("Accounts & Instances", () => {
     expect(remove.props.accessibilityState.disabled).toBe(true);
   });
 
+  it("turns Hacker News on and off, and into the All feed only when it's on", async () => {
+    await renderPage(<AccountsPage navigation={nav} />);
+    const row = () => screen.getByTestId("settings-hacker-news");
+    const inAll = () => screen.getByTestId("settings-hacker-news-all");
+    const checked = (r: { props: Record<string, any> }) =>
+      r.props.accessibilityState?.checked;
+    expect([checked(row()), checked(inAll())]).toEqual([true, false]);
+
+    fireEvent.press(inAll());
+    await waitFor(() => expect(current.hackerNewsInAll).toBe(true));
+    fireEvent.press(row());
+    await waitFor(() => expect(current.hackerNews).toBe(false));
+    // The choice is kept for when it's back, but it does nothing now.
+    expect(current.hackerNewsInAll).toBe(true);
+    expect(checked(inAll())).toBe(false);
+    expect(inAll().props.accessibilityState?.disabled).toBe(true);
+  });
+
   it("rejects an address that isn't a host without a request", async () => {
     const fetchSpy = jest.fn();
     global.fetch = fetchSpy as any;
