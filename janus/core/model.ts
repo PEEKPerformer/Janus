@@ -119,6 +119,11 @@ export interface MediaItem {
   linkUrl?: string;
   /** Alt text: a description for VoiceOver (Lemmy `alt_text`). */
   alt?: string;
+  /**
+   * Reddit made it out of a link in a text post's own words. When that link
+   * is to a picture, the text shows it too.
+   */
+  fromText?: true;
   isNSFW: boolean;
 }
 
