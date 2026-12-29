@@ -125,6 +125,8 @@ export interface HnSearch {
   since?: number;
   /** Match the link alone, letter for letter. */
   urlOnly?: boolean;
+  /** Only what has comments. */
+  discussed?: boolean;
 }
 
 export class HnApi {
@@ -167,7 +169,11 @@ export class HnApi {
   async search(q: HnSearch, init?: FetchJsonInit): Promise<AlgoliaPage> {
     const params: [string, string][] = [["tags", q.tags]];
     if (q.query) params.push(["query", q.query]);
-    if (q.since) params.push(["numericFilters", `created_at_i>${q.since}`]);
+    const over = [
+      ...(q.since ? [`created_at_i>${q.since}`] : []),
+      ...(q.discussed ? ["num_comments>0"] : []),
+    ];
+    if (over.length) params.push(["numericFilters", over.join(",")]);
     if (q.urlOnly)
       params.push(
         ["restrictSearchableAttributes", "url"],

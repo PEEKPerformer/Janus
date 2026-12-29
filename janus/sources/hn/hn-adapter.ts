@@ -301,14 +301,19 @@ export class HnAdapter implements SourceAdapter {
     return toPost(story);
   }
 
-  /** Stories linking to this address, or to one much like it. */
-  async findByUrl(url: string): Promise<Post[]> {
+  /**
+   * Stories somebody commented on that link to this address, or to one much
+   * like it. A short address (a project's page) is part of many longer ones,
+   * and the exact match isn't ranked first.
+   */
+  async findByUrl(address: string): Promise<Post[]> {
     const { hits } = await this.api.search({
       tags: "story",
       by: "relevance",
-      query: url,
+      query: address,
       urlOnly: true,
-      limit: 20,
+      discussed: true,
+      limit: 50,
     });
     return postsOfHits(hits);
   }

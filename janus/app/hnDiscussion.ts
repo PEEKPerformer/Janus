@@ -16,7 +16,7 @@ const HOUR = 60 * 60_000;
 const FOUND_TTL_MS = 12 * HOUR;
 /** News reaches Hacker News within hours, so a miss is asked about again. */
 const NONE_TTL_MS = 2 * HOUR;
-/** Algolia refuses longer queries, and no such address would match anyway. */
+/** Algolia refuses longer queries. Counted without tracking and the like. */
 const MAX_URL = 400;
 
 const CACHE = createIndexedCache("janus.hnDiscussion.v1", {
@@ -35,7 +35,8 @@ export function discussableUrl(post: Post): string | null {
   const url = (
     post.externalLink ?? post.media.find((m) => m.kind === "link")?.url
   )?.trim();
-  if (!url || !/^https?:\/\//i.test(url) || url.length > MAX_URL) return null;
+  const address = url && normalizeContentUrl(url);
+  if (!address || address.length > MAX_URL) return null;
   // A link into Reddit, Lemmy or Hacker News is its own discussion.
   if (MEDIA.test(url) || parseShareUrl(url)) return null;
   return url;
@@ -81,12 +82,14 @@ export async function findHnDiscussion(
 ): Promise<Post | null> {
   const url = discussableUrl(post);
   const key = url && normalizeContentUrl(url);
-  if (!url || !key || !hn.findByUrl) return null;
+  if (!key || !hn.findByUrl) return null;
   const known = kept(key, now());
   if (known || offline) return known?.post ?? null;
   const running = asked.get(key);
   if (running) return running;
-  const ask = atPriority(hn, "background").findByUrl!(url)
+  // By the cleaned address: a "utm_source" or an "https" the story was posted
+  // without finds nothing, and what's in a share link is nobody's business.
+  const ask = atPriority(hn, "background").findByUrl!(key)
     .then((posts) => {
       const same = posts.filter(
         (p) =>

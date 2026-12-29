@@ -51,6 +51,26 @@ describe("findHnDiscussion", () => {
     expect(hit?.commentCount).toBe(63);
   });
 
+  it("asks for the address alone, as others may have posted it", async () => {
+    // Every word asked for has to match, down to "https" and "utm_source".
+    const page = fresh().replace("https://", "");
+    const hn = hnWith(async () => [story(1, `http://${page}/a?id=7`, 5)]);
+    const links = {
+      [`https://${page}/a?utm_source=reddit&id=7&utm_medium=social`]: "/a?id=7",
+      [`https://www.${page}/b/#readme`]: "/b",
+      [`http://${page}/c?ref=share`]: "/c",
+      // Long, but only for its tracking.
+      [`https://${page}/d?utm_content=${"x".repeat(500)}`]: "/d",
+    };
+    const found: (string | undefined)[] = [];
+    for (const link of Object.keys(links))
+      found.push((await findHnDiscussion(hn, about(link)))?.title);
+    expect(hn.findByUrl.mock.calls).toEqual(
+      Object.values(links).map((path) => [page + path]),
+    );
+    expect(found).toEqual(["Story 1", undefined, undefined, undefined]);
+  });
+
   it("asks once per link: for two posts at once, and on reopening", async () => {
     const url = fresh();
     const hn = hnWith(async () => [story(1, url, 5)]);
