@@ -12,7 +12,10 @@ import { makeMockAdapter } from "./testUtils";
 
 // This suite is about where a swipe back may start on each screen, not about
 // what the screens draw: each stub only hands out its navigation.
-let mockNav: { navigate: (name: string, params?: object) => void };
+let mockNav: {
+  navigate: (name: string, params?: object) => void;
+  setOptions: (options: object) => void;
+};
 function mockStub(name: string) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text: T } = require("react-native");
@@ -96,6 +99,15 @@ describe("where a swipe back starts", () => {
     launch();
     await open("Settings");
     expect(backFromAnywhere()).toBe("undefined");
+  });
+
+  // Which communities do is FeedScreen.test.tsx's.
+  it("a community whose rows don't swipe can say so itself", async () => {
+    launch();
+    await open("Community", { community: { id: "c" } });
+    await waitFor(() => expect(backFromAnywhere()).toBe("false"));
+    act(() => mockNav.setOptions({ fullScreenGestureEnabled: true }));
+    expect(backFromAnywhere()).toBe("true");
   });
 
   it("a thread whose right swipes do nothing gives the drag back to iOS", async () => {

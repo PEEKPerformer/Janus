@@ -382,7 +382,8 @@ function NavShell() {
   // edge, and it claims the drag before a row does: react-native-screens only
   // makes it wait for a list that scrolls sideways. Where rows act on a swipe
   // to the right (vote, mark as read), back stays at the edge, which the rows
-  // leave free. With those swipes set to nothing, it's from anywhere again.
+  // leave free. With those swipes set to nothing, it's from anywhere again
+  // (and in a community whose rows don't swipe: feed/useSwipeBack.ts).
   const { settings } = useSettings();
   const rowScreen = (swipesRight: boolean) => ({
     headerShown: false,

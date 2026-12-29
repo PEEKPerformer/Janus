@@ -97,5 +97,6 @@ export const mockNavigation = {
   push: jest.fn(),
   replace: jest.fn(),
   addListener: jest.fn(() => () => {}),
+  setOptions: jest.fn(),
 };
 export const mockRoute = (params?: object) => ({ key: "k", name: "n", params });
