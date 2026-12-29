@@ -524,6 +524,21 @@ describe("folded comments", () => {
     expect(texts(hook)).toContain("under the later one");
   });
 
+  it("AutoModerator's folded comment isn't also one that hides its replies", async () => {
+    const thanks = mk(89, "thanks, bot", "0.83.89");
+    const getComments = jest.fn(async () => ({
+      items: [root, reply, bot, thanks],
+    }));
+    const hook = open({ getComments, repliesFolded: true, bot: true });
+    await settle();
+    // What's new under it isn't counted, as without the setting: only the
+    // others say so (see "what's new under replies that start folded").
+    expect([...hook.result.current.repliesHidden]).toEqual([root.id]);
+    expect(texts(hook)).toEqual(["a root +1", "the rules (folded)"]);
+    act(() => hook.result.current.toggleCollapsed(bot.id));
+    expect(texts(hook)).toEqual(["a root +1", "the rules", "thanks, bot"]);
+  });
+
   it("replies you asked for don't start folded, and a conversation opens whole", async () => {
     const more: LoadMoreRef = { kind: "lemmy-subtree", parentId: 1, depth: 1 };
     const cut = { ...root, loadMore: more };

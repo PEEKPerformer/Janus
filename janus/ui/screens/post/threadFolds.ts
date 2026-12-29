@@ -71,15 +71,20 @@ export function countUnder(
 
 /**
  * "Start with replies folded": the top-level comments shown without what's
- * under them, being every one you haven't opened or folded yourself.
+ * under them, being every one you haven't opened or folded yourself. One in
+ * `collapsed` (AutoModerator's) is a single line already, count and all.
  */
 export function unopenedIn(
   roots: readonly CommentNode[],
   folds: FoldChoices,
+  collapsed: ReadonlySet<JanusId>,
 ): Set<JanusId> {
   return new Set(
     roots
-      .filter((r) => r.replies.length > 0 && !folds.has(r.comment.id))
+      .filter(
+        ({ comment: { id }, replies }) =>
+          replies.length > 0 && !folds.has(id) && !collapsed.has(id),
+      )
       .map((r) => r.comment.id),
   );
 }

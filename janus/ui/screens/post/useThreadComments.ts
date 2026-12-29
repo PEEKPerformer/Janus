@@ -308,8 +308,8 @@ export function useThreadComments({
   const [startFolded] = useState(startRepliesFolded);
   const foldReplies = startFolded && !conversation;
   const repliesHidden = useMemo(
-    () => (foldReplies ? unopenedIn(roots, folds) : EMPTY),
-    [foldReplies, roots, folds],
+    () => (foldReplies ? unopenedIn(roots, folds, collapsed) : EMPTY),
+    [foldReplies, roots, folds, collapsed],
   );
   const foldState = useRef({ folds, collapsed, repliesHidden });
   foldState.current = { folds, collapsed, repliesHidden };
