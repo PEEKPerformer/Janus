@@ -18,12 +18,14 @@ import { DURATION, SPRING } from "../motion";
  *
  * Give small things floating over a list a `slide`: how far away they start,
  * in points (negative: from above). Glass (Glass.tsx) can't fade, so nothing
- * made of it may be inside while this comes or goes.
+ * made of it may be inside while this comes or goes. `onShown` hears that it's
+ * all the way in: what it came in over can go.
  */
 export function Reveal({
   shown = true,
   still = false,
   slide = 0,
+  onShown,
   style,
   children,
   ...view
@@ -32,6 +34,7 @@ export function Reveal({
   /** Already there the first time: nothing to show the arrival of. */
   still?: boolean;
   slide?: number;
+  onShown?: () => void;
 }) {
   const [present, setPresent] = useState(shown);
   if (shown && !present) setPresent(true);
@@ -39,10 +42,14 @@ export function Reveal({
   if (shown) held.current = children;
   const at = useSharedValue(shown && still ? 1 : 0);
   useEffect(() => {
+    const arrived = (done?: boolean) => {
+      "worklet";
+      if (done && onShown) runOnJS(onShown)();
+    };
     at.value = shown
       ? slide
-        ? withSpring(1, SPRING.snappy)
-        : withTiming(1, { duration: DURATION.fade })
+        ? withSpring(1, SPRING.snappy, arrived)
+        : withTiming(1, { duration: DURATION.fade }, arrived)
       : withTiming(0, { duration: DURATION.fade }, (done) => {
           // Not when it was called back halfway out.
           if (done) runOnJS(setPresent)(false);

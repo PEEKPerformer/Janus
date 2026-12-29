@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   StyleSheet,
+  View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -139,12 +140,10 @@ export function FeedBody({
   hidden,
   engagement,
 }: FeedBodyProps): React.ReactElement {
+  const t = useTheme();
   // A29: the skeleton turning into posts is silent for VoiceOver — say how
   // many arrived (once per load; refreshes keep the list on screen).
   const wasLoading = useRef(feed.loading);
-  // Posts take over from the skeleton with a fade. The ones on disk are there
-  // as the screen opens, with nothing to take over from.
-  const waited = useRef(false);
   const loadedCount = rows.entries.length;
   useEffect(() => {
     const was = wasLoading.current;
@@ -189,15 +188,36 @@ export function FeedBody({
 
   // Retrying from the error screen is a refresh with nothing to keep on
   // screen: the skeleton, not "Nothing here yet".
-  if (feed.loading || (feed.refreshing && feed.items.length === 0)) {
-    waited.current = true;
-    // G17: the skeleton matches the layout that's about to appear.
-    return viewMode === "gallery" ? (
-      <ListSkeleton variant="grid" />
-    ) : (
-      <SkeletonFeed />
-    );
-  }
+  const waiting = feed.loading || (feed.refreshing && feed.items.length === 0);
+  // Posts fade in over the skeleton, which stays under them until they're all
+  // there: without it, the fade starts from an empty screen. The ones on disk
+  // are there as the screen opens, with nothing to take over from.
+  const [skeleton, setSkeleton] = useState(waiting);
+  if (waiting && !skeleton) setSkeleton(true);
+  const under = skeleton ? (
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+      accessibilityElementsHidden={!waiting}
+      importantForAccessibility={waiting ? "auto" : "no-hide-descendants"}
+    >
+      {/* G17: it matches the layout that's about to appear. */}
+      {viewMode === "gallery" ? (
+        <ListSkeleton variant="grid" />
+      ) : (
+        <SkeletonFeed />
+      )}
+    </View>
+  ) : null;
+  // First in a fragment here and below, so it's the same skeleton, mid-pulse.
+  if (waiting) return <>{under}</>;
+  const reveal = {
+    // The page's own colour: they cover the skeleton, gaps and all.
+    style: [styles.fill, { backgroundColor: t.colors.bg }],
+    still: !skeleton,
+    onShown: () => setSkeleton(false),
+    onTouchStart: engagement?.onTouchStart,
+  };
   if (gatedError && feed.items.length === 0) {
     return (
       <GatedCommunityView
@@ -272,67 +292,65 @@ export function FeedBody({
   ) : null;
   if (viewMode === "gallery") {
     return (
-      <Reveal
-        style={styles.fill}
-        still={!waited.current}
-        onTouchStart={engagement?.onTouchStart}
-      >
-        <GalleryGrid
-          key={`gen-${feed.listGen ?? 0}`}
-          posts={rows.galleryPosts}
-          onPressPost={gallery.onPressPost}
-          onOpenReel={gallery.onOpenReel}
-          followsReelSession={gallery.followsReelSession}
-          onLongPressPost={gallery.onLongPressPost}
-          onSwitchToList={gallery.onSwitchToList}
-          // Its pump effect keys on this identity: pass feed.loadMore itself.
-          onEndReached={feed.loadMore}
-          loadingMore={feed.loadingMore || searching}
-          atEnd={feed.atEnd}
-          showSource={showSource}
-          refreshing={feed.refreshing}
-          onRefresh={feed.refresh}
-          ListHeaderComponent={listHeader}
-          ListFooterComponent={footer}
-          emptyComponent={emptyReason}
-          contentBottomInset={bottomInset}
-          onScroll={engagement?.onScroll}
-          listKey={feed.firstPageGen}
-        />
-        {pill}
-      </Reveal>
+      <>
+        {under}
+        <Reveal {...reveal}>
+          <GalleryGrid
+            key={`gen-${feed.listGen ?? 0}`}
+            posts={rows.galleryPosts}
+            onPressPost={gallery.onPressPost}
+            onOpenReel={gallery.onOpenReel}
+            followsReelSession={gallery.followsReelSession}
+            onLongPressPost={gallery.onLongPressPost}
+            onSwitchToList={gallery.onSwitchToList}
+            // Its pump effect keys on this identity: pass feed.loadMore itself.
+            onEndReached={feed.loadMore}
+            loadingMore={feed.loadingMore || searching}
+            atEnd={feed.atEnd}
+            showSource={showSource}
+            refreshing={feed.refreshing}
+            onRefresh={feed.refresh}
+            ListHeaderComponent={listHeader}
+            ListFooterComponent={footer}
+            emptyComponent={emptyReason}
+            contentBottomInset={bottomInset}
+            onScroll={engagement?.onScroll}
+            listKey={feed.firstPageGen}
+          />
+          {pill}
+        </Reveal>
+      </>
     );
   }
   return (
-    <Reveal
-      style={styles.fill}
-      still={!waited.current}
-      onTouchStart={engagement?.onTouchStart}
-    >
-      <FeedList
-        key={`gen-${feed.listGen ?? 0}`}
-        feed={feed}
-        rows={rows}
-        showSource={showSource}
-        listHeader={listHeader}
-        footer={footer}
-        bottomInset={bottomInset}
-        onScroll={engagement?.onScroll}
-        emptyComponent={
-          searching || (allHidden && !idle) ? (
-            <ListSkeleton count={3} />
-          ) : (
-            (emptyReason ?? (
-              <EmptyView
-                title="Nothing here yet"
-                detail="This feed has no posts."
-              />
-            ))
-          )
-        }
-      />
-      {pill}
-    </Reveal>
+    <>
+      {under}
+      <Reveal {...reveal}>
+        <FeedList
+          key={`gen-${feed.listGen ?? 0}`}
+          feed={feed}
+          rows={rows}
+          showSource={showSource}
+          listHeader={listHeader}
+          footer={footer}
+          bottomInset={bottomInset}
+          onScroll={engagement?.onScroll}
+          emptyComponent={
+            searching || (allHidden && !idle) ? (
+              <ListSkeleton count={3} />
+            ) : (
+              (emptyReason ?? (
+                <EmptyView
+                  title="Nothing here yet"
+                  detail="This feed has no posts."
+                />
+              ))
+            )
+          }
+        />
+        {pill}
+      </Reveal>
+    </>
   );
 }
 
