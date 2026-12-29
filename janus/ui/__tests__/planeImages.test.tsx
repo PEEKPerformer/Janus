@@ -21,7 +21,9 @@ import {
   packedSortFallback,
   useThreadComments,
 } from "../screens/post/useThreadComments";
-import { settle } from "./testUtils";
+import { ReelScreen, reelSlides } from "../screens/ReelScreen";
+import type { Post } from "../../core/model";
+import { renderWithAdapters, settle } from "./testUtils";
 
 jest.mock("../../app/communityPrefs", () => ({
   getCommunitySort: jest.fn(async () => undefined),
@@ -43,10 +45,10 @@ const fakeFs: PackImageFs = {
   removeAll: () => files.clear(),
 };
 
-const packRow = () => {
+const packRow = (id = imagePost.id) => {
   beginPack(1);
   upsertPackedItem({
-    id: imagePost.id,
+    id,
     title: imagePost.title,
     community: imagePost.community.handle,
     source: imagePost.source,
@@ -216,6 +218,76 @@ describe('"Not in your pack" placeholder', () => {
     expect(
       screen.getByLabelText("Image 1 of 3, not in your pack"),
     ).toBeTruthy();
+  });
+});
+
+describe("the Reel offline", () => {
+  const THUMB = "https://preview.redd.it/clip.jpg?width=108";
+  const clip: Post = {
+    ...imagePost,
+    id: `${imagePost.id}-clip` as Post["id"],
+    media: [
+      {
+        kind: "video",
+        url: "https://v.redd.it/clip/DASH_720.mp4",
+        thumbnailUrl: THUMB,
+        // What the grid shows online. The packer doesn't fetch it.
+        variants: [
+          { uri: "https://preview.redd.it/clip.jpg?width=640", width: 640 },
+        ],
+        isNSFW: false,
+      },
+    ],
+  };
+  const open = async (post: Post) => {
+    packRow(post.id);
+    await storePackImage(THUMB, post.id);
+    act(() => __setOffline(true));
+    renderWithAdapters(
+      <ReelScreen
+        navigation={{ goBack: jest.fn(), navigate: jest.fn() } as never}
+        route={
+          {
+            key: "r",
+            name: "Reel",
+            params: { posts: [post], postId: post.id },
+          } as never
+        }
+      />,
+    );
+    await settle();
+  };
+  const FILE = /^file:\/\/\/docs\/pack-images\//;
+
+  it("a packed video keeps its still", async () => {
+    await open(clip);
+    expect(screen.getByTestId("video-poster").props.source.uri).toMatch(FILE);
+  });
+
+  it("so does a covered one, blurred", async () => {
+    await open({ ...clip, isNSFW: true });
+    const [still] = screen.UNSAFE_root.findAll(
+      (n: { type: unknown; props: Record<string, any> }) =>
+        typeof n.type === "string" && !!n.props.blurRadius,
+    );
+    expect(still.props.source.uri).toMatch(FILE);
+  });
+
+  it("a gallery page past what the pack holds in full has its small copy", () => {
+    const page: Post = {
+      ...clip,
+      media: [
+        {
+          kind: "gallery",
+          url: "https://i.redd.it/page11.jpg",
+          thumbnailUrl: THUMB,
+          isNSFW: false,
+        },
+      ],
+    };
+    const pack = { offline: true, packed: true };
+    expect(reelSlides(page, 570, pack)[0].poster).toBe(THUMB);
+    expect(reelSlides(page, 570)[0].poster).toBeUndefined();
   });
 });
 

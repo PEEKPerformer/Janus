@@ -67,6 +67,9 @@ import { isOffline } from "../../app/offline";
 import { enqueueVote } from "../../app/outbox";
 import { markSeen } from "../../app/seenPosts";
 import { cellImageWidth, columnsFor } from "../components/GalleryGrid";
+import { useOffline } from "../hooks";
+import { usePackImage } from "../usePackImage";
+import { isPackedPost } from "../../app/offlinePack";
 import { VideoSurface, videoSource } from "../components/VideoSurface";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
@@ -121,14 +124,20 @@ export interface ReelSlide {
  * Source-agnostic: turn any Post's media into playable reel slides. Link and
  * article posts have none — their preview image is decoration, not content.
  * `posterPx`: use the rendition sized for a box that wide as the poster (the
- * one the grid has cached) rather than the source's smallest.
+ * one the grid has cached) rather than the source's smallest. `from` says
+ * whether that has to come out of the Plane-mode pack (see gridSource).
  */
-export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
+export function reelSlides(
+  post: Post,
+  posterPx?: number,
+  from: { offline?: boolean; packed?: boolean } = {},
+): ReelSlide[] {
   if (!isMediaPost(post)) return [];
   const slides: ReelSlide[] = [];
   for (const m of post.media) {
+    const sized = posterPx ? gridSource(m, posterPx, from) : undefined;
     const thumb = posterPx
-      ? gridSource(m, posterPx)?.uri
+      ? sized?.uri
       : isHttpUrl(m.thumbnailUrl)
         ? m.thumbnailUrl
         : undefined;
@@ -156,7 +165,13 @@ export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
         slides.push({
           type: "image",
           uri,
-          poster: thumb && thumb !== uri ? thumb : undefined,
+          poster:
+            thumb && thumb !== uri
+              ? thumb
+              : // A pack keeps only the small copy of a big gallery's later ones.
+                from.packed
+                ? sized?.placeholder
+                : undefined,
           ...words,
           isNSFW: m.isNSFW || post.isNSFW,
           isSpoiler: post.isSpoiler,
@@ -622,10 +637,15 @@ function ReelPage({
   const ink = t.colors.onMedia;
   const { settings } = useSettings();
   const { width } = useWindowDimensions();
+  const offline = useOffline();
+  const packed = offline && isPackedPost(post.id);
   const slides = useMemo(
     () =>
-      reelSlides(post, targetPixels(cellImageWidth(width, columnsFor(width)))),
-    [post, width],
+      reelSlides(post, targetPixels(cellImageWidth(width, columnsFor(width))), {
+        offline,
+        packed,
+      }),
+    [post, width, offline, packed],
   );
   const firstIndex = Math.min(
     Math.max(0, initialMediaIndex),
@@ -1059,6 +1079,12 @@ function ReelMedia({
   const t = useTheme();
   const { settings } = useSettings();
   const cover = coverOf(slide, settings);
+  // Offline: the pack's file, then the image cache, then plain black.
+  const still = usePackImage(
+    !cover || revealed
+      ? undefined
+      : (slide.poster ?? (slide.type === "image" ? slide.uri : undefined)),
+  );
 
   if (!cover || revealed) {
     return (
@@ -1098,16 +1124,12 @@ function ReelMedia({
       accessibilityLabel={`${cover}. Tap to reveal.`}
       style={{ width, height }}
     >
-      {slide.type === "video" && !slide.poster ? (
+      {!still.uri || still.missing ? (
         <View style={{ width, height, backgroundColor: MEDIA_BLACK }} />
       ) : (
         <Image
-          source={{
-            uri:
-              slide.type === "video"
-                ? slide.poster
-                : (slide.poster ?? slide.uri),
-          }}
+          source={{ uri: still.uri }}
+          onError={still.onError}
           style={{ width, height }}
           contentFit="contain"
           blurRadius={60}
