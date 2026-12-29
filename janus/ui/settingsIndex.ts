@@ -442,6 +442,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["video", "autoplay", "gif", "muted"],
   },
   {
+    id: "media.dataSaver",
+    label: "Use less data",
+    page: "media",
+    keywords: ["data saver", "cellular", "mobile", "low data", "bandwidth"],
+  },
+  {
     id: "media.reelMuted",
     label: "Reel starts muted",
     page: "media",

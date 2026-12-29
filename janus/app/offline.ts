@@ -23,11 +23,13 @@ const FAIL_STREAK_THRESHOLD = 2;
 
 let netOffline = false; // what NetInfo says
 let cellular = false; // NetInfo's connection type is cellular
+let typeKnown = false; // NetInfo has reported at least once
 let inferred = false; // what request failures say
 let failStreak = 0;
 let effective = false;
 let started = false;
 const listeners = new Set<(offline: boolean) => void>();
+const cellularListeners = new Set<() => void>();
 
 /** Start watching connectivity. Safe to call repeatedly. */
 export function initOffline(): void {
@@ -36,7 +38,7 @@ export function initOffline(): void {
   NetInfo.addEventListener((state) => {
     netOffline =
       state.isConnected === false || state.isInternetReachable === false;
-    cellular = state.type === "cellular";
+    setCellular(state.type === "cellular");
     if (!netOffline) {
       // The OS says we're back — drop any failure-inferred verdict too.
       inferred = false;
@@ -44,6 +46,13 @@ export function initOffline(): void {
     }
     recompute();
   });
+}
+
+function setCellular(next: boolean): void {
+  if (typeKnown && next === cellular) return;
+  typeKnown = true;
+  cellular = next;
+  for (const l of [...cellularListeners]) l();
 }
 
 function recompute(): void {
@@ -96,9 +105,25 @@ export function subscribeOffline(fn: (offline: boolean) => void): () => void {
   };
 }
 
-/** Test-only: force the connection type. */
+/** False for the first moments of a launch, until NetInfo's first report. */
+export function isConnectionKnown(): boolean {
+  return typeKnown;
+}
+
+/**
+ * Notify when the connection is first known, and when cellular data starts or
+ * stops being it.
+ */
+export function subscribeCellular(fn: () => void): () => void {
+  cellularListeners.add(fn);
+  return () => {
+    cellularListeners.delete(fn);
+  };
+}
+
+/** Test-only: force the connection type (and fire listeners). */
 export function __setCellular(next: boolean): void {
-  cellular = next;
+  setCellular(next);
 }
 
 /** Test-only: force the NetInfo-level flag (and fire listeners). */
@@ -115,9 +140,11 @@ export function __setOffline(next: boolean): void {
 export function __resetOffline(): void {
   netOffline = false;
   cellular = false;
+  typeKnown = false;
   inferred = false;
   failStreak = 0;
   effective = false;
   started = false;
   listeners.clear();
+  cellularListeners.clear();
 }

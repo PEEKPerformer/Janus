@@ -114,6 +114,14 @@ describe("coerceSettings", () => {
     );
   });
 
+  it("leaves the data saver off, and rejects what isn't a choice", () => {
+    expect(coerceSettings({}).dataSaver).toBe("off");
+    expect(coerceSettings({ dataSaver: true }).dataSaver).toBe("off");
+    expect(coerceSettings({ dataSaver: "cellular" }).dataSaver).toBe(
+      "cellular",
+    );
+  });
+
   it("keeps mute labels only for ids that are still muted", () => {
     const s = coerceSettings({
       filters: {

@@ -54,6 +54,14 @@ export const MAX_SIZED_PX = 1080;
 /** Targets this many device pixels across or fewer are thumbnail-sized. */
 export const SMALL_TARGET_PX = 320;
 
+/**
+ * How much of the target a copy must cover to count as sharp. The last tenth
+ * can't be seen, but it cost a lot: on a 440pt phone a gallery cell wants 642
+ * pixels, two more than Reddit's 640 copy has, so every cell fetched the 960
+ * one, over twice the picture.
+ */
+const NEAR_ENOUGH = 0.9;
+
 /** Device pixels needed to draw `widthPt` points sharply, capped at {@link MAX_SIZED_PX}. */
 export function targetPixels(
   widthPt: number,
@@ -61,6 +69,14 @@ export function targetPixels(
 ): number {
   if (!Number.isFinite(widthPt) || widthPt <= 0) return MAX_SIZED_PX;
   return Math.min(MAX_SIZED_PX, Math.ceil(widthPt * (scale || 1)));
+}
+
+/**
+ * What the data saver asks for instead: half as many pixels across, so about
+ * a quarter of the file. Soft on a phone's screen, but still a picture.
+ */
+export function saverPixels(targetPx: number): number {
+  return Math.max(1, Math.ceil(Math.min(MAX_SIZED_PX, targetPx) / 2));
 }
 
 /**
@@ -78,6 +94,34 @@ export interface SizedSource {
   uri: string;
   /** The small cached thumbnail, shown until `uri` decodes (omitted when equal). */
   placeholder?: string;
+  /**
+   * Offline with the data saver in use: the other copy of this picture. Which
+   * of the two is on the phone depends on the connection it was seen on.
+   */
+  other?: string;
+}
+
+/**
+ * The widest copy of each picture asked for since launch, so the data saver
+ * draws one the phone already has over fetching a smaller one. The oldest
+ * goes first.
+ */
+const asked = new Map<string, { uri: string; px: number }>();
+const ASKED_CAP = 1000;
+
+const askedKey = (m: MediaItem) => `${m.url}|${m.thumbnailUrl ?? ""}`;
+
+function noteAsked(media: MediaItem, px: number, uri: string): void {
+  const key = askedKey(media);
+  if ((asked.get(key)?.px ?? 0) >= px) return;
+  asked.delete(key);
+  asked.set(key, { uri, px });
+  if (asked.size > ASKED_CAP) asked.delete(asked.keys().next().value as string);
+}
+
+/** Test-only: forget what was asked for. */
+export function __resetAskedPictures(): void {
+  asked.clear();
 }
 
 /**
@@ -98,12 +142,49 @@ export function gridSource(
     packed?: boolean;
     /** Load an un-varianted GIF's animated original instead of its still. */
     animate?: boolean;
+    /**
+     * The data saver applies to this picture (ui/dataSaver.ts): a smaller
+     * copy, unless one at least that wide was asked for already. A pack's
+     * files are what they are, so it changes nothing there.
+     */
+    saving?: boolean;
   } = {},
+): SizedSource | undefined {
+  const usual = rendition(media, targetPx, opts);
+  if (!usual || (opts.offline && opts.packed)) return usual;
+  if (!opts.saving) {
+    if (!opts.offline) noteAsked(media, targetPx, usual.uri);
+    return usual;
+  }
+  const px = saverPixels(targetPx);
+  let small = rendition(media, px, opts) ?? usual;
+  // Hosted elsewhere, with no smaller copy to ask for: Lemmy kept one.
+  if (small.uri === media.url && small.uri === usual.uri && !isGifMedia(media))
+    if (isPictrsUrl(media.thumbnailUrl) && media.thumbnailUrl !== media.url)
+      small = { uri: pictrsSized(media.thumbnailUrl!, px) };
+  const had = asked.get(askedKey(media));
+  const kept = had && had.px >= px ? had.uri : undefined;
+  if (opts.offline) {
+    const uri = kept ?? usual.uri;
+    const other = uri === usual.uri ? small.uri : usual.uri;
+    return { ...usual, uri, other: other === uri ? undefined : other };
+  }
+  if (kept) return { ...small, uri: kept };
+  noteAsked(media, px, small.uri);
+  return small;
+}
+
+/** The copy of `media` for a box `targetPx` wide (see {@link gridSource}). */
+function rendition(
+  media: MediaItem,
+  targetPx: number,
+  opts: { offline?: boolean; packed?: boolean; animate?: boolean },
 ): SizedSource | undefined {
   const thumb = isHttpUrl(media.thumbnailUrl) ? media.thumbnailUrl : undefined;
   const url = isHttpUrl(media.url) ? media.url : undefined;
   const px = Math.min(MAX_SIZED_PX, Math.max(1, Math.round(targetPx)));
   const small = px <= SMALL_TARGET_PX;
+  const enough = Math.floor(px * NEAR_ENOUGH);
   // Lemmy sends an image post's own URL as its thumbnail: as a "placeholder"
   // that would download the original beside the sized copy.
   const lowRes = thumb !== url ? thumb : undefined;
@@ -116,7 +197,7 @@ export function gridSource(
   if (media.kind === "video") {
     // A poster still. Reddit gif-mp4s may carry the preview's variants.
     if (fromPack) return withPlaceholder(thumb);
-    const v = pickVariant(media.variants, px);
+    const v = pickVariant(media.variants, enough);
     if (v) return withPlaceholder(v.uri);
     if (thumb && isPictrsUrl(thumb)) return { uri: pictrsSized(thumb, px) };
     return withPlaceholder(thumb);
@@ -140,15 +221,26 @@ export function gridSource(
 
   // The original competes with the variants when its width is known and it's
   // not wildly oversized for the box (an animated GIF original never does).
+  // Not when a variant is about as wide: a 1000px original is often a PNG many
+  // times the size of its 960px copy, and looks the same.
+  const widest = Math.max(
+    0,
+    ...(media.variants ?? []).map((v) => v.width ?? 0),
+  );
   const sourceCandidate =
-    url && !gif && media.width && media.width > 0 && media.width <= px * 2
+    url &&
+    !gif &&
+    media.width &&
+    media.width > 0 &&
+    media.width <= px * 2 &&
+    widest < Math.min(px, media.width) * NEAR_ENOUGH
       ? [{ uri: url, width: media.width, height: media.height }]
       : [];
   const v = pickVariant(
     media.variants?.length
       ? [...media.variants, ...sourceCandidate]
       : undefined,
-    px,
+    enough,
   );
   if (v) return withPlaceholder(v.uri);
   if (!url) return withPlaceholder(thumb);

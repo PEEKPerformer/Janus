@@ -33,6 +33,7 @@ import { NotAuthenticatedError, type RateLimitInfo } from "./core/errors";
 import type { SourceKind } from "./core/ids";
 import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
 import { onForeground } from "./app/foregroundClock";
+import { initOffline } from "./app/offline";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
 import {
   applyStoredRedditRoutes,
@@ -52,6 +53,9 @@ import "./app/notify/background";
 import { setNotifyManager } from "./app/notify/runtime";
 
 holdSplash();
+// Asked for now, so the first pictures drawn know whether they're on cellular
+// (the data saver).
+initOffline();
 
 // Demo mode (screenshots / UI work): fixture adapters through the real UI.
 // Inlined at bundle time; absent in any normal build.

@@ -7,11 +7,17 @@ import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openLink } from "../../links";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
-import { feedPictureWidth, gridSource, targetPixels } from "../../mediaSize";
+import {
+  feedPictureWidth,
+  gridSource,
+  targetPixels,
+  type SizedSource,
+} from "../../mediaSize";
 import { PlayBadge } from "../../components/PlayBadge";
 import { usePackImage } from "../../usePackImage";
 import { usePaneWidth } from "../../layout";
 import { isVideoLink } from "../../videoHosts";
+import { usePictureSaving } from "../../dataSaver";
 import { useOffline } from "../../hooks";
 import { isPackedPost } from "../../../app/offlinePack";
 
@@ -38,6 +44,7 @@ export function LinkCard({
   const t = useTheme();
   const og = post.openGraph;
   const offline = useOffline();
+  const saving = usePictureSaving(post.id);
   const paneWidth = usePaneWidth();
   const isVideo = isVideoLink(url);
   // A link item's own `url` is the article, never a picture of it.
@@ -45,19 +52,19 @@ export function LinkCard({
     (m) =>
       m.kind === "image" || (m.kind === "link" && isHttpUrl(m.thumbnailUrl)),
   );
-  const img = usePackImage(
-    isHttpUrl(og?.image)
-      ? og!.image
-      : preview &&
-          gridSource(
-            preview,
-            targetPixels(isVideo ? feedPictureWidth(paneWidth) : THUMB),
-            {
-              offline,
-              packed: offline && isPackedPost(post.id),
-            },
-          )?.uri,
-  );
+  const src: SizedSource | undefined = isHttpUrl(og?.image)
+    ? { uri: og!.image! }
+    : preview &&
+      gridSource(
+        preview,
+        targetPixels(isVideo ? feedPictureWidth(paneWidth) : THUMB),
+        {
+          offline,
+          packed: offline && isPackedPost(post.id),
+          saving,
+        },
+      );
+  const img = usePackImage(src?.uri, undefined, src?.other);
   const thumb = img.missing ? undefined : img.uri;
   const host = og?.siteName || hostname(url);
   return (

@@ -149,6 +149,28 @@ describe("gridSource", () => {
     ).toBe(variants[4].uri); // 960 upscale beats a 4000px original
   });
 
+  it("a 440pt phone's gallery cell takes the 640px copy, not the 960px one", () => {
+    // Two columns: 214pt a cell, 642 device pixels.
+    expect(gridSource(redditImage, targetPixels(214, 3))?.uri).toBe(
+      variants[3].uri,
+    );
+    // A clip's still too.
+    const clip: MediaItem = { ...redditImage, kind: "video" };
+    expect(gridSource(clip, 642)?.uri).toBe(variants[3].uri);
+    // A tenth is the limit: a full-width card still gets the 1080px one.
+    expect(gridSource(redditImage, 1080)?.uri).toBe(variants[5].uri);
+  });
+
+  it("an original barely wider than its largest copy isn't fetched for it", () => {
+    const png: MediaItem = {
+      ...redditImage,
+      width: 1000,
+      height: 1000,
+      variants: variants.slice(0, 5),
+    };
+    expect(gridSource(png, 1080)?.uri).toBe(variants[4].uri);
+  });
+
   it("small targets prefer thumbnail-sized renditions over a raw original", () => {
     const plain: MediaItem = {
       kind: "image",

@@ -67,6 +67,8 @@ export interface PreviewGate {
   reduceMotion: boolean;
   /** Low Power Mode: decoding loops is exactly the work it asks us to skip. */
   lowPower: boolean;
+  /** The data saver applies: nothing downloads a clip you didn't ask for. */
+  dataSaver: boolean;
   /** The Reel covers the grid. */
   reelOpen: boolean;
   /** Settings → Autoplay videos (GIFs loop regardless, as in the feed). */
@@ -78,7 +80,8 @@ export function autoPreviewAllowed(
   kind: PreviewKind,
   gate: PreviewGate,
 ): boolean {
-  if (gate.reduceMotion || gate.lowPower || gate.reelOpen) return false;
+  if (gate.reduceMotion || gate.lowPower || gate.dataSaver || gate.reelOpen)
+    return false;
   return kind === "video" ? gate.autoplayVideo : true;
 }
 

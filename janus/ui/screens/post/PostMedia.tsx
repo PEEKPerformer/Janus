@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
@@ -10,6 +10,7 @@ import { imageDetails, type ImageDetails } from "../../imageViewer";
 import {
   feedPictureWidth,
   gridSource,
+  isGifMedia,
   measureAspectOnLoad,
   mediaAspectRatio,
   targetPixels,
@@ -19,6 +20,8 @@ import { MediaError } from "../../components/MediaError";
 import { JText } from "../../components/JText";
 import { NotInPack, NOT_IN_PACK_LABEL } from "../../components/NotInPack";
 import { useOffline } from "../../hooks";
+import { usePictureSaving } from "../../dataSaver";
+import { PlayBadge } from "../../components/PlayBadge";
 import { usePackImage } from "../../usePackImage";
 import { isPackedPost } from "../../../app/offlinePack";
 
@@ -52,7 +55,8 @@ export function postGalleryImages(post: Post): string[] {
  *    the screen shows its top and a "Tap for full image" badge.
  *  - A gallery shows a "1/N" badge (only the first image renders inline).
  *  - The feed's cached rendition paints first as a placeholder, so the
- *    image is instant when you came from the feed.
+ *    image is instant when you came from the feed. Under the data saver it's
+ *    all there is until you open the picture, and a GIF waits there to play.
  */
 export function PostMedia({
   post,
@@ -102,14 +106,17 @@ export function PostMedia({
     (post.isNSFW && blurNsfw) || (post.isSpoiler && blurSpoilers);
   const obscureLabel = post.isNSFW ? "NSFW" : "SPOILER";
   const offline = useOffline();
+  const saving = usePictureSaving(post.id);
   // The rendition the feed card most likely cached (full-width list card) —
   // offline, the one the pack holds.
-  const fromFeed = image
+  const feedSrc = image
     ? gridSource(image, targetPixels(feedPictureWidth(width)), {
         offline,
         packed: offline && isPackedPost(post.id),
-      })?.uri
+        saving,
+      })
     : undefined;
+  const fromFeed = feedSrc?.uri;
   const placeholder =
     fromFeed && fromFeed !== imageUri
       ? fromFeed
@@ -119,10 +126,19 @@ export function PostMedia({
   // While blurred, the feed's small copy is plenty, and it's already here:
   // the original loads on reveal.
   const covered = settingObscured && !revealed;
+  // Offline the original may be here all the same: it's tried first, as usual.
+  // Not when this thread has drawn the small copy: that one is here for sure,
+  // and the original would load by itself if the signal were only weak.
+  const drewSmall = useRef(false);
+  if (!offline) drewSmall.current = saving;
+  const small = saving && drewSmall.current;
+  const inline = small ? (fromFeed ?? imageUri) : imageUri;
+  const heldGif = small && !!image && isGifMedia(image) && inline !== imageUri;
   // Offline: the pack's files, then the image cache, then "Not in your pack".
   const packImg = usePackImage(
-    videoUri ? undefined : covered ? (placeholder ?? imageUri) : imageUri,
+    videoUri ? undefined : covered ? (placeholder ?? imageUri) : inline,
     placeholder,
+    feedSrc?.other,
   );
   const obscured = covered && !packImg.missing;
 
@@ -134,11 +150,12 @@ export function PostMedia({
           uri={videoUri}
           fallbackUri={isHttpUrl(video?.url) ? video!.url : undefined}
           poster={
-            imageUri ??
+            inline ??
             // The feed's rendition; `thumbnailUrl` is the source's smallest.
             gridSource(video!, targetPixels(feedPictureWidth(width)), {
               offline,
               packed: offline && isPackedPost(post.id),
+              saving,
             })?.uri
           }
           aspectRatio={mediaAspectRatio(video) ?? 1.4}
@@ -167,9 +184,11 @@ export function PostMedia({
     ? `${obscureLabel} image, hidden. Double-tap to reveal.`
     : (count > 1
         ? `Gallery, ${count} images. Double-tap to open`
-        : image.alt
-          ? `View image: ${image.alt}`
-          : "View image") +
+        : heldGif
+          ? "Play GIF"
+          : image.alt
+            ? `View image: ${image.alt}`
+            : "View image") +
       (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
 
   return (
@@ -259,6 +278,7 @@ export function PostMedia({
           </JText>
         </View>
       ) : null}
+      {heldGif && !obscured && !packImg.failed ? <PlayBadge /> : null}
       {packImg.failed && !obscured ? (
         <MediaError
           message="Couldn't load this image."

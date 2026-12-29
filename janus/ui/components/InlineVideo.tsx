@@ -8,6 +8,7 @@ import { isHttpUrl } from "../links";
 import { MEDIA_BLACK } from "../mediaColors";
 import { useReduceMotion, isReduceMotionOn } from "../motion";
 import { noteUsage } from "../../app/usageStats";
+import { useDataSaver } from "../dataSaver";
 import { takeVoice, useOnStage } from "../mediaStage";
 import { usePackImage } from "../usePackImage";
 import { PlayBadge } from "./PlayBadge";
@@ -29,7 +30,8 @@ import {
  * feel native on iOS (the same chrome Safari/Photos use).
  *
  * Reduce Motion: nothing starts on its own — autoplay clips and GIF loops
- * wait for a tap on the play badge (WCAG 2.2.2), like any other video.
+ * wait for a tap on the play badge (WCAG 2.2.2), like any other video. The
+ * data saver does the same.
  *
  * Audio (ui/mediaAudio.ts): autoplayed clips and GIFs are muted and mix with
  * the user's music (never interrupt it). A tapped-to-play video has sound,
@@ -43,6 +45,7 @@ export function InlineVideo({
   uri,
   fallbackUri,
   poster,
+  otherPoster,
   aspectRatio = 1.2,
   obscured = false,
   obscureLabel = "NSFW",
@@ -57,6 +60,8 @@ export function InlineVideo({
   /** The other rendition, tried when `uri` won't play. */
   fallbackUri?: string;
   poster?: string;
+  /** The still's other copy, for offline (gridSource's `other`). */
+  otherPoster?: string;
   aspectRatio?: number;
   obscured?: boolean;
   obscureLabel?: string;
@@ -76,25 +81,33 @@ export function InlineVideo({
 }) {
   const t = useTheme();
   const reduceMotion = useReduceMotion();
+  const saver = useDataSaver();
   // Autoplay starts active+muted, unless the post is obscured (NSFW/spoiler).
   // Seeded from the cached Reduce Motion answer, so a card mounted once that
   // answer is known never starts its player for a frame (review-wave34 #6).
   const [active, setActive] = useState(
-    () => (autoplay || gif) && !obscured && !isReduceMotionOn(),
+    () => (autoplay || gif) && !obscured && !saver && !isReduceMotionOn(),
   );
   // Did the user start it? A tap always plays, even under Reduce Motion.
+  // Turning its sound on or opening it full screen counts: they're watching.
   const userStarted = useRef(false);
   useEffect(() => {
-    // The Reduce Motion answer arrives async; stop a clip that auto-started.
-    if (reduceMotion && active && !userStarted.current) setActive(false);
-  }, [reduceMotion, active]);
+    // The Reduce Motion answer arrives async, and Wi-Fi can drop to cellular
+    // under a clip: stop one that auto-started.
+    if ((reduceMotion || saver) && active && !userStarted.current)
+      setActive(false);
+  }, [reduceMotion, saver, active]);
   const ratio = Math.min(Math.max(aspectRatio, 0.5), 1.9);
   // "Your Janus": every start of a real video (not a GIF loop) is a play.
   useEffect(() => {
     if (active && !gif) noteUsage("videosPlayed");
   }, [active, gif]);
 
-  const still = usePackImage(isHttpUrl(poster) ? poster : undefined);
+  const still = usePackImage(
+    isHttpUrl(poster) ? poster : undefined,
+    undefined,
+    otherPoster,
+  );
 
   // Something started by itself is never shown past a cover (the blur setting
   // turned on under a playing GIF).
@@ -111,9 +124,13 @@ export function InlineVideo({
           onLongPress={onLongPress}
           fallbackUri={fallbackUri}
           poster={poster}
-          muted={autoplay}
+          // One the data saver held back was tapped to play: it has sound.
+          muted={autoplay && !(saver && userStarted.current)}
           gif={gif}
           itemId={itemId}
+          onTakenUp={() => {
+            userStarted.current = true;
+          }}
         />
       </View>
     );
@@ -181,6 +198,7 @@ function ActiveVideo({
   itemId,
   fallbackUri,
   poster,
+  onTakenUp,
 }: {
   uri: string;
   onLongPress?: () => void;
@@ -189,8 +207,12 @@ function ActiveVideo({
   itemId?: string;
   fallbackUri?: string;
   poster?: string;
+  /** The user turned its sound on, or opened it full screen. */
+  onTakenUp: () => void;
 }) {
   const silent = muted || gif;
+  const takenUp = useRef(onTakenUp);
+  takenUp.current = onTakenUp;
   const player = useVideoPlayer(videoSource(uri), (p) => {
     p.loop = silent; // autoplayed (muted) clips and gifs loop
     p.muted = silent;
@@ -222,6 +244,7 @@ function ActiveVideo({
         if (gif) return;
         player.audioMixingMode = e.muted ? SILENT_MIXING : AUDIBLE_MIXING;
         setAudible(!e.muted);
+        if (!e.muted) takenUp.current();
       }),
     ];
     return () => subs.forEach((s) => s?.remove());
@@ -274,7 +297,10 @@ function ActiveVideo({
       posterFit="cover"
       playing={!standDown && !paused}
       controls={!gif}
-      onFullscreen={setFullscreen}
+      onFullscreen={(on) => {
+        setFullscreen(on);
+        if (on) takenUp.current();
+      }}
       style={StyleSheet.absoluteFill}
     />
   );

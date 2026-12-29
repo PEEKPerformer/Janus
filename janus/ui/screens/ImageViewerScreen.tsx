@@ -30,6 +30,7 @@ import { spacing, useTheme } from "../theme";
 import { IconButton } from "../components/IconButton";
 import { showToast, ToastHost } from "../components/Toast";
 import { announce, useScreenReader } from "../a11y";
+import { useDataSaver } from "../dataSaver";
 import { DURATION } from "../motion";
 import { isPadDevice } from "../layout";
 import { isWritten } from "../imageViewer";
@@ -146,16 +147,24 @@ export function ImageViewerScreen({ route, navigation }: Props) {
   }, [width]);
 
   // Warm the immediate neighbours so a page-turn lands on a decoded image.
+  // Under the data saver a page shows its small copy until you turn to it.
+  const saver = useDataSaver();
+  const [turnedTo, setTurnedTo] = useState<ReadonlySet<number>>(
+    () => new Set([start]),
+  );
+  const ahead = (i: number) => saver && !turnedTo.has(i);
   useEffect(() => {
+    if (saver) return;
     for (const i of [current - 1, current + 1]) {
       if (i >= 0 && i < images.length) void Image.prefetch(images[i]);
     }
-  }, [current, images]);
+  }, [current, images, saver]);
 
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i !== current) {
       setCurrent(i);
+      setTurnedTo((was) => new Set(was).add(i));
       announce(nameOf(i) ? `${nameOf(i)}, ${i + 1} of ${n}` : pageLabel(i));
     }
   };
@@ -239,10 +248,11 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           onMomentumScrollEnd={onScrollEnd}
         >
           {images.map((uri, i) =>
-            Math.abs(i - current) <= WINDOW ? (
+            Math.abs(i - current) <= WINDOW &&
+            (!ahead(i) || placeholderAt(i)) ? (
               <ZoomableImage
                 key={`${uri}-${i}`}
-                uri={uri}
+                uri={ahead(i) ? placeholderAt(i)! : uri}
                 active={i === current}
                 placeholder={placeholderAt(i)}
                 backdrop={backdrop}

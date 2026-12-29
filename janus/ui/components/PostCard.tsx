@@ -28,6 +28,7 @@ import {
   targetPixels,
 } from "../mediaSize";
 import { isPackedPost } from "../../app/offlinePack";
+import { usePictureSaving } from "../dataSaver";
 import { useOffline } from "../hooks";
 import { useQueuedVote } from "../outboxPending";
 import { useIsSeen, useViewerPost } from "../postState";
@@ -184,6 +185,8 @@ export const PostCard = React.memo(function PostCard({
   // O4: a vote queued offline shows as cast, marked pending until it sends.
   const votePending = useQueuedVote(post.id) !== null;
   const packed = offline && isPackedPost(post.id);
+  const saving = usePictureSaving(post.id);
+  const from = { offline, packed, saving };
   const companionCount = companions?.length ?? 0;
   // A compact summary of where else this is being discussed (source + community).
   const companionLabel = (companions ?? [])
@@ -276,7 +279,7 @@ export const PostCard = React.memo(function PostCard({
   const cardW = feedPictureWidth(winW);
   const fullPx = targetPixels(cardW);
   const imageSrc = image
-    ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
+    ? gridSource(image, compact ? compactPx : fullPx, from)
     : undefined;
   const imageUri = imageSrc?.uri;
   // Native (Reddit-hosted / direct) video. HLS preferred, mp4 fallback.
@@ -317,14 +320,15 @@ export const PostCard = React.memo(function PostCard({
   const videoPosterSrc = imageSrc
     ? imageSrc
     : video
-      ? gridSource(video, compact ? compactPx : fullPx, { offline, packed })
+      ? gridSource(video, compact ? compactPx : fullPx, from)
       : undefined;
   const videoPoster = videoPosterSrc?.uri;
   // A Lemmy link's preview is stored full size: ask for a thumbnail of it.
-  const linkThumbUri =
+  const linkThumbSrc =
     link && isHttpUrl(link.thumbnailUrl)
-      ? gridSource(link, compactPx, { offline, packed })?.uri
+      ? gridSource(link, compactPx, from)
       : undefined;
+  const linkThumbUri = linkThumbSrc?.uri;
   // Compact thumbnail: the media's own still, else a crosspost/link preview.
   const compactThumbUri = imageUri ?? videoPoster ?? crossThumb ?? linkThumbUri;
   const compactThumbPlaceholder = imageUri
@@ -337,9 +341,14 @@ export const PostCard = React.memo(function PostCard({
   const packImg = usePackImage(
     compact ? compactThumbUri : imageUri,
     compact ? compactThumbPlaceholder : imageSrc?.placeholder,
+    videoPosterSrc?.other ?? linkThumbSrc?.other,
   );
   // The card's link chip has a picture of its own, from the same places.
-  const linkImg = usePackImage(compact ? undefined : linkThumbUri);
+  const linkImg = usePackImage(
+    compact ? undefined : linkThumbUri,
+    undefined,
+    linkThumbSrc?.other,
+  );
   const linkThumb = linkImg.missing || linkImg.failed ? undefined : linkImg.uri;
   // Reading it reads the copies folded into the card: with "Hide read posts"
   // on, one of them would come back in its place.
@@ -990,6 +999,7 @@ export const PostCard = React.memo(function PostCard({
             uri={videoUri!}
             fallbackUri={isHttpUrl(video?.url) ? video!.url : undefined}
             poster={videoPoster}
+            otherPoster={videoPosterSrc?.other}
             aspectRatio={clampRatio(mediaAspectRatio(video))}
             obscured={obscured}
             obscureLabel={obscureLabel}

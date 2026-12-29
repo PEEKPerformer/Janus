@@ -18,6 +18,9 @@ import { aspectFromUrl, isAnimatedImage, widthFromUrl } from "../imageUrls";
 import { playHaptic } from "../haptics";
 import { useReduceMotion } from "../motion";
 import { usePackImage } from "../usePackImage";
+import { usePictureSaving } from "../dataSaver";
+import { useOffline } from "../hooks";
+import { gridSource } from "../mediaSize";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
 
@@ -80,6 +83,9 @@ export function obscuredUnder(
  * image viewer by a tap. A still has a header that names it and folds it
  * away. A GIF is just the GIF, and holds still under Reduce Motion.
  *
+ * Under the data saver a still is a smaller copy, and a GIF is a row to tap,
+ * not loaded before that.
+ *
  * `href`: the picture is itself a link, and a tap follows that instead.
  * `obscured`: a row stands in for it, and it isn't loaded, until tapped.
  */
@@ -104,13 +110,24 @@ export function MarkdownImage({
   );
   const [smallWidth, setSmallWidth] = useState(() => peekSmallWidth(uri));
   const gif = isAnimatedImage(uri) || calledGif(alt);
+  const offline = useOffline();
+  const saving = usePictureSaving(uri);
+  const copy = inlineCopy(uri, alt);
+  const sized =
+    copy !== uri
+      ? gridSource({ kind: "image", url: uri, isNSFW: false }, INLINE_PX, {
+          offline,
+          saving,
+        })
+      : undefined;
   // Offline, a post's own pictures are in its pack; its comments' aren't.
-  const img = usePackImage(inlineCopy(uri, alt));
+  const img = usePackImage(sized?.uri ?? copy, undefined, sized?.other);
+  const waits = gif && saving && !offline;
   const named = calledGif(alt) ? "" : alt.trim();
   const label = named || (gif ? "GIF" : "Image");
 
   // Its caption stays covered with it: that can give a spoiler away too.
-  if (obscured && !revealed)
+  if ((obscured || waits) && !revealed)
     return (
       <Pressable
         onPress={() => {
@@ -118,7 +135,11 @@ export function MarkdownImage({
           setRevealed(true);
         }}
         accessibilityRole="imagebutton"
-        accessibilityLabel={`${obscured} image, hidden. Double-tap to reveal.`}
+        accessibilityLabel={
+          obscured
+            ? `${obscured} image, hidden. Double-tap to reveal.`
+            : `Play GIF${named ? `: ${named}` : ""}`
+        }
         style={[
           styles.row,
           {
@@ -130,7 +151,7 @@ export function MarkdownImage({
         ]}
       >
         <Icon
-          name="eye-off"
+          name={obscured ? "eye-off" : "play"}
           size={t.iconSize.sm}
           color={t.colors.textTertiary}
         />
@@ -141,7 +162,9 @@ export function MarkdownImage({
             { color: t.colors.textSecondary },
           ]}
         >
-          {obscured} image · tap to view
+          {obscured
+            ? `${obscured} image · tap to view`
+            : `${label} · tap to play`}
         </Text>
       </Pressable>
     );

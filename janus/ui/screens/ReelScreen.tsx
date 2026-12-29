@@ -54,6 +54,7 @@ import {
 } from "../mediaAudio";
 import { announce, useFocusWhen, useScreenReader } from "../a11y";
 import { isHttpUrl, postShareUrl } from "../links";
+import { isAnimatedImage } from "../imageUrls";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { playHaptic } from "../haptics";
 import { gridSource, isMediaPost, targetPixels } from "../mediaSize";
@@ -76,6 +77,7 @@ import {
 import { Vote } from "../../core/vote";
 import { markSeen } from "../../app/seenPosts";
 import { cellImageWidth, columnsFor } from "../components/GalleryGrid";
+import { useDataSaver, usePictureSaving } from "../dataSaver";
 import { useOffline } from "../hooks";
 import { usePackImage } from "../usePackImage";
 import { isPackedPost } from "../../app/offlinePack";
@@ -140,7 +142,7 @@ export interface ReelSlide {
 export function reelSlides(
   post: Post,
   posterPx?: number,
-  from: { offline?: boolean; packed?: boolean } = {},
+  from: { offline?: boolean; packed?: boolean; saving?: boolean } = {},
 ): ReelSlide[] {
   if (!isMediaPost(post)) return [];
   const slides: ReelSlide[] = [];
@@ -239,7 +241,9 @@ export function scrubTime(
  * Only the active page autoplays, and only while the Reel is in front (the
  * post opens over it); off-screen pages are virtualized away by the
  * FlatList (windowSize), which releases their video players. Under Reduce
- * Motion nothing autoplays: a video/GIF waits behind a play button.
+ * Motion nothing autoplays: a video/GIF waits behind a play button. The data
+ * saver plays only what you opened the Reel on, and the pages either side show
+ * their small copy until you turn to them.
  *
  * Sound (ui/mediaAudio.ts): videos play WITH sound by default, through the
  * Ring/Silent switch (playback category, prepared on open). The rail's
@@ -263,6 +267,9 @@ export function ReelScreen({ route, navigation }: Props) {
   const focused = useScreenFocused(navigation);
   useEffect(() => (focused ? enterReelAudio() : undefined), [focused]);
   const muted = useReelMuted(settings.reelStartsMuted);
+  // Asked here for every page: one mounted after the signal went couldn't tell
+  // it applied, and would start its clip. (No pack has clips.)
+  const clipsWait = useDataSaver();
 
   const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
   // Bound to the session that opened us; a stale/foreign one is ignored.
@@ -407,6 +414,7 @@ export function ReelScreen({ route, navigation }: Props) {
               active={focused && index === activeIndex}
               height={pageH}
               initialMediaIndex={item.id === postId ? startMedia : 0}
+              openedOn={item.id === postId}
               canVote={!guest}
               canDownvote={!guest && allowDownvote(item)}
               onUpvote={() => vote(item, Vote.Up)}
@@ -416,11 +424,12 @@ export function ReelScreen({ route, navigation }: Props) {
               onZoomChange={setZoomed}
               bottomInset={insets.bottom}
               muted={muted}
+              clipsWait={clipsWait}
             />
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ viewerVersion, activeIndex, muted, focused }}
+        extraData={{ viewerVersion, activeIndex, muted, clipsWait, focused }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
@@ -555,6 +564,7 @@ function ReelPage({
   active,
   height,
   initialMediaIndex,
+  openedOn,
   canVote,
   canDownvote,
   onUpvote,
@@ -564,12 +574,15 @@ function ReelPage({
   onZoomChange,
   bottomInset,
   muted,
+  clipsWait,
 }: {
   post: Post;
   vote: PostViewerState;
   active: boolean;
   height: number;
   initialMediaIndex: number;
+  /** The post you tapped to get here. */
+  openedOn: boolean;
   canVote: boolean;
   canDownvote: boolean;
   onUpvote: () => void;
@@ -580,6 +593,8 @@ function ReelPage({
   bottomInset: number;
   /** Reel sound is off (session choice, else the Settings default). */
   muted: boolean;
+  /** The data saver applies: a clip waits for its play button. */
+  clipsWait: boolean;
 }) {
   const t = useTheme();
   const ink = t.colors.onMedia;
@@ -587,13 +602,15 @@ function ReelPage({
   const { width } = useWindowDimensions();
   const offline = useOffline();
   const packed = offline && isPackedPost(post.id);
+  const saving = usePictureSaving(post.id);
   const slides = useMemo(
     () =>
       reelSlides(post, targetPixels(cellImageWidth(width, columnsFor(width))), {
         offline,
         packed,
+        saving,
       }),
-    [post, width, offline, packed],
+    [post, width, offline, packed, saving],
   );
   const firstIndex = Math.min(
     Math.max(0, initialMediaIndex),
@@ -722,7 +739,9 @@ function ReelPage({
       label={`${s.alt ?? post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
+      clipsWait={clipsWait}
       scrubbable={slides.length === 1}
+      openedOn={openedOn && i === firstIndex}
       revealed={revealed.has(i)}
       onReveal={() => setRevealed((was) => new Set(was).add(i))}
     />
@@ -1006,9 +1025,11 @@ function ReelMedia({
   label,
   onZoomChange,
   muted,
+  clipsWait,
   revealed,
   onReveal,
   scrubbable,
+  openedOn,
 }: {
   slide: ReelSlide;
   width: number;
@@ -1017,13 +1038,26 @@ function ReelMedia({
   label: string;
   onZoomChange: (zoomed: boolean) => void;
   muted: boolean;
+  clipsWait: boolean;
   /** Its blur was tapped away. */
   revealed: boolean;
   onReveal: () => void;
   scrubbable: boolean;
+  /** The one you tapped to get here: it plays without another tap. */
+  openedOn: boolean;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
+  // Data saver: the full picture loads once you're on its page, and a GIF's
+  // once you've asked for it to play.
+  const saver = useDataSaver();
+  const [turnedTo, setTurnedTo] = useState(active);
+  const [playGif, setPlayGif] = useState(openedOn);
+  useEffect(() => {
+    if (active) setTurnedTo(true);
+  }, [active]);
+  const gif = slide.type === "image" && isAnimatedImage(slide.uri);
+  const small = saver && (!turnedTo || (gif && !playGif));
   const cover = coverOf(slide, settings);
   // Offline: the pack's file, then the image cache, then plain black.
   const still = usePackImage(
@@ -1046,11 +1080,13 @@ function ReelMedia({
             width={width}
             height={height}
             muted={muted}
+            clipsWait={clipsWait}
+            openedOn={openedOn}
           />
-        ) : (
+        ) : small && !slide.poster ? null : (
           // expo-image animates GIFs natively, so a .gif image "just works".
           <ZoomableImage
-            uri={slide.uri}
+            uri={small ? slide.poster! : slide.uri}
             placeholder={slide.poster}
             dismissible={false}
             active={active}
@@ -1060,6 +1096,9 @@ function ReelMedia({
             accessibilityLabel={label}
           />
         )}
+        {small && gif && active ? (
+          <PlayButton label="Play GIF" onPress={() => setPlayGif(true)} />
+        ) : null}
       </View>
     );
   }
@@ -1103,8 +1142,9 @@ function ReelMedia({
  * a finger is down. HLS or progressive mp4 both work.
  *
  * Real videos play with sound unless the Reel is muted (`muted`); AVKit's own
- * mute button feeds back into the same session-wide choice. Tapping play
- * (Reduce Motion) always plays with sound.
+ * mute button feeds back into the same session-wide choice. Tapping play under
+ * Reduce Motion always plays with sound; under the data saver every clip needs
+ * that tap, so there a muted Reel stays muted.
  */
 function ReelVideo({
   uri,
@@ -1116,6 +1156,8 @@ function ReelVideo({
   width,
   height,
   muted,
+  clipsWait,
+  openedOn,
 }: {
   uri: string;
   fallbackUri?: string;
@@ -1127,9 +1169,24 @@ function ReelVideo({
   width: number;
   height: number;
   muted: boolean;
+  clipsWait: boolean;
+  openedOn: boolean;
 }) {
   const t = useTheme();
-  const player = useVideoPlayer(videoSource(uri), (p) => {
+  // Reduce Motion: no autoplay — the user starts each clip (A16). Nor under
+  // the data saver, but for the one you opened the Reel on.
+  const reduceMotion = useReduceMotion();
+  const [userPlay, setUserPlay] = useState(false);
+  useEffect(() => {
+    if (!active) setUserPlay(false);
+  }, [active]);
+  const shouldPlay =
+    active && (userPlay || (!reduceMotion && (!clipsWait || openedOn)));
+  // A player starts filling its buffer as soon as it has an address, told to
+  // play or not: under the data saver it gets one when the clip is to play.
+  const [wanted, setWanted] = useState(!clipsWait || shouldPlay);
+  if (!wanted && (!clipsWait || shouldPlay)) setWanted(true);
+  const player = useVideoPlayer(wanted ? videoSource(uri) : null, (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.
     p.muted = !!isGif || muted;
@@ -1159,13 +1216,6 @@ function ReelVideo({
   // Scrub progress (0..1) while a finger is down; null hides the sliver.
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubBase = useRef(0);
-  // Reduce Motion: no autoplay — the user starts each clip (A16).
-  const reduceMotion = useReduceMotion();
-  const [userPlay, setUserPlay] = useState(false);
-  useEffect(() => {
-    if (!active) setUserPlay(false);
-  }, [active]);
-  const shouldPlay = active && (!reduceMotion || userPlay);
   const playing = useRef(shouldPlay);
   playing.current = shouldPlay;
 
@@ -1247,21 +1297,15 @@ function ReelVideo({
           style={{ width, height }}
         />
         {active && !shouldPlay ? (
-          <View style={styles.playWrap} pointerEvents="box-none">
-            <IconButton
-              icon="play"
-              label={isGif ? "Play GIF" : "Play video"}
-              tone="onMedia"
-              backdrop
-              glyphSize={34}
-              onPress={() => {
-                // A deliberate tap means "I want to hear this".
-                if (!isGif) setReelMuted(false);
-                setUserPlay(true);
-              }}
-              testID="reel-play"
-            />
-          </View>
+          <PlayButton
+            label={isGif ? "Play GIF" : "Play video"}
+            onPress={() => {
+              // A deliberate tap means "I want to hear this". Not one the
+              // data saver asked for: that's only how you see the next clip.
+              if (!isGif && reduceMotion) setReelMuted(false);
+              setUserPlay(true);
+            }}
+          />
         ) : null}
         {scrub !== null ? (
           <View
@@ -1281,6 +1325,29 @@ function ReelVideo({
         ) : null}
       </View>
     </GestureDetector>
+  );
+}
+
+/** Over a clip that waits for you to start it. */
+function PlayButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <View style={styles.playWrap} pointerEvents="box-none">
+      <IconButton
+        icon="play"
+        label={label}
+        tone="onMedia"
+        backdrop
+        glyphSize={34}
+        onPress={onPress}
+        testID="reel-play"
+      />
+    </View>
   );
 }
 

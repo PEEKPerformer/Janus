@@ -22,6 +22,8 @@ export type Appearance = "system" | "light" | "dark";
 export type FeedMode = "subscribed" | "all" | "local";
 export type TimeWindow = "hour" | "day" | "week" | "month" | "year" | "all";
 export type LinkHandling = "in-app" | "browser";
+/** When Janus holds back on pictures and video ({@link ../ui/dataSaver}). */
+export type DataSaver = "off" | "cellular" | "always";
 /**
  * How the unified ("All") feed blends Reddit vs Lemmy. "balanced" is a 1:1
  * round-robin; the others bias the interleave toward one side (≈3:1) for people
@@ -108,6 +110,11 @@ export interface JanusSettings {
   titleMaxLines: number;
   /** Autoplay feed videos (muted) instead of tap-to-play. */
   autoplayVideo: boolean;
+  /**
+   * Use less data: smaller pictures, nothing plays or is fetched ahead by
+   * itself. Plane Mode packs have their own rule for cellular.
+   */
+  dataSaver: DataSaver;
   /**
    * The Reel (TikTok mode) opens muted. Off by default: Reel videos play
    * with sound, like TikTok. The rail's mute button overrides it for the
@@ -253,6 +260,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   blurSpoilers: true,
   titleMaxLines: 3,
   autoplayVideo: false,
+  dataSaver: "off",
   reelStartsMuted: false,
   defaultFeedView: "list",
   homeFeedView: null,
@@ -412,6 +420,11 @@ export function coerceSettings(raw: unknown): JanusSettings {
         : 3,
     autoplayVideo:
       typeof o.autoplayVideo === "boolean" ? o.autoplayVideo : false,
+    dataSaver: oneOf(
+      o.dataSaver,
+      ["off", "cellular", "always"] as const,
+      "off",
+    ),
     reelStartsMuted:
       typeof o.reelStartsMuted === "boolean" ? o.reelStartsMuted : false,
     defaultFeedView: oneOf(

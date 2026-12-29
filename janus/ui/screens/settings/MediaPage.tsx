@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 
+import { useDataSaver } from "../../dataSaver";
+import { useOffline } from "../../hooks";
 import { useSettings } from "../../SettingsContext";
 import { SettingsGroup } from "../../components/ListGroup";
 import {
@@ -11,12 +13,14 @@ import { isBrowserInstalled } from "../../links";
 import { resetReelMuted } from "../../mediaAudio";
 import type { ExternalBrowser } from "../../../app/settingsStore";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
-import { BROWSERS, LINK_HANDLING } from "./options";
+import { BROWSERS, DATA_SAVER, LINK_HANDLING } from "./options";
 
 /** Media & Links — video playback and where web links open. */
 export function MediaPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   const inApp = settings.linkHandling === "in-app";
+  const offline = useOffline();
+  const savingNow = useDataSaver() && !offline;
   // Mark browsers that aren't installed (their links would open in Safari).
   const [missing, setMissing] = useState<ExternalBrowser[]>([]);
   useEffect(() => {
@@ -40,7 +44,17 @@ export function MediaPage({ navigation }: SettingsPageProps) {
 
   return (
     <SettingsPageLayout title="Media & Links" navigation={navigation}>
-      <SettingsGroup first header="Media">
+      <SettingsGroup
+        first
+        header="Media"
+        footer={
+          savingNow
+            ? "Using less data now."
+            : settings.dataSaver === "cellular" && !offline
+              ? "You're not on cellular, so everything loads as usual."
+              : undefined
+        }
+      >
         <ToggleRow
           label="Autoplay videos"
           hint="Play feed videos and gallery video previews automatically, muted."
@@ -56,6 +70,13 @@ export function MediaPage({ navigation }: SettingsPageProps) {
             resetReelMuted();
             set({ reelStartsMuted: v });
           }}
+        />
+        <SegmentedRow
+          label="Use less data"
+          hint="Smaller pictures until you tap one. Videos and GIFs wait for a tap too."
+          value={settings.dataSaver}
+          options={DATA_SAVER}
+          onChange={(v) => set({ dataSaver: v })}
         />
       </SettingsGroup>
       <SettingsGroup
