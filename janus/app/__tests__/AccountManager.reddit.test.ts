@@ -718,6 +718,24 @@ describe("adding another Reddit account", () => {
     expect(w.jar.current).toBe("sess-alice");
   });
 
+  it("so does one cancelled after a failed try and 'Sign in again'", async () => {
+    const w = world();
+    seed(w, ["alice"], "alice");
+    await w.manager.init();
+    await w.manager.prepareRedditLogin();
+    w.jar.current = "sess-unknown";
+    await expect(
+      w.manager.completeRedditLogin({ mode: "webview", capturedCookie: "x" }),
+    ).rejects.toThrow("didn't complete");
+    await w.manager.prepareRedditLogin();
+    expect((await w.manager.cancelRedditLogin())?.username).toBe("alice");
+    expect(w.jar.current).toBe("sess-alice");
+    // Put back once: a later login that nobody was signed in for has no one.
+    await w.manager.removeReddit(ref("alice").id);
+    await w.manager.prepareRedditLogin();
+    expect(await w.manager.cancelRedditLogin()).toBeNull();
+  });
+
   it("a sign-in that failed after its cookie arrived leaves no session behind", async () => {
     const w = world();
     seed(w, [], null);

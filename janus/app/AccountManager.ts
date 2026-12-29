@@ -1226,7 +1226,9 @@ export class AccountManager {
         try {
           if (current && this.redditJar)
             await this.redditJar.save(current.username).catch(() => null);
-          this.loginReturnTo = current?.id ?? null;
+          // "Sign in again" prepares once more, as the guest by then: whoever
+          // was active when the login opened is still who to put back.
+          if (current) this.loginReturnTo = current.id;
           if (this.redditJar) await this.redditJar.clear();
           await adapter.logout().catch(() => {});
         } finally {
