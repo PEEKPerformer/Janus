@@ -1,4 +1,9 @@
-import { discussableUrl, findHnDiscussion } from "../hnDiscussion";
+import { browsingCacheStats, clearBrowsingCache } from "../browsingCache";
+import {
+  discussableUrl,
+  findHnDiscussion,
+  knownHnDiscussion,
+} from "../hnDiscussion";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { storyOfHit, toPost } from "../../sources/hn/mappers";
@@ -106,6 +111,24 @@ describe("findHnDiscussion", () => {
     expect(await findHnDiscussion(hn, about(url))).toBeNull();
     down = false;
     expect((await findHnDiscussion(hn, about(url)))?.title).toBe("Story 1");
+  });
+
+  it("goes with the cached browsing data: it lists links you opened", async () => {
+    clearBrowsingCache();
+    const none = browsingCacheStats().bytes;
+    const [found, missed] = [about(fresh()), about(fresh())];
+    const hn = hnWith(async () => [story(1, found.externalLink!, 5)]);
+    await findHnDiscussion(hn, found);
+    await findHnDiscussion(hn, missed);
+    expect(knownHnDiscussion(found)?.title).toBe("Story 1");
+    expect(knownHnDiscussion(missed)).toBeNull();
+    expect(browsingCacheStats().bytes).toBeGreaterThan(none);
+
+    clearBrowsingCache();
+    // Undefined: it would have to be asked.
+    expect(knownHnDiscussion(found)).toBeUndefined();
+    expect(knownHnDiscussion(missed)).toBeUndefined();
+    expect(browsingCacheStats().bytes).toBe(none);
   });
 
   it("offline, says what it knows and asks nothing", async () => {

@@ -19,7 +19,8 @@ const NONE_TTL_MS = 2 * HOUR;
 /** Algolia refuses longer queries. Counted without tracking and the like. */
 const MAX_URL = 400;
 
-const CACHE = createIndexedCache("janus.hnDiscussion.v1", {
+/** By the address asked about, so it's also a list of links you opened. */
+export const HN_DISCUSSION_CACHE = createIndexedCache("janus.hnDiscussion.v1", {
   maxEntries: 200,
   maxAgeMs: 7 * 24 * HOUR,
 });
@@ -49,7 +50,7 @@ interface Answer {
 }
 
 function kept(key: string, now: number): Answer | null {
-  const hit = CACHE.read<Answer>(key, now, FOUND_TTL_MS);
+  const hit = HN_DISCUSSION_CACHE.read<Answer>(key, now, FOUND_TTL_MS);
   if (!hit?.fresh) return null;
   return hit.value.post || hit.ageMs <= NONE_TTL_MS ? hit.value : null;
 }
@@ -98,7 +99,7 @@ export async function findHnDiscussion(
           normalizeContentUrl(p.externalLink) === key,
       );
       const best = same.sort((a, b) => b.commentCount - a.commentCount)[0];
-      CACHE.write<Answer>(key, { post: best ?? null }, now());
+      HN_DISCUSSION_CACHE.write<Answer>(key, { post: best ?? null }, now());
       return best ?? null;
     })
     .catch(() => null)

@@ -1,12 +1,14 @@
 import { COMMENTS_CACHE } from "./contentCaches";
 import { FEED_CACHE } from "./feedCache";
+import { HN_DISCUSSION_CACHE } from "./hnDiscussion";
 import { INBOX_CACHE, PROFILE_CACHE } from "./userCaches";
 import { packedCommentKeyPrefixes } from "./offlinePack";
 
 /**
  * "Cached browsing data" — the free mini-pack: page 1 of feeds you opened,
- * threads you read, profiles and the inbox (Cache A's SWR stores). Plane Mode's
- * storage section shows its size next to the pack's and can clear it.
+ * threads you read, profiles and the inbox (Cache A's SWR stores), plus what
+ * Hacker News said about the links you opened. Plane Mode's storage section
+ * shows its size next to the pack's and can clear it.
  *
  * The two never clobber each other:
  *  - clearing the PACK (offlinePack.clearPack) drops the manifest + post
@@ -31,7 +33,8 @@ export function browsingCacheStats(): BrowsingCacheStats {
       FEED_CACHE.bytes() +
       COMMENTS_CACHE.bytes() +
       PROFILE_CACHE.bytes() +
-      INBOX_CACHE.bytes(),
+      INBOX_CACHE.bytes() +
+      HN_DISCUSSION_CACHE.bytes(),
     feeds: FEED_CACHE.keys().filter(realKey).length,
     profiles: PROFILE_CACHE.keys().filter(realKey).length,
     inbox: INBOX_CACHE.keys().filter(realKey).length,
@@ -39,13 +42,14 @@ export function browsingCacheStats(): BrowsingCacheStats {
 }
 
 /**
- * Clear cached feeds, threads, profiles and inbox — but never a packed
- * thread's comments. Returns how many comment pages were removed.
+ * Clear cached feeds, threads, profiles, inbox and looked-up links — but never
+ * a packed thread's comments. Returns how many comment pages were removed.
  */
 export function clearBrowsingCache(): number {
   FEED_CACHE.clear();
   PROFILE_CACHE.clear();
   INBOX_CACHE.clear();
+  HN_DISCUSSION_CACHE.clear();
   const keep = packedCommentKeyPrefixes();
   return COMMENTS_CACHE.removeWhere(
     (k) => !keep.some((prefix) => k.startsWith(prefix)),
