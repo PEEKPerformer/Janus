@@ -2,9 +2,10 @@ import React from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { visuallyHidden } from "../../a11y";
-import { SHADOW_COLOR } from "../../mediaColors";
-import { radius, useTheme } from "../../theme";
+import { useTheme } from "../../theme";
+import { Glass } from "../../components/Glass";
 import { Icon } from "../../components/Icon";
+import { PressableScale } from "../../components/PressableScale";
 
 /**
  * The floating "new post" button (X22), pinned to the feed column's corner.
@@ -25,7 +26,7 @@ export function ComposeFab({
 }) {
   const t = useTheme();
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Create a new post"
@@ -34,10 +35,12 @@ export function ComposeFab({
         hiddenFromAccessibility ? "no-hide-descendants" : "auto"
       }
       testID="feed-compose"
-      style={[styles.fab, { backgroundColor: t.colors.accentActive, bottom }]}
+      style={[styles.fab, { bottom }]}
     >
-      <Icon name="create-outline" size={26} color={t.colors.onAccent} />
-    </Pressable>
+      <Glass prominent fill={t.colors.accentActive} style={styles.disc}>
+        <Icon name="create-outline" size={26} color={t.colors.onAccent} />
+      </Glass>
+    </PressableScale>
   );
 }
 
@@ -55,18 +58,12 @@ export function ComposeA11yButton({ onPress }: { onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  fab: {
-    position: "absolute",
-    right: 20,
+  fab: { position: "absolute", right: 20 },
+  disc: {
     width: 56,
     height: 56,
-    borderRadius: radius.pill,
+    borderRadius: 28,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: SHADOW_COLOR,
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
   },
 });
