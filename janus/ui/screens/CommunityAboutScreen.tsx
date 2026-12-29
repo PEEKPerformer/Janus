@@ -10,6 +10,10 @@ import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
+import {
+  COMMUNITY_ABOUT_TTL_MS,
+  communityAboutKey,
+} from "../../app/communityAbout";
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import { track } from "../../app/analytics";
 import { loadCommunityRules } from "../../app/communityExtras";
@@ -28,7 +32,6 @@ type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 // instant, with a background refetch keeping description/subscriber count fresh.
 // Shared with the account sweep (its `subscribed` flag is per viewer).
 const COMMUNITY_CACHE = COMMUNITY_ABOUT_CACHE;
-const COMMUNITY_TTL_MS = 60 * 60 * 1000; // 1h
 
 /** Plain markdown source out of a RichText (both sources feed the renderer markdown). */
 function textOf(rt?: RichText): string | undefined {
@@ -60,8 +63,8 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     reload,
   } = useCachedAsync<Community>(
     COMMUNITY_CACHE,
-    `community:${seed.id}`,
-    COMMUNITY_TTL_MS,
+    communityAboutKey(seed.id),
+    COMMUNITY_ABOUT_TTL_MS,
     () => adapter.getCommunity(seed.id),
     [seed.id],
     { revalidateAfterMs: SWR_REVALIDATE_FLOOR_MS },

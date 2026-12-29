@@ -103,8 +103,8 @@ export function SearchScreen({ navigation, route }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { adapters, feedScope, adapterForEntity } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const { adapters, feedScope } = useAdapters();
+  const pushCommunity = usePushCommunity(navigation);
 
   // When opened with a community, the search is scoped to it (posts only).
   const inCommunity = route.params?.community ?? null;

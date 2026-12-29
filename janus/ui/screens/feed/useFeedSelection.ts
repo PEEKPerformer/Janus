@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { isOffline } from "../../../app/offline";
-import type { CommunityVisit } from "../../../app/communityAffinity";
+import {
+  backfillCommunityNsfw,
+  type CommunityVisit,
+} from "../../../app/communityAffinity";
+import { rememberCommunity } from "../../../app/communityAbout";
 import type { FeedGroup } from "../../../app/feedGroups";
-import { resolveCommunityRef } from "../../communityNav";
+import { runAtPriority } from "../../../core/requestBudget";
+import {
+  isCommunitySnapshot,
+  openableCommunity,
+  resolveCommunityRef,
+} from "../../communityNav";
+import { useOffline } from "../../hooks";
 import type { FeedMode } from "../../feedSources";
+import type { JanusId } from "../../../core/ids";
 import type { Community, Multireddit } from "../../../core/model";
 import { recordCommunity } from "./constants";
 import type { AdapterForEntity } from "./types";
@@ -14,7 +24,6 @@ export interface FeedSelection {
   multi: Multireddit | null;
   group: FeedGroup | null;
   mode: FeedMode;
-  /** Raw `setCommunity(null)` — does NOT bump the selection sequence. */
   clearCommunity: () => void;
   selectCommunity: (sel: Community | null | "subscribed") => void;
   selectMulti: (m: Multireddit) => void;
@@ -30,8 +39,12 @@ export interface FeedSelection {
  *
  * Records the route's community as a visit on mount. The drawer callbacks are
  * stable (D4): the drawer is React.memo'd, and inline lambdas would re-render
- * its whole list on every feed render. A per-instance `selectionSeq` lets a
- * slow favorite hydration notice the user picked something else meanwhile.
+ * its whole list on every feed render.
+ *
+ * A community can arrive as a snapshot (a tapped name, a pin you don't
+ * follow): its posts load right away, and the rest of it (subscription, size,
+ * NSFW) is looked up here and swapped in, unless something else was picked
+ * meanwhile. Offline, or if the lookup fails, the snapshot stays.
  */
 export function useFeedSelection({
   routeCommunity,
@@ -46,16 +59,32 @@ export function useFeedSelection({
   useEffect(() => {
     if (routeCommunity) recordCommunity(routeCommunity);
   }, []);
+  const offline = useOffline();
+  const snapshotId =
+    community && isCommunitySnapshot(community) ? community.id : null;
+  useEffect(() => {
+    if (!snapshotId || offline) return;
+    let alive = true;
+    // Behind the posts themselves in the request queue.
+    void runAtPriority("visible", () =>
+      resolveCommunityRef(adapterForEntity, { id: snapshotId }),
+    ).then((full) => {
+      if (!full) return;
+      rememberCommunity(full);
+      // The visit was recorded without knowing.
+      void backfillCommunityNsfw([full]).catch(() => 0);
+      if (alive) setCommunity((c) => (c?.id === snapshotId ? full : c));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [snapshotId, offline]);
   const [multi, setMulti] = useState<Multireddit | null>(null);
   const [group, setGroup] = useState<FeedGroup | null>(null);
   const [mode, setMode] = useState<FeedMode>(defaultFeed);
 
-  // Bumped by every feed selection, so a slow favorite hydration can tell
-  // the user has picked something else since and drop its late result.
-  const selectionSeq = useRef(0);
   const selectCommunity = useCallback(
     (sel: Community | null | "subscribed") => {
-      selectionSeq.current += 1;
       setGroup(null); // community/subscribed selection clears any active group
       setMulti(null);
       if (sel === "subscribed") {
@@ -70,48 +99,33 @@ export function useFeedSelection({
   );
 
   const selectMulti = useCallback((m: Multireddit) => {
-    selectionSeq.current += 1;
     setCommunity(null);
     setGroup(null);
     setMulti(m);
   }, []);
 
-  // A pinned/frequent community you don't follow: hydrate the snapshot into a
-  // full Community (capabilities, subscription state) on its own instance
-  // (D10). Offline or on failure, fall back to the snapshot so it still opens.
+  // A pinned/frequent community you don't follow (D10): the drawer closes on
+  // it at once; the effect above fills in what the pin doesn't store.
   const selectFavorite = useCallback(
-    (f: CommunityVisit) => {
-      const snapshot = {
-        id: f.id,
-        source: f.source,
-        instance: f.instance,
-        name: f.name,
-        handle: f.handle,
-        icon: f.icon,
-      } as unknown as Community;
-      if (isOffline()) {
-        selectCommunity(snapshot);
-        return;
-      }
-      const seq = ++selectionSeq.current;
-      void resolveCommunityRef(adapterForEntity, snapshot).then((full) => {
-        // Picked another feed meanwhile? Don't yank them back here.
-        if (selectionSeq.current !== seq) return;
-        selectCommunity(full ?? snapshot);
-      });
-    },
-    [adapterForEntity, selectCommunity],
+    (f: CommunityVisit) =>
+      selectCommunity(
+        openableCommunity({
+          id: f.id as JanusId,
+          name: f.name,
+          handle: f.handle,
+          icon: f.icon,
+        }),
+      ),
+    [selectCommunity],
   );
 
   const selectGroup = useCallback((g: FeedGroup) => {
-    selectionSeq.current += 1;
     setCommunity(null);
     setMulti(null);
     setGroup(g);
   }, []);
 
   const selectScope = useCallback((m: FeedMode) => {
-    selectionSeq.current += 1;
     setCommunity(null);
     setGroup(null);
     setMulti(null);

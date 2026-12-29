@@ -704,9 +704,6 @@ function CommunityDrawerImpl({
     }
     void resolveCommunityRef(adapterForEntity, {
       id: row.id as JanusId,
-      name: row.name,
-      handle: row.handle,
-      icon: row.icon,
     }).then((resolved) => {
       if (resolved) choose(() => onOpenAbout(resolved));
       else

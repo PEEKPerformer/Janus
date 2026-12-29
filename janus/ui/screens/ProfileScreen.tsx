@@ -125,7 +125,7 @@ export function ProfileScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { userId, source, handle } = route.params;
   const { adapterForEntity, requestLogin } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const pushCommunity = usePushCommunity(navigation);
   // W2: the account that owns this user id (its instance), not whichever
   // Lemmy account happens to be focused — Lemmy user ids are per-instance.
   const instance = parseId(userId).instance;

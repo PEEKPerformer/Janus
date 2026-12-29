@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { track } from "../../../app/analytics";
 import { emitSubscriptionChanged } from "../../../app/subscriptionEvents";
+import { isCommunitySnapshot } from "../../communityNav";
 import { showToast } from "../../components/Toast";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
@@ -27,7 +28,11 @@ export function useCommunityFollow(
   useEffect(() => {
     setFollowing(community?.subscription === "subscribed");
   }, [community?.id, community?.subscription]);
-  const canFollow = !!community && !communityAdapter!.account.isGuest;
+  // Not while it's unknown whether you already follow it.
+  const canFollow =
+    !!community &&
+    !isCommunitySnapshot(community) &&
+    !communityAdapter!.account.isGuest;
   const toggleFollow = async () => {
     if (!community || followBusy.current) return;
     followBusy.current = true;

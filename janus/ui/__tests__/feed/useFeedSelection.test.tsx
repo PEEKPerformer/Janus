@@ -3,11 +3,18 @@ import { act, renderHook } from "@testing-library/react-native";
 import { useFeedSelection } from "../../screens/feed/useFeedSelection";
 import { useFeedSource } from "../../screens/feed/useFeedSource";
 import { __resetOffline, __setOffline } from "../../../app/offline";
+import {
+  backfillCommunityNsfw,
+  recordCommunityVisit,
+} from "../../../app/communityAffinity";
+import { cachedCommunity } from "../../../app/communityAbout";
+import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
 import { makeMockAdapter } from "../testUtils";
 import type { Community, Multireddit } from "../../../core/model";
 
 jest.mock("../../../app/communityAffinity", () => ({
   recordCommunityVisit: jest.fn(async () => {}),
+  backfillCommunityNsfw: jest.fn(async () => 0),
 }));
 
 const fav = {
@@ -22,7 +29,12 @@ const fav = {
 function gated() {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const full = { ...fav, subscriberCount: 5 } as Community;
+  const full = {
+    ...fav,
+    subscriberCount: 5,
+    subscription: "subscribed",
+    isNSFW: true,
+  } as Community;
   const getCommunity = jest.fn(async () => {
     await gate;
     return full;
@@ -31,7 +43,11 @@ function gated() {
   return { adapterForEntity: () => adapter, release, full, getCommunity };
 }
 
-afterEach(() => __resetOffline());
+afterEach(() => {
+  __resetOffline();
+  COMMUNITY_ABOUT_CACHE.removeWhere(() => true);
+  jest.clearAllMocks();
+});
 
 describe("useFeedSelection", () => {
   it("starts on the route's community and the default mode", () => {
@@ -44,6 +60,58 @@ describe("useFeedSelection", () => {
     );
     expect(result.current.community).toBe(fav);
     expect(result.current.mode).toBe("subscribed");
+  });
+
+  it("a tapped name opens at once and fills in when the lookup lands", async () => {
+    const g = gated();
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: fav,
+        defaultFeed: "all",
+        adapterForEntity: g.adapterForEntity as any,
+      }),
+    );
+    expect(result.current.community).toBe(fav);
+    await act(async () => g.release());
+    expect(result.current.community).toBe(g.full);
+    expect(g.getCommunity).toHaveBeenCalledTimes(1);
+    // One visit; what it couldn't say about NSFW is filled in after.
+    expect(recordCommunityVisit).toHaveBeenCalledTimes(1);
+    expect(backfillCommunityNsfw).toHaveBeenCalledWith([g.full]);
+    // The next tap on it doesn't ask again.
+    expect(cachedCommunity(fav.id)).toEqual(g.full);
+  });
+
+  it("a failed lookup keeps the community open", async () => {
+    const getCommunity = jest.fn(async () => {
+      throw new Error("refused");
+    });
+    const adapter = makeMockAdapter("lemmy", { getCommunity } as any);
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: fav,
+        defaultFeed: "all",
+        adapterForEntity: () => adapter,
+      }),
+    );
+    await act(async () => {});
+    expect(getCommunity).toHaveBeenCalledTimes(1);
+    expect(result.current.community).toBe(fav);
+  });
+
+  it("a favorite is selected right away, before its lookup", async () => {
+    const g = gated();
+    const { result } = renderHook(() =>
+      useFeedSelection({
+        routeCommunity: null,
+        defaultFeed: "all",
+        adapterForEntity: g.adapterForEntity as any,
+      }),
+    );
+    act(() => result.current.selectFavorite(fav));
+    expect(result.current.community).toMatchObject({ id: fav.id });
+    await act(async () => g.release());
+    expect(result.current.community).toBe(g.full);
   });
 
   it("a favorite that resolves after another pick is dropped", async () => {
@@ -62,7 +130,7 @@ describe("useFeedSelection", () => {
     expect(result.current.mode).toBe("local");
   });
 
-  it("clearCommunity doesn't bump the sequence: a pending favorite still lands", async () => {
+  it("a lookup that lands after clearCommunity doesn't bring it back", async () => {
     const g = gated();
     const { result } = renderHook(() =>
       useFeedSelection({
@@ -74,7 +142,7 @@ describe("useFeedSelection", () => {
     act(() => result.current.selectFavorite(fav));
     act(() => result.current.clearCommunity());
     await act(async () => g.release());
-    expect(result.current.community).toBe(g.full);
+    expect(result.current.community).toBeNull();
   });
 
   it("offline opens the snapshot without hydrating", () => {

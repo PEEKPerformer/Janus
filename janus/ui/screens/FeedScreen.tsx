@@ -220,7 +220,6 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // One handler object for every row, created once (memo'd rows hold, X7).
   const rowActions = useFeedRowActions({
     navigation,
-    adapterForEntity,
     community,
     openPost,
     swipeVotePost: votes.swipeVotePost,

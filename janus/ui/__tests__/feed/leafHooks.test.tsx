@@ -71,6 +71,14 @@ describe("useCommunityFollow", () => {
     expect(none.result.current.canFollow).toBe(false);
   });
 
+  it("offers nothing until it's known whether you already follow it", () => {
+    const { subscription: _s, ...snapshot } = community;
+    const { result } = renderHook(() =>
+      useCommunityFollow(snapshot as Community, signedIn()),
+    );
+    expect(result.current.canFollow).toBe(false);
+  });
+
   it("seeds from the community's subscription and follows optimistically, once", async () => {
     let release!: () => void;
     const setSubscription = jest.fn(

@@ -70,19 +70,17 @@ describe("FeedScreen — drawer selection races", () => {
         handle: "technology",
       } as any),
     );
+    // It's on screen already; its lookup is what's still running.
+    expect(mockDrawer.props!.currentCommunityId).toBe(tech.id);
     act(() => mockDrawer.props!.onSelectScope("all"));
     await act(async () => release());
     await act(async () => {});
 
     expect(getCommunity).toHaveBeenCalledTimes(1);
     expect(mockDrawer.props!.currentCommunityId).toBeUndefined();
-    expect(getFeed).not.toHaveBeenCalledWith(
-      expect.objectContaining({ communityId: tech.id }),
-      expect.anything(),
-    );
   });
 
-  it("a favorite with no competing selection still opens once hydrated", async () => {
+  it("a favorite opens at once and stays open once hydrated", async () => {
     const tech = {
       id: "lemmy:lemmy.world:community:7",
       source: "lemmy",

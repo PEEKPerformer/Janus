@@ -52,7 +52,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const pushCommunity = usePushCommunity(navigation);
   const ctx: WatchAdapters = {
     reddit: adapters.reddit,
     lemmy: adapters.lemmy,
