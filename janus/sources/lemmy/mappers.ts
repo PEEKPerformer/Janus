@@ -276,6 +276,8 @@ export function mapLemmyPost(
 ): Post {
   const post = pv.post;
   const { media, thumbnail, externalLink } = postMedia(post, pv.image_details);
+  const ups = pv.counts?.upvotes ?? 0;
+  const votes = ups + (pv.counts?.downvotes ?? 0);
   return {
     id: lid(instance, "post", post.id),
     dedupKey: dedupKey(post.ap_id),
@@ -288,6 +290,7 @@ export function mapLemmyPost(
     editedAt: post.updated ? lemmyTime(post.updated) : undefined,
     score: pv.counts?.score ?? 0,
     scoreHidden: false, // Lemmy has no hide-score
+    upvoteRatio: votes > 0 ? ups / votes : undefined,
     userVote: toVote(pv.my_vote),
     commentCount: pv.counts?.comments ?? 0,
     saved: !!pv.saved,

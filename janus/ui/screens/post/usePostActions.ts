@@ -45,7 +45,7 @@ export function usePostActions({
   archived: boolean;
   /** In the split-view pane: deleting doesn't pop the navigator (T13). */
   embedded: boolean;
-  requestLogin: (s: SourceKind, instance?: string) => void;
+  requestLogin: (s: SourceKind) => void;
   /** Called after a successful delete when not embedded (navigation pop). */
   onDeleted: () => void;
 }) {
@@ -60,7 +60,7 @@ export function usePostActions({
     async (next: Vote) => {
       // Known-anonymous: skip the optimistic flip-and-revert glitch entirely.
       if (guest) {
-        toastSignIn("Sign in to vote", post, requestLogin);
+        toastSignIn("Sign in to vote", post.source, requestLogin);
         return;
       }
       if (archived) {
@@ -77,7 +77,7 @@ export function usePostActions({
         );
       else if (outcome.status === "failed") {
         if (outcome.error instanceof NotAuthenticatedError)
-          toastSignIn("Sign in to vote", post, requestLogin);
+          toastSignIn("Sign in to vote", post.source, requestLogin);
         else toastFailed("Couldn't vote — try again");
       }
     },
@@ -87,7 +87,7 @@ export function usePostActions({
   const onToggleSave = useCallback(async () => {
     if (savingRef.current) return;
     if (guest) {
-      toastSignIn("Sign in to save", post, requestLogin);
+      toastSignIn("Sign in to save", post.source, requestLogin);
       return;
     }
     savingRef.current = true;
@@ -99,7 +99,7 @@ export function usePostActions({
     else if (outcome.status === "offline") toastSaveNeedsNetwork();
     else if (outcome.status === "failed") {
       if (outcome.error instanceof NotAuthenticatedError)
-        toastSignIn("Sign in to save", post, requestLogin);
+        toastSignIn("Sign in to save", post.source, requestLogin);
       else toastFailed("Couldn't save — try again");
     }
   }, [guest, saved, adapter, post, requestLogin]);

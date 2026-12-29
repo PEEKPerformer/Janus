@@ -450,6 +450,75 @@ describe("FeedScreen — integration wiring", () => {
     expect(liveSettings.defaultFeedView).toBe("list");
   });
 
+  describe("a swipe back out of a pushed community", () => {
+    // Its own: the tests above leave a view remembered for `tech`.
+    const pushed = {
+      ...tech,
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "community",
+        nativeId: "swipeback",
+      }),
+    };
+    const open = async (
+      account: "guest" | "me",
+      settings?: Partial<JanusSettings>,
+    ) => {
+      renderWithAdapters(
+        withSettings(
+          <FeedScreen
+            navigation={mockNavigation as any}
+            route={communityRoute(pushed) as any}
+          />,
+          settings,
+        ),
+        {
+          adapters: makeAdapters({
+            lemmy: {
+              ...(account === "me"
+                ? { account: signedInAccount("lemmy") as any }
+                : null),
+              getFeed: async () => ({ items: posts, nextCursor: undefined }),
+            },
+          }),
+          initialSource: "lemmy",
+        },
+      );
+      await screen.findByTestId("feed-more");
+      await settle();
+    };
+    const fromAnywhere = () =>
+      mockNavigation.setOptions.mock.lastCall?.[0].fullScreenGestureEnabled;
+
+    it("starts at the edge where rows swipe to the right", async () => {
+      await open("me");
+      expect(fromAnywhere()).toBe(false);
+    });
+
+    it("starts anywhere for a guest, whose rows don't swipe", async () => {
+      await open("guest");
+      expect(fromAnywhere()).toBe(true);
+    });
+
+    it("starts anywhere in the gallery, and follows a change of view", async () => {
+      await open("me", { defaultFeedView: "gallery" });
+      expect(fromAnywhere()).toBe(true);
+      fireEvent.press(screen.getByTestId("feed-more"));
+      fireEvent.press(await screen.findByText("Cards"));
+      await waitFor(() => expect(fromAnywhere()).toBe(false));
+    });
+
+    it("isn't the root feed's to say", async () => {
+      renderWithAdapters(withSettings(<FeedScreen {...feedProps} />), {
+        adapters: lemmyFeed(),
+        initialSource: "lemmy",
+      });
+      await screen.findByText("A local image post");
+      expect(mockNavigation.setOptions).not.toHaveBeenCalled();
+    });
+  });
+
   it("the density toggle writes the live postLayout setting", async () => {
     renderWithAdapters(
       withSettings(<FeedScreen {...feedProps} />, { postLayout: "compact" }),

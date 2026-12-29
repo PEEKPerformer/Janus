@@ -64,6 +64,7 @@ import { SettingsProvider, useSettings } from "./SettingsContext";
 import { useAppliedAppearance, useSystemScheme } from "./systemScheme";
 import { releaseSplash } from "./launchSplash";
 import { setImageViewerOpener } from "./imageViewer";
+import { swipeSides } from "./swipeVote";
 import { trackScreen } from "../app/analytics";
 import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
 import {
@@ -396,6 +397,17 @@ function NavShell() {
     }),
     [colors],
   );
+  // Since iOS 26 a swipe back starts anywhere on the screen, not just at its
+  // edge, and it claims the drag before a row does: react-native-screens only
+  // makes it wait for a list that scrolls sideways. Where rows act on a swipe
+  // to the right (vote, mark as read), back stays at the edge, which the rows
+  // leave free. With those swipes set to nothing, it's from anywhere again
+  // (and in a community whose rows don't swipe: feed/useSwipeBack.ts).
+  const { settings } = useSettings();
+  const rowScreen = (swipesRight: boolean) => ({
+    headerShown: false,
+    fullScreenGestureEnabled: !swipesRight,
+  });
   // Live iOS Dynamic Type changes (Settings → Text Size while Janus is open):
   // Fabric re-measures text natively, but React's next commit clones its own
   // stale, already-measured shadow nodes for every subtree whose props didn't
@@ -448,12 +460,12 @@ function NavShell() {
         <Stack.Screen
           name="Community"
           component={FeedScreen}
-          options={{ headerShown: false }}
+          options={rowScreen(swipeSides(settings.swipe).right)}
         />
         <Stack.Screen
           name="Post"
           component={PostScreen}
-          options={{ headerShown: false }}
+          options={rowScreen(swipeSides(settings.commentSwipe).right)}
         />
         <Stack.Screen
           name="Profile"
@@ -473,7 +485,7 @@ function NavShell() {
         <Stack.Screen
           name="Inbox"
           component={InboxScreen}
-          options={{ headerShown: false }}
+          options={rowScreen(true)}
         />
         <Stack.Screen
           name="Messages"

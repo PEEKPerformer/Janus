@@ -51,6 +51,7 @@ jest.mock("react-native-reanimated", () => {
         fn(...args),
     runOnUI: (fn) => fn,
     interpolate: (x) => x,
+    interpolateColor: (_x, _from, to) => to[0],
     Extrapolation: { CLAMP: "clamp" },
     // react-native-gesture-handler's GestureDetector wires its callbacks through
     // these when reanimated is present; inert stubs keep it rendering in node.
@@ -130,6 +131,14 @@ jest.mock("expo-image", () => {
   Image.getCachePathAsync = jest.fn(async () => "/tmp/cache/img");
   return { Image };
 });
+
+// expo-glass-effect -> no Liquid Glass, so floating controls draw their plain
+// fallback (ui/components/Glass.tsx); Glass.test.tsx turns it on.
+jest.mock("expo-glass-effect", () => ({
+  GlassView: require("react-native").View,
+  isLiquidGlassAvailable: jest.fn(() => false),
+  isGlassEffectAPIAvailable: jest.fn(() => false),
+}));
 
 // expo-video -> VideoView is a View; useVideoPlayer returns a stub player,
 // one per hook instance and source (like the real hook), with the setup

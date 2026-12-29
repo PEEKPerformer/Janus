@@ -59,6 +59,7 @@ export function mapPost(child: any): Post {
     editedAt: data.edited ? data.edited * 1000 : undefined,
     score: data.ups ?? 0,
     scoreHidden: !!data.score_hidden,
+    upvoteRatio: data.upvote_ratio ?? undefined,
     userVote: S.voteFromLikes(data.likes),
     commentCount: data.num_comments ?? 0,
     saved: !!data.saved,

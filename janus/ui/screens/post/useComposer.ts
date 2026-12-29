@@ -58,7 +58,7 @@ export function useComposer({
   adapter: SourceAdapter;
   /** Why replies are closed ("This thread is locked"), or null if open. */
   replyBlockedReason: string | null;
-  requestLogin: (s: SourceKind, instance?: string) => void;
+  requestLogin: (s: SourceKind) => void;
   /** A reply landed: merge it into the thread, scroll to + flash it (W32). */
   onPosted: (created: Comment) => void;
   onEditedComment: (id: JanusId, body: RichText) => void;
@@ -77,7 +77,7 @@ export function useComposer({
         return;
       }
       if (guest) {
-        toastSignIn("Sign in to comment", post, requestLogin);
+        toastSignIn("Sign in to comment", post.source, requestLogin);
         return;
       }
       const targetId = target?.id ?? post.id;
@@ -207,7 +207,7 @@ export function useComposer({
     errorAction: error?.signIn
       ? {
           label: "Sign in",
-          onPress: () => requestLogin(post.source, post.instance),
+          onPress: () => requestLogin(post.source),
         }
       : undefined,
     startReply,

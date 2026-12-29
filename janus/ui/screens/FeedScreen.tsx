@@ -28,6 +28,7 @@ import { useSplitDetail } from "./feed/useSplitDetail";
 import { useFeedSidebar } from "./feed/useFeedSidebar";
 import { useFeedSort } from "./feed/useFeedSort";
 import { useFeedViewMode } from "./feed/useFeedViewMode";
+import { useSwipeBack } from "./feed/useSwipeBack";
 import { useFeedData } from "./feed/useFeedData";
 import {
   useFeedCacheSync,
@@ -141,6 +142,13 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     defaultFeedView: settings.defaultFeedView,
     homeFeedView: settings.homeFeedView,
     set,
+  });
+  useSwipeBack({
+    navigation,
+    hasBack: caps.hasBack,
+    viewMode: view.viewMode,
+    communityAdapter,
+    swipe: settings.swipe,
   });
   // Opening a post: the iPad detail pane, or a pushed Post screen. The grid
   // takes the whole width, so gallery mode pushes (I13).

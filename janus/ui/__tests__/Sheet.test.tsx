@@ -1,6 +1,12 @@
 import React from "react";
-import { Platform, StyleSheet, Text } from "react-native";
-import { render, fireEvent, screen } from "@testing-library/react-native";
+import { Platform, ScrollView, StyleSheet, Text } from "react-native";
+import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import * as Reanimated from "react-native-reanimated";
 import { Sheet } from "../components/Sheet";
 
 describe("Sheet", () => {
@@ -164,6 +170,167 @@ describe("Sheet", () => {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();
+  });
+
+  it("a drag down closes it; one the system cuts short doesn't", () => {
+    const onClose = jest.fn();
+    render(
+      <Sheet visible onClose={onClose}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    const drag = (state: typeof State.END | typeof State.CANCELLED) =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("sheet-drag"), [
+          { state: State.BEGAN, translationY: 0 },
+          { state: State.ACTIVE, translationY: 160, velocityY: 0 },
+          { translationY: 160, velocityY: 0 },
+          { state, translationY: 160, velocityY: 0 },
+        ]),
+      );
+    drag(State.CANCELLED);
+    expect(onClose).not.toHaveBeenCalled();
+    drag(State.END);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a long one closes when its content is pulled past the top", () => {
+    const onClose = jest.fn();
+    render(
+      <Sheet visible onClose={onClose}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    const letGoAt = (y: number) =>
+      fireEvent(screen.UNSAFE_getByType(ScrollView), "scrollEndDrag", {
+        nativeEvent: { contentOffset: { x: 0, y } },
+      });
+    letGoAt(400);
+    letGoAt(-20);
+    expect(onClose).not.toHaveBeenCalled();
+    letGoAt(-80);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("rises from its own height, not from wherever a taller one would start", () => {
+    // Shared values that persist and remember what they were set to.
+    const set: unknown[] = [];
+    const shared = jest
+      .spyOn(Reanimated, "useSharedValue")
+      .mockImplementation(((init: unknown) => {
+        const box = React.useRef<{ value: unknown } | null>(null);
+        if (!box.current) {
+          let now = init;
+          box.current = {
+            get value() {
+              return now;
+            },
+            set value(v) {
+              now = v;
+              set.push(v);
+            },
+          };
+        }
+        return box.current;
+      }) as never);
+    render(
+      <Sheet visible onClose={() => {}} testID="sheet">
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    set.length = 0;
+    const layout = (height: number) =>
+      fireEvent(screen.getByTestId("sheet"), "layout", {
+        nativeEvent: { layout: { height } },
+      });
+    layout(240);
+    // Its height noted, put at its own edge, then in.
+    expect(set).toEqual([240, 240, 0]);
+    // Growing while it's open doesn't send it out and in again.
+    set.length = 0;
+    layout(300);
+    expect(set).toEqual([300]);
+    shared.mockRestore();
+  });
+
+  describe("where a slide in starts", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    /** Shared values that persist, and how far down each spring began. */
+    function watchSprings() {
+      const starts: number[] = [];
+      let down = () => NaN;
+      jest
+        .spyOn(Reanimated, "useSharedValue")
+        .mockImplementation(
+          ((init: unknown) => React.useRef({ value: init }).current) as never,
+        );
+      jest.spyOn(Reanimated, "useAnimatedStyle").mockImplementation(((
+        fn: () => { transform?: { translateY: number }[] },
+      ) => {
+        if (fn().transform) down = () => fn().transform![0].translateY;
+        return {};
+      }) as never);
+      jest.spyOn(Reanimated, "withSpring").mockImplementation(((
+        to: unknown,
+      ) => {
+        starts.push(down());
+        return to;
+      }) as never);
+      return starts;
+    }
+    const layout = (height: number) =>
+      screen
+        .getByTestId("sheet")
+        .props.onLayout({ nativeEvent: { layout: { height } } });
+    const sheet = (visible: boolean, body: React.ReactNode = null) => (
+      <Sheet visible={visible} onClose={() => {}} testID="sheet">
+        {body}
+      </Sheet>
+    );
+
+    it("one that comes back longer starts below its new height, not its old one", () => {
+      const starts = watchSprings();
+      const { rerender } = render(sheet(false));
+      rerender(sheet(true));
+      layout(200);
+      expect(starts.at(-1)).toBe(200);
+      rerender(sheet(false));
+      starts.length = 0;
+      rerender(sheet(true));
+      layout(400);
+      expect(starts.at(-1)).toBe(400);
+      expect(Math.min(...starts)).toBe(400);
+    });
+
+    it("laid out the moment it mounts, it still opens only once", () => {
+      const starts = watchSprings();
+      // Fires before the sheet's own effects have run for this commit.
+      const LaidOutAtOnce = () => {
+        React.useLayoutEffect(() => layout(240), []);
+        return null;
+      };
+      const { rerender } = render(sheet(false));
+      rerender(sheet(true, <LaidOutAtOnce />));
+      starts.length = 0;
+      // The keyboard's spacer, or content that has loaded.
+      layout(500);
+      expect(starts).toEqual([]);
+    });
+
+    it("called back on its way out, it turns around where it is", () => {
+      const starts = watchSprings();
+      // A slide out that hasn't finished: a third of the way there.
+      jest
+        .spyOn(Reanimated, "withTiming")
+        .mockImplementation(((to: number) => to / 3) as never);
+      const { rerender } = render(sheet(true));
+      layout(300);
+      rerender(sheet(false));
+      starts.length = 0;
+      rerender(sheet(true));
+      expect(starts).toEqual([100]);
+    });
   });
 
   describe("I6: iPad layout", () => {

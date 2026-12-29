@@ -1,15 +1,22 @@
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import type { Vote } from "../../../core/vote";
 import { useTheme } from "../../theme";
+import { SPRING } from "../../motion";
 import { compactNumber, spokenQuantity } from "../../format";
 import { VoteControl } from "../../components/VoteControl";
 import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
+import { PressableScale } from "../../components/PressableScale";
 
 /**
- * The post footer (T4): vote · comment count (opens the composer, or shows a
+ * The post footer (T4): vote · share of upvotes · comment count (opens the composer, or shows a
  * lock when replies are closed) · Save · Share. Everything else lives in the
  * nav bar's More menu.
  */
@@ -17,6 +24,7 @@ export function PostActionBar({
   score,
   vote,
   scoreHidden,
+  upvoteRatio,
   allowDownvote,
   canVote,
   commentCount,
@@ -33,6 +41,8 @@ export function PostActionBar({
   /** The vote is queued in the outbox (offline), not yet sent. */
   votePending?: boolean;
   scoreHidden: boolean;
+  /** 0–1, when known: "92%" after the score. */
+  upvoteRatio?: number;
   allowDownvote: boolean;
   /** False on archived threads (the vote control is hidden). */
   canVote: boolean;
@@ -46,6 +56,10 @@ export function PostActionBar({
   onShare: () => void;
 }) {
   const t = useTheme();
+  const upvoted =
+    scoreHidden || upvoteRatio === undefined
+      ? null
+      : Math.round(upvoteRatio * 100);
   return (
     <View
       style={[
@@ -78,7 +92,19 @@ export function PostActionBar({
           {scoreHidden ? "•" : `↑ ${compactNumber(score)}`}
         </JText>
       )}
-      <Pressable
+      {upvoted !== null ? (
+        <JText
+          variant="small"
+          tone="tertiary"
+          numberOfLines={1}
+          accessibilityLabel={`${upvoted} percent upvoted`}
+          testID="post-upvote-ratio"
+          style={{ marginLeft: t.spacing.xs, flexShrink: 1 }}
+        >
+          {upvoted}%
+        </JText>
+      ) : null}
+      <PressableScale
         onPress={onReply}
         testID="post-reply"
         accessibilityRole="button"
@@ -103,17 +129,9 @@ export function PostActionBar({
         <JText variant="meta" tone="secondary" style={{ marginLeft: 5 }}>
           {compactNumber(commentCount)}
         </JText>
-      </Pressable>
+      </PressableScale>
       <View style={styles.spacer} />
-      <IconButton
-        icon="bookmark-outline"
-        selectedIcon="bookmark"
-        selected={saved}
-        size="md"
-        tone="secondary"
-        label={saved ? "Remove from saved" : "Save post"}
-        onPress={onToggleSave}
-      />
+      <SaveButton saved={saved} onPress={onToggleSave} />
       <IconButton
         icon="share-outline"
         size="md"
@@ -123,6 +141,42 @@ export function PostActionBar({
         style={{ marginRight: -12 }}
       />
     </View>
+  );
+}
+
+/** The bookmark, with a tick and a small bounce as a save lands, like a vote. */
+function SaveButton({
+  saved,
+  onPress,
+}: {
+  saved: boolean;
+  onPress: () => void;
+}) {
+  const scale = useSharedValue(1);
+  const was = useRef(saved);
+  useEffect(() => {
+    if (saved && !was.current) {
+      scale.value = 1.4;
+      scale.value = withSpring(1, SPRING.playful);
+    }
+    was.current = saved;
+  }, [saved, scale]);
+  const bounce = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+  return (
+    <Animated.View style={bounce}>
+      <IconButton
+        icon="bookmark-outline"
+        selectedIcon="bookmark"
+        selected={saved}
+        size="md"
+        tone="secondary"
+        haptic="light"
+        label={saved ? "Remove from saved" : "Save post"}
+        onPress={onPress}
+      />
+    </Animated.View>
   );
 }
 

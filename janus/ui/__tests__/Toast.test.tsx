@@ -1,11 +1,18 @@
 import React from "react";
-import { Text } from "react-native";
+import { DeviceEventEmitter, StyleSheet, Text, View } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import * as Reanimated from "react-native-reanimated";
 import {
   ToastHost,
   ToastProvider,
   showToast,
   hideToast,
+  useToastsAbove,
 } from "../components/Toast";
 import { __setScreenReader } from "../a11y";
 import { playHaptic } from "../haptics";
@@ -107,6 +114,139 @@ describe("Toast", () => {
     act(() => expect(hideToast(working)).toBe(true));
     expect(screen.queryByText("Refreshing…")).toBeNull();
     act(() => expect(hideToast(working)).toBe(false));
+  });
+
+  describe("dragging it", () => {
+    const drag = (
+      translationY: number,
+      velocityY = 0,
+      end: typeof State.END | typeof State.CANCELLED = State.END,
+    ) =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("toast-drag"), [
+          { state: State.BEGAN, translationY: 0 },
+          { state: State.ACTIVE, translationY, velocityY },
+          { translationY, velocityY },
+          { state: end, translationY, velocityY },
+        ]),
+      );
+    const up = () => screen.queryByText("Link copied") !== null;
+    beforeEach(() => {
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() => showToast({ message: "Link copied", durationMs: 1000 }));
+    });
+
+    it("down, or a flick down, puts it away", () => {
+      drag(40);
+      expect(up()).toBe(false);
+      act(() => showToast({ message: "Link copied" }));
+      drag(10, 900);
+      expect(up()).toBe(false);
+    });
+
+    it("a finger resting on it keeps it up, for its time again after", () => {
+      // One report at a time: `fireGestureHandler` plays a gesture through to
+      // its end.
+      const { handlerTag } = getByGestureTestId("toast-drag");
+      const touch = (state: State, oldState: State) =>
+        act(() => {
+          DeviceEventEmitter.emit("onGestureHandlerStateChange", {
+            handlerTag,
+            state,
+            oldState,
+          });
+        });
+      act(() => jest.advanceTimersByTime(900));
+      touch(State.BEGAN, State.UNDETERMINED);
+      act(() => jest.advanceTimersByTime(5000));
+      expect(up()).toBe(true);
+      touch(State.FAILED, State.BEGAN);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      act(() => jest.advanceTimersByTime(200));
+      expect(up()).toBe(false);
+    });
+
+    it("a nudge, or a drag the system cuts short, leaves it up for its time again", () => {
+      act(() => jest.advanceTimersByTime(900));
+      drag(10);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      drag(60, 0, State.CANCELLED);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      act(() => jest.advanceTimersByTime(200));
+      expect(up()).toBe(false);
+    });
+  });
+
+  it("sits above the keyboard while that's up", () => {
+    const style = jest
+      .spyOn(Reanimated, "useAnimatedStyle")
+      .mockImplementation(((fn: () => object) => fn()) as never);
+    const keyboard = jest
+      .spyOn(
+        jest.requireMock("react-native-keyboard-controller"),
+        "useReanimatedKeyboardAnimation",
+      )
+      .mockReturnValue({ height: { value: -300 } } as never);
+    render(<ToastProvider>{null}</ToastProvider>);
+    act(() => showToast({ message: "Not sent" }));
+    const lifted = screen.UNSAFE_root.findAll((n: any) =>
+      JSON.stringify(n.props.style ?? null).includes('"translateY":-300'),
+    );
+    expect(lifted.length).toBeGreaterThan(0);
+    style.mockRestore();
+    keyboard.mockRestore();
+  });
+
+  describe("over a bar the screen keeps at the bottom", () => {
+    const Screen = ({ name, focused }: { name: string; focused: boolean }) => (
+      <View testID={name} onLayout={useToastsAbove(focused)} />
+    );
+    const layOut = (name: string, height: number) =>
+      fireEvent(screen.getByTestId(name), "layout", {
+        nativeEvent: { layout: { height } },
+      });
+    /** How far up the toast's layer starts (the insets are 0 here). */
+    const bottom = () =>
+      StyleSheet.flatten(screen.getByTestId("toast-layer").props.style).bottom;
+    const app = (screens: React.ReactNode) => (
+      <ToastProvider>{screens}</ToastProvider>
+    );
+
+    it("it sits above it, as tall as it gets", () => {
+      render(app(<Screen name="chat" focused />));
+      act(() => showToast({ message: "Not sent" }));
+      const alone = bottom();
+      layOut("chat", 90);
+      expect(bottom()).toBeGreaterThanOrEqual(90);
+      layOut("chat", 150);
+      expect(bottom()).toBeGreaterThanOrEqual(150);
+      screen.rerender(app(null));
+      expect(bottom()).toBe(alone);
+    });
+
+    it("only while that screen is in front", () => {
+      const { rerender } = render(app(<Screen name="chat" focused />));
+      act(() => showToast({ message: "Not sent" }));
+      const alone = bottom();
+      layOut("chat", 90);
+      rerender(app(<Screen name="chat" focused={false} />));
+      expect(bottom()).toBe(alone);
+      rerender(app(<Screen name="chat" focused />));
+      expect(bottom()).toBeGreaterThanOrEqual(90);
+    });
+
+    it("never in a modal's own layer, which covers the bar", () => {
+      const chat = <Screen key="chat" name="chat" focused />;
+      const { rerender } = render(app([chat]));
+      layOut("chat", 90);
+      // "Select text", say, over the conversation.
+      rerender(app([chat, <ToastHost key="modal" />]));
+      act(() => showToast({ message: "Copied" }));
+      expect(bottom()).toBeLessThan(90);
+    });
   });
 
   it("stops responding after the provider unmounts", () => {

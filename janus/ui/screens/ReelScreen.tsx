@@ -23,6 +23,7 @@ import Animated, {
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -440,6 +441,8 @@ export function ReelScreen({ route, navigation }: Props) {
         decelerationRate="fast"
       />
 
+      {/* The page is black in every theme. */}
+      <StatusBar style="light" animated />
       {/* Close — sits above every page. */}
       <IconButton
         icon="chevron-down"

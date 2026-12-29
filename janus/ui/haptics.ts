@@ -63,3 +63,26 @@ export function playHaptic(kind: Haptic, enabled = true): void {
     /* haptics unavailable — non-fatal */
   }
 }
+
+/**
+ * A long press's handler, with the tick that says it took and you can let go:
+ * until the menu arrives there's no other sign. Every row and card that opens
+ * something when held goes through this, so they all feel the same.
+ */
+export function held<A extends unknown[]>(
+  handler: (...args: A) => void,
+): (...args: A) => void;
+export function held<A extends unknown[]>(
+  handler: ((...args: A) => void) | undefined,
+): ((...args: A) => void) | undefined;
+export function held<A extends unknown[]>(
+  handler: ((...args: A) => void) | undefined,
+) {
+  return (
+    handler &&
+    ((...args: A) => {
+      playHaptic("medium");
+      handler(...args);
+    })
+  );
+}

@@ -379,6 +379,8 @@ export interface Post extends EntityBase {
   score: number;
   /** Reddit-only (score_hidden); always false on Lemmy. */
   scoreHidden: boolean;
+  /** How much of the voting is upvotes, 0–1; absent when nobody said. */
+  upvoteRatio?: number;
   userVote: Vote;
   commentCount: number;
   saved: boolean;
