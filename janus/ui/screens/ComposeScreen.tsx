@@ -713,6 +713,19 @@ export function ComposeScreen({ route, navigation }: Props) {
     if (!editPost || !active || !edits || !canSubmit) return;
     setSubmitting(true);
     setError(undefined);
+    const saved = (updated: Post, message: string) => {
+      postedRef.current = true;
+      void clearOwnDraft();
+      emitPostEdited(updated);
+      track("post_edited", { source: editPost.source });
+      showToast({
+        message,
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+      navigation.goBack();
+    };
     try {
       let updated: Post;
       if (active.editPost) updated = await active.editPost(edits);
@@ -724,18 +737,31 @@ export function ComposeScreen({ route, navigation }: Props) {
             ? r
             : { ...editPost, body: { markdown: bodyText, text: bodyText } };
       }
-      postedRef.current = true;
-      void clearOwnDraft();
-      emitPostEdited(updated);
-      track("post_edited", { source: editPost.source });
-      showToast({
-        message: "Post updated",
-        icon: "checkmark-circle",
-        tone: "success",
-        haptic: "success",
-      });
-      navigation.goBack();
+      saved(updated, "Post updated");
     } catch (e) {
+      if (e instanceof SubmissionPendingError) {
+        // It was saved, only not read back: what was typed stands in for it.
+        const { title: newTitle, markdown } = edits;
+        saved(
+          {
+            ...editPost,
+            title: newTitle ?? editPost.title,
+            body:
+              markdown === undefined
+                ? editPost.body
+                : {
+                    markdown,
+                    text:
+                      active.redrawBody?.(markdown, [editPost.body]) ??
+                      markdown,
+                  },
+            isNSFW: edits.nsfw ?? editPost.isNSFW,
+            isSpoiler: edits.spoiler ?? editPost.isSpoiler,
+          },
+          e.message,
+        );
+        return;
+      }
       trackError("submit", e);
       setError(
         writeErrorInfo(e, {

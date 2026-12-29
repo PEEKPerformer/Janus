@@ -18,7 +18,7 @@ import {
 import { mapLemmyPost, mapLemmyCommunity } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { buildId } from "../../core/ids";
-import type { AccountRef } from "../../core/adapter";
+import { SubmissionPendingError, type AccountRef } from "../../core/adapter";
 import type { Community, Post } from "../../core/model";
 import { listPostDrafts, savePostDraft } from "../../app/drafts";
 import { onPostEdited } from "../postEdits";
@@ -249,6 +249,37 @@ describe("ComposeScreen edit mode (W33)", () => {
     fireEvent.press(screen.getByLabelText("Save changes"));
     expect(await screen.findByText(/save your edit/i)).toBeTruthy();
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it("saved but not read back is saved: it shows what was typed and closes", async () => {
+    const adapters = makeAdapters({
+      reddit: {
+        account: me("reddit"),
+        editPost: async () => {
+          throw new SubmissionPendingError(
+            "Saved. Reddit is slow to show the edit.",
+          );
+        },
+      },
+    });
+    const heard: Post[] = [];
+    const off = onPostEdited((p) => heard.push(p));
+    renderWithAdapters(<ComposeScreen {...editProps(redditPost)} />, {
+      adapters,
+    });
+    fireEvent.changeText(screen.getByLabelText("Post body"), "Rewritten");
+    fireEvent.press(screen.getByTestId("spoiler-toggle"));
+    fireEvent.press(screen.getByLabelText("Save changes"));
+    await waitFor(() => expect(mockNavigation.goBack).toHaveBeenCalled());
+    expect(heard).toEqual([
+      {
+        ...redditPost,
+        body: { markdown: "Rewritten", text: "Rewritten" },
+        isSpoiler: true,
+      },
+    ]);
+    expect(screen.queryByTestId("compose-error")).toBeNull();
+    off();
   });
 });
 

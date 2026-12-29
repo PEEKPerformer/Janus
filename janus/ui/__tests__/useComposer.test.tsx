@@ -6,6 +6,7 @@
  */
 import { act, renderHook } from "@testing-library/react-native";
 
+import { SubmissionPendingError } from "../../core/adapter";
 import { NetworkError } from "../../core/errors";
 import type { Comment, Post } from "../../core/model";
 import { useComposer } from "../screens/post/useComposer";
@@ -137,4 +138,44 @@ it("a refusal (4xx) keeps the usual error", async () => {
   });
   await submit(result);
   expect(result.current.error?.message).not.toMatch(/may have posted/);
+});
+
+it("an edit that was saved but not read back is saved, not a failure", async () => {
+  const adapter = makeMockAdapter("reddit", {
+    editContent: async () => {
+      throw new SubmissionPendingError(
+        "Saved. Reddit is slow to show the edit.",
+      );
+    },
+  } as any);
+  const onEditedComment = jest.fn();
+  const { result } = renderHook(() =>
+    useComposer({
+      post,
+      adapter,
+      replyBlockedReason: null,
+      requestLogin: jest.fn(),
+      onPosted: jest.fn(),
+      onEditedComment,
+      onEditedPost: jest.fn(),
+    }),
+  );
+  const id = "reddit:www.reddit.com:comment:t1_c";
+  act(() =>
+    result.current.startEditComment({ id } as Comment, { markdown: "before" }),
+  );
+  // Resolved, so the composer drops its draft.
+  expect(await submit(result)).toBeUndefined();
+  expect(onEditedComment).toHaveBeenCalledWith(id, {
+    markdown: "my reply",
+    text: "my reply",
+  });
+  expect(result.current.composer).toBeNull();
+  expect(result.current.error).toBeNull();
+  expect(showToast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: "Saved. Reddit is slow to show the edit.",
+      tone: "success",
+    }),
+  );
 });
