@@ -29,6 +29,10 @@ import {
   type RedditSwitchResult,
 } from "../app/AccountManager";
 import { setOutboxAccountResolver } from "../app/outbox";
+import {
+  setViewerAccountResolver,
+  viewerAccountsChanged,
+} from "../app/viewerPosts";
 import { loadGroupsStrict, type FeedGroup } from "../app/feedGroups";
 import { getFirstRun, updateFirstRun } from "../app/firstRun";
 import { reconcileStarterPicks } from "../app/firstRunFeed";
@@ -190,6 +194,16 @@ export function AdapterProvider({
     });
     return () => setOutboxAccountResolver(null);
   }, [manager]);
+
+  // Votes and saves are kept per account, so switching one shows its own.
+  useEffect(() => {
+    setViewerAccountResolver((postId) => {
+      const p = parseId(postId as JanusId);
+      return manager.get(adapterKey(p.source, p.instance))?.account.id ?? null;
+    });
+    return () => setViewerAccountResolver(null);
+  }, [manager]);
+  useEffect(() => viewerAccountsChanged(), [accountVersion]);
 
   const switchReddit = useCallback(
     async (idOrUsername: string) => {

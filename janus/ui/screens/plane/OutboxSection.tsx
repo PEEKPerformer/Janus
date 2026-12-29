@@ -6,11 +6,8 @@ import { ListRow } from "../../components/ListRow";
 import { IconButton } from "../../components/IconButton";
 import { outboxSubtitle, outboxTitle } from "../../planeCopy";
 import { getPackedPost } from "../../../app/offlinePack";
-import {
-  outboxEntryHeld,
-  removeOutboxEntry,
-  type OutboxEntry,
-} from "../../../app/outbox";
+import { outboxEntryHeld, type OutboxEntry } from "../../../app/outbox";
+import { discardOutboxEntry } from "../../../app/viewerPosts";
 import { useOptionalAdapters } from "../../AdapterContext";
 
 /**
@@ -78,7 +75,7 @@ export function OutboxSection({
               size="sm"
               tone="tertiary"
               label="Discard queued action"
-              onPress={() => removeOutboxEntry(entry.id)}
+              onPress={() => discardOutboxEntry(entry)}
             />
           }
         />

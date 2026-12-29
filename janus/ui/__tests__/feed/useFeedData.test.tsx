@@ -10,6 +10,7 @@ import { buildId } from "../../../core/ids";
 import type { FeedGroup } from "../../../app/feedGroups";
 import type { Post } from "../../../core/model";
 import type { SourceAdapter } from "../../../core/adapter";
+import { castPostVote, viewerStateOf } from "../../../app/viewerPosts";
 import { makeMockAdapter } from "../testUtils";
 
 /**
@@ -176,5 +177,27 @@ describe("useFeedSource + useFeedData — Reddit signed in, Lemmy guest", () => 
       }),
       expect.anything(),
     );
+  });
+});
+
+describe("useFeedData — votes changed elsewhere", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("a page fetched long after your vote corrects it", async () => {
+    const mine = { ...post("p1"), userVote: 0, score: 10, saved: false };
+    await castPostVote({ vote: async () => ({ userVote: 1 }) }, mine, 1);
+    const later = Date.now() + 10 * 60_000;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
+    const { manager, reddit, lemmy } = setup();
+    // Taken back on the website since.
+    lemmy.getFeed.mockImplementation(
+      async () =>
+        ({ items: [{ ...mine, score: 30 }], nextCursor: undefined }) as never,
+    );
+    const { result } = renderHook(() =>
+      useFeedData(input(manager, reddit, { activePool: [lemmy.a] })),
+    );
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(viewerStateOf(mine)).toMatchObject({ userVote: 0, score: 30 });
   });
 });

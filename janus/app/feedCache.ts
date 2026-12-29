@@ -146,9 +146,11 @@ export function patchCachedFeedPosts<T extends { id: string }>(
   key: string,
   patch: (item: T) => T,
 ): void {
-  FEED_CACHE.patch<CachedFeedPage<T>>(key, (page) =>
-    page && Array.isArray(page.items)
-      ? { ...page, items: page.items.map(patch) }
-      : page,
-  );
+  FEED_CACHE.patch<CachedFeedPage<T>>(key, (page) => {
+    if (!page || !Array.isArray(page.items)) return page;
+    const items = page.items.map(patch);
+    return items.some((p, i) => p !== page.items[i])
+      ? { ...page, items }
+      : page;
+  });
 }

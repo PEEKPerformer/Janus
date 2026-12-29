@@ -5,19 +5,11 @@ import type { SourceAdapter } from "../../../core/adapter";
 import type { Post } from "../../../core/model";
 import type { SourceKind } from "../../../core/ids";
 import { Vote } from "../../../core/vote";
-import {
-  NotAuthenticatedError,
-  isConnectivityError,
-} from "../../../core/errors";
+import { NotAuthenticatedError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
-import {
-  dropQueuedVote,
-  enqueueVote,
-  queuedVoteFor,
-} from "../../../app/outbox";
-import { useQueuedVote, withQueuedVote } from "../../outboxPending";
-import { noteUsage, noteVote } from "../../../app/usageStats";
-import { track } from "../../../app/analytics";
+import { castPostVote, setPostSaved } from "../../../app/viewerPosts";
+import { useQueuedVote } from "../../outboxPending";
+import { toastSaveNeedsNetwork, useViewerPost } from "../../postState";
 import {
   initReadLater,
   isReadLater,
@@ -34,7 +26,8 @@ import {
 } from "./feedback";
 
 /**
- * Post-level actions: optimistic vote and save, Read Later, share / copy /
+ * Post-level actions: vote and save (shared with every list through
+ * app/viewerPosts), Read Later, share / copy /
  * open-in-browser, report, delete. Every write goes through `adapter` — the
  * adapter that OWNS the post (W2), never the focused account.
  */
@@ -56,27 +49,15 @@ export function usePostActions({
   /** Called after a successful delete when not embedded (navigation pop). */
   onDeleted: () => void;
 }) {
-  // A vote queued offline (reopened thread) shows as cast, marked pending.
-  const [initialVote] = useState(
-    () =>
-      withQueuedVote(
-        { vote: post.userVote, score: post.score },
-        undefined,
-        queuedVoteFor(post.id),
-      ) ?? { vote: post.userVote, score: post.score },
-  );
-  const [vote, setVote] = useState<Vote>(initialVote.vote);
-  const [score, setScore] = useState<number>(initialVote.score);
+  // Yours, wherever you made them; one queued offline shows as cast.
+  const { userVote: vote, score, saved } = useViewerPost(post);
   const votePending = useQueuedVote(post.id) !== null;
-  const [saved, setSaved] = useState<boolean>(post.saved);
   const [postBody, setPostBody] = useState<string | undefined>(post.body.text);
-  const votingRef = useRef(false);
   const savingRef = useRef(false);
   const guest = adapter.account.isGuest;
 
   const onVote = useCallback(
     async (next: Vote) => {
-      if (votingRef.current) return;
       // Known-anonymous: skip the optimistic flip-and-revert glitch entirely.
       if (guest) {
         toastSignIn("Sign in to vote", post.source, requestLogin);
@@ -86,44 +67,21 @@ export function usePostActions({
         toastFailed("Archived — voting is closed");
         return;
       }
-      votingRef.current = true;
-      const prevVote = vote;
-      const prevScore = score;
-      setVote(next);
-      setScore(prevScore + (next - prevVote));
-      if (next !== 0 && next !== prevVote) {
-        noteVote(next);
-        track("vote", { source: post.source, target: "post", dir: next });
-      }
-      // Offline: keep the optimistic state, queue the vote for landing.
-      if (isOffline()) {
-        enqueueVote(post.id, next, Date.now(), post.title);
-        toastQueued("Queued — sends when you're online");
-        votingRef.current = false;
-        return;
-      }
-      try {
-        await adapter.vote(post.id, next);
-        // Sent live: a vote queued earlier must not replay over this one.
-        dropQueuedVote(post.id);
-      } catch (e) {
-        // Transient connectivity (garage, tunnel): keep the optimistic state
-        // and queue it — the outbox sends on reconnect.
-        if (isConnectivityError(e)) {
-          enqueueVote(post.id, next, Date.now(), post.title);
-          toastQueued("Queued — sends when you're back");
-        } else {
-          setVote(prevVote);
-          setScore(prevScore);
-          if (e instanceof NotAuthenticatedError)
-            toastSignIn("Sign in to vote", post.source, requestLogin);
-          else toastFailed("Couldn't vote — try again");
-        }
-      } finally {
-        votingRef.current = false;
+      const wasOffline = isOffline();
+      const outcome = await castPostVote(adapter, post, next);
+      if (outcome.status === "queued")
+        toastQueued(
+          wasOffline
+            ? "Queued — sends when you're online"
+            : "Queued — sends when you're back",
+        );
+      else if (outcome.status === "failed") {
+        if (outcome.error instanceof NotAuthenticatedError)
+          toastSignIn("Sign in to vote", post.source, requestLogin);
+        else toastFailed("Couldn't vote — try again");
       }
     },
-    [guest, archived, vote, score, post.id, post.source, adapter, requestLogin],
+    [guest, archived, post, adapter, requestLogin],
   );
 
   const onToggleSave = useCallback(async () => {
@@ -134,20 +92,17 @@ export function usePostActions({
     }
     savingRef.current = true;
     const next = !saved;
-    setSaved(next);
-    if (next) noteUsage("saves");
-    try {
-      await adapter.save(post.id, next);
+    const outcome = await setPostSaved(adapter, post, next);
+    savingRef.current = false;
+    if (outcome.status === "sent")
       toastSuccess(next ? "Saved" : "Removed from saved");
-    } catch (e) {
-      setSaved(!next);
-      if (e instanceof NotAuthenticatedError)
+    else if (outcome.status === "offline") toastSaveNeedsNetwork();
+    else if (outcome.status === "failed") {
+      if (outcome.error instanceof NotAuthenticatedError)
         toastSignIn("Sign in to save", post.source, requestLogin);
       else toastFailed("Couldn't save — try again");
-    } finally {
-      savingRef.current = false;
     }
-  }, [guest, saved, adapter, post.id, post.source, requestLogin]);
+  }, [guest, saved, adapter, post, requestLogin]);
 
   // Read Later — local, account-free queue (works signed-out, both networks).
   const [queued, setQueued] = useState(false);

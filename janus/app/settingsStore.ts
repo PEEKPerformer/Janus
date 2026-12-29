@@ -145,8 +145,10 @@ export interface JanusSettings {
   historyFrequent: boolean;
   /** Keep NSFW threads out of History (and out of new-comment tracking). */
   excludeNsfwFromHistory: boolean;
-  /** Hide posts you've already opened. */
+  /** Leave read posts out of feeds (from the next refresh). */
   hideSeenPosts: boolean;
+  /** A post scrolled past the top of a feed counts as read. */
+  markReadOnScroll: boolean;
   /** Remember the last sort you used per community. */
   rememberCommunitySort: boolean;
   /** Start AutoModerator comments collapsed. */
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   historyFrequent: true,
   excludeNsfwFromHistory: false,
   hideSeenPosts: false,
+  markReadOnScroll: false,
   rememberCommunitySort: true,
   collapseAutoModerator: false,
   showCommentActionBar: false,
@@ -424,6 +427,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
         : false,
     hideSeenPosts:
       typeof o.hideSeenPosts === "boolean" ? o.hideSeenPosts : false,
+    markReadOnScroll:
+      typeof o.markReadOnScroll === "boolean" ? o.markReadOnScroll : false,
     rememberCommunitySort:
       typeof o.rememberCommunitySort === "boolean"
         ? o.rememberCommunitySort

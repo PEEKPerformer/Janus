@@ -18,7 +18,9 @@ import {
   type PackedItem,
 } from "../../app/offlinePack";
 import { enqueueVote, listOutbox } from "../../app/outbox";
+import { castPostVote, withViewerState } from "../../app/viewerPosts";
 import { FEED_CACHE } from "../../app/feedCache";
+import { NetworkError } from "../../core/errors";
 import { Vote } from "../../core/vote";
 import type { Post } from "../../core/model";
 import { mockNavigation, mockRoute, renderWithAdapters } from "./testUtils";
@@ -202,6 +204,28 @@ describe("PlaneModeScreen", () => {
       fireEvent.press(screen.getByLabelText("Discard queued action"));
       expect(listOutbox()).toHaveLength(0);
       expect(screen.queryByText("Upvote · Cats")).toBeNull();
+    });
+
+    it("discarding a queued vote takes it off the post", async () => {
+      const cats = {
+        id: "reddit:www.reddit.com:post:1",
+        source: "reddit",
+        title: "Cats",
+        userVote: Vote.None,
+        score: 10,
+        saved: false,
+      } as unknown as Post;
+      const offline = async () => {
+        throw new NetworkError("down");
+      };
+      await renderScreen();
+      await act(
+        async () => void (await castPostVote({ vote: offline }, cats, Vote.Up)),
+      );
+      expect(withViewerState(cats).userVote).toBe(Vote.Up);
+      fireEvent.press(screen.getByLabelText("Discard queued action"));
+      expect(listOutbox()).toHaveLength(0);
+      expect(withViewerState(cats)).toBe(cats);
     });
 
     it("deletes the pack without touching cached browsing data", async () => {

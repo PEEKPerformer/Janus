@@ -233,12 +233,10 @@ function PreviewCard({
 }) {
   const t = useTheme();
   const compact = layout === "compact";
-  // PostCard caps compact titles at 2 lines; say what's actually shown.
-  const lines = compact ? Math.min(2, titleLines) : titleLines;
   return (
     <View
       accessible
-      accessibilityLabel={`Preview: ${compact ? "compact" : "card"} layout, ${lines} title ${lines === 1 ? "line" : "lines"}`}
+      accessibilityLabel={`Preview: ${compact ? "compact" : "card"} layout, ${titleLines} title ${titleLines === 1 ? "line" : "lines"}`}
       pointerEvents="none"
       style={{
         backgroundColor: t.colors.bg,

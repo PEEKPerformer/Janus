@@ -223,6 +223,28 @@ export function onOutboxCommentSent(fn: (s: SentComment) => void): () => void {
   };
 }
 
+export interface SentVote {
+  /** The post or comment voted on. */
+  target: string;
+  vote: Vote;
+  /** The score with the vote in, when the server's answer said. */
+  score?: number;
+  /** Who it was queued (and sent) as; absent on entries with no account. */
+  accountId?: string;
+}
+const voteSentListeners = new Set<(s: SentVote) => void>();
+
+/**
+ * Hear about each queued vote as it sends. Like {@link onOutboxCommentSent},
+ * it fires before the entry leaves the outbox, so the vote never blinks out.
+ */
+export function onOutboxVoteSent(fn: (s: SentVote) => void): () => void {
+  voteSentListeners.add(fn);
+  return () => {
+    voteSentListeners.delete(fn);
+  };
+}
+
 /** Oldest first — the order they'll send in. */
 export function listOutbox(): OutboxEntry[] {
   return load().sort((a, b) => a.queuedAt - b.queuedAt);
@@ -396,7 +418,20 @@ export async function drainOutbox(
           continue;
         }
         if (entry.action.kind === "vote") {
-          await adapter.vote(entry.action.target as JanusId, entry.action.vote);
+          const { target, vote } = entry.action;
+          const res = await adapter.vote(target as JanusId, vote);
+          for (const l of [...voteSentListeners]) {
+            try {
+              l({
+                target,
+                vote,
+                score: res?.score,
+                accountId: entry.account?.id,
+              });
+            } catch {
+              /* a listener's problem, not the drain's */
+            }
+          }
         } else {
           const created = await adapter.submitComment({
             postId: entry.action.postId as JanusId,
@@ -412,7 +447,13 @@ export async function drainOutbox(
               }
             }
         }
-        removeOutboxEntry(entry.id);
+        // Voted the other way while this one was going out: that vote took
+        // its place in the outbox, and still has to be sent.
+        const replaced =
+          entry.action.kind === "vote" &&
+          (queuedVoteFor(entry.action.target) ?? entry.action.vote) !==
+            entry.action.vote;
+        if (!replaced) removeOutboxEntry(entry.id);
         sent++;
       } catch (e) {
         const entries = load();

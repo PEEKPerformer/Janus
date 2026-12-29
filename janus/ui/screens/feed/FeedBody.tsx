@@ -9,6 +9,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
+import { useSettings } from "../../SettingsContext";
 import { announce } from "../../a11y";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
@@ -27,6 +28,7 @@ import type { JanusId } from "../../../core/ids";
 import type { Community, Post } from "../../../core/model";
 import { errorWantsRedditSignIn, feedErrorCopy } from "./feedErrors";
 import { FeedRow, type FeedRowActions } from "./FeedRow";
+import { useMarkReadOnScroll } from "./useMarkReadOnScroll";
 import { GatedCommunityView } from "./GatedCommunityView";
 import { ConnectivityEmptyView } from "./ConnectivityEmptyView";
 import { isFeedConnectivityError } from "../../feedFailures";
@@ -351,9 +353,13 @@ export function FeedList({
   const readable = useReadableInsets();
   // "Your Janus": distance scrolled + posts that actually came into view.
   const odometer = useScrollOdometer("feed", onScroll);
+  const markPassed = useMarkReadOnScroll(
+    useSettings().settings.markReadOnScroll,
+  );
   const countSeen = useViewableCounter<FeedEntry>(
     (e) => e.post.id,
     (e) => notePostsSeen(e.post.source),
+    markPassed,
   );
   const lookAhead = useImageLookahead(rows.entries, rows.compact);
   const listRef = useRef<FlashListRef<FeedEntry>>(null);

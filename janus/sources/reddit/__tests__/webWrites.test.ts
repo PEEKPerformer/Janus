@@ -62,6 +62,15 @@ const gqlOk = (op: string) =>
     errors: [],
   });
 
+describe("a vote's result", () => {
+  it("has no score, since Reddit never answers with one (a 0 read as 0 points)", async () => {
+    const { adapter } = signedIn(() => ({}));
+    expect(
+      await adapter.vote(rid("post", "t3_abc") as JanusId, Vote.Up),
+    ).toEqual({ userVote: Vote.Up });
+  });
+});
+
 describe("classic writes: www, then oauth.reddit.com with the session's token_v2", () => {
   it("www carries reddit.com's own headers; a refusal goes to oauth with the bearer", async () => {
     const { adapter, calls } = signedIn((u) =>

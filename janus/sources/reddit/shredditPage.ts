@@ -840,6 +840,8 @@ function readPost(
   }
 
   const post = mapPost({ kind: "t3", data });
+  // Nothing in the markup says how you voted or whether you saved it.
+  post.ext = { ...post.ext, source: "reddit", viewerUnknown: true };
   // Complete when we found a body or the media we were looking for; a link
   // post is its link. (Title-only text posts land here too: the feed can't
   // tell "no body" from "body not sent".)

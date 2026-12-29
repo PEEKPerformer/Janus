@@ -8,7 +8,6 @@ import {
 import {
   __resetSeenPosts,
   clearSeenPosts,
-  flushSeen,
   initSeenPosts,
   isSeen,
   markSeen,
@@ -131,10 +130,10 @@ describe("clearSeenPosts (S23)", () => {
     await initSeenPosts();
     markSeen("a");
     markSeen("b");
-    await flushSeen();
     expect(seenCount()).toBe(2);
     await clearSeenPosts();
     expect(isSeen("a")).toBe(false);
+    __resetSeenPosts(); // a relaunch reads the disk again
     expect(seenCount()).toBe(0);
     expect(await SecureStore.getItemAsync("janus.seenPosts.v1")).toBeNull();
   });

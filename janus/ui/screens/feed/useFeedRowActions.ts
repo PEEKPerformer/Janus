@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 
 import { track } from "../../../app/analytics";
+import { markAllSeen } from "../../../app/seenPosts";
 import { usePushCommunity } from "../../communityNav";
 import type { Vote } from "../../../core/vote";
 import type { Community, Post } from "../../../core/model";
@@ -74,6 +75,7 @@ export function useFeedRowActions({
           companions: companions.length,
           cross_network: companions.some((c) => c.source !== post.source),
         });
+        markAllSeen([post, ...companions].map((p) => p.id));
         navigation.navigate("MergedDiscussion", {
           posts: [post, ...companions],
         });

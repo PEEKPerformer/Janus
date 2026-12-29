@@ -12,6 +12,8 @@ import {
 } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
 import { clearSeenPosts } from "../../../app/seenPosts";
+import { clearHiddenPosts, hiddenPostCount } from "../../../app/viewerPosts";
+import { useViewerPostsVersion } from "../../postState";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 import { FEED_MIXES, FEED_MODES, POST_SORTS, TIME_WINDOWS } from "./options";
 import type { DefaultScope } from "../../../app/settingsStore";
@@ -28,7 +30,7 @@ const DEFAULT_SCOPES: readonly ChoiceOption<DefaultScope>[] = [
 export function confirmClearSeen(onDone?: () => void): void {
   Alert.alert(
     "Clear read posts?",
-    "Posts you've already opened will show up in your feeds again.",
+    "Posts you've already read will look unread, and show up in your feeds again.",
     [
       { text: "Cancel", style: "cancel" },
       {
@@ -59,6 +61,8 @@ export function FeedPage({ navigation }: SettingsPageProps) {
   // Guests have no subscriptions: say what "Subscribed" does for them.
   const { accounts } = useAdapters();
   const guest = accounts.length === 0;
+  useViewerPostsVersion();
+  const hiddenPosts = hiddenPostCount();
   return (
     <SettingsPageLayout title="Feed" navigation={navigation}>
       <SettingsGroup
@@ -124,18 +128,40 @@ export function FeedPage({ navigation }: SettingsPageProps) {
         />
       </SettingsGroup>
 
-      <SettingsGroup header="Read posts">
+      <SettingsGroup header="Read and hidden posts">
         <ToggleRow
           label="Hide read posts"
-          hint="Remove posts you've already opened on the next refresh."
+          hint="Leave out posts you've opened, or whose picture or link you have, from the next refresh."
           value={settings.hideSeenPosts}
           onChange={(v) => set({ hideSeenPosts: v })}
+        />
+        <ToggleRow
+          label="Mark read as you scroll"
+          hint="In list layouts, a post you scroll past counts as read."
+          value={settings.markReadOnScroll}
+          onChange={(v) => set({ markReadOnScroll: v })}
         />
         <ActionRow
           title="Clear read posts"
           icon="refresh-outline"
           onPress={() => confirmClearSeen()}
           testID="clear-seen"
+        />
+        <ActionRow
+          title="Show hidden posts again"
+          subtitle="Posts you hid from a post's menu."
+          value={hiddenPosts ? String(hiddenPosts) : "None"}
+          icon="arrow-undo-outline"
+          disabled={!hiddenPosts}
+          onPress={() => {
+            clearHiddenPosts();
+            showToast({
+              message: "Hidden posts are back in your feeds",
+              icon: "checkmark-circle",
+              tone: "success",
+            });
+          }}
+          testID="clear-hidden"
         />
       </SettingsGroup>
     </SettingsPageLayout>

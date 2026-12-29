@@ -43,7 +43,6 @@ import {
 import { announce, useFocusWhen, useScreenReader } from "../a11y";
 import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
-import { applyVote } from "../swipeVote";
 import { playHaptic } from "../haptics";
 import { isMediaPost } from "../mediaSize";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
@@ -52,19 +51,24 @@ import {
   mergeReelList,
   reportReelActive,
   useReelSessionPosts,
-  type ReelVoteState,
 } from "../reelSession";
+import {
+  toggleSavePost,
+  useViewerPostsVersion,
+  voteOnPost,
+} from "../postState";
+import {
+  viewerStateOf as effective,
+  type PostViewerState,
+} from "../../app/viewerPosts";
 import { Vote } from "../../core/vote";
-import { isConnectivityError } from "../../core/errors";
-import { isOffline } from "../../app/offline";
-import { enqueueVote } from "../../app/outbox";
 import { markSeen } from "../../app/seenPosts";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
 import { JText } from "../components/JText";
 import { showToast, ToastHost } from "../components/Toast";
-import { noteUsage, noteVote } from "../../app/usageStats";
+import { noteUsage } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
@@ -166,8 +170,6 @@ export function scrubTime(
   return ((next % duration) + duration) % duration;
 }
 
-type VoteState = ReelVoteState;
-
 /**
  * TikTok-style media reel. Swipe UP/DOWN to move between posts, swipe LEFT/RIGHT
  * to page through a post's gallery, pinch or double-tap to zoom, pull down at
@@ -175,8 +177,8 @@ type VoteState = ReelVoteState;
  * just a {@link Post}.
  *
  * Opened with a `sessionId` (ui/reelSession.ts) it is a LIVE view of the feed:
- * it loads more near the end, reports the post it lands on (the grid scrolls
- * there, the post is marked seen), and pushes votes/saves back to the list.
+ * it loads more near the end and reports the post it lands on (the grid
+ * scrolls there, the post is marked seen).
  * Without one it pages over the `posts` snapshot in its params.
  *
  * Only the active page autoplays; off-screen pages are virtualized away by the
@@ -275,87 +277,24 @@ export function ReelScreen({ route, navigation }: Props) {
     // Mount only: the opening post.
   }, []);
 
-  // Optimistic vote/save overlay, keyed by post id (survives page recycling).
-  const [overlay, setOverlay] = useState<Record<string, VoteState>>({});
-  const overlayRef = useRef(overlay);
-  overlayRef.current = overlay;
-  const effective = (p: Post): VoteState =>
-    overlay[p.id] ?? { userVote: p.userVote, score: p.score, saved: p.saved };
+  // Your votes and saves, shared with the feed and the thread.
+  const viewerVersion = useViewerPostsVersion();
 
   const isGuest = (p: Post): boolean =>
     session?.isGuest?.(p) ?? !!adapterForEntity(p).account.isGuest;
   const allowDownvote = (p: Post): boolean =>
     session?.allowDownvote?.(p) ?? true;
 
-  /** Set (or clear, with null) the overlay and mirror it to the feed. */
-  const commit = (post: Post, next: VoteState | null) => {
-    setOverlay((o) => {
-      const copy = { ...o };
-      if (next) copy[post.id] = next;
-      else delete copy[post.id];
-      return copy;
-    });
-    session?.onVote?.(
-      post.id,
-      next ?? { userVote: post.userVote, score: post.score, saved: post.saved },
-    );
-  };
-
   const vote = (post: Post, target: Vote) => {
     if (isGuest(post)) return;
-    const cur = effective(post);
-    const voted = applyVote(
-      { userVote: cur.userVote, score: cur.score },
-      target,
-    );
     playHaptic("light");
-    commit(post, { ...voted, saved: cur.saved });
-    if (voted.userVote !== 0 && voted.userVote !== cur.userVote)
-      noteVote(voted.userVote);
-    // Offline / transient drop: keep the optimistic state, queue for landing.
-    if (isOffline()) {
-      enqueueVote(post.id, voted.userVote, Date.now(), post.title);
-      return;
-    }
-    adapterForEntity(post)
-      .vote(post.id, voted.userVote)
-      .then((res) =>
-        commit(post, {
-          userVote: res.userVote,
-          score: res.score,
-          saved: overlayRef.current[post.id]?.saved ?? cur.saved,
-        }),
-      )
-      .catch((e) => {
-        if (isConnectivityError(e)) {
-          enqueueVote(post.id, voted.userVote, Date.now(), post.title);
-          return;
-        }
-        commit(post, null);
-      });
+    void voteOnPost(adapterForEntity(post), post, target);
   };
 
   const save = (post: Post) => {
     if (isGuest(post)) return;
-    if (isOffline()) {
-      showToast({
-        message: "You're offline. Save this post when you're back online.",
-        tone: "warning",
-        icon: "cloud-offline-outline",
-      });
-      return;
-    }
-    const cur = effective(post);
-    const nextSaved = !cur.saved;
     playHaptic("light");
-    commit(post, { ...cur, saved: nextSaved });
-    if (nextSaved) noteUsage("saves");
-    adapterForEntity(post)
-      .save(post.id, nextSaved)
-      .catch(() => {
-        const now = overlayRef.current[post.id] ?? cur;
-        commit(post, { ...now, saved: cur.saved });
-      });
+    void toggleSavePost(adapterForEntity(post), post);
   };
 
   const odometer = useScrollOdometer("reel");
@@ -422,7 +361,7 @@ export function ReelScreen({ route, navigation }: Props) {
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ overlay, activeIndex, muted }}
+        extraData={{ viewerVersion, activeIndex, muted }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
@@ -499,7 +438,7 @@ function ReelPage({
   muted,
 }: {
   post: Post;
-  vote: VoteState;
+  vote: PostViewerState;
   active: boolean;
   height: number;
   initialMediaIndex: number;

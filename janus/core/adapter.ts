@@ -143,7 +143,11 @@ export interface RecoveredComment {
 }
 
 export interface VoteResult {
-  score: number;
+  /**
+   * The score after the vote, when the source's answer has one (Reddit's
+   * never does). Absent: keep the score already on screen.
+   */
+  score?: number;
   userVote: Vote;
 }
 

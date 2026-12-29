@@ -33,6 +33,7 @@ import {
 } from "../screens/settings/GroupDetailPage";
 import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
 import type { Community, Post } from "../../core/model";
+import { hidePosts, isPostHidden } from "../../app/viewerPosts";
 import type { SourceAdapter } from "../../core/adapter";
 import {
   loadHistoryRanking,
@@ -530,12 +531,50 @@ describe("Appearance", () => {
   });
 });
 
+describe("Appearance: title lines", () => {
+  it("+ adds a line to the preview in Compact too, past two", async () => {
+    await renderPage(<AppearancePage navigation={nav} />, {
+      settings: { postLayout: "compact", titleMaxLines: 2 },
+    });
+    const lines = () =>
+      screen.getByTestId("post-card-title", { includeHiddenElements: true })
+        .props.numberOfLines;
+    expect(lines()).toBe(2);
+    fireEvent.press(screen.getByLabelText("Increase Title lines"));
+    fireEvent.press(screen.getByLabelText("Increase Title lines"));
+    expect(current.titleMaxLines).toBe(4);
+    expect(lines()).toBe(4);
+    expect(
+      screen.getByLabelText("Preview: compact layout, 4 title lines"),
+    ).toBeTruthy();
+  });
+});
+
 describe("Feed", () => {
   it("explains Start on: Subscribed to a guest", async () => {
     await renderPage(<FeedPage navigation={nav} />);
     expect(
       screen.getByText(/browsing as a guest, so this opens All/),
     ).toBeTruthy();
+  });
+
+  it("Mark read as you scroll is off until you turn it on", async () => {
+    await renderPage(<FeedPage navigation={nav} />);
+    const row = screen.getByRole("switch", { name: "Mark read as you scroll" });
+    expect(current.markReadOnScroll).toBe(false);
+    fireEvent.press(row);
+    expect(current.markReadOnScroll).toBe(true);
+  });
+
+  it("brings hidden posts back", async () => {
+    hidePosts(["lemmy:lemmy.world:post:1"]);
+    await renderPage(<FeedPage navigation={nav} />);
+    const row = screen.getByTestId("clear-hidden");
+    fireEvent.press(row);
+    expect(isPostHidden("lemmy:lemmy.world:post:1")).toBe(false);
+    expect(
+      screen.getByTestId("clear-hidden").props.accessibilityState.disabled,
+    ).toBe(true);
   });
 
   it("labels launch-only defaults as such (S5)", async () => {

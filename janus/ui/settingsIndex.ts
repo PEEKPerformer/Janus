@@ -173,10 +173,22 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["seen", "opened", "viewed"],
   },
   {
+    id: "feed.markOnScroll",
+    label: "Mark read as you scroll",
+    page: "feed",
+    keywords: ["seen", "automatic", "scrolled past", "hide read"],
+  },
+  {
     id: "feed.clearSeen",
     label: "Clear read posts",
     page: "feed",
     keywords: ["reset", "seen", "opened"],
+  },
+  {
+    id: "feed.unhide",
+    label: "Show hidden posts again",
+    page: "feed",
+    keywords: ["unhide", "hide post", "restore", "reset"],
   },
   {
     id: "feed.crossposts",

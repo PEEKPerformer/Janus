@@ -36,6 +36,8 @@ export function InlineVideo({
   aspectRatio = 1.2,
   obscured = false,
   obscureLabel = "NSFW",
+  onStart,
+  onLongPress,
   autoplay = false,
   gif = false,
 }: {
@@ -45,6 +47,10 @@ export function InlineVideo({
   aspectRatio?: number;
   obscured?: boolean;
   obscureLabel?: string;
+  /** Tapped to play (never for a clip that starts by itself). */
+  onStart?: () => void;
+  /** The card's menu: this view takes the touch, so the card never hears it. */
+  onLongPress?: () => void;
   /** Start playing immediately (muted) instead of tap-to-play. */
   autoplay?: boolean;
   /** GIF semantics: muted loop, no transport bar, tap pauses/resumes. */
@@ -78,7 +84,12 @@ export function InlineVideo({
           { aspectRatio: ratio, borderRadius: t.radius.md },
         ]}
       >
-        <ActiveVideo uri={uri} muted={autoplay} gif={gif} />
+        <ActiveVideo
+          uri={uri}
+          onLongPress={onLongPress}
+          muted={autoplay}
+          gif={gif}
+        />
       </View>
     );
   }
@@ -88,7 +99,10 @@ export function InlineVideo({
       onPress={() => {
         userStarted.current = true;
         setActive(true);
+        onStart?.();
       }}
+      onLongPress={onLongPress}
+      delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={gif ? "Play GIF" : "Play video"}
       style={[
@@ -141,10 +155,12 @@ export function InlineVideo({
 /** The mounted player — only ever rendered while watching. */
 function ActiveVideo({
   uri,
+  onLongPress,
   muted = false,
   gif = false,
 }: {
   uri: string;
+  onLongPress?: () => void;
   muted?: boolean;
   gif?: boolean;
 }) {
@@ -203,6 +219,8 @@ function ActiveVideo({
         }
         setPaused(!paused);
       }}
+      onLongPress={onLongPress}
+      delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={paused ? "Resume GIF" : "Pause GIF"}
       style={StyleSheet.absoluteFill}

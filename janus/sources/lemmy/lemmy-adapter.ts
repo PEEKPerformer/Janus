@@ -527,7 +527,7 @@ export class LemmyAdapter implements SourceAdapter {
       body: JSON.stringify(body),
     });
     const view = res?.post_view ?? res?.comment_view;
-    return { score: view?.counts?.score ?? 0, userVote: vote };
+    return { score: view?.counts?.score, userVote: vote };
   }
 
   async save(target: JanusId, saved: boolean): Promise<void> {

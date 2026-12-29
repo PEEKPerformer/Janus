@@ -1,11 +1,24 @@
 import React from "react";
-import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
+import {
+  act,
+  render,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react-native";
+import * as Reanimated from "react-native-reanimated";
 import { PostCard } from "../components/PostCard";
+import { SPRING } from "../motion";
+import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import * as links from "../links";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { __resetOffline, __setOffline } from "../../app/offline";
+import { isSeen, markSeen, markUnseen } from "../../app/seenPosts";
 import { beginPack, clearPack, upsertPackedItem } from "../../app/offlinePack";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
@@ -213,6 +226,37 @@ describe("PostCard", () => {
     expect(onOpenPost).toHaveBeenCalledWith(original);
   });
 
+  it("a compact crosspost's picture opens the original, blurred by its flags", () => {
+    const original = {
+      ...imagePost,
+      id: "reddit:www.reddit.com:post:orig",
+      isNSFW: true,
+    } as Post;
+    const wrapper = {
+      ...imagePost,
+      id: "reddit:www.reddit.com:post:xpost",
+      media: [],
+      ext: { source: "reddit", crossPost: original },
+    } as unknown as Post;
+    const onOpenPost = jest.fn();
+    render(
+      <PostCard
+        post={wrapper}
+        onPress={() => {}}
+        onOpenPost={onOpenPost}
+        compact
+      />,
+    );
+    const blurred = screen.UNSAFE_root.findAll(
+      (n: { type: unknown; props: Record<string, any> }) =>
+        typeof n.type === "string" && "blurRadius" in n.props,
+    )[0];
+    expect(blurred.props.blurRadius).toBeGreaterThan(0);
+    // It used to do nothing at all.
+    fireEvent.press(screen.getByLabelText("Open original post"));
+    expect(onOpenPost).toHaveBeenCalledWith(original);
+  });
+
   it("compact video thumb opens the post on tap", () => {
     const onPress = jest.fn();
     const videoPost = {
@@ -251,6 +295,63 @@ describe("PostCard", () => {
     }
   });
 
+  it("holding a picture, link, video or crosspost opens the menu too", () => {
+    const video = {
+      ...imagePost,
+      media: [
+        {
+          kind: "video" as const,
+          url: "https://v.redd.it/abc/DASH_720.mp4",
+          thumbnailUrl: "https://i.redd.it/abc.jpg",
+          isNSFW: false,
+        },
+      ],
+    };
+    const crosspost = {
+      ...imagePost,
+      media: [],
+      ext: { source: "reddit", crossPost: linkPost },
+    } as unknown as Post;
+    const cases: [Post, RegExp, boolean][] = [
+      [imagePost, /^View image/, true],
+      [imagePost, /^View image/, false],
+      [linkPost, /^Open link/, true],
+      [linkPost, /^Open link/, false],
+      [video, /^Play video/, false],
+      [crosspost, /^Crossposted from/, false],
+    ];
+    for (const [post, inner, compact] of cases) {
+      const onLongPress = jest.fn();
+      const view = render(
+        <PostCard
+          post={post}
+          onPress={() => {}}
+          onLongPress={onLongPress}
+          compact={compact}
+        />,
+      );
+      fireEvent(screen.getByLabelText(inner), "longPress");
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  });
+
+  it("starting its video counts as reading the post", () => {
+    const video = {
+      ...imagePost,
+      media: [
+        {
+          kind: "video" as const,
+          url: "https://v.redd.it/abc/DASH_720.mp4",
+          isNSFW: false,
+        },
+      ],
+    };
+    render(<PostCard post={video} onPress={() => {}} />);
+    fireEvent.press(screen.getByLabelText("Play video"));
+    expect(isSeen(video.id)).toBe(true);
+  });
+
   it("shows your vote: score label and VoiceOver state", () => {
     const opts = { includeHiddenElements: true };
     render(
@@ -261,6 +362,20 @@ describe("PostCard", () => {
     );
     expect(screen.getByLabelText(/points, upvoted/)).toBeTruthy();
     expect(screen.getByText("321 points", opts)).toBeTruthy();
+  });
+
+  it("the arrow bounces as your vote lands, not when a list reuses the card", () => {
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const none = { ...imagePost, userVote: Vote.None };
+    const card = (post: Post) => <PostCard post={post} onPress={() => {}} />;
+    const { rerender } = render(card(none));
+    rerender(card({ ...none, userVote: Vote.Up }));
+    expect(spring).toHaveBeenCalledWith(1, SPRING.playful);
+    spring.mockClear();
+    rerender(card(none)); // taken back: nothing to celebrate
+    rerender(card({ ...linkPost, userVote: Vote.Up }));
+    expect(spring).not.toHaveBeenCalled();
+    spring.mockRestore();
   });
 
   it("exposes vote/save/community/menu as accessibility actions", () => {
@@ -477,5 +592,232 @@ describe("PostCard split-view selection (I4)", () => {
     expect(state().selected).toBeFalsy();
     rerender(<PostCard post={linkPost} onPress={() => {}} selected />);
     expect(state().selected).toBe(true);
+  });
+});
+
+describe("PostCard: what the picture is", () => {
+  const image = imagePost.media[0];
+  const gallery: Post = {
+    ...imagePost,
+    media: [
+      { ...image, kind: "gallery" },
+      { ...image, kind: "gallery", url: "https://i.redd.it/2.jpg" },
+      { ...image, kind: "gallery", url: "https://i.redd.it/3.jpg" },
+    ],
+  };
+  const article: Post = {
+    ...imagePost,
+    externalLink: "https://www.example.com/story",
+  };
+  const badgeText = (id: string, text: string) =>
+    within(screen.getByTestId(id)).getByText(text);
+
+  it.each([true, false])(
+    "a gallery shows its count (compact=%s)",
+    (compact) => {
+      const view = render(
+        <PostCard post={gallery} onPress={() => {}} compact={compact} />,
+      );
+      expect(badgeText("post-card-gallery-badge", "3")).toBeTruthy();
+      view.unmount();
+      render(
+        <PostCard post={imagePost} onPress={() => {}} compact={compact} />,
+      );
+      expect(screen.queryByTestId("post-card-gallery-badge")).toBeNull();
+      expect(screen.queryByTestId("post-card-link-badge")).toBeNull();
+    },
+  );
+
+  it("a link's picture names the site it leads to", () => {
+    const opts = { includeHiddenElements: true } as const;
+    const cards = render(<PostCard post={article} onPress={() => {}} />);
+    expect(badgeText("post-card-link-badge", "example.com")).toBeTruthy();
+    cards.unmount();
+    render(<PostCard post={article} onPress={() => {}} compact />);
+    // 60pt of thumbnail holds the glyph; the site goes by the author.
+    expect(screen.getByTestId("post-card-link-badge")).toBeTruthy();
+    expect(screen.getByText("example.com · alice", opts)).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "a still of a GIF says GIF (compact=%s)",
+    (compact) => {
+      const gif = { ...imagePost, media: [{ ...image, isGif: true }] };
+      render(<PostCard post={gif} onPress={() => {}} compact={compact} />);
+      expect(screen.getByText("GIF")).toBeTruthy();
+      expect(screen.getByTestId("post-card").props.accessibilityLabel).toMatch(
+        /\. GIF\. /,
+      );
+    },
+  );
+
+  describe("on a phone 440 wide", () => {
+    const before = Dimensions.get("window");
+    const size = (w: number, h: number) =>
+      act(() =>
+        Dimensions.set({
+          window: { width: w, height: h, scale: 3, fontScale: 1 },
+          screen: { width: w, height: h, scale: 3, fontScale: 1 },
+        }),
+      );
+    beforeEach(() => size(440, 956));
+    afterEach(() => size(before.width, before.height));
+
+    const shaped = (aspectRatio: number): Post => ({
+      ...imagePost,
+      media: [{ ...image, width: undefined, height: undefined, aspectRatio }],
+    });
+    /** How tall the picture is drawn: its shape, up to the cap. */
+    const drawnHeight = () => {
+      const node = screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" && "blurRadius" in n.props,
+      )[0];
+      const st = StyleSheet.flatten(node.props.style);
+      return Math.min(382 / st.aspectRatio, st.maxHeight);
+    };
+
+    it("a 3:4 photo shows whole (it was cut to 360pt)", () => {
+      render(<PostCard post={shaped(3 / 4)} onPress={() => {}} />);
+      expect(drawnHeight()).toBeGreaterThanOrEqual(509);
+      expect(screen.queryByTestId("post-card-cut-off")).toBeNull();
+    });
+
+    it("a taller one is cut, and says there's more", () => {
+      const tall = render(<PostCard post={shaped(0.46)} onPress={() => {}} />);
+      // Leaves room for the title and the votes.
+      expect(drawnHeight()).toBeLessThan(956 * 0.63);
+      expect(screen.getByTestId("post-card-cut-off")).toBeTruthy();
+      tall.unmount();
+      // A blurred one only says what it is.
+      const nsfw = { ...shaped(0.46), isNSFW: true };
+      render(<PostCard post={nsfw} onPress={() => {}} />);
+      expect(screen.queryByTestId("post-card-cut-off")).toBeNull();
+    });
+  });
+});
+
+describe("PostCard: spoilers and NSFW", () => {
+  const show = (over: Partial<Post>, compact = false, settings = {}) =>
+    render(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+        <PostCard
+          post={{ ...imagePost, media: [], externalLink: undefined, ...over }}
+          onPress={() => {}}
+          compact={compact}
+        />
+      </SettingsProvider>,
+    );
+  const body = { text: "The butler did it", markdown: "The butler did it" };
+
+  it("a spoiler's text stays off the card while spoilers are blurred", () => {
+    const blurred = show({ isSpoiler: true, body });
+    expect(screen.queryByText(/butler/)).toBeNull();
+    expect(screen.getByText(/^Spoiler\. Open the post/)).toBeTruthy();
+    blurred.unmount();
+    const shown = show({ isSpoiler: true, body }, false, {
+      blurSpoilers: false,
+    });
+    expect(screen.getByText(/butler/)).toBeTruthy();
+    shown.unmount();
+    // NSFW blurs pictures; the tag is warning enough for text.
+    show({ isNSFW: true, body });
+    expect(screen.getByText(/butler/)).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "says NSFW and SPOILER on the card, blurred or not (compact=%s)",
+    (compact) => {
+      const opts = { includeHiddenElements: true } as const;
+      const tagged = show({ isNSFW: true, isSpoiler: true }, compact, {
+        blurNsfw: false,
+        blurSpoilers: false,
+      });
+      expect(screen.getByTestId("post-card-tag-nsfw", opts)).toBeTruthy();
+      expect(screen.getByTestId("post-card-tag-spoiler", opts)).toBeTruthy();
+      tagged.unmount();
+      show({}, compact);
+      expect(screen.queryByTestId("post-card-tag-nsfw", opts)).toBeNull();
+    },
+  );
+
+  it("an NSFW link's preview is blurred in its chip too", () => {
+    const thumb = "https://lemmy.world/pictrs/image/a.jpg";
+    const link: Partial<Post> = {
+      media: [
+        {
+          kind: "link",
+          url: "https://example.com/a",
+          thumbnailUrl: thumb,
+          isNSFW: true,
+        },
+      ],
+      externalLink: "https://example.com/a",
+    };
+    const blur = () =>
+      screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" &&
+          String(n.props.source?.uri ?? "").startsWith(thumb),
+      )[0].props.blurRadius;
+    const nsfw = show({ ...link, isNSFW: true });
+    expect(blur()).toBeGreaterThan(0);
+    nsfw.unmount();
+    show(link);
+    expect(blur()).toBe(0);
+  });
+});
+
+describe("PostCard: read posts", () => {
+  const title = () =>
+    StyleSheet.flatten(screen.getByTestId("post-card-title").props.style);
+  const label = () => screen.getByTestId("post-card").props.accessibilityLabel;
+
+  it.each([true, false])(
+    "greys the title and says so once it's read, live (compact=%s)",
+    (compact) => {
+      render(
+        <PostCard
+          post={imagePost}
+          onPress={() => {}}
+          compact={compact}
+          dimRead
+        />,
+      );
+      const unread = title().color;
+      expect(label()).not.toMatch(/read$/);
+      act(() => markSeen(imagePost.id));
+      expect(title().color).not.toBe(unread);
+      expect(label()).toMatch(/, read$/);
+      act(() => markUnseen(imagePost.id));
+      expect(title().color).toBe(unread);
+    },
+  );
+
+  it("leaves a read post alone where nobody asked (a profile, the settings preview)", () => {
+    markSeen(imagePost.id);
+    render(<PostCard post={imagePost} onPress={() => {}} />);
+    expect(label()).not.toMatch(/read$/);
+  });
+
+  it("looking at the picture, or following the link, counts as reading it", () => {
+    const spy = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    const image = render(
+      <PostCard post={imagePost} onPress={() => {}} onOpenImage={() => {}} />,
+    );
+    expect(isSeen(imagePost.id)).toBe(false);
+    fireEvent.press(screen.getByLabelText(/View image/));
+    expect(isSeen(imagePost.id)).toBe(true);
+    image.unmount();
+    for (const compact of [true, false]) {
+      markUnseen(linkPost.id);
+      const link = render(
+        <PostCard post={linkPost} onPress={() => {}} compact={compact} />,
+      );
+      fireEvent.press(screen.getByLabelText(/^Open link/));
+      expect(isSeen(linkPost.id)).toBe(true);
+      link.unmount();
+    }
+    spy.mockRestore();
   });
 });

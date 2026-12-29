@@ -27,6 +27,7 @@ jest.mock("../../../app/subscriptionEvents", () => ({
   emitSubscriptionChanged: jest.fn(),
 }));
 jest.mock("../../../app/outbox", () => ({
+  onOutboxVoteSent: jest.fn(),
   drainOutbox: jest.fn(async () => {}),
   outboxCount: jest.fn(() => 1),
 }));

@@ -18,14 +18,12 @@ type P = {
 
 function bridge(initial: P) {
   const navigation = { navigate: jest.fn() };
-  const setVoteOverlay = jest.fn();
   const loadMore = jest.fn();
   const hook = renderHook(
     (p: P) =>
       useReelBridge({
         galleryPosts: p.galleryPosts,
         loadMore,
-        setVoteOverlay,
         allowDownvote: p.allowDownvote ?? (() => true),
         adapterForEntity: (() => ({
           account: { isGuest: p.guest ?? false },
@@ -36,7 +34,7 @@ function bridge(initial: P) {
   );
   const sessionOf = (call: number) =>
     navigation.navigate.mock.calls[call][1].sessionId as string;
-  return { ...hook, navigation, setVoteOverlay, loadMore, sessionOf };
+  return { ...hook, navigation, loadMore, sessionOf };
 }
 
 beforeEach(() => __resetReelSession());
@@ -111,7 +109,7 @@ describe("useReelBridge", () => {
     expect(session.getPosts()).toBe(next);
   });
 
-  it("the session reads the latest downvote/guest rules and reports votes back", () => {
+  it("the session reads the latest downvote/guest rules", () => {
     const posts = [post("a")];
     const a = bridge({ galleryPosts: posts, allowDownvote: () => true });
     act(() => a.result.current.openReel(posts[0]));
@@ -126,8 +124,6 @@ describe("useReelBridge", () => {
     expect(session.isGuest!(posts[0])).toBe(true);
     session.loadMore!();
     expect(a.loadMore).toHaveBeenCalled();
-    session.onVote!("a", { userVote: 1 as any, score: 3, saved: false });
-    expect(a.setVoteOverlay).toHaveBeenCalledWith(expect.any(Function));
   });
 });
 

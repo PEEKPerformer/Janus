@@ -93,6 +93,11 @@ export const FeedRow = React.memo(function FeedRow({
       haptics={haptics}
       // D2: leave the left edge to the drawer's edge-open swipe.
       edgeBackInset={DRAWER_EDGE_WIDTH}
+      backing={{
+        horizontal: t.spacing.md,
+        vertical: t.spacing.sm / 2,
+        radius: t.radius.lg,
+      }}
       onUpvote={onUpvote}
       onDownvote={onDownvote}
       onSave={onSave}
@@ -116,6 +121,7 @@ export const FeedRow = React.memo(function FeedRow({
         aiVerdict={aiVerdict}
         showHumanChip={showHumanChip}
         aiPending={aiPending}
+        dimRead
         selected={selected}
       />
     </SwipeableVoteRow>

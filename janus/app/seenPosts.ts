@@ -1,100 +1,91 @@
 import * as SecureStore from "expo-secure-store";
+import { createMMKV } from "react-native-mmkv";
+import { createPostIdStore } from "./postIdStore";
 
 /**
- * "Seen" post tracking for the optional hide-seen-posts feature. A bounded,
- * on-device ring of post ids you've opened. Source-agnostic (JanusIds), and kept
- * in memory after first load so the feed filter can ask {@link isSeen}
- * synchronously while it renders.
+ * Read posts: the ids of posts you've opened (or whose image, video or link
+ * you have), on this device only. Feeds dim them, and "Hide read posts"
+ * leaves them out. Source-agnostic (JanusIds) and synchronous, so a list can
+ * ask {@link isSeen} while it renders.
  */
 
-const KEY = "janus.seenPosts.v1";
-const CAP = 3000;
+const STORE_ID = "janus.seenPosts.v2";
+/** Roomy, because "Mark read as you scroll" adds everything you pass. */
+const CAP = 10_000;
+/** Builds up to 0.7.17 kept the ids as one Keychain blob. */
+const LEGACY_KEY = "janus.seenPosts.v1";
+const MIGRATED_KEY = "migratedFromKeychain";
 
-let cache: Set<string> | null = null;
-let order: string[] = [];
-let persistTimer: ReturnType<typeof setTimeout> | null = null;
+const seen = createPostIdStore(STORE_ID, CAP);
+const meta = createMMKV({ id: STORE_ID });
 
-/** Load the seen set into memory once. Safe to call repeatedly. */
-export async function initSeenPosts(): Promise<void> {
-  if (cache) return;
-  try {
-    const raw = await SecureStore.getItemAsync(KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    order = Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string")
-      : [];
-  } catch {
-    order = [];
-  }
-  cache = new Set(order);
+let migrating: Promise<void> | null = null;
+
+/**
+ * Bring over what an older build kept in the Keychain, once. Everything read
+ * since is already here, so nothing marked meanwhile is lost. Safe to call
+ * repeatedly; a failed Keychain read is tried again next time.
+ */
+export function initSeenPosts(): Promise<void> {
+  migrating ??= migrate().finally(() => {
+    migrating = null;
+  });
+  return migrating;
 }
 
-/** Synchronous — only meaningful after {@link initSeenPosts} resolves. */
+async function migrate(): Promise<void> {
+  try {
+    if (meta.getString(MIGRATED_KEY) === "1") return;
+    const raw = await SecureStore.getItemAsync(LEGACY_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed))
+        seen.add(parsed.filter((x): x is string => typeof x === "string"));
+    }
+    meta.set(MIGRATED_KEY, "1");
+    if (raw) await SecureStore.deleteItemAsync(LEGACY_KEY);
+  } catch {
+    /* Keychain locked or a corrupt blob: feeds just show those as unread */
+  }
+}
+
 export function isSeen(id: string): boolean {
-  return cache?.has(id) ?? false;
+  return seen.has(id);
 }
 
 export function markSeen(id: string): void {
-  if (!cache) cache = new Set();
-  if (cache.has(id)) return;
-  cache.add(id);
-  order.push(id);
-  if (order.length > CAP) {
-    const overflow = order.length - CAP;
-    for (const dropped of order.splice(0, overflow)) cache.delete(dropped);
-  }
-  schedulePersist();
+  seen.add([id]);
 }
 
-function schedulePersist(): void {
-  if (persistTimer) return;
-  persistTimer = setTimeout(() => {
-    persistTimer = null;
-    void flushSeen();
-  }, 1500);
-  // A debounce must never hold a process open on its own (Node/Jest only —
-  // RN timers are plain numbers).
-  (persistTimer as { unref?: () => void }).unref?.();
+/** Several at once, as one change (the posts a scroll went past). */
+export function markAllSeen(ids: readonly string[]): void {
+  seen.add(ids);
 }
 
-/** Persist now (also used by tests to assert the written value). */
-export async function flushSeen(): Promise<void> {
+export function markUnseen(id: string): void {
+  seen.remove([id]);
+}
+
+/** Told whenever a post becomes read or unread. Returns the unsubscribe. */
+export const subscribeSeen = seen.subscribe;
+
+/** How many posts are currently remembered as read. */
+export function seenCount(): number {
+  return seen.count();
+}
+
+/**
+ * Forget every read post (Settings → "Clear read posts"): they show up in
+ * feeds again on the next refresh.
+ */
+export async function clearSeenPosts(): Promise<void> {
+  seen.clear();
   try {
-    await SecureStore.setItemAsync(KEY, JSON.stringify(order));
+    await SecureStore.deleteItemAsync(LEGACY_KEY);
   } catch {
     /* non-fatal */
   }
 }
 
-/** How many posts are currently remembered as seen (after init). */
-export function seenCount(): number {
-  return order.length;
-}
-
-/**
- * Forget every seen post (Settings → "Clear seen posts"): previously opened
- * posts show up in feeds again on the next refresh.
- */
-export async function clearSeenPosts(): Promise<void> {
-  cache = new Set();
-  order = [];
-  if (persistTimer) {
-    clearTimeout(persistTimer);
-    persistTimer = null;
-  }
-  try {
-    await SecureStore.deleteItemAsync(KEY);
-  } catch {
-    /* non-fatal: the empty in-memory set still applies this session */
-  }
-}
-
 /** Test-only: drop in-memory state so each test starts clean. */
-export function __resetSeenPosts(): void {
-  cache = null;
-  order = [];
-  if (persistTimer) {
-    clearTimeout(persistTimer);
-    persistTimer = null;
-  }
-}
+export const __resetSeenPosts = seen.__reset;
