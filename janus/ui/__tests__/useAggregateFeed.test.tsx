@@ -129,3 +129,53 @@ describe("useAggregateFeed failures", () => {
     expect(ids(result.current.items)).toEqual(["p1", "p2", "p3"]);
   });
 });
+
+describe("useAggregateFeed.catchUp", () => {
+  it("lays one source's fresh page 1 over the list, losing nothing", async () => {
+    let page1 = [item("a2", 2)];
+    const a = jest.fn(
+      async (req: PageRequest): Promise<Page<Item>> =>
+        req.cursor
+          ? { items: [item("a1", 1)] }
+          : { items: page1, nextCursor: 2 },
+    );
+    const b = jest.fn(
+      async (): Promise<Page<Item>> => ({
+        items: [item("b1", 3)],
+      }),
+    );
+    const { result } = feedOf([
+      { key: "a", fetch: a },
+      { key: "b", fetch: b },
+    ]);
+    await waitFor(() => expect(result.current.items).toHaveLength(2));
+    await act(async () => result.current.loadMore());
+    page1 = [item("a3", 9), item("a2", 2, 7)];
+    await act(async () => result.current.catchUp("a"));
+    expect(ids(result.current.items)).toEqual(["a3", "b1", "a2", "a1"]);
+    expect(result.current.items[2].n).toBe(7);
+    expect(b).toHaveBeenCalledTimes(1);
+    // Paging still ends where it had ended.
+    expect(result.current.atEnd).toBe(true);
+  });
+
+  it("a catch-up that fails leaves the list alone", async () => {
+    let down = false;
+    const { result } = feedOf([
+      {
+        key: "a",
+        origin: lemmy("lemmy.world"),
+        fetch: async () => {
+          if (down) throw new NetworkError("Network request failed");
+          return { items: [item("a1", 1)] };
+        },
+      },
+    ]);
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    down = true;
+    await act(async () => result.current.catchUp());
+    expect(ids(result.current.items)).toEqual(["a1"]);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.partialFailures).toEqual([]);
+  });
+});

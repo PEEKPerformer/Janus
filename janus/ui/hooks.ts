@@ -832,6 +832,10 @@ export interface AggregateFeedState<T> extends FeedState<T> {
   morePaused: boolean;
   /** Load the next page because the reader asked: past the guard. */
   loadMoreNow: () => void;
+  /** Lay items the app already has over the list; returns the new ones. */
+  lay: (news: readonly T[]) => T[];
+  /** Ask for page 1 again (of one source, or all) and lay it over the list. */
+  catchUp: (only?: string) => Promise<void>;
 }
 
 function readAggregateCache<T>(
@@ -896,7 +900,7 @@ export function useAggregateFeed<T>(
   const cursors = useRef<Map<string, PageCursor | undefined>>(new Map());
   const done = useRef<Set<string>>(new Set());
   const merged = useRef<Map<string, T>>(new Map());
-  const inFlight = useRef(false);
+  const inFlight = useRef<"page1" | "more" | null>(null);
   const genRef = useRef(0);
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
@@ -942,7 +946,7 @@ export function useAggregateFeed<T>(
       }
       const gen = genRef.current;
       const cacheKey = mode === "more" ? null : (cacheRef.current?.key ?? null);
-      inFlight.current = true;
+      inFlight.current = mode === "more" ? "more" : "page1";
       if (mode === "initial") setLoading(true);
       if (mode === "refresh") setRefreshing(true);
       if (mode === "revalidate") setRevalidating(true);
@@ -1008,7 +1012,7 @@ export function useAggregateFeed<T>(
       // A failed background refetch keeps the cached page on screen (and
       // load-more then starts from page 1 again, de-duplicated by keyOf).
       if (mode === "revalidate" && !anyOk) {
-        inFlight.current = false;
+        inFlight.current = null;
         setRevalidating(false);
         return;
       }
@@ -1022,7 +1026,7 @@ export function useAggregateFeed<T>(
         atEndRef.current = held.atEnd;
         setAtEnd(held.atEnd);
         setError(firstErr);
-        inFlight.current = false;
+        inFlight.current = null;
         setRefreshing(false);
         return;
       }
@@ -1040,7 +1044,7 @@ export function useAggregateFeed<T>(
         setError(firstErr);
       }
       if (mode === "more") lastMoreEnd.current = Date.now();
-      inFlight.current = false;
+      inFlight.current = null;
       setLoading(false);
       setRefreshing(false);
       setLoadingMore(false);
@@ -1052,7 +1056,7 @@ export function useAggregateFeed<T>(
   const resetAndLoad = useCallback(
     (mode: "initial" | "refresh") => {
       genRef.current++;
-      inFlight.current = false;
+      inFlight.current = null;
       if (mode === "initial") before.current = null;
       // (Pulled again mid-refresh: there is only the first list to go back to.)
       else if (merged.current.size || !before.current)
@@ -1104,6 +1108,66 @@ export function useAggregateFeed<T>(
     resetAndLoad("initial");
   }, deps);
 
+  /**
+   * Lay items over the list: nothing leaves, nothing spins, and older pages
+   * stay loaded. For news that turned up while the list was open. Returns the
+   * ones that weren't in it.
+   */
+  const lay = useCallback(
+    (news: readonly T[]): T[] => {
+      // A page 1 already on its way brings the same news.
+      if (inFlight.current === "page1" || news.length === 0) return [];
+      const id = keyOfRef.current;
+      // Rows painted from the cache aren't in `merged` until a page 1 lands.
+      if (merged.current.size === 0)
+        for (const item of itemsRef.current) merged.current.set(id(item), item);
+      const added = news.filter((item) => !merged.current.has(id(item)));
+      for (const item of news) merged.current.set(id(item), item);
+      const list = recompute();
+      const c = cacheRef.current;
+      if (c?.key)
+        c.cache.write(c.key, { items: list.slice(0, 50) }, Date.now());
+      return added;
+    },
+    [recompute],
+  );
+
+  /**
+   * Ask for page 1 again and {@link lay} it over the list. `only` asks one
+   * source; one that fails is left as it was, without a word.
+   */
+  const catchUp = useCallback(
+    async (only?: string): Promise<void> => {
+      if (inFlight.current === "page1") return;
+      const gen = genRef.current;
+      const asked = sourcesRef.current.filter((s) => !only || s.key === only);
+      const settled = await runAtPriority("visible", () =>
+        Promise.allSettled(asked.map((s) => s.fetch({ limit: 25 }))),
+      );
+      if (gen !== genRef.current) return;
+      const answered = new Set<string>();
+      const news: T[] = [];
+      for (const [i, r] of settled.entries()) {
+        if (r.status !== "fulfilled") continue;
+        const { key } = asked[i];
+        answered.add(key);
+        news.push(...r.value.items);
+        // Its first answer (page 1 had failed): page on from here.
+        if (!cursors.current.has(key)) {
+          cursors.current.set(key, r.value.nextCursor);
+          if (r.value.nextCursor === undefined) done.current.add(key);
+        }
+      }
+      lay(news);
+      setPartialFailures((prev) => {
+        const still = prev.filter((f) => !answered.has(f.key));
+        if (still.length === prev.length) return prev;
+        return still.length ? still : NO_FAILURES;
+      });
+    },
+    [lay],
+  );
+
   const refresh = useCallback(() => resetAndLoad("refresh"), [resetAndLoad]);
   const loadMore = useCallback(() => run("more"), [run]);
   const loadMoreNow = useCallback(() => {
@@ -1126,5 +1190,7 @@ export function useAggregateFeed<T>(
     refresh,
     loadMore,
     loadMoreNow,
+    lay,
+    catchUp,
   };
 }

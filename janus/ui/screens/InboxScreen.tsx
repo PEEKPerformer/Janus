@@ -1,7 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -17,7 +23,7 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
 import { useTheme } from "../theme";
-import { SPRING } from "../motion";
+import { SPRING, useReduceMotion } from "../motion";
 import { playHaptic } from "../haptics";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
@@ -35,7 +41,9 @@ import { ActionSheet, type ActionItem } from "../components/ActionSheet";
 import { CommentComposer } from "../components/CommentComposer";
 import { showToast } from "../components/Toast";
 import { relativeTime, spokenRelativeTime } from "../format";
-import { a11yActionProps } from "../a11y";
+import { a11yActionProps, announce } from "../a11y";
+import { onInboxPoll } from "../inboxLive";
+import type { PollResult } from "../../app/notify/poller";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
 import { queuedReplyMessage, sendReply } from "../sendReply";
@@ -99,6 +107,19 @@ const AI_LENS_KINDS: ReadonlySet<NotificationKind> = new Set([
   "postReply",
   "mention",
 ]);
+
+/** Within this of the top, new rows scroll into view as they land. */
+const NEAR_TOP = 120;
+
+/** Does the tab `filter` list this one? DMs are on their own screen. */
+function inView(n: Notification, filter: Filter): boolean {
+  if (n.kind === "privateMessage") return false;
+  if (filter === "unread") return !n.read;
+  if (filter === "mentions") return n.kind === "mention";
+  if (filter === "replies")
+    return n.kind === "commentReply" || n.kind === "postReply";
+  return true;
+}
 
 /** Plain-language verb phrase per kind (W21) — never the internal enum name. */
 export const KIND_LABEL: Record<NotificationKind, string> = {
@@ -225,7 +246,12 @@ function SwipeRow({
  */
 export function InboxScreen({ navigation }: Props) {
   // "Your Janus" distance scrolled.
-  const odometer = useScrollOdometer("inbox");
+  const scrollY = useRef(0);
+  const odometer = useScrollOdometer("inbox", (e) => {
+    scrollY.current = e.nativeEvent.contentOffset?.y ?? 0;
+  });
+  const listRef = useRef<FlashListRef<Notification>>(null);
+  const reduceMotion = useReduceMotion();
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -294,6 +320,43 @@ export function InboxScreen({ navigation }: Props) {
           : null,
     },
   );
+
+  // The poller reads the inbox every couple of minutes. What it finds goes
+  // into this list, with no request of its own, where a toast would go on
+  // another screen.
+  const { lay } = inbox;
+  const onPolled = (r: PollResult) => {
+    setMessagesUnread(r.unread.messages);
+    const polled = r.accounts.flatMap((a) => a.items ?? []);
+    // Reddit's inbox routes give one reply different ids; its key is the same.
+    const held = new Map(inbox.items.map((n) => [n.dedupKey, n.id]));
+    const news = lay(
+      polled.filter(
+        (n) => inView(n, filter) && (held.get(n.dedupKey) ?? n.id) === n.id,
+      ),
+    ).filter((n) => !n.read);
+    // Under a thread it only keeps up; the poller's toast does the telling.
+    if (news.length === 0 || navigation.isFocused?.() === false) return;
+    const showTop = () =>
+      listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
+    const message = `${news.length} new ${
+      news.length === 1 ? "notification" : "notifications"
+    }`;
+    // The list holds its place as rows land above it. At the top that would
+    // hide them; further down it's what you want, with a way up.
+    if (scrollY.current < NEAR_TOP) {
+      announce(message);
+      requestAnimationFrame(showTop);
+    } else
+      showToast({
+        message,
+        icon: "notifications-outline",
+        action: { label: "Show", onPress: showTop },
+      });
+  };
+  const onPolledRef = useRef(onPolled);
+  onPolledRef.current = onPolled;
+  useEffect(() => onInboxPoll((r) => onPolledRef.current(r)), []);
 
   // W23: the Messages button carries the DM count the inbox doesn't list.
   const loadMessageCount = useCallback(async () => {
@@ -828,6 +891,7 @@ export function InboxScreen({ navigation }: Props) {
   else
     body = (
       <FlashList
+        ref={listRef}
         data={visible}
         keyExtractor={(n) => n.id}
         onScroll={odometer.onScroll}

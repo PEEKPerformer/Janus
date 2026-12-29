@@ -15,6 +15,7 @@ import {
   DEMO_USERS,
   DEMO_RULES,
   DEMO_DM_CORRESPONDENT,
+  DEMO_ANSWER_MS,
   DEMO_LEMMY_INSTANCE,
 } from "..";
 import { buildId } from "../../../core/ids";
@@ -229,6 +230,21 @@ describe("demo adapters: writes for composer QA", () => {
   });
 });
 
+describe("demo messages", () => {
+  it("one is unread until it's opened, and a message sent gets an answer", async () => {
+    const a = createDemoLemmyAdapter("lemmy.world");
+    const [convo] = (await a.getConversations({})).items;
+    expect(convo.unreadCount).toBe(1);
+    await a.markRead(convo.lastMessage.id, true);
+    expect((await a.getConversations({})).items[0].unreadCount).toBe(0);
+    await settle(a.sendMessage({ to: convo.id, markdown: "Like this?" }));
+    await jest.advanceTimersByTimeAsync(DEMO_ANSWER_MS);
+    const [after] = (await a.getConversations({})).items;
+    expect(after.lastMessage.fromMe).toBe(false);
+    expect(after.unreadCount).toBe(1);
+  });
+});
+
 describe("demo failure switch", () => {
   it("an armed write fails once with a network error, then Retry succeeds", async () => {
     const a = createDemoLemmyAdapter("lemmy.world");
@@ -326,7 +342,7 @@ describe("demo inbox", () => {
       const target = notificationTarget(items[0]);
       expect(posts.map((p) => p.id)).toContain(target?.postId);
       await a.markRead(items[0].id, true);
-      expect(await a.getUnreadCount()).toBe(items.length - 1);
+      expect((await a.getUnreadCounts!()).inbox).toBe(items.length - 1);
       await a.markAllRead();
       expect((await settle(a.getInbox("unread", {}))).items).toEqual([]);
       expect(

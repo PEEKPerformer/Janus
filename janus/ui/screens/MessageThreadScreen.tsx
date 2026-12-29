@@ -14,6 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useFeed } from "../hooks";
+import { useLiveConversation } from "../useLiveConversation";
 import { useKeyboardFloating, useKeyboardOffset } from "../useKeyboardHeight";
 import { useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
@@ -21,6 +22,7 @@ import { useMarkdownEditor } from "../components/MarkdownInput";
 import { popularEmojiFor } from "../emojiPopular";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
+import { Banner } from "../components/Banner";
 import { ErrorView, ListSkeleton } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { IdentityPill } from "../components/IdentityPill";
@@ -39,6 +41,7 @@ import {
   removeFailedMessage,
   writeCommentDraft,
 } from "../../app/drafts";
+import { patchInboxReadState } from "../../app/userCaches";
 import type { DirectMessage } from "../../core/model";
 import { usePaneWidth, useReadableInsets } from "../layout";
 
@@ -59,6 +62,8 @@ interface LocalMessage {
 type Row = DirectMessage & { localStatus?: SendStatus; localError?: string };
 
 const DRAFT_DEBOUNCE_MS = 400;
+/** After a send that got no answer, when to look whether it arrived. */
+const LOOK_AGAIN_MS = 5_000;
 /** Empty pages (other people's DMs) to skip before showing an empty thread. */
 const MAX_EMPTY_PAGES = 8;
 /** A sent local bubble is replaced by the server's copy within this window. */
@@ -133,6 +138,28 @@ export function MessageThreadScreen({ route, navigation }: Props) {
     (page) => adapter.getMessageThread(correspondentId, page),
     [correspondentId, instance],
   );
+
+  // What they write while you're here (`thread` reads history once).
+  const live = useLiveConversation({
+    adapter,
+    correspondentId,
+    history: thread.items,
+    ready: !thread.loading && !thread.error,
+    navigation,
+  });
+  const { messages, peek } = live;
+  const checkNow = async () => {
+    try {
+      if ((await live.check()) === 0)
+        showToast({ message: "No new messages", icon: "checkmark-circle" });
+    } catch {
+      showToast({
+        message: "Couldn't check for new messages",
+        tone: "warning",
+        action: { label: "Retry", onPress: () => void checkNow() },
+      });
+    }
+  };
 
   // Undelivered messages from an earlier visit come back as failed bubbles.
   const [local, setLocal] = useState<LocalMessage[]>(() =>
@@ -236,16 +263,22 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   // --- Mark received messages read on open (best-effort) -------------------
   const marked = useRef(new Set<string>());
   useEffect(() => {
-    for (const m of thread.items) {
+    for (const m of messages) {
       if (m.fromMe || m.read || marked.current.has(m.id)) continue;
       marked.current.add(m.id);
       Promise.resolve()
         .then(() => adapter.markRead(m.id, true))
+        // The bell and the cached inbox count it read, too.
+        .then(() =>
+          patchInboxReadState([m.id], true, -1, {
+            accounts: [adapter.account.id],
+          }),
+        )
         .catch(() => {
           marked.current.delete(m.id);
         });
     }
-  }, [thread.items, adapter]);
+  }, [messages, adapter]);
 
   // --- Announce incoming messages (A17) -------------------------------------
   // The first landed page is history, not news; afterwards a new message
@@ -255,20 +288,20 @@ export function MessageThreadScreen({ route, navigation }: Props) {
   const heard = useRef<Set<string> | null>(null);
   const newestHeard = useRef(-Infinity);
   useEffect(() => {
-    if (thread.items.length === 0) return;
-    const newest = Math.max(...thread.items.map((m) => m.createdAt));
+    if (messages.length === 0) return;
+    const newest = Math.max(...messages.map((m) => m.createdAt));
     if (heard.current === null) {
-      heard.current = new Set(thread.items.map((m) => m.id as string));
+      heard.current = new Set(messages.map((m) => m.id as string));
       newestHeard.current = newest;
       return;
     }
-    const fresh = thread.items.filter(
+    const fresh = messages.filter(
       (m) =>
         !m.fromMe &&
         !heard.current!.has(m.id as string) &&
         m.createdAt > newestHeard.current,
     );
-    for (const m of thread.items) heard.current.add(m.id as string);
+    for (const m of messages) heard.current.add(m.id as string);
     newestHeard.current = Math.max(newestHeard.current, newest);
     const last = fresh[fresh.length - 1];
     if (last)
@@ -277,12 +310,12 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           last.body.text ?? last.body.markdown,
         )}`,
       );
-  }, [thread.items, handle]);
+  }, [messages, handle]);
 
   // --- Merge server + local bubbles ----------------------------------------
-  const echoed = echoedLocalIds(thread.items, local);
+  const echoed = echoedLocalIds(messages, local);
   const rows: Row[] = [
-    ...thread.items,
+    ...messages,
     ...local
       .filter((l) => !echoed.has(l.msg.id))
       .map((l) => ({
@@ -302,8 +335,10 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       removeFailedMessage(draftKey, id);
   }, [landed, draftKey]);
 
-  const itemsRef = useRef(thread.items);
-  itemsRef.current = thread.items;
+  const lookAgain = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(lookAgain.current), []);
+  const itemsRef = useRef(messages);
+  itemsRef.current = messages;
   const deliver = useCallback(
     async (localId: string, text: string, createdAt: number) => {
       const seen = new Set(itemsRef.current.map((m) => m.id as string));
@@ -345,9 +380,14 @@ export function MessageThreadScreen({ route, navigation }: Props) {
           ),
         );
         showToast({ message: info.message, tone: "danger", haptic: "warning" });
+        // Look whether it arrived, once a slow server has had a moment.
+        if (unsure) {
+          clearTimeout(lookAgain.current);
+          lookAgain.current = setTimeout(peek, LOOK_AGAIN_MS);
+        }
       }
     },
-    [adapter, correspondentId, source, instance, draftKey],
+    [adapter, correspondentId, source, instance, draftKey, peek],
   );
   const discardFailed = useCallback(
     (localId: string) => {
@@ -587,6 +627,14 @@ export function MessageThreadScreen({ route, navigation }: Props) {
       titleAccessory={
         <SourcePill source={source} instance={instance} size="xs" />
       }
+      actions={[
+        {
+          icon: "refresh",
+          label: "Check for new messages",
+          disabled: live.checking || thread.loading,
+          onPress: () => void (thread.error ? thread.refresh() : checkNow()),
+        },
+      ]}
     />
   );
 
@@ -635,6 +683,17 @@ export function MessageThreadScreen({ route, navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         contentInset={{ top: topInset }}
         scrollIndicatorInsets={{ top: topInset }}
+        ListHeaderComponent={
+          // Only undelivered messages to show, and the rest didn't load.
+          thread.error ? (
+            <Banner
+              tone="warning"
+              icon="cloud-offline-outline"
+              message="Couldn't load this conversation — tap to retry"
+              onPress={thread.refresh}
+            />
+          ) : null
+        }
         ListFooterComponent={<View style={{ height: 12 }} />}
         contentContainerStyle={{ ...readable, paddingTop: 8, paddingBottom: 8 }}
       />

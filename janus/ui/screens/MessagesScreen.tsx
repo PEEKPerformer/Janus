@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
@@ -9,6 +9,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
+import { onInboxPoll } from "../inboxLive";
 import { radius, spacing, useTheme, withAlpha } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
@@ -80,6 +81,62 @@ export function MessagesScreen({ navigation }: Props) {
     mergeConversations,
   );
 
+  // Your own reading: a conversation you opened isn't unread any more, up to
+  // the message it showed then.
+  const [opened, setOpened] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const isUnread = (c: Conversation) =>
+    c.unreadCount > 0 && opened.get(c.id) !== c.lastMessage.id;
+  const stale = useRef<string | null>(null);
+  const open = (c: Conversation) => {
+    setOpened((prev) => new Map(prev).set(c.id, c.lastMessage.id));
+    stale.current = `${c.source}:${c.instance}`;
+    navigation.navigate("MessageThread", {
+      correspondentId: c.id,
+      source: c.source,
+      instance: c.instance,
+      handle: c.correspondent.handle,
+    });
+  };
+
+  // Keeping up: back from a conversation (you may have replied), and when the
+  // inbox poller sees a message newer than its row. One request, for the
+  // account it's about.
+  const { catchUp } = convos;
+  useEffect(
+    () =>
+      navigation.addListener?.("focus", () => {
+        const key = stale.current;
+        stale.current = null;
+        if (key) void catchUp(key);
+      }),
+    [navigation, catchUp],
+  );
+  const itemsRef = useRef(convos.items);
+  itemsRef.current = convos.items;
+  useEffect(
+    () =>
+      onInboxPoll((r) => {
+        const last = new Map(
+          itemsRef.current.map((c) => [
+            c.id.toLowerCase(),
+            c.lastMessage.createdAt,
+          ]),
+        );
+        const behind = new Set<string>();
+        for (const n of r.accounts.flatMap((a) => a.items ?? []))
+          if (
+            n.kind === "privateMessage" &&
+            n.author &&
+            n.createdAt > (last.get(n.author.id.toLowerCase()) ?? 0)
+          )
+            behind.add(`${n.source}:${n.instance}`);
+        for (const key of behind) void catchUp(key);
+      }),
+    [catchUp],
+  );
+
   const header = (
     <ScreenHeader
       title="Messages"
@@ -100,18 +157,11 @@ export function MessagesScreen({ navigation }: Props) {
   );
 
   const renderItem = ({ item }: { item: Conversation }) => {
-    const unread = item.unreadCount > 0;
+    const unread = isUnread(item);
     const last = item.lastMessage;
     return (
       <Pressable
-        onPress={() =>
-          navigation.navigate("MessageThread", {
-            correspondentId: item.id,
-            source: item.source,
-            instance: item.instance,
-            handle: item.correspondent.handle,
-          })
-        }
+        onPress={() => open(item)}
         accessibilityRole="button"
         // A18: who, unread count, where, when, and the last message.
         accessibilityLabel={[
@@ -236,6 +286,7 @@ export function MessagesScreen({ navigation }: Props) {
         data={convos.items}
         keyExtractor={(c) => c.id}
         renderItem={renderItem}
+        extraData={opened}
         ListHeaderComponent={
           <FailedAccounts
             failures={convos.partialFailures}

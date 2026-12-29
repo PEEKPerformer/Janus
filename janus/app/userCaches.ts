@@ -59,6 +59,21 @@ export interface CachedInboxPage<T> {
   items: T[];
 }
 
+type ReadStateListener = (
+  unreadDelta: number | "zero",
+  /** Lowercased account ids; undefined = every account. */
+  accounts: string[] | undefined,
+) => void;
+const readStateListeners = new Set<ReadStateListener>();
+
+/** Hear about each {@link patchInboxReadState} (the live unread total does). */
+export function onReadStatePatched(fn: ReadStateListener): () => void {
+  readStateListeners.add(fn);
+  return () => {
+    readStateListeners.delete(fn);
+  };
+}
+
 /**
  * Apply a read-state change to the cached inbox pages and nudge the cached
  * unread counts, keeping timestamps.
@@ -81,6 +96,7 @@ export function patchInboxReadState(
   const set = ids === "all" ? null : new Set(ids);
   const mine = opts.accounts?.map((a) => a.toLowerCase());
   const wholeSet = ids === "all" || unreadDelta === "zero";
+  for (const l of readStateListeners) l(unreadDelta, mine);
   for (const key of INBOX_CACHE.keys()) {
     if (mine) {
       const owners = accountsOfKey(key);
