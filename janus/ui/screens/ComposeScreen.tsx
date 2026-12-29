@@ -60,6 +60,7 @@ import {
   type PostDraft,
 } from "../../app/drafts";
 import { pickLibraryImage } from "../imagePicker";
+import { imageTypeProblem } from "../imageTypes";
 import { emitPostEdited } from "../postEdits";
 import { bumpUsage } from "../../app/usageStats";
 import { track, trackError } from "../../app/analytics";
@@ -639,13 +640,16 @@ export function ComposeScreen({ route, navigation }: Props) {
     if (!canUpload) return;
     try {
       const pick = await pickLibraryImage();
-      if (pick.kind === "denied") {
-        setError(
-          localError("Photo library access is needed to attach an image."),
-        );
+      if (pick.kind !== "picked") return;
+      const wrongType = imageTypeProblem(
+        pick.file,
+        active.capabilities.imageTypes,
+        where,
+      );
+      if (wrongType) {
+        setError(localError(wrongType));
         return;
       }
-      if (pick.kind !== "picked") return;
       setError(undefined);
       await upload(pick.file);
     } catch {

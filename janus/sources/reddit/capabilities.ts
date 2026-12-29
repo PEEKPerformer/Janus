@@ -62,4 +62,12 @@ export const REDDIT_CAPABILITIES: SourceCapabilities = {
   supportsSpoilers: true,
   postEdit: { title: false, url: false },
   supportsImageAltText: false,
+  // No HEIC: Reddit's upload lease has no name for it.
+  imageTypes: [
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+  ],
 };

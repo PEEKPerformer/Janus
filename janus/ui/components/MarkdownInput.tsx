@@ -234,12 +234,6 @@ export function useMarkdownEditor(opts: MarkdownEditorOptions) {
     if (!onUploadImage || previewing) return;
     try {
       const pick = await pickLibraryImage();
-      if (pick.kind === "denied") {
-        onUploadError?.(
-          new Error("Photo library access is needed to attach an image."),
-        );
-        return;
-      }
       if (pick.kind !== "picked") return;
       await uploadFile(pick.file);
     } catch (e) {

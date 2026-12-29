@@ -104,4 +104,9 @@ export interface SourceCapabilities {
    * ignore the field). Optional for older mocks (= false).
    */
   supportsImageAltText?: boolean;
+  /**
+   * The picture types an upload takes (MIME types, lower case). Absent when
+   * the server decides, as every Lemmy instance does for itself.
+   */
+  imageTypes?: readonly string[];
 }
