@@ -26,6 +26,8 @@ import {
   type WatchAdapters,
 } from "../runWatch";
 import { failureName } from "../feedFailures";
+import { postHits, watchPlace } from "../usePostHits";
+import { useSettings } from "../SettingsContext";
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import {
   initSavedSearches,
@@ -77,6 +79,11 @@ export function WatchesScreen({ navigation }: Props) {
     adapterForEntity,
   };
 
+  // Read when a check lands: a post you muted isn't news.
+  const { settings: now } = useSettings();
+  const settings = useRef(now);
+  settings.current = now;
+
   const [watches, setWatches] = useState<SavedSearch[]>([]);
   const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
   const [checking, setChecking] = useState(false);
@@ -115,7 +122,7 @@ export function WatchesScreen({ navigation }: Props) {
               const { posts, failures } = await runWatch(w, ctx);
               check = {
                 failed: false,
-                items: posts,
+                items: postHits(posts, settings.current, watchPlace(w)).posts,
                 missing: failures.map(failureName),
               };
             }

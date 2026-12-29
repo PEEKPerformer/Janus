@@ -5,7 +5,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
-import { usePushCommunity } from "../communityNav";
+import { usePostHits, watchPlace } from "../usePostHits";
+import { usePostListMenu } from "../usePostListMenu";
 import { radius, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
 import { Markdown } from "../components/Markdown";
@@ -31,6 +32,7 @@ import {
   type SourceFailure,
 } from "../feedFailures";
 import { Banner } from "../components/Banner";
+import { HiddenPostsRow } from "../components/HiddenPostsRow";
 import { showToast } from "../components/Toast";
 import {
   getSearch,
@@ -41,6 +43,7 @@ import type { Post, Comment } from "../../core/model";
 import { useReadableInsets } from "../layout";
 
 type Props = NativeStackScreenProps<RootStackParamList, "WatchResults">;
+const NO_POSTS: Post[] = [];
 
 /**
  * One watch's current hits with NEW badges on what you haven't seen. Posts
@@ -52,7 +55,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const { adapters, adapterForEntity } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation);
+  const list = usePostListMenu(navigation);
   const ctx: WatchAdapters = {
     reddit: adapters.reddit,
     lemmy: adapters.lemmy,
@@ -111,7 +114,8 @@ export function WatchResultsScreen({ route, navigation }: Props) {
     if (watch) load(watch);
   }, [route.params.id]);
 
-  const rows = isComments ? comments : posts;
+  const hits = usePostHits(posts ?? NO_POSTS, watchPlace(watch));
+  const rows = isComments ? comments : posts && hits.posts;
   const fresh = useMemo(
     () => new Set(unseenIds(arrival, rows ?? [])),
     [arrival, rows],
@@ -257,27 +261,33 @@ export function WatchResultsScreen({ route, navigation }: Props) {
         />
       ) : (
         <FlashList
-          data={posts ?? []}
+          data={hits.posts}
           keyExtractor={(p) => p.id}
           ListHeaderComponent={
-            failures.length > 0 ? (
-              <Banner
-                compact
-                tone="warning"
-                icon="cloud-offline-outline"
-                message={describePartialFailures(
-                  failures,
-                  (["reddit", "lemmy"] as const).filter(
-                    (k) => !failures.some((f) => f.source === k),
-                  ),
-                )}
-                secondaryAction={{
-                  label: "Retry",
-                  onPress: () => load(watch),
-                }}
-                testID="watch-partial-failure"
+            <>
+              {failures.length > 0 ? (
+                <Banner
+                  compact
+                  tone="warning"
+                  icon="cloud-offline-outline"
+                  message={describePartialFailures(
+                    failures,
+                    (["reddit", "lemmy"] as const).filter(
+                      (k) => !failures.some((f) => f.source === k),
+                    ),
+                  )}
+                  secondaryAction={{
+                    label: "Retry",
+                    onPress: () => load(watch),
+                  }}
+                  testID="watch-partial-failure"
+                />
+              ) : null}
+              <HiddenPostsRow
+                hits={hits}
+                onEdit={(page) => navigation.navigate("SettingsPage", { page })}
               />
-            ) : null
+            </>
           }
           renderItem={({ item }) => (
             <View>
@@ -298,8 +308,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
               ) : null}
               <PostCard
                 post={item}
-                onPress={() => navigation.navigate("Post", { post: item })}
-                onOpenCommunity={pushCommunity}
+                {...list.cardProps(item)}
                 compact
                 showSource={!watch.communityId && watch.source === "all"}
               />
@@ -315,6 +324,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
           contentContainerStyle={{ ...readable, paddingBottom: t.spacing.xxl }}
         />
       )}
+      {list.sheets}
     </View>
   );
 }

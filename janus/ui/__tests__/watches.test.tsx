@@ -9,6 +9,8 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { WatchesScreen } from "../screens/WatchesScreen";
 import { WatchResultsScreen } from "../screens/WatchResultsScreen";
 import { ToastProvider } from "../components/Toast";
+import { SettingsProvider } from "../SettingsContext";
+import { DEFAULT_SETTINGS } from "../../app/settingsStore";
 import { NetworkError } from "../../core/errors";
 import {
   __resetSavedSearches,
@@ -119,6 +121,49 @@ describe("WatchesScreen polling", () => {
     fireEvent.press(screen.getByLabelText("Refresh watches"));
     await waitFor(() => expect(lemmy.search).toHaveBeenCalledTimes(2));
     await screen.findByLabelText("Refresh watches");
+  });
+});
+
+describe("watches and your filters", () => {
+  const muted = {
+    ...DEFAULT_SETTINGS,
+    filters: { ...DEFAULT_SETTINGS.filters, keywords: ["since"] },
+  };
+  const withSettings = (ui: React.ReactElement) => (
+    <SettingsProvider initial={muted}>
+      <NavigationContainer>{ui}</NavigationContainer>
+    </SettingsProvider>
+  );
+
+  it("a filtered post isn't news, and the results say what's left out", async () => {
+    const w = addSearch({ query: "cats", source: "lemmy" }, MADE);
+    const adapters = makeAdapters({ lemmy: answers([fresh, old]) });
+    const view = renderWithAdapters(
+      withSettings(
+        <WatchesScreen navigation={navigation} route={mockRoute() as any} />,
+      ),
+      { adapters },
+    );
+    await waitFor(() => expect(adapters.lemmy.search).toHaveBeenCalled());
+    expect(await screen.findByLabelText("Refresh watches")).toBeTruthy();
+    expect(screen.queryByText("1 new")).toBeNull();
+    view.unmount();
+
+    renderWithAdapters(
+      withSettings(
+        <WatchResultsScreen
+          navigation={navigation}
+          route={mockRoute({ id: w.id }) as any}
+        />,
+      ),
+      { adapters },
+    );
+    fireEvent.press(await screen.findByText("1 post hidden by your filters"));
+    expect(navigation.navigate).toHaveBeenCalledWith("SettingsPage", {
+      page: "filters",
+    });
+    expect(screen.queryByText("Posted since")).toBeNull();
+    expect(screen.getByText("Posted before")).toBeTruthy();
   });
 });
 
