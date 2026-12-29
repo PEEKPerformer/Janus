@@ -31,7 +31,9 @@ export interface AccountLedger {
 
 const EMPTY: AccountLedger = { seen: [], seeded: false };
 
-const accountKey = (accountId: string) => `acct:${accountId.toLowerCase()}`;
+const ACCOUNT_PREFIX = "acct:";
+const accountKey = (accountId: string) =>
+  `${ACCOUNT_PREFIX}${accountId.toLowerCase()}`;
 
 function parse<T>(raw: string | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -71,6 +73,37 @@ export function putAccountLedger(
     accountKey(accountId),
     JSON.stringify({ ...entry, seen: entry.seen.slice(-LEDGER_CAP) }),
   );
+}
+
+/**
+ * Something was read, or marked unread, in Janus: the last known counts
+ * follow, so that a check that fails later doesn't bring back what you
+ * cleared. `delta` is the change; `"zero"` is mark all read. `accountIds`:
+ * whose it was (omitted = every account). Nothing to do for an account that
+ * was never counted.
+ */
+export function patchUnreadCounts(
+  delta: number | "zero",
+  accountIds?: readonly string[],
+): void {
+  const ids =
+    accountIds ??
+    store
+      .getAllKeys()
+      .filter((k) => k.startsWith(ACCOUNT_PREFIX))
+      .map((k) => k.slice(ACCOUNT_PREFIX.length));
+  for (const id of ids) {
+    const ledger = getAccountLedger(id);
+    if (!ledger.counts) continue;
+    const { inbox, messages: dms } = ledger.counts;
+    const total = delta === "zero" ? 0 : Math.max(0, inbox + dms + delta);
+    // Which of the two it was isn't said: the inbox's, until that runs out.
+    const messages = Math.min(dms, total);
+    putAccountLedger(id, {
+      ...ledger,
+      counts: { inbox: total - messages, messages },
+    });
+  }
 }
 
 /**

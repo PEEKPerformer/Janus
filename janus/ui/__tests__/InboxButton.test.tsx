@@ -8,6 +8,7 @@ import { buildId } from "../../core/ids";
 import { NetworkError } from "../../core/errors";
 import { putAccountLedger } from "../../app/notify/ledger";
 import { isOffline } from "../../app/offline";
+import { patchInboxReadState } from "../../app/userCaches";
 
 const lemmyAccount = {
   account: {
@@ -22,6 +23,19 @@ const lemmyAccount = {
     username: "me",
     isGuest: false,
   },
+};
+
+const redditAccount = {
+  id: buildId({
+    source: "reddit",
+    instance: "www.reddit.com",
+    kind: "user",
+    nativeId: "me",
+  }),
+  source: "reddit" as const,
+  instance: "www.reddit.com",
+  username: "me",
+  isGuest: false,
 };
 
 /** Fake navigation that records "focus" listeners so a test can fire them. */
@@ -168,25 +182,13 @@ describe("InboxButton", () => {
   });
 
   it("an account that doesn't answer counts as the poller last saw it", async () => {
-    const reddit = {
-      id: buildId({
-        source: "reddit",
-        instance: "www.reddit.com",
-        kind: "user",
-        nativeId: "me",
-      }),
-      source: "reddit" as const,
-      instance: "www.reddit.com",
-      username: "me",
-      isGuest: false,
-    };
     putAccountLedger(lemmyAccount.account.id, {
       seen: [],
       seeded: true,
       counts: { inbox: 1, messages: 1 },
     });
     const adapters = makeAdapters({
-      reddit: { account: reddit, getUnreadCount: async () => 5 },
+      reddit: { account: redditAccount, getUnreadCount: async () => 5 },
       lemmy: {
         ...lemmyAccount,
         getUnreadCount: async () => {
@@ -196,6 +198,43 @@ describe("InboxButton", () => {
     });
     renderWithAdapters(<InboxButton onPress={() => {}} />, { adapters });
     expect(await screen.findByText("7")).toBeTruthy();
+  });
+
+  it("what you cleared doesn't come back when an account stops answering", async () => {
+    let down = false;
+    const lemmy = {
+      ...lemmyAccount,
+      getUnreadCount: jest.fn(async () => {
+        if (down) throw new NetworkError("lemmy.world timed out.");
+        return 3;
+      }),
+    };
+    putAccountLedger(lemmyAccount.account.id, {
+      seen: [],
+      seeded: true,
+      counts: { inbox: 3, messages: 0 },
+    });
+    const adapters = makeAdapters({
+      reddit: { account: redditAccount, getUnreadCount: async () => 0 },
+      lemmy,
+    });
+    const nav = fakeNavigation();
+    renderWithAdapters(
+      <NavigationContext.Provider value={nav as any}>
+        <InboxButton onPress={() => {}} />
+      </NavigationContext.Provider>,
+      { adapters },
+    );
+    expect(await screen.findByText("3")).toBeTruthy();
+    patchInboxReadState("all", true, "zero", {
+      accounts: [redditAccount.id, lemmyAccount.account.id],
+    });
+    down = true;
+    const later = Date.now() + 61_000;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
+    await act(async () => nav.fireFocus());
+    expect(lemmy.getUnreadCount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("3")).toBeNull();
   });
 
   it("a second bell mounting within the fresh window reuses the cached count", async () => {

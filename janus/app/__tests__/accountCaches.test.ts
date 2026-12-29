@@ -14,6 +14,7 @@ import {
   patchCachedFeedPosts,
   type FeedCacheKeyParts,
 } from "../feedCache";
+import { getAccountLedger, markSeen, putAccountLedger } from "../notify/ledger";
 import {
   INBOX_CACHE,
   PROFILE_CACHE,
@@ -28,6 +29,7 @@ const NOW = 1_700_000_000_000;
 const MIN = 60_000;
 const ALICE = "reddit:www.reddit.com:user:alice";
 const BOB = "lemmy:lemmy.world:user:bob";
+const CAROL = "lemmy:hexbear.net:user:carol";
 
 const base: FeedCacheKeyParts = {
   accountIds: [ALICE],
@@ -216,6 +218,36 @@ describe("patchInboxReadState", () => {
     expect(items(inboxKey([ALICE, BOB], "all")).some((n) => !n.read)).toBe(
       true,
     );
+  });
+
+  it("the poller's counts follow, for the accounts it names", () => {
+    const counts = (id: string) => getAccountLedger(id).counts;
+    const count = (id: string, inbox: number, messages: number) =>
+      putAccountLedger(id, {
+        ...getAccountLedger(id),
+        counts: { inbox, messages },
+      });
+    count(ALICE, 1, 2);
+    count(BOB, 2, 0);
+    // Accounts are named in any case: ids differ in it between routes.
+    const only = { accounts: [ALICE.toUpperCase()] };
+    patchInboxReadState(["n1"], true, -1, only);
+    expect(counts(ALICE)).toEqual({ inbox: 0, messages: 2 });
+    // With no notification left it was a message.
+    patchInboxReadState(["n2"], true, -1, only);
+    expect(counts(ALICE)).toEqual({ inbox: 0, messages: 1 });
+    patchInboxReadState(["n2"], false, 1, only);
+    expect(counts(ALICE)).toEqual({ inbox: 1, messages: 1 });
+    expect(counts(BOB)).toEqual({ inbox: 2, messages: 0 });
+    patchInboxReadState("all", true, "zero", only);
+    expect(counts(ALICE)).toEqual({ inbox: 0, messages: 0 });
+    patchInboxReadState(["n1"], true, -1, only);
+    expect(counts(ALICE)).toEqual({ inbox: 0, messages: 0 });
+    // No account named: every one. One never counted stays that way.
+    markSeen(CAROL, ["n1"]);
+    patchInboxReadState("all", true, "zero");
+    expect(counts(BOB)).toEqual({ inbox: 0, messages: 0 });
+    expect(counts(CAROL)).toBeUndefined();
   });
 
   it("never drives the count below zero", () => {

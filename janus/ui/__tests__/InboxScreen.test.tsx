@@ -9,6 +9,7 @@ import {
   mockRoute,
 } from "./testUtils";
 import { buildId } from "../../core/ids";
+import { getAccountLedger, putAccountLedger } from "../../app/notify/ledger";
 
 const signedIn = {
   account: {
@@ -449,5 +450,54 @@ describe("InboxScreen", () => {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();
+  });
+
+  it("mark-all failing for one account still counts the other as read", async () => {
+    const reddit = {
+      ...signedIn.account,
+      id: buildId({
+        source: "reddit",
+        instance: "www.reddit.com",
+        kind: "user",
+        nativeId: "me",
+      }),
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+    };
+    for (const id of [reddit.id, signedIn.account.id])
+      putAccountLedger(id, {
+        seen: [],
+        seeded: true,
+        counts: { inbox: 4, messages: 1 },
+      });
+    const adapters = makeAdapters({
+      reddit: {
+        account: reddit,
+        getInbox: async () => ({ items: [] }),
+        markAllRead: jest.fn(async () => {
+          throw new Error("boom");
+        }),
+      },
+      lemmy: {
+        ...signedIn,
+        getInbox: async () => ({ items: [notif("1", false)] }),
+        markAllRead: jest.fn(async () => {}),
+      },
+    });
+    renderWithAdapters(<InboxScreen {...props} />, { adapters });
+    await screen.findByText("notification 1");
+    fireEvent.press(screen.getByLabelText("Mark all as read"));
+    await screen.findByText("Mark all read across 2 accounts?");
+    fireEvent.press(screen.getAllByText("Mark all read").at(-1)!);
+    await waitFor(() =>
+      expect(getAccountLedger(signedIn.account.id).counts).toEqual({
+        inbox: 0,
+        messages: 0,
+      }),
+    );
+    expect(getAccountLedger(reddit.id).counts).toEqual({
+      inbox: 4,
+      messages: 1,
+    });
   });
 });

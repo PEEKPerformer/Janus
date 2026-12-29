@@ -3,6 +3,7 @@ import {
   accountsOfKey,
   createIndexedCache,
 } from "./accountCaches";
+import { patchUnreadCounts } from "./notify/ledger";
 
 /**
  * Profile + inbox disk caches (account-scoped, see `accountCaches`).
@@ -71,6 +72,9 @@ export interface CachedInboxPage<T> {
  *    mustn't lower the cached badge of {A} — and `"zero"` / `"all"` only
  *    apply to sets made up entirely of these accounts (a set with another
  *    account still has that account's unread). Omitted = every set.
+ *
+ * The poller's own counts are per account, and follow as well: they're what
+ * the badge falls back on when an account can't be asked.
  */
 export function patchInboxReadState(
   ids: readonly string[] | "all",
@@ -110,4 +114,5 @@ export function patchInboxReadState(
           : page,
     );
   }
+  patchUnreadCounts(unreadDelta, mine);
 }
