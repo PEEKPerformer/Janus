@@ -25,6 +25,7 @@ import { NewMessageSheet } from "../components/NewMessageSheet";
 import { relativeTime, spokenRelativeTime } from "../format";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
+import { INBOX_CACHE, inboxKey } from "../../app/userCaches";
 import type { Conversation } from "../../core/model";
 import { useReadableInsets } from "../layout";
 
@@ -77,7 +78,16 @@ export function MessagesScreen({ navigation }: Props) {
     (c) => c.id,
     (c) => c.lastMessage.createdAt,
     [sources.map((s) => s.key).join("|")],
-    undefined,
+    {
+      cache: INBOX_CACHE,
+      key:
+        signedIn.length > 0
+          ? inboxKey(
+              signedIn.map((a) => a.account.id),
+              "conversations",
+            )
+          : null,
+    },
     mergeConversations,
   );
 

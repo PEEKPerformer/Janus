@@ -12,8 +12,8 @@ import {
  * own profile). Painted instantly — stale ones too, a profile barely moves —
  * then revalidated.
  *
- * Inbox: page 1 of the merged inbox per filter, plus the bell's unread
- * count, per signed-in account set. Mark read / mark all read patch these in
+ * Inbox: page 1 of the merged inbox per filter, the Messages list, plus the
+ * bell's unread count, per signed-in account set. Mark read / mark all read patch these in
  * place, so a relaunch never resurrects unread state the user cleared.
  */
 const DAY = 24 * 60 * 60_000;

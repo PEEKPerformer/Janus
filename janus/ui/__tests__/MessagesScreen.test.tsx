@@ -221,6 +221,26 @@ describe("MessagesScreen", () => {
     ).toBeTruthy();
   });
 
+  it("paints the last list at once, then what's new", async () => {
+    let answer!: (page: { items: any[] }) => void;
+    const show = (getConversations: () => Promise<any>) =>
+      renderWithAdapters(<MessagesScreen {...props} />, {
+        adapters: makeAdapters({ lemmy: { ...me, getConversations } }),
+      });
+    const first = show(async () => ({
+      items: [conversation("bob", "yesterday", 1000)],
+    }));
+    await screen.findByText("yesterday");
+    first.unmount();
+    show(() => new Promise((r) => (answer = r)));
+    expect(screen.getByText("yesterday")).toBeTruthy();
+    await act(async () =>
+      answer({ items: [conversation("bob", "just now", 2000)] }),
+    );
+    expect(screen.getByText("just now")).toBeTruthy();
+    expect(screen.queryByText("yesterday")).toBeNull();
+  });
+
   it("says which account it couldn't check, and tries again on a tap", async () => {
     const { NetworkError } = jest.requireActual("../../core/errors");
     const reddit = {
