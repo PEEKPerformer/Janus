@@ -744,7 +744,7 @@ export const PostCard = React.memo(function PostCard({
             {header}
             <Text
               style={[t.type.headline, { color: titleColor, marginTop: 4 }]}
-              numberOfLines={Math.min(2, settings.titleMaxLines)}
+              numberOfLines={settings.titleMaxLines}
               testID="post-card-title"
             >
               {post.title}

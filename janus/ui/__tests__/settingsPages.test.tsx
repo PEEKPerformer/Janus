@@ -529,6 +529,25 @@ describe("Appearance", () => {
   });
 });
 
+describe("Appearance: title lines", () => {
+  it("+ adds a line to the preview in Compact too, past two", async () => {
+    await renderPage(<AppearancePage navigation={nav} />, {
+      settings: { postLayout: "compact", titleMaxLines: 2 },
+    });
+    const lines = () =>
+      screen.getByTestId("post-card-title", { includeHiddenElements: true })
+        .props.numberOfLines;
+    expect(lines()).toBe(2);
+    fireEvent.press(screen.getByLabelText("Increase Title lines"));
+    fireEvent.press(screen.getByLabelText("Increase Title lines"));
+    expect(current.titleMaxLines).toBe(4);
+    expect(lines()).toBe(4);
+    expect(
+      screen.getByLabelText("Preview: compact layout, 4 title lines"),
+    ).toBeTruthy();
+  });
+});
+
 describe("Feed", () => {
   it("explains Start on: Subscribed to a guest", async () => {
     await renderPage(<FeedPage navigation={nav} />);
