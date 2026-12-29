@@ -286,14 +286,39 @@ describe("a Lemmy session that's over", () => {
       const { mgr, adapter, asked } = await signInMeanwhile(me, answer);
       expect(adapter.account.username).toBe(me);
       expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
-      expect(asked).toMatchObject({ changed: true, ended: [] });
+      expect(asked).toMatchObject({ ended: [] });
       expect(await stored()).not.toContain("refused");
     });
 
     it("so does one made before the launch check of a good session failed", async () => {
-      const { adapter } = await signInMeanwhile("bob", TIMEOUT);
+      const { adapter, asked } = await signInMeanwhile("bob", TIMEOUT);
       expect(adapter.account.username).toBe("bob");
+      // The sign-in itself told the UI.
+      expect(asked).toEqual({ changed: false, ended: [] });
     });
+  });
+
+  it("signing out during the launch check isn't a session that ended", async () => {
+    let answer = () => {};
+    const adapter = new LemmyAdapter({
+      instance: "hexbear.net",
+      fetchJson: () =>
+        new Promise((_, reject) => {
+          answer = () => reject(new NetworkError("not_logged_in", 400));
+        }),
+    });
+    const mgr = new AccountManager({
+      factories: {
+        createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+        createLemmy: () => adapter,
+      },
+      defaultLemmyInstance: "hexbear.net",
+    });
+    await mgr.init();
+    const asked = mgr.confirmSessions();
+    await mgr.logout(adapter.account);
+    answer();
+    expect(await asked).toEqual({ changed: false, ended: [] });
   });
 
   it("can be forgotten, and goes with its instance", async () => {

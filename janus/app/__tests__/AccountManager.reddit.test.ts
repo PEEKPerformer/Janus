@@ -410,6 +410,36 @@ describe("multiple Reddit accounts — launch", () => {
     expect(w.sent).toEqual([]);
   });
 
+  it.each([
+    [
+      "opening the sign-in page",
+      (w: ReturnType<typeof world>) => w.manager.prepareRedditLogin(),
+    ],
+    [
+      "removing the account",
+      (w: ReturnType<typeof world>) => w.manager.removeReddit(ref("alice").id),
+    ],
+    [
+      "switching to another",
+      (w: ReturnType<typeof world>) => w.manager.switchReddit("bob"),
+    ],
+  ])(
+    "%s during the launch check isn't a session that ended",
+    async (_, act) => {
+      const w = world({ gql: true });
+      seed(w, ["alice", "bob"], "alice");
+      await w.manager.init();
+      w.gate("gql-fed");
+      const asked = w.manager.confirmSessions();
+      await flush();
+      const acted = act(w);
+      await flush();
+      await w.open("gql-fed");
+      await acted;
+      expect(await asked).toEqual({ changed: false, ended: [] });
+    },
+  );
+
   it("Reddit closing /user/me on every route signs nobody out", async () => {
     // Dec 2026: a 403 there was read as "your session is dead", at launch
     // and again on every new sign-in.

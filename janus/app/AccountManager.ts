@@ -134,6 +134,14 @@ export type RedditSwitchResult =
       active: AccountRef | null;
     };
 
+/**
+ * What asking a server about a launch session came to, when that's news: the
+ * session was over, somebody is signed in who wasn't, or only what's known
+ * about them is new. What a switch, a sign-in or a sign-out did meanwhile
+ * isn't its news: whoever did that says so.
+ */
+type SessionNews = "ended" | "changed" | "details";
+
 /** A lease that holds nothing — when no request budget lock is injected. */
 const NO_LEASE: RequestLease = { run: (fn) => fn(), release: () => {} };
 
@@ -429,7 +437,7 @@ export class AccountManager {
    */
   private async launchAs(
     acc: StoredAccount,
-    confirm: () => Promise<void>,
+    confirm: () => Promise<SessionNews | null>,
   ): Promise<void> {
     const adapter = this.registry.get(
       adapterKey(acc.ref.source, acc.ref.instance),
@@ -450,8 +458,10 @@ export class AccountManager {
   }
 
   /** Launch sign-ins the server hasn't been asked about yet. */
-  private toConfirm: { acc: StoredAccount; confirm: () => Promise<void> }[] =
-    [];
+  private toConfirm: {
+    acc: StoredAccount;
+    confirm: () => Promise<SessionNews | null>;
+  }[] = [];
 
   /**
    * Ask each server about the sessions init() took on trust. `ended`: the
@@ -466,24 +476,9 @@ export class AccountManager {
     const ended: AccountRef[] = [];
     await Promise.all(
       due.map(async ({ acc, confirm }) => {
-        const adapter = this.registry.get(
-          adapterKey(acc.ref.source, acc.ref.instance),
-        );
-        if (!adapter) return;
-        const before = adapter.account;
-        const limit = this.restrictions.get(before.id.toLowerCase());
-        await confirm().catch(() => {});
-        const after = adapter.account;
-        if (this.restrictions.get(after.id.toLowerCase()) !== limit)
-          changed = true;
-        if (
-          before.id === after.id &&
-          before.avatarUrl === after.avatarUrl &&
-          before.displayName === after.displayName
-        )
-          return;
-        changed = true;
-        if (after.isGuest && !before.isGuest) ended.push(before);
+        const news = await confirm().catch(() => null);
+        if (news) changed = true;
+        if (news === "ended") ended.push(acc.ref);
       }),
     );
     return { changed, ended };
@@ -496,14 +491,16 @@ export class AccountManager {
   private async confirmReddit(
     acc: StoredAccount,
     recovered = false,
-  ): Promise<void> {
+  ): Promise<SessionNews | null> {
     const adapter = this.reddit();
     // A switch, a sign-in or a sign-out since launch: not our session now.
     const still = () =>
       !adapter.account.isGuest &&
       sameId(adapter.account.id, acc.ref.id) &&
       !this.isSwitchingReddit();
-    if (!adapter.confirmSession || !still()) return;
+    if (!adapter.confirmSession || !still()) return null;
+    const limit = () => this.restrictions.get(acc.ref.id.toLowerCase());
+    const before = limit();
     let over = false;
     try {
       const who = await adapter.confirmSession();
@@ -511,19 +508,23 @@ export class AccountManager {
       if (!over) this.noteRestriction(who);
     } catch (e) {
       over = isRedditSignedOut(e);
-      if (!over) return; // couldn't ask: nothing learned
+      if (!over) return null; // couldn't ask: nothing learned
     }
-    await this.withRedditLock(async () => {
-      if (!still()) return;
+    return this.withRedditLock(async () => {
+      if (!still()) return null;
       if (over) {
         await this.endRedditSession(acc);
-        return;
+        return "ended";
       }
       await this.redditJar?.save(acc.ref.username).catch(() => null);
-      if (!recovered) return;
-      if (!this.ephemeral)
-        await updateAccount(acc.ref.id, { needsSignIn: false }).catch(() => {});
-      await this.persistActiveReddit(acc.ref.id);
+      if (recovered) {
+        if (!this.ephemeral)
+          await updateAccount(acc.ref.id, { needsSignIn: false }).catch(
+            () => {},
+          );
+        await this.persistActiveReddit(acc.ref.id);
+      }
+      return limit() === before ? null : "details";
     });
   }
 
@@ -604,23 +605,30 @@ export class AccountManager {
     }
   }
 
-  private async restoreStored(acc: StoredAccount): Promise<void> {
+  private async restoreStored(acc: StoredAccount): Promise<SessionNews | null> {
     const adapter = this.registry.get(
       adapterKey(acc.ref.source, acc.ref.instance),
     );
-    if (!adapter) return;
+    if (!adapter) return null;
     const before = adapter.account;
     try {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
-      if (account.isGuest) await this.endLemmySession(acc);
+      if (account.isGuest) return await this.endLemmySession(acc);
+      // Somebody else signed in by hand while this waited.
+      if (!sameId(account.username, acc.ref.username)) return null;
+      // An install from before accounts had numbers in their ids.
+      if (account.id !== acc.ref.id) return "changed";
+      return account.avatarUrl === acc.ref.avatarUrl &&
+        account.displayName === acc.ref.displayName
+        ? null
+        : "details";
     } catch (e) {
       // Signed in or out by hand while this waited: that stands.
-      if (adapter.account !== before) return;
+      if (adapter.account !== before) return null;
       if (isAuthRejection(e)) {
         await adapter.logout().catch(() => {});
-        await this.endLemmySession(acc);
-        return;
+        return this.endLemmySession(acc);
       }
       // Couldn't reach the server (an offline cold start — iOS evicted the
       // app mid-flight and it relaunched in the air) or it errored: that says
@@ -632,6 +640,7 @@ export class AccountManager {
       } catch {
         /* stays guest this session; the account is kept for next launch */
       }
+      return null;
     }
   }
 
@@ -641,13 +650,16 @@ export class AccountManager {
    * is kept as well: a server that is only having a bad day refuses good ones
    * too, so the next launch asks once more ({@link holdLapsed}).
    */
-  private async endLemmySession(acc: StoredAccount): Promise<void> {
+  private async endLemmySession(
+    acc: StoredAccount,
+  ): Promise<SessionNews | null> {
     const stored = await loadAccounts();
     // Logged out while the server was being asked: nothing to remember.
-    if (!stored.some((a) => a.ref.id === acc.ref.id)) return;
+    if (!stored.some((a) => a.ref.id === acc.ref.id)) return null;
     this.lapsed.set(acc.ref.instance.toLowerCase(), acc.ref);
     invalidateAccountCaches(acc.ref.id);
     await updateAccount(acc.ref.id, { needsSignIn: true }).catch(() => {});
+    return "ended";
   }
 
   /**
@@ -658,25 +670,27 @@ export class AccountManager {
     const instance = acc.ref.instance.toLowerCase();
     this.lapsed.set(instance, acc.ref);
     if (acc.sessionRefused) return;
-    const confirm = async () => {
+    const confirm = async (): Promise<SessionNews | null> => {
       const adapter = this.registry.get(adapterKey("lemmy", instance));
-      if (!adapter?.account.isGuest) return; // signed in meanwhile
+      if (!adapter?.account.isGuest) return null; // signed in meanwhile
       let refused = false;
       try {
         refused = (await adapter.restore(acc.secret)).isGuest;
       } catch (e) {
         // Nothing to undo: a restore that fails has signed nobody in.
-        if (!isAuthRejection(e)) return; // couldn't ask: next launch does
+        if (!isAuthRejection(e)) return null; // couldn't ask: next launch does
         refused = true;
       }
       // Somebody signed in by hand while this waited: that settled it.
       const { username, isGuest } = adapter.account;
-      if (refused ? !isGuest : !sameId(username, acc.ref.username)) return;
+      if (refused ? !isGuest : !sameId(username, acc.ref.username)) return null;
       await updateAccount(
         acc.ref.id,
         refused ? { sessionRefused: true } : { needsSignIn: false },
       ).catch(() => {});
-      if (!refused) this.lapsed.delete(instance);
+      if (refused) return null;
+      this.lapsed.delete(instance);
+      return "changed";
     };
     this.toConfirm.push({ acc, confirm });
   }
