@@ -68,6 +68,39 @@ describe("gridSource", () => {
     });
   });
 
+  it("Lemmy image posts name the original as their thumbnail: no placeholder", () => {
+    // As a placeholder it would download the full-size file beside the copy.
+    const url = "https://lemmy.world/pictrs/image/abc.jpeg";
+    const m: MediaItem = {
+      kind: "image",
+      url,
+      thumbnailUrl: url,
+      isNSFW: false,
+    };
+    expect(gridSource(m, 180)).toEqual({
+      uri: `${url}?thumbnail=180&format=webp`,
+      placeholder: undefined,
+    });
+  });
+
+  it("a Lemmy link's preview is sized too, but not from the pack", () => {
+    const m: MediaItem = {
+      kind: "link",
+      url: "https://example.com/story",
+      thumbnailUrl:
+        "https://lemmy.ml/api/v3/image_proxy?url=https%3A%2F%2Fcdn.example%2Fhero.jpg",
+      isNSFW: false,
+    };
+    expect(gridSource(m, 180)).toEqual({
+      uri: `${m.thumbnailUrl}&thumbnail=180&format=webp`,
+    });
+    expect(gridSource(m, 180, { offline: true, packed: true })?.uri).toBe(
+      m.thumbnailUrl,
+    );
+    const plain = { ...m, thumbnailUrl: "https://cdn.example/hero.jpg" };
+    expect(gridSource(plain, 180)?.uri).toBe(plain.thumbnailUrl);
+  });
+
   it("offline + packed: exactly what the packer cached (url / thumbnailUrl)", () => {
     const packedOffline = { offline: true, packed: true };
     expect(gridSource(redditImage, 570, packedOffline)?.uri).toBe(

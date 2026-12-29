@@ -7,32 +7,65 @@ import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openLink } from "../../links";
 import { JText } from "../../components/JText";
 import { showLinkMenu } from "../../components/Markdown";
+import { gridSource, targetPixels } from "../../mediaSize";
+import { PlayBadge } from "../../components/PlayBadge";
+import { usePackImage } from "../../usePackImage";
+import { usePaneWidth } from "../../layout";
+import { isVideoLink } from "../../videoHosts";
+import { useOffline } from "../../hooks";
+import { isPackedPost } from "../../../app/offlinePack";
+
+/** Preview thumbnail edge (pt). */
+const THUMB = 72;
 
 /**
  * The article card for a link post (T22): OpenGraph title + description +
  * host, with the preview as a thumbnail — the same shape as the feed card's
- * link chip, larger. Tap opens the link; long-press offers Copy / Share.
+ * link chip, larger. A video elsewhere (YouTube, Streamable, PeerTube…) gets
+ * its still at full width with a play button. Tap opens the link; long-press
+ * offers Copy / Share.
  */
-export function LinkCard({ post, url }: { post: Post; url: string }) {
+export function LinkCard({
+  post,
+  url,
+  blurred = false,
+}: {
+  post: Post;
+  url: string;
+  /** Blur NSFW / Blur spoilers covers this post's pictures. */
+  blurred?: boolean;
+}) {
   const t = useTheme();
   const og = post.openGraph;
-  const thumb = [
-    og?.image,
-    post.thumbnail?.url,
-    post.thumbnail?.thumbnailUrl,
-    post.media.find((m) => m.kind === "image" || m.kind === "link")
-      ?.thumbnailUrl,
-  ].find((u) => isHttpUrl(u));
+  const offline = useOffline();
+  const paneWidth = usePaneWidth();
+  const isVideo = isVideoLink(url);
+  // A link item's own `url` is the article, never a picture of it.
+  const preview = post.media.find(
+    (m) =>
+      m.kind === "image" || (m.kind === "link" && isHttpUrl(m.thumbnailUrl)),
+  );
+  const img = usePackImage(
+    isHttpUrl(og?.image)
+      ? og!.image
+      : preview &&
+          gridSource(preview, targetPixels(isVideo ? paneWidth - 52 : THUMB), {
+            offline,
+            packed: offline && isPackedPost(post.id),
+          })?.uri,
+  );
+  const thumb = img.missing ? undefined : img.uri;
   const host = og?.siteName || hostname(url);
   return (
     <Pressable
       onPress={() => void openLink(url)}
       onLongPress={() => showLinkMenu(url)}
       accessibilityRole="link"
-      accessibilityLabel={`Open link: ${og?.title ?? host}`}
+      accessibilityLabel={`${isVideo ? "Open video" : "Open link"}: ${og?.title ?? host}`}
       accessibilityHint="Long-press for link options"
       style={({ pressed }) => [
         styles.card,
+        isVideo ? styles.video : null,
         {
           borderColor: t.colors.border,
           borderRadius: t.radius.md,
@@ -42,14 +75,19 @@ export function LinkCard({ post, url }: { post: Post; url: string }) {
       ]}
     >
       {thumb ? (
-        <Image
-          source={{ uri: thumb }}
-          style={[
-            styles.thumb,
-            { borderRadius: t.radius.sm, backgroundColor: t.colors.skeleton },
-          ]}
-          contentFit="cover"
-        />
+        <View style={isVideo ? styles.still : styles.thumb}>
+          <Image
+            source={{ uri: thumb }}
+            onError={img.onError}
+            style={[
+              StyleSheet.absoluteFill,
+              { borderRadius: t.radius.sm, backgroundColor: t.colors.skeleton },
+            ]}
+            contentFit="cover"
+            blurRadius={blurred ? 55 : 0}
+          />
+          {isVideo ? <PlayBadge testID="link-card-play" /> : null}
+        </View>
       ) : (
         <View
           style={[
@@ -107,7 +145,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     minHeight: 44,
   },
-  thumb: { width: 72, height: 72 },
+  thumb: { width: THUMB, height: THUMB },
+  // The still takes the first line to itself; the words wrap under it.
+  video: { flexWrap: "wrap", rowGap: spacing.sm },
+  still: { width: "100%", aspectRatio: 16 / 9 },
   thumbEmpty: { alignItems: "center", justifyContent: "center" },
   text: { flex: 1, marginHorizontal: 10 },
 });

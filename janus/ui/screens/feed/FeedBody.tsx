@@ -11,6 +11,7 @@ import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
 import { useSettings } from "../../SettingsContext";
 import { announce } from "../../a11y";
+import { useListStage } from "../../mediaStage";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
   EmptyView,
@@ -351,6 +352,8 @@ export function FeedList({
   // A single column on a wide window keeps a readable width (I7); a split
   // feed column is narrower than that already.
   const readable = useReadableInsets();
+  // Clips pause when their card scrolls away (ui/mediaStage.ts).
+  const stage = useListStage(rows.entries, (e: FeedEntry) => e.post.id);
   // "Your Janus": distance scrolled + posts that actually came into view.
   const odometer = useScrollOdometer("feed", onScroll);
   const markPassed = useMarkReadOnScroll(
@@ -394,6 +397,7 @@ export function FeedList({
         );
       }}
       extraData={rows.extraData}
+      viewabilityConfigCallbackPairs={stage}
       // FlashList v2 keeps the visible content anchored by default (a
       // chat-list behavior). In a feed it can strand a phantom offset
       // between rows when an early card grows during mount (image/companion

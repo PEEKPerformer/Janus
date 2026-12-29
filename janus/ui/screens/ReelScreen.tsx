@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Linking,
-  PanResponder,
   Pressable,
   ScrollView,
   Share,
@@ -14,9 +13,16 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer } from "expo-video";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -26,13 +32,14 @@ import { MEDIA_BLACK } from "../mediaColors";
 import { radius, readableOn, spacing, useTheme, withAlpha } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useSettings } from "../SettingsContext";
+import type { JanusSettings } from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
   spokenCount,
   spokenRelativeTime,
 } from "../format";
-import { useReduceMotion } from "../motion";
+import { SPRING, useReduceMotion } from "../motion";
 import {
   enterReelAudio,
   REEL_MIXING,
@@ -44,7 +51,7 @@ import { announce, useFocusWhen, useScreenReader } from "../a11y";
 import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { playHaptic } from "../haptics";
-import { isMediaPost } from "../mediaSize";
+import { gridSource, isMediaPost, targetPixels } from "../mediaSize";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import {
   getReelSession,
@@ -63,13 +70,20 @@ import {
 } from "../../app/viewerPosts";
 import { Vote } from "../../core/vote";
 import { markSeen } from "../../app/seenPosts";
+import { cellImageWidth, columnsFor } from "../components/GalleryGrid";
+import { useOffline } from "../hooks";
+import { usePackImage } from "../usePackImage";
+import { isPackedPost } from "../../app/offlinePack";
+import { VideoSurface, videoSource } from "../components/VideoSurface";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
 import { JText } from "../components/JText";
+import { MediaCaption } from "../components/MediaCaption";
 import { showToast, ToastHost } from "../components/Toast";
 import { noteUsage } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
+import { useScreenFocused } from "./post/useLiveThread";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -77,6 +91,13 @@ type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 const TEXT_SHADOW = withAlpha(MEDIA_BLACK, 0.75);
 /** Pull past the top this far (pt) to close. */
 const PULL_TO_CLOSE = 80;
+/** The strip of the left edge that swipes the Reel away (pt). */
+const EDGE_WIDTH = 28;
+/** Swiped this far (pt) or this fast (pt/s), letting go closes. */
+const EDGE_CLOSE_DX = 100;
+const EDGE_CLOSE_VX = 700;
+/** More slides than this show "3 / 20" instead of a row of dots. */
+const MAX_DOTS = 12;
 const EMPTY: Post[] = [];
 /** The rail's backing while the media is zoomed (denser than mediaScrim). */
 const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
@@ -89,10 +110,16 @@ const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
 export interface ReelSlide {
   type: "image" | "video";
   uri: string;
+  /** A video's other rendition (its mp4), for when `uri` won't play. */
+  fallbackUri?: string;
   /** Video poster, or the image's cached low-res copy (shown while decoding). */
   poster?: string;
   /** Silent looping clip (Reddit gif-as-mp4): muted, no transport controls. */
   isGif?: boolean;
+  /** What the poster wrote about this one (see MediaItem). */
+  caption?: string;
+  linkUrl?: string;
+  alt?: string;
   isNSFW: boolean;
   isSpoiler: boolean;
 }
@@ -100,12 +127,25 @@ export interface ReelSlide {
 /**
  * Source-agnostic: turn any Post's media into playable reel slides. Link and
  * article posts have none — their preview image is decoration, not content.
+ * `posterPx`: use the rendition sized for a box that wide as the poster (the
+ * one the grid has cached) rather than the source's smallest. `from` says
+ * whether that has to come out of the Plane-mode pack (see gridSource).
  */
-export function reelSlides(post: Post): ReelSlide[] {
+export function reelSlides(
+  post: Post,
+  posterPx?: number,
+  from: { offline?: boolean; packed?: boolean } = {},
+): ReelSlide[] {
   if (!isMediaPost(post)) return [];
   const slides: ReelSlide[] = [];
   for (const m of post.media) {
-    const thumb = isHttpUrl(m.thumbnailUrl) ? m.thumbnailUrl : undefined;
+    const sized = posterPx ? gridSource(m, posterPx, from) : undefined;
+    const thumb = posterPx
+      ? sized?.uri
+      : isHttpUrl(m.thumbnailUrl)
+        ? m.thumbnailUrl
+        : undefined;
+    const words = { caption: m.caption, linkUrl: m.linkUrl, alt: m.alt };
     if (m.kind === "video") {
       const uri = isHttpUrl(m.hlsUrl)
         ? m.hlsUrl
@@ -116,8 +156,10 @@ export function reelSlides(post: Post): ReelSlide[] {
         slides.push({
           type: "video",
           uri,
+          fallbackUri: isHttpUrl(m.url) && m.url !== uri ? m.url : undefined,
           poster: thumb,
           isGif: m.isGif,
+          ...words,
           isNSFW: m.isNSFW || post.isNSFW,
           isSpoiler: post.isSpoiler,
         });
@@ -127,7 +169,14 @@ export function reelSlides(post: Post): ReelSlide[] {
         slides.push({
           type: "image",
           uri,
-          poster: thumb && thumb !== uri ? thumb : undefined,
+          poster:
+            thumb && thumb !== uri
+              ? thumb
+              : // A pack keeps only the small copy of a big gallery's later ones.
+                from.packed
+                ? sized?.placeholder
+                : undefined,
+          ...words,
           isNSFW: m.isNSFW || post.isNSFW,
           isSpoiler: post.isSpoiler,
         });
@@ -172,8 +221,8 @@ export function scrubTime(
 
 /**
  * TikTok-style media reel. Swipe UP/DOWN to move between posts, swipe LEFT/RIGHT
- * to page through a post's gallery, pinch or double-tap to zoom, pull down at
- * the top to close. Works over the merged Reddit + Lemmy feed — every page is
+ * to page through a post's gallery, pinch or double-tap to zoom, swipe in from
+ * the left edge (or pull down at the top) to close. Works over the merged Reddit + Lemmy feed — every page is
  * just a {@link Post}.
  *
  * Opened with a `sessionId` (ui/reelSession.ts) it is a LIVE view of the feed:
@@ -181,7 +230,8 @@ export function scrubTime(
  * scrolls there, the post is marked seen).
  * Without one it pages over the `posts` snapshot in its params.
  *
- * Only the active page autoplays; off-screen pages are virtualized away by the
+ * Only the active page autoplays, and only while the Reel is in front (the
+ * post opens over it); off-screen pages are virtualized away by the
  * FlatList (windowSize), which releases their video players. Under Reduce
  * Motion nothing autoplays: a video/GIF waits behind a play button.
  *
@@ -202,8 +252,10 @@ export function ReelScreen({ route, navigation }: Props) {
   const { height: winH } = useWindowDimensions();
   const { adapterForEntity } = useAdapters();
   const { settings, set } = useSettings();
-  // Playback session for the Reel's lifetime; leaving hands audio back.
-  useEffect(() => enterReelAudio(), []);
+  // Comments open over the Reel: a covered clip stops, and gives the audio
+  // session back so the thread's own videos can play.
+  const focused = useScreenFocused(navigation);
+  useEffect(() => (focused ? enterReelAudio() : undefined), [focused]);
   const muted = useReelMuted(settings.reelStartsMuted);
 
   const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
@@ -329,7 +381,7 @@ export function ReelScreen({ route, navigation }: Props) {
     );
   }
 
-  return (
+  const reel = (
     <View
       style={styles.fill}
       onLayout={(e) => setPageH(e.nativeEvent.layout.height)}
@@ -345,7 +397,7 @@ export function ReelScreen({ route, navigation }: Props) {
             <ReelPage
               post={item}
               vote={effective(item)}
-              active={index === activeIndex}
+              active={focused && index === activeIndex}
               height={pageH}
               initialMediaIndex={item.id === postId ? startMedia : 0}
               canVote={!guest}
@@ -361,7 +413,7 @@ export function ReelScreen({ route, navigation }: Props) {
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ viewerVersion, activeIndex, muted }}
+        extraData={{ viewerVersion, activeIndex, muted, focused }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
@@ -387,7 +439,7 @@ export function ReelScreen({ route, navigation }: Props) {
       <IconButton
         icon="chevron-down"
         label="Close reel"
-        hint="Or pull down from the first post"
+        hint="Or swipe in from the left edge"
         tone="onMedia"
         backdrop
         glyphSize={28}
@@ -417,6 +469,73 @@ export function ReelScreen({ route, navigation }: Props) {
           layer — its own keeps offline-save / Saved to Photos / Photos-access
           feedback visible in context. */}
       <ToastHost />
+    </View>
+  );
+  return (
+    <EdgeSwipe enabled={!zoomed} onClose={() => navigation.goBack()}>
+      {reel}
+    </EdgeSwipe>
+  );
+}
+
+/**
+ * The way out from any page: a swipe in from the left edge, as everywhere else
+ * on the phone. A full-screen modal has no back swipe of its own, and up and
+ * down are the Reel's. The page follows the finger. Only the edge listens, so
+ * the video's own scrubber, galleries and panning keep the rest of the screen.
+ */
+function EdgeSwipe({
+  enabled,
+  onClose,
+  children,
+}: {
+  enabled: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { width } = useWindowDimensions();
+  const pull = useSharedValue(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const close = () => {
+    playHaptic("light");
+    onCloseRef.current();
+  };
+  const swipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .withTestId("reel-edge-swipe")
+        .enabled(enabled)
+        .hitSlop({ left: 0, width: EDGE_WIDTH })
+        // Sooner than a scroll view claims a drag, or a gallery would page.
+        .activeOffsetX(6)
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          pull.value = Math.max(0, e.translationX);
+        })
+        .onEnd((e, ok) => {
+          const far = e.translationX > EDGE_CLOSE_DX && e.velocityX > -300;
+          if (ok && (far || e.velocityX > EDGE_CLOSE_VX)) runOnJS(close)();
+          else
+            pull.value = withSpring(0, {
+              ...SPRING.snappy,
+              velocity: e.velocityX,
+            });
+        }),
+    [enabled],
+  );
+  const pulled = useAnimatedStyle(() => {
+    const p = Math.min(1, pull.value / width);
+    return {
+      opacity: 1 - 0.5 * p,
+      transform: [{ translateX: pull.value }, { scale: 1 - 0.1 * p }],
+    };
+  });
+  return (
+    <View style={styles.fill}>
+      <GestureDetector gesture={swipe}>
+        <Animated.View style={[styles.fill, pulled]}>{children}</Animated.View>
+      </GestureDetector>
     </View>
   );
 }
@@ -455,14 +574,27 @@ function ReelPage({
 }) {
   const t = useTheme();
   const ink = t.colors.onMedia;
+  const { settings } = useSettings();
   const { width } = useWindowDimensions();
-  const slides = useMemo(() => reelSlides(post), [post]);
+  const offline = useOffline();
+  const packed = offline && isPackedPost(post.id);
+  const slides = useMemo(
+    () =>
+      reelSlides(post, targetPixels(cellImageWidth(width, columnsFor(width))), {
+        offline,
+        packed,
+      }),
+    [post, width, offline, packed],
+  );
   const firstIndex = Math.min(
     Math.max(0, initialMediaIndex),
     Math.max(0, slides.length - 1),
   );
   const [mediaIndex, setMediaIndex] = useState(firstIndex);
   const [zoomed, setZoomed] = useState(false);
+  // Which blurred slides you've uncovered. Kept here, not in the slide: slides
+  // unmount as you page past them.
+  const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle",
   );
@@ -518,10 +650,21 @@ function ReelPage({
     post.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   const sourceBadge = reelSourceTag(post);
   const current = slides[mediaIndex] ?? slides[0];
+  // A cover hides what was written about the picture too.
+  const covered =
+    !!current && !!coverOf(current, settings) && !revealed.has(mediaIndex);
 
   const onShare = () => {
     if (!current) return;
-    if (current.type === "image") void shareImage(current.uri);
+    if (current.type === "image")
+      void shareImage(current.uri).then((ok) => {
+        if (!ok)
+          showToast({
+            message: "Couldn't share the image.",
+            tone: "warning",
+            icon: "alert-circle",
+          });
+      });
     // A raw mp4/HLS URL is useless to share; share the post itself.
     else void Share.share({ url: postShareUrl(post) }).catch(() => {});
   };
@@ -569,11 +712,17 @@ function ReelPage({
       width={width}
       height={height}
       active={active && i === mediaIndex}
-      label={`${post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
+      label={`${s.alt ?? post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
+      scrubbable={slides.length === 1}
+      revealed={revealed.has(i)}
+      onReveal={() => setRevealed((was) => new Set(was).add(i))}
     />
   );
+  // The page you're on keeps its neighbours ready; the posts above and below
+  // hold only the slide they'll open on.
+  const near = active ? 1 : 0;
 
   return (
     <View style={[styles.page, { height, width }]}>
@@ -593,30 +742,54 @@ function ReelPage({
             contentOffset={{ x: firstIndex * width, y: 0 }}
             onMomentumScrollEnd={onScrollEnd}
           >
-            {slides.map(media)}
+            {slides.map((s, i) =>
+              Math.abs(i - mediaIndex) <= near ? (
+                media(s, i)
+              ) : (
+                <View key={`${s.uri}-${i}`} style={{ width, height }} />
+              ),
+            )}
           </ScrollView>
         ) : current ? (
           media(current, 0)
         ) : null}
       </View>
 
-      {/* Gallery position dots */}
+      {/* Gallery position: dots, or a count once they'd run off the page */}
       {slides.length > 1 ? (
         <View
           style={[styles.dots, styles.chrome, { top: height * 0.12 }]}
           pointerEvents="none"
         >
-          {slides.map((_, i) => (
-            <View
-              key={i}
+          {slides.length > MAX_DOTS ? (
+            <JText
+              variant="label"
+              tone="onMedia"
               style={[
-                styles.dot,
+                styles.count,
                 {
-                  backgroundColor: i === mediaIndex ? ink : withAlpha(ink, 0.4),
+                  backgroundColor: t.colors.mediaScrim,
+                  paddingHorizontal: t.spacing.md,
+                  paddingVertical: t.spacing.xs,
                 },
               ]}
-            />
-          ))}
+            >
+              {mediaIndex + 1} / {slides.length}
+            </JText>
+          ) : (
+            slides.map((_, i) => (
+              <View
+                key={i}
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor:
+                      i === mediaIndex ? ink : withAlpha(ink, 0.4),
+                  },
+                ]}
+              />
+            ))
+          )}
         </View>
       ) : null}
 
@@ -710,91 +883,112 @@ function ReelPage({
         />
       </View>
 
-      {/* Bottom caption — community, title, meta. Tapping opens the post. */}
-      <Pressable
-        ref={captionRef}
-        onPress={onOpenPost}
-        accessibilityRole="button"
-        accessibilityLabel={
-          `${post.title}. ${post.community.handle} on ${sourceBadge}, ` +
-          `by ${post.author.handle}, ${spokenRelativeTime(post.createdAt)}`
-        }
-        accessibilityHint="Opens the post"
-        testID="reel-caption"
-        style={[
-          styles.caption,
-          styles.chrome,
-          {
-            bottom: bottomInset + 16,
-            // A36: a scrim so the caption reads over any image.
+      {/* What the poster wrote about this slide, then the post it's from. */}
+      <View
+        style={[styles.words, styles.chrome, { bottom: bottomInset + 16 }]}
+        pointerEvents="box-none"
+      >
+        <MediaCaption
+          key={mediaIndex}
+          caption={covered ? undefined : current?.caption?.trim()}
+          linkUrl={covered ? undefined : current?.linkUrl}
+          alt={covered ? undefined : current?.alt}
+          style={{ marginBottom: t.spacing.sm }}
+        />
+        {/* Bottom caption — community, title, meta. Tapping opens the post. */}
+        <Pressable
+          ref={captionRef}
+          onPress={onOpenPost}
+          accessibilityRole="button"
+          accessibilityLabel={
+            `${post.title}. ${post.community.handle} on ${sourceBadge}, ` +
+            `by ${post.author.handle}, ${spokenRelativeTime(post.createdAt)}`
+          }
+          accessibilityHint="Opens the post"
+          testID="reel-caption"
+          // A36: a scrim so the caption reads over any image.
+          style={{
             backgroundColor: t.colors.mediaScrim,
             borderRadius: t.radius.md,
             padding: t.spacing.sm,
-          },
-        ]}
-      >
-        <View style={styles.captionRow}>
-          {isHttpUrl(post.community.icon) ? (
-            <Image
-              source={{ uri: post.community.icon }}
-              style={[styles.commIcon, { borderColor: sourceColor }]}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.commIcon,
-                styles.commIconFallback,
-                {
-                  borderColor: sourceColor,
-                  backgroundColor: t.colors.mediaScrim,
-                },
-              ]}
-            >
-              <Ionicons
-                name={post.source === "reddit" ? "logo-reddit" : "planet"}
-                size={12}
-                color={sourceColor}
+          }}
+        >
+          <View style={styles.captionRow}>
+            {isHttpUrl(post.community.icon) ? (
+              <Image
+                source={{ uri: post.community.icon }}
+                style={[styles.commIcon, { borderColor: sourceColor }]}
+                contentFit="cover"
               />
+            ) : (
+              <View
+                style={[
+                  styles.commIcon,
+                  styles.commIconFallback,
+                  {
+                    borderColor: sourceColor,
+                    backgroundColor: t.colors.mediaScrim,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={post.source === "reddit" ? "logo-reddit" : "planet"}
+                  size={12}
+                  color={sourceColor}
+                />
+              </View>
+            )}
+            <Text
+              style={[t.type.label, styles.commHandle, { color: ink }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.5}
+            >
+              {nameBesideOrigin({
+                source: post.source,
+                handle: post.community.handle,
+              })}
+            </Text>
+            <View style={[styles.badge, { backgroundColor: sourceFill }]}>
+              <JText
+                variant="micro"
+                numberOfLines={1}
+                style={{ color: readableOn(sourceFill) }}
+              >
+                {sourceBadge}
+              </JText>
             </View>
-          )}
+          </View>
           <Text
-            style={[t.type.label, styles.commHandle, { color: ink }]}
+            style={[t.type.headline, styles.title, { color: ink }]}
+            numberOfLines={3}
+            maxFontSizeMultiplier={1.5}
+          >
+            {post.title}
+          </Text>
+          <Text
+            style={[t.type.small, styles.meta, { color: withAlpha(ink, 0.85) }]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.5}
           >
-            {nameBesideOrigin({
-              source: post.source,
-              handle: post.community.handle,
-            })}
+            {post.author.handle} · {relativeTime(post.createdAt)}
           </Text>
-          <View style={[styles.badge, { backgroundColor: sourceFill }]}>
-            <JText
-              variant="micro"
-              numberOfLines={1}
-              style={{ color: readableOn(sourceFill) }}
-            >
-              {sourceBadge}
-            </JText>
-          </View>
-        </View>
-        <Text
-          style={[t.type.headline, styles.title, { color: ink }]}
-          numberOfLines={3}
-          maxFontSizeMultiplier={1.5}
-        >
-          {post.title}
-        </Text>
-        <Text
-          style={[t.type.small, styles.meta, { color: withAlpha(ink, 0.85) }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.5}
-        >
-          {post.author.handle} · {relativeTime(post.createdAt)}
-        </Text>
-      </Pressable>
+        </Pressable>
+      </View>
     </View>
   );
+}
+
+/**
+ * What blurs a slide, if anything. The session-wide reveal toggle skips
+ * per-image taps for NSFW; spoilers follow Blur spoilers.
+ */
+function coverOf(
+  slide: ReelSlide,
+  settings: JanusSettings,
+): "NSFW" | "Spoiler" | null {
+  if (slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel)
+    return "NSFW";
+  return slide.isSpoiler && settings.blurSpoilers ? "Spoiler" : null;
 }
 
 function ReelMedia({
@@ -805,6 +999,9 @@ function ReelMedia({
   label,
   onZoomChange,
   muted,
+  revealed,
+  onReveal,
+  scrubbable,
 }: {
   slide: ReelSlide;
   width: number;
@@ -813,25 +1010,32 @@ function ReelMedia({
   label: string;
   onZoomChange: (zoomed: boolean) => void;
   muted: boolean;
+  /** Its blur was tapped away. */
+  revealed: boolean;
+  onReveal: () => void;
+  scrubbable: boolean;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
-  const [revealed, setRevealed] = useState(false);
-  // The session-wide reveal toggle skips per-image taps for NSFW; spoilers
-  // follow Blur spoilers. A single tap reveals just this slide.
-  const nsfwBlur =
-    slide.isNSFW && settings.blurNsfw && !settings.revealNsfwInReel;
-  const spoilerBlur = slide.isSpoiler && settings.blurSpoilers;
-  const obscure = (nsfwBlur || spoilerBlur) && !revealed;
+  const cover = coverOf(slide, settings);
+  // Offline: the pack's file, then the image cache, then plain black.
+  const still = usePackImage(
+    !cover || revealed
+      ? undefined
+      : (slide.poster ?? (slide.type === "image" ? slide.uri : undefined)),
+  );
 
-  if (!obscure) {
+  if (!cover || revealed) {
     return (
       <View style={{ width, height }}>
         {slide.type === "video" ? (
           <ReelVideo
             uri={slide.uri}
+            fallbackUri={slide.fallbackUri}
+            poster={slide.poster}
             active={active}
             isGif={slide.isGif}
+            scrubbable={scrubbable}
             width={width}
             height={height}
             muted={muted}
@@ -842,6 +1046,7 @@ function ReelMedia({
             uri={slide.uri}
             placeholder={slide.poster}
             dismissible={false}
+            active={active}
             width={width}
             height={height}
             onZoomChange={onZoomChange}
@@ -852,24 +1057,19 @@ function ReelMedia({
     );
   }
 
-  const what = nsfwBlur ? "NSFW" : "Spoiler";
   return (
     <Pressable
-      onPress={() => setRevealed(true)}
+      onPress={onReveal}
       accessibilityRole="button"
-      accessibilityLabel={`${what}. Tap to reveal.`}
+      accessibilityLabel={`${cover}. Tap to reveal.`}
       style={{ width, height }}
     >
-      {slide.type === "video" && !slide.poster ? (
+      {!still.uri || still.missing ? (
         <View style={{ width, height, backgroundColor: MEDIA_BLACK }} />
       ) : (
         <Image
-          source={{
-            uri:
-              slide.type === "video"
-                ? slide.poster
-                : (slide.poster ?? slide.uri),
-          }}
+          source={{ uri: still.uri }}
+          onError={still.onError}
           style={{ width, height }}
           contentFit="contain"
           blurRadius={60}
@@ -879,7 +1079,7 @@ function ReelMedia({
       <View style={styles.nsfw} pointerEvents="none">
         <Ionicons name="eye-off" size={26} color={t.colors.onMedia} />
         <JText variant="label" tone="onMedia" style={styles.nsfwText}>
-          {what} · tap to reveal
+          {cover} · tap to reveal
         </JText>
       </View>
     </Pressable>
@@ -901,21 +1101,28 @@ function ReelMedia({
  */
 function ReelVideo({
   uri,
+  fallbackUri,
+  poster,
   active,
   isGif,
+  scrubbable,
   width,
   height,
   muted,
 }: {
   uri: string;
+  fallbackUri?: string;
+  poster?: string;
   active: boolean;
   isGif?: boolean;
+  /** A drag across a GIF scrubs it (the drag isn't a gallery's). */
+  scrubbable: boolean;
   width: number;
   height: number;
   muted: boolean;
 }) {
   const t = useTheme();
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useVideoPlayer(videoSource(uri), (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.
     p.muted = !!isGif || muted;
@@ -952,6 +1159,8 @@ function ReelVideo({
     if (!active) setUserPlay(false);
   }, [active]);
   const shouldPlay = active && (!reduceMotion || userPlay);
+  const playing = useRef(shouldPlay);
+  playing.current = shouldPlay;
 
   useEffect(() => {
     try {
@@ -968,86 +1177,103 @@ function ReelVideo({
   }, [shouldPlay, player]);
 
   const pan = useMemo(() => {
-    if (!isGif) return null;
-    const endScrub = () => {
-      setScrub(null);
-      try {
-        player.play();
-      } catch {
-        /* released */
-      }
+    const at = (time: number) => {
+      const dur = player.duration;
+      if (!dur) return;
+      player.currentTime = time;
+      setScrub(time / dur);
     };
-    return PanResponder.create({
-      // Claim only clearly-horizontal drags so vertical paging still works.
-      onMoveShouldSetPanResponder: (_e, g) =>
-        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-      onPanResponderGrant: () => {
-        try {
-          player.pause();
-          scrubBase.current = player.currentTime;
-        } catch {
-          /* released */
-        }
-      },
-      onPanResponderMove: (_e, g) => {
-        try {
-          const dur = player.duration;
-          if (!dur) return;
-          const next = scrubTime(scrubBase.current, g.dx, width, dur);
-          player.currentTime = next;
-          setScrub(next / dur);
-        } catch {
-          /* released */
-        }
-      },
-      onPanResponderRelease: endScrub,
-      onPanResponderTerminate: endScrub,
-    });
-  }, [isGif, player, width]);
+    return (
+      Gesture.Pan()
+        .withTestId("reel-scrub")
+        // In a gallery, left and right turn the page.
+        .enabled(!!isGif && scrubbable)
+        // Claim only clearly-horizontal drags so vertical paging still works.
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-10, 10])
+        // The player can only be driven from the JS thread.
+        .runOnJS(true)
+        .onStart(() => {
+          try {
+            player.pause();
+            scrubBase.current = player.currentTime;
+          } catch {
+            /* released */
+          }
+        })
+        .onUpdate((e) => {
+          try {
+            at(
+              scrubTime(
+                scrubBase.current,
+                e.translationX,
+                width,
+                player.duration,
+              ),
+            );
+          } catch {
+            /* released */
+          }
+        })
+        .onEnd(() => {
+          setScrub(null);
+          try {
+            // Still waiting for its play button (Reduce Motion): it stays put.
+            if (playing.current) player.play();
+          } catch {
+            /* released */
+          }
+        })
+    );
+  }, [isGif, scrubbable, player, width]);
 
   return (
-    <View style={{ width, height }} {...(pan ? pan.panHandlers : null)}>
-      <VideoView
-        player={player}
-        style={{ width, height }}
-        contentFit="contain"
-        nativeControls={!isGif}
-        fullscreenOptions={{ enable: !isGif }}
-      />
-      {active && !shouldPlay ? (
-        <View style={styles.playWrap} pointerEvents="box-none">
-          <IconButton
-            icon="play"
-            label={isGif ? "Play GIF" : "Play video"}
-            tone="onMedia"
-            backdrop
-            glyphSize={34}
-            onPress={() => {
-              // A deliberate tap means "I want to hear this".
-              if (!isGif) setReelMuted(false);
-              setUserPlay(true);
-            }}
-            testID="reel-play"
-          />
-        </View>
-      ) : null}
-      {scrub !== null ? (
-        <View
-          style={[
-            styles.scrubTrack,
-            { backgroundColor: withAlpha(t.colors.onMedia, 0.25) },
-          ]}
-          pointerEvents="none"
-        >
+    <GestureDetector gesture={pan}>
+      <View style={{ width, height }}>
+        <VideoSurface
+          player={player}
+          uri={uri}
+          fallbackUri={fallbackUri}
+          poster={poster}
+          playing={shouldPlay}
+          controls={!isGif}
+          style={{ width, height }}
+        />
+        {active && !shouldPlay ? (
+          <View style={styles.playWrap} pointerEvents="box-none">
+            <IconButton
+              icon="play"
+              label={isGif ? "Play GIF" : "Play video"}
+              tone="onMedia"
+              backdrop
+              glyphSize={34}
+              onPress={() => {
+                // A deliberate tap means "I want to hear this".
+                if (!isGif) setReelMuted(false);
+                setUserPlay(true);
+              }}
+              testID="reel-play"
+            />
+          </View>
+        ) : null}
+        {scrub !== null ? (
           <View
             style={[
-              styles.scrubFill,
-              { width: `${scrub * 100}%`, backgroundColor: t.colors.onMedia },
+              styles.scrubTrack,
+              { backgroundColor: withAlpha(t.colors.onMedia, 0.25) },
             ]}
-          />
-        </View>
-      ) : null}
-    </View>
+            pointerEvents="none"
+          >
+            <View
+              style={[
+                styles.scrubFill,
+                { width: `${scrub * 100}%`, backgroundColor: t.colors.onMedia },
+              ]}
+            />
+          </View>
+        ) : null}
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -1141,6 +1367,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 5,
   },
+  count: { borderRadius: radius.pill, overflow: "hidden" },
   dot: { width: 6, height: 6, borderRadius: radius.pill },
   rail: {
     position: "absolute",
@@ -1162,7 +1389,7 @@ const styles = StyleSheet.create({
     textShadowColor: TEXT_SHADOW,
     textShadowRadius: 3,
   },
-  caption: {
+  words: {
     position: "absolute",
     left: 14,
     right: 70,

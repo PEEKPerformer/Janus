@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { requireOptionalNativeModule } from "expo-modules-core";
-import type { AudioMixingMode } from "expo-video";
+import type { AudioMixingMode, VideoPlayer } from "expo-video";
 
 /**
  * Janus's audio policy for video — who may make sound, and what happens to
@@ -17,7 +17,8 @@ import type { AudioMixingMode } from "expo-video";
  *  - The playback category plays through the Ring/Silent switch.
  *    {@link holdPlaybackSession} prepares it before the first frame, and on
  *    release deactivates with notify-others so the interrupted app resumes
- *    (modules/janus-audio). expo-video alone never gives audio back.
+ *    (modules/janus-audio). expo-video alone never gives audio back. That
+ *    stops silent clips too, so they use {@link usePlayThroughHandBack}.
  *
  * The Reel's mute state lives here too: the Settings default ("Reel starts
  * muted"), overridden for the rest of the app session by the rail's button.
@@ -117,6 +118,9 @@ export function holdPlaybackSession(tag: string): () => void {
   if (releaseTimer) {
     clearTimeout(releaseTimer);
     releaseTimer = null;
+    // That release isn't coming: whoever waits on it (a Reel that closed a
+    // moment ago) would otherwise count as open until this holder is done.
+    releasedListeners.forEach((fn) => fn());
   }
   void call("preparePlayback", tag);
   let released = false;
@@ -129,12 +133,64 @@ export function holdPlaybackSession(tag: string): () => void {
     releaseTimer = setTimeout(() => {
       releaseTimer = null;
       if (holders > 0) return;
+      const pickUp = [...bystanders].map((before) => before());
       releasing = call("deactivate", tag).finally(() => {
         releasing = null;
+        pickUp.forEach((after) => after());
         if (holders === 0) releasedListeners.forEach((fn) => fn());
       });
     }, RELEASE_DELAY_MS);
   };
+}
+
+// --- Silent clips and the hand-back ------------------------------------------
+
+/** Each is asked just before the session ends for what to do just after. */
+const bystanders = new Set<() => () => void>();
+
+/**
+ * Playing, or about to: `playing` is false while a clip loads too. (Paused and
+ * loaded is the only state that means it isn't.)
+ */
+export function isUnderWay(
+  player: Pick<VideoPlayer, "playing" | "status">,
+): boolean {
+  return player.playing !== false || player.status !== "readyToPlay";
+}
+
+/**
+ * Keep a clip without sound running when another one gives the audio session
+ * back: ending the session stops every player in the app, and nothing else
+ * would start this one again. `wanted` is whether it should be playing now; one
+ * its viewer paused stays paused.
+ */
+export function usePlayThroughHandBack(
+  player: VideoPlayer,
+  wanted: boolean,
+): void {
+  const latest = useRef(wanted);
+  latest.current = wanted;
+  useEffect(() => {
+    const before = () => {
+      let was = false;
+      try {
+        was = latest.current && isUnderWay(player);
+      } catch {
+        /* released */
+      }
+      return () => {
+        try {
+          if (was && latest.current) player.play();
+        } catch {
+          /* released */
+        }
+      };
+    };
+    bystanders.add(before);
+    return () => {
+      bystanders.delete(before);
+    };
+  }, [player]);
 }
 
 // --- The Reel is open --------------------------------------------------------
@@ -150,10 +206,10 @@ function setReelOpen(open: boolean): void {
 }
 
 /**
- * The Reel mounted: hold the playback session and tell the screens behind it
- * (feed videos, gallery previews) to stand down. They resume only after the
+ * The Reel is in front: hold the playback session and tell the screens behind
+ * it (feed videos, gallery previews) to stand down. They resume only after the
  * session has been handed back, so their players never run into the
- * deactivation. Returns the leave function (call on unmount).
+ * deactivation. Returns the leave function (call when it's covered or closed).
  */
 export function enterReelAudio(): () => void {
   reelCount += 1;

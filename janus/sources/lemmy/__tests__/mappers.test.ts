@@ -87,6 +87,57 @@ describe("mapLemmyPost", () => {
     expect(post.externalLink).toBe("https://example.com/story");
   });
 
+  it("takes an image's shape from the view's image_details", () => {
+    const [m] = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world").media;
+    expect(m).toMatchObject({ width: 1000, height: 500, aspectRatio: 2 });
+  });
+
+  it("details of a separate thumbnail give the shape, never the size", () => {
+    const pv = lemmyListFixture.posts[0];
+    const [m] = mapLemmyPost(
+      {
+        ...pv,
+        image_details: {
+          link: "https://lemmy.world/pictrs/image/abc-thumb.jpeg",
+          width: 256,
+          height: 512,
+        },
+      },
+      "lemmy.world",
+    ).media;
+    expect(m.aspectRatio).toBe(0.5);
+    expect(m.width).toBeUndefined();
+    expect(m.height).toBeUndefined();
+  });
+
+  it("a phone-shot video is laid out from its poster's shape", () => {
+    const pv = lemmyListFixture.posts[0];
+    const [m] = mapLemmyPost(
+      {
+        ...pv,
+        post: {
+          ...pv.post,
+          url: "https://lemmy.world/pictrs/image/clip.mp4",
+          url_content_type: "video/mp4",
+        },
+        image_details: { link: "x", width: 720, height: 1280 },
+      },
+      "lemmy.world",
+    ).media;
+    expect(m).toMatchObject({ kind: "video", aspectRatio: 720 / 1280 });
+  });
+
+  it("carries alt text (blank means none)", () => {
+    const pv = lemmyListFixture.posts[0];
+    const withAlt = (alt_text: string) =>
+      mapLemmyPost({ ...pv, post: { ...pv.post, alt_text } }, "lemmy.world")
+        .media[0].alt;
+    expect(withAlt("A cat asleep on a keyboard")).toBe(
+      "A cat asleep on a keyboard",
+    );
+    expect(withAlt("")).toBeUndefined();
+  });
+
   it("maps direct video links to playable video media, not a dead link", () => {
     const post = mapLemmyPost(
       {

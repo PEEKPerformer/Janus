@@ -48,7 +48,10 @@ import { a11yActionProps } from "../a11y";
 import { SPRING } from "../motion";
 import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
+import { imageDetails, type ImageDetails } from "../imageViewer";
+import { isVideoLink } from "../videoHosts";
 import { InlineVideo } from "./InlineVideo";
+import { PlayBadge } from "./PlayBadge";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
@@ -84,6 +87,7 @@ export interface PostCardProps {
     images: string[],
     index: number,
     placeholders?: string[],
+    details?: ImageDetails,
   ) => void;
   /** Open another post (used for the crosspost original). Falls back to onPress. */
   onOpenPost?: (post: Post) => void;
@@ -244,13 +248,20 @@ export const PostCard = React.memo(function PostCard({
     : isHttpUrl(crossImage?.url)
       ? crossImage!.url
       : undefined;
-  const image = post.media.find(
-    (m) => m.kind === "image" || m.kind === "gallery",
-  );
+  const link = post.media.find((m) => m.kind === "link");
+  // The off-site URL of a link post, if any. A link post can also carry a
+  // preview image, so this is what decides "link post" — not the media kind.
+  const externalUrl = post.externalLink ?? (link ? link.url : undefined);
+  const videoLink = isVideoLink(externalUrl);
+  const image =
+    post.media.find((m) => m.kind === "image" || m.kind === "gallery") ??
+    // Lemmy sends a link's still with the link, not as an image. A video's is
+    // worth the full width either way.
+    (videoLink && isHttpUrl(link?.thumbnailUrl) ? link : undefined);
   // Post data's shape, else one measured on an earlier load — pinned per post
   // so a measurement landing mid-session never resizes a card on screen.
   const imageAspect = React.useMemo(
-    () => mediaAspectRatio(image),
+    () => mediaAspectRatio(image) ?? (videoLink ? 16 / 9 : undefined),
     [post.id, image?.url],
   );
   // Sized renditions (see mediaSize.ts): the cached thumbnail is the
@@ -262,10 +273,6 @@ export const PostCard = React.memo(function PostCard({
     ? gridSource(image, compact ? compactPx : fullPx, { offline, packed })
     : undefined;
   const imageUri = imageSrc?.uri;
-  const link = post.media.find((m) => m.kind === "link");
-  // The off-site URL of a link post, if any. A link post can also carry a
-  // preview image, so this is what decides "link post" — not the media kind.
-  const externalUrl = post.externalLink ?? (link ? link.url : undefined);
   // Native (Reddit-hosted / direct) video. HLS preferred, mp4 fallback.
   const video = post.media.find((m) => m.kind === "video");
   const videoUri = video
@@ -307,12 +314,13 @@ export const PostCard = React.memo(function PostCard({
       ? gridSource(video, compact ? compactPx : fullPx, { offline, packed })
       : undefined;
   const videoPoster = videoPosterSrc?.uri;
+  // A Lemmy link's preview is stored full size: ask for a thumbnail of it.
+  const linkThumbUri =
+    link && isHttpUrl(link.thumbnailUrl)
+      ? gridSource(link, compactPx, { offline, packed })?.uri
+      : undefined;
   // Compact thumbnail: the media's own still, else a crosspost/link preview.
-  const compactThumbUri =
-    imageUri ??
-    videoPoster ??
-    crossThumb ??
-    (isHttpUrl(link?.thumbnailUrl) ? link!.thumbnailUrl : undefined);
+  const compactThumbUri = imageUri ?? videoPoster ?? crossThumb ?? linkThumbUri;
   const compactThumbPlaceholder = imageUri
     ? imageSrc?.placeholder
     : videoPoster
@@ -335,7 +343,14 @@ export const PostCard = React.memo(function PostCard({
     } else if (isLinkPost) {
       openLink(externalUrl!);
     } else if (galleryImages.length) {
-      if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
+      const details = imageDetails(galleryMedia);
+      if (onOpenImage)
+        onOpenImage(
+          galleryImages,
+          0,
+          galleryPlaceholders,
+          ...(details ? [details] : []),
+        );
       else void openExternal(galleryImages[0]);
     } else {
       // Compact shows a crosspost's picture, which belongs to the original.
@@ -354,11 +369,13 @@ export const PostCard = React.memo(function PostCard({
   const thumbA11y =
     (isVideo
       ? "Play video"
-      : isLinkPost
-        ? "Open link"
-        : galleryImages.length || !crossPost
-          ? "View image"
-          : "Open original post") +
+      : videoLink
+        ? "Open video"
+        : isLinkPost
+          ? "Open link"
+          : galleryImages.length || !crossPost
+            ? "View image"
+            : "Open original post") +
     (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
   const blurs = (p: Pick<Post, "isNSFW" | "isSpoiler">) =>
@@ -468,7 +485,9 @@ export const PostCard = React.memo(function PostCard({
   const mediaAction = isVideo
     ? "Play video"
     : isLinkPost || (link && !galleryImages.length)
-      ? "Open link"
+      ? videoLink
+        ? "Open video"
+        : "Open link"
       : galleryImages.length > 1
         ? "View images"
         : galleryImages.length
@@ -822,8 +841,12 @@ export const PostCard = React.memo(function PostCard({
                     color={t.colors.onMedia}
                   />
                 </View>
-              ) : isVideo && !isGif ? (
-                <View style={styles.compactPlay} pointerEvents="none">
+              ) : ((isVideo && !isGif) || videoLink) && !packImg.missing ? (
+                <View
+                  style={styles.compactPlay}
+                  pointerEvents="none"
+                  testID="post-card-play"
+                >
                   <View
                     style={[
                       styles.compactPlayDisc,
@@ -925,9 +948,13 @@ export const PostCard = React.memo(function PostCard({
       {isVideo ? (
         <View style={{ marginTop: t.spacing.md }}>
           <InlineVideo
+            // Lists recycle cards: "playing" belongs to the post, not the row.
+            key={post.id}
+            itemId={post.id}
             uri={videoUri!}
+            fallbackUri={isHttpUrl(video?.url) ? video!.url : undefined}
             poster={videoPoster}
-            aspectRatio={clampRatio(video?.aspectRatio)}
+            aspectRatio={clampRatio(mediaAspectRatio(video))}
             obscured={obscured}
             obscureLabel={obscureLabel}
             onStart={() => markSeen(post.id)}
@@ -983,6 +1010,9 @@ export const PostCard = React.memo(function PostCard({
               transition={150}
             />
           )}
+          {videoLink && !obscured && !packImg.missing ? (
+            <PlayBadge testID="post-card-video-link" />
+          ) : null}
           {obscured && !packImg.missing ? (
             <View
               style={[
@@ -1043,9 +1073,9 @@ export const PostCard = React.memo(function PostCard({
             },
           ]}
         >
-          {isHttpUrl(link.thumbnailUrl) ? (
+          {linkThumbUri ? (
             <Image
-              source={{ uri: link.thumbnailUrl }}
+              source={{ uri: linkThumbUri }}
               style={styles.linkThumb}
               contentFit="cover"
               blurRadius={obscured ? 30 : 0}

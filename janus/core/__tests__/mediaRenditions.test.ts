@@ -1,5 +1,11 @@
 import type { MediaItem } from "../model";
-import { PACK_IMAGE_PX, packRenditionUrl } from "../mediaRenditions";
+import {
+  isPictrsUrl,
+  PACK_IMAGE_PX,
+  packRenditionUrl,
+  pictrsOriginal,
+  pictrsSized,
+} from "../mediaRenditions";
 
 const still = (over: Partial<MediaItem>): MediaItem => ({
   kind: "image",
@@ -59,5 +65,39 @@ describe("packRenditionUrl (what a pack stores for a still)", () => {
     expect(packRenditionUrl(still({ url: "https://x.test/big.jpg" }))).toBe(
       "https://x.test/big.jpg",
     );
+  });
+});
+
+describe("an instance's image proxy (lemmy.ml's federated images)", () => {
+  const proxied =
+    "https://lemmy.ml/api/v3/image_proxy?url=https%3A%2F%2Flemmy.world%2Fpictrs%2Fimage%2Fba55.jpeg";
+  // pictrs answers 500 to any resize of these, 200 to the plain URL.
+  const withQuery =
+    "https://lemmy.ml/api/v3/image_proxy?url=https%3A%2F%2Fpreview.redd.it%2Fa.png%3Fwidth%3D1200";
+
+  it("is resized like a pictrs image, the inner URL untouched", () => {
+    expect(isPictrsUrl(proxied)).toBe(true);
+    expect(pictrsSized(proxied, 640)).toBe(
+      `${proxied}&thumbnail=640&format=webp`,
+    );
+    expect(packRenditionUrl(still({ url: proxied }))).toBe(
+      `${proxied}&thumbnail=1080&format=webp`,
+    );
+  });
+
+  it("is left alone when the inner URL has its own query", () => {
+    expect(isPictrsUrl(withQuery)).toBe(false);
+    expect(packRenditionUrl(still({ url: withQuery }))).toBe(withQuery);
+  });
+
+  it("pictrsOriginal undoes a resize, and only a resize", () => {
+    const hosted = "https://lemmy.world/pictrs/image/a.png";
+    expect(pictrsOriginal(pictrsSized(proxied, 640))).toBe(proxied);
+    expect(pictrsOriginal(pictrsSized(hosted, 640))).toBe(hosted);
+    expect(pictrsOriginal(hosted)).toBeUndefined();
+    expect(
+      pictrsOriginal("https://x.test/a.png?thumbnail=1&format=webp"),
+    ).toBeUndefined();
+    expect(pictrsOriginal(undefined)).toBeUndefined();
   });
 });

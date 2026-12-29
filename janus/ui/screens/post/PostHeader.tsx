@@ -25,7 +25,7 @@ export interface PostHeaderActions {
   openCommunity: () => void;
   openAuthor: () => void;
   tagAuthor: () => void;
-  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+  openImage: React.ComponentProps<typeof PostMedia>["onOpenImage"];
   checkPost: () => void;
   openCrosspost: (p: Post) => void;
   openDiscussions: () => void;
@@ -247,7 +247,15 @@ export const PostHeader = React.memo(function PostHeader({
           onOpenImage={actions.openImage}
         />
       ) : null}
-      {linkUrl ? <LinkCard post={post} url={linkUrl} /> : null}
+      {linkUrl ? (
+        <LinkCard
+          post={post}
+          url={linkUrl}
+          blurred={
+            (post.isNSFW && blurNsfw) || (post.isSpoiler && blurSpoilers)
+          }
+        />
+      ) : null}
 
       {postBody?.trim() ? (
         <View style={{ marginTop: t.spacing.md }}>

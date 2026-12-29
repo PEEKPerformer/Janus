@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { NavigationContext } from "@react-navigation/native";
 import { GalleryGrid, galleryCells } from "../components/GalleryGrid";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
@@ -7,7 +8,12 @@ import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import type { MediaItem, Post } from "../../core/model";
 import { __setReduceMotion } from "../motion";
-import { __resetMediaAudio, enterReelAudio } from "../mediaAudio";
+import {
+  __resetMediaAudio,
+  enterReelAudio,
+  holdPlaybackSession,
+  RELEASE_DELAY_MS,
+} from "../mediaAudio";
 import {
   autoPreviewAllowed,
   maxPlayingFor,
@@ -325,6 +331,24 @@ describe("GalleryGrid live previews", () => {
     expect(previews()).toEqual([]);
   });
 
+  it("starts again after a post's video hands the audio session back", async () => {
+    jest.useFakeTimers();
+    try {
+      renderPhone(gifs);
+      showOnScreen(gifs);
+      const { play } = expoVideo.__players[0];
+      play.mockClear();
+      // You're back from the post before its session has ended.
+      act(() => holdPlaybackSession("inline")());
+      await act(async () => {
+        jest.advanceTimersByTime(RELEASE_DELAY_MS);
+      });
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("stands down while the Reel covers the grid, and resumes after", async () => {
     jest.useFakeTimers();
     try {
@@ -344,6 +368,28 @@ describe("GalleryGrid live previews", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("stands down while any screen covers it (a post opened from the Reel)", () => {
+    const on: Record<string, () => void> = {};
+    const nav = {
+      isFocused: () => true,
+      addListener: (e: string, fn: () => void) => {
+        on[e] = fn;
+        return () => {};
+      },
+    };
+    render(
+      <NavigationContext.Provider value={nav as never}>
+        {grid(gifs.slice(0, 1))}
+      </NavigationContext.Provider>,
+    );
+    showOnScreen(gifs.slice(0, 1));
+    expect(previews()).toHaveLength(1);
+    act(() => on.blur());
+    expect(previews()).toEqual([]);
+    act(() => on.focus());
+    expect(previews()).toHaveLength(1);
   });
 
   it("VoiceOver: says GIF/video, and Play/Pause preview toggles the cell", () => {

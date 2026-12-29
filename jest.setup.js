@@ -43,6 +43,8 @@ jest.mock("react-native-reanimated", () => {
       return to;
     },
     withDelay: (_d, v) => v,
+    withDecay: () => 0,
+    cancelAnimation: () => {},
     runOnJS:
       (fn) =>
       (...args) =>
@@ -143,6 +145,7 @@ jest.mock("expo-video", () => {
     play: jest.fn(),
     pause: jest.fn(),
     replace: jest.fn(),
+    replaceAsync: jest.fn(async () => {}),
     release: jest.fn(),
     addListener: jest.fn(() => ({ remove: jest.fn() })),
     muted: false,

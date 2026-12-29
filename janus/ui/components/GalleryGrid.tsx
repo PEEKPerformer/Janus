@@ -51,7 +51,12 @@ import {
 } from "../mediaSize";
 import { subscribeReelActive } from "../reelSession";
 import { DURATION, useReduceMotion } from "../motion";
-import { SILENT_MIXING, useReelOpen } from "../mediaAudio";
+import {
+  SILENT_MIXING,
+  usePlayThroughHandBack,
+  useReelOpen,
+} from "../mediaAudio";
+import { useMediaFocused } from "../mediaStage";
 import { useLowPowerMode } from "../useLowPowerMode";
 import {
   autoPreviewAllowed,
@@ -62,6 +67,7 @@ import {
   type PreviewSource,
 } from "../galleryPlayback";
 import { PressableScale } from "./PressableScale";
+import { videoSource } from "./VideoSurface";
 import { JText } from "./JText";
 import { EmptyView, ListSkeleton } from "./StateViews";
 
@@ -344,7 +350,10 @@ export function GalleryGrid({
   // --- Live previews: which on-screen cells animate.
   const reduceMotion = useReduceMotion();
   const lowPower = useLowPowerMode();
-  const reelOpen = useReelOpen();
+  // Another screen in front of the grid counts as the Reel does: with a post
+  // opened from the Reel, the grid is two screens down.
+  const covered = !useMediaFocused();
+  const reelOpen = useReelOpen() || covered;
   const gate = {
     reduceMotion,
     lowPower,
@@ -855,7 +864,7 @@ function PreviewVideo({
   height: number;
   onReady: () => void;
 }) {
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useVideoPlayer(videoSource(uri), (p) => {
     p.muted = true;
     p.loop = true;
     // Never interrupts the user's music, never keeps the screen awake.
@@ -865,6 +874,7 @@ function PreviewVideo({
     p.bufferOptions = { preferredForwardBufferDuration: 3 };
     p.play();
   });
+  usePlayThroughHandBack(player, true);
   return (
     <VideoView
       player={player}

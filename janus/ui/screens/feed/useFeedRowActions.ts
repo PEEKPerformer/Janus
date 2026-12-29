@@ -81,8 +81,13 @@ export function useFeedRowActions({
         });
       },
       openLinkedPost: (p) => navigation.navigate("Post", { post: p }),
-      openImage: (images, index, placeholders) =>
-        navigation.navigate("ImageViewer", { images, index, placeholders }),
+      openImage: (images, index, placeholders, details) =>
+        navigation.navigate("ImageViewer", {
+          images,
+          index,
+          placeholders,
+          ...details,
+        }),
     }),
     [navigation],
   );

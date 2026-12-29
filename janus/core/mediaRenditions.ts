@@ -11,8 +11,20 @@ import type { MediaItem, MediaVariant } from "./model";
 const isHttpUrl = (url?: string | null): boolean =>
   !!url && /^https?:\/\/\S+/i.test(url.trim());
 
+/** A Lemmy instance's image proxy (`/api/v3/image_proxy?url=<encoded>`). */
+const IMAGE_PROXY = /\/api\/v\d+\/image_proxy\?(?:[^#]*&)?url=/i;
+
+/**
+ * True when pictrs can be asked for a smaller copy of `url`: an image it
+ * hosts, or one it serves through the instance's image proxy (how lemmy.ml
+ * sends every federated image). A proxied URL whose inner URL carries its own
+ * query string (`%3F`) is left alone: pictrs answers 500 to any resize of it
+ * while the plain URL loads.
+ */
 export function isPictrsUrl(url?: string): boolean {
-  return !!url && /\/pictrs\/image\//i.test(url);
+  if (!url) return false;
+  if (IMAGE_PROXY.test(url)) return !/%3F/i.test(url);
+  return /\/pictrs\/image\//i.test(url);
 }
 
 /** True for media that animates as an image (Reddit gallery gifs, `.gif` links). */
@@ -27,6 +39,15 @@ export function pictrsSized(url: string, px: number): string {
     .replace(/[?&]+$/, "")
     .replace(/\?&+/, "?");
   return `${base}${base.includes("?") ? "&" : "?"}thumbnail=${px}&format=webp`;
+}
+
+/**
+ * The full-size URL behind a {@link pictrsSized} one (undefined for anything
+ * else) — what to load when the server can't make the smaller copy.
+ */
+export function pictrsOriginal(url?: string): string | undefined {
+  if (!isPictrsUrl(url)) return undefined;
+  return /^(.*)[?&]thumbnail=\d+&format=webp$/i.exec(url!)?.[1];
 }
 
 /**

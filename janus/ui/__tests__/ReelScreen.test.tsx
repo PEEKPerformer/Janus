@@ -1,6 +1,11 @@
 import React from "react";
-import { FlatList, ScrollView, StyleSheet } from "react-native";
+import { Dimensions, FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import { ReelScreen, reelSlides, reelSourceTag } from "../screens/ReelScreen";
 import { originKeyOf } from "../drawerData";
 import { makeAdapters, renderWithAdapters, settle } from "./testUtils";
@@ -60,6 +65,24 @@ describe("reelSlides", () => {
     expect(
       reelSlides({ ...imagePost, externalLink: "https://example.com/a" }),
     ).toEqual([]);
+  });
+  it("uses the rendition the grid has cached as the poster, when sized", () => {
+    const reddit: Post = {
+      ...imagePost,
+      media: [
+        {
+          kind: "image",
+          url: "https://i.redd.it/a.jpg",
+          thumbnailUrl: "https://preview.redd.it/a.jpg?width=108",
+          variants: [108, 640].map((width) => ({
+            uri: `https://preview.redd.it/a.jpg?width=${width}`,
+            width,
+          })),
+          isNSFW: false,
+        },
+      ],
+    };
+    expect(reelSlides(reddit, 570)[0].poster).toMatch(/width=640$/);
   });
   it("carries spoiler state and the thumbnail as a placeholder", () => {
     const [s] = reelSlides(spoilerPost);
@@ -188,6 +211,85 @@ describe("ReelScreen", () => {
       .find((v) => v.props.horizontal);
     expect(pager?.props.contentOffset.x).toBeGreaterThan(0);
     expect(screen.getByLabelText(/Three photos, image 3 of 3/)).toBeTruthy();
+    await settle();
+  });
+
+  describe("a gallery's slides", () => {
+    const big: Post = {
+      ...galleryPost,
+      media: Array.from({ length: 8 }, (_, n) => ({
+        ...galleryPost.media[0],
+        url: `https://i.redd.it/big${n}.jpg`,
+      })),
+    };
+    const loading = () =>
+      screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" && /big\d/.test(n.props.source?.uri ?? ""),
+      ).map((n: any) => /big(\d)/.exec(n.props.source.uri)![1]);
+    const pageTo = (i: number) => {
+      const pager = screen
+        .UNSAFE_getAllByType(ScrollView)
+        .find((v) => v.props.horizontal)!;
+      const { width } = Dimensions.get("window");
+      act(() =>
+        pager.props.onMomentumScrollEnd({
+          nativeEvent: { contentOffset: { x: i * width } },
+        }),
+      );
+    };
+
+    it("load as you page: the one on screen and its neighbours", async () => {
+      renderReel({ posts: [big], postId: big.id, mediaIndex: 3 });
+      expect(loading()).toEqual(["2", "3", "4"]);
+      await settle();
+    });
+
+    it("are counted, not dotted, when there are many", async () => {
+      const many: Post = {
+        ...big,
+        media: Array.from({ length: 20 }, () => big.media[0]),
+      };
+      renderReel({ posts: [many], postId: many.id });
+      expect(screen.getByText("1 / 20")).toBeTruthy();
+      pageTo(4);
+      expect(screen.getByText("5 / 20")).toBeTruthy();
+      await settle();
+    });
+
+    it("stay uncovered once you've uncovered them", async () => {
+      const nsfw: Post = { ...big, isNSFW: true };
+      renderReel({ posts: [nsfw], postId: nsfw.id });
+      fireEvent.press(screen.getAllByLabelText("NSFW. Tap to reveal.")[0]);
+      expect(screen.getByLabelText(/, image 1 of 8$/)).toBeTruthy();
+      pageTo(4);
+      expect(screen.queryByLabelText(/, image 1 of 8$/)).toBeNull();
+      pageTo(0);
+      expect(screen.getByLabelText(/, image 1 of 8$/)).toBeTruthy();
+      await settle();
+    });
+  });
+
+  it("shows what the poster wrote about a slide, once it's uncovered", async () => {
+    const post: Post = {
+      ...imagePost,
+      isNSFW: true,
+      media: [
+        {
+          ...imagePost.media[0],
+          caption: "Before the storm",
+          linkUrl: "https://example.com/print",
+          alt: "A beach at dusk",
+        },
+      ],
+    };
+    renderReel({ posts: [post], postId: post.id });
+    expect(screen.queryByText("Before the storm")).toBeNull();
+    fireEvent.press(screen.getByLabelText("NSFW. Tap to reveal."));
+    expect(screen.getByText("Before the storm")).toBeTruthy();
+    expect(screen.getByLabelText("Open link: example.com")).toBeTruthy();
+    // The image is named by its description, not the post's title.
+    expect(screen.getByLabelText("A beach at dusk, image 1 of 1")).toBeTruthy();
     await settle();
   });
 
@@ -331,6 +433,107 @@ describe("ReelScreen", () => {
         expect(screen.getByLabelText("Settings")).toBeTruthy();
       spy.mockRestore();
     });
+  });
+});
+
+describe("ReelScreen gestures", () => {
+  const swipe = (translationX: number, velocityX = 0) =>
+    act(() =>
+      fireGestureHandler(getByGestureTestId("reel-edge-swipe"), [
+        { state: State.BEGAN, translationX: 0, velocityX: 0 },
+        { state: State.ACTIVE, translationX: 10, velocityX: 0 },
+        { state: State.ACTIVE, translationX, velocityX },
+        { state: State.END, translationX, velocityX },
+      ]),
+    );
+
+  it("closes on a swipe in from the left edge, from any post", async () => {
+    renderReel({
+      posts: [imagePost, galleryPost],
+      postId: galleryPost.id,
+      mediaIndex: 2,
+    });
+    swipe(60);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    swipe(140);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    swipe(40, 900);
+    expect(navigation.goBack).toHaveBeenCalledTimes(2);
+    // Pulled back at the last moment.
+    swipe(140, -500);
+    expect(navigation.goBack).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it("leaves the edge to panning while zoomed in", async () => {
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    // Async: the detector picks up a changed gesture in a microtask.
+    await act(async () =>
+      fireGestureHandler(getByGestureTestId("zoom-double-tap"), [{}]),
+    );
+    swipe(200);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    await settle();
+  });
+
+  describe("dragging across a GIF", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { __players, __resetPlayers } = require("expo-video");
+    const gif = {
+      kind: "video" as const,
+      url: "https://preview.redd.it/loop.mp4",
+      isGif: true,
+      isNSFW: false,
+    };
+    const open = (media: Post["media"]) => {
+      __resetPlayers();
+      const post = { ...imagePost, media };
+      renderReel({ posts: [post], postId: post.id });
+      __players[0].duration = 4;
+      __players[0].currentTime = 1;
+      return __players[0];
+    };
+    const { width } = Dimensions.get("window");
+    const drag = () =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("reel-scrub"), [
+          { state: State.BEGAN, translationX: 0 },
+          { state: State.ACTIVE, translationX: 0 },
+          { state: State.ACTIVE, translationX: width / 2 },
+          { state: State.END, translationX: width / 2 },
+        ]),
+      );
+
+    it("scrubs it, then lets it run on", async () => {
+      const p = open([gif]);
+      p.play.mockClear();
+      drag();
+      expect(p.currentTime).toBeCloseTo(3);
+      expect(p.pause).toHaveBeenCalled();
+      expect(p.play).toHaveBeenCalledTimes(1);
+      await settle();
+    });
+
+    it("turns the page instead in a gallery", async () => {
+      const p = open([gif, ...imagePost.media]);
+      drag();
+      expect(p.currentTime).toBe(1);
+      await settle();
+    });
+  });
+});
+
+describe("ReelScreen share", () => {
+  it("says so when the image can't be shared", async () => {
+    const spy = jest
+      .spyOn(shareMedia, "shareImage")
+      .mockResolvedValueOnce(false);
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Share"));
+    });
+    expect(screen.getByText("Couldn't share the image.")).toBeTruthy();
+    spy.mockRestore();
   });
 });
 
@@ -496,6 +699,52 @@ describe("ReelScreen sound (TikTok mode plays with sound)", () => {
     }
   });
 
+  it("opening the comments stops the clip and lets the thread's media play", async () => {
+    jest.useFakeTimers();
+    const on: Record<string, () => void> = {};
+    const nav = {
+      ...navigation,
+      addListener: (e: string, fn: () => void) => {
+        on[e] = fn;
+        return () => {};
+      },
+    };
+    try {
+      const post = clip(1);
+      renderWithAdapters(
+        <ReelScreen
+          navigation={nav as never}
+          route={
+            {
+              key: "r",
+              name: "Reel",
+              params: { posts: [post], postId: post.id },
+            } as never
+          }
+        />,
+      );
+      const p = lastPlayer() as ReturnType<typeof lastPlayer> & {
+        play: jest.Mock;
+        pause: jest.Mock;
+      };
+      expect(p.play).toHaveBeenCalledTimes(1);
+      expect(audio.isReelOpen()).toBe(true);
+      act(() => on.blur());
+      expect(p.pause).toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(audio.RELEASE_DELAY_MS);
+      });
+      expect(native.deactivate).toHaveBeenCalledTimes(1);
+      expect(audio.isReelOpen()).toBe(false);
+      // Back from the comments: the clip carries on.
+      act(() => on.focus());
+      expect(p.play).toHaveBeenCalledTimes(2);
+      expect(audio.isReelOpen()).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("the rail's speaker button mutes and unmutes, and holds for the session", async () => {
     const view = renderSoundReel([clip(1)]);
     await settle();
@@ -524,8 +773,9 @@ describe("ReelScreen sound (TikTok mode plays with sound)", () => {
     renderSoundReel([clip(1)]);
     await settle();
     const p = lastPlayer();
-    const [event, listener] = p.addListener.mock.calls[0];
-    expect(event).toBe("mutedChange");
+    const [, listener] = p.addListener.mock.calls.find(
+      ([event]) => event === "mutedChange",
+    )!;
     act(() => listener({ muted: true }));
     expect(screen.getByLabelText("Unmute")).toBeTruthy();
   });

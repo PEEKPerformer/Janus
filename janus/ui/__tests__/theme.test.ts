@@ -218,3 +218,24 @@ describe("vote/source text tokens (A13)", () => {
     expect(palettes.dark.upvoteText).toBe(palettes.dark.upvote);
   });
 });
+
+describe("text over photos", () => {
+  // The worst backdrop there is, and a common one: a white screenshot.
+  const over = (fg: number, bg: number, a: number) =>
+    Math.round(fg * a + bg * (1 - a));
+  const hex = (v: number) => `#${v.toString(16).padStart(2, "0").repeat(3)}`;
+
+  it.each(["light", "dark"] as const)(
+    "%s: onMedia on mediaScrim stays readable over white",
+    (scheme) => {
+      const { mediaScrim, onMedia } = palettes[scheme];
+      const alpha = Number(/^rgba\(0,0,0,([\d.]+)\)$/.exec(mediaScrim)![1]);
+      const backing = over(0, 255, alpha);
+      expect(contrastRatio(onMedia, hex(backing))).toBeGreaterThanOrEqual(4.5);
+      // The Reel's author line is drawn at 85% ink.
+      expect(
+        contrastRatio(hex(over(255, backing, 0.85)), hex(backing)),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});

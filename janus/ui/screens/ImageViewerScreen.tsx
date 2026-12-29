@@ -13,6 +13,7 @@ import {
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import { ScrollView } from "react-native-gesture-handler";
 import { Image } from "expo-image";
@@ -21,12 +22,15 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../types";
 import { ZoomableImage } from "../components/ZoomableImage";
+import { MediaCaption } from "../components/MediaCaption";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { MEDIA_BLACK } from "../mediaColors";
 import { spacing, useTheme } from "../theme";
 import { IconButton } from "../components/IconButton";
 import { showToast, ToastHost } from "../components/Toast";
-import { announce } from "../a11y";
+import { announce, useScreenReader } from "../a11y";
+import { DURATION } from "../motion";
+import { isWritten } from "../imageViewer";
 import { noteUsage } from "../../app/usageStats";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
@@ -40,23 +44,38 @@ const WINDOW = 1;
  * Full-screen in-app image viewer (lightbox). Pinch / double-tap to zoom, pan
  * when zoomed, swipe to dismiss, and page horizontally through a gallery. The
  * share button sends the actual image file (see {@link shareImage}) so it can go
- * straight into a chat.
+ * straight into a chat. The poster's caption and link sit under the picture; a
+ * tap on the picture puts the buttons and caption away, and they fade with the
+ * backdrop as you pull it to close.
  *
- * VoiceOver: each page is an image element labelled with its alt text
- * (`labels[i]`) or "Image i of n"; a page turn announces the new position;
- * the two-finger escape (Z) gesture closes. Presented as a transparentModal,
- * which covers the app's toast layer, so it mounts its own ToastHost for the
- * Save outcome. Rotation re-anchors the pager on the current page (I9).
+ * VoiceOver: each page is an image element labelled with its alt text, what
+ * the text around it calls it, or "Image i of n"; a page turn announces the
+ * new position; the two-finger escape (Z) gesture closes. Presented as a
+ * transparentModal, which covers the app's toast layer, so it mounts its own
+ * ToastHost for the Save outcome. Rotation re-anchors the pager on the current
+ * page (I9).
  */
 export function ImageViewerScreen({ route, navigation }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const t = useTheme();
   const ink = t.colors.onMedia;
-  const { images, index = 0, placeholders, labels } = route.params;
+  const {
+    images,
+    index = 0,
+    placeholders,
+    labels,
+    alts,
+    captions,
+    links,
+  } = route.params;
   const n = images.length;
+  const nameOf = (i: number) => alts?.[i]?.trim() || labels?.[i]?.trim();
   const pageLabel = (i: number) =>
-    labels?.[i]?.trim() || (n > 1 ? `Image ${i + 1} of ${n}` : "Image");
+    nameOf(i) || (n > 1 ? `Image ${i + 1} of ${n}` : "Image");
+  const captionAt = (i: number) =>
+    captions?.[i]?.trim() ||
+    (isWritten(labels?.[i]) ? labels![i].trim() : undefined);
   const placeholderAt = (i: number) => {
     const p = placeholders?.[i];
     return p && p !== images[i] ? p : undefined;
@@ -65,6 +84,23 @@ export function ImageViewerScreen({ route, navigation }: Props) {
 
   const backdrop = useSharedValue(1);
   const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
+  // Buttons and caption: a tap on the picture hides them, so they never sit
+  // on what you're trying to read. Never under VoiceOver, whose activation of
+  // the image lands as a tap.
+  const [chrome, setChrome] = useState(true);
+  const screenReader = useScreenReader();
+  const shown = chrome || screenReader;
+  const chromeOpacity = useSharedValue(1);
+  useEffect(() => {
+    chromeOpacity.value = withTiming(shown ? 1 : 0, {
+      duration: DURATION.fade,
+    });
+  }, [shown, chromeOpacity]);
+  const chromeStyle = useAnimatedStyle(() => ({
+    // Gone well before the picture is: 1 → 0 over the first half of the pull.
+    opacity: chromeOpacity.value * Math.max(0, backdrop.value * 2 - 1),
+  }));
+  const toggleChrome = () => setChrome((v) => !v);
   const [current, setCurrent] = useState(start);
   // "Your Janus": each distinct image you land on counts once per open.
   const viewed = useRef(new Set<number>());
@@ -109,11 +145,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i !== current) {
       setCurrent(i);
-      announce(
-        labels?.[i]?.trim()
-          ? `${pageLabel(i)}, ${i + 1} of ${n}`
-          : pageLabel(i),
-      );
+      announce(nameOf(i) ? `${nameOf(i)}, ${i + 1} of ${n}` : pageLabel(i));
     }
   };
 
@@ -121,7 +153,12 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     if (sharing) return;
     setSharing(true);
     try {
-      await shareImage(images[current]);
+      if (!(await shareImage(images[current])))
+        showToast({
+          message: "Couldn't share the image.",
+          tone: "warning",
+          icon: "alert-circle",
+        });
     } finally {
       setSharing(false);
     }
@@ -187,10 +224,12 @@ export function ImageViewerScreen({ route, navigation }: Props) {
               <ZoomableImage
                 key={`${uri}-${i}`}
                 uri={uri}
+                active={i === current}
                 placeholder={placeholderAt(i)}
                 backdrop={backdrop}
                 onRequestClose={close}
                 onZoomChange={setZoomed}
+                onTap={toggleChrome}
                 accessibilityLabel={pageLabel(i)}
               />
             ) : (
@@ -205,13 +244,15 @@ export function ImageViewerScreen({ route, navigation }: Props) {
           backdrop={backdrop}
           onRequestClose={close}
           onZoomChange={setZoomed}
+          onTap={toggleChrome}
           accessibilityLabel={pageLabel(0)}
         />
       )}
 
-      <View
-        style={[styles.topBar, { paddingTop: insets.top + 4 }]}
-        pointerEvents="box-none"
+      <Animated.View
+        style={[styles.topBar, { paddingTop: insets.top + 4 }, chromeStyle]}
+        pointerEvents={shown ? "box-none" : "none"}
+        testID="image-viewer-bar"
       >
         <IconButton
           icon="close"
@@ -293,7 +334,25 @@ export function ImageViewerScreen({ route, navigation }: Props) {
             testID="image-viewer-share"
           />
         )}
-      </View>
+      </Animated.View>
+
+      {/* Outside the pages, so its taps and scrolling aren't the zoom's. */}
+      <Animated.View
+        style={[
+          styles.caption,
+          { bottom: insets.bottom + t.spacing.md },
+          chromeStyle,
+        ]}
+        pointerEvents={shown ? "box-none" : "none"}
+      >
+        <MediaCaption
+          key={current}
+          caption={captionAt(current)}
+          captionIsLabel={captionAt(current) === pageLabel(current)}
+          linkUrl={links?.[current]}
+          alt={alts?.[current]?.trim()}
+        />
+      </Animated.View>
       {/* The transparentModal covers the app's toast layer. */}
       <ToastHost />
     </View>
@@ -315,6 +374,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: spacing.sm,
   },
+  caption: { position: "absolute", left: spacing.md, right: spacing.md },
   iconBtn: {
     width: 44,
     height: 44,

@@ -27,7 +27,8 @@
  *                                       // rendered as IconButtons (glyph lg/24)
  *     trailing?: ReactNode              // after the actions (e.g. a Follow <Button size="sm"/>)
  *     variant?="elevated"|"plain"       // elevated: bgElevated + hairline (default); plain: bg, no border
- *     safeArea?: boolean                // pad by insets.top (default true; false inside modals/sheets)
+ *     safeArea?: boolean                // pad by insets.top (default true; false inside modals/sheets;
+ *                                       // a screen opened over a modal route is known to be one)
  *     testID?, style?
  *   />
  *
@@ -44,11 +45,15 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { NavigationContext } from "@react-navigation/native";
+import {
+  NavigationContext,
+  NavigationRouteContext,
+} from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton, type IconTone, type IoniconName } from "./IconButton";
 import { JText } from "./JText";
 import { CHROME_MAX_FONT_SCALE, useTheme } from "../theme";
+import { isStackedOnModal } from "../modalRoutes";
 
 export interface HeaderAction {
   icon: IoniconName;
@@ -117,6 +122,13 @@ export function ScreenHeader({
   // Read the context directly (not useNavigation) so the header also renders
   // outside a navigator — isolated screen tests, previews.
   const navigation = useContext(NavigationContext);
+  const route = useContext(NavigationRouteContext);
+  // In a page sheet (the comments, opened from the Reel) there's no status
+  // bar over the header.
+  const inSheet = isStackedOnModal(
+    navigation?.getState?.()?.routes,
+    route?.key,
+  );
 
   let onBack: (() => void) | null = null;
   if (typeof back === "function") onBack = back;
@@ -175,7 +187,7 @@ export function ScreenHeader({
       testID={testID}
       style={[
         {
-          paddingTop: safeArea ? insets.top : 0,
+          paddingTop: safeArea && !inSheet ? insets.top : 0,
           backgroundColor: elevated ? t.colors.bgElevated : t.colors.bg,
           borderBottomColor: t.colors.border,
           borderBottomWidth: elevated ? StyleSheet.hairlineWidth : 0,

@@ -664,8 +664,13 @@ export function PostScreen({ route, navigation }: Props) {
           handle: post.author.handle,
         }),
       tagAuthor: () => setTagTarget(post.author.handle),
-      openImage: (images, index, placeholders) =>
-        navigation.navigate("ImageViewer", { images, index, placeholders }),
+      openImage: (images, index, placeholders, details) =>
+        navigation.navigate("ImageViewer", {
+          images,
+          index,
+          placeholders,
+          ...details,
+        }),
       checkPost: () => latest.current.ai.checkPost(),
       openCrosspost: (p) => navigation.push("Post", { post: p }),
       openDiscussions: () =>

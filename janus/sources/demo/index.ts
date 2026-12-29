@@ -214,6 +214,23 @@ const DEMO_MEDIA = {
     "https://upload.wikimedia.org/wikipedia/commons/d/d0/Animation_of_Antarctica_iceberg_crash.gif",
 };
 
+/** A still of any shape, with whatever the poster said about it. */
+const demoPicture = (
+  seed: string,
+  width: number,
+  height: number,
+  more: Partial<MediaItem> = {},
+): MediaItem => ({
+  kind: "image",
+  url: pic(seed, width, height),
+  thumbnailUrl: pic(seed, Math.round((width / height) * 240), 240),
+  width,
+  height,
+  aspectRatio: width / height,
+  isNSFW: false,
+  ...more,
+});
+
 const demoVideo = (
   url: string,
   poster: string,
@@ -323,6 +340,59 @@ export const DEMO_REDDIT_POSTS: Post[] = [
         isNSFW: false,
       },
     ],
+  }),
+  // A gallery whose captions carry the story, in mixed shapes.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo40",
+    title: "Four days on the coast path, in order",
+    community: "hiking",
+    author: "touched_grass_once",
+    ageMs: 2.5 * HOUR,
+    score: 6_700,
+    comments: 152,
+    media: [
+      demoPicture("coastone", 1200, 1600, {
+        caption: "Day 1. Fog until noon, then this.",
+      }),
+      demoPicture("coasttwo", 1600, 1200, {
+        caption:
+          "Day 2. The tide table was right and I was wrong, so this is the long way round: nine extra miles, two farm dogs, one very good sandwich and a stile that has clearly been waiting years for somebody to trust it.",
+      }),
+      demoPicture("coastthree", 1600, 900, {
+        caption: "Day 3. The route, if you want it.",
+        linkUrl: "https://en.wikipedia.org/wiki/South_West_Coast_Path",
+      }),
+      demoPicture("coastfour", 1200, 1600),
+    ].map((m) => ({ ...m, kind: "gallery" as const })),
+  }),
+  // A video that lives elsewhere: its still, with a play button.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo42",
+    title: "Big Buck Bunny in 4K, straight from the Blender Foundation",
+    community: "videos",
+    author: "night_owl_dev",
+    ageMs: 3.2 * HOUR,
+    score: 9_900,
+    comments: 204,
+    thumbSeed: "bunnymeadow",
+    externalLink: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+  }),
+  // Much taller than a screen: the shape of a long screenshot.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo41",
+    title: "The whole cliff face in one stitched photo",
+    community: "geology",
+    author: "curious_penguin",
+    ageMs: 3.5 * HOUR,
+    score: 3_100,
+    comments: 77,
+    media: [demoPicture("cliffface", 900, 4500)],
   }),
   demoPost({
     source: "reddit",
@@ -496,6 +566,48 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     score: 388,
     comments: 64,
     media: [demoVideo(DEMO_MEDIA.sintelMp4, "dragonsky")],
+  }),
+  // Covered until you tap it, with alt text behind the cover.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9040",
+      title:
+        "The view from the last hut (spoiler if you're walking it this week)",
+      community: "hiking",
+      author: "openweb_enjoyer",
+      ageMs: 6.5 * HOUR,
+      score: 264,
+      comments: 31,
+      media: [
+        demoPicture("lasthut", 1200, 1600, {
+          alt: "A valley at dawn, seen from a doorway high above it",
+        }),
+      ],
+    }),
+    isSpoiler: true,
+  },
+  // Lemmy sends a link's still with the link, not as a picture of its own.
+  demoPost({
+    source: "lemmy",
+    instance: "lemmy.world",
+    native: "9041",
+    title: "Tears of Steel: the robots-in-Amsterdam one (Blender Foundation)",
+    community: "movies",
+    author: "markdown_maven",
+    ageMs: 6.8 * HOUR,
+    score: 173,
+    comments: 22,
+    externalLink: "https://www.youtube.com/watch?v=R6MlUcmOul8",
+    media: [
+      {
+        kind: "link",
+        url: "https://www.youtube.com/watch?v=R6MlUcmOul8",
+        thumbnailUrl: pic("oudekerk", 1280, 720),
+        isNSFW: false,
+      },
+    ],
   }),
   demoPost({
     source: "lemmy",
