@@ -139,29 +139,43 @@ const navRef = createNavigationContainerRef<RootStackParamList>();
 export function LoginHost() {
   const { loginSource, manager, clearLogin, bumpAccountVersion } =
     useAdapters();
+  /** Who this login signed in, once it has. */
+  const added = useRef<string | null>(null);
 
   if (loginSource === "reddit") {
+    const signedIn = (account: AccountRef) => {
+      bumpAccountVersion();
+      showToast({
+        message: `Now browsing as u/${account.username}`,
+        icon: "checkmark-circle",
+        tone: "success",
+        haptic: "success",
+      });
+    };
     // Adding a Reddit account (first or another): the manager empties the
     // jar first, stores the new session and makes it the active account; a
     // cancelled login puts the previous account back.
     return (
       <RedditLoginModal
-        prepare={() => manager.prepareRedditLogin()}
-        complete={(input) => manager.completeRedditLogin(input)}
+        prepare={() => {
+          added.current = null;
+          return manager.prepareRedditLogin();
+        }}
+        complete={async (input) => {
+          const account = await manager.completeRedditLogin(input);
+          added.current = account.id;
+          return account;
+        }}
         onClose={async () => {
           clearLogin();
-          await manager.cancelRedditLogin().catch(() => null);
-          bumpAccountVersion();
+          const now = await manager.cancelRedditLogin().catch(() => null);
+          // Closed too late to stop it, and there's no going back to anyone.
+          if (now && now.id === added.current) signedIn(now);
+          else bumpAccountVersion();
         }}
         onSuccess={(account) => {
           clearLogin();
-          bumpAccountVersion();
-          showToast({
-            message: `Now browsing as u/${account.username}`,
-            icon: "checkmark-circle",
-            tone: "success",
-            haptic: "success",
-          });
+          signedIn(account);
         }}
       />
     );

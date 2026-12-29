@@ -802,6 +802,58 @@ describe("adding another Reddit account", () => {
     expect(w.jar.current).toBeNull();
   });
 
+  describe("closed while its last step is running", () => {
+    /** Sign bob in, and close the login before Reddit has said who it is. */
+    async function closeDuringCheck(w: ReturnType<typeof world>) {
+      await w.manager.init();
+      await w.manager.prepareRedditLogin();
+      w.jar.current = "sess-bob";
+      w.gate("/user/me/about");
+      const completing = w.manager.completeRedditLogin({
+        mode: "webview",
+        capturedCookie: "sess-bob",
+      });
+      await flush();
+      const closing = w.manager.cancelRedditLogin();
+      await w.open("/user/me/about");
+      expect((await completing).username).toBe("bob");
+      return closing;
+    }
+    const stored = async () =>
+      (await loadAccounts()).map((a) => [a.ref.username, !!a.needsSignIn]);
+
+    it("you go on as the account you were, and the new one is listed", async () => {
+      const w = world();
+      seed(w, ["alice"], "alice");
+      expect((await closeDuringCheck(w))?.username).toBe("alice");
+      expect(w.adapter.account.username).toBe("alice");
+      expect(w.jar.current).toBe("sess-alice");
+      expect(JSON.parse(mockStore.get("janus.redditActive.v1")!)).toEqual({
+        id: ref("alice").id,
+      });
+      expect(await stored()).toEqual([
+        ["alice", false],
+        ["bob", false],
+      ]);
+      expect(await w.manager.switchReddit("bob")).toMatchObject({ ok: true });
+    });
+
+    it("the new one stays when there was none, or it can't go back", async () => {
+      const w = world();
+      seed(w, [], null);
+      expect((await closeDuringCheck(w))?.username).toBe("bob");
+
+      const w2 = world();
+      seed(w2, ["alice"], "alice");
+      w2.sessions.delete("sess-alice");
+      expect((await closeDuringCheck(w2))?.username).toBe("bob");
+      expect(await stored()).toEqual([
+        ["alice", true],
+        ["bob", false],
+      ]);
+    });
+  });
+
   it("re-signing into an expired account clears its needs-sign-in mark", async () => {
     const w = world();
     seed(w, ["alice"], "alice");

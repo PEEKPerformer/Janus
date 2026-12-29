@@ -243,6 +243,8 @@ export class AccountManager {
   private restrictions = new Map<string, AccountRestriction>();
   /** The account to put back if an "add account" login is cancelled. */
   private loginReturnTo: string | null = null;
+  /** The login was closed; its last step may still be running. */
+  private loginCancelled = false;
 
   constructor(opts: AccountManagerOptions) {
     this.factories = opts.factories;
@@ -1276,6 +1278,7 @@ export class AccountManager {
    * it, and make the new account the active one.
    */
   completeRedditLogin(input: LoginInput): Promise<AccountRef> {
+    this.loginCancelled = false;
     return this.withRedditLock(() =>
       this.swapping(async () => {
         const adapter = this.reddit();
@@ -1291,7 +1294,8 @@ export class AccountManager {
             secret.source === "reddit" && saved
               ? { ...secret, sessionCookie: saved }
               : secret;
-          this.loginReturnTo = null;
+          // Closed meanwhile: cancelRedditLogin, next in line, needs it.
+          if (!this.loginCancelled) this.loginReturnTo = null;
           await this.rememberReddit(account, stored);
           this.noteRestriction(account);
           invalidateViewerCaches();
@@ -1305,16 +1309,22 @@ export class AccountManager {
 
   /**
    * The login was closed without signing in: put back the account that was
-   * active before {@link prepareRedditLogin}. Returns who Reddit browses as.
+   * active before {@link prepareRedditLogin}. Closed during its last step,
+   * the sign-in may still go through: that account is kept in the list, and
+   * you go on as the one you were. Returns who Reddit browses as.
    */
   cancelRedditLogin(): Promise<AccountRef | null> {
+    this.loginCancelled = true;
     return this.withRedditLock(() =>
       this.swapping(async () => {
         const adapter = this.reddit();
         const backId = this.loginReturnTo;
         this.loginReturnTo = null;
-        if (!adapter.account.isGuest) return adapter.account;
         const prev = backId ? this.findReddit(backId) : undefined;
+        if (!adapter.account.isGuest) {
+          if (prev) await this.doSwitchReddit(prev.ref.id);
+          return adapter.account.isGuest ? null : adapter.account;
+        }
         if (!prev) {
           // A sign-in that got its cookie and then failed leaves it behind.
           await this.clearStraySession();
