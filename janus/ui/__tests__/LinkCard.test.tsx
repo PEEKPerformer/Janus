@@ -119,7 +119,7 @@ describe("a link to a video", () => {
     const hidden = { includeHiddenElements: true };
 
     it("the feed draws it like Reddit's: full width, with a play button", () => {
-      const open = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+      const open = jest.spyOn(links, "openLink").mockResolvedValue(true);
       render(<PostCard post={peertube} onPress={() => {}} />);
       expect(screen.getByTestId("post-card-video-link", hidden)).toBeTruthy();
       expect(sources()).toEqual([expect.stringMatching(/&thumbnail=\d+/)]);
