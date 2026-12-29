@@ -25,7 +25,15 @@ function mapComment(data: any, postId: JanusId, extra: MapExtra): Comment {
     instance: S.REDDIT_INSTANCE,
     postId,
     parentId: extra.parentId,
-    author: S.authorRef(data.author),
+    author: S.authorRef(
+      data.author,
+      S.flairOf({
+        text: data.author_flair_text,
+        richtext: data.author_flair_richtext,
+        background: data.author_flair_background_color,
+        color: data.author_flair_text_color,
+      }),
+    ),
     body: bodyText(data.body, data.body_html, data.media_metadata),
     createdAt: (data.created ?? 0) * 1000,
     editedAt: data.edited ? data.edited * 1000 : undefined,

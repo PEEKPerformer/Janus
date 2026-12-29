@@ -398,14 +398,19 @@ describe("mapGqlComments on a focused comment", () => {
 describe("mapGqlComments on a small thread", () => {
   const { comments, rest } = mapFixture("PostComments-small-contest-crafted");
 
-  it("maps the sticky mod comment, leaving author flair unset as JSON does", () => {
+  it("maps the sticky mod comment, with its author's flair", () => {
     expect(byName(comments, "t1_pgsdq8f")).toMatchObject({
       distinguished: "moderator",
       isOP: true,
       isStickied: true,
       loadMore: { missingCount: 1, depth: 1, sort: "NEW" },
     });
-    expect(byName(comments, "t1_pgsdq8f").flair).toBeUndefined();
+    expect(byName(comments, "t1_pgsdq8f").author.flair).toEqual({
+      text: "🍿",
+    });
+    expect(byName(comments, "t1_19rrnf5dsag8w").author).not.toHaveProperty(
+      "flair",
+    );
   });
 
   it("keeps a deleted account's comment, author [deleted]", () => {

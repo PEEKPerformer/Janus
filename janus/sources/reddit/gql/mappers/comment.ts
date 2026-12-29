@@ -124,6 +124,14 @@ function toComment(node: any, fullname: string, at: Place): Comment {
     // The JSON API names the author "[deleted]" on removed comments too.
     author: S.authorRef(
       gone ? "[deleted]" : (node.authorInfo?.name ?? "[deleted]"),
+      gone
+        ? undefined
+        : S.flairOf({
+            text: node.authorFlair?.text,
+            richtext: node.authorFlair?.richtext ?? "[]",
+            background: node.authorFlair?.template?.backgroundColor,
+            color: node.authorFlair?.textColor,
+          }),
     ),
     body,
     createdAt: parseGqlTimeMs(node.createdAt) ?? 0,
@@ -138,7 +146,6 @@ function toComment(node: any, fullname: string, at: Place): Comment {
     depth: at.depth,
     childCount: 0,
     permalinkRoute: S.postRoute(permalink),
-    // Author flair stays unset, as on the JSON route.
     ext: { source: "reddit", distinguished },
   };
 }

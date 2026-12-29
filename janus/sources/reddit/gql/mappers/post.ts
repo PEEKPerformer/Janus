@@ -37,7 +37,7 @@ const STILL_SIZES = [
 ] as const;
 
 /**
- * `mapPost` decode()s titles, flair text, poll text and preview and gallery
+ * `mapPost` decode()s titles, poll text and preview and gallery
  * URLs. gql-fed's strings are raw, and decoding a raw URL can mangle it
  * (`&para=` becomes `¶=`), so these are encoded first to come back
  * unchanged. Bodies, `url`, `permalink` and the video URLs aren't decoded,
@@ -217,7 +217,9 @@ function pollData(poll: any): any {
  */
 export function rawFlair(flair: any): Record<string, unknown> {
   return {
-    link_flair_text: flair?.text ? enc(flair.text) : null,
+    link_flair_text: flair?.text ?? null,
+    // Text, so mapPost doesn't decode what gql never encoded.
+    link_flair_richtext: flair?.richtext ?? "[]",
     link_flair_background_color: flair?.template?.backgroundColor ?? "",
     link_flair_text_color: flair?.textColor
       ? String(flair.textColor).toLowerCase()

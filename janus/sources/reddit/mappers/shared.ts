@@ -20,6 +20,7 @@ import type {
   RichText,
   AuthorRef,
   CommunityRef,
+  Flair,
   MediaItem,
   Route,
 } from "../../../core/model";
@@ -54,8 +55,61 @@ export function richText(
   return out;
 }
 
-export function authorRef(author: string): AuthorRef {
-  return { id: rid("user", author), username: author, handle: `u/${author}` };
+export function authorRef(author: string, flair?: Flair): AuthorRef {
+  return {
+    id: rid("user", author),
+    username: author,
+    handle: `u/${author}`,
+    ...(flair && { flair }),
+  };
+}
+
+/** A flair as Reddit sends it, whichever route: a post's or an author's. */
+export interface RawFlair {
+  text?: string | null;
+  /** JSON's list of parts, or the app API's, which is that list as JSON text. */
+  richtext?: unknown;
+  background?: string | null;
+  /** "light" or "dark", in either case. */
+  color?: string | null;
+}
+
+/**
+ * A flair in words. Reddit writes a community's emoji into the text as
+ * `:mug:`, beside a list saying which parts are emoji. Janus draws none, so
+ * they're left out, unless the flair is nothing else (a team's badge),
+ * when their names say it best. Undefined for no flair.
+ */
+export function flairOf(raw: RawFlair): Flair | undefined {
+  if (!raw.text) return undefined;
+  // JSON's strings are entity-encoded; the app API's aren't.
+  const encoded = typeof raw.richtext !== "string";
+  const said = (s: string) => (encoded ? decode(s) : s);
+  let parts: any[] = [];
+  try {
+    const list = encoded ? raw.richtext : JSON.parse(raw.richtext as string);
+    if (Array.isArray(list)) parts = list;
+  } catch {
+    /* the plain text will do */
+  }
+  const words = (kind: string, key: string) =>
+    parts
+      .filter((p) => p?.e === kind && typeof p[key] === "string")
+      .map((p) => said(p[key]));
+  const text =
+    words("text", "t").join("").replace(/\s+/g, " ").trim() ||
+    words("emoji", "a")
+      .map((name) => name.replace(/^:|:$/g, ""))
+      .join(" ") ||
+    said(raw.text).trim();
+  if (!text) return undefined;
+  const background = raw.background;
+  return {
+    text,
+    backgroundColor:
+      background && background !== "transparent" ? background : undefined,
+    textColor: /^light$/i.test(raw.color ?? "") ? "#ffffff" : undefined,
+  };
 }
 
 export function communityRef(

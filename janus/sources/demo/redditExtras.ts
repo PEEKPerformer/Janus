@@ -5,7 +5,7 @@
  *
  *  - The "TIL the Roman god Janus" thread (demo1) has a "Load 3 more
  *    replies" row, a "Continue this thread" one inside what that loads, and
- *    "Load … more comments" after the last comment.
+ *    "Load … more comments" after the last comment, whose author has flair.
  *  - Search for "demo_closed" (the drawer's Jump to community) to open a
  *    private community, one waiting on an age check, a banned one and a
  *    quarantined one, whose Continue lets you in.
@@ -130,7 +130,9 @@ export function addRedditExtras(a: SourceAdapter): SourceAdapter {
     const page = await base.getComments(postId, opts);
     if (parseId(postId).nativeId !== THREAD || !page.items.length) return page;
     const items = page.items.map((c, i) =>
-      i === 0 ? { ...c, loadMore: more(["reply1", "reply2"], 1, 3) } : { ...c },
+      i === 0
+        ? { ...c, loadMore: more(["reply1", "reply2"], 1, 3) }
+        : { ...c, author: { ...c.author, flair: { text: "Roman history" } } },
     );
     like = items[0];
     hangContinuation(items, more(["root1", "root2"], 0, 1_790));

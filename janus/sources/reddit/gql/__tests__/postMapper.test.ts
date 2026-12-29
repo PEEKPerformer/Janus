@@ -888,14 +888,14 @@ describe("mapGqlPost details", () => {
     });
   });
 
-  it("keeps a suspended author's name, an emoji flair's shortcode", () => {
+  it("keeps a suspended author's name, and an emoji flair's words", () => {
     const post = mapGqlPost(node("t3_1xhty0o"));
     expect(node("t3_1xhty0o").authorInfo.__typename).toBe(
       "UnavailableRedditor",
     );
     expect(post.author.username).toBe("nsfw_sample_user4");
     expect(post.community.icon).toBeUndefined();
-    expect(mapGqlPost(node("t3_1xhty0s")).flair?.text).toBe(":mug:My Room");
+    expect(mapGqlPost(node("t3_1xhty0s")).flair?.text).toBe("My Room");
   });
 
   it("reads the vote and save state a signed-in account would see", () => {
