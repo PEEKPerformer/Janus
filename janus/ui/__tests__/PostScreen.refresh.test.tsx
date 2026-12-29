@@ -194,6 +194,21 @@ describe("pull to refresh in a thread", () => {
   });
 });
 
+it("the sort chip spins while the sort you picked loads", async () => {
+  const t = openThread();
+  await screen.findByText("OP top comment");
+  // Not for the first load, or a refresh.
+  expect(screen.queryByLabelText("Loading comments")).toBeNull();
+  await pull();
+  expect(screen.queryByLabelText("Loading comments")).toBeNull();
+  await t.answer(comments);
+  fireEvent.press(screen.getAllByLabelText(/^Sort comments/)[0]);
+  fireEvent.press(await screen.findByLabelText("New"));
+  expect(await screen.findByLabelText("Loading comments")).toBeTruthy();
+  await t.answer(comments);
+  expect(screen.queryByLabelText("Loading comments")).toBeNull();
+});
+
 it("a search result that was only a title gets its text once the post is read", async () => {
   const thin = {
     ...post,

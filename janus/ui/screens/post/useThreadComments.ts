@@ -396,8 +396,10 @@ export function useThreadComments({
     refresh,
     /** A pull-to-refresh is still waiting for its answer. */
     refreshing: refreshing !== null,
-    /** The sort is refetching over an already-painted thread. */
-    sortLoading: comments.loading && roots.length > 0,
+    /** The sort you picked is on its way (or its cached page is stale). */
+    sortLoading:
+      userPicked &&
+      (comments.loading || (comments.revalidating && comments.stale)),
   };
 }
 

@@ -115,7 +115,8 @@ export const CommentsToolbar = React.memo(function CommentsToolbar({
         accessibilityRole="header"
         accessibilityLabel={spokenQuantity(commentCount, "comment")}
       >
-        {compactNumber(commentCount)} comments
+        {compactNumber(commentCount)}{" "}
+        {commentCount === 1 ? "comment" : "comments"}
       </JText>
       {newCount > 0 ? (
         <Chip
