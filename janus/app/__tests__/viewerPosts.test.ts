@@ -157,6 +157,41 @@ describe("answers", () => {
     expect(withViewerState(p)).toBe(p);
   });
 
+  it("a refusal also comes off a copy kept with the write counted in", async () => {
+    const p = copy();
+    const [vote, save] = [deferred<unknown>(), deferred<unknown>()];
+    const voting = castPostVote(
+      votes(() => vote.promise),
+      p,
+      Vote.Up,
+    );
+    const saving = setPostSaved(
+      saves(() => save.promise),
+      p,
+      true,
+    );
+    // The feed's cached page, or a thread opened before the answer.
+    const kept = withViewerState(p);
+    expect(kept).toMatchObject({ userVote: Vote.Up, score: 11, saved: true });
+    vote.reject(new NotAuthenticatedError());
+    save.reject(new NotAuthenticatedError());
+    await Promise.all([voting, saving]);
+    expect(viewerStateOf(kept)).toEqual({
+      userVote: Vote.None,
+      score: 10,
+      saved: false,
+    });
+    expect(withViewerState(p)).toBe(p);
+  });
+
+  it("a refusal after a refresh goes back to the refreshed score", async () => {
+    const refuse = votes(() => Promise.reject(new NotAuthenticatedError()));
+    await castPostVote(refuse, copy(), Vote.Up);
+    const refreshed = copy({ score: 500 });
+    await castPostVote(refuse, refreshed, Vote.Up);
+    expect(withViewerState(refreshed)).toBe(refreshed);
+  });
+
   it("an older vote's late refusal says nothing about the newer one", async () => {
     const p = copy();
     const up = deferred<unknown>();

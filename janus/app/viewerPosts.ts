@@ -34,11 +34,15 @@ export interface PostViewerState {
   saved: boolean;
 }
 
-/** What the server last agreed to; a write it refuses falls back to this. */
+/**
+ * What the server has while a write of yours is unanswered or queued: that
+ * write falls back to this if it's refused.
+ */
 interface Settled {
-  vote?: Vote;
+  vote: Vote;
+  /** Absent when the answer that settled the vote carried no score. */
   score?: number;
-  saved?: boolean;
+  saved: boolean;
 }
 
 /** Replaced, never mutated: its identity is what subscribers compare. */
@@ -62,7 +66,7 @@ interface Entry {
 const FRESH: Entry = {
   score: 0,
   votedOn: new Set(),
-  settled: {},
+  settled: { vote: 0, saved: false },
   voteSeq: 0,
   saveSeq: 0,
   voteAt: 0,
@@ -207,6 +211,15 @@ export async function castPostVote(
     vote,
     score: before.score + (vote - before.userVote),
     votedOn: new Set([...cur.votedOn, copyKey(post)]),
+    settled: {
+      ...cur.settled,
+      // With an earlier vote still out, the server has what it had then.
+      ...(cur.voteAt === Infinity
+        ? null
+        : cur.vote === undefined
+          ? { vote: post.userVote, score: post.score }
+          : { vote: before.userVote, score: before.score }),
+    },
     voteSeq: mine,
     voteAt: Infinity,
   });
@@ -226,35 +239,47 @@ export async function castPostVote(
     // Sent live: a vote queued earlier must not replay over this one.
     dropQueuedVote(post.id);
     const now = entries.get(key) ?? FRESH;
-    const latest = now.voteSeq === mine;
-    // Voted again meanwhile: this answer is about the older vote. Remember
-    // it as the server's, in case the newer one is refused.
-    const score = res.score ?? (latest ? now.score : undefined);
+    if (now.voteSeq !== mine) {
+      // Voted again meanwhile: this answer is about the older vote. Remember
+      // it as the server's, in case the newer one is refused.
+      entries.set(key, {
+        ...now,
+        settled: { ...now.settled, vote: res.userVote, score: res.score },
+      });
+      return { status: "superseded" };
+    }
     entries.set(key, {
       ...now,
-      ...(latest
-        ? { vote: res.userVote, score: score!, voteAt: Date.now() }
-        : null),
-      settled: { ...now.settled, vote: res.userVote, score },
+      vote: res.userVote,
+      score: res.score ?? now.score,
+      voteAt: Date.now(),
     });
-    if (latest) changed();
-    return { status: latest ? "sent" : "superseded" };
+    changed();
+    return { status: "sent" };
   } catch (error) {
     const now = entries.get(key) ?? FRESH;
     if (now.voteSeq !== mine) return { status: "superseded" };
     // Transient connectivity (garage, tunnel): keep it, send it later.
     if (isConnectivityError(error)) return queue();
-    const { vote: was, score } = now.settled;
-    entries.set(key, {
-      ...now,
-      vote: was,
-      score: score ?? before.score,
-      voteAt: Date.now(),
-    });
-    tidy(key);
+    entries.set(key, withoutVote(now));
     changed();
     return { status: "failed", error };
   }
+}
+
+/**
+ * The latest vote isn't happening: back to what the server has. The entry
+ * stays to say so, because a copy may have been kept with that vote counted
+ * in (the feed's cached page, a thread opened since), and has to lose it.
+ */
+function withoutVote(e: Entry): Entry {
+  const { vote, score } = e.settled;
+  return {
+    ...e,
+    vote,
+    score: score ?? e.score + (vote - (e.vote ?? 0)),
+    voteAt: Date.now(),
+  };
 }
 
 /**
@@ -269,9 +294,14 @@ export async function setPostSaved(
   if (isOffline()) return { status: "offline" };
   const key = keyOf(post.id);
   const mine = ++seq;
+  const cur = entries.get(key) ?? FRESH;
   entries.set(key, {
-    ...(entries.get(key) ?? FRESH),
+    ...cur,
     saved,
+    settled: {
+      ...cur.settled,
+      ...(cur.saveAt === Infinity ? null : { saved: cur.saved ?? post.saved }),
+    },
     saveSeq: mine,
     saveAt: Infinity,
   });
@@ -283,28 +313,23 @@ export async function setPostSaved(
     const latest = now.saveSeq === mine;
     entries.set(key, {
       ...now,
-      ...(latest ? { saveAt: Date.now() } : null),
-      settled: { ...now.settled, saved },
+      ...(latest
+        ? { saveAt: Date.now() }
+        : { settled: { ...now.settled, saved } }),
     });
     return { status: latest ? "sent" : "superseded" };
   } catch (error) {
     const now = entries.get(key) ?? FRESH;
     if (now.saveSeq !== mine) return { status: "superseded" };
+    // Kept, saying "not saved", for the same reason as withoutVote.
     entries.set(key, {
       ...now,
       saved: now.settled.saved,
       saveAt: Date.now(),
     });
-    tidy(key);
     changed();
     return { status: "failed", error };
   }
-}
-
-/** Forget an entry with nothing left to say. */
-function tidy(key: string): void {
-  const e = entries.get(key);
-  if (e && e.vote === undefined && e.saved === undefined) entries.delete(key);
 }
 
 /**
@@ -350,12 +375,7 @@ export function noteServerPosts(
         saysVote(p) &&
         p.userVote !== e.vote
       ) {
-        next = {
-          ...next,
-          vote: p.userVote,
-          score: p.score,
-          settled: { ...next.settled, vote: p.userVote, score: p.score },
-        };
+        next = { ...next, vote: p.userVote, score: p.score };
         any = true;
       }
     }
@@ -365,11 +385,7 @@ export function noteServerPosts(
       saysSaved(p) &&
       p.saved !== e.saved
     ) {
-      next = {
-        ...next,
-        saved: p.saved,
-        settled: { ...next.settled, saved: p.saved },
-      };
+      next = { ...next, saved: p.saved };
       any = true;
     }
     if (next !== e) entries.set(key, next);

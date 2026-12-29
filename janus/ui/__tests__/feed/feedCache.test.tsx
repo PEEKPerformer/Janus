@@ -689,4 +689,29 @@ describe("useFeedSwapGate / useFeedCacheSync", () => {
       .value.items[0];
     expect(cached).toMatchObject({ userVote: 1, score: 2, saved: true });
   });
+
+  it("a refused vote or save comes back out of the cached page 1", async () => {
+    const key = "guest::feed|refused";
+    const p1 = { ...post("p1"), userVote: 0, score: 1, saved: false };
+    FEED_CACHE.write(key, { items: [p1] }, Date.now());
+    const cached = () =>
+      FEED_CACHE.read<{ items: Post[] }>(key, Date.now(), 1e9)!.value.items[0];
+    const gate = renderHook(() => useFeedSwapGate({}, "list")).result.current;
+    const { rerender } = renderHook(
+      ({ viewerVersion }: { viewerVersion: number }) =>
+        useFeedCacheSync({ cacheKey: key, listGen: 0, gate, viewerVersion }),
+      { initialProps: { viewerVersion: viewerPostsVersion() } },
+    );
+    const vote = deferred<never>();
+    const save = deferred<never>();
+    const voting = castPostVote({ vote: () => vote.promise }, p1, 1);
+    const saving = setPostSaved({ save: () => save.promise }, p1, true);
+    rerender({ viewerVersion: viewerPostsVersion() });
+    expect(cached()).toMatchObject({ userVote: 1, score: 2, saved: true });
+    vote.reject(new Error("refused"));
+    save.reject(new Error("refused"));
+    await Promise.all([voting, saving]);
+    rerender({ viewerVersion: viewerPostsVersion() });
+    expect(cached()).toMatchObject({ userVote: 0, score: 1, saved: false });
+  });
 });
