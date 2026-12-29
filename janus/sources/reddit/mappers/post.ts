@@ -1,16 +1,16 @@
 import { decode } from "html-entities";
 
 import type { Post, Flair, PollData } from "../../../core/model";
+import { bodyText } from "./bodyMedia";
 import * as S from "./shared";
 
-function flair(data: any): Flair | undefined {
-  if (!data.link_flair_text) return undefined;
-  return {
-    text: decode(data.link_flair_text),
-    backgroundColor: data.link_flair_background_color || undefined,
-    textColor: data.link_flair_text_color === "light" ? "#ffffff" : undefined,
-  };
-}
+const flair = (data: any): Flair | undefined =>
+  S.flairOf({
+    text: data.link_flair_text,
+    richtext: data.link_flair_richtext,
+    background: data.link_flair_background_color,
+    color: data.link_flair_text_color,
+  });
 
 /** Reddit poll_data → unified PollData (read-only; Reddit voting needs OAuth). */
 function poll(data: any): PollData | undefined {
@@ -72,7 +72,7 @@ export function mapPost(child: any): Post {
       : data.locked
         ? "locked"
         : null,
-    body: S.richText(data.selftext, data.selftext_html),
+    body: bodyText(data.selftext, data.selftext_html, data.media_metadata),
     media,
     externalLink,
     thumbnail,

@@ -55,6 +55,14 @@ export function craftedChildrenCursor(parentFullname: string): string {
 }
 
 /**
+ * A cursor for a thread's roots other than `shown` (ids without `t1_`).
+ * Reddit's own "more comments" stub lists the roots before it this way.
+ */
+export function craftedRootsCursor(shown: readonly string[]): string {
+  return `${CRAFTED_FIRST_PAGE}${shown.join(",")}`;
+}
+
+/**
  * PostComments' variables: Hydra's whole set (Reddit rejects a request
  * missing one), the post, and the sort as Reddit's enum. `sort` is a Janus
  * sort id or an enum a ref carries; with none, or one Reddit has no enum

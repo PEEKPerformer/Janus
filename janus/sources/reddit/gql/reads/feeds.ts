@@ -1,22 +1,27 @@
 import type { FeedQuery } from "../../../../core/adapter";
-import { NotFoundError, ParseError } from "../../../../core/errors";
+import {
+  ForbiddenError,
+  NotFoundError,
+  ParseError,
+} from "../../../../core/errors";
 import { parseId } from "../../../../core/ids";
 import type { Post } from "../../../../core/model";
 import type { Page } from "../../../../core/pagination";
 import { b64encode, gqlAfter, type ParsedCursor } from "../../cursor";
-import { isRefused, preflight } from "../../routeMarks";
+import { finalAnswer, isRefused, preflight } from "../../routeMarks";
 import type { GqlCtx } from "../context";
 import { GqlSchemaError, isGqlHashDead } from "../errors";
 import { partialPostFromCellGroup } from "../mappers/cells";
 import { FEED_OPS } from "../ops/feeds";
 import { sduiElements, sduiPostIds } from "../sdui";
 import { feedSort, feedTime } from "../vars";
-import { gqlAccessError, gqlSubredditInfo } from "./lookup";
+import { gqlDenied, gqlSubredditInfo } from "./lookup";
 import { gqlPostsByIds } from "./posts";
+import { gqlAccountPreferences } from "./signedIn";
 
 /**
- * Post feeds (home, popular, all, a subreddit, a multireddit) from Reddit's
- * app GraphQL. Like the app, each page is two requests: a *FeedSdui query
+ * Post feeds (home, popular, a subreddit, a multireddit) from Reddit's app
+ * GraphQL. Like the app, each page is two requests: a *FeedSdui query
  * for the page's post ids, then PostsByIds for the posts (after Hydra's
  * api/gql/Posts.ts).
  *
@@ -26,7 +31,7 @@ import { gqlPostsByIds } from "./posts";
  * base64-encoded, so a feed can move between the two mid-scroll.
  */
 
-type FeedOp = Exclude<keyof typeof FEED_OPS, "AllFeedSduiAmqx" | "PostsByIds">;
+type FeedOp = Exclude<keyof typeof FEED_OPS, "PostsByIds">;
 
 export interface FeedOperation {
   op: FeedOp;
@@ -40,8 +45,14 @@ export interface FeedOperation {
 const LISTINGS: Record<string, FeedOp> = {
   home: "HomeFeedSdui",
   popular: "PopularFeedSdui",
-  all: "AllFeedSdui",
 };
+
+/**
+ * Home is the communities you joined. Accounts in Reddit's For You /
+ * Following split get For You unless asked, which mixes in ones you didn't
+ * (after Hydra fbe639c).
+ */
+const HOME_VARIABLES = { feedContextInput: { homeVariant: "FOLLOWING" } };
 
 /** A first page under this many posts takes the second page along. */
 const TOP_UP_BELOW = 10;
@@ -50,8 +61,8 @@ const MAX_PAGES = 5;
 
 /**
  * The feed query for a FeedQuery, without its cursor. Undefined when the
- * app has no such feed: a combined feed (`pics+aww`) fails there like a
- * subreddit that doesn't exist.
+ * app has no such feed: r/all is gone from it, and a combined feed
+ * (`pics+aww`) fails there like a subreddit that doesn't exist.
  */
 export function feedOperation(query: FeedQuery): FeedOperation | undefined {
   // Hot by default everywhere, as on the JSON route (Hydra's home is Best).
@@ -69,12 +80,13 @@ export function feedOperation(query: FeedQuery): FeedOperation | undefined {
     });
   if (query.communityId) {
     const name = parseId(query.communityId).nativeId;
-    if (/^(popular|all)$/i.test(name)) return of(LISTINGS[name.toLowerCase()]);
-    if (name.includes("+")) return undefined;
+    if (/^popular$/i.test(name)) return of("PopularFeedSdui");
+    if (/^all$/i.test(name) || name.includes("+")) return undefined;
     return of("SubredditFeedSdui", { subredditName: name }, name);
   }
   const listing = LISTINGS[(query.listingType ?? "popular").toLowerCase()];
-  return listing ? of(listing) : undefined;
+  if (!listing) return undefined;
+  return of(listing, listing === "HomeFeedSdui" ? HOME_VARIABLES : {});
 }
 
 /** A PostsByIds failure that leaves the posts to the feed's cells. */
@@ -116,9 +128,32 @@ async function hydrate(
 }
 
 /**
+ * Whether the account's own settings hide NSFW posts. The app API leaves
+ * them out without a word, so an NSFW community's feed is just empty.
+ */
+async function hidesNsfw(ctx: GqlCtx): Promise<boolean> {
+  if (ctx.account().isGuest) return false;
+  const prefs = await gqlAccountPreferences(ctx).catch(() => undefined);
+  return prefs?.nsfwContentShown === false;
+}
+
+/** Said, not changed: an account setting is the user's to turn on. */
+const nsfwHidden = (sub: string) =>
+  finalAnswer(
+    new ForbiddenError("This account hides NSFW communities.", {
+      title: "Hidden by your Reddit settings",
+      detail: `r/${sub} is NSFW, and this account has “Show mature content” off. Turn it on at reddit.com, then try again.`,
+      link: {
+        label: "Open Reddit settings",
+        url: "https://www.reddit.com/settings/preferences",
+      },
+    }),
+  );
+
+/**
  * One page of a feed. Page 1 of a subreddit that comes back empty is
  * explained the way the JSON route explains it (banned, private,
- * quarantined); a short page 1 brings page 2 along; a page of nothing but
+ * quarantined), or by an account that hides NSFW; a short page 1 brings page 2 along; a page of nothing but
  * unavailable posts is read past, up to 5 pages.
  */
 export async function gqlFeed(
@@ -161,11 +196,10 @@ export async function gqlFeed(
       // (a banned one with only its sort bar). Only the subreddit's own
       // status says which, and the JSON route throws for each.
       if (first && feed.sub) {
-        const denied = gqlAccessError(
-          await gqlSubredditInfo(ctx, feed.sub),
-          feed.sub,
-        );
+        const info = await gqlSubredditInfo(ctx, feed.sub);
+        const denied = gqlDenied(ctx, info, feed.sub);
         if (denied) throw denied;
+        if (info?.isNsfw && (await hidesNsfw(ctx))) throw nsfwHidden(feed.sub);
       }
       return { items: [] };
     }

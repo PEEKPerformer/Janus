@@ -12,12 +12,17 @@ import { INDENT_STEP, MAX_INDENT, railColor } from "./CommentItem";
  * "comments".
  */
 export function moreLabel(ref: LoadMoreRef, continuation = false): string {
-  // Reddit's app API marks replies past its depth limit, as reddit.com does.
-  if (!continuation && ref.kind === "reddit-gql" && ref.tooDeep)
+  // Replies past Reddit's depth limit, which reddit.com words this way: the
+  // app API marks the stub, JSON sends one naming no replies.
+  if (
+    !continuation &&
+    ((ref.kind === "reddit-gql" && ref.tooDeep) ||
+      (ref.kind === "reddit" && !ref.childIds.length))
+  )
     return "Continue this thread";
   const n =
     ref.kind === "reddit"
-      ? ref.childIds.length
+      ? (ref.missingCount ?? ref.childIds.length)
       : ref.kind === "count-only" ||
           ref.kind === "reddit-page" ||
           ref.kind === "reddit-gql"

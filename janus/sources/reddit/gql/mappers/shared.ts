@@ -1,3 +1,5 @@
+import { encode } from "html-entities";
+
 import { Vote } from "../../../../core/vote";
 
 /**
@@ -45,6 +47,37 @@ export function gqlDistinguished(
   if (v === "MODERATOR") return "moderator";
   if (v === "ADMIN") return "admin";
   return null;
+}
+
+/**
+ * `richtextMedia`, the assets a body's `![img](<id>)` tokens name, as the
+ * `media_metadata` JSON sends beside a body (mappers/bodyMedia.ts reads
+ * that). A video links to its player page under `thing`, the post's or
+ * comment's id, as JSON's own markdown does.
+ */
+export function gqlMediaMetadata(
+  media: any[] | null | undefined,
+  thing: string,
+): Record<string, any> | undefined {
+  const out: Record<string, any> = {};
+  for (const m of media ?? []) {
+    if (typeof m?.id !== "string") continue;
+    if (/^video\//.test(m.mimetype ?? "") || m.hlsUrl)
+      out[m.id] = {
+        e: "RedditVideo",
+        page: `https://www.reddit.com/link/${thing}/video/${m.id}/player`,
+      };
+    else if (typeof m.url === "string" && m.url) {
+      const moves = m.mimetype === "image/gif";
+      // Encoded, since a JSON URL is decoded and a raw one could be mangled.
+      const url = encode(m.url);
+      out[m.id] = {
+        e: moves ? "AnimatedImage" : "Image",
+        s: moves ? { gif: url } : { u: url },
+      };
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** A community or profile icon from `styles`, without its signing query. */

@@ -6,7 +6,7 @@ import { getAiLensPolicy } from "../app/aiLensPolicy";
 import { noteAiVerdict, type AiStrikeSubject } from "../app/aiLensAutoMute";
 import { aiLensStatus } from "../app/aiLensService";
 import { getPangramState } from "../app/pangramModel";
-import { MIN_BODY_CHARS } from "./aiPrefetch";
+import { longEnoughToJudge } from "./aiPrefetch";
 
 /**
  * AI Lens verdicts for any list of posts/comments shown outside the feed and
@@ -83,7 +83,7 @@ export function useAiLensVerdicts(
     if (!everywhere) return;
     for (const i of items) {
       const text = i.text?.trim() ?? "";
-      if (text.length < MIN_BODY_CHARS || cachedVerdict(text, sha)) continue;
+      if (!longEnoughToJudge(text) || cachedVerdict(text, sha)) continue;
       // Speculative: a cancelled (unmounted) or failed check costs nothing.
       aiQueue.run(text, 2, owner).catch(() => {});
     }

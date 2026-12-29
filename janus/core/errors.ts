@@ -17,12 +17,26 @@ export type JanusErrorCode =
   | "FORBIDDEN"
   | "SESSION_SWITCH";
 
+/**
+ * What to tell the user in place of the copy their error's code gets, when
+ * the answer is about the thing asked for rather than the request ("this
+ * community is private"): the screen shows it as it stands.
+ */
+export interface ErrorAdvice {
+  title: string;
+  detail: string;
+  /** A web page where the user can fix it. */
+  link?: { label: string; url: string };
+}
+
 export class JanusError extends Error {
   readonly code: JanusErrorCode;
-  constructor(code: JanusErrorCode, message: string) {
+  readonly advice?: ErrorAdvice;
+  constructor(code: JanusErrorCode, message: string, advice?: ErrorAdvice) {
     super(message);
     this.name = new.target.name;
     this.code = code;
+    if (advice) this.advice = advice;
     // Preserve prototype chain when targeting ES5-ish runtimes (Hermes).
     Object.setPrototypeOf(this, new.target.prototype);
   }
@@ -110,14 +124,14 @@ export class ParseError extends JanusError {
 }
 
 export class NotFoundError extends JanusError {
-  constructor(message = "Not found.") {
-    super("NOT_FOUND", message);
+  constructor(message = "Not found.", advice?: ErrorAdvice) {
+    super("NOT_FOUND", message, advice);
   }
 }
 
 export class ForbiddenError extends JanusError {
-  constructor(message = "Forbidden.") {
-    super("FORBIDDEN", message);
+  constructor(message = "Forbidden.", advice?: ErrorAdvice) {
+    super("FORBIDDEN", message, advice);
   }
 }
 

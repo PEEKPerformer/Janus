@@ -41,6 +41,8 @@ beforeEach(() => {
 
 const ME = "reddit:www.reddit.com:user:me";
 const GUEST = "reddit:www.reddit.com:user:__guest__";
+/** Feeds, signed in: www refuses them since Nov 2026. */
+const FEEDS = ["oauth", "gql", "www", "old", "page"];
 
 describe("classifyPath", () => {
   it.each([
@@ -73,7 +75,7 @@ describe("classifyPath", () => {
 });
 
 describe("route health", () => {
-  it("three blocks in a row cool a host for an hour, doubling to 8 h", () => {
+  it("three blocks in a row cool a host for an hour, doubling to a day", () => {
     noteRouteBlocked(ME, "search", "oauth");
     noteRouteBlocked(ME, "search", "oauth");
     expect(isRouteCooling(ME, "search", "oauth")).toBe(false);
@@ -82,17 +84,33 @@ describe("route health", () => {
     expect(routesToTry(ME, "search")).toEqual(["gql", "old", "page"]);
 
     const waits: number[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const start = t;
       while (isRouteCooling(ME, "search", "oauth")) t += 60_000;
       waits.push(t - start);
-      for (let b = 0; b < 3; b++) noteRouteBlocked(ME, "search", "oauth");
+      // Once it has cooled, a single refusal cools it again.
+      noteRouteBlocked(ME, "search", "oauth");
     }
     expect(waits[0]).toBeGreaterThanOrEqual(COOLDOWN_BASE_MS);
     expect(waits[0]).toBeLessThan(COOLDOWN_BASE_MS + 60_000);
     expect(waits[1]).toBeGreaterThanOrEqual(2 * COOLDOWN_BASE_MS);
-    expect(waits[4]).toBeLessThan(COOLDOWN_MAX_MS + 60_000);
-    expect(waits[4]).toBeGreaterThanOrEqual(COOLDOWN_MAX_MS);
+    expect(waits[5]).toBeLessThan(COOLDOWN_MAX_MS + 60_000);
+    expect(waits[5]).toBeGreaterThanOrEqual(COOLDOWN_MAX_MS);
+  });
+
+  it("refusals already on their way when a host cools don't add up", () => {
+    // Twenty replies asked for at once, all refused.
+    for (let i = 0; i < 20; i++) noteRouteBlocked(ME, "comments", "www");
+    t += COOLDOWN_BASE_MS;
+    expect(isRouteCooling(ME, "comments", "www")).toBe(false);
+  });
+
+  it("an answer after a cooldown gives the host its three tries back", () => {
+    for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", "oauth");
+    t += COOLDOWN_BASE_MS;
+    noteRouteOk(ME, "listing", "oauth");
+    noteRouteBlocked(ME, "listing", "oauth");
+    expect(isRouteCooling(ME, "listing", "oauth")).toBe(false);
   });
 
   it("a success forgets the blocks; accounts and ops are separate", () => {
@@ -110,7 +128,7 @@ describe("route health", () => {
   it("with every host cooling, the first is still probed", () => {
     for (const r of ["www", "oauth", "gql", "old", "page"] as const)
       for (let i = 0; i < 3; i++) noteRouteBlocked(ME, "listing", r);
-    expect(routesToTry(ME, "listing")).toEqual(["www"]);
+    expect(routesToTry(ME, "listing")).toEqual(["oauth"]);
   });
 });
 
@@ -143,13 +161,7 @@ describe("setRouteOverrides", () => {
     expect(routeOrder("other")).toEqual(["www"]);
     // {} and anything unreadable: the built-in orders, the app API in them.
     setRouteOverrides({});
-    expect(routeOrder("listing")).toEqual([
-      "www",
-      "oauth",
-      "gql",
-      "old",
-      "page",
-    ]);
+    expect(routeOrder("listing")).toEqual(FEEDS);
     setRouteOverrides("garbage");
     expect(routeOrder("search")).toEqual(["oauth", "gql", "old", "page"]);
   });
@@ -176,18 +188,18 @@ describe("routedTransport", () => {
       u.startsWith("https://www.") ? new ForbiddenError() : { ok: 1 },
     );
     await expect(
-      routed.request("https://www.reddit.com/r/pics/hot.json?raw_json=1"),
+      routed.request("https://www.reddit.com/comments/x.json?raw_json=1"),
     ).resolves.toEqual({ ok: 1 });
-    await routed.request("https://www.reddit.com/r/pics/hot.json?raw_json=1");
+    await routed.request("https://www.reddit.com/comments/x.json?raw_json=1");
     expect(calls).toEqual([
-      "https://www.reddit.com/r/pics/hot.json?raw_json=1",
-      "https://oauth.reddit.com/r/pics/hot.json?raw_json=1",
-      "https://www.reddit.com/r/pics/hot.json?raw_json=1",
-      "https://oauth.reddit.com/r/pics/hot.json?raw_json=1",
+      "https://www.reddit.com/comments/x.json?raw_json=1",
+      "https://oauth.reddit.com/comments/x.json?raw_json=1",
+      "https://www.reddit.com/comments/x.json?raw_json=1",
+      "https://oauth.reddit.com/comments/x.json?raw_json=1",
     ]);
     expect(events).toEqual([
-      { op: "listing", route: "www", outcome: "blocked", code: "FORBIDDEN" },
-      { op: "listing", route: "oauth", outcome: "fallback_ok" },
+      { op: "comments", route: "www", outcome: "blocked", code: "FORBIDDEN" },
+      { op: "comments", route: "oauth", outcome: "fallback_ok" },
     ]);
   });
 
@@ -220,7 +232,7 @@ describe("routedTransport", () => {
       u.startsWith("https://www.") ? first : new ForbiddenError("other"),
     );
     await expect(
-      routed.request("https://www.reddit.com/r/pics/hot.json"),
+      routed.request("https://www.reddit.com/comments/x.json"),
     ).rejects.toBe(first);
   });
 
@@ -257,18 +269,12 @@ describe("noteEmptyPage", () => {
 describe("orders with the app API", () => {
   beforeEach(() => __resetRoutesForTests({ now: () => t, gqlOrders: true }));
 
-  it("signed out reads lead with the app API; signed in it backs up www and oauth", () => {
+  it("signed out reads lead with the app API; signed in it backs up JSON", () => {
     expect(isGuestAccountId(GUEST)).toBe(true);
     expect(isGuestAccountId(ME)).toBe(false);
     expect(isGuestAccountId("guest")).toBe(false);
     expect(routeOrder("listing", GUEST)).toEqual(GUEST_ROUTES.listing);
-    expect(routeOrder("listing", ME)).toEqual([
-      "www",
-      "oauth",
-      "gql",
-      "old",
-      "page",
-    ]);
+    expect(routeOrder("listing", ME)).toEqual(FEEDS);
     // No account: the signed-in order, as before.
     expect(routeOrder("search")).toEqual(["oauth", "gql", "old", "page"]);
     expect(routeOrder("write", GUEST)).toEqual(["www", "oauth", "gql", "page"]);
@@ -313,13 +319,7 @@ describe("orders with the app API", () => {
     expect(routeOrder("write:vote", GUEST)).toEqual(["gql", "www"]);
 
     setRouteOverrides({ version: 1, ops: ["listing"], guestOps: "x" });
-    expect(routeOrder("listing", ME)).toEqual([
-      "www",
-      "oauth",
-      "gql",
-      "old",
-      "page",
-    ]);
+    expect(routeOrder("listing", ME)).toEqual(FEEDS);
     expect(routeOrder("listing", GUEST)).toEqual(GUEST_ROUTES.listing);
   });
 
@@ -343,7 +343,7 @@ describe("orders with the app API", () => {
     const of = (op: string) => snap.find((s) => s.op === op)!;
     expect(of("listing")).toMatchObject({
       first: "page",
-      usual: "www",
+      usual: "oauth",
       preferred: "page",
     });
     // No web page for icons; writes never take the preference.
@@ -353,14 +353,11 @@ describe("orders with the app API", () => {
 });
 
 describe("the built-in orders", () => {
-  it("name the app API: first signed out, after www and oauth signed in", () => {
-    expect(routeOrder("listing", ME)).toEqual([
-      "www",
-      "oauth",
-      "gql",
-      "old",
-      "page",
-    ]);
+  it("name the app API: first signed out, a stand-in for JSON signed in", () => {
+    expect(routeOrder("listing", ME)).toEqual(FEEDS);
+    // www refuses feeds and community search, and still serves threads.
+    expect(routeOrder("subreddits", ME)[0]).toBe("oauth");
+    expect(routeOrder("comments", ME)[0]).toBe("www");
     expect(routeOrder("listing", GUEST)).toEqual([
       "gql",
       "page",
@@ -389,10 +386,10 @@ describe("the built-in orders", () => {
 
   it("switched off, leave the app API out for everyone, signed in or not", () => {
     __resetRoutesForTests({ now: () => t, gqlOrders: false });
-    expect(routeOrder("listing", ME)).toEqual(["www", "oauth", "old", "page"]);
+    expect(routeOrder("listing", ME)).toEqual(["oauth", "www", "old", "page"]);
     expect(routeOrder("listing", GUEST)).toEqual([
-      "www",
       "oauth",
+      "www",
       "old",
       "page",
     ]);
@@ -428,8 +425,8 @@ describe("Read Reddit through", () => {
     expect(pagesFirst()).toBe(false);
     expect(routeOrder("listing", ME)).toEqual([
       "gql",
-      "www",
       "oauth",
+      "www",
       "old",
       "page",
     ]);

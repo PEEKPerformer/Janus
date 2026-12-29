@@ -12,6 +12,7 @@ import {
 import { parseId, type JanusId } from "../../../../core/ids";
 import type { Comment } from "../../../../core/model";
 import { Vote } from "../../../../core/vote";
+import { bodyText } from "../../mappers/bodyMedia";
 import * as S from "../../mappers/shared";
 import { preflight, refused } from "../../routeMarks";
 import type { GqlCtx } from "../context";
@@ -94,7 +95,7 @@ function localComment(
     postId: input.postId,
     parentId,
     author: S.authorRef(ctx.account().username),
-    body: S.richText(input.markdown),
+    body: bodyText(input.markdown),
     createdAt: now,
     score: 1,
     scoreHidden: false,

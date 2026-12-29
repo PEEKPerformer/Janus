@@ -75,8 +75,8 @@ describe("community feeds: Reddit's feed page when every JSON host refuses", () 
       { limit: 25 },
     );
     expect(urls.slice(0, 3).map((u) => new URL(u).host)).toEqual([
-      "www.reddit.com",
       "oauth.reddit.com",
+      "www.reddit.com",
       "old.reddit.com",
     ]);
     expect(urls[3]).toBe(
@@ -162,7 +162,7 @@ describe("community feeds: Reddit's feed page when every JSON host refuses", () 
     ).rejects.toBeInstanceOf(ForbiddenError);
     // Every JSON host is cooling too: one probe of the first, no page.
     expect(urls).toEqual([
-      "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
+      "https://oauth.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
     ]);
   });
 });
@@ -198,7 +198,7 @@ describe("with 'Web pages' first, a page that parses to nothing hands over", () 
     await adapter.getFeed({ communityId: rid("community", "pics") }, {});
     expect(urls[0]).toContain("/svc/shreddit/community-more-posts/");
     expect(urls[1]).toBe(
-      "https://www.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
+      "https://oauth.reddit.com/r/pics/hot.json?raw_json=1&limit=25&sr_detail=true",
     );
   });
 

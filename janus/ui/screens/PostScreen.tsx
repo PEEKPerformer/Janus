@@ -70,7 +70,7 @@ import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { RenderGuard } from "../components/RenderGuard";
-import { MIN_BODY_CHARS } from "../aiPrefetch";
+import { longEnoughToJudge } from "../aiPrefetch";
 import type { JanusId } from "../../core/ids";
 import { loadMoreKey } from "../../core/comment-tree";
 import type { Comment, Post } from "../../core/model";
@@ -105,6 +105,7 @@ import {
   type CommentRowConfig,
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
+import { hostname, openExternal } from "../links";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
 import { isUserMuted } from "../postFilters";
@@ -560,7 +561,7 @@ export function PostScreen({ route, navigation }: Props) {
     (c: Comment) =>
       composer.startEditComment(
         c,
-        commentActions.editedBodies.get(c.id) ?? c.body.text ?? "",
+        commentActions.editedBodies.get(c.id) ?? c.body,
       ),
     [composer, commentActions.editedBodies],
   );
@@ -638,11 +639,13 @@ export function PostScreen({ route, navigation }: Props) {
               announce(`Couldn't load ${many}`);
               return;
             }
-            announce(
-              more.length
-                ? `Loaded ${spokenQuantity(more.length, one, many)}`
-                : `No more ${many}`,
-            );
+            // Deleted since, or from someone you blocked: the row goes, so
+            // say why (the toast speaks too).
+            if (!more.length) {
+              toastInfo(`No more ${many}`);
+              return;
+            }
+            announce(`Loaded ${spokenQuantity(more.length, one, many)}`);
             const first =
               (!continuation && more.find((m) => m.parentId === c.id)) ||
               more[0];
@@ -794,7 +797,7 @@ export function PostScreen({ route, navigation }: Props) {
             bodyOverride={
               removedComments.has(id)
                 ? "*[removed by a moderator]*"
-                : editedBodies.get(id)
+                : editedBodies.get(id)?.text
             }
             recoveredText={rec?.text}
             recoveredReason={rec?.provenance.reason}
@@ -966,7 +969,7 @@ export function PostScreen({ route, navigation }: Props) {
           canCheckWriting:
             ai.aiLensOn &&
             !verdicts.has(menuComment.id) &&
-            (menuComment.body.text?.trim().length ?? 0) >= MIN_BODY_CHARS,
+            longEnoughToJudge(menuComment.body.text),
           hasText: !!commentActions.bodyOf(menuComment).trim(),
         },
         {
@@ -998,6 +1001,8 @@ export function PostScreen({ route, navigation }: Props) {
     : [];
 
   const isOwnPost = isOwnAuthor(post.author, adapter.account);
+  const clip = post.media.find((m) => m.kind === "video");
+  const original = clip?.linkUrl;
   const postItems = postMenuItems(
     {
       queued: postActions.queued,
@@ -1009,6 +1014,8 @@ export function PostScreen({ route, navigation }: Props) {
       canReport: postActions.canReport,
       canModerate: mod.canModerate,
       isOwn: isOwnPost,
+      original: original && hostname(original),
+      silentCopy: clip?.isGif,
     },
     {
       toggleReadLater: postActions.onToggleReadLater,
@@ -1024,6 +1031,7 @@ export function PostScreen({ route, navigation }: Props) {
       // W33: edit in the full compose screen (title/URL/NSFW/spoiler too).
       edit: () => navigation.navigate("Compose", { editPost: shownPost }),
       remove: postActions.deletePost,
+      openOriginal: () => void openExternal(original!),
     },
   );
 

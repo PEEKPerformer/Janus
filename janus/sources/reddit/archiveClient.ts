@@ -37,6 +37,8 @@ export interface ArchiveRecord {
   selftext?: string;
   selftextHtml?: string;
   url?: string;
+  /** Undefined when the archive didn't say. */
+  nsfw?: boolean;
   // Comments
   body?: string;
   bodyHtml?: string;
@@ -107,6 +109,7 @@ function normalize(
     rec.selftext = str(raw.selftext);
     rec.selftextHtml = str(raw.selftext_html);
     rec.url = str(raw.url);
+    if (typeof raw.over_18 === "boolean") rec.nsfw = raw.over_18;
   } else {
     rec.body = str(raw.body);
     rec.bodyHtml = str(raw.body_html);

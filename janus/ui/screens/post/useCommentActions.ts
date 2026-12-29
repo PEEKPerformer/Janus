@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Alert, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import type { SourceAdapter, RecoveredComment } from "../../../core/adapter";
-import type { Comment, Post } from "../../../core/model";
+import type { Comment, Post, RichText } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
 import { Vote } from "../../../core/vote";
 import {
@@ -147,11 +147,13 @@ export function useCommentActions({
   );
 
   // Local edits/deletes of the user's own comments (optimistic overrides).
-  const [editedBodies, setEditedBodies] = useState<Map<JanusId, string>>(
+  // An edited body keeps both forms: `text` is drawn, `markdown` is what the
+  // next edit starts from.
+  const [editedBodies, setEditedBodies] = useState<Map<JanusId, RichText>>(
     new Map(),
   );
-  const setEditedBody = useCallback((id: JanusId, markdown: string) => {
-    setEditedBodies((prev) => new Map(prev).set(id, markdown));
+  const setEditedBody = useCallback((id: JanusId, body: RichText) => {
+    setEditedBodies((prev) => new Map(prev).set(id, body));
   }, []);
   const [deletedIds, setDeletedIds] = useState<Set<JanusId>>(new Set());
   const deleteComment = useCallback(
@@ -215,7 +217,7 @@ export function useCommentActions({
   const bodyOf = useCallback(
     (c: Comment) =>
       recoveredRef.current.get(c.id)?.text ??
-      editedBodiesRef.current.get(c.id) ??
+      editedBodiesRef.current.get(c.id)?.text ??
       c.body.text ??
       "",
     [],

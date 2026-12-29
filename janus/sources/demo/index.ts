@@ -52,6 +52,7 @@ import { Vote } from "../../core/vote";
 import { emptyPage, type Page, type PageRequest } from "../../core/pagination";
 import { REDDIT_CAPABILITIES } from "../reddit/capabilities";
 import { LEMMY_CAPABILITIES } from "../lemmy/capabilities";
+import { addRedditExtras } from "./redditExtras";
 import { textKey } from "../../app/aiLens";
 import { setAiLensPolicy } from "../../app/aiLensPolicy";
 import { setPangramState } from "../../app/pangramModel";
@@ -334,6 +335,70 @@ export const DEMO_REDDIT_POSTS: Post[] = [
     score: 2_100,
     comments: 45,
     media: [demoVideo(DEMO_MEDIA.bunnyMp4, "greenbuild", { gif: true })],
+  }),
+  // An embed: a still that leads to the video.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo20",
+    title: "Big Buck Bunny, the whole film (CC BY 3.0, Blender Foundation)",
+    community: "blender",
+    author: "openweb_enjoyer",
+    ageMs: 6 * HOUR,
+    score: 3_900,
+    comments: 77,
+    thumbSeed: "bunnyfilm",
+    externalLink: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+  }),
+  // A link to another thread, which opens in Janus.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo21",
+    title: "u/git_blame_me explains how to unify two social networks",
+    community: "bestof",
+    author: "thread_regular",
+    ageMs: 7 * HOUR,
+    score: 1_450,
+    comments: 32,
+    externalLink: "https://www.reddit.com/r/ProgrammerHumor/comments/demo2/",
+    media: [
+      {
+        kind: "link",
+        url: "https://www.reddit.com/r/ProgrammerHumor/comments/demo2/",
+        isNSFW: false,
+      },
+    ],
+  }),
+  // A gallery whose captions carry the post.
+  demoPost({
+    source: "reddit",
+    instance: "www.reddit.com",
+    native: "demo22",
+    title: "Refinished my grandfather's desk. Progress in the captions.",
+    community: "woodworking",
+    author: "curious_penguin",
+    ageMs: 8 * HOUR,
+    score: 9_600,
+    comments: 204,
+    media: [
+      { seed: "desk1", caption: "Before: forty years of coffee rings." },
+      {
+        seed: "desk2",
+        caption: "Sanded to 220 grit. The finish I used is linked.",
+        linkUrl: "https://en.wikipedia.org/wiki/Shellac",
+      },
+      { seed: "desk3", caption: "After three coats." },
+    ].map(({ seed, ...said }) => ({
+      kind: "gallery" as const,
+      url: pic(seed, 1200, 900),
+      thumbnailUrl: pic(seed),
+      width: 1200,
+      height: 900,
+      aspectRatio: 4 / 3,
+      isNSFW: false,
+      ...said,
+    })),
   }),
 ];
 
@@ -1515,7 +1580,9 @@ export const demoRedditJar = {
 };
 
 export function createDemoRedditAdapter(): SourceAdapter {
-  return new DemoAdapter("reddit", "www.reddit.com", DEMO_REDDIT_POSTS);
+  return addRedditExtras(
+    new DemoAdapter("reddit", "www.reddit.com", DEMO_REDDIT_POSTS),
+  );
 }
 
 /** The one Lemmy instance the fixtures live on (demo mode's home instance). */

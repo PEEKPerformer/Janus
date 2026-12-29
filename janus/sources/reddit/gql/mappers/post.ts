@@ -4,6 +4,7 @@ import type { Post } from "../../../../core/model";
 import { mapPost } from "../../mappers/post";
 import {
   gqlDistinguished,
+  gqlMediaMetadata,
   hasModPermissions,
   isGqlPost,
   parseGqlTimeMs,
@@ -36,7 +37,7 @@ const STILL_SIZES = [
 ] as const;
 
 /**
- * `mapPost` decode()s titles, flair text, poll text and preview and gallery
+ * `mapPost` decode()s titles, poll text and preview and gallery
  * URLs. gql-fed's strings are raw, and decoding a raw URL can mangle it
  * (`&para=` becomes `¶=`), so these are encoded first to come back
  * unchanged. Bodies, `url`, `permalink` and the video URLs aren't decoded,
@@ -71,6 +72,8 @@ function preview(media: any): any {
   if (!source) return undefined;
   const image: any = {
     source,
+    // Not in JSON's preview, but the same thing said about the same image.
+    alt_text: still.altText ? enc(still.altText) : undefined,
     resolutions: STILL_SIZES.map((k) => size(still[k])).filter(Boolean),
   };
   const mp4 = media?.animated?.mp4_source ?? media?.animated?.mp4_xxxlarge;
@@ -175,7 +178,7 @@ function gallery(node: any): { gallery_data?: any; media_metadata?: any } {
       items: items.map((it: any) => ({
         media_id: it.media.id ?? String(it.id),
         id: Number(it.id) || it.id,
-        caption: it.caption ?? undefined,
+        caption: it.caption ? enc(it.caption) : undefined,
         outbound_url: it.outboundUrl ?? undefined,
       })),
     },
@@ -214,7 +217,9 @@ function pollData(poll: any): any {
  */
 export function rawFlair(flair: any): Record<string, unknown> {
   return {
-    link_flair_text: flair?.text ? enc(flair.text) : null,
+    link_flair_text: flair?.text ?? null,
+    // Text, so mapPost doesn't decode what gql never encoded.
+    link_flair_richtext: flair?.richtext ?? "[]",
     link_flair_background_color: flair?.template?.backgroundColor ?? "",
     link_flair_text_color: flair?.textColor
       ? String(flair.textColor).toLowerCase()
@@ -245,6 +250,8 @@ export function gqlPostToRaw(node: any): any {
   const video = redditVideo(media);
   const xRoot = node.crosspostRoot?.post;
   const crossposted = !!xRoot && xRoot.id !== fullname;
+  const images = gallery(node);
+  const inText = gqlMediaMetadata(node.content?.richtextMedia, id36);
 
   return {
     name: fullname,
@@ -303,7 +310,10 @@ export function gqlPostToRaw(node: any): any {
     is_video: media?.typeHint === "VIDEO",
     preview: preview(media),
     media: video ? { reddit_video: video } : undefined,
-    ...gallery(node),
+    ...images,
+    ...(inText && {
+      media_metadata: { ...inText, ...images.media_metadata },
+    }),
     ...rawFlair(node.flair),
     poll_data: node.poll?.options ? pollData(node.poll) : undefined,
     crosspost_parent: crossposted ? xRoot.id : undefined,

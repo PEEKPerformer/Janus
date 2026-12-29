@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
-import type { Comment, Post } from "../../../core/model";
+import type { Comment, Post, RichText } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
 import { isConnectivityError, NetworkError } from "../../../core/errors";
 import { isOffline } from "../../../app/offline";
@@ -28,6 +28,8 @@ export interface ComposerState {
   parent?: Comment;
   label: string;
   initial: string;
+  /** Editing a comment: its body as it is now. */
+  before?: RichText;
   /** W1: the draft slot — `reply:<target>` / `edit:<target>`. */
   draftKey: string;
 }
@@ -66,7 +68,7 @@ export function useComposer({
   requestLogin: (s: SourceKind) => void;
   /** A reply landed: merge it into the thread, scroll to + flash it (W32). */
   onPosted: (created: Comment) => void;
-  onEditedComment: (id: JanusId, markdown: string) => void;
+  onEditedComment: (id: JanusId, body: RichText) => void;
   onEditedPost: (markdown: string) => void;
 }) {
   const [composer, setComposer] = useState<ComposerState | null>(null);
@@ -99,13 +101,16 @@ export function useComposer({
     [replyBlockedReason, guest, post.id, post.source, requestLogin],
   );
 
-  const startEditComment = useCallback((comment: Comment, current: string) => {
+  const startEditComment = useCallback((comment: Comment, body: RichText) => {
     setError(null);
     setComposer({
       mode: "edit",
       targetId: comment.id,
       label: "Edit comment",
-      initial: current,
+      // As written: `text` has Reddit's GIF and image tokens resolved, and
+      // saving those URLs back would break them.
+      initial: body.markdown ?? body.text ?? "",
+      before: body,
       draftKey: draftKeys.edit(comment.id),
     });
   }, []);
@@ -163,10 +168,18 @@ export function useComposer({
           toastSuccess("Comment posted");
           onPosted(created);
         } else {
-          await adapter.editContent(composer.targetId, markdown);
+          const saved = await adapter.editContent(composer.targetId, markdown);
           const targetId = composer.targetId;
           if (targetId === post.id) onEditedPost(markdown);
-          else onEditedComment(targetId, markdown);
+          else
+            onEditedComment(targetId, {
+              markdown,
+              text:
+                adapter.redrawBody?.(markdown, [
+                  composer.before ?? {},
+                  saved.body,
+                ]) ?? markdown,
+            });
           playHaptic("success");
           toastSuccess(targetId === post.id ? "Post edited" : "Comment edited");
         }

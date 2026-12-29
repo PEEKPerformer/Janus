@@ -7,6 +7,7 @@ import {
   VERDICT_CACHE_CAP,
   VERDICT_MAX_AGE_MS,
   detectAi,
+  judgedText,
   labelsFor,
   softmax,
   textKey,
@@ -130,6 +131,50 @@ describe("detectAi", () => {
     // Different revision -> different cache namespace.
     await detectAi(text, deps(engine, "sha-e"));
     expect(engine.calls).toHaveLength(2);
+  });
+
+  describe("pictures in a text", () => {
+    // As a Reddit photo reply's body reads once its token has a URL, and a
+    // tokenizer that, like the real one, splits a URL at every symbol.
+    const photo =
+      "![](https://preview.redd.it/1abcd2efgh3e1.jpeg?width=1080&format=pjpg&auto=webp&s=0123456789abcdef0123456789abcdef01234567)";
+    const bySymbol: PangramTokenizer = {
+      ...stubTokenizer(),
+      encode: (text) =>
+        (text.match(/[a-z]+|\d|[^\sa-z\d]/gi) ?? []).map(() => 9),
+    };
+    const photoDeps = (engine: PangramEngine) => ({
+      tokenizer: bySymbol,
+      engine,
+      modelSha: "sha-photo",
+    });
+
+    it("a reply that is only a photo is too short, not a verdict on its URL", async () => {
+      const engine = engineOf([[0, 0, 0, 9]]);
+      expect(bySymbol.encode(photo).length).toBeGreaterThan(MIN_TOKENS);
+      for (const text of [photo, `nice one ${photo}\n`]) {
+        const res = await detectAi(text, photoDeps(engine));
+        expect(res.kind).toBe("too-short");
+        expect(unjudgeableReason(text, "sha-photo")).toBe("too-short");
+      }
+      expect(engine.calls).toHaveLength(0);
+    });
+
+    it("judges only the words around it, and finds that verdict again", async () => {
+      const engine = engineOf([[0, 0, 0, 9]]);
+      const res = await detectAi(`${words(60)}\n\n${photo}`, photoDeps(engine));
+      if (res.kind !== "verdict") throw new Error("expected verdict");
+      expect(res.verdict.tokens).toBe(bySymbol.encode(words(60)).length);
+      // The same words with the picture signed anew.
+      const again = `${words(60)}\n\n${photo.replace("0123", "ffff")}`;
+      expect(cachedVerdict(again, "sha-photo")).toEqual(res.verdict);
+    });
+
+    it("leaves text without one as it is, so cached verdicts keep their keys", () => {
+      expect(judgedText(" a [link](https://x.y) and ![ no picture\n")).toBe(
+        "a [link](https://x.y) and ![ no picture",
+      );
+    });
   });
 
   it("textKey separates near-identical texts and revisions", () => {

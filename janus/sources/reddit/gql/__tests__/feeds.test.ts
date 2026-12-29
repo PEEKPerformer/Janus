@@ -66,24 +66,26 @@ const PICS_2 = [
   "t3_1xgzldy",
 ];
 
+const FOLLOWING = { feedContextInput: { homeVariant: "FOLLOWING" } };
+
 describe("feedOperation", () => {
   it("picks the app's feed and its variables for each kind of feed", () => {
     const cases: [FeedQuery, object | undefined][] = [
       [{}, { op: "PopularFeedSdui", vars: { sort: "HOT" }, root: "popularV3" }],
       [
         { listingType: "home" },
-        { op: "HomeFeedSdui", vars: { sort: "HOT" }, root: "homeV3" },
+        {
+          op: "HomeFeedSdui",
+          vars: { sort: "HOT", ...FOLLOWING },
+          root: "homeV3",
+        },
       ],
       [
         { listingType: "home", sort: "best" },
-        { op: "HomeFeedSdui", vars: { sort: "BEST" }, root: "homeV3" },
-      ],
-      [
-        { listingType: "all", sort: "top", timeWindow: "day" },
         {
-          op: "AllFeedSdui",
-          vars: { sort: "TOP", time: "DAY" },
-          root: "allV3",
+          op: "HomeFeedSdui",
+          vars: { sort: "BEST", ...FOLLOWING },
+          root: "homeV3",
         },
       ],
       // The time window goes only with the sorts that take one.
@@ -122,19 +124,14 @@ describe("feedOperation", () => {
           sub: "videos",
         },
       ],
-      // r/popular and r/all opened as communities are the listings.
+      // r/popular opened as a community is the listing.
       [
         sub("Popular"),
         { op: "PopularFeedSdui", vars: { sort: "HOT" }, root: "popularV3" },
       ],
-      [
-        sub("ALL", { sort: "top", timeWindow: "hour" }),
-        {
-          op: "AllFeedSdui",
-          vars: { sort: "TOP", time: "HOUR" },
-          root: "allV3",
-        },
-      ],
+      // Reddit took r/all out of its app.
+      [sub("ALL", { sort: "top", timeWindow: "hour" }), undefined],
+      [{ listingType: "all" }, undefined],
       [
         {
           multiId: rid("multireddit", "user/kjoneslol/m/sfwpornnetwork"),
@@ -309,12 +306,6 @@ describe("gqlFeed", () => {
         {},
         ["t3_1xhr4jr", "t3_1xhgckg", "t3_1xhjjva", "t3_1xhdaee"],
       ],
-      // An ad among the posts (t3_1xh1xls).
-      [
-        "AllFeedSdui-top-day",
-        { listingType: "all", sort: "top", timeWindow: "day" },
-        ["t3_1xh5b19", "t3_1xhcsn9", "t3_1xh3qch"],
-      ],
       [
         "HomeFeedSdui-best-guest",
         { listingType: "home", sort: "best" },
@@ -401,6 +392,34 @@ describe("gqlFeed", () => {
       const e = await gqlFeed(ctx, sub("lounge"), {}).catch((err) => err);
       expect(e).toBeInstanceOf(ForbiddenError);
       expect(isFinal(e)).toBe(true);
+    });
+
+    it("explains an NSFW subreddit the account's own settings hide", async () => {
+      const info = JSON.parse(loadGqlFixture("SubredditInfoByName-pics"));
+      info.data.subredditInfoByName.isNsfw = true;
+      const hidden = (shown: boolean) =>
+        fakeGqlCtx({
+          account: "me",
+          responses: {
+            SubredditFeedSdui: "SubredditFeedSdui-quarantined",
+            SubredditInfoByName: { body: info },
+            GetAccountPreferences: {
+              body: {
+                data: {
+                  identity: { preferences: { isNsfwContentShown: shown } },
+                },
+              },
+            },
+          },
+        });
+      const e = await gqlFeed(hidden(false), sub("pics"), {}).catch((x) => x);
+      expect(e).toBeInstanceOf(ForbiddenError);
+      expect(isFinal(e)).toBe(true);
+      expect(e.advice.title).toBe("Hidden by your Reddit settings");
+      // With NSFW on, it's just empty.
+      expect(await gqlFeed(hidden(true), sub("pics"), {})).toEqual({
+        items: [],
+      });
     });
 
     it("is the end of a normal subreddit's feed, checked once a session", async () => {

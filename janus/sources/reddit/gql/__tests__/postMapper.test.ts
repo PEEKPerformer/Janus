@@ -1,5 +1,6 @@
 import { Vote } from "../../../../core/vote";
 import { mapPost } from "../../mappers/post";
+import { rawPlaylist } from "../../mappers/shared";
 import {
   gqlPostToRaw,
   isShownGqlPost,
@@ -172,6 +173,21 @@ describe("mapGqlPost matches the JSON route", () => {
       ["gallery", "https://i.redd.it/vtnptvikf8yh1.jpeg"],
     ]);
     expect(post.thumbnail?.kind).toBe("gallery");
+  });
+
+  it("a gallery's captions and links, and a picture's alt text", () => {
+    const n = structuredClone(node("t3_1xhsecz"));
+    n.gallery.items[0].caption = "Before &para; after";
+    n.gallery.items[0].outboundUrl = "https://shop.example/a?b=1&para=2";
+    const [first, second] = mapGqlPost(n).media;
+    expect(first).toMatchObject({
+      caption: "Before &para; after",
+      linkUrl: "https://shop.example/a?b=1&para=2",
+    });
+    expect(second).not.toHaveProperty("caption");
+    const image = structuredClone(node("t3_1xhfx4e"));
+    image.media.still.altText = "A carved pumpkin";
+    expect(mapGqlPost(image).media[0].alt).toBe("A carved pumpkin");
   });
 
   it("a gallery with a body", () => {
@@ -353,7 +369,7 @@ describe("mapGqlPost matches the JSON route", () => {
     expect(post.media[0]).toMatchObject({
       kind: "video",
       url: largest,
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       width: 720,
       height: 1280,
       thumbnailUrl: n.media.still.small.url,
@@ -506,7 +522,7 @@ describe("mapGqlPost matches the JSON route", () => {
     );
     expect(post.media[0]).toMatchObject({
       kind: "video",
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       isGif: true,
       isNSFW: true,
     });
@@ -529,7 +545,7 @@ describe("mapGqlPost matches the JSON route", () => {
       }).media[0];
     expect(clip(perms)).toMatchObject({
       url: at(720),
-      hlsUrl: n.media.streaming.hlsUrl,
+      hlsUrl: rawPlaylist(n.media.streaming.hlsUrl),
       isGif: true,
     });
     // Order doesn't matter.
@@ -564,7 +580,7 @@ describe("mapGqlPost matches the JSON route", () => {
     expect(clip(perms, false).url).toBe(at(1080));
   });
 
-  it("a YouTube embed: its still, and no link (as on JSON)", () => {
+  it("a YouTube embed: the link, and its still (as on JSON)", () => {
     const n = node("t3_1xhp6f9");
     const post = mapGqlPost(n);
     expect(post).toEqual(
@@ -590,7 +606,9 @@ describe("mapGqlPost matches the JSON route", () => {
       }),
     );
     expect(post.media.map((m) => m.kind)).toEqual(["image"]);
-    expect(post.externalLink).toBeUndefined();
+    expect(post.externalLink).toBe(
+      "https://www.youtube.com/watch?v=bc-eWoigu4A",
+    );
   });
 
   it("a link with a preview: the link, and its image", () => {
@@ -870,14 +888,14 @@ describe("mapGqlPost details", () => {
     });
   });
 
-  it("keeps a suspended author's name, an emoji flair's shortcode", () => {
+  it("keeps a suspended author's name, and an emoji flair's words", () => {
     const post = mapGqlPost(node("t3_1xhty0o"));
     expect(node("t3_1xhty0o").authorInfo.__typename).toBe(
       "UnavailableRedditor",
     );
     expect(post.author.username).toBe("nsfw_sample_user4");
     expect(post.community.icon).toBeUndefined();
-    expect(mapGqlPost(node("t3_1xhty0s")).flair?.text).toBe(":mug:My Room");
+    expect(mapGqlPost(node("t3_1xhty0s")).flair?.text).toBe("My Room");
   });
 
   it("reads the vote and save state a signed-in account would see", () => {

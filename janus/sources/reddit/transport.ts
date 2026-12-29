@@ -48,6 +48,7 @@ import {
   type RequestBudgetOptions,
   type RequestPriority,
 } from "../../core/requestBudget";
+import { jsonAccessError } from "./accessAnswer";
 import { preflight, redirected } from "./routeMarks";
 import { REDDIT_USER_AGENT } from "./userAgent";
 /** Minimal response contract; Hydra's SafeFetchResponse satisfies it. */
@@ -179,6 +180,11 @@ export interface RequestOptions {
   onRoute?: (host: "www" | "oauth" | "old") => void;
   /** routedTransport only: the health key of a write (`write:<endpoint>`). */
   routeKey?: `write:${string}`;
+  /**
+   * routedTransport only: a host that refuses this isn't marked down for its
+   * op. For a read Reddit refuses by itself while the host serves the rest.
+   */
+  forgiveBlocks?: boolean;
 }
 
 const DEFAULTS = {
@@ -286,6 +292,23 @@ export function errorForStatus(
       return new RateLimitError(retryAfterSec);
     default:
       return new NetworkError(`HTTP ${status}`, status);
+  }
+}
+
+/**
+ * A 403 or 404 whose JSON body is about the community (private, banned,
+ * quarantined) rather than the host turning Janus away, as that answer.
+ * Undefined for anything else, a block page included.
+ */
+async function deniedInBody(
+  res: HttpResponse,
+  url: string,
+): Promise<JanusError | undefined> {
+  try {
+    const name = /^https?:\/\/[^/]+\/r\/([^/?#]+)/.exec(url)?.[1];
+    return jsonAccessError(JSON.parse(await res.text()), name);
+  } catch {
+    return undefined;
   }
 }
 
@@ -517,6 +540,13 @@ export class RedditTransport {
         headers: headerSnapshot(res.headers),
       };
       return raw as unknown as T;
+    }
+    if (
+      options.parse !== "text" &&
+      (res.status === 403 || res.status === 404)
+    ) {
+      const said = await deniedInBody(res, url);
+      if (said) throw said;
     }
     throw errorForStatus(res.status, retryAfter);
   }

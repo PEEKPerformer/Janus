@@ -233,6 +233,8 @@ describe("refresh in place (no up-front wipe)", () => {
       }),
     );
     expect(getComments).toHaveBeenCalledTimes(1);
+    // The page a thread open would ask for, not a shorter one.
+    expect(getComments).toHaveBeenCalledWith(rPost("n1").id, { sort: "top" });
     stop = false;
     const summary = await runPack(
       feedOnly,

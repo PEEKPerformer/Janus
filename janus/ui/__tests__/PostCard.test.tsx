@@ -104,7 +104,7 @@ describe("PostCard", () => {
 
   it("a link post (even with a preview image) clicks through to the link, not the viewer", () => {
     const onOpenImage = jest.fn();
-    const spy = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    const spy = jest.spyOn(links, "openLink").mockResolvedValue(true);
     // imagePost has image media; adding externalLink makes it a link-with-preview.
     const linkWithPreview = {
       ...imagePost,

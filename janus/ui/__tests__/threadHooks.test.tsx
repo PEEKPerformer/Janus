@@ -5,6 +5,7 @@
  *  - #14 resume-scroll fires for a cached thread whose rows render before
  *        the visit store has loaded
  */
+import { AccessibilityInfo } from "react-native";
 import { act, renderHook } from "@testing-library/react-native";
 import { useThreadSearch } from "../screens/post/useThreadSearch";
 import {
@@ -258,5 +259,47 @@ describe("resume scroll (review #14)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("live mode", () => {
+  it("marks what was written since, not older comments a wider page brings", async () => {
+    const at = (id: number, createdAt: number) => ({
+      ...mk(id, `c${id}`),
+      createdAt,
+    });
+    const shown = [at(71, 5_000), at(72, 9_000)];
+    const say = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    const getComments = jest
+      .fn()
+      .mockResolvedValueOnce({ items: shown })
+      .mockResolvedValue({
+        items: [at(75, 9_500), ...shown, at(73, 4_000), at(74, 8_000)],
+      });
+    const { result, unmount } = renderHook(() =>
+      useThreadComments({
+        post: { ...post, id: `${post.id}-live` as JanusId },
+        adapter: {
+          capabilities: { sorts: { comment: [{ id: "Hot", label: "Hot" }] } },
+          getComments,
+        } as any,
+        defaultSortSetting: "hot",
+        rememberCommunitySort: false,
+        collapseAutoModerator: false,
+        focused: true,
+      }),
+    );
+    await settle();
+    // Your own reply is the newest thing here, and isn't what counts.
+    act(() => result.current.addComments([at(76, 20_000)]));
+    act(() => result.current.setLive(true));
+    await settle();
+    expect(result.current.allComments).toHaveLength(6);
+    expect([...result.current.liveNewIds]).toEqual([at(75, 0).id]);
+    expect(say).toHaveBeenCalledWith("1 new comment");
+    unmount();
+    say.mockRestore();
   });
 });

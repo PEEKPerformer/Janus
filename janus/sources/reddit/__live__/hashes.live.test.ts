@@ -37,8 +37,6 @@ const NO_NAME = "-janus-hash-check-";
 const QUERY_VARS: Partial<Record<GqlOpName, Record<string, unknown>>> = {
   HomeFeedSdui: { sort: "HOT" },
   PopularFeedSdui: { sort: "HOT" },
-  AllFeedSdui: { sort: "HOT" },
-  AllFeedSduiAmqx: { sort: "HOT" },
   SubredditFeedSdui: { subredditName: "pics", sort: "HOT" },
   CustomFeedSdui: { path: "/user/reddit/m/x", sort: "HOT" },
   PostsByIds: { ...POST_FRAGMENT_VARIABLES, ids: ["t3_0"] },

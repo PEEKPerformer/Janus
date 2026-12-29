@@ -31,6 +31,7 @@ import { useAnnounce } from "../a11y";
 import { Icon } from "./Icon";
 import { useReduceMotion } from "../motion";
 import { JanusError } from "../../core/errors";
+import { openExternal } from "../links";
 import { Button } from "./Button";
 
 export function LoadingView({ label }: { label?: string }) {
@@ -62,6 +63,7 @@ function humanError(
 ): { title: string; detail: string } {
   const where = sourceLabel ? ` ${sourceLabel}` : " the server";
   if (error instanceof JanusError) {
+    if (error.advice) return error.advice;
     switch (error.code) {
       case "NOT_AUTHENTICATED":
         return {
@@ -126,6 +128,10 @@ export function ErrorView({
   const human = humanError(error, sourceLabel);
   const title = titleOverride ?? human.title;
   const detail = detailOverride ?? human.detail;
+  const link = error instanceof JanusError ? error.advice?.link : undefined;
+  const second =
+    action ??
+    (link && { label: link.label, onPress: () => void openExternal(link.url) });
   useAnnounce(`${title}. ${detail}`);
   return (
     <View style={styles.center} accessibilityRole="alert" testID="error-view">
@@ -169,11 +175,11 @@ export function ErrorView({
           style={{ marginTop: t.spacing.xl }}
         />
       ) : null}
-      {action ? (
+      {second ? (
         <Button
-          title={action.label}
+          title={second.label}
           variant="ghost"
-          onPress={action.onPress}
+          onPress={second.onPress}
           style={{ marginTop: onRetry ? t.spacing.sm : t.spacing.xl }}
         />
       ) : null}

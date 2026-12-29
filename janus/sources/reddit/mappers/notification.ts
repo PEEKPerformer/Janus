@@ -3,7 +3,8 @@
  * into the unified Notification model. Pure + testable.
  */
 import type { Notification, NotificationKind } from "../../../core/model";
-import { rid, rkey, richText, REDDIT_SOURCE, REDDIT_INSTANCE } from "./shared";
+import { bodyText } from "./bodyMedia";
+import { rid, rkey, REDDIT_SOURCE, REDDIT_INSTANCE } from "./shared";
 
 function inboxKind(child: any): NotificationKind {
   if (child.kind === "t4") return "privateMessage";
@@ -31,7 +32,7 @@ export function mapRedditNotification(child: any): Notification {
     // "username mention"; the post's title says which thread it's in, as
     // the app API's inbox does. A private message keeps its subject.
     subject: (child?.kind === "t1" && d.link_title) || d.subject || undefined,
-    body: richText(d.body, d.body_html),
+    body: bodyText(d.body, d.body_html, d.media_metadata),
     contextRoute: d.context
       ? {
           source: REDDIT_SOURCE,

@@ -59,3 +59,51 @@ describe("flattenRedditComments", () => {
     });
   });
 });
+
+describe("author flair", () => {
+  const flair = (over: object) =>
+    flattenRedditComments(
+      [
+        {
+          kind: "t1",
+          data: { name: "t1_f", author: "a", body: "hi", ...over },
+        },
+      ],
+      postId,
+    ).comments[0].author.flair;
+
+  it("reads as its words, without the community's emoji codes", () => {
+    expect(
+      flair({
+        author_flair_text: ":verified: Structural &amp; civil",
+        author_flair_richtext: [
+          { e: "emoji", a: ":verified:", u: "https://emoji.redditmedia.com/v" },
+          { e: "text", t: " Structural &amp; civil" },
+        ],
+        author_flair_background_color: "#0079d3",
+        author_flair_text_color: "light",
+      }),
+    ).toEqual({
+      text: "Structural & civil",
+      backgroundColor: "#0079d3",
+      textColor: "#ffffff",
+    });
+    // Plain text stays as it is, colons and all.
+    expect(
+      flair({ author_flair_text: "PB 3:30:45", author_flair_richtext: [] })
+        ?.text,
+    ).toBe("PB 3:30:45");
+  });
+
+  it("an emoji-only flair (a team's badge) reads as the emoji's name", () => {
+    expect(
+      flair({
+        author_flair_text: ":arsenal:",
+        author_flair_richtext: [{ e: "emoji", a: ":arsenal:", u: "https://x" }],
+        author_flair_background_color: "transparent",
+      }),
+    ).toEqual({ text: "arsenal" });
+    expect(flair({ author_flair_text: null })).toBeUndefined();
+    expect(flair({ author_flair_text: "" })).toBeUndefined();
+  });
+});

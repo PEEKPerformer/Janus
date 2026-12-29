@@ -20,6 +20,7 @@ import type {
   RichText,
   AuthorRef,
   CommunityRef,
+  Flair,
   MediaItem,
   Route,
 } from "../../../core/model";
@@ -54,8 +55,61 @@ export function richText(
   return out;
 }
 
-export function authorRef(author: string): AuthorRef {
-  return { id: rid("user", author), username: author, handle: `u/${author}` };
+export function authorRef(author: string, flair?: Flair): AuthorRef {
+  return {
+    id: rid("user", author),
+    username: author,
+    handle: `u/${author}`,
+    ...(flair && { flair }),
+  };
+}
+
+/** A flair as Reddit sends it, whichever route: a post's or an author's. */
+export interface RawFlair {
+  text?: string | null;
+  /** JSON's list of parts, or the app API's, which is that list as JSON text. */
+  richtext?: unknown;
+  background?: string | null;
+  /** "light" or "dark", in either case. */
+  color?: string | null;
+}
+
+/**
+ * A flair in words. Reddit writes a community's emoji into the text as
+ * `:mug:`, beside a list saying which parts are emoji. Janus draws none, so
+ * they're left out, unless the flair is nothing else (a team's badge),
+ * when their names say it best. Undefined for no flair.
+ */
+export function flairOf(raw: RawFlair): Flair | undefined {
+  if (!raw.text) return undefined;
+  // JSON's strings are entity-encoded; the app API's aren't.
+  const encoded = typeof raw.richtext !== "string";
+  const said = (s: string) => (encoded ? decode(s) : s);
+  let parts: any[] = [];
+  try {
+    const list = encoded ? raw.richtext : JSON.parse(raw.richtext as string);
+    if (Array.isArray(list)) parts = list;
+  } catch {
+    /* the plain text will do */
+  }
+  const words = (kind: string, key: string) =>
+    parts
+      .filter((p) => p?.e === kind && typeof p[key] === "string")
+      .map((p) => said(p[key]));
+  const text =
+    words("text", "t").join("").replace(/\s+/g, " ").trim() ||
+    words("emoji", "a")
+      .map((name) => name.replace(/^:|:$/g, ""))
+      .join(" ") ||
+    said(raw.text).trim();
+  if (!text) return undefined;
+  const background = raw.background;
+  return {
+    text,
+    backgroundColor:
+      background && background !== "transparent" ? background : undefined,
+    textColor: /^light$/i.test(raw.color ?? "") ? "#ffffff" : undefined,
+  };
 }
 
 export function communityRef(
@@ -126,6 +180,46 @@ export interface ExtractedMedia {
   externalLink?: string;
 }
 
+/**
+ * A v.redd.it playlist by a name Reddit's CDN hasn't cached. It sometimes
+ * keeps a 403 for `HLSPlaylist.m3u8`, mostly on a post a few hours old and
+ * climbing, and the player then says "you do not have permission". With the
+ * dot written `%2E` the path misses that cache and the service in front of
+ * the bucket, so the playlist itself answers (after Hydra's
+ * toRawHLSPlaylist, which found it). It takes no query, and the name still
+ * ends in "m3u8", which is how expo-video knows HLS.
+ */
+export function rawPlaylist<T extends string | undefined>(url: T): T {
+  return url?.replace(
+    /^(https:\/\/v\.redd\.it\/\w+\/)HLSPlaylist\.m3u8.*$/,
+    "$1HLSPlaylist%2Em3u8",
+  ) as T;
+}
+
+const httpUrl = (url: unknown): string | undefined =>
+  typeof url === "string" && /^https?:\/\/\S+$/i.test(url.trim())
+    ? url.trim()
+    : undefined;
+
+/** Reddit's image hosts, whose URLs may have no file extension. */
+const REDDIT_IMAGE_HOST =
+  /^https:\/\/(?:cf\.)?(?:i|preview|media)\.redd\.it\//i;
+
+/**
+ * Where a link post on reddit.com or redd.it leads, when that's somewhere
+ * else on Reddit: another thread, a community, a wiki page, a share link.
+ * Not the post itself, which every self post, gallery and poll "links" to,
+ * nor a media host.
+ */
+function redditLink(url: string, postId: unknown): string | undefined {
+  const m = /^https?:\/\/(?:(?:[a-z]+\.)?reddit\.com|redd\.it)\/([^?#]+)/i.exec(
+    url,
+  );
+  if (!m) return undefined;
+  const own = String(postId ?? "").replace(/^t3_/, "");
+  return own && m[1].split("/").includes(own) ? undefined : url;
+}
+
 /** Pure subset of Hydra's formatImages/formatVideos producing unified MediaItem[]. */
 export function extractMedia(data: any): ExtractedMedia {
   const isNSFW = !!data.over_18;
@@ -137,8 +231,8 @@ export function extractMedia(data: any): ExtractedMedia {
   if (redditVideo?.hls_url) {
     media.push({
       kind: "video",
-      url: redditVideo.fallback_url ?? redditVideo.hls_url,
-      hlsUrl: redditVideo.hls_url,
+      url: redditVideo.fallback_url ?? rawPlaylist(redditVideo.hls_url),
+      hlsUrl: rawPlaylist(redditVideo.hls_url),
       width: redditVideo.width,
       height: redditVideo.height,
       isGif: !!redditVideo.is_gif || undefined,
@@ -152,8 +246,8 @@ export function extractMedia(data: any): ExtractedMedia {
   if (media.length === 0 && (rvp?.hls_url || rvp?.fallback_url)) {
     media.push({
       kind: "video",
-      url: rvp.fallback_url ?? rvp.hls_url,
-      hlsUrl: rvp.hls_url,
+      url: rvp.fallback_url ?? rawPlaylist(rvp.hls_url),
+      hlsUrl: rawPlaylist(rvp.hls_url),
       width: rvp.width,
       height: rvp.height,
       isGif: !!rvp.is_gif || undefined,
@@ -171,6 +265,7 @@ export function extractMedia(data: any): ExtractedMedia {
         width: r.width,
         height: r.height,
       }));
+      const alt = img.alt_text ? { alt: decode(img.alt_text) } : {};
       const source = img.source
         ? {
             uri: decode(img.source.url),
@@ -196,6 +291,7 @@ export function extractMedia(data: any): ExtractedMedia {
           variants: variants.length ? variants : undefined,
           isGif: true,
           isNSFW,
+          ...alt,
         });
         continue;
       }
@@ -211,6 +307,7 @@ export function extractMedia(data: any): ExtractedMedia {
           videoItem.variants = variants;
         if (!videoItem.aspectRatio && source.width && source.height)
           videoItem.aspectRatio = source.width / source.height;
+        Object.assign(videoItem, alt);
         continue;
       }
       media.push({
@@ -225,19 +322,25 @@ export function extractMedia(data: any): ExtractedMedia {
         thumbnailUrl: variants[0]?.uri,
         variants,
         isNSFW,
+        ...alt,
       });
     }
   }
 
-  // Gallery (media_metadata ordered by gallery_data).
+  // Gallery: gallery_data's items, in order, each with its asset in
+  // media_metadata (which also lists pictures inside the text). A picture
+  // that failed or is still processing has no sizes and no source.
   const galleryItems = data.gallery_data?.items;
   if (galleryItems?.length && data.media_metadata) {
-    const order: Record<string, number> = {};
-    galleryItems.forEach((it: any, i: number) => (order[it.media_id] = i));
-    const entries = Object.values<any>(data.media_metadata)
-      .filter((m: any) => m.p)
-      .sort((a: any, b: any) => (order[a.id] ?? 0) - (order[b.id] ?? 0));
-    for (const m of entries) {
+    for (const item of galleryItems) {
+      const m = data.media_metadata[item?.media_id];
+      if (!m) continue;
+      const caption = item.caption ? decode(item.caption).trim() : "";
+      const linkUrl = httpUrl(item.outbound_url);
+      const said = {
+        ...(caption && { caption }),
+        ...(linkUrl && { linkUrl }),
+      };
       const sizes = (m.p ?? []).map((p: any) => ({
         uri: decode(p.u),
         width: p.x,
@@ -257,6 +360,7 @@ export function extractMedia(data: any): ExtractedMedia {
           variants: sizes,
           isGif: true,
           isNSFW,
+          ...said,
         });
         continue;
       }
@@ -274,6 +378,7 @@ export function extractMedia(data: any): ExtractedMedia {
         thumbnailUrl: sizes[0]?.uri,
         variants: sizes,
         isNSFW,
+        ...said,
       });
     }
   }
@@ -299,10 +404,13 @@ export function extractMedia(data: any): ExtractedMedia {
       media.push({
         kind: "video",
         url: directUrl,
-        hlsUrl: directUrl,
+        hlsUrl: rawPlaylist(directUrl),
         isNSFW,
       });
-    } else if (/\.(gif|jpe?g|png|webp|bmp)(\?|$)/i.test(directUrl)) {
+    } else if (
+      /\.(gif|jpe?g|png|webp|bmp)(\?|$)/i.test(directUrl) ||
+      (data.post_hint === "image" && REDDIT_IMAGE_HOST.test(directUrl))
+    ) {
       media.push({ kind: "image", url: directUrl, isNSFW });
     }
   }
@@ -314,29 +422,40 @@ export function extractMedia(data: any): ExtractedMedia {
     media.push(...parent.media.filter((m) => m.kind !== "link"));
   }
 
-  // External link: an off-site http(s) url. A link post can ALSO carry a preview
-  // image (Reddit attaches one), so this must NOT be gated on "no media" — doing
-  // so misclassified link-with-preview posts as image posts and hid the link.
-  // Direct images/videos/galleries/self-posts are excluded so they stay viewable
-  // rather than being treated as click-through links.
+  // External link: the page a link post leads to. A link post can ALSO carry
+  // a preview image (Reddit attaches one), so this must NOT be gated on "no
+  // media": doing so misclassified link-with-preview posts as image posts
+  // and hid the link. Direct images, videos, galleries and self posts are
+  // excluded so they stay viewable rather than being click-through links.
+  // A YouTube or other embed is a link too, whose preview is only a still,
+  // unless Reddit made a copy that plays here (some RedGifs).
   let externalLink: string | undefined;
-  const url: string | undefined = data.url;
+  const url = httpUrl(data.url);
   const isDirectMedia =
     data.post_hint === "image" ||
     data.post_hint === "hosted:video" ||
-    data.post_hint === "rich:video" ||
+    (data.post_hint === "rich:video" &&
+      media.some((m) => m.kind === "video")) ||
     !!data.is_gallery ||
-    (typeof url === "string" &&
-      /\.(jpe?g|png|gif|gifv|webp|bmp|mp4|mov|m3u8)(\?|$)/i.test(url));
-  if (
-    url &&
-    /^https?:\/\//.test(url) &&
-    !data.is_self &&
-    !isDirectMedia &&
-    !/https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url)
-  ) {
-    externalLink = url;
-    if (media.length === 0) media.push({ kind: "link", url, isNSFW });
+    (!!url && /\.(jpe?g|png|gif|gifv|webp|bmp|mp4|mov|m3u8)(\?|$)/i.test(url));
+  const offSite =
+    !!url && !/^https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url);
+  // Reddit's copy of an embed plays here, but silently: keep the way to the
+  // original on the clip itself.
+  if (offSite && isDirectMedia && data.post_hint === "rich:video") {
+    const copy = media.find((m) => m.kind === "video");
+    if (copy) copy.linkUrl = url;
+  }
+  if (url && !data.is_self && !isDirectMedia) {
+    if (offSite) externalLink = url;
+    // A crosspost's url is its parent's thread, which it already shows.
+    else if (
+      !data.crosspost_parent_list?.length &&
+      (media.length === 0 || data.post_hint === "link")
+    )
+      externalLink = redditLink(url, data.name ?? data.id);
+    if (externalLink && media.length === 0)
+      media.push({ kind: "link", url: externalLink, isNSFW });
   }
 
   const thumbnail =

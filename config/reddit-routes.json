@@ -1,5 +1,8 @@
 {
   "version": 1,
-  "note": "Route orders per op (janus/sources/reddit/routes.ts); installs fetch this every few hours, so edit it to reroute without a release. Routes: www, oauth, old (JSON hosts), gql (Reddit's app API; any op but other), page (reddit.com's web pages; search, listing, comments, user, inbox, write). ops = signed in, guestOps = signed out, write:<endpoint> = one write (else ops.write); old builds read ops only and drop gql from each list, so keep every ops list non-empty without it. gql = app API documents (janus/sources/reddit/gql/operations.ts): hashes {Op: 64-hex} replaces a known op's hash, off [Op] switches an op off and its backup document stays off too, hosts [cf, fastly] orders the hosts. {} = built-in.",
-  "ops": {}
+  "note": "Route orders per op (janus/sources/reddit/routes.ts); installs fetch this every few hours, so edit it to reroute without a release. Routes: www, oauth, old (JSON hosts), gql (Reddit's app API; any op but other), page (reddit.com's web pages; search, listing, comments, user, inbox, write). ops = signed in, guestOps = signed out, write:<endpoint> = one write (else ops.write); old builds read ops only and drop gql from each list, so keep every ops list non-empty without it. gql = app API documents (janus/sources/reddit/gql/operations.ts): hashes {Op: 64-hex} replaces a known op's hash, off [Op] switches an op off and its backup document stays off too, hosts [cf, fastly] orders the hosts. {} = built-in. listing and subreddits are set for builds up to 0.7.17, which still ask www first (it has refused both since Nov 2026); later builds have the same order built in, so drop them once nobody runs the older ones.",
+  "ops": {
+    "listing": ["oauth", "gql", "www", "old", "page"],
+    "subreddits": ["oauth", "gql", "www", "old"]
+  }
 }

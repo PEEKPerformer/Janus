@@ -52,6 +52,16 @@ describe("scanCandidates", () => {
     ]);
   });
 
+  it("spends nothing on a comment that is only a picture", () => {
+    const photo = "![](https://preview.redd.it/a.jpeg?width=1080&s=abc)";
+    expect(
+      scanCandidates([
+        c("photo", { score: 9, text: photo }),
+        c("captioned", { text: `look at this ${photo}` }),
+      ]).map((x) => x.id),
+    ).toEqual(["captioned"]);
+  });
+
   it("defaults to a bounded budget", () => {
     const many = Array.from({ length: 100 }, (_, i) => c(`c${i}`));
     expect(scanCandidates(many)).toHaveLength(THREAD_SCAN_CAP);

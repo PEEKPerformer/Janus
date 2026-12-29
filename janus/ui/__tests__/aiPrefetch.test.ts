@@ -84,6 +84,8 @@ describe("createAiPrefetcher", () => {
     const busy = post("busy", { commentCount: 50 } as Partial<Post>);
     await prefetch([busy, post("quiet", { commentCount: 2 } as Partial<Post>)]);
     expect(getComments).toHaveBeenCalledTimes(1);
+    // The page a thread open would ask for, not a shorter one.
+    expect(getComments).toHaveBeenCalledWith(busy.id, { sort: "top" });
     // Highest-scored ROOT (not the hot reply), capped at 1.
     expect(ran.map((r) => r.text)).toEqual([`root two ${LONG}`]);
     // And the comments page now warms the exact key PostScreen reads.
@@ -147,6 +149,16 @@ describe("createAiPrefetcher", () => {
       post("busy", { commentCount: 50 } as Partial<Post>),
     ]);
     expect(getComments).not.toHaveBeenCalled();
+  });
+
+  it("pictures don't make a text long enough to judge", async () => {
+    const { deps, ran } = makeDeps();
+    const photo = `![](https://preview.redd.it/a.jpeg?s=${"0".repeat(200)})`;
+    await createAiPrefetcher(deps)([
+      post("p", { body: { text: `mine ${photo}` } } as Partial<Post>),
+      post("q", { body: { text: `${LONG} ${photo}` } } as Partial<Post>),
+    ]);
+    expect(ran.map((r) => r.text.slice(0, 4))).toEqual(["xxxx"]);
   });
 
   it("remembers too-short and failed texts so rows stop 'judging…' (and they don't re-queue)", async () => {

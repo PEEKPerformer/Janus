@@ -62,18 +62,23 @@ export function useLiveThread({
   focused,
   fetchComments,
   knownIds,
+  knownUntil,
 }: {
   enabled: boolean;
   focused: boolean;
   fetchComments: () => Promise<{ items: Comment[] }>;
   /** Ids already on screen (fetched + local), read at each tick. */
   knownIds: ReadonlySet<string>;
+  /** When the newest comment of the fetched page was written. */
+  knownUntil: number;
 }) {
   const appActive = useAppActive();
   const [liveComments, setLiveComments] = useState<Comment[] | null>(null);
   const [liveNewIds, setLiveNewIds] = useState<Set<string>>(new Set());
   const knownRef = useRef(knownIds);
   knownRef.current = knownIds;
+  const knownUntilRef = useRef(knownUntil);
+  knownUntilRef.current = knownUntil;
   const fetchRef = useRef(fetchComments);
   fetchRef.current = fetchComments;
 
@@ -86,7 +91,11 @@ export function useLiveThread({
         // Refreshing what's on screen: the `visible` request tier.
         const page = await runAtPriority("visible", () => fetchRef.current());
         if (!alive) return;
-        const fresh = diffNewIds(knownRef.current, page.items);
+        const fresh = diffNewIds(
+          knownRef.current,
+          page.items,
+          knownUntilRef.current,
+        );
         setLiveComments(page.items);
         if (fresh.length > 0) {
           setLiveNewIds((prev) => new Set([...prev, ...fresh]));

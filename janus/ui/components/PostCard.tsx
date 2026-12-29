@@ -52,7 +52,7 @@ import { InlineVideo } from "./InlineVideo";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
-import { openExternal, isHttpUrl, hostname } from "../links";
+import { openExternal, openLink, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
 import { markSeen } from "../../app/seenPosts";
 
@@ -333,7 +333,7 @@ export const PostCard = React.memo(function PostCard({
     if (isVideo) {
       onPress();
     } else if (isLinkPost) {
-      void openExternal(externalUrl!);
+      openLink(externalUrl!);
     } else if (galleryImages.length) {
       if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
@@ -344,7 +344,7 @@ export const PostCard = React.memo(function PostCard({
   };
   const followLink = (url: string) => {
     markSeen(post.id);
-    void openExternal(url);
+    openLink(url);
   };
   const openCrossPost = () => {
     if (!crossPost || !onOpenPost) return onPress();
@@ -497,7 +497,7 @@ export const PostCard = React.memo(function PostCard({
       case "media":
         markSeen(post.id);
         if (!isVideo && !isLinkPost && !galleryImages.length && link)
-          void openExternal(link.url);
+          followLink(link.url);
         else openThumb();
         break;
       case "merged":

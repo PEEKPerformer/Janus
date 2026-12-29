@@ -61,7 +61,7 @@ export function routeValueLabel(snap: Snapshot): string {
 
 /**
  * "search and icons via oauth · feeds via app API". Signed in, every op off
- * www is listed, its built-in ones included (search and icons go to oauth).
+ * www is listed, its built-in ones included (search and feeds go to oauth).
  * Signed out, app API first is the built-in order, so only an op moved off
  * it is listed.
  */

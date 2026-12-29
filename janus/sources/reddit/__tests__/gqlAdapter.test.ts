@@ -722,15 +722,12 @@ describe("8. a retired document", () => {
   });
 
   it("an op switched off runs neither itself nor its backup", async () => {
-    setGqlOverrides({ off: ["AllFeedSdui"] });
+    setGqlOverrides({ off: ["PostComments"] });
     const r = gqlAdapter({
-      gql: {
-        AllFeedSduiAmqx: "AllFeedSdui-top-day",
-        PostsByIds: postsByIdsFor,
-      },
-      page: () => listingHtml,
+      gql: { PostCommentsAmqx: "PostComments-small-contest-crafted" },
+      page: () => "<html></html>",
     });
-    await r.adapter.getFeed({ communityId: rid("community", "all") }, {});
+    await r.adapter.getComments(rid("post", "t3_contest"), {});
     expect(r.gqlCalls()).toEqual([]);
   });
 });
@@ -787,22 +784,20 @@ describe("threads", () => {
     expect(r.jsonCalls()).toEqual([]);
   });
 
-  it("a JSON stub with its parent: every reply of it, when JSON refuses", async () => {
+  it("a JSON stub for one reply asks the app API about its parent when JSON refuses", async () => {
     const r = gqlAdapter({
       account: "me",
       gql: { PostComments: "PostComments-big-crafted-children" },
     });
     await r.adapter.loadMoreComments(rid("post", "t3_big"), {
       kind: "reddit",
-      childIds: ["c1", "c2"],
+      childIds: ["19rr9v55lzuxx"],
       depth: 2,
       parentId: "t1_parent",
     });
-    // Each reply on www, then oauth; old comes after the app API.
+    // www, then oauth; old comes after the app API.
     expect(r.jsonCalls().map((c) => new URL(c.url).host)).toEqual([
       "www.reddit.com",
-      "www.reddit.com",
-      "oauth.reddit.com",
       "oauth.reddit.com",
     ]);
     expect(r.gqlCalls()[0].vars.after).toBe(craftedChildrenCursor("t1_parent"));

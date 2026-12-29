@@ -66,6 +66,11 @@ export interface ReadPlan<T> {
    * remote order dropped it.
    */
   pinned?: RouteFamily;
+  /**
+   * The route that answers this read far more cheaply than the op's usual
+   * first (one request against dozens): tried first unless it's cooling.
+   */
+  prefer?: RouteFamily;
   signal?: AbortSignal;
 }
 
@@ -129,7 +134,13 @@ export async function runRead<T>(
       : plan.pinned === "json"
         ? configured.filter(isJsonHost)
         : [plan.pinned];
-  else order = configured.filter((r) => eligible(familyOf(r)));
+  else {
+    order = configured.filter((r) => eligible(familyOf(r)));
+    if (plan.prefer) {
+      const first = (r: RouteId) => familyOf(r) === plan.prefer;
+      order = [...order.filter(first), ...order.filter((r) => !first(r))];
+    }
+  }
   if (!order.length) {
     if (cursor) {
       const route: RouteId =

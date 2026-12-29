@@ -41,8 +41,9 @@ import type { RedditTransport, RequestOptions } from "./transport";
  *    ({@link routedTransport}); the adapter runs the others
  *    (routeRunner.ts).
  *  - Blocks count per account + op + route. Three in a row cool the route
- *    down for that op for 1 h, doubling up to 8 h, so a dead route stops
- *    costing a wasted request on every call. A success resets it. Persisted.
+ *    down for that op for 1 h. After that one more block cools it again, for
+ *    twice as long, up to a day, so a dead route stops costing a wasted
+ *    request on every call and every launch. A success resets it. Persisted.
  *  - A rate limit, lost signal, a cancel or a real 404 never fall through:
  *    another route wouldn't fix them and would only spend more of the budget.
  *  - A write moves on only when it provably didn't land
@@ -199,23 +200,28 @@ const HOSTS: Record<JsonHost, string> = {
 /**
  * Built-in order, signed in. www first where it still works, oauth
  * (cookie, no bearer) next, then the app API, which serves full posts at
- * two requests a page against JSON's one, then old (being retired). Search
- * and info lead with oauth: www blocks both. The web pages come last: HTML
- * is the most fragile to read.
+ * two requests a page against JSON's one, then old (being retired). The web
+ * pages come last: HTML is the most fragile to read.
+ *
+ * Where www is known to refuse, oauth leads and the app API is its
+ * stand-in, with www kept behind them in case it reopens: search and info
+ * (since Oct 2026), feeds and community search (since early Nov 2026; oauth
+ * still answered both at the end of that month).
  */
 export const DEFAULT_ROUTES: Record<RouteOp, readonly RouteId[]> = {
   search: ["oauth", "gql", "old", "page"],
   // Icons only: JSON asks for 100 names a request, the app API one.
   info: ["oauth", "old", "www", "gql"],
-  listing: ["www", "oauth", "gql", "old", "page"],
+  listing: ["oauth", "gql", "www", "old", "page"],
   comments: ["www", "oauth", "gql", "old", "page"],
   user: ["www", "oauth", "gql", "old", "page"],
   // The notifications page (one request, its markup checked against a
   // signed-in capture) before the app API's inbox, whose signed-in answer
   // is still synthetic. Both have notification ids, not the JSON's.
   inbox: ["www", "oauth", "old", "page", "gql"],
-  // Its subscription rows are thin (no subscriber counts, no NSFW flags).
-  subreddits: ["www", "oauth", "old", "gql"],
+  // The app API's subscription rows are thin (no subscriber counts, no NSFW
+  // flags), but it answers, which www no longer does.
+  subreddits: ["oauth", "gql", "www", "old"],
   multi: ["www", "oauth", "gql", "old"],
   community: ["www", "oauth", "gql", "old"],
   other: ["www", "oauth", "old"],
@@ -355,7 +361,11 @@ export function writeMayFallThrough(
 /** Blocks in a row before a route cools down for an op. */
 export const BLOCKS_TO_COOL = 3;
 export const COOLDOWN_BASE_MS = 60 * 60 * 1000;
-export const COOLDOWN_MAX_MS = 8 * 60 * 60 * 1000;
+/**
+ * A day: a host Reddit has closed for good costs one wasted request in
+ * that time, not one on every launch.
+ */
+export const COOLDOWN_MAX_MS = 24 * 60 * 60 * 1000;
 
 interface Health {
   /** Consecutive blocks. */
@@ -496,7 +506,13 @@ export function noteRouteOk(
   if (h.blocks || h.until || h.lastMs) writeHealth(key, { blocks: 0 });
 }
 
-/** A route refused this op. The third block in a row starts a cooldown. */
+/**
+ * A route refused this op. The third block in a row starts a cooldown. One
+ * that has cooled before and hasn't answered since starts the next with its
+ * first refusal. A refusal while it's cooling changes nothing: it's from a
+ * request already out (twenty replies asked for at once are twenty
+ * refusals), or the probe when every route is down.
+ */
 export function noteRouteBlocked(
   account: string,
   op: HealthOp,
@@ -507,7 +523,8 @@ export function noteRouteBlocked(
   const h = readHealth(key);
   const blocks = h.blocks + 1;
   reportRouteEvent({ op, route, outcome: "blocked", code });
-  if (blocks < BLOCKS_TO_COOL) {
+  if (h.until !== undefined && h.until > now()) return;
+  if (!h.lastMs && blocks < BLOCKS_TO_COOL) {
     writeHealth(key, { ...h, blocks });
     return;
   }
@@ -779,6 +796,7 @@ function plainOptions(options: RequestOptions): RequestOptions {
     routes: _routes,
     onRoute: _onRoute,
     routeKey: _routeKey,
+    forgiveBlocks: _forgiveBlocks,
     ...rest
   } = options;
   return rest;
@@ -837,14 +855,17 @@ export function routedTransport(
         // Nothing was sent (no session for a signed-in read): every host
         // would say the same, and none of them refused.
         if (isPreflight(e)) throw e;
+        // An answer about the community, not the host: no host says better.
+        if (isFinal(e)) throw e;
         if (!isRouteBlock(e) || options.signal?.aborted) throw e;
         first ??= e;
-        noteRouteBlocked(
-          who,
-          op,
-          route,
-          (e as { code?: string }).code ?? "BLOCKED",
-        );
+        if (!options.forgiveBlocks)
+          noteRouteBlocked(
+            who,
+            op,
+            route,
+            (e as { code?: string }).code ?? "BLOCKED",
+          );
       }
     }
     // Every host refused: the first host's error (its wording, e.g. a
@@ -956,7 +977,7 @@ async function routedWrite<T>(
         skipped ??= e;
         continue;
       }
-      if (isRouteBlock(e))
+      if (isRouteBlock(e) && !isFinal(e))
         noteRouteBlocked(who, key, route, (e as { code?: string }).code);
       if (!writeMayFallThrough(e, idempotent, options.signal)) throw e;
       first ??= e;

@@ -38,7 +38,7 @@ import { JText } from "./JText";
 import type { UserTag } from "../../app/userTags";
 import { chipLabelFor, type AiTreatment } from "../../app/aiLensPolicy";
 import { AiLensChip, aiChipInk } from "./AiLensChip";
-import { MIN_BODY_CHARS } from "../aiPrefetch";
+import { longEnoughToJudge } from "../aiPrefetch";
 import { userColor } from "../userColors";
 
 /** Indent levels before depth stops adding margin (rails still change colour). */
@@ -97,8 +97,9 @@ export function missingReason(comment: Comment): "moderator" | "author" | null {
 }
 
 /**
- * What VoiceOver reads for a comment row: who, badges, score, when, then the
- * body as plain text (or the collapsed summary). Exported for tests.
+ * What VoiceOver reads for a comment row: who, their flair, badges, score,
+ * when, then the body as plain text (or the collapsed summary). Exported for
+ * tests.
  */
 export function commentA11yLabel(opts: {
   comment: Comment;
@@ -120,6 +121,7 @@ export function commentA11yLabel(opts: {
 }): string {
   const c = opts.comment;
   const parts: string[] = [c.author.handle];
+  if (c.author.flair?.text) parts.push(`flair: ${c.author.flair.text}`);
   if (c.isOP) parts.push("original poster");
   if (c.distinguished === "moderator") parts.push("moderator");
   if (c.distinguished === "admin") parts.push("admin");
@@ -385,7 +387,7 @@ export const CommentItem = React.memo(function CommentItem({
   const showAiChip = !!aiChip && (isHumanChip || aiTreatment !== "none");
   // The detector refuses text below MIN_BODY_CHARS, so don't offer the manual
   // "AI?" check on a comment too short to ever get a verdict.
-  const judgeable = (comment.body.text?.trim().length ?? 0) >= MIN_BODY_CHARS;
+  const judgeable = longEnoughToJudge(comment.body.text);
   const muteVeil =
     !collapsed && !deleted && !aiRevealed && muted ? muted : null;
   const aiVeil =
@@ -1025,7 +1027,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexShrink: 1,
   },
-  flair: { marginLeft: 6, flexShrink: 2 },
+  // Gives way before the name does. Both shrink by their width, so a small
+  // factor still took a few letters off a name beside a long flair; at this
+  // one the name loses nothing until the flair is gone.
+  flair: { marginLeft: 6, flexShrink: 10_000 },
   bodyGap: { marginTop: 4 },
   moreBtn: { marginVertical: -12, marginLeft: 2 },
   actionRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },

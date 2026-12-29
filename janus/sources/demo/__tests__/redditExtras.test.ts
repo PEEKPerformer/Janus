@@ -1,0 +1,62 @@
+import { createDemoRedditAdapter, DEMO_REDDIT_POSTS } from "..";
+import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
+import { GatedContentError } from "../../../core/errors";
+import type { Comment } from "../../../core/model";
+
+const post = DEMO_REDDIT_POSTS.find((p) => p.id.endsWith("demo1"))!;
+
+const shape = (comments: Comment[], loaded: string[]) =>
+  flattenVisible(
+    buildCommentTree(comments),
+    new Set(),
+    new Set(loaded) as never,
+  ).map((v) => (v.loadMore ? "more" : "c") + v.depth);
+
+it("a thread whose held-back comments load where their rows were", async () => {
+  const a = createDemoRedditAdapter();
+  const { items } = await a.getComments(post.id, {});
+  expect(shape(items, [])).toEqual(["c0", "more1", "c0", "more0"]);
+
+  const replies = await a.loadMoreComments(post.id, items[0].loadMore!);
+  const loaded = [items[0].id as string];
+  expect(shape([...items, ...replies], loaded)).toEqual([
+    "c0",
+    "c1",
+    "c1",
+    "c2",
+    "more3",
+    "c0",
+    "more0",
+  ]);
+  const stub = replies[replies.length - 1];
+  const deeper = await a.loadMoreComments(post.id, stub.loadMore!);
+  expect(deeper.map((c) => c.depth)).toEqual([3, 4]);
+  expect(deeper[0].parentId).toBe(stub.id);
+
+  const roots = await a.loadMoreComments(
+    post.id,
+    items[items.length - 1].continuation!,
+  );
+  expect(roots.every((c) => c.depth === 0 && !c.parentId)).toBe(true);
+});
+
+it("communities Reddit won't show, each with its own words", async () => {
+  const a = createDemoRedditAdapter();
+  const found = (await a.searchCommunities("demo_closed", {})).items;
+  const titles: string[] = [];
+  for (const c of found) {
+    const e = await a.getFeed({ communityId: c.id }, {}).catch((x) => x);
+    titles.push(e instanceof GatedContentError ? e.optInKind : e.advice.title);
+  }
+  expect(titles).toEqual([
+    "Private community",
+    "Reddit wants to check your age",
+    "Banned community",
+    "quarantine",
+  ]);
+  const quarantined = found[found.length - 1].id;
+  await a.optInToCommunity!(quarantined, "quarantine");
+  expect(
+    (await a.getFeed({ communityId: quarantined }, {})).items.length,
+  ).toBeGreaterThan(0);
+});

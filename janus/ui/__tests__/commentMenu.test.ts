@@ -178,4 +178,15 @@ describe("postMenuItems (T4)", () => {
     );
     expect(all).not.toContain("Report post");
   });
+
+  it("leads to the original of a clip Reddit copied without its sound", () => {
+    const openOriginal = jest.fn();
+    const item = postMenuItems(
+      { ...state, original: "redgifs.com", silentCopy: true },
+      { ...on, openOriginal },
+    ).find((i) => i.label === "Open on redgifs.com");
+    expect(item?.subtitle).toBe("Reddit's copy has no sound");
+    item!.onPress();
+    expect(openOriginal).toHaveBeenCalled();
+  });
 });

@@ -21,6 +21,7 @@ import {
 import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
+import { newestAt } from "../../liveThread";
 import { useLiveThread } from "./useLiveThread";
 
 const EMPTY = new Set<JanusId>();
@@ -131,12 +132,16 @@ export function useThreadComments({
     for (const c of extraComments) s.add(c.id);
     return s;
   }, [fetched, extraComments]);
+  // The fetched page alone: a reply you just posted is newer than ones from
+  // others that haven't arrived yet.
+  const knownUntil = useMemo(() => newestAt(fetched ?? []), [fetched]);
   const liveThread = useLiveThread({
     enabled: live,
     focused,
     fetchComments: () =>
       adapter.getComments(post.id, { sort: effectiveSort || undefined }),
     knownIds,
+    knownUntil,
   });
   const { liveComments, liveNewIds, reset: resetLive } = liveThread;
 

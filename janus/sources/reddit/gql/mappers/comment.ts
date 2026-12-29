@@ -1,9 +1,11 @@
 import type { JanusId } from "../../../../core/ids";
 import type { Comment, LoadMoreRef } from "../../../../core/model";
+import { resolveBodyMedia } from "../../mappers/bodyMedia";
 import * as S from "../../mappers/shared";
 import {
   gqlCount,
   gqlDistinguished,
+  gqlMediaMetadata,
   gqlVote,
   parseGqlTimeMs,
   postIdFromPermalink,
@@ -47,40 +49,6 @@ export interface GqlCommentsContext {
   sort?: string;
   /** Fullname the shallowest level hangs under (a load-more's parent); undefined for roots. */
   baseParentId?: string;
-}
-
-/**
- * Comment media (`![img](<id>)`, `![gif](giphy|<id>)`) with the URLs
- * Reddit sends alongside in `richtextMedia`. The JSON route leaves the bare
- * ids, so its image chip has nothing to open. Ids with no asset stay as
- * they are; a giphy id without one links to Giphy (Hydra's RichText.ts
- * does the same).
- */
-export function resolveCommentMedia(
-  markdown: string,
-  media?: any[] | null,
-): string {
-  if (!markdown.includes("![")) return markdown;
-  const urls = new Map<string, string>();
-  for (const m of media ?? [])
-    if (typeof m?.id === "string" && typeof m.url === "string" && m.url)
-      urls.set(m.id, m.url);
-  return markdown.replace(
-    /!\[(img|gif)\]\(([^()\s]+)((?:\s+"[^"]*")?)\)/g,
-    (whole, kind: string, ref: string, caption: string) => {
-      const giphy = /^giphy\|([^|]+)/.exec(ref);
-      const url =
-        urls.get(ref) ??
-        (giphy
-          ? (urls.get(`giphy|${giphy[1]}`) ??
-            `https://giphy.com/gifs/${giphy[1]}`)
-          : undefined);
-      if (!url) return whole;
-      // A bracket or space would end the markdown link early.
-      const safe = url.replace(/[()\s]/g, (c) => encodeURIComponent(c));
-      return `![${kind}](${safe}${caption})`;
-    },
-  );
 }
 
 /**
@@ -129,7 +97,13 @@ function toComment(node: any, fullname: string, at: Place): Comment {
     body = markdown
       ? {
           markdown,
-          text: resolveCommentMedia(markdown, node.content.richtextMedia),
+          text: resolveBodyMedia(
+            markdown,
+            gqlMediaMetadata(
+              node.content.richtextMedia,
+              fullname.replace(/^t1_/, ""),
+            ),
+          ),
         }
       : {};
   }
@@ -150,6 +124,14 @@ function toComment(node: any, fullname: string, at: Place): Comment {
     // The JSON API names the author "[deleted]" on removed comments too.
     author: S.authorRef(
       gone ? "[deleted]" : (node.authorInfo?.name ?? "[deleted]"),
+      gone
+        ? undefined
+        : S.flairOf({
+            text: node.authorFlair?.text,
+            richtext: node.authorFlair?.richtext ?? "[]",
+            background: node.authorFlair?.template?.backgroundColor,
+            color: node.authorFlair?.textColor,
+          }),
     ),
     body,
     createdAt: parseGqlTimeMs(node.createdAt) ?? 0,
@@ -164,7 +146,6 @@ function toComment(node: any, fullname: string, at: Place): Comment {
     depth: at.depth,
     childCount: 0,
     permalinkRoute: S.postRoute(permalink),
-    // Author flair stays unset, as on the JSON route.
     ext: { source: "reddit", distinguished },
   };
 }

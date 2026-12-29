@@ -10,6 +10,7 @@ import {
 } from "../../../app/aiLensConditions";
 import {
   cachedVerdict,
+  judgedText,
   noteVerdictItem,
   verdictSummary,
   type AiLensResult,
@@ -502,7 +503,7 @@ export function useThreadAiLens({
     let likelyAi = 0;
     let total = 0;
     for (const c of allComments) {
-      if (!(c.body.text ?? "").trim()) continue;
+      if (!judgedText(c.body.text ?? "")) continue;
       total++;
       const v = verdicts.get(c.id);
       if (!v) continue;

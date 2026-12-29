@@ -26,6 +26,7 @@ import type {
   CommunityRule,
   WikiPage,
   PostFlairChoice,
+  RichText,
 } from "./model";
 import type { JanusId, SourceKind } from "./ids";
 import { JanusError } from "./errors";
@@ -356,6 +357,13 @@ export interface SourceAdapter {
     markdown: string;
   }): Promise<Comment>;
   editContent(id: JanusId, markdown: string): Promise<Post | Comment>;
+  /**
+   * How a body reads on screen (RichText.text) once `markdown` replaces it.
+   * `known`: copies that already show its pictures, best first.
+   * Optional, for a source whose markdown names pictures by an id (Reddit);
+   * without it, a body shows as written.
+   */
+  redrawBody?(markdown: string, known: readonly RichText[]): string;
   /**
    * Edit a post's fields (W33): title/url where `capabilities.postEdit`
    * allows, body, NSFW and (Reddit) spoiler. Resolves the updated post.

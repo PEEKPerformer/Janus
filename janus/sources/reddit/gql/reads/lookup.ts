@@ -1,9 +1,5 @@
-import {
-  ForbiddenError,
-  GatedContentError,
-  NotFoundError,
-} from "../../../../core/errors";
-import { finalAnswer } from "../../routeMarks";
+import { GatedContentError, NotFoundError } from "../../../../core/errors";
+import { communityDenied } from "../../accessAnswer";
 import {
   joinShared,
   type GqlCtx,
@@ -33,6 +29,15 @@ const PROFILE_TTL_MS = 60_000;
  * then shows what changed. A t5 id never changes (gqlSubredditId).
  */
 const INFO_TTL_MS = 5 * 60_000;
+
+/** Why Reddit hides an adult community from an account it hasn't age-checked. */
+const AGE_REASONS: ReadonlySet<string> = new Set([
+  "UNVERIFIED_AGE",
+  "UNDERAGE",
+  "UNAVAILABLE_AGE",
+  "UNDER_VERIFIED_AGE",
+  "UNAVAILABLE_UNVERIFIED_AGE",
+]);
 
 type InfoData = { subredditInfoByName: GqlSubredditInfo | null };
 type ProfileData = { redditorInfoByName: GqlRedditorNode | null };
@@ -83,7 +88,11 @@ export function gqlAccessError(
     undefined;
   switch (info.forbiddenReason) {
     case "BANNED":
-      return new NotFoundError("This community is banned.");
+      return communityDenied("banned", requestedName);
+    case "PRIVATE":
+      return communityDenied("private", requestedName);
+    case "GOLD_ONLY":
+      return communityDenied("premium", requestedName);
     case "QUARANTINED":
       return new GatedContentError({
         communityName: requestedName,
@@ -97,10 +106,26 @@ export function gqlAccessError(
         optInKind: "gated",
       });
     default:
-      // PRIVATE, GOLD_ONLY, or a reason Reddit adds later. The same on every
-      // route, so not worth another.
-      return finalAnswer(new ForbiddenError("This community is private."));
+      if (AGE_REASONS.has(String(info.forbiddenReason)))
+        return communityDenied("age", requestedName);
+      // A reason Reddit adds later.
+      return communityDenied("unavailable", requestedName);
   }
+}
+
+/**
+ * {@link gqlAccessError} for a page about to say so. An age check is done on
+ * reddit.com and then tried again here, so that status isn't kept: the next
+ * read asks Reddit afresh.
+ */
+export function gqlDenied(
+  ctx: GqlCtx,
+  info: GqlSubredditInfo | null,
+  name: string,
+): Error | undefined {
+  if (AGE_REASONS.has(String(info?.forbiddenReason)))
+    dropSubredditInfo(ctx, name);
+  return gqlAccessError(info, name);
 }
 
 /**
