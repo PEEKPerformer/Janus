@@ -11,7 +11,7 @@ import {
 import NetInfo from "@react-native-community/netinfo";
 import { Image } from "expo-image";
 
-import { SettingsProvider } from "../SettingsContext";
+import { SettingsProvider, useSettings } from "../SettingsContext";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import {
   __resetOffline,
@@ -92,6 +92,12 @@ const wrap =
       {children}
     </SettingsProvider>
   );
+/** Changes a setting while the rest of `wrap` stays mounted. */
+let set: ReturnType<typeof useSettings>["set"];
+function Setter() {
+  set = useSettings().set;
+  return null;
+}
 const cellular = (on: boolean) => act(() => __setCellular(on));
 const offline = (on: boolean) => act(() => __setOffline(on));
 /** Every picture on screen, by address. */
@@ -297,6 +303,24 @@ describe("feed cards", () => {
     expect(drawn()).toContain(copy(2, 640));
     cellular(false);
     expect(drawn()).toContain(copy(2, 640));
+  });
+
+  it("change size at once when the setting does", () => {
+    render(
+      <>
+        <Setter />
+        <PostCard post={post(1)} onPress={noop} />
+      </>,
+      { wrapper: wrap({ dataSaver: "always" }) },
+    );
+    expect(drawn()).toContain(copy(1, 640));
+    act(() => set({ dataSaver: "off" }));
+    const usual = drawn();
+    expect(usual).toContain(copy(1, 1080));
+    expect(usual).not.toContain(copy(1, 640));
+    // On again: the sharp copy is here now, so nothing is fetched.
+    act(() => set({ dataSaver: "always" }));
+    expect(drawn()).toEqual(usual);
   });
 
   it("fetch nothing ahead", async () => {

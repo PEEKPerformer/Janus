@@ -70,14 +70,15 @@ export function useDataSaver(): boolean {
  * Whether the picture in `row` (a post's id) is drawn small. Decided when the
  * row takes the post on and kept: a change of connection must not swap the
  * pictures on screen for other copies of themselves, nor must the moment
- * without one on the way from Wi-Fi to cellular. Offline it's true whenever
- * the setting is on at all, as either copy may be the one the phone has.
+ * without one on the way from Wi-Fi to cellular. Changing the setting does,
+ * or it would seem not to work. Offline it's true whenever the setting is on
+ * at all, as either copy may be the one the phone has.
  */
 export function usePictureSaving(row: string): boolean {
   const { settings } = useSettings();
   const cellular = useOnCellular();
   const offline = useOffline();
-  const key = `${row}|${cellular === undefined}`;
+  const key = `${row}|${settings.dataSaver}|${cellular === undefined}`;
   // Undefined until this row has been online to decide.
   const held = useRef<{ key: string; saving?: boolean }>({ key });
   if (held.current.key !== key) held.current = { key };
