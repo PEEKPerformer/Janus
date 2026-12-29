@@ -3,10 +3,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { useFeedSelection } from "../../screens/feed/useFeedSelection";
 import { useFeedSource } from "../../screens/feed/useFeedSource";
 import { __resetOffline, __setOffline } from "../../../app/offline";
-import {
-  backfillCommunityNsfw,
-  recordCommunityVisit,
-} from "../../../app/communityAffinity";
+import { recordCommunityVisit } from "../../../app/communityAffinity";
 import { cachedCommunity } from "../../../app/communityAbout";
 import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
 import { makeMockAdapter } from "../testUtils";
@@ -14,7 +11,6 @@ import type { Community, Multireddit } from "../../../core/model";
 
 jest.mock("../../../app/communityAffinity", () => ({
   recordCommunityVisit: jest.fn(async () => {}),
-  backfillCommunityNsfw: jest.fn(async () => 0),
 }));
 
 const fav = {
@@ -72,12 +68,16 @@ describe("useFeedSelection", () => {
       }),
     );
     expect(result.current.community).toBe(fav);
+    expect(recordCommunityVisit).not.toHaveBeenCalled();
     await act(async () => g.release());
     expect(result.current.community).toBe(g.full);
     expect(g.getCommunity).toHaveBeenCalledTimes(1);
-    // One visit; what it couldn't say about NSFW is filled in after.
+    // One visit, to the community as looked up (its own spelling and flags).
     expect(recordCommunityVisit).toHaveBeenCalledTimes(1);
-    expect(backfillCommunityNsfw).toHaveBeenCalledWith([g.full]);
+    expect(recordCommunityVisit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: g.full.id, nsfw: true }),
+      expect.any(Number),
+    );
     // The next tap on it doesn't ask again.
     expect(cachedCommunity(fav.id)).toEqual(g.full);
   });
@@ -158,6 +158,7 @@ describe("useFeedSelection", () => {
     act(() => result.current.selectFavorite(fav));
     expect(g.getCommunity).not.toHaveBeenCalled();
     expect(result.current.community).toMatchObject({ id: fav.id });
+    expect(recordCommunityVisit).toHaveBeenCalledTimes(1);
   });
 
   it("selections are exclusive; 'subscribed' switches the mode", () => {

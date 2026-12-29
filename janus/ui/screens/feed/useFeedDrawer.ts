@@ -15,6 +15,7 @@ import {
 import { focusOn } from "../../a11y";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
+import type { RootStackParamList } from "../../types";
 import type { FeedNavigation } from "./types";
 
 export interface FeedDrawerNav {
@@ -25,6 +26,7 @@ export interface FeedDrawerNav {
   planeMode: () => void;
   searchScreen: (q: string) => void;
   about: (c: Community) => void;
+  profile: (user: RootStackParamList["Profile"]) => void;
 }
 
 /**
@@ -126,6 +128,8 @@ export function useFeedDrawer({
           community: c,
           offerPosts: true,
         }),
+      profile: ({ userId, source, handle }: RootStackParamList["Profile"]) =>
+        navigation.navigate("Profile", { userId, source, handle }),
     }),
     [navigation],
   );

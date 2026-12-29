@@ -105,6 +105,7 @@ export function FeedDrawerHost({
       onOpenPlaneMode={drawer.nav.planeMode}
       onOpenSearchScreen={drawer.nav.searchScreen}
       onOpenAbout={drawer.nav.about}
+      onOpenUser={drawer.nav.profile}
       onOpenProfile={drawer.openOwnProfile}
     />
   );

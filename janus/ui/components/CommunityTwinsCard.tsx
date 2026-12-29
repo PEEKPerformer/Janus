@@ -10,9 +10,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { radius, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
-import { openableCommunity } from "../communityNav";
+import { openableCommunity, redditCommunityRef } from "../communityNav";
 import { showToast } from "./Toast";
-import { buildId } from "../../core/ids";
 import type { Community } from "../../core/model";
 import {
   curatedTwinsFor,
@@ -21,8 +20,6 @@ import {
   type TwinSuggestion,
 } from "../../app/communityTwins";
 import { track } from "../../app/analytics";
-
-const REDDIT_INSTANCE = "www.reddit.com";
 
 /**
  * "There's a home for this on the other network too." The signature
@@ -99,18 +96,7 @@ export function CommunityTwinsCard({
     try {
       if (s.source === "reddit") {
         // A subreddit's name is its id: nothing to wait for.
-        onOpenCommunity(
-          openableCommunity({
-            id: buildId({
-              source: "reddit",
-              instance: REDDIT_INSTANCE,
-              kind: "community",
-              nativeId: s.name,
-            }),
-            name: s.name,
-            handle: s.handle,
-          }),
-        );
+        onOpenCommunity(openableCommunity(redditCommunityRef(s.name)));
       } else {
         const lemmy = adapters.lemmy;
         const resolved = await lemmy.resolveRemoteUrl(

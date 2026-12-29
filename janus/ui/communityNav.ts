@@ -1,8 +1,24 @@
 import { useCallback, useRef } from "react";
 import type { Community, CommunityRef } from "../core/model";
 import type { SourceAdapter } from "../core/adapter";
-import { parseId, type JanusId, type SourceKind } from "../core/ids";
+import { buildId, parseId, type JanusId, type SourceKind } from "../core/ids";
 import { cachedCommunity } from "../app/communityAbout";
+
+export const REDDIT_INSTANCE = "www.reddit.com";
+
+/** A subreddit by name alone: on Reddit the name is the id. */
+export function redditCommunityRef(name: string): CommunityRef {
+  return {
+    id: buildId({
+      source: "reddit",
+      instance: REDDIT_INSTANCE,
+      kind: "community",
+      nativeId: name,
+    }),
+    name,
+    handle: `r/${name}`,
+  };
+}
 
 /**
  * Resolve the lightweight CommunityRef carried on every post into the full

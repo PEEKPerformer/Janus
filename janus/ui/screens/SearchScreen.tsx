@@ -2,6 +2,7 @@ import React, {
   startTransition,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,10 +28,13 @@ import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
 import { EmptyView, ErrorView, LoadingView } from "../components/StateViews";
 import { IconButton } from "../components/IconButton";
+import { JumpRow } from "../components/JumpRow";
 import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
+import { useJump } from "../jumpTo";
 import { interleave } from "../unifiedFeed";
 import { track } from "../../app/analytics";
+import { parseJump, redditJump } from "../../app/jumpTarget";
 import { Banner } from "../components/Banner";
 import {
   describePartialFailures,
@@ -103,7 +107,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { adapters, feedScope } = useAdapters();
+  const { adapters, feedScope, manager } = useAdapters();
   const pushCommunity = usePushCommunity(navigation);
 
   // When opened with a community, the search is scoped to it (posts only).
@@ -342,6 +346,28 @@ export function SearchScreen({ navigation, route }: Props) {
     return () => clearTimeout(timer);
   }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
 
+  // Text that already names a place ("u/spez", a pasted link) can go straight
+  // there; so can a plain word read as what the tab is looking for, which
+  // still works while Reddit is refusing to search.
+  const address = useMemo(
+    () => (inCommunity ? null : parseJump(query, manager.defaultLemmy)),
+    [query, inCommunity, manager.defaultLemmy],
+  );
+  const jumpTarget =
+    address ??
+    (inCommunity || effectiveScope === "posts" || feedScope === "lemmy"
+      ? null
+      : redditJump(query, effectiveScope === "users" ? "user" : "community"));
+  const jump = useJump((place) => {
+    if (place.kind === "community") pushCommunity(place.ref);
+    else if (place.kind === "user")
+      navigation.navigate("Profile", {
+        userId: place.userId,
+        source: place.source,
+        handle: place.handle,
+      });
+  });
+
   // The rows on hand answer another tab: load, don't draw them.
   const stale = results.scope !== effectiveScope;
 
@@ -574,6 +600,12 @@ export function SearchScreen({ navigation, route }: Props) {
                 if (settleTimer.current) clearTimeout(settleTimer.current);
                 settleTimer.current = null;
                 setQuery(draft.current);
+                // An address leads somewhere; any other link is as likely
+                // meant as "who has posted this?".
+                const to = inCommunity
+                  ? null
+                  : parseJump(draft.current, manager.defaultLemmy);
+                if (to && (to.kind !== "link" || to.post)) jump.go(to);
               }}
               testID="search-input"
               // Opened with a query ("Search posts for …"): the results are
@@ -767,6 +799,15 @@ export function SearchScreen({ navigation, route }: Props) {
         </View>
       ) : null}
 
+      {jumpTarget ? (
+        <View style={readable}>
+          <JumpRow
+            target={jumpTarget}
+            busy={jump.busy}
+            onPress={opening(() => jump.go(jumpTarget))}
+          />
+        </View>
+      ) : null}
       {(
         showTrending
           ? trendingLoading

@@ -56,6 +56,7 @@ import {
   useCommunitySearch,
 } from "../useCommunitySearch";
 import { localMatches, returnTarget, type LocalMatch } from "../drawerSearch";
+import { useJump, type JumpPlace } from "../jumpTo";
 import { useSearchField } from "../useSearchField";
 import { isCommunitySnapshot, resolveCommunityRef } from "../communityNav";
 import {
@@ -74,6 +75,12 @@ import {
   loadHistoryRanking,
   subscribeHistory,
 } from "../../app/historyAffinity";
+import {
+  jumpLabel,
+  parseJump,
+  redditJump,
+  type JumpTarget,
+} from "../../app/jumpTarget";
 import { outboxCount } from "../../app/outbox";
 import { track } from "../../app/analytics";
 import {
@@ -87,6 +94,7 @@ import {
 import { QuickSwitchSheet } from "./QuickSwitchSheet";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
 import { CommunityRow, DrawerRow, type CommunityRowData } from "./CommunityRow";
+import { JumpRow } from "./JumpRow";
 import { SectionHeader } from "./SectionHeader";
 import { SegmentedControl } from "./SegmentedControl";
 import { IconButton, type IoniconName } from "./IconButton";
@@ -103,7 +111,7 @@ import {
   invalidateMultireddits,
   loadMultireddits,
 } from "../../app/communityExtras";
-import type { JanusId, SourceKind } from "../../core/ids";
+import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
 
@@ -178,6 +186,12 @@ export interface CommunityDrawerProps {
   onOpenSearchScreen?: (query: string) => void;
   /** Open a community's About page (row long-press menu). */
   onOpenAbout?: (community: Community) => void;
+  /** Open someone's profile ("u/name" typed in the jump field). */
+  onOpenUser?: (user: {
+    userId: JanusId;
+    source: SourceKind;
+    handle: string;
+  }) => void;
   /** When the drawer opens, focus the "Jump to community…" field (title tap). */
   focusSearch?: boolean;
   /** Left-edge swipe-to-open via the drawer's own 20pt strip (default on). */
@@ -308,7 +322,8 @@ type Item =
   | { type: "guest"; key: string }
   | { type: "note"; key: string; text: string }
   | { type: "searching"; key: string }
-  | { type: "searchPosts"; key: string; q: string };
+  | { type: "searchPosts"; key: string; q: string }
+  | { type: "goTo"; key: string; target: JumpTarget };
 
 /** Rows that count as a search hit in the spoken result count (A29). */
 const SEARCH_RESULT_TYPES: ReadonlySet<Item["type"]> = new Set([
@@ -355,7 +370,8 @@ function sameAddress(a: CommunityAddress, b: CommunityAddress): boolean {
  *    Settings gear.
  *  - Fixed "Jump to community…" field: filters everything below instantly; at
  *    2+ characters adds an "Everywhere" section (Reddit + EVERY Lemmy instance)
- *    and a "Search posts for …" row.
+ *    and a "Search posts for …" row. An address ("r/pics", "u/spez",
+ *    "linux@lemmy.ml", a pasted link) gets a "Go to …" row that needs no search.
  *  - One virtualized FlashList: FEEDS (+ the global source-scope control),
  *    PINNED, FREQUENT (collapsible), CUSTOM FEEDS (groups + multireddits),
  *    COMMUNITIES (N) with origin chips, A–Z sections and a scrubber.
@@ -388,6 +404,7 @@ function CommunityDrawerImpl({
   onOpenPlaneMode,
   onOpenSearchScreen,
   onOpenAbout,
+  onOpenUser,
   focusSearch = false,
   edgeSwipeEnabled = true,
   motion,
@@ -441,6 +458,8 @@ function CommunityDrawerImpl({
   // Latest callbacks for the gesture → JS hops (stable function identities).
   const openChangeRef = useRef(onOpenChange);
   openChangeRef.current = onOpenChange;
+  const openRef = useRef(open);
+  openRef.current = open;
   // A persistent sidebar has nothing to close: picking a row just selects it.
   const close = useCallback(() => {
     if (!sidebarRef.current) openChangeRef.current(false);
@@ -641,10 +660,18 @@ function CommunityDrawerImpl({
   const canManageMultis =
     !!onSelectMulti && !reddit.account.isGuest && !!reddit.createMultireddit;
 
-  // Remote "Everywhere" search (Reddit + every Lemmy instance).
   const q = query.trim();
+  // The text already says where to go ("r/pics", "u/spez", a pasted link).
+  const dest = useMemo(
+    () => parseJump(q, manager.defaultLemmy),
+    [q, manager.defaultLemmy],
+  );
+  // Remote "Everywhere" search (Reddit + every Lemmy instance): for names,
+  // not for people or links.
+  const searchable =
+    (!dest || dest.kind === "community") && !/^https?:|\.com\//i.test(q);
   const remote = useCommunitySearch(q, {
-    enabled: live,
+    enabled: live && searchable,
     limit: 10,
   });
 
@@ -700,6 +727,20 @@ function CommunityDrawerImpl({
       else onSelectFavorite({ ...snapshotOf(row), count: 0, lastTs: 0 });
     });
   };
+
+  const jumpTo = useJump((place: JumpPlace) => {
+    // Closed while it was looking: they went somewhere else.
+    if (!sidebarRef.current && !openRef.current) return;
+    if (place.kind === "opened") close();
+    else if (place.kind === "user") choose(() => onOpenUser?.(place));
+    else {
+      const id = place.ref.id.toLowerCase();
+      // Typed in any case, "r/askreddit" is the r/AskReddit you follow.
+      const sub = subscriptions.find((s) => s.id.toLowerCase() === id);
+      if (sub) selectRow(sub, sub);
+      else selectRow({ ...place.ref, ...parseId(place.ref.id) });
+    }
+  });
 
   const openAbout = (row: CommunityRowData, full?: Community) => {
     if (!onOpenAbout) return;
@@ -1217,12 +1258,15 @@ function CommunityDrawerImpl({
             matchesQuery({ name: m.name, handle: m.name }, q),
           )
         : [];
+      // What Return opens leads: the address itself, unless it's one of yours.
+      if (dest && local[0]?.tier !== 0)
+        out.push({ type: "goTo", key: "go-to", target: dest });
       if (local.length) {
         out.push({
           type: "section",
           key: "s-local",
           title: "Your communities",
-          first: true,
+          first: out.length === 0,
         });
         for (const l of local) {
           if (l.full)
@@ -1241,7 +1285,7 @@ function CommunityDrawerImpl({
           type: "section",
           key: "s-qfeeds",
           title: "Custom feeds",
-          first: !local.length,
+          first: out.length === 0,
         });
         for (const g of feedMatches)
           out.push({ type: "group", key: `q-g-${g.id}`, g });
@@ -1253,7 +1297,9 @@ function CommunityDrawerImpl({
       if (onOpenSearchScreen) {
         out.push({ type: "searchPosts", key: "search-posts", q });
       }
-      if (q.length >= MIN_SEARCH_CHARS) {
+      if (!searchable) {
+        // Nothing to look for: the text is an address.
+      } else if (q.length >= MIN_SEARCH_CHARS) {
         const localDedup = new Set<string>(
           subscriptions.map((s) => s.dedupKey),
         );
@@ -1281,6 +1327,18 @@ function CommunityDrawerImpl({
             out.push({ type: "remote", key: `r-${r.id}`, c: r });
           if (remote.loading) out.push({ type: "searching", key: "searching" });
         }
+        // Reddit's search skips communities, and is refused outright some
+        // days: when the exact name didn't turn up, offer it anyway.
+        const word = dest ? null : redditJump(q, "community");
+        if (
+          word &&
+          !remote.loading &&
+          remote.resultsQuery === q &&
+          ![...local.map((l) => l.row), ...others].some(
+            (r) => r.source === "reddit" && nameMatchTier(r, q) === 0,
+          )
+        )
+          out.push({ type: "goTo", key: "go-to-word", target: word });
       } else if (!local.length && !feedMatches.length && !multiMatches.length) {
         out.push({
           type: "note",
@@ -1418,6 +1476,8 @@ function CommunityDrawerImpl({
     return { items: out, letterIndex: letterIdx, letters: lettersOut };
   }, [
     q,
+    dest,
+    searchable,
     subscriptions,
     pinned,
     frequent,
@@ -1428,6 +1488,7 @@ function CommunityDrawerImpl({
     onSelectMulti,
     remote.results,
     remote.loading,
+    remote.resultsQuery,
     remote.error,
     onOpenSearchScreen,
     isGuest,
@@ -1444,14 +1505,24 @@ function CommunityDrawerImpl({
   const searchSummary = useMemo(() => {
     if (!q) return null;
     if (
+      searchable &&
       q.length >= MIN_SEARCH_CHARS &&
       (remote.loading || remote.resultsQuery !== q)
     )
       return null;
     const n = items.filter((i) => SEARCH_RESULT_TYPES.has(i.type)).length;
     if (n > 0) return `${n} ${n === 1 ? "result" : "results"}`;
+    if (dest) return jumpLabel(dest);
     return remote.error ?? `No communities match ${q}`;
-  }, [q, items, remote.loading, remote.resultsQuery, remote.error]);
+  }, [
+    q,
+    dest,
+    searchable,
+    items,
+    remote.loading,
+    remote.resultsQuery,
+    remote.error,
+  ]);
   useAnnounce(searchSummary, { delayMs: 500 });
   // Return can beat the transition that settles the typed text: settle it
   // now and submit once the list for THAT text has rendered.
@@ -1472,7 +1543,12 @@ function CommunityDrawerImpl({
           ? [{ row: i.fav, fav: i.fav, tier: nameMatchTier(i.fav, q) }]
           : [],
     );
-    const own = returnTarget(mine);
+    // An address names one place: that one, or yours if it's the same.
+    const own = returnTarget(dest ? mine.filter((m) => m.tier === 0) : mine);
+    if (dest && !own) {
+      jumpTo.go(dest);
+      return;
+    }
     if (own) {
       selectRow(own.row, own.full);
       return;
@@ -1892,6 +1968,14 @@ function CommunityDrawerImpl({
             </JText>
           </View>
         );
+      case "goTo":
+        return (
+          <JumpRow
+            target={item.target}
+            busy={jumpTo.busy}
+            onPress={() => jumpTo.go(item.target)}
+          />
+        );
       case "searchPosts":
         return (
           <DrawerRow
@@ -2122,6 +2206,7 @@ function CommunityDrawerImpl({
               feedScope,
               pinnedIds,
               origin: effectiveOrigin,
+              jumping: jumpTo.busy,
             }}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"

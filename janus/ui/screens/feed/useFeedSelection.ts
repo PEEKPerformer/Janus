@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-import {
-  backfillCommunityNsfw,
-  type CommunityVisit,
-} from "../../../app/communityAffinity";
+import { isOffline } from "../../../app/offline";
+import type { CommunityVisit } from "../../../app/communityAffinity";
 import { rememberCommunity } from "../../../app/communityAbout";
 import type { FeedGroup } from "../../../app/feedGroups";
 import { runAtPriority } from "../../../core/requestBudget";
@@ -32,12 +30,18 @@ export interface FeedSelection {
   selectScope: (m: FeedMode) => void;
 }
 
+/** Offline there's no lookup to wait for, so what's known has to do. */
+function recordVisit(c: Community): void {
+  if (!isCommunitySnapshot(c) || isOffline()) recordCommunity(c);
+}
+
 /**
  * What the feed shows: a community, a multireddit, a group, or a scope mode.
  * The root feed's drawer drives it; a pushed Community screen keeps the same
  * state (it just never changes) so both routes have the same hook structure.
  *
- * Records the route's community as a visit on mount. The drawer callbacks are
+ * Records the route's community as a visit on mount (a snapshot's once it's
+ * looked up: a typed "r/askreddit" is r/AskReddit's visit). The drawer callbacks are
  * stable (D4): the drawer is React.memo'd, and inline lambdas would re-render
  * its whole list on every feed render.
  *
@@ -57,7 +61,7 @@ export function useFeedSelection({
 }): FeedSelection {
   const [community, setCommunity] = useState<Community | null>(routeCommunity);
   useEffect(() => {
-    if (routeCommunity) recordCommunity(routeCommunity);
+    if (routeCommunity) recordVisit(routeCommunity);
   }, []);
   const offline = useOffline();
   const snapshotId =
@@ -71,8 +75,7 @@ export function useFeedSelection({
     ).then((full) => {
       if (!full) return;
       rememberCommunity(full);
-      // The visit was recorded without knowing.
-      void backfillCommunityNsfw([full]).catch(() => 0);
+      recordCommunity(full);
       if (alive) setCommunity((c) => (c?.id === snapshotId ? full : c));
     });
     return () => {
@@ -91,7 +94,7 @@ export function useFeedSelection({
         setCommunity(null);
         setMode("subscribed");
       } else {
-        if (sel) recordCommunity(sel);
+        if (sel) recordVisit(sel);
         setCommunity(sel);
       }
     },

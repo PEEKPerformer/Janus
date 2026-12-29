@@ -70,6 +70,7 @@ function open(
     onSelectCommunity: jest.fn(),
     onSelectFavorite: jest.fn(),
     onOpenSearchScreen: jest.fn(),
+    onOpenUser: jest.fn(),
   };
   renderWithAdapters(<CommunityDrawer {...props} />, {
     adapters: makeAdapters({
@@ -124,6 +125,55 @@ describe("CommunityDrawer search", () => {
       expect.objectContaining({ name: "linux" }),
     );
     await act(async () => {});
+  });
+
+  it("an address opens without being found by search first", async () => {
+    const search = jest.fn(async () => ({ items: [] as Community[] }));
+    const props = open([sub("AskReddit")], search);
+    await screen.findByLabelText("r/AskReddit on reddit");
+    const input = screen.getByTestId("drawer-jump-input");
+    await type("r/pics");
+    expect(screen.getByText("Go to r/pics")).toBeTruthy();
+    fireEvent(input, "submitEditing");
+    await act(async () => {});
+    expect(props.onSelectFavorite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "reddit:www.reddit.com:community:pics",
+        source: "reddit",
+        handle: "r/pics",
+      }),
+    );
+    // One you follow is that row, however it's spelled.
+    await type("r/askreddit");
+    expect(screen.queryByTestId("jump-row")).toBeNull();
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "AskReddit" }),
+    );
+    // A person isn't a community search.
+    search.mockClear();
+    await type("u/spez");
+    expect(screen.queryByText("Everywhere")).toBeNull();
+    fireEvent.press(screen.getByText("Go to u/spez"));
+    await act(async () => {});
+    expect(props.onOpenUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "reddit:www.reddit.com:user:spez",
+        source: "reddit",
+        handle: "u/spez",
+      }),
+    );
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("offers the plain name when search didn't turn it up", async () => {
+    open([sub("privacy")], async () => {
+      throw new Error("refused");
+    });
+    await screen.findByLabelText("r/privacy on reddit");
+    await type("obscuresub");
+    expect(screen.queryByTestId("jump-row")).toBeNull();
+    expect(await screen.findByText("Go to r/obscuresub")).toBeTruthy();
   });
 
   it("a result can be followed in place, and joins your communities", async () => {

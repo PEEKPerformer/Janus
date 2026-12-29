@@ -168,6 +168,47 @@ describe("SearchScreen", () => {
     expect(await screen.findByText("A local image post")).toBeTruthy();
   });
 
+  it("goes straight to a typed address, even while search is refused", async () => {
+    mockNavigation.push.mockClear();
+    mockNavigation.navigate.mockClear();
+    const search = jest.fn(async () => {
+      throw new RateLimitError(30);
+    });
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({ reddit: { search } }),
+      initialSource: "reddit",
+    });
+    const input = screen.getByTestId("search-input");
+    fireEvent.changeText(input, "r/pics");
+    fireEvent.press(await screen.findByText("Go to r/pics"));
+    await settle();
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community: expect.objectContaining({
+        id: "reddit:www.reddit.com:community:pics",
+        handle: "r/pics",
+      }),
+    });
+    // Return goes there too.
+    fireEvent.changeText(input, "u/spez");
+    fireEvent(input, "submitEditing");
+    await settle();
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Profile", {
+      userId: "reddit:www.reddit.com:user:spez",
+      source: "reddit",
+      handle: "u/spez",
+    });
+    // A plain word is only an address on the tab that says what it names.
+    fireEvent.changeText(input, "spez");
+    await waitFor(() =>
+      expect(screen.queryAllByTestId("jump-row").length).toBe(0),
+    );
+    fireEvent.press(screen.getByRole("tab", { name: "People" }));
+    expect(screen.getByText("Go to u/spez")).toBeTruthy();
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(screen.getByText("Go to r/spez")).toBeTruthy();
+    await settle();
+  });
+
   it("shows trending communities in the Communities tab before typing", async () => {
     const community: any = {
       id: "lemmy:lemmy.world:community:7",
