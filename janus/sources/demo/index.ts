@@ -401,13 +401,96 @@ export const DEMO_LEMMY_POSTS: Post[] = [
   }),
 ];
 
+/**
+ * What people type, one kind of markup per comment, to check the renderer
+ * and its links by eye. Everything a link points at is a demo post or
+ * community, a public-domain picture (DEMO_MEDIA), or Wikipedia.
+ */
+const FORMAT_COMMENTS: Record<string, { author: string; body: string }[]> = {
+  // "git commit -m …" in r/ProgrammerHumor
+  demo2: [
+    {
+      author: "two_faced_fan",
+      body: ">!He force-pushed to **main**.!< That's how it ends.",
+    },
+    {
+      author: "curious_penguin",
+      body: `![gif](${DEMO_MEDIA.jwstGifSmall})`,
+    },
+    {
+      author: "night_owl_dev",
+      body: [
+        "**[Janus](https://en.wikipedia.org/wiki/Janus_(moon))** is also a moon. In short:",
+        "",
+        "1. Branch first",
+        "",
+        "2. Commit _often_",
+        "   - small ones",
+        "   - with ~~vague~~ clear messages",
+        "",
+        "3. `git push --force-with-lease`, never `--force`",
+        "",
+        "> 1,400 files?",
+        ">",
+        "> > In one commit?",
+        "",
+        "    $ git diff --stat",
+        "    1400 files changed",
+      ].join("\n"),
+    },
+    {
+      author: "daily_lurker",
+      body: [
+        "As asked in [this comment](/r/ProgrammerHumor/comments/demo2/_/demo2c4/), see also",
+        "r/todayilearned, u/night_owl_dev and [the rules](/r/ProgrammerHumor/about/rules).",
+        "",
+        "[The diff, printed](https://picsum.photos/seed/printout/600/450.jpg) or in full:",
+        "",
+        "https://picsum.photos/seed/printout/600/900.jpg",
+        "",
+        "^(I am a demo, and this action was performed by hand.)",
+      ].join("\n"),
+    },
+  ],
+  // "What's one app feature…" in !asklemmy
+  "9003": [
+    {
+      author: "markdown_maven",
+      body: [
+        "Spoiler blocks that stay shut:",
+        "",
+        "::: spoiler How Sintel ends",
+        "She finds the dragon.",
+        "",
+        "::: spoiler No, really",
+        "It's **her** dragon.",
+        ":::",
+        ":::",
+        "",
+        "More in !movies@lemmy.world, or [the thread](https://lemmy.world/post/9004).",
+      ].join("\n"),
+    },
+    {
+      author: "openweb_enjoyer",
+      body: `![blob](${pic("blob", 96, 96)} "emoji blob") ![blob](${pic("blob2", 96, 96)} "emoji blob2")`,
+    },
+    {
+      author: "daily_lurker",
+      body: `Emoji in a line ![blob](${pic("blob", 96, 96)} "emoji blob") and a picture that isn't there:\n\n![Missing](https://example.com/missing.png)`,
+    },
+  ],
+};
+
 function demoComments(post: Post): Comment[] {
+  const native = parseId(post.id).nativeId;
   const mk = (n: number, author: string, body: string, score: number) => ({
     id: buildId({
       source: post.source,
       instance: post.instance,
       kind: "comment" as const,
-      nativeId: `${post.id}-c${n}`,
+      // Shaped like the source's own, so a comment link can name one.
+      nativeId:
+        post.source === "reddit" ? `t1_${native}c${n}` : `${native}0${n}`,
     }),
     dedupKey: dedupKey(`${post.dedupKey}-c${n}`),
     source: post.source,
@@ -446,7 +529,13 @@ function demoComments(post: Post): Comment[] {
     ),
     mk(2, "thread_regular", "Came here to say exactly this.", 87),
   ];
-  if (post.id !== DEMO_LEMMY_POSTS[0].id) return base;
+  if (post.id !== DEMO_LEMMY_POSTS[0].id)
+    return [
+      ...base,
+      ...(FORMAT_COMMENTS[native] ?? []).map((c, i) =>
+        mk(3 + i, c.author, c.body, 40 - i),
+      ),
+    ];
   // The megathread carries longer comments with seeded AI Lens verdicts, so
   // a demo thread shows the chips (see seedDemoState).
   return [
@@ -1222,8 +1311,32 @@ class DemoAdapter implements SourceAdapter {
       };
     return emptyPage();
   }
-  async resolveRemoteUrl(): Promise<ResolvedRemote> {
-    throw new Error("Demo mode cannot resolve URLs");
+  /** Its own posts, comments, communities and people; nothing federates. */
+  async resolveRemoteUrl(url: string): Promise<ResolvedRemote> {
+    const m = /^https?:\/\/([^/]+)\/(post|comment|c|u)\/([^/?#]+)/.exec(url);
+    const kind = {
+      post: "post",
+      comment: "comment",
+      c: "community",
+      u: "user",
+    }[m?.[2] ?? ""] as ResolvedRemote["kind"] | undefined;
+    if (!m || !kind || m[1] !== this.instance)
+      throw new Error("Demo mode only resolves its own links");
+    const id = (k: ResolvedRemote["kind"], nativeId: string) =>
+      buildId({
+        source: this.source,
+        instance: this.instance,
+        kind: k,
+        nativeId,
+      });
+    return {
+      kind,
+      id: id(kind, m[3]),
+      // Comment ids are their post's plus two digits (demoComments).
+      ...(kind === "comment"
+        ? { postId: id("post", m[3].slice(0, -2)) }
+        : null),
+    };
   }
 }
 

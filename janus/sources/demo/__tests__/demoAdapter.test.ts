@@ -20,6 +20,8 @@ import {
 import { buildId } from "../../../core/ids";
 import { NetworkError } from "../../../core/errors";
 import type { Comment, Community, Post, User } from "../../../core/model";
+import { parseShareUrl } from "../../../app/deepLinks";
+import { markdownLinks } from "../../../ui/markdownText";
 
 jest.useFakeTimers();
 
@@ -286,6 +288,54 @@ describe("demo instances", () => {
     expect(await other.getSubscriptions()).toEqual([]);
     for (const p of DEMO_LEMMY_POSTS)
       expect(p.instance).toBe(DEMO_LEMMY_INSTANCE);
+  });
+});
+
+describe("demo links open demo screens", () => {
+  it("resolves its own posts, comments and communities, and nothing else", async () => {
+    const a = createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE);
+    const post = DEMO_LEMMY_POSTS[2];
+    const [comment] = (await a.getComments(post.id, {} as never)).items;
+    const native = comment.id.split(":").pop();
+    await expect(
+      a.resolveRemoteUrl(`https://lemmy.world/comment/${native}`),
+    ).resolves.toEqual({ kind: "comment", id: comment.id, postId: post.id });
+    await expect(
+      a.resolveRemoteUrl("https://lemmy.ml/post/1"),
+    ).rejects.toThrow();
+  });
+
+  it("every comment permalink and post link in the fixtures leads somewhere", async () => {
+    const reddit = createDemoRedditAdapter();
+    const lemmy = createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE);
+    let followed = 0;
+    for (const p of [...DEMO_REDDIT_POSTS, ...DEMO_LEMMY_POSTS]) {
+      const a = p.source === "reddit" ? reddit : lemmy;
+      for (const c of (await a.getComments(p.id, {} as never)).items)
+        for (const l of markdownLinks(c.body.text ?? "")) {
+          const target = parseShareUrl(l.url);
+          if (target?.kind !== "post") continue;
+          followed++;
+          if (target.source === "lemmy") {
+            const { id } = await lemmy.resolveRemoteUrl(l.url);
+            await expect(lemmy.getPost(id)).resolves.toBeTruthy();
+            continue;
+          }
+          const id = (kind: "post" | "comment", nativeId: string) =>
+            buildId({
+              source: "reddit",
+              instance: "www.reddit.com",
+              kind,
+              nativeId,
+            });
+          const post = await reddit.getPost(id("post", target.postId));
+          const ids = (
+            await reddit.getComments(post.id, {} as never)
+          ).items.map((x) => x.id);
+          expect(ids).toContain(id("comment", `t1_${target.commentId}`));
+        }
+    }
+    expect(followed).toBeGreaterThanOrEqual(2);
   });
 });
 
