@@ -270,6 +270,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: "comments",
     keywords: ["depth", "indent", "nesting", "rails", "colour", "color"],
   },
+  {
+    id: "comments.jumpButton",
+    label: "Jump button",
+    page: "comments",
+    keywords: ["next comment", "floating", "arrow", "left", "right", "hide"],
+  },
   // Groups
   {
     id: "groups.list",

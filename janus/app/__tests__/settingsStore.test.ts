@@ -108,6 +108,13 @@ describe("coerceSettings", () => {
     ).toBe(true);
   });
 
+  it("keeps the jump button on the right unless it was moved or hidden", () => {
+    expect(coerceSettings({}).jumpButton).toBe("right");
+    expect(coerceSettings({ jumpButton: "middle" }).jumpButton).toBe("right");
+    for (const place of ["left", "hidden"])
+      expect(coerceSettings({ jumpButton: place }).jumpButton).toBe(place);
+  });
+
   it("defaults the feed view to list and rejects unknown views", () => {
     expect(coerceSettings({}).defaultFeedView).toBe("list");
     expect(coerceSettings({ defaultFeedView: "gallery" }).defaultFeedView).toBe(

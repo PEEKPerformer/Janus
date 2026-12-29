@@ -660,6 +660,10 @@ export function PostScreen({ route, navigation }: Props) {
     },
     [thread, nav, rows, prepareFold, focusComment, t.hit, windowHeight],
   );
+  const moveJumpButton = useCallback(
+    (side: "left" | "right") => set({ jumpButton: side }),
+    [set],
+  );
   const openProfile = useCallback(
     (c: Comment) =>
       navigation.navigate("Profile", {
@@ -1370,9 +1374,13 @@ export function PostScreen({ route, navigation }: Props) {
           />
         </Reveal>
       </View>
-      {nav.rootIndices.length > 1 && !composer.composer ? (
+      {nav.rootIndices.length > 1 &&
+      !composer.composer &&
+      settings.jumpButton !== "hidden" ? (
         <JumpFab
           bottom={insets.bottom + 24}
+          side={settings.jumpButton}
+          onMove={moveJumpButton}
           onNext={() => nav.jumpRoot(1)}
           onPrev={() => nav.jumpRoot(-1)}
         />

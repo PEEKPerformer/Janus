@@ -257,6 +257,40 @@ describe("jump button (T8)", () => {
   });
 });
 
+describe("where the jump button is", () => {
+  const open = async (settings: Partial<JanusSettings>) => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+      settings,
+    });
+    await screen.findByText("OP top comment");
+  };
+
+  it("can be hidden", async () => {
+    await open({ jumpButton: "hidden" });
+    expect(screen.queryByTestId("jump-fab")).toBeNull();
+  });
+
+  it("moves to the other side and still jumps", async () => {
+    await open({});
+    const actions = () =>
+      screen
+        .getByTestId("jump-fab")
+        .props.accessibilityActions.map((a: any) => a.name);
+    expect(actions()).toContain("Move to the left");
+    fireEvent(screen.getByTestId("jump-fab"), "accessibilityAction", {
+      nativeEvent: { actionName: "Move to the left" },
+    });
+    expect(actions()).toContain("Move to the right");
+    fireEvent.press(screen.getByTestId("jump-fab"));
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+});
+
 describe("fold thread", () => {
   const shown = () =>
     flash().props!.data.map(

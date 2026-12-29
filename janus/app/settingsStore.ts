@@ -84,6 +84,9 @@ export interface PostFilters {
   wholeWords?: boolean;
 }
 
+/** Where a thread's button for the next top-level comment sits. */
+export type JumpButtonPlace = "right" | "left" | "hidden";
+
 /** Which browser external links open in when linkHandling is "browser". */
 export type ExternalBrowser = "default" | "chrome" | "firefox";
 
@@ -155,6 +158,8 @@ export interface JanusSettings {
   collapseAutoModerator: boolean;
   /** Open threads with only the top-level comments, their replies folded. */
   startRepliesFolded: boolean;
+  /** The jump button in threads. Dragging it across writes this too. */
+  jumpButton: JumpButtonPlace;
   /** Show the classic inline action row (vote · reply · …) under each comment. */
   showCommentActionBar: boolean;
   /** Six distinct hues for comment nesting rails instead of the neutral ramp. */
@@ -273,6 +278,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   rememberCommunitySort: true,
   collapseAutoModerator: false,
   startRepliesFolded: false,
+  jumpButton: "right",
   showCommentActionBar: false,
   colorfulThreadLines: false,
   colorizeUsernames: true,
@@ -475,6 +481,11 @@ export function coerceSettings(raw: unknown): JanusSettings {
         : false,
     startRepliesFolded:
       typeof o.startRepliesFolded === "boolean" ? o.startRepliesFolded : false,
+    jumpButton: oneOf(
+      o.jumpButton,
+      ["right", "left", "hidden"] as const,
+      "right",
+    ),
     showCommentActionBar:
       typeof o.showCommentActionBar === "boolean"
         ? o.showCommentActionBar

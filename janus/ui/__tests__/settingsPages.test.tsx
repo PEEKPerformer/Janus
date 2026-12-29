@@ -637,6 +637,16 @@ describe("Comments", () => {
     fireEvent.press(row);
     expect(current.startRepliesFolded).toBe(true);
   });
+
+  it("moves or hides the jump button", async () => {
+    await renderPage(<CommentsPage navigation={nav} />);
+    fireEvent.press(screen.getByLabelText("Jump button"));
+    fireEvent.press(screen.getByLabelText("Left"));
+    expect(current.jumpButton).toBe("left");
+    fireEvent.press(screen.getByLabelText("Jump button"));
+    fireEvent.press(screen.getByLabelText("Hidden"));
+    expect(current.jumpButton).toBe("hidden");
+  });
 });
 
 describe("Gestures", () => {
