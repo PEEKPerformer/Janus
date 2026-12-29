@@ -52,7 +52,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { JText } from "./JText";
 import type { IoniconName } from "./IconButton";
 import { useTheme, withAlpha } from "../theme";
-import { playHaptic, type Haptic } from "../haptics";
+import { held, playHaptic, type Haptic } from "../haptics";
 import { useSettingsHighlight } from "./settingsHighlight";
 
 export type RowPosition = "first" | "middle" | "last" | "only";
@@ -328,7 +328,7 @@ export function ListRow({
       onLayout={hl.onLayout}
       testID={testID}
       onPress={handlePress}
-      onLongPress={onLongPress}
+      onLongPress={held(onLongPress)}
       delayLongPress={300}
       disabled={disabled}
       accessibilityRole={isToggle ? "switch" : role}

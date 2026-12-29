@@ -7,6 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react-native";
+import * as Haptics from "expo-haptics";
 import * as Reanimated from "react-native-reanimated";
 import { PostCard } from "../components/PostCard";
 import { SPRING } from "../motion";
@@ -309,6 +310,19 @@ describe("PostCard", () => {
       expect(onLongPress).toHaveBeenCalledTimes(1);
       view.unmount();
     }
+  });
+
+  it("a long press ticks as it takes", () => {
+    const tick = jest.spyOn(Haptics, "impactAsync");
+    render(
+      <PostCard post={imagePost} onPress={() => {}} onLongPress={() => {}} />,
+    );
+    const card = screen.getByLabelText(/A local image post.*by alice/);
+    fireEvent.press(card);
+    expect(tick).not.toHaveBeenCalled();
+    fireEvent(card, "longPress");
+    expect(tick).toHaveBeenCalledTimes(1);
+    tick.mockRestore();
   });
 
   it("holding a picture, link, video or crosspost opens the menu too", () => {

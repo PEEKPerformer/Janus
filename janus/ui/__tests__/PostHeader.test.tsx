@@ -1,5 +1,9 @@
 import React from "react";
-import { fireEvent, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import * as Haptics from "expo-haptics";
+import * as Reanimated from "react-native-reanimated";
+import { SPRING } from "../motion";
+import { PostActionBar } from "../screens/post/PostActionBar";
 import { PostHeader, type PostHeaderActions } from "../screens/post/PostHeader";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -93,5 +97,46 @@ describe("how much of the voting is upvotes", () => {
     screen.unmount();
     await show({ upvoteRatio: 1 }, true, true, false);
     expect(ratio()).toBeNull();
+  });
+});
+
+describe("saving from the thread", () => {
+  const bar = (saved: boolean, onToggleSave = () => {}) => (
+    <PostActionBar
+      score={1}
+      vote={Vote.None}
+      scoreHidden={false}
+      allowDownvote
+      canVote
+      commentCount={3}
+      saved={saved}
+      replyLocked={false}
+      onVote={() => {}}
+      onReply={() => {}}
+      onToggleSave={onToggleSave}
+      onShare={() => {}}
+    />
+  );
+
+  it("ticks, and bounces as it lands but not as it's undone", () => {
+    const tick = jest.spyOn(Haptics, "impactAsync");
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const bounces = () =>
+      spring.mock.calls.filter(([, config]) => config === SPRING.playful)
+        .length;
+    const toggle = jest.fn();
+    const { rerender } = render(bar(false, toggle));
+    fireEvent.press(screen.getByLabelText("Save post"));
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(tick).toHaveBeenCalledTimes(1);
+    rerender(bar(true));
+    expect(bounces()).toBe(1);
+    rerender(bar(false));
+    expect(bounces()).toBe(1);
+    screen.unmount();
+    // Opened already saved: nothing just happened.
+    render(bar(true));
+    expect(bounces()).toBe(1);
+    [tick, spring].forEach((m) => m.mockRestore());
   });
 });

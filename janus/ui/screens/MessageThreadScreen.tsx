@@ -16,6 +16,7 @@ import { useAdapters } from "../AdapterContext";
 import { useAsync, useFeed } from "../hooks";
 import { useKeyboardFloating, useKeyboardOffset } from "../useKeyboardHeight";
 import { useTheme, withAlpha } from "../theme";
+import { held } from "../haptics";
 import { Markdown } from "../components/Markdown";
 import { useMarkdownEditor } from "../components/MarkdownInput";
 import { popularEmojiFor } from "../emojiPopular";
@@ -441,7 +442,7 @@ export function MessageThreadScreen({ route, navigation }: Props) {
               ? () => void deliver(item.id, text, item.createdAt)
               : undefined
           }
-          onLongPress={() => setMenuFor(item)}
+          onLongPress={held(() => setMenuFor(item))}
           delayLongPress={350}
           accessible
           accessibilityRole={failed ? "button" : "text"}

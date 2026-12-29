@@ -17,6 +17,7 @@ import Animated, {
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import { radius, readableOn, readableText, useTheme } from "../theme";
+import { held } from "../haptics";
 import {
   gridSource,
   isGifMedia,
@@ -140,7 +141,7 @@ export interface PostCardProps {
 export const PostCard = React.memo(function PostCard({
   post: given,
   onPress,
-  onLongPress,
+  onLongPress: openMenu,
   moreLabel = "More actions",
   dimRead = false,
   selected,
@@ -167,6 +168,7 @@ export const PostCard = React.memo(function PostCard({
   const read = useIsSeen(given.id) && dimRead;
   // Everything tappable inside the card takes the touch from it, so each has
   // to open the menu itself: holding a picture used to open the picture.
+  const onLongPress = React.useMemo(() => held(openMenu), [openMenu]);
   const hold = { onLongPress, delayLongPress: 300 };
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
@@ -462,7 +464,7 @@ export const PostCard = React.memo(function PostCard({
 
   // VoiceOver can't reach the swipe gestures or the nested community button,
   // so expose them as actions on the card itself.
-  const more = onMore ?? onLongPress;
+  const more = onMore ?? openMenu;
   const a11yActions: AccessibilityActionInfo[] = [];
   if (onUpvote)
     a11yActions.push({

@@ -1,12 +1,19 @@
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import type { Vote } from "../../../core/vote";
 import { useTheme } from "../../theme";
+import { SPRING } from "../../motion";
 import { compactNumber, spokenQuantity } from "../../format";
 import { VoteControl } from "../../components/VoteControl";
 import { IconButton } from "../../components/IconButton";
 import { JText } from "../../components/JText";
+import { PressableScale } from "../../components/PressableScale";
 
 /**
  * The post footer (T4): vote · share of upvotes · comment count (opens the composer, or shows a
@@ -97,7 +104,7 @@ export function PostActionBar({
           {upvoted}%
         </JText>
       ) : null}
-      <Pressable
+      <PressableScale
         onPress={onReply}
         testID="post-reply"
         accessibilityRole="button"
@@ -122,17 +129,9 @@ export function PostActionBar({
         <JText variant="meta" tone="secondary" style={{ marginLeft: 5 }}>
           {compactNumber(commentCount)}
         </JText>
-      </Pressable>
+      </PressableScale>
       <View style={styles.spacer} />
-      <IconButton
-        icon="bookmark-outline"
-        selectedIcon="bookmark"
-        selected={saved}
-        size="md"
-        tone="secondary"
-        label={saved ? "Remove from saved" : "Save post"}
-        onPress={onToggleSave}
-      />
+      <SaveButton saved={saved} onPress={onToggleSave} />
       <IconButton
         icon="share-outline"
         size="md"
@@ -142,6 +141,42 @@ export function PostActionBar({
         style={{ marginRight: -12 }}
       />
     </View>
+  );
+}
+
+/** The bookmark, with a tick and a small bounce as a save lands, like a vote. */
+function SaveButton({
+  saved,
+  onPress,
+}: {
+  saved: boolean;
+  onPress: () => void;
+}) {
+  const scale = useSharedValue(1);
+  const was = useRef(saved);
+  useEffect(() => {
+    if (saved && !was.current) {
+      scale.value = 1.4;
+      scale.value = withSpring(1, SPRING.playful);
+    }
+    was.current = saved;
+  }, [saved, scale]);
+  const bounce = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+  return (
+    <Animated.View style={bounce}>
+      <IconButton
+        icon="bookmark-outline"
+        selectedIcon="bookmark"
+        selected={saved}
+        size="md"
+        tone="secondary"
+        haptic="light"
+        label={saved ? "Remove from saved" : "Save post"}
+        onPress={onPress}
+      />
+    </Animated.View>
   );
 }
 

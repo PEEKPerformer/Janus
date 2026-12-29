@@ -24,7 +24,7 @@ import { useAdapters } from "../AdapterContext";
 import { useAggregateFeed, type AggregateSource } from "../hooks";
 import { useTheme } from "../theme";
 import { SPRING } from "../motion";
-import { playHaptic } from "../haptics";
+import { held, playHaptic } from "../haptics";
 import { Markdown } from "../components/Markdown";
 import { JText } from "../components/JText";
 import { SourcePill } from "../components/SourcePill";
@@ -648,7 +648,7 @@ export function InboxScreen({ navigation }: Props) {
       >
         <Pressable
           onPress={() => openNotification(item)}
-          onLongPress={() => setMenuFor(item)}
+          onLongPress={held(() => setMenuFor(item))}
           delayLongPress={350}
           accessibilityRole="button"
           accessibilityLabel={a11yLabel}
