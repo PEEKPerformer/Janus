@@ -4,12 +4,13 @@
  * a while, and when a clip won't play, the reason and another try.
  *
  * API:
- *   <VideoSurface player uri fallbackUri? poster? posterFit? playing controls? style? />
+ *   <VideoSurface player uri fallbackUri? poster? posterFit? playing controls? onFullscreen? style? />
  *     player      — from useVideoPlayer(videoSource(uri))
  *     fallbackUri — tried once, by itself, when `uri` fails (Reddit's HLS
  *                   playlist is sometimes refused while its mp4 plays)
  *     playing     — meant to be playing now: a fresh source starts at once
  *     controls    — the platform's transport bar and fullscreen (default true)
+ *     onFullscreen — called with true on the way in and false once back
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -46,6 +47,7 @@ export function VideoSurface({
   posterFit = "contain",
   playing,
   controls = true,
+  onFullscreen,
   style,
 }: {
   player: VideoPlayer;
@@ -55,6 +57,7 @@ export function VideoSurface({
   posterFit?: "contain" | "cover";
   playing: boolean;
   controls?: boolean;
+  onFullscreen?: (fullscreen: boolean) => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
@@ -131,6 +134,8 @@ export function VideoSurface({
         contentFit="contain"
         nativeControls={controls}
         fullscreenOptions={{ enable: controls }}
+        onFullscreenEnter={() => onFullscreen?.(true)}
+        onFullscreenExit={() => onFullscreen?.(false)}
         onFirstFrameRender={() => setReady(true)}
       />
       {covered ? (

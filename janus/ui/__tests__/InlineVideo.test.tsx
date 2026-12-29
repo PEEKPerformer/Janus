@@ -58,6 +58,10 @@ describe("InlineVideo (A6/A16: autoplay gated on Reduce Motion)", () => {
 describe("InlineVideo audio (feed clips never fight the user's music)", () => {
   /* eslint-disable @typescript-eslint/no-require-imports */
   const expoVideo = require("expo-video") as {
+    VideoView: React.ComponentType<{
+      onFullscreenEnter: () => void;
+      onFullscreenExit: () => void;
+    }>;
     __players: {
       source: unknown;
       muted: boolean;
@@ -307,6 +311,25 @@ describe("InlineVideo audio (feed clips never fight the user's music)", () => {
       report("a", "b");
       expect(gif.play).toHaveBeenCalled();
       expect(video.play).not.toHaveBeenCalled();
+    });
+
+    it("a video watched in fullscreen plays on when the feed moves behind it", () => {
+      // Turning the phone lays every row out again at the new width.
+      render(
+        <List data={rows}>
+          <InlineVideo uri="https://v/a.mp4" itemId="a" />
+        </List>,
+      );
+      fireEvent.press(screen.getByLabelText("Play video"));
+      const { pause } = last();
+      const view = () => screen.UNSAFE_getByType(expoVideo.VideoView).props;
+      report("a");
+      act(() => view().onFullscreenEnter());
+      report("b");
+      expect(pause).not.toHaveBeenCalled();
+      // Back in the feed, its row counts again.
+      act(() => view().onFullscreenExit());
+      expect(pause).toHaveBeenCalled();
     });
 
     it("a list under another screen has no say over the one in front", () => {

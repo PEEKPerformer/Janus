@@ -193,7 +193,10 @@ function ActiveVideo({
   // pause button leaves it up: buffering looks the same as paused, and giving
   // the session back under a buffering player would stop it.
   const [engaged, setEngaged] = useState(true);
-  const onStage = useOnStage(itemId);
+  // In fullscreen its row has no say: turning the phone lays the feed behind
+  // it out again, and the card may well end up off screen.
+  const [fullscreen, setFullscreen] = useState(false);
+  const onStage = useOnStage(fullscreen ? undefined : itemId);
   const standDown = useReelOpen() || !onStage;
   const standingDown = useRef(standDown);
   standingDown.current = standDown;
@@ -259,6 +262,7 @@ function ActiveVideo({
       posterFit="cover"
       playing={!standDown && !paused}
       controls={!gif}
+      onFullscreen={setFullscreen}
       style={StyleSheet.absoluteFill}
     />
   );
