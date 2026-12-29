@@ -163,8 +163,15 @@ export function useComposeImages({
           }),
         ),
       ]),
-    /** Put a draft's pictures in place of whatever is here. */
-    restore: (restored: ComposeImage[]) => update(() => restored),
+    /**
+     * Put a draft's pictures in place of whatever is here. What's uploaded
+     * stays up, as the draft made of it says where; what's still going up
+     * isn't in that draft, so its copy is deleted once it's there.
+     */
+    restore: (restored: ComposeImage[]) => {
+      running.current.clear();
+      update(() => restored);
+    },
     retry: (key: string) => patch(key, { status: "waiting", error: undefined }),
     remove: (key: string) => {
       running.current.delete(key);

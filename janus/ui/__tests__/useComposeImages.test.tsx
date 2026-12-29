@@ -129,6 +129,20 @@ describe("useComposeImages", () => {
     expect(l.deleteImage).toHaveBeenCalledTimes(2);
   });
 
+  it("another draft's images in their place: only the unfinished copy goes", async () => {
+    const l = account("lemmy");
+    const pics = images(l.adapter, [l.adapter]);
+    await pics.add(1, 2);
+    await l.pending[0].done();
+    await pics.do((p) => p.restore([]));
+    await l.pending[1].done();
+    expect(pics.now()).toEqual([]);
+    // The first is in the draft it was swapped out to, with its address.
+    expect(l.deleteImage.mock.calls.map(([r]) => r.url)).toEqual([
+      "https://lemmy/2.jpg",
+    ]);
+  });
+
   it("an image whose file is gone has to be chosen again", async () => {
     const r = account("reddit");
     const pics = images(r.adapter);
