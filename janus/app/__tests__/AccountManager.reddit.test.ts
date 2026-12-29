@@ -296,11 +296,13 @@ describe("an account Reddit locked", () => {
     seed(w, ["alice", "bob"], "bob");
     await w.manager.init();
     expect(lockOf(w, "bob")).toBeUndefined();
-    // `changed`: the UI has something new to show.
-    expect(await w.manager.confirmSessions()).toEqual({
-      changed: true,
+    const heard = jest.fn();
+    // The UI has something new to show, and nobody new is signed in.
+    expect(await w.manager.confirmSessions(heard)).toEqual({
+      changed: false,
       ended: [],
     });
+    expect(heard.mock.calls).toEqual([["details", ref("bob")]]);
     expect(lockOf(w, "bob")).toEqual({ kind: "locked" });
     expect(w.adapter.account.username).toBe("bob");
     expect(JSON.stringify(await loadAccounts())).not.toContain("locked");

@@ -182,6 +182,58 @@ describe("AccountManager.init", () => {
   });
 });
 
+describe("what the server knows about a Lemmy account that the store doesn't", () => {
+  const AVATAR = "https://hexbear.net/pictrs/image/a.png";
+
+  /** A launch with `ref` stored, on the real adapter. */
+  async function launch() {
+    const person = { id: 7, name: "alice", avatar: AVATAR };
+    const adapter = new LemmyAdapter({
+      instance: "hexbear.net",
+      fetchJson: async () => ({ my_user: { local_user_view: { person } } }),
+    });
+    const mgr = new AccountManager({
+      factories: {
+        createReddit: () => fakeAdapter("reddit", "www.reddit.com"),
+        createLemmy: () => adapter,
+      },
+      defaultLemmyInstance: "hexbear.net",
+    });
+    await mgr.init();
+    const heard = jest.fn();
+    const { changed } = await mgr.confirmSessions(heard);
+    return { changed, news: heard.mock.calls.map(([n]) => n), adapter };
+  }
+  const id = (nativeId: string) =>
+    buildId({
+      source: "lemmy",
+      instance: "hexbear.net",
+      kind: "user",
+      nativeId,
+    });
+
+  it("a picture is news once, and never a change of who is signed in", async () => {
+    // As builds before 0.7.18 stored it: the full-size picture.
+    const alice = lemmyAccount("hexbear.net");
+    alice.ref = { ...alice.ref, id: id("7"), avatarUrl: AVATAR };
+    await upsertAccount({ ...alice, addedAt: 3 });
+    const first = await launch();
+    expect(first).toMatchObject({ changed: false, news: ["details"] });
+    expect(await loadAccounts()).toEqual([
+      { ...alice, addedAt: 3, ref: first.adapter.account },
+    ]);
+    expect(first.adapter.account.avatarUrl).not.toBe(AVATAR);
+    expect(await launch()).toMatchObject({ changed: false, news: [] });
+  });
+
+  it("its number replaces the name an old build went by", async () => {
+    await upsertAccount(lemmyAccount("hexbear.net"));
+    expect(await launch()).toMatchObject({ changed: true, news: ["changed"] });
+    expect((await loadAccounts()).map((a) => a.ref.id)).toEqual([id("7")]);
+    expect(await launch()).toMatchObject({ changed: false, news: [] });
+  });
+});
+
 describe("a Lemmy session that's over", () => {
   /** A launch, with the server asked about every session. */
   const launch = async (server: Behavior) => {

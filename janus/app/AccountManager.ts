@@ -467,8 +467,9 @@ export class AccountManager {
    * Ask each server about the sessions init() took on trust. `onNews` hears
    * about an account as soon as its own server has answered: one that takes
    * a minute mustn't hold back that another account is already signed out.
-   * Resolves, with all of it, once every server has. Never throws; asks once
-   * per launch.
+   * Resolves once every server has. `changed`: who is signed in did, so
+   * what's on screen was read as somebody else. Never throws; asks once per
+   * launch.
    */
   async confirmSessions(
     onNews?: (news: SessionNews, account: AccountRef) => void,
@@ -481,7 +482,7 @@ export class AccountManager {
       due.map(async ({ acc, confirm }) => {
         const news = await confirm().catch(() => null);
         if (!news) return;
-        changed = true;
+        if (news !== "details") changed = true;
         if (news === "ended") ended.push(acc.ref);
         onNews?.(news, acc.ref);
       }),
@@ -622,12 +623,18 @@ export class AccountManager {
       if (account.isGuest) return await this.endLemmySession(acc);
       // Somebody else signed in by hand while this waited.
       if (!sameId(account.username, acc.ref.username)) return null;
+      const { id, avatarUrl, displayName } = acc.ref;
+      if (
+        account.id === id &&
+        account.avatarUrl === avatarUrl &&
+        account.displayName === displayName
+      )
+        return null;
+      // The next launch starts from what's stored: left as it was, this
+      // would be news every time.
+      await updateAccount(id, { ref: account }).catch(() => {});
       // An install from before accounts had numbers in their ids.
-      if (account.id !== acc.ref.id) return "changed";
-      return account.avatarUrl === acc.ref.avatarUrl &&
-        account.displayName === acc.ref.displayName
-        ? null
-        : "details";
+      return account.id === id ? "details" : "changed";
     } catch (e) {
       // Signed in or out by hand while this waited: that stands.
       if (adapter.account !== before) return null;

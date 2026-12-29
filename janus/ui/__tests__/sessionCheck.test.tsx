@@ -91,6 +91,13 @@ it("an ended session is told at once, whatever the other servers do", async () =
   expect(ctx.loginSource).toBe("reddit");
 });
 
+it("a new picture shows without reloading what's being read", async () => {
+  const { settle } = await open(BOB);
+  settle("details", BOB, { avatarUrl: "https://lemmy.world/new.png" });
+  expect(ctx.accounts[0].avatarUrl).toBe("https://lemmy.world/new.png");
+  expect(ctx.accountVersion).toBe(0);
+});
+
 it("several ended sessions are all accounted for", async () => {
   const { settle } = await open(ALICE, BOB, CAROL);
   settle("ended", ALICE, { isGuest: true });

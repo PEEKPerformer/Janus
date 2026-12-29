@@ -104,8 +104,14 @@ interface AdapterContextValue {
    */
   addLemmyAccount: () => void;
   clearLogin: () => void;
+  /** Counts changes of who is signed in; what was read as them is reread. */
   accountVersion: number;
   bumpAccountVersion: () => void;
+  /**
+   * Something about an account is new (its picture, a lock) but not who is
+   * signed in: `accounts` and `redditAccounts` are read again, feeds aren't.
+   */
+  refreshAccounts: () => void;
   /** Current Lemmy home instance (the focused one) + a switcher. */
   lemmyInstance: string;
   changeLemmyInstance: (instance: string) => void;
@@ -147,6 +153,7 @@ export function AdapterProvider({
     instance?: string;
   } | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
+  const [accountDetails, setAccountDetails] = useState(0);
   const [focusedLemmy, setFocusedLemmy] = useState<string>(
     () => manager.primaryLemmy()?.instance ?? manager.defaultLemmy,
   );
@@ -279,6 +286,7 @@ export function AdapterProvider({
       clearLogin: () => setLogin(null),
       accountVersion,
       bumpAccountVersion: () => setAccountVersion((v) => v + 1),
+      refreshAccounts: () => setAccountDetails((v) => v + 1),
       lemmyInstance: lemmy?.instance ?? focusedLemmy,
       changeLemmyInstance,
       groups,
@@ -286,7 +294,8 @@ export function AdapterProvider({
       reloadGroups,
     };
     // accountVersion is included so post-login/instance-switch re-derives the
-    // registry-backed views (accounts, lemmyAdapters, focused adapter).
+    // registry-backed views (accounts, lemmyAdapters, focused adapter), and
+    // accountDetails for the accounts alone.
   }, [
     manager,
     activeSource,
@@ -294,6 +303,7 @@ export function AdapterProvider({
     setFeedScope,
     login,
     accountVersion,
+    accountDetails,
     focusedLemmy,
     changeLemmyInstance,
     groups,

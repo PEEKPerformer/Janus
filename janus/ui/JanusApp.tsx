@@ -217,13 +217,16 @@ function LemmyLoginHost() {
  * tests.
  */
 export function SessionCheck() {
-  const { manager, bumpAccountVersion, requestLogin } = useAdapters();
+  const { manager, bumpAccountVersion, refreshAccounts, requestLogin } =
+    useAdapters();
   useEffect(() => {
     let live = true;
     const ended: AccountRef[] = [];
     void manager.confirmSessions((news, account) => {
       if (!live) return;
-      bumpAccountVersion();
+      // Someone is reading by now: a new picture mustn't reload the feed.
+      if (news === "details") refreshAccounts();
+      else bumpAccountVersion();
       if (news !== "ended") return;
       ended.push(account);
       // A toast takes the last one's place, so it speaks for every account
