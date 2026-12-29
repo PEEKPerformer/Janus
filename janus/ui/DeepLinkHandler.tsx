@@ -21,6 +21,7 @@ import { showToast } from "./components/Toast";
 import { buildId, parseId, type EntityKind, type JanusId } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Community } from "../core/model";
+import { directoryEntry } from "../sources/lemmy/instanceDirectory";
 
 const REDDIT_INSTANCE = "www.reddit.com";
 
@@ -50,6 +51,46 @@ type Push = <K extends keyof RootStackParamList>(
   name: K,
   params: RootStackParamList[K],
 ) => void;
+
+/**
+ * How long a tapped Lemmy link may look for its screen before the browser
+ * gets it: in all, per instance asked, and for a site nothing says is Lemmy.
+ * Plenty aren't (any blog's `/post/12` looks like one), and Lemmy requests
+ * have no timeout of their own, so a dead site would hold the link for a
+ * minute.
+ */
+const LEMMY_TAP_MS = 8000;
+const LEMMY_TRY_MS = 5000;
+const UNKNOWN_SITE_MS = 3000;
+
+/**
+ * `open`, given up on after `ms`. That counts as not opened, and what it
+ * finds later stays unopened too.
+ */
+async function openWithin(
+  ms: number,
+  push: Push,
+  open: (push: Push) => Promise<boolean>,
+): Promise<boolean> {
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      late = true;
+      resolve(false);
+    }, ms);
+  });
+  try {
+    return await Promise.race([
+      open((name, params) => {
+        if (!late) push(name, params);
+      }),
+      tooLong,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * The launch URL is handled at most once per process. iOS keeps returning the
@@ -225,14 +266,21 @@ export function DeepLinkHandler({
      * The focused instance opens a Lemmy link, so you can vote and reply
      * there; an account you have where the link points goes first. What
      * neither knows (a guest can only look up what's already federated) is
-     * read as a guest on the link's own instance.
+     * read as a guest on the link's own instance. A tapped link gets only so
+     * long, since the browser can still open it; one from outside has no
+     * such fallback, so it takes what it needs.
      */
     const openLemmy = async (
       target: Extract<DeepLinkTarget, { source: "lemmy" }>,
       url: string,
       push: Push,
+      tapped: boolean,
     ): Promise<boolean> => {
       const { manager, adapters } = adaptersRef.current;
+      const known =
+        !!directoryEntry(target.instance) ||
+        manager.lemmyAdapters().some((a) => a.instance === target.instance);
+      const deadline = Date.now() + LEMMY_TAP_MS;
       const account = manager
         .signedInAdapters()
         .find((a) => a.source === "lemmy" && a.instance === target.instance);
@@ -247,8 +295,16 @@ export function DeepLinkHandler({
         const lemmy = pick();
         if (!lemmy || tried.has(lemmy)) continue;
         tried.add(lemmy);
+        const attempt = (go: Push) => openLemmyWith(lemmy, target, url, go);
+        const limit =
+          known || lemmy.instance !== target.instance
+            ? LEMMY_TRY_MS
+            : UNKNOWN_SITE_MS;
+        const ms = Math.min(limit, deadline - Date.now());
+        if (tapped && ms <= 0) return false;
         try {
-          if (await openLemmyWith(lemmy, target, url, push)) return true;
+          if (await (tapped ? openWithin(ms, push, attempt) : attempt(push)))
+            return true;
         } catch {
           /* not known there: ask the next one */
         }
@@ -277,7 +333,7 @@ export function DeepLinkHandler({
         opened =
           target.source === "reddit"
             ? await openReddit(target, push)
-            : await openLemmy(target, url, push);
+            : await openLemmy(target, url, push, tapped);
       } catch {
         /* couldn't be loaded */
       }

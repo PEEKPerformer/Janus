@@ -4,6 +4,7 @@ import { StackActions } from "@react-navigation/native";
 import * as WebBrowser from "expo-web-browser";
 import { DeepLinkHandler, __resetInitialUrlForTests } from "../DeepLinkHandler";
 import { useAdapters } from "../AdapterContext";
+import { AccountManager } from "../../app/AccountManager";
 import { openLink } from "../links";
 import { makeAdapters, renderWithAdapters } from "./testUtils";
 import { ToastProvider } from "../components/Toast";
@@ -282,6 +283,70 @@ describe("DeepLinkHandler", () => {
       });
       await openLink("https://lemmy.world/c/memes@lemmy.ml");
       expect(resolveRemoteUrl).toHaveBeenCalledWith("https://lemmy.ml/c/memes");
+    });
+
+    describe("a Lemmy-looking address that never answers", () => {
+      const never = () => new Promise<never>(() => {});
+      let browser: jest.SpyInstance;
+      beforeEach(() => {
+        browser = jest.spyOn(WebBrowser, "openBrowserAsync");
+        browser.mockClear();
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+      });
+      /** Let `ms` pass, promises included. */
+      const pass = (ms: number) =>
+        act(async () => {
+          await jest.advanceTimersByTimeAsync(ms);
+        });
+      /** The guest session for the link's own site. */
+      const guest = (instance: string, over: object) =>
+        jest
+          .spyOn(AccountManager.prototype, "adapterForEntity")
+          .mockReturnValue({ source: "lemmy", instance, ...over } as any);
+
+      it("goes to the browser in seconds, and can be tapped again", async () => {
+        const resolveRemoteUrl = jest.fn(never);
+        const navRef = await mount({ lemmy: { resolveRemoteUrl } as any });
+        const other = guest("lemmy.ml", { resolveRemoteUrl: jest.fn(never) });
+        jest.useFakeTimers();
+        const url = "https://lemmy.ml/post/1234";
+        void openLink(url);
+        await pass(7000);
+        expect(other).toHaveBeenCalled();
+        expect(browser).not.toHaveBeenCalled();
+        await pass(1500);
+        expect(browser).toHaveBeenCalledWith(url, expect.anything());
+        expect(navRef.dispatch).not.toHaveBeenCalled();
+        void openLink(url);
+        await pass(0);
+        expect(resolveRemoteUrl).toHaveBeenCalledTimes(2);
+        await pass(9000);
+      });
+
+      it("gives a site that may not be Lemmy less time, and ignores a late answer", async () => {
+        const navRef = await mount({
+          lemmy: {
+            resolveRemoteUrl: async () => {
+              throw new Error("couldnt_find_object");
+            },
+          } as any,
+        });
+        let answer: (r: unknown) => void = () => {};
+        guest("someblog.com", {
+          resolveRemoteUrl: () => new Promise((r) => (answer = r)),
+          getPost: async () => post,
+        });
+        jest.useFakeTimers();
+        void openLink("https://someblog.com/post/1234");
+        await pass(3100);
+        expect(browser).toHaveBeenCalledTimes(1);
+        answer({ kind: "post", id: "lemmy:someblog.com:post:1234" });
+        await pass(100);
+        expect(navRef.dispatch).not.toHaveBeenCalled();
+      });
     });
 
     it("says it's opening when that takes a moment, and ignores a second tap", async () => {
