@@ -11,7 +11,11 @@ import {
 } from "../siteCache";
 import { readEmojiCache, writeEmojiCache } from "../emojiCache";
 import { lid } from "../mappers";
-import { NetworkError, NotFoundError } from "../../../core/errors";
+import {
+  NetworkError,
+  NotFoundError,
+  RateLimitError,
+} from "../../../core/errors";
 import type { AccountRef } from "../../../core/adapter";
 
 const HOUR = 60 * 60_000;
@@ -229,6 +233,20 @@ describe("Lemmy identity cache (restore without /site)", () => {
     expect(readCachedIdentity("hexbear.net", "JWT", Date.now())).toBeNull();
   });
 
+  it.each(["site_ban", "deleted", "incorrect_login"])(
+    "a refusal of the account itself ends the session (%s)",
+    async (reason) => {
+      writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
+      const { adapter } = adapterWith({
+        "/user/validate_auth": () => {
+          throw new NetworkError(`Lemmy: ${reason}`, 400);
+        },
+      });
+      const got = await adapter.restore({ source: "lemmy", jwt: "JWT" });
+      expect(got.isGuest).toBe(true);
+    },
+  );
+
   it("restore keeps the cached identity when the instance is unreachable", async () => {
     writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
     const { adapter } = adapterWith({
@@ -303,6 +321,8 @@ describe("Lemmy identity cache (restore without /site)", () => {
     ["a proxy's 400", new NetworkError("Lemmy HTTP 400", 400)],
     ["a server that's down", new NetworkError("Lemmy HTTP 502", 502)],
     ["a timeout", new NetworkError("hexbear.net timed out.")],
+    ["being throttled", new RateLimitError()],
+    ["a 400 about something else", new NetworkError("Lemmy: unknown", 400)],
   ])("restore isn't put off by %s", async (_what, failure) => {
     writeCachedIdentity("hexbear.net", "JWT", account, Date.now());
     const { adapter } = adapterWith({

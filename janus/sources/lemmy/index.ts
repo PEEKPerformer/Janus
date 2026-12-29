@@ -186,22 +186,26 @@ export const makeLemmyFetchJson = (
             throw new NetworkError(`${hostOf(url)} timed out.`);
           throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
         }
-        const seen = ctx.report(
-          res.status,
-          (n) => res.headers?.get?.(n) ?? null,
-          { pauseOn429: method === "GET" },
-        );
+        // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
+        // Carry that code into the thrown message so callers (e.g. login) can map
+        // it to a friendly, specific message instead of a bare status.
+        let detail = "";
         if (!res.ok) {
-          // Lemmy reports failures as JSON `{ error: "incorrect_login" | ... }`.
-          // Carry that code into the thrown message so callers (e.g. login) can map
-          // it to a friendly, specific message instead of a bare status.
-          let detail = "";
           try {
             const body = await res.clone().json();
             if (body?.error) detail = String(body.error);
           } catch {
             /* non-JSON body — ignore */
           }
+        }
+        // 0.19 sends its own throttling as a 400, like any other refusal.
+        const throttled = res.status === 429 || detail === "rate_limit_error";
+        const seen = ctx.report(
+          throttled ? 429 : res.status,
+          (n) => res.headers?.get?.(n) ?? null,
+          { pauseOn429: method === "GET" },
+        );
+        if (!res.ok) {
           if (res.status === 401)
             throw new NotAuthenticatedError(detail || undefined);
           if (res.status === 403)
@@ -212,7 +216,7 @@ export const makeLemmyFetchJson = (
           // community or a person is a 404.
           if (res.status === 404 || /^(?:couldnt_find|not_found)/.test(detail))
             throw new NotFoundError(detail ? `Lemmy: ${detail}` : undefined);
-          if (res.status === 429) {
+          if (throttled) {
             const retryAfter = retryAfterSeconds(
               res.headers.get("Retry-After"),
             );

@@ -154,18 +154,21 @@ const V1_DROPPED =
 /** After a failed /site load, how long downvotes fail open before retrying. */
 const SITE_RETRY_MS = 10 * 60_000;
 
+/** The reasons Lemmy gives for refusing the account rather than the request. */
+const SESSION_REFUSED =
+  /not_logged_in|incorrect_login|invalid_?auth|jwt|^Lemmy: (?:site_ban|person_is_banned_from_site|deleted)$/i;
+
 /**
  * Lemmy refused the token (vs. couldn't be reached / no such route). 0.19
  * says so with a 401, or a 400 and its reason (a banned account's
- * "site_ban"); a 400 without one came from something in front of Lemmy, and
- * says nothing about the token.
+ * "site_ban"). Every other failure is a 400 as well, being throttled
+ * included, and so is one from something in front of Lemmy: those say
+ * nothing about the token.
  */
 function isRejectedAuth(e: unknown): boolean {
   if (e instanceof NotAuthenticatedError) return true;
-  const msg = e instanceof Error ? e.message : "";
-  if (/not_logged_in|incorrect_login|invalid_?auth|jwt/i.test(msg)) return true;
-  if (!(e instanceof NetworkError)) return false;
-  return e.status === 401 || (e.status === 400 && /^Lemmy: \w/.test(msg));
+  if (e instanceof Error && SESSION_REFUSED.test(e.message)) return true;
+  return e instanceof NetworkError && e.status === 401;
 }
 
 /** /site `custom_emojis` rows -> insertable CustomEmoji. */

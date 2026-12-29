@@ -92,6 +92,20 @@ describe("Lemmy request budget", () => {
     expect(peekBudget("lemmy:lemmy.world")!.pausedForSeconds()).toBe(0);
   });
 
+  it("0.19's own throttling, a 400 with a reason, is a rate limit too", async () => {
+    mockFetch(() => ({ status: 400, body: { error: "rate_limit_error" } }));
+    const f = makeLemmyFetchJson();
+    await expect(
+      f("https://lemmy.world/api/v3/user/validate_auth"),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    expect(peekBudget("lemmy:lemmy.world")!.pausedForSeconds()).toBe(30);
+    // At launch that's no reason to sign anybody out.
+    const adapter = new LemmyAdapter({ instance: "lemmy.world", fetchJson: f });
+    await expect(
+      adapter.restore({ source: "lemmy", jwt: "JWT" }),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+  });
+
   it("one budget per instance: a pause on one leaves another alone", async () => {
     mockFetch((url) => ({ status: url.includes("lemmy.ml") ? 429 : 200 }));
     const f = makeLemmyFetchJson();
