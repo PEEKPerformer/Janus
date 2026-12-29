@@ -42,8 +42,9 @@ import {
  * refusals is a preflight, so the route runner moves on and counts no
  * block.
  *
- * Then the request: the token as bearer, the jar's loid (it picks the
- * per-device rate bucket, not the shared per-IP one), raw mode so a 400,
+ * Then the request: the token as bearer, a guest's loid (it picks the
+ * per-device rate bucket, not the shared per-IP one; an account's request
+ * goes without, as Hydra's do), raw mode so a 400,
  * 401 or 403 comes back with its body, and the op's own timeout (big
  * threads outlast safeFetch's 10 s). classify.ts decides what the answer
  * means. On top of that, here:
@@ -324,8 +325,13 @@ export class GqlClient {
       throw preflight(new GqlAuthError(op.name));
   }
 
-  /** The jar's loid, else one gql-fed named for this token's lid. */
+  /**
+   * A guest's loid: the jar's, else one gql-fed named for this token's lid.
+   * None for an account's token, which says by itself who is asking: the
+   * jar's loid may be left from whoever used it before.
+   */
   private async loidFor(token: WebToken): Promise<string | undefined> {
+    if (token.kind === "user") return undefined;
     let jar: string | undefined;
     try {
       jar = (await this.deps.loid()) || undefined;

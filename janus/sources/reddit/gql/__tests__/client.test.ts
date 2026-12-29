@@ -620,6 +620,18 @@ describe("GqlClient.run", () => {
     expect(r.gqlCalls()[0].headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
+  it("an account's request carries no loid: the jar's may be another's", async () => {
+    const r = fakeReddit({
+      jar: { reddit_session: SESSION, loid: LOID, csrf_token: "c" },
+      svc: () => ({ body: { token: USER_TOKEN } }),
+      gql: () => ({
+        body: { data: { identity: { redditor: { id: "t2_me", name: "me" } } } },
+      }),
+    });
+    await r.client.run(r.t, "GetAccount", {}, { expectUser: true });
+    expect(r.gqlCalls()[0].headers["X-Reddit-Loid"]).toBeUndefined();
+  });
+
   it("classifies the answer (a 400 for a bad variable)", async () => {
     const r = fakeReddit({
       gql: () => ({ status: 400, file: "GetSubredditRules-err-wrong-type" }),
