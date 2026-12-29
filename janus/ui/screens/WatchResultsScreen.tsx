@@ -18,7 +18,20 @@ import {
 import { spokenExcerpt } from "../spokenExcerpt";
 import { LoadingView, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { runWatch, runCommentWatch, type WatchAdapters } from "../runWatch";
+import {
+  runWatch,
+  runCommentWatch,
+  unseenIds,
+  type WatchAdapters,
+  type WatchBaseline,
+} from "../runWatch";
+import {
+  AggregateFeedError,
+  describePartialFailures,
+  type SourceFailure,
+} from "../feedFailures";
+import { Banner } from "../components/Banner";
+import { showToast } from "../components/Toast";
 import {
   getSearch,
   markChecked,
@@ -52,9 +65,13 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [editionPost, setEditionPost] = useState<Post | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  // Freeze the seen-set from before this view marked anything.
-  const seenOnArrival = useMemo(
-    () => new Set(watch?.seenIds ?? []),
+  const [failures, setFailures] = useState<SourceFailure[]>([]);
+  // Freeze what counted as seen before this view marked anything.
+  const arrival = useMemo<WatchBaseline>(
+    () => ({
+      seenIds: watch?.seenIds ?? [],
+      createdAt: watch?.createdAt ?? 0,
+    }),
     [watch?.id],
   );
 
@@ -62,6 +79,7 @@ export function WatchResultsScreen({ route, navigation }: Props) {
     setError(null);
     setPosts(null);
     setComments(null);
+    setFailures([]);
     const fail = (e: unknown) =>
       setError(e instanceof Error ? e : new Error("Couldn't load results"));
     if (w.kind === "comments") {
@@ -77,8 +95,9 @@ export function WatchResultsScreen({ route, navigation }: Props) {
         .catch(fail);
     } else {
       runWatch(w, ctx)
-        .then((results) => {
+        .then(({ posts: results, failures: missing }) => {
           setPosts(results);
+          setFailures(missing);
           markChecked(
             w.id,
             results.map((p) => p.id),
@@ -93,13 +112,16 @@ export function WatchResultsScreen({ route, navigation }: Props) {
   }, [route.params.id]);
 
   const rows = isComments ? comments : posts;
-  const newCount = rows
-    ? rows.filter((r) => !seenOnArrival.has(r.id)).length
-    : 0;
+  const fresh = useMemo(
+    () => new Set(unseenIds(arrival, rows ?? [])),
+    [arrival, rows],
+  );
+  const newCount = fresh.size;
 
   const openThread = (focusCommentId?: string) => {
     if (editionPost)
       navigation.navigate("Post", { post: editionPost, focusCommentId });
+    else showToast({ message: "Couldn't open that thread", tone: "danger" });
   };
 
   return (
@@ -111,7 +133,10 @@ export function WatchResultsScreen({ route, navigation }: Props) {
             ? `${newCount} new since last check`
             : isComments
               ? (watch?.seriesLabel ?? "comments")
-              : "no new results"
+              : // Nothing to say until the check has answered.
+                rows && failures.length === 0
+                ? "no new results"
+                : undefined
         }
         back={() => navigation.goBack()}
         actions={
@@ -133,6 +158,11 @@ export function WatchResultsScreen({ route, navigation }: Props) {
       ) : error ? (
         <ErrorView
           error={error}
+          title={
+            error instanceof AggregateFeedError
+              ? "Couldn't run this search"
+              : undefined
+          }
           onRetry={() => load(watch)}
           sourceLabel={watch.communityHandle ?? "Reddit + Lemmy"}
         />
@@ -147,14 +177,14 @@ export function WatchResultsScreen({ route, navigation }: Props) {
           data={comments ?? []}
           keyExtractor={(c) => c.id}
           renderItem={({ item }) => {
-            const fresh = !seenOnArrival.has(item.id);
+            const isNew = fresh.has(item.id);
             return (
               <Pressable
                 onPress={() => openThread(item.id)}
                 accessibilityRole="button"
                 // A36: the comment itself, not "Tap to…".
                 accessibilityLabel={[
-                  fresh ? "New" : undefined,
+                  isNew ? "New" : undefined,
                   `Comment by ${item.author.handle}`,
                   item.scoreHidden
                     ? undefined
@@ -176,13 +206,13 @@ export function WatchResultsScreen({ route, navigation }: Props) {
                       ? t.colors.cardPressed
                       : t.colors.bg,
                     borderBottomColor: t.colors.border,
-                    borderLeftColor: fresh ? t.colors.accent : "transparent",
+                    borderLeftColor: isNew ? t.colors.accent : "transparent",
                     paddingHorizontal: t.spacing.lg,
                   },
                 ]}
               >
                 <View style={styles.commentMeta}>
-                  {fresh ? (
+                  {isNew ? (
                     <View
                       style={[
                         styles.newDot,
@@ -229,9 +259,29 @@ export function WatchResultsScreen({ route, navigation }: Props) {
         <FlashList
           data={posts ?? []}
           keyExtractor={(p) => p.id}
+          ListHeaderComponent={
+            failures.length > 0 ? (
+              <Banner
+                compact
+                tone="warning"
+                icon="cloud-offline-outline"
+                message={describePartialFailures(
+                  failures,
+                  (["reddit", "lemmy"] as const).filter(
+                    (k) => !failures.some((f) => f.source === k),
+                  ),
+                )}
+                secondaryAction={{
+                  label: "Retry",
+                  onPress: () => load(watch),
+                }}
+                testID="watch-partial-failure"
+              />
+            ) : null
+          }
           renderItem={({ item }) => (
             <View>
-              {!seenOnArrival.has(item.id) ? (
+              {fresh.has(item.id) ? (
                 <View
                   style={[
                     styles.newTag,
