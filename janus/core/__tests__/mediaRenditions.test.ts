@@ -101,3 +101,25 @@ describe("an instance's image proxy (lemmy.ml's federated images)", () => {
     expect(pictrsOriginal(undefined)).toBeUndefined();
   });
 });
+
+describe("images from Lemmy 1.0 (checked on voyager.lemmy.ml)", () => {
+  const own = "https://voyager.lemmy.ml/api/v4/image/521c3e96.jpeg";
+  const proxied =
+    "https://voyager.lemmy.ml/api/v4/image/proxy?url=https%3A%2F%2Ffeddit.it%2Fpictrs%2Fimage%2F64bd.jpeg";
+
+  it("are resized with 1.0's own names for it", () => {
+    expect(isPictrsUrl(own)).toBe(true);
+    expect(pictrsSized(own, 640)).toBe(`${own}?max_size=640&file_type=webp`);
+    expect(isPictrsUrl(proxied)).toBe(true);
+    // Some arrive with a size of the server's choosing.
+    expect(pictrsSized(`${proxied}&max_size=512`, 640)).toBe(
+      `${proxied}&max_size=640&file_type=webp`,
+    );
+    expect(pictrsOriginal(pictrsSized(own, 640))).toBe(own);
+    expect(pictrsOriginal(pictrsSized(proxied, 640))).toBe(proxied);
+  });
+
+  it("another site's /api/v4 isn't an image", () => {
+    expect(isPictrsUrl("https://gitlab.com/api/v4/projects/1")).toBe(false);
+  });
+});
