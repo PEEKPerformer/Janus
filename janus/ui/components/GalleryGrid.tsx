@@ -131,6 +131,9 @@ export function cellImageWidth(width: number, columns: number): number {
   return Math.max(0, (width - 2 * OUTER) / columns - 2 * CELL_PAD);
 }
 
+/** FlashList's own draw distance, for when extra requests aren't welcome. */
+const NEAR_DRAW = 250;
+
 /** Below this many cells, ask the feed for more without waiting for a scroll. */
 const SPARSE_ROWS = 6;
 /** Bound on back-to-back automatic loads for a sparse feed. */
@@ -220,7 +223,7 @@ export function GalleryGrid({
 }) {
   const { settings } = useSettings();
   const offline = useOffline();
-  const { width: winW } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
   // Window width until measured: right on phones, corrected by onLayout in
   // iPad split view (where the feed pane is narrower than the window).
   const [measured, setMeasured] = useState(0);
@@ -471,6 +474,10 @@ export function GalleryGrid({
         data={cells}
         numColumns={columns}
         masonry
+        // The grid is all pictures, and a cell asks for its own when it
+        // mounts: mount a screen ahead, so a flick lands on images. (Cells
+        // off screen are stills; only viewable ones ever play.)
+        drawDistance={offline || lowPower ? NEAR_DRAW : winH}
         keyExtractor={(c) => c.key}
         getItemType={(c) =>
           c.media.kind === "video" && !c.media.thumbnailUrl ? "tile" : "img"

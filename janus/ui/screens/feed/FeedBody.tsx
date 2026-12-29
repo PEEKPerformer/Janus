@@ -33,6 +33,7 @@ import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
 import { FilteredEmptyView, type HiddenPosts } from "./FilteredEmptyView";
 import { NewPostsPill } from "./NewPostsPill";
+import { feedRowType, useImageLookahead } from "./useImageLookahead";
 import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
 import { useStatusBarReturn } from "../../useStatusBarReturn";
 import { notePostsSeen } from "../../../app/usageStats";
@@ -354,6 +355,7 @@ export function FeedList({
     (e) => e.post.id,
     (e) => notePostsSeen(e.post.source),
   );
+  const lookAhead = useImageLookahead(rows.entries, rows.compact);
   const listRef = useRef<FlashListRef<FeedEntry>>(null);
   const statusBarReturn = useStatusBarReturn(listRef, feed.firstPageGen);
   return (
@@ -362,6 +364,7 @@ export function FeedList({
       {...statusBarReturn}
       data={rows.entries}
       keyExtractor={(e) => e.post.id}
+      getItemType={(e) => feedRowType(e.post, rows.compact)}
       renderItem={({ item, index }) => {
         const post = item.post;
         const shown = rows.galleryPosts[index] ?? rows.effectivePost(post);
@@ -397,7 +400,10 @@ export function FeedList({
       onScroll={odometer.onScroll}
       scrollEventThrottle={odometer.scrollEventThrottle}
       viewabilityConfig={SEEN_VIEWABILITY}
-      onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
+      onViewableItemsChanged={({ viewableItems }) => {
+        countSeen(viewableItems);
+        lookAhead(viewableItems);
+      }}
       refreshing={feed.refreshing}
       onRefresh={feed.refresh}
       contentContainerStyle={{
