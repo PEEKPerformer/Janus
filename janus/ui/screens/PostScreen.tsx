@@ -277,6 +277,19 @@ export function PostScreen({ route, navigation }: Props) {
     () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
     [thread.visible, pendingReplies, thread.byId],
   );
+  // One you queued is shown even when threads start with replies folded, as a
+  // posted one is: under "12 replies" it would look lost, and it may need a
+  // tap. The branch stays open for the server's copy of it.
+  const { byId, showUnder } = thread;
+  useEffect(() => {
+    showUnder(
+      pendingReplies.flatMap(({ comment: { parentId } }) =>
+        parentId && byId.has(parentId)
+          ? [parentId, ...ancestorIds(parentId, byId)]
+          : [],
+      ),
+    );
+  }, [pendingReplies, byId, showUnder]);
   const askPending = useCallback(
     (entryId: string) => {
       const entry = pendingReplies.find((p) => p.entry.id === entryId)?.entry;

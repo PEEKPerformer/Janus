@@ -346,6 +346,21 @@ export function useThreadComments({
     },
     [fold, isFolded],
   );
+  /**
+   * What's under these is to be seen in a thread that starts folded, now and
+   * once there is something. One you folded yourself stays folded.
+   */
+  const showUnder = useCallback(
+    (ids: readonly string[]) => {
+      if (!startFolded) return;
+      const now = foldState.current;
+      const unset = (ids as readonly JanusId[]).filter(
+        (id) => !now.folds.has(id) && !now.collapsed.has(id),
+      );
+      if (unset.length) fold(unset, false);
+    },
+    [startFolded, fold],
+  );
 
   // Load-more rows being fetched (spinner) and failed (retry), by key, as in
   // loadedMore.
@@ -547,6 +562,7 @@ export function useThreadComments({
     toggleCollapsed,
     setCollapsedFor,
     expand,
+    showUnder,
     loadedMore,
     loadingMore,
     failedMore,

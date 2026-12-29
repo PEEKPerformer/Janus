@@ -52,7 +52,7 @@ import { PostScreen } from "../screens/PostScreen";
 import { AdapterProvider } from "../AdapterContext";
 import { SettingsProvider } from "../SettingsContext";
 import { ToastProvider } from "../components/Toast";
-import { DEFAULT_SETTINGS } from "../../app/settingsStore";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { makeAdapters, mockNavigation, mockRoute } from "./testUtils";
 
 const post = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
@@ -271,7 +271,11 @@ describe("pending UI", () => {
   });
 });
 
-function renderThread(adapter: Partial<SourceAdapter>, p: Post = post) {
+function renderThread(
+  adapter: Partial<SourceAdapter>,
+  p: Post = post,
+  settings: Partial<JanusSettings> = {},
+) {
   return render(
     <AdapterProvider
       adapters={makeAdapters({ lemmy: adapter })}
@@ -279,7 +283,11 @@ function renderThread(adapter: Partial<SourceAdapter>, p: Post = post) {
       initialScope="lemmy"
     >
       <SettingsProvider
-        initial={{ ...DEFAULT_SETTINGS, showCommentActionBar: true }}
+        initial={{
+          ...DEFAULT_SETTINGS,
+          showCommentActionBar: true,
+          ...settings,
+        }}
       >
         <ToastProvider>
           <PostScreen
@@ -348,6 +356,73 @@ describe("PostScreen: queued replies and votes", () => {
     );
     expect(screen.getAllByText("written on the plane")).toHaveLength(1);
     expect(submitComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("with replies starting folded, one you queue is still there to see, and so is what it becomes", async () => {
+    // The first has replies to fold, the other gets its first one from you.
+    const alone = comments.find((c) => c.body.text === "Remote commenter")!;
+    const said = (id: number, parent: Comment, content: string) => ({
+      ...mapLemmyComment(
+        {
+          comment: {
+            id,
+            content,
+            path: `0.${id}`,
+            published: "2024-06-01T00:00:00Z",
+            ap_id: `https://lemmy.world/comment/${id}`,
+          },
+          creator: { name: "me" },
+          counts: { score: 1 },
+        },
+        post.id,
+        "lemmy.world",
+      ),
+      parentId: parent.id,
+    });
+    const submitComment = jest
+      .fn()
+      .mockResolvedValueOnce(said(778, top, "to the first"))
+      .mockResolvedValueOnce(said(779, alone, "to the other"));
+    const adapter = {
+      account: me,
+      getComments: async () => ({ items: comments }),
+      submitComment,
+    } as unknown as SourceAdapter;
+    renderThread(adapter, post, { startRepliesFolded: true });
+    await screen.findByText("OP top comment");
+    expect(screen.queryByText("A reply")).toBeNull();
+
+    act(() => {
+      queuedReply(top.id, "to the first", 1);
+      queuedReply(alone.id, "to the other", 2);
+    });
+    expect(screen.getAllByText(PENDING_REPLY_NOTE)).toHaveLength(2);
+    await act(async () => {
+      await drainOutbox(() => adapter);
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(PENDING_REPLY_NOTE)).not.toBeOnTheScreen(),
+    );
+    expect(screen.getByText("to the first")).toBeTruthy();
+    expect(screen.getByText("to the other")).toBeTruthy();
+  });
+
+  it("one queued deep in a branch before the thread was opened opens its way", async () => {
+    queuedReply(child.id, "written yesterday");
+    renderThread(
+      {
+        account: me,
+        getComments: async () => ({ items: comments }),
+      } as unknown as Partial<SourceAdapter>,
+      post,
+      { startRepliesFolded: true },
+    );
+    // Until the comments are in it sits at the top; then where it belongs.
+    await screen.findByText("A reply");
+    expect(screen.getByText("written yesterday")).toBeTruthy();
+    // Folding the branch yourself still puts it away with the rest.
+    fireEvent.press(screen.getByText("OP top comment"));
+    expect(screen.queryByText("written yesterday")).toBeNull();
   });
 
   it("one that may have posted says so, and a tap discards it or sends it again", async () => {
