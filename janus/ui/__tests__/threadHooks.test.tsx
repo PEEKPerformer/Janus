@@ -396,3 +396,77 @@ describe("live mode", () => {
     say.mockRestore();
   });
 });
+
+describe("folded comments", () => {
+  const root = mk(81, "a root");
+  const reply = mk(82, "its reply", "0.81.82");
+  const bot = {
+    ...mk(83, "the rules", "0.83"),
+    author: { ...root.author, username: "AutoModerator" },
+  } as Comment;
+  const open = (
+    opts: { id?: string; getComments?: jest.Mock; bot?: boolean } = {},
+  ) =>
+    renderHook(() =>
+      useThreadComments({
+        post: { ...post, id: `${post.id}-${opts.id ?? "folds"}` as JanusId },
+        adapter: {
+          capabilities: { sorts: { comment: [{ id: "Hot", label: "Hot" }] } },
+          getComments:
+            opts.getComments ??
+            jest.fn(async () => ({ items: [root, reply, bot] })),
+        } as any,
+        defaultSortSetting: "hot",
+        rememberCommunitySort: false,
+        collapseAutoModerator: !!opts.bot,
+        focused: true,
+      }),
+    );
+  const texts = (hook: ReturnType<typeof open>) =>
+    hook.result.current.visible.map(
+      (v) => `${v.comment.body.text}${v.collapsed ? " (folded)" : ""}`,
+    );
+
+  it("stay folded through a refresh and when you come back", async () => {
+    const newer = mk(84, "a newer root", "0.84");
+    const getComments = jest
+      .fn()
+      .mockResolvedValueOnce({ items: [root, reply, bot] })
+      .mockResolvedValue({ items: [newer, root, reply, bot] });
+    const first = open({ getComments });
+    await settle();
+    act(() => first.result.current.toggleCollapsed(root.id));
+    expect(texts(first)).toEqual(["a root (folded)", "the rules"]);
+    act(() => first.result.current.refresh());
+    await settle();
+    expect(texts(first)).toEqual([
+      "a newer root",
+      "a root (folded)",
+      "the rules",
+    ]);
+    first.unmount();
+
+    const again = open({ getComments });
+    await settle();
+    expect(texts(again)).toContain("a root (folded)");
+    act(() => again.result.current.toggleCollapsed(root.id));
+    expect(texts(again)).toContain("its reply");
+    again.unmount();
+    // Another thread has its own.
+    const other = open({ id: "other" });
+    await settle();
+    expect(texts(other)).toEqual(["a root", "its reply", "the rules"]);
+  });
+
+  it("AutoModerator's starts folded, and stays open once you opened it", async () => {
+    const first = open({ bot: true });
+    await settle();
+    expect(texts(first)).toContain("the rules (folded)");
+    act(() => first.result.current.expand([root.id, bot.id]));
+    expect(texts(first)).toContain("the rules");
+    first.unmount();
+    const again = open({ bot: true });
+    await settle();
+    expect(texts(again)).toEqual(["a root", "its reply", "the rules"]);
+  });
+});

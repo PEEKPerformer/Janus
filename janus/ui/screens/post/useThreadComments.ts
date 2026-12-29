@@ -26,6 +26,7 @@ import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { newestAt } from "../../liveThread";
+import { foldedIn, foldsIn, rememberFolds } from "./threadFolds";
 import { useLiveThread } from "./useLiveThread";
 import { toastRefreshFailed } from "./feedback";
 
@@ -45,7 +46,7 @@ function toggled<T>(set: Set<T>, id: T, on: boolean): Set<T> {
 /**
  * The thread's comment data: sort (default + remembered per community), the
  * cache-first fetch, locally-added comments, live mode, the built tree,
- * collapse state, load-more paging, and the AutoModerator auto-collapse.
+ * collapse state (remembered for the session), and load-more paging.
  *
  * Comments are textual and re-read constantly (History / Read Later / watches /
  * scroll-restore all reopen threads). The shared cache (also bulk-warmed by
@@ -292,22 +293,47 @@ export function useThreadComments({
     if (live) closeConversation();
   }, [live, closeConversation]);
 
-  const [collapsed, setCollapsed] = useState<Set<JanusId>>(new Set());
-  const toggleCollapsed = useCallback((id: JanusId) => {
-    setCollapsed((prev) => toggled(prev, id, !prev.has(id)));
+  // What you folded and opened here, kept for the session (threadFolds). How
+  // comments start (AutoModerator's folded) is worked out under it, so a
+  // refresh or a late arrival can't undo a choice.
+  const [folds, setFolds] = useState(() => foldsIn(post.id));
+  const collapsed = useMemo(
+    () => foldedIn(roots, folds, { autoModerator: collapseAutoModerator }),
+    [roots, folds, collapseAutoModerator],
+  );
+  const foldState = useRef({ folds, collapsed });
+  foldState.current = { folds, collapsed };
+  const fold = useCallback(
+    (ids: readonly JanusId[], on: boolean) => {
+      const next = new Map(foldState.current.folds);
+      for (const id of ids) next.set(id, on);
+      foldState.current.folds = next;
+      rememberFolds(post.id, next);
+      setFolds(next);
+    },
+    [post.id],
+  );
+  /** As of the last tap, drawn yet or not. */
+  const isFolded = useCallback((id: JanusId) => {
+    const { folds: chosen, collapsed: shown } = foldState.current;
+    return chosen.get(id) ?? shown.has(id);
   }, []);
-  const setCollapsedFor = useCallback((id: JanusId, on: boolean) => {
-    setCollapsed((prev) => toggled(prev, id, on));
-  }, []);
+  const toggleCollapsed = useCallback(
+    (id: JanusId) => fold([id], !isFolded(id)),
+    [fold, isFolded],
+  );
+  const setCollapsedFor = useCallback(
+    (id: JanusId, on: boolean) => fold([id], on),
+    [fold],
+  );
   /** Expand every id given (a search hit's collapsed ancestors). */
-  const expand = useCallback((ids: string[]) => {
-    setCollapsed((prev) => {
-      if (!ids.some((id) => prev.has(id as JanusId))) return prev;
-      const next = new Set(prev);
-      for (const id of ids) next.delete(id as JanusId);
-      return next;
-    });
-  }, []);
+  const expand = useCallback(
+    (ids: string[]) => {
+      const shut = (ids as JanusId[]).filter(isFolded);
+      if (shut.length) fold(shut, false);
+    },
+    [fold, isFolded],
+  );
 
   // Load-more rows being fetched (spinner) and failed (retry), by key, as in
   // loadedMore.
@@ -377,23 +403,6 @@ export function useThreadComments({
       )),
     [roots, collapsed, loadedMore],
   );
-
-  // Optionally start AutoModerator's top-level comment collapsed — seeded once
-  // per post, so the user can still expand it and it won't re-collapse.
-  const autoModSeeded = useRef<string | null>(null);
-  useEffect(() => {
-    if (!collapseAutoModerator || roots.length === 0) return;
-    if (autoModSeeded.current === post.id) return;
-    autoModSeeded.current = post.id;
-    const botIds = roots
-      .filter(
-        (r) => r.comment.author.username?.toLowerCase() === "automoderator",
-      )
-      .map((r) => r.comment.id);
-    if (botIds.length) {
-      setCollapsed((prev) => new Set([...prev, ...botIds]));
-    }
-  }, [roots, collapseAutoModerator, post.id]);
 
   // Pull-to-refresh, of whichever is on screen: the thread, or one
   // conversation. What's there stays up until the answer comes, and the
