@@ -60,7 +60,7 @@ import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider, showToast } from "./components/Toast";
 import { ReportSheetHost } from "./components/ReportSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
-import { applyAppearance, useSystemScheme } from "./systemScheme";
+import { useAppliedAppearance, useSystemScheme } from "./systemScheme";
 import { releaseSplash } from "./launchSplash";
 import { setImageViewerOpener } from "./imageViewer";
 import { trackScreen } from "../app/analytics";
@@ -295,7 +295,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
   const scheme =
     settings.appearance === "system" ? system : settings.appearance;
   // The keyboard, alerts and sheets iOS draws follow the setting as well.
-  useEffect(() => applyAppearance(settings.appearance), [settings.appearance]);
+  useAppliedAppearance(settings.appearance);
 
   // Only for the pre-ready splash; everything inside ThemeProvider reads
   // useTheme() so OLED black + a custom accent are respected (X10).

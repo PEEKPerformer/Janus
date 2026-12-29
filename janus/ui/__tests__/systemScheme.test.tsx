@@ -1,10 +1,11 @@
 import React from "react";
-import { Appearance, Text } from "react-native";
+import { AppState, Appearance, Text } from "react-native";
 import { act, render, screen } from "@testing-library/react-native";
 
 import {
   __resetAppearance,
   applyAppearance,
+  useAppliedAppearance,
   useSystemScheme,
 } from "../systemScheme";
 
@@ -58,6 +59,35 @@ describe("applyAppearance", () => {
     value = "light";
     applyAppearance("system");
     expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAppliedAppearance", () => {
+  function Applied({ appearance }: { appearance: "dark" | "system" }) {
+    useAppliedAppearance(appearance);
+    return null;
+  }
+
+  it("tells a window iOS made anew while Janus was away", () => {
+    let onChange: (s: string) => void = () => {};
+    const listen = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_type, fn) => {
+        onChange = fn as never;
+        return { remove: () => {} } as never;
+      });
+    value = "light";
+    const r = render(<Applied appearance="dark" />);
+    onChange("background");
+    expect(set.mock.calls).toEqual([["dark"]]);
+    onChange("active");
+    expect(set.mock.calls).toEqual([["dark"], ["dark"]]);
+    // Following iOS, a new window already does that by itself.
+    r.rerender(<Applied appearance="system" />);
+    set.mockClear();
+    onChange("active");
+    expect(set).not.toHaveBeenCalled();
+    listen.mockRestore();
   });
 });
 

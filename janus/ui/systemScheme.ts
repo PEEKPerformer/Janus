@@ -4,7 +4,12 @@
  * drawn by iOS in the window's own scheme, so a forced Light or Dark has to
  * be set on the window too ({@link applyAppearance}).
  */
-import { Appearance as DeviceAppearance, useColorScheme } from "react-native";
+import { useEffect } from "react";
+import {
+  AppState,
+  Appearance as DeviceAppearance,
+  useColorScheme,
+} from "react-native";
 
 import type { Appearance } from "../app/settingsStore";
 
@@ -32,6 +37,21 @@ export function applyAppearance(appearance: Appearance): void {
   if (forced === appearance) return;
   forced = appearance;
   DeviceAppearance.setColorScheme(appearance);
+}
+
+/**
+ * {@link applyAppearance}, kept up: iOS can throw the window away while
+ * Janus is in the background, and the one it makes on return
+ * (plugins/SceneDelegate.swift) follows iOS until it's told again.
+ */
+export function useAppliedAppearance(appearance: Appearance): void {
+  useEffect(() => {
+    applyAppearance(appearance);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active" && forced) DeviceAppearance.setColorScheme(forced);
+    });
+    return () => sub.remove();
+  }, [appearance]);
 }
 
 /**
