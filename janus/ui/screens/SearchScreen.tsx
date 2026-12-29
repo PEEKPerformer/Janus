@@ -501,6 +501,8 @@ export function SearchScreen({ navigation, route }: Props) {
       ) : null}
     </>
   );
+  // "Keep looking" is at work, or came to nothing: the footer says which.
+  const lookingOn = found.loadingMore || !!found.loadMoreError;
   const empty = showTrending ? (
     <EmptyView
       title="Nothing trending right now"
@@ -525,7 +527,7 @@ export function SearchScreen({ navigation, route }: Props) {
       detail="Your settings left out all of it."
       icon="eye-off-outline"
       action={
-        found.atEnd
+        found.atEnd || found.waiting.length > 0 || lookingOn
           ? undefined
           : { label: "Keep looking", onPress: found.loadMoreNow }
       }
@@ -537,8 +539,9 @@ export function SearchScreen({ navigation, route }: Props) {
       icon="search-outline"
     />
   );
+  const footed = rows.length > 0 || (posts.hidden > 0 && lookingOn);
   const footer =
-    !typed || onCommunities || rows.length === 0 ? null : found.atEnd ? (
+    !typed || onCommunities || !footed ? null : found.atEnd ? (
       <JText
         variant="meta"
         tone="tertiary"

@@ -532,6 +532,50 @@ describe("SearchScreen", () => {
     expect(screen.getByText(`Mute ${posts[0].community.handle}`)).toBeTruthy();
   });
 
+  it("Keep looking shows it's at work, and offers a retry when it fails", async () => {
+    const found = (id: string, title: string) => ({
+      ...posts[0],
+      id,
+      dedupKey: id,
+      title,
+    });
+    const pages: { ok: (p: any) => void; fail: (e: Error) => void }[] = [];
+    const search = jest.fn((_q: string, _k: string, page: any) =>
+      page.cursor
+        ? new Promise((ok, fail) => pages.push({ ok, fail }))
+        : Promise.resolve({
+            items: [found("h", "Spoilers ahead")],
+            nextCursor: "more",
+          }),
+    );
+    renderWithAdapters(
+      <SettingsProvider
+        initial={{
+          ...DEFAULT_SETTINGS,
+          filters: { ...DEFAULT_SETTINGS.filters, keywords: ["spoilers"] },
+        }}
+      >
+        <SearchScreen {...props} />
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({ lemmy: { search } as any }),
+        initialScope: "lemmy",
+      },
+    );
+    fireEvent.changeText(screen.getByTestId("search-input"), "cats");
+    fireEvent.press(await screen.findByText("Keep looking"));
+    await settle();
+    expect(screen.getByTestId("feed-footer-loading")).toBeTruthy();
+    expect(screen.queryByText("Keep looking")).toBeNull();
+    await act(async () => pages[0].fail(new Error("down")));
+    fireEvent.press(screen.getByTestId("feed-footer-retry"));
+    await settle();
+    expect(screen.getByTestId("feed-footer-loading")).toBeTruthy();
+    await act(async () => pages[1].ok({ items: [found("p", "Cats at last")] }));
+    expect(screen.getByText("Cats at last")).toBeTruthy();
+    expect(screen.queryByText("Everything found is hidden")).toBeNull();
+  });
+
   it("shows trending communities in the Communities tab before typing", async () => {
     const community: any = {
       id: "lemmy:lemmy.world:community:7",
