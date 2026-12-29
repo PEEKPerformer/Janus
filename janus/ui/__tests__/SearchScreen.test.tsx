@@ -380,6 +380,45 @@ describe("SearchScreen", () => {
     expect(order()).toEqual(["linuxfans", "r/linux"]);
   });
 
+  it("asking again after a failure is searching, not 'No results'", async () => {
+    let answer: (v: { items: any[] }) => void = () => {};
+    const failsOnce = () =>
+      jest
+        .fn()
+        .mockRejectedValueOnce(new Error("down"))
+        .mockImplementation(() => new Promise((r) => (answer = r)));
+    // People: Lemmy finds nobody and Reddit fails, so only Reddit is asked.
+    const search = failsOnce();
+    renderWithAdapters(<SearchScreen {...props} />, {
+      adapters: makeAdapters({
+        reddit: { search } as any,
+        lemmy: {
+          searchCommunities: failsOnce(),
+          search: async () => ({ items: [] }),
+        } as any,
+      }),
+      initialScope: "all",
+    });
+    const input = screen.getByTestId("search-input");
+    fireEvent.press(screen.getByRole("tab", { name: "People" }));
+    fireEvent.changeText(input, "cats");
+    expect(await screen.findByText("No results")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Searching…")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
+    await act(async () => answer({ items: [] }));
+    expect(screen.getByText("No results")).toBeTruthy();
+
+    // Communities: nobody answered.
+    fireEvent.press(screen.getByRole("tab", { name: "Communities" }));
+    expect(await screen.findByText("Couldn't search")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Searching…")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
+    await act(async () => answer({ items: [techCommunity] }));
+    expect(screen.getByText("technology")).toBeTruthy();
+  });
+
   it("remembers what you searched for, and searches it again on a tap", async () => {
     const search = jest.fn(async () => ({ items: posts }));
     const adapters = makeAdapters({ lemmy: { search } });

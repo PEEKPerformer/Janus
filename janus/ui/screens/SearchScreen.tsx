@@ -851,7 +851,8 @@ export function SearchScreen({ navigation, route }: Props) {
           }
           onRetry={retry}
         />
-      ) : busy && !answered && !stale ? (
+      ) : busy && rows.length === 0 && (!answered || posts.hidden === 0) ? (
+        // Asking again (Retry) too: "No results" isn't known yet.
         <LoadingView label="Searching…" />
       ) : (
         <View style={[styles.fill, stale && styles.stale]}>
