@@ -242,7 +242,7 @@ describe("InboxScreen", () => {
     });
     renderWithAdapters(<InboxScreen {...props} />, { adapters });
     await screen.findByText("notification 1");
-    expect(screen.getByText("replied to your comment")).toBeTruthy();
+    expect(screen.getByText("replied to you")).toBeTruthy();
     expect(screen.getByText("mentioned you")).toBeTruthy();
     expect(
       screen.getByLabelText(/^bob replied to your comment, unread,/),

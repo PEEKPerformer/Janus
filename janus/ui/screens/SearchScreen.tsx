@@ -538,7 +538,9 @@ export function SearchScreen({ navigation, route }: Props) {
       hint={
         scope === "users"
           ? "Find people across your sources."
-          : "Search for posts across your selected sources."
+          : inCommunity
+            ? `Search for posts in ${inCommunity.handle}.`
+            : "Search for posts across your selected sources."
       }
       onSearch={searchFor}
       onForget={(text) => setRecents(forgetSearch(text))}

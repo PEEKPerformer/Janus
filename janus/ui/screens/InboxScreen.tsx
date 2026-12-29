@@ -751,6 +751,8 @@ export function InboxScreen({ navigation }: Props) {
     const target = notificationTarget(item);
     const tappable = item.kind === "privateMessage" || target !== null;
     const who = item.author?.handle ?? "Someone";
+    // Spoken in full. The row shortens the commonest one: name, server and
+    // time share its line, and "your comment" was what got cut off.
     const kindLabel = KIND_LABEL[item.kind] ?? "notification";
     // A18: what the row shows — who/what, subject, the excerpt, where and
     // when (spoken, not "5m"), and unread state.
@@ -824,7 +826,7 @@ export function InboxScreen({ navigation }: Props) {
               >
                 {who}{" "}
                 <JText variant="meta" tone="secondary">
-                  {kindLabel}
+                  {item.kind === "commentReply" ? "replied to you" : kindLabel}
                 </JText>
               </JText>
               <SourcePill

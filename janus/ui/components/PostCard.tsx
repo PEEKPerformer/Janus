@@ -65,7 +65,7 @@ import { markSeen } from "../../app/seenPosts";
 /** Compact layout thumbnail edge (pt). */
 const COMPACT_THUMB = 60;
 /** How far a read post's picture steps back (its text goes grey instead). */
-const READ_MEDIA_OPACITY = 0.55;
+const READ_MEDIA_OPACITY = 0.7;
 
 function clampRatio(r?: number): number {
   if (!r || !Number.isFinite(r)) return 1.6;

@@ -848,6 +848,9 @@ export function ComposeScreen({ route, navigation }: Props) {
       headerRight: () => (
         <Button
           title={editing ? "Save" : "Post"}
+          // iOS 26 draws a glass capsule around a bar button: a filled
+          // button inside it read as two buttons.
+          variant="ghost"
           size="sm"
           accessibilityLabel={editing ? "Save" : "Post"}
           loading={submitting}
