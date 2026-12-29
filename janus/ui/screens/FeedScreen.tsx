@@ -337,6 +337,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   const promo = usePromoSlot({
     caps,
     scope: feedScope,
+    oneCommunity: !!community || !!multi,
     approvalReady: approval.approvalReady,
     galleryOfferVisible: galleryOffer.visible,
     redditIsGuest: adapters.reddit.account.isGuest,

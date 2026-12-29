@@ -50,6 +50,8 @@ export type PromoId =
   | "tip";
 
 export interface PromoInputs {
+  /** The root feed is showing a single community, opened from the drawer. */
+  oneCommunity?: boolean;
   /** A pushed Community screen (promos other than the gallery offer are root-only). */
   isCommunityRoute: boolean;
   /** The root feed's current scope. */
@@ -131,7 +133,9 @@ export function tipEligible(i: PromoInputs): boolean {
 export function pickPromo(i: PromoInputs): PromoId | null {
   if (i.approvalReady && !i.isCommunityRoute) return "approval";
   if (i.galleryOfferVisible) return "gallery";
-  if (addRedditPromoEligible(i)) return "addReddit";
+  // About the mixed feed: over one community, or a Hacker News list, "Add
+  // Reddit to this feed" isn't true.
+  if (!i.oneCommunity && addRedditPromoEligible(i)) return "addReddit";
   if (finishSetupPromoEligible(i)) return "finishSetup";
   if (aiHeroEligible(i)) return "aiHero";
   if (tipEligible(i)) return "tip";

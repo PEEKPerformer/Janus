@@ -59,6 +59,7 @@ export function useApprovalReminder(caps: FeedRouteCaps): {
 export function usePromoSlot({
   caps,
   scope,
+  oneCommunity,
   approvalReady,
   galleryOfferVisible,
   redditIsGuest,
@@ -67,6 +68,8 @@ export function usePromoSlot({
 }: {
   caps: FeedRouteCaps;
   scope: FeedScopeId;
+  /** A single community (or a multireddit) is open in the root feed. */
+  oneCommunity?: boolean;
   approvalReady: boolean;
   galleryOfferVisible: boolean;
   redditIsGuest: boolean;
@@ -86,6 +89,7 @@ export function usePromoSlot({
     kind: pickPromo({
       isCommunityRoute: !caps.rootPromos,
       scope,
+      oneCommunity,
       approvalReady,
       galleryOfferVisible,
       redditIsGuest,

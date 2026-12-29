@@ -96,6 +96,10 @@ describe("pickPromo", () => {
     expect(
       pickPromo(inputs({ redditIsGuest: true, isCommunityRoute: true })),
     ).toBeNull();
+    // One community (or a Hacker News list) opened in the root feed.
+    expect(
+      pickPromo(inputs({ redditIsGuest: true, oneCommunity: true })),
+    ).toBeNull();
   });
 
   it("existing (legacy) guests see Add Reddit too", () => {
