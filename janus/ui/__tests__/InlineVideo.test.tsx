@@ -6,7 +6,7 @@ import { InlineVideo } from "../components/InlineVideo";
 import { PostCard } from "../components/PostCard";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
-import { ListStageContext, useListStage } from "../mediaStage";
+import { useListStage } from "../mediaStage";
 import type { Post } from "../../core/model";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -239,15 +239,11 @@ describe("InlineVideo audio (feed clips never fight the user's music)", () => {
       children: React.ReactNode;
     }) => {
       stage = useListStage(data, (d) => d.id);
-      return (
-        <ListStageContext.Provider value={stage}>
-          {children}
-        </ListStageContext.Provider>
-      );
+      return <>{children}</>;
     };
     const report = (...ids: string[]) =>
       act(() =>
-        stage.pairs[0].onViewableItemsChanged({
+        stage[0].onViewableItemsChanged({
           viewableItems: ids.map((id) => ({ item: { id } })) as never,
         }),
       );
@@ -273,6 +269,20 @@ describe("InlineVideo audio (feed clips never fight the user's music)", () => {
       report("a", "b");
       expect(gif.play).toHaveBeenCalled();
       expect(video.play).not.toHaveBeenCalled();
+    });
+
+    it("a list under another screen has no say over the one in front", () => {
+      // The same post, scrolled off in the feed a community was opened from.
+      const { nav, go } = fakeNavigation();
+      render(
+        <NavigationContext.Provider value={nav}>
+          <List data={rows}>{null}</List>
+        </NavigationContext.Provider>,
+      );
+      report("b");
+      go("blur");
+      render(<InlineVideo uri="https://v/a.mp4" itemId="a" gif />);
+      expect(last().pause).not.toHaveBeenCalled();
     });
 
     it("new rows aren't judged by the last report (a refresh in place)", () => {

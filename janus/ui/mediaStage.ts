@@ -1,10 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { NavigationContext } from "@react-navigation/native";
 import type { ViewToken } from "@shopify/flash-list";
 
@@ -35,19 +29,33 @@ export function useMediaFocused(): boolean {
   return useScreenFocused(useContext(NavigationContext) ?? NO_NAVIGATION);
 }
 
-/** What a clip asks of the list around it. */
-interface RowStage {
-  /** Has the list said this row is off screen? */
-  isOff(id: string): boolean;
-  subscribe(fn: () => void): () => void;
+/** What one mounted list last said about its rows. */
+interface Stage {
+  /** Rows on screen; null until it says (or since its rows changed). */
+  visible: ReadonlySet<string> | null;
+  /**
+   * Only the list in front is asked. A feed under a community may hold the
+   * same post, scrolled somewhere else entirely.
+   */
+  focused: boolean;
 }
 
-export interface ListStage<T> extends RowStage {
-  /** For the list's `viewabilityConfigCallbackPairs` (stable). */
-  pairs: {
-    viewabilityConfig: typeof STAGE_VIEWABILITY;
-    onViewableItemsChanged: (e: { viewableItems: ViewToken<T>[] }) => void;
-  }[];
+const stages = new Set<Stage>();
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((fn) => fn());
+
+function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** Has the list in front said this row is off screen? */
+function isOffScreen(id: string): boolean {
+  for (const s of stages)
+    if (s.focused && s.visible && !s.visible.has(id)) return true;
+  return false;
 }
 
 /**
@@ -59,62 +67,57 @@ const STAGE_VIEWABILITY = {
   minimumViewTime: 100,
 };
 
-export const ListStageContext = createContext<RowStage | null>(null);
-
 /**
- * One list's stage. Wrap the list in `ListStageContext.Provider` and pass it
- * `stage.pairs`. `data` changing forgets the last report: the list only speaks
- * up when the visible *positions* change, and other posts may sit there now.
+ * Report this list's rows: pass the (stable) result to its
+ * `viewabilityConfigCallbackPairs`. `data` changing forgets the last report:
+ * the list only speaks up when the visible *positions* change, and other
+ * posts may sit there now.
  */
 export function useListStage<T>(
   data: readonly T[],
   keyOf: (item: T) => string,
-): ListStage<T> {
-  const ref = useRef<(ListStage<T> & { reset: () => void }) | null>(null);
-  if (!ref.current) {
-    let visible: ReadonlySet<string> | null = null;
-    const listeners = new Set<() => void>();
-    const set = (next: ReadonlySet<string> | null) => {
-      visible = next;
-      listeners.forEach((fn) => fn());
-    };
-    ref.current = {
-      isOff: (id) => visible !== null && !visible.has(id),
-      subscribe: (fn) => {
-        listeners.add(fn);
-        return () => {
-          listeners.delete(fn);
-        };
+): {
+  viewabilityConfig: typeof STAGE_VIEWABILITY;
+  onViewableItemsChanged: (e: { viewableItems: ViewToken<T>[] }) => void;
+}[] {
+  const focused = useMediaFocused();
+  const stage = useRef<Stage>({ visible: null, focused }).current;
+  const pairs = useRef([
+    {
+      viewabilityConfig: STAGE_VIEWABILITY,
+      onViewableItemsChanged: (e: { viewableItems: ViewToken<T>[] }) => {
+        stage.visible = new Set(
+          e.viewableItems
+            .filter((v) => v.item != null)
+            .map((v) => keyOf(v.item)),
+        );
+        changed();
       },
-      reset: () => set(null),
-      pairs: [
-        {
-          viewabilityConfig: STAGE_VIEWABILITY,
-          onViewableItemsChanged: ({ viewableItems }) =>
-            set(
-              new Set(
-                viewableItems
-                  .filter((v) => v.item != null)
-                  .map((v) => keyOf(v.item)),
-              ),
-            ),
-        },
-      ],
+    },
+  ]).current;
+  useEffect(() => {
+    stages.add(stage);
+    return () => {
+      stages.delete(stage);
+      changed();
     };
-  }
-  const stage = ref.current;
-  useEffect(() => stage.reset(), [data, stage]);
-  return stage;
+  }, [stage]);
+  useEffect(() => {
+    stage.focused = focused;
+    changed();
+  }, [stage, focused]);
+  useEffect(() => {
+    stage.visible = null;
+    changed();
+  }, [stage, data]);
+  return pairs;
 }
-
-const noList = () => () => {};
 
 /** May the clip in row `id` play? (`id` omitted: not in a list.) */
 export function useOnStage(id?: string): boolean {
   const focused = useMediaFocused();
-  const list = useContext(ListStageContext);
-  const read = () => !!id && !!list?.isOff(id);
-  const off = useSyncExternalStore(list?.subscribe ?? noList, read, read);
+  const read = () => !!id && isOffScreen(id);
+  const off = useSyncExternalStore(subscribe, read, read);
   return focused && !off;
 }
 

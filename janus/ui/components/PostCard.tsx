@@ -38,12 +38,12 @@ import { AiLensChip } from "./AiLensChip";
 import { a11yActionProps } from "../a11y";
 import { usePaneWidth } from "../layout";
 import { Markdown } from "./Markdown";
+import { imageDetails, type ImageDetails } from "../imageViewer";
 import { InlineVideo } from "./InlineVideo";
 import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, isHttpUrl, hostname } from "../links";
-import { imageDetails, type ImageDetails } from "../imageViewer";
 import { getVisit } from "../../app/threadVisits";
 
 /** Compact layout thumbnail edge (pt). */

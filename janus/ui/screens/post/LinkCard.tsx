@@ -5,12 +5,12 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Post } from "../../../core/model";
 import { spacing, useTheme } from "../../theme";
 import { hostname, isHttpUrl, openExternal } from "../../links";
+import { JText } from "../../components/JText";
+import { showLinkMenu } from "../../components/Markdown";
 import { gridSource, targetPixels } from "../../mediaSize";
 import { usePackImage } from "../../usePackImage";
 import { useOffline } from "../../hooks";
 import { isPackedPost } from "../../../app/offlinePack";
-import { JText } from "../../components/JText";
-import { showLinkMenu } from "../../components/Markdown";
 
 /** Preview thumbnail edge (pt). */
 const THUMB = 72;

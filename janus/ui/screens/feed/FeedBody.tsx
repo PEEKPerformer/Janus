@@ -9,6 +9,7 @@ import { FlashList } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
+import { useListStage } from "../../mediaStage";
 import { announce } from "../../a11y";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
@@ -33,7 +34,6 @@ import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
 import { NewPostsPill } from "./NewPostsPill";
 import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
-import { ListStageContext, useListStage } from "../../mediaStage";
 import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
 
@@ -312,15 +312,15 @@ export function FeedList({
   // A single column on a wide window keeps a readable width (I7); a split
   // feed column is narrower than that already.
   const readable = useReadableInsets();
+  // Clips pause when their card scrolls away (ui/mediaStage.ts).
+  const stage = useListStage(rows.entries, (e: FeedEntry) => e.post.id);
   // "Your Janus": distance scrolled + posts that actually came into view.
   const odometer = useScrollOdometer("feed", onScroll);
   const countSeen = useViewableCounter<FeedEntry>(
     (e) => e.post.id,
     (e) => notePostsSeen(e.post.source),
   );
-  // Clips pause when their card scrolls away (ui/mediaStage.ts).
-  const stage = useListStage(rows.entries, (e: FeedEntry) => e.post.id);
-  const list = (
+  return (
     <FlashList
       data={rows.entries}
       keyExtractor={(e) => e.post.id}
@@ -347,6 +347,7 @@ export function FeedList({
         );
       }}
       extraData={rows.extraData}
+      viewabilityConfigCallbackPairs={stage}
       // FlashList v2 keeps the visible content anchored by default (a
       // chat-list behavior). In a feed it can strand a phantom offset
       // between rows when an early card grows during mount (image/companion
@@ -360,7 +361,6 @@ export function FeedList({
       scrollEventThrottle={odometer.scrollEventThrottle}
       viewabilityConfig={SEEN_VIEWABILITY}
       onViewableItemsChanged={({ viewableItems }) => countSeen(viewableItems)}
-      viewabilityConfigCallbackPairs={stage.pairs}
       refreshing={feed.refreshing}
       onRefresh={feed.refresh}
       contentContainerStyle={{
@@ -370,9 +370,6 @@ export function FeedList({
       }}
       ListFooterComponent={footer}
     />
-  );
-  return (
-    <ListStageContext.Provider value={stage}>{list}</ListStageContext.Provider>
   );
 }
 

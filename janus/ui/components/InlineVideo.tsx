@@ -168,18 +168,18 @@ export function InlineVideo({
 /** The mounted player — only ever rendered while watching. */
 function ActiveVideo({
   uri,
-  fallbackUri,
-  poster,
   muted = false,
   gif = false,
   itemId,
+  fallbackUri,
+  poster,
 }: {
   uri: string;
-  fallbackUri?: string;
-  poster?: string;
   muted?: boolean;
   gif?: boolean;
   itemId?: string;
+  fallbackUri?: string;
+  poster?: string;
 }) {
   const silent = muted || gif;
   const player = useVideoPlayer(videoSource(uri), (p) => {
