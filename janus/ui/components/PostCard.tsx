@@ -152,6 +152,9 @@ export const PostCard = React.memo(function PostCard({
   // Your vote and save, wherever you made them (the thread, the Reel, a swipe).
   const post = useViewerPost(given);
   const read = useIsSeen(given.id) && dimRead;
+  // Everything tappable inside the card takes the touch from it, so each has
+  // to open the menu itself: holding a picture used to open the picture.
+  const hold = { onLongPress, delayLongPress: 300 };
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
   // Reactive: a memoized card already on screen re-picks its source when
@@ -174,6 +177,7 @@ export const PostCard = React.memo(function PostCard({
     companionCount > 0 && onOpenMerged ? (
       <Pressable
         onPress={onOpenMerged}
+        {...hold}
         accessibilityRole="button"
         accessibilityLabel={`Also discussed in ${companionCount} other ${
           companionCount === 1 ? "community" : "communities"
@@ -304,20 +308,20 @@ export const PostCard = React.memo(function PostCard({
   // clicks through to the LINK (even when it has a preview image); an image-only
   // post opens the in-app image viewer. Distinct from tapping the card body,
   // but it still counts as reading the post.
-  const openLink = (url: string) => {
-    markSeen(post.id);
-    void openExternal(url);
-  };
   const openThumb = () => {
+    markSeen(post.id);
     if (isVideo) {
       onPress();
     } else if (isLinkPost) {
-      openLink(externalUrl!);
+      void openExternal(externalUrl!);
     } else if (galleryImages.length) {
-      markSeen(post.id);
       if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
     }
+  };
+  const followLink = (url: string) => {
+    markSeen(post.id);
+    void openExternal(url);
   };
   const openCrossPost = () => {
     if (!crossPost || !onOpenPost) return onPress();
@@ -452,8 +456,9 @@ export const PostCard = React.memo(function PostCard({
         onOpenCommunity?.(post.community);
         break;
       case "media":
+        markSeen(post.id);
         if (!isVideo && !isLinkPost && !galleryImages.length && link)
-          openLink(link.url);
+          void openExternal(link.url);
         else openThumb();
         break;
       case "merged":
@@ -532,6 +537,7 @@ export const PostCard = React.memo(function PostCard({
         onPress={
           onOpenCommunity ? () => onOpenCommunity(post.community) : undefined
         }
+        {...hold}
         disabled={!onOpenCommunity}
         hitSlop={6}
         style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
@@ -684,13 +690,7 @@ export const PostCard = React.memo(function PostCard({
   if (compact) {
     const thumbUri = compactThumbUri;
     return (
-      <Pressable
-        onPress={onPress}
-        onLongPress={onLongPress}
-        delayLongPress={300}
-        {...cardA11y}
-        style={cardStyle}
-      >
+      <Pressable onPress={onPress} {...hold} {...cardA11y} style={cardStyle}>
         <View style={styles.compactRow}>
           <View style={styles.compactMain}>
             {header}
@@ -707,6 +707,7 @@ export const PostCard = React.memo(function PostCard({
           {thumbUri ? (
             <Pressable
               onPress={openThumb}
+              {...hold}
               accessibilityRole={isLinkPost ? "link" : "imagebutton"}
               accessibilityLabel={thumbA11y}
               style={[styles.compactThumbWrap, readMedia]}
@@ -770,8 +771,9 @@ export const PostCard = React.memo(function PostCard({
             </Pressable>
           ) : link ? (
             <Pressable
-              onPress={() => openLink(link.url)}
+              onPress={() => followLink(link.url)}
               accessibilityRole="link"
+              {...hold}
               accessibilityLabel={`Open link: ${hostname(link.url)}`}
               style={[
                 styles.compactThumb,
@@ -797,13 +799,7 @@ export const PostCard = React.memo(function PostCard({
 
   // --- Comfortable: full-width media, generous spacing.
   return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
-      delayLongPress={300}
-      {...cardA11y}
-      style={cardStyle}
-    >
+    <Pressable onPress={onPress} {...hold} {...cardA11y} style={cardStyle}>
       {header}
 
       <Text
@@ -838,6 +834,8 @@ export const PostCard = React.memo(function PostCard({
             aspectRatio={clampRatio(video?.aspectRatio)}
             obscured={obscured}
             obscureLabel={obscureLabel}
+            onStart={() => markSeen(post.id)}
+            onLongPress={onLongPress}
             autoplay={settings.autoplayVideo}
             gif={!!video?.isGif}
           />
@@ -845,6 +843,7 @@ export const PostCard = React.memo(function PostCard({
       ) : imageUri ? (
         <Pressable
           onPress={openThumb}
+          {...hold}
           accessibilityRole={isLinkPost ? "link" : "imagebutton"}
           accessibilityLabel={post.isNSFW ? `${thumbA11y}, NSFW` : thumbA11y}
           style={[{ marginTop: t.spacing.md }, readMedia]}
@@ -908,8 +907,9 @@ export const PostCard = React.memo(function PostCard({
         </Pressable>
       ) : link ? (
         <Pressable
-          onPress={() => openLink(link.url)}
+          onPress={() => followLink(link.url)}
           accessibilityRole="link"
+          {...hold}
           accessibilityLabel={`Open link: ${post.openGraph?.title ?? hostname(link.url)}`}
           style={[
             styles.linkChip,
@@ -985,7 +985,11 @@ export const PostCard = React.memo(function PostCard({
       ) : null}
 
       {crossPost ? (
-        <CrosspostCard post={crossPost} onPress={openCrossPost} />
+        <CrosspostCard
+          post={crossPost}
+          onPress={openCrossPost}
+          onLongPress={onLongPress}
+        />
       ) : null}
 
       {companionsBar}

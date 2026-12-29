@@ -22,9 +22,12 @@ import type { Post } from "../../core/model";
 export function CrosspostCard({
   post,
   onPress,
+  onLongPress,
 }: {
   post: Post;
   onPress?: () => void;
+  /** The outer card's menu (this one takes the touch). */
+  onLongPress?: () => void;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
@@ -45,6 +48,8 @@ export function CrosspostCard({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
       accessibilityRole="button"
       accessibilityLabel={`Crossposted from ${post.community.handle}${
         post.isNSFW ? ", NSFW" : post.isSpoiler ? ", spoiler" : ""

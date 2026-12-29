@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { PostCard } from "../components/PostCard";
+import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
 import * as links from "../links";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
@@ -251,6 +252,63 @@ describe("PostCard", () => {
       expect(onLongPress).toHaveBeenCalledTimes(1);
       view.unmount();
     }
+  });
+
+  it("holding a picture, link, video or crosspost opens the menu too", () => {
+    const video = {
+      ...imagePost,
+      media: [
+        {
+          kind: "video" as const,
+          url: "https://v.redd.it/abc/DASH_720.mp4",
+          thumbnailUrl: "https://i.redd.it/abc.jpg",
+          isNSFW: false,
+        },
+      ],
+    };
+    const crosspost = {
+      ...imagePost,
+      media: [],
+      ext: { source: "reddit", crossPost: linkPost },
+    } as unknown as Post;
+    const cases: [Post, RegExp, boolean][] = [
+      [imagePost, /^View image/, true],
+      [imagePost, /^View image/, false],
+      [linkPost, /^Open link/, true],
+      [linkPost, /^Open link/, false],
+      [video, /^Play video/, false],
+      [crosspost, /^Crossposted from/, false],
+    ];
+    for (const [post, inner, compact] of cases) {
+      const onLongPress = jest.fn();
+      const view = render(
+        <PostCard
+          post={post}
+          onPress={() => {}}
+          onLongPress={onLongPress}
+          compact={compact}
+        />,
+      );
+      fireEvent(screen.getByLabelText(inner), "longPress");
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  });
+
+  it("starting its video counts as reading the post", () => {
+    const video = {
+      ...imagePost,
+      media: [
+        {
+          kind: "video" as const,
+          url: "https://v.redd.it/abc/DASH_720.mp4",
+          isNSFW: false,
+        },
+      ],
+    };
+    render(<PostCard post={video} onPress={() => {}} />);
+    fireEvent.press(screen.getByLabelText("Play video"));
+    expect(isSeen(video.id)).toBe(true);
   });
 
   it("shows your vote: score label and VoiceOver state", () => {
