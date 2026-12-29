@@ -320,6 +320,37 @@ describe("Muted & Filtered", () => {
     expect(current.filters.mutedLabels).toEqual({});
   });
 
+  it("mutes a community picked from a list", async () => {
+    const pics = {
+      id: "reddit:www.reddit.com:community:pics",
+      source: "reddit",
+      instance: "www.reddit.com",
+      name: "pics",
+      handle: "r/pics",
+    } as unknown as Community;
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({
+        reddit: {
+          account: {
+            id: "reddit:www.reddit.com:user:me" as never,
+            source: "reddit",
+            instance: "www.reddit.com",
+            username: "me",
+            isGuest: false,
+          },
+          getSubscriptions: async () => [pics],
+        },
+      }),
+    );
+    await renderPage(<FiltersPage navigation={nav} />, { manager });
+    fireEvent.press(screen.getByLabelText("Mute a community…"));
+    fireEvent.press(await screen.findByText("r/pics"));
+    await act(async () => {});
+    expect(current.filters.mutedCommunities).toEqual([pics.id]);
+    expect(current.filters.mutedLabels).toEqual({ [pics.id]: "r/pics" });
+    expect(screen.queryByText("Mute a community")).toBeNull();
+  });
+
   it("lists who you blocked from Janus, with a way back", async () => {
     const account = {
       id: "lemmy:lemmy.world:user:7" as never,
