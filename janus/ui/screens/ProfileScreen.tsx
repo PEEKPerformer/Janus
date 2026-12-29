@@ -173,9 +173,9 @@ export function ProfileScreen({ route, navigation }: Props) {
   const adapter = adapterForEntity({ source, instance });
 
   const [tab, setTab] = useState<Tab>("overview");
-  const ownList = tab in OWN_LISTS ? (tab as OwnPostList) : null;
-  // What the public can list of anybody: all a hidden history can recover.
-  const kind = ownList ? "overview" : (tab as UserContentKind);
+  const listTab = tab in OWN_LISTS ? (tab as OwnPostList) : null;
+  // What anybody's profile lists, which is all an archive can recover.
+  const kind = listTab ? "overview" : (tab as UserContentKind);
 
   // Saved categories — a local, cross-network overlay on the saved tab
   // (RES-style folders over Reddit's and Lemmy's flat saved lists).
@@ -228,6 +228,9 @@ export function ProfileScreen({ route, navigation }: Props) {
   // state, and Saved is only ever your own), then revalidate.
   const viewerIds = adapter.account.isGuest ? [] : [adapter.account.id];
   const ownProfile = !adapter.account.isGuest && adapter.account.id === userId;
+  // The lists are the signed-in account's whoever's profile this is: switch
+  // accounts with one open, and it mustn't show the other's as theirs.
+  const ownList = ownProfile ? listTab : null;
   const user = useCachedAsync<User>(
     PROFILE_CACHE,
     profileUserKey(viewerIds, userId),
@@ -257,12 +260,12 @@ export function ProfileScreen({ route, navigation }: Props) {
         : ownList && adapter.getOwnPosts
           ? adapter.getOwnPosts(ownList, page)
           : adapter.getUserContent(userId, kind, page),
-    [userId, tab, savedFromPack],
+    [userId, tab, ownList, savedFromPack],
     undefined,
     {
       cache: PROFILE_CACHE,
       key:
-        savedFromPack || ((tab === "saved" || ownList) && !ownProfile)
+        savedFromPack || ((tab === "saved" || listTab) && !ownProfile)
           ? null
           : profileTabKey(viewerIds, userId, tab),
       freshMs: PROFILE_FRESH_MS,

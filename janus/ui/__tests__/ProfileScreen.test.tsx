@@ -234,6 +234,33 @@ describe("ProfileScreen", () => {
     expect(screen.queryByText("History is private")).toBeNull();
     unmount();
 
+    // Another account signs in with one open: these aren't alice's any more.
+    const adapters = makeAdapters({ reddit });
+    const getUserContent = jest.fn(async () => ({ items: [] }));
+    adapters.reddit.getUserContent = getUserContent as never;
+    const switched = renderWithAdapters(<ProfileScreen {...redditProps} />, {
+      adapters,
+      initialSource: "reddit",
+    });
+    fireEvent.press(await screen.findByLabelText("Upvoted"));
+    await screen.findByText("A local image post");
+    getOwnPosts.mockClear();
+    getUserContent.mockClear();
+    (adapters.reddit as { account: unknown }).account = {
+      ...account,
+      id: userId,
+    };
+    fireEvent.press(screen.getByLabelText("Hidden"));
+    await waitFor(() =>
+      expect(getUserContent).toHaveBeenCalledWith(
+        me,
+        "overview",
+        expect.anything(),
+      ),
+    );
+    expect(getOwnPosts).not.toHaveBeenCalled();
+    switched.unmount();
+
     // Somebody else's are private, and never offered.
     renderWithAdapters(<ProfileScreen {...redditProps} />, {
       adapters: makeAdapters({
