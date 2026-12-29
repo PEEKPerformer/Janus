@@ -207,14 +207,13 @@ export function FeedScreen({ navigation, route }: FeedProps) {
 
   const follow = useCommunityFollow(community, communityAdapter);
   const allowDownvote = useDownvotePermissions(activePool, poolKey);
-  const { seenReady, seriesVersion, bumpSeriesVersion } = useFeedLocalStores();
+  const { seenReady } = useFeedLocalStores();
   const flair = useFlairFilter(community, feed.items);
   const series = useFollowedSeries({
     community,
     communityAdapter,
     adapterForEntity,
     items: feed.items,
-    seriesVersion,
     openPost,
   });
   // Client-side filters (mutes, keywords, NSFW, hide-seen, flair), then the
@@ -259,7 +258,6 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     muteCommunity: mutes.muteCommunity,
     muteUser: mutes.muteUser,
     openMultiPicker: multiPicker.openMultiPicker,
-    onSeriesChanged: bumpSeriesVersion,
     allowDownvote,
     openAuthor: (p) =>
       navigation.navigate("Profile", {

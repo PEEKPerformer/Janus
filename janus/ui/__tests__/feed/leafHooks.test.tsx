@@ -7,6 +7,7 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { useCommunityFollow } from "../../screens/feed/useCommunityFollow";
 import { useDownvotePermissions } from "../../screens/feed/useDownvotePermissions";
 import { useFlairFilter } from "../../screens/feed/useFlairFilter";
+import { useFollowedSeries } from "../../screens/feed/useFollowedSeries";
 import { useMuteActions } from "../../screens/feed/useMuteActions";
 import { useMultiredditPicker } from "../../screens/feed/useMultiredditPicker";
 import { useOutboxDrain } from "../../screens/feed/useOutboxDrain";
@@ -17,6 +18,14 @@ import {
 import { makeMockAdapter } from "../testUtils";
 import { rememberCommunity } from "../../../app/communityAbout";
 import { COMMUNITY_ABOUT_CACHE } from "../../../app/contentCaches";
+import {
+  __resetThreadSeries,
+  followSeries,
+  restoreSeries,
+  unfollowSeries,
+  unfollowSeriesById,
+  type FollowedSeries,
+} from "../../../app/threadSeries";
 import {
   DEFAULT_SETTINGS,
   type JanusSettings,
@@ -182,6 +191,39 @@ describe("useCommunityFollow", () => {
     expect(result.current.following).toBe(false);
     rerender({ c: { ...community, subscription: "subscribed" } as Community });
     expect(result.current.following).toBe(true);
+  });
+});
+
+describe("useFollowedSeries", () => {
+  afterEach(() => __resetThreadSeries());
+
+  it("the strip hears of a series followed or dropped on another screen", () => {
+    const { result } = renderHook(() =>
+      useFollowedSeries({
+        community,
+        communityAdapter: null,
+        adapterForEntity: jest.fn() as any,
+        items: [],
+        openPost: jest.fn(),
+      }),
+    );
+    const labels = () => result.current.followedHere.map((s) => s.label);
+    expect(labels()).toEqual([]);
+    let daily!: FollowedSeries;
+    act(() => {
+      daily = followSeries({
+        title: "Daily Question Thread - June 9, 2026",
+        source: "lemmy",
+        community,
+      })!;
+    });
+    expect(labels()).toEqual(["Daily Question Thread"]);
+    act(() => unfollowSeriesById(daily.id)); // the Briefing's Unfollow
+    expect(labels()).toEqual([]);
+    act(() => restoreSeries(daily)); // and its Undo
+    expect(labels()).toEqual(["Daily Question Thread"]);
+    act(() => unfollowSeries(community.id, "Daily Question Thread"));
+    expect(labels()).toEqual([]);
   });
 });
 

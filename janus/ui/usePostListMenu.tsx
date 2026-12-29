@@ -47,7 +47,6 @@ export function usePostListMenu(navigation: PostListNav): {
     muteCommunity: mutes.muteCommunity,
     muteUser: mutes.muteUser,
     openMultiPicker: multis.openMultiPicker,
-    onSeriesChanged: () => {},
   });
   return {
     cardProps: (post) => ({

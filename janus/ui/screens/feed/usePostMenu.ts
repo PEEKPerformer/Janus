@@ -43,7 +43,6 @@ export function usePostMenu({
   muteCommunity,
   muteUser,
   openMultiPicker,
-  onSeriesChanged,
   allowDownvote = () => true,
   openAuthor,
   hidePost,
@@ -54,8 +53,6 @@ export function usePostMenu({
   muteCommunity: (p: Post) => void;
   muteUser: (p: Post) => void;
   openMultiPicker: (c: Pick<Community, "id" | "handle">) => Promise<void>;
-  /** A series was (un)followed: the strip should re-read. */
-  onSeriesChanged: () => void;
   /** Some Lemmy instances (Hexbear) take no downvotes. */
   allowDownvote?: (p: Post) => boolean;
   /** "View u/name". Omitted: not offered. */
@@ -198,7 +195,6 @@ export function usePostMenu({
                 } else {
                   followSeries(p);
                 }
-                onSeriesChanged();
               },
             },
           ]
