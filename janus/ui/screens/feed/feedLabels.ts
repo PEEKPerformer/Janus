@@ -1,4 +1,4 @@
-import { compactNumber, spokenQuantity } from "../../format";
+import { compactQuantity, spokenQuantity } from "../../format";
 import type { FeedScope } from "../../AdapterContext";
 import type { FeedMode } from "../../feedSources";
 import type { FeedGroup } from "../../../app/feedGroups";
@@ -113,7 +113,7 @@ export function deriveFeedLabels({
       ? community.subscriberCount
       : null;
   const members =
-    memberCount !== null ? ` · ${compactNumber(memberCount)} members` : "";
+    memberCount !== null ? ` · ${compactQuantity(memberCount, "member")}` : "";
   const headerSubtitle = starterLabel
     ? starterLabel
     : community

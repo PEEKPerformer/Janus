@@ -17,6 +17,7 @@ import { radius, spacing, useTheme } from "../theme";
 import {
   relativeTime,
   compactNumber,
+  compactQuantity,
   spokenCount,
   spokenQuantity,
   spokenRelativeTime,
@@ -44,7 +45,7 @@ import {
 } from "../../app/threadSeries";
 import { isOffline } from "../../app/offline";
 import type { Comment, CommunityRef } from "../../core/model";
-import type { JanusId } from "../../core/ids";
+import type { JanusId, SourceKind } from "../../core/ids";
 import { ForbiddenError, NotFoundError } from "../../core/errors";
 import { initSavedSearches } from "../../app/savedSearches";
 import { initThreadVisits, listHistory } from "../../app/threadVisits";
@@ -60,7 +61,6 @@ import {
 } from "../briefing";
 import { useReadableInsets } from "../layout";
 import { sourceTint } from "../sourceLook";
-import type { SourceKind } from "../../core/ids";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Briefing">;
 
@@ -251,7 +251,7 @@ export function BriefingScreen({ navigation }: Props) {
       : !b.edition || (b.error && !hasNews)
         ? "Nothing new at the last check"
         : b.newEdition
-          ? `New edition · ${compactNumber(b.edition.commentCount)} comments`
+          ? `New edition · ${compactQuantity(b.edition.commentCount, "comment")}`
           : b.newComments > 0
             ? `+${compactNumber(b.newComments)} since your visit`
             : "You're caught up";

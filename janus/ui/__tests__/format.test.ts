@@ -1,4 +1,4 @@
-import { compactNumber, relativeTime } from "../format";
+import { compactNumber, compactQuantity, relativeTime } from "../format";
 
 describe("compactNumber", () => {
   it("formats magnitudes", () => {
@@ -17,6 +17,12 @@ describe("compactNumber", () => {
     expect(compactNumber(NaN)).toBe("0");
     expect(compactNumber(Infinity)).toBe("0");
   });
+});
+
+it("compactQuantity counts one as one", () => {
+  expect(compactQuantity(1, "point")).toBe("1 point");
+  expect(compactQuantity(0, "point")).toBe("0 points");
+  expect(compactQuantity(1200, "member")).toBe("1.2k members");
 });
 
 describe("relativeTime", () => {

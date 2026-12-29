@@ -9,7 +9,7 @@ import { usePackImage } from "../usePackImage";
 import { NotInPack } from "./NotInPack";
 import { blursNsfw } from "../../app/settingsStore";
 import {
-  compactNumber,
+  compactQuantity,
   relativeTime,
   spokenQuantity,
   spokenRelativeTime,
@@ -144,8 +144,8 @@ export function CrosspostCard({
             ]}
             numberOfLines={1}
           >
-            {compactNumber(post.score)} points ·{" "}
-            {compactNumber(post.commentCount)} comments ·{" "}
+            {compactQuantity(post.score, "point")} ·{" "}
+            {compactQuantity(post.commentCount, "comment")} ·{" "}
             {relativeTime(post.createdAt)}
           </Text>
         </View>

@@ -39,6 +39,7 @@ import { useSettings } from "../SettingsContext";
 import { blursNsfw } from "../../app/settingsStore";
 import {
   compactNumber,
+  compactQuantity,
   relativeTime,
   spokenCount,
   spokenQuantity,
@@ -708,7 +709,7 @@ export const PostCard = React.memo(function PostCard({
           <Text style={[t.type.label, { color: scoreColor }]}>
             {post.scoreHidden
               ? "• points"
-              : `${compactNumber(post.score)} points`}
+              : compactQuantity(post.score, "point")}
           </Text>
         </>
       )}

@@ -46,6 +46,15 @@ export function spokenCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")} million`;
 }
 
+/** "1 point" / "1.2k points": the same, as it's shown. */
+export function compactQuantity(
+  n: number,
+  singular: string,
+  plural = `${singular}s`,
+): string {
+  return `${compactNumber(n)} ${Math.round(n) === 1 ? singular : plural}`;
+}
+
 /** "1 point" / "1.2 thousand points": a spoken count with a pluralised noun. */
 export function spokenQuantity(
   n: number,

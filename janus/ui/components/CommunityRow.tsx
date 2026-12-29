@@ -43,7 +43,7 @@ import { useTheme, withAlpha } from "../theme";
 import { sourceIcon, sourceTint } from "../sourceLook";
 import { held } from "../haptics";
 import { isHttpUrl } from "../links";
-import { compactNumber, spokenCount } from "../format";
+import { compactQuantity, spokenCount } from "../format";
 import { a11yActionProps } from "../a11y";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import type { SourceKind } from "../../core/ids";
@@ -248,7 +248,7 @@ export function CommunityRow({
   ) {
     extra.push(community.title.trim());
   }
-  if (members !== undefined) extra.push(`${compactNumber(members)} members`);
+  if (members !== undefined) extra.push(compactQuantity(members, "member"));
   return (
     <DrawerRow
       {...row}

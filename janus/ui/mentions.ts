@@ -19,7 +19,7 @@
 import type { SourceAdapter } from "../core/adapter";
 import type { Community, User } from "../core/model";
 import type { EditResult, Selection } from "./markdownEditor";
-import { compactNumber } from "./format";
+import { compactNumber, compactQuantity } from "./format";
 
 export type MentionKind = "user" | "community";
 type Source = "reddit" | "lemmy";
@@ -212,7 +212,7 @@ export function communitySuggestion(
   source: Source,
   localInstance: string,
 ): MentionSuggestion {
-  const detail = `${compactNumber(c.subscriberCount ?? 0)} members`;
+  const detail = compactQuantity(c.subscriberCount ?? 0, "member");
   if (source === "reddit") {
     const label = `r/${c.name}`;
     return {

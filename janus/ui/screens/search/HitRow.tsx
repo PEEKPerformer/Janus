@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { SourcePill } from "../../components/SourcePill";
 import type { IoniconName } from "../../components/IconButton";
-import { compactNumber, spokenCount } from "../../format";
+import { compactNumber, compactQuantity, spokenCount } from "../../format";
 import { isHttpUrl } from "../../links";
 import { radius, spacing, useTheme } from "../../theme";
 import { sourceName, type SourceKind } from "../../../core/ids";
@@ -134,7 +134,7 @@ export function CommunityHit({
       fallback={counted ? "people" : "logo-hackernews"}
       handle={c.handle}
       detail={[
-        counted && `${compactNumber(c.subscriberCount)} members`,
+        counted && compactQuantity(c.subscriberCount, "member"),
         c.description?.text,
       ]
         .filter(Boolean)
