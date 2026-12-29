@@ -500,6 +500,34 @@ describe("runWrite", () => {
     expect(r.tried()).toEqual(["www+oauth", "gql"]);
   });
 
+  it("the app API's rate limit is its own: a vote goes to www, a comment stops", async () => {
+    const limited = new RateLimitError(60);
+    const r = routes({ json: () => "www", gql: () => limited });
+    const vote = { ...plan(r, true), endpoint: "vote" as const };
+    await expect(runWrite(ME, vote)).resolves.toBe("www");
+    expect(r.tried()).toEqual(["gql", "www+oauth"]);
+    expect(isRouteCooling(ME.account, "write:vote", "gql")).toBe(false);
+
+    // www's own limit ends it: the web app is on the same window.
+    const www = routes({
+      json: () => limited,
+      gql: blocked,
+      page: () => "web",
+    });
+    await expect(
+      runWrite(ME, { ...plan(www, true), endpoint: "vote" }),
+    ).rejects.toBe(limited);
+    expect(www.tried()).toEqual(["gql", "www+oauth"]);
+
+    const once = routes({
+      json: blocked,
+      gql: () => limited,
+      page: () => "web",
+    });
+    await expect(runWrite(ME, plan(once, false))).rejects.toBe(limited);
+    expect(once.tried()).toEqual(["www+oauth", "gql"]);
+  });
+
   it("stops after an answer that may have landed, unless the write is harmless to repeat", async () => {
     const page = () => new ParseError("Reddit sent a web page.");
     const once = routes({ json: page, gql: () => "gql" });
@@ -599,6 +627,12 @@ describe("writeMayFallThrough", () => {
       () => upstream(new NetworkError("x", 502)),
     ],
     ["the backend failing on a page", true, false, () => upstream(sameUrl())],
+    [
+      "the app API not answering in time",
+      true,
+      false,
+      () => upstream(new NetworkError("Reddit's app API timed out.")),
+    ],
     ["anything else", false, false, () => new Error("x")],
   ];
   it.each(cases)(

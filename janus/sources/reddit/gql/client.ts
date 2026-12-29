@@ -53,7 +53,7 @@ import {
  *  - A retired hash is remembered (by hash, for 6 h) and the op's backup
  *    document is tried once. Nothing ran, so this holds for writes too.
  *  - A query that gets no answer in time is a backend failure, so the read
- *    moves on (`slowQuery`); a mutation's timeout stays as it is.
+ *    moves on (`noAnswer`), and so does a mutation that's harmless to repeat.
  */
 
 const QUERY_TIMEOUT_MS = 25_000;
@@ -201,7 +201,7 @@ export class GqlClient {
         priority,
       );
     } catch (e) {
-      throw slowQuery(op, e);
+      throw noAnswer(op, e);
     }
   }
 
@@ -298,9 +298,8 @@ export class GqlClient {
       signal: opts.signal,
       priority,
       idempotent: op.kind === "query" || op.idempotent === true,
-      // A query that times out goes to the next route rather than waiting
-      // out three more timeouts here. A vote would hold its tap for well
-      // over a minute the same way: it fails, and the app sends it later.
+      // A query, a vote or a save that times out goes to the next route
+      // rather than waiting out three more timeouts here (noAnswer).
       resendOnTimeout: false,
       timeoutMs:
         opts.timeoutMs ??
@@ -352,15 +351,25 @@ export class GqlClient {
 }
 
 /**
- * A query that got no answer in time, its token's request included. The
+ * An op that got no answer in time, its token's request included. The
  * network is most likely up and Reddit slow, so it reads as a backend
  * failure: the read moves to the next route instead of ending as offline.
- * A connection that failed outright stays what it is, and so does a
- * mutation's timeout: it may have landed, and nothing may send it again.
+ * So does a write that's harmless to repeat (a vote, a save), but with no
+ * status: when every other route refuses it too, it's still a timeout to its
+ * caller, and a vote waits in the outbox. A connection that failed outright
+ * stays what it is, and so does the timeout of a write that creates
+ * something: it may have landed, and nothing may send it again.
  */
-function slowQuery(op: ResolvedGqlOp, e: unknown): unknown {
-  return op.kind === "query" && isTimeoutError(e)
-    ? upstream(new NetworkError("Reddit's app API timed out.", 504))
+function noAnswer(op: ResolvedGqlOp, e: unknown): unknown {
+  if (!isTimeoutError(e)) return e;
+  const query = op.kind === "query";
+  return query || op.idempotent
+    ? upstream(
+        new NetworkError(
+          "Reddit's app API timed out.",
+          query ? 504 : undefined,
+        ),
+      )
     : e;
 }
 

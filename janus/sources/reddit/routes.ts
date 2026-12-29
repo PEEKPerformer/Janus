@@ -359,11 +359,12 @@ export function noFallback(e: unknown, signal?: AbortSignal): boolean {
  *    redirect, an app API request its router turned away);
  *  - a 2xx Reddit answered with something unreadable may have landed, so
  *    only a write that's harmless to repeat (a vote, a save) moves on;
- *  - so may one Reddit's backend failed on behind the app API: the app API
- *    leads for those writes, and its trouble mustn't take them down with it;
- *  - a timeout, lost signal, rate limit or www's 5xx may have landed and
- *    never moves on, and neither does an answer about the write itself
- *    (Reddit rejected the comment).
+ *  - so may one the app API's backend failed on, or that got no answer
+ *    there in time: the app API leads for those writes, and its trouble
+ *    mustn't take them down with it;
+ *  - lost signal, a rate limit (runWrite has the app API's), or www's
+ *    timeout or 5xx never moves on, and neither does an answer about the
+ *    write itself (Reddit rejected the comment).
  * Lives here rather than in routeRunner.ts so routedWrite can use it
  * without an import cycle.
  */
@@ -374,9 +375,11 @@ export function writeMayFallThrough(
 ): boolean {
   if (signal?.aborted || (e as Error)?.name === "AbortError") return false;
   if (isPreflight(e)) return true;
-  if (isFinal(e) || noFallback(e, signal)) return false;
-  // Reddit's backend failed partway: the write may have run.
+  if (isFinal(e)) return false;
+  // Reddit's backend failed partway, or the app API never answered: the
+  // write may have run. Asked first, since that timeout reads as lost signal.
   if (isUpstream(e)) return idempotent;
+  if (noFallback(e, signal)) return false;
   if (isRefused(e)) return true;
   if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
     return true;

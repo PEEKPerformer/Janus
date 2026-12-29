@@ -598,7 +598,7 @@ describe("GqlClient.run", () => {
     expect(r.gqlCalls()).toHaveLength(1);
   });
 
-  it("a vote that times out isn't held for three more: once, and queued", async () => {
+  it("a vote that times out isn't held for three more: once, and on to www", async () => {
     const r = fakeReddit({
       account: ME,
       jar: { token_v2: USER_TOKEN, reddit_session: SESSION },
@@ -607,7 +607,9 @@ describe("GqlClient.run", () => {
     const e = await r.client
       .run(r.t, "UpdatePostVoteState", { input: {} })
       .catch((x) => x);
-    // A lost connection, to the vote's caller: it sends it later.
+    // Harmless to repeat, so the next route gets it. Should that refuse, it's
+    // a lost connection to the vote's caller, which sends it later.
+    expect(isUpstream(e)).toBe(true);
     expect(isConnectivityError(e)).toBe(true);
     expect(r.gqlCalls()).toHaveLength(1);
   });

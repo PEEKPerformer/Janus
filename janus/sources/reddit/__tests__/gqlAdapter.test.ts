@@ -9,6 +9,7 @@ import {
   NotFoundError,
   ParseError,
   SessionSwitchError,
+  isConnectivityError,
 } from "../../../core/errors";
 import { SubmissionPendingError } from "../../../core/adapter";
 import type { JanusId } from "../../../core/ids";
@@ -275,6 +276,42 @@ describe("5. a signed-in vote with the classic API blocked", () => {
     const { r, sent } = vote(answer, () => ({}));
     await expect(sent).resolves.toEqual({ userVote: Vote.Up });
     expect(hosts(r)).toEqual(["www.reddit.com"]);
+  });
+
+  const timedOut: HarnessRoute = () => {
+    throw new NetworkError("Network request timed out");
+  };
+
+  it.each([
+    ["the app API hangs", timedOut],
+    ["its own rate window has run out", () => ({ status: 429, body: "" })],
+  ] as [string, HarnessRoute][])(
+    "www gets a vote and a save once when %s",
+    async (_, gql) => {
+      const { r, sent } = vote(gql, () => ({}));
+      await expect(sent).resolves.toEqual({ userVote: Vote.Up });
+      expect(r.gqlCalls()).toHaveLength(1);
+      expect(hosts(r)).toEqual(["www.reddit.com"]);
+
+      const s = gqlAdapter({
+        account: "me",
+        modhash: "mh",
+        json: () => ({}),
+        gql: { UpdatePostSaveState: gql },
+      });
+      await s.adapter.save(rid("post", "t3_abc"), true);
+      expect(s.gqlCalls()).toHaveLength(1);
+      expect(s.jsonCalls().map((c) => c.url)).toEqual([
+        "https://www.reddit.com/api/save",
+      ]);
+    },
+  );
+
+  it("a vote no route takes after a timeout is still one to send later", async () => {
+    const { r, sent } = vote(timedOut, () => new ForbiddenError());
+    const e = await sent.catch((x) => x);
+    expect(isConnectivityError(e)).toBe(true);
+    expect(r.gqlCalls()).toHaveLength(1);
   });
 
   it("Reddit's own no is final: no other route is asked", async () => {

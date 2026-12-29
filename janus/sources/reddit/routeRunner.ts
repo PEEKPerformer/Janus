@@ -1,4 +1,4 @@
-import { ForbiddenError, ParseError } from "../../core/errors";
+import { ForbiddenError, ParseError, RateLimitError } from "../../core/errors";
 import type { PageCursor } from "../../core/pagination";
 import { parseCursor, type ParsedCursor } from "./cursor";
 import { isFinal, isPreflight, isUpstream } from "./routeMarks";
@@ -263,7 +263,12 @@ export async function runWrite<T>(
       // one, say), from a route that works: the next vote starts there again.
       if (seg.family !== "json" && isRouteBlock(e) && codeOf(e) !== "forbidden")
         noteRouteBlocked(env.account, key, seg.family, codeOf(e));
-      if (!writeMayFallThrough(e, plan.idempotent, plan.signal)) throw e;
+      // The app API has a rate window of its own: www's may have room, and
+      // a vote or a save that goes there too does no harm.
+      const ownWindow =
+        seg.family === "gql" && plan.idempotent && e instanceof RateLimitError;
+      if (!ownWindow && !writeMayFallThrough(e, plan.idempotent, plan.signal))
+        throw e;
       if (isUpstream(e)) failed ??= e;
       first ??= e;
     }
