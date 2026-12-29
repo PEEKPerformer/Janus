@@ -110,6 +110,27 @@ describe("ProfileScreen", () => {
     });
   });
 
+  it("a post's picture opens in the image viewer, not the browser", async () => {
+    mockNavigation.navigate.mockClear();
+    const adapters = makeAdapters({
+      lemmy: {
+        getUser: async () => user,
+        getUserContent: async () => ({ items: posts, nextCursor: undefined }),
+      },
+    });
+    renderWithAdapters(<ProfileScreen {...props} />, { adapters });
+    await screen.findByText("A local image post");
+    fireEvent.press(
+      screen.getAllByLabelText(/^View image/, {
+        includeHiddenElements: true,
+      })[0],
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      "ImageViewer",
+      expect.objectContaining({ index: 0 }),
+    );
+  });
+
   it("shows a Saved tab only on your own profile, fetching saved content", async () => {
     const getUserContent = jest.fn(async () => ({ items: posts }));
     // Own profile: the adapter's account id matches the viewed user id.
