@@ -8,10 +8,11 @@ import { parseShareUrl } from "./deepLinks";
  * then reads the payload and acts on {@link planShare}'s decision:
  *
  *  - a Reddit/Lemmy post, community or user link → open it in Janus;
- *  - any other web link → Compose, prefilled as a Link post;
- *  - plain text → Compose with it as the body (a lone URL in the text counts
- *    as a link; "Look at this https://…" becomes a Link post titled
- *    "Look at this").
+ *  - any other web link → Compose, prefilled as a Link post: the first line
+ *    shared with it is the title, and the rest goes under the link;
+ *  - plain text → Compose with it as the body. A lone URL in it counts as a
+ *    link, and "Look at this https://…" becomes a Link post titled "Look at
+ *    this", but a longer text with a link in it stays a text.
  *
  * Images and files aren't accepted (the extension's activation rule only
  * offers Janus for one web link or text).
@@ -28,10 +29,38 @@ export type ShareAction =
   | { kind: "compose"; url?: string; title?: string; text?: string };
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"]+/i;
+/** The longest title Reddit takes. More than this wasn't meant as one. */
+const TITLE_MAX = 300;
 
-function linkAction(url: string, title?: string): ShareAction {
+/** A link, with what was shared alongside it. */
+function linkAction(url: string, said = ""): ShareAction {
   if (parseShareUrl(url)) return { kind: "open", url };
-  return { kind: "compose", url, ...(title ? { title } : null) };
+  const [first, ...more] = said.split("\n");
+  const title = first.trim();
+  const isTitle = title.length > 0 && title.length <= TITLE_MAX;
+  const text = (isTitle ? more.join("\n") : said).trim();
+  return {
+    kind: "compose",
+    url,
+    ...(isTitle && { title }),
+    ...(text && { text }),
+  };
+}
+
+/**
+ * A URL found in prose, without the punctuation that only follows it: "see
+ * https://x.com/a." or "(https://x.com/a)". A bracket the address opened
+ * itself is part of it, as in Wikipedia's "/wiki/Janus_(god)".
+ */
+function trimUrl(found: string): string {
+  let url = found;
+  for (;;) {
+    const last = url[url.length - 1];
+    const closes =
+      last === ")" && url.split(")").length > url.split("(").length;
+    if (!closes && !/[.,;:!?'"]/.test(last)) return url;
+    url = url.slice(0, -1);
+  }
 }
 
 /** Pure: what to do with what was shared. Null = nothing usable. */
@@ -46,17 +75,25 @@ export function planShare(items: readonly SharedItem[]): ShareAction | null {
     .join("\n\n");
 
   if (url) {
-    // Safari and most apps share the page title alongside the link.
-    const title = text && !URL_IN_TEXT.test(text) ? text : undefined;
-    return linkAction(url.value.trim(), title?.split("\n")[0]);
+    // Safari and most apps share the page title alongside the link, and some
+    // repeat the link in it.
+    const link = url.value.trim();
+    const said = text.replace(link, "").trim();
+    return linkAction(link, URL_IN_TEXT.test(said) ? undefined : said);
   }
   if (!text) return null;
   const m = URL_IN_TEXT.exec(text);
   if (m) {
-    // Trailing punctuation from prose ("…see https://x.com/a.") isn't the URL.
-    const found = m[0].replace(/[).,;:!?'"]+$/, "");
-    const rest = text.replace(m[0], "").replace(/\s+/g, " ").trim();
-    return linkAction(found, rest || undefined);
+    const link = trimUrl(m[0]);
+    const rest = text
+      .replace(m[0], "")
+      .replace(/\s+/g, " ")
+      // The bracket the link was in: "Two faces (https://…)".
+      .replace(/[([\s]+$/, "")
+      .trim();
+    // Paragraphs with a link among them are what someone wrote, not a title.
+    if (rest.length <= TITLE_MAX || parseShareUrl(link))
+      return linkAction(link, rest);
   }
   return { kind: "compose", text };
 }

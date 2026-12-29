@@ -126,6 +126,49 @@ describe("planShare", () => {
     });
   });
 
+  it("puts what's under the first line under the link", () => {
+    expect(
+      planShare([
+        text("The headline\nThe first paragraph.\n\nThe second."),
+        url("https://example.com/a"),
+      ]),
+    ).toEqual({
+      kind: "compose",
+      url: "https://example.com/a",
+      title: "The headline",
+      text: "The first paragraph.\n\nThe second.",
+    });
+    // Some apps repeat the link in the text.
+    expect(
+      planShare([
+        text("The headline https://example.com/a"),
+        url("https://example.com/a"),
+      ]),
+    ).toEqual({
+      kind: "compose",
+      url: "https://example.com/a",
+      title: "The headline",
+    });
+  });
+
+  it("keeps a bracket that belongs to the address, and only that one", () => {
+    const link = (said: string) => planShare([text(said)]);
+    expect(link("https://en.wikipedia.org/wiki/Janus_(god)")).toEqual({
+      kind: "compose",
+      url: "https://en.wikipedia.org/wiki/Janus_(god)",
+    });
+    expect(link("Two faces (https://example.com/a).")).toEqual({
+      kind: "compose",
+      url: "https://example.com/a",
+      title: "Two faces",
+    });
+  });
+
+  it("a longer text with a link in it stays a text, whole", () => {
+    const long = `${"Some thoughts on this. ".repeat(20)}See https://example.com/a for more.`;
+    expect(planShare([text(long)])).toEqual({ kind: "compose", text: long });
+  });
+
   it("ignores empty and file payloads", () => {
     expect(planShare([])).toBeNull();
     expect(planShare([text("   ")])).toBeNull();
