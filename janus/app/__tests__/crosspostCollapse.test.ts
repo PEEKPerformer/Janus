@@ -122,6 +122,11 @@ describe("foldEchoes: one post, read through several instances", () => {
     expect(pick(both, m, h)).toBe("c@hexbear.net");
   });
 
+  it("two posts of one instance are never one", () => {
+    const list = [copy("a", "lemmy.ml"), copy("a", "lemmy.ml")];
+    expect(foldEchoes(list, both, new Map())).toBe(list);
+  });
+
   it("a better copy on a later page doesn't swap the row in place", () => {
     const shown = new Map<string, string>();
     const page1 = [copy("a", "lemmy.zip"), copy("b", "lemmy.ml")];

@@ -112,32 +112,34 @@ export function foldEchoes(
     if (mine < 0) return accounts.length + (home ? 1 : 2);
     return home ? 0 : 1 + mine;
   };
-  // Only Lemmy federates; a post without an address can't be told from another.
-  const canEcho = (p: Post) => p.source === "lemmy" && !!p.dedupKey;
+  const copies = new Map<string, Post[]>();
+  for (const p of posts) {
+    // Only Lemmy federates; without an address there's nothing to go by.
+    if (p.source !== "lemmy" || !p.dedupKey) continue;
+    const group = copies.get(p.dedupKey);
+    if (group) group.push(p);
+    else copies.set(p.dedupKey, [p]);
+  }
   const kept = new Map<string, Post>();
-  let echoes = false;
-  for (const p of posts) {
-    if (!canEcho(p)) continue;
-    const other = kept.get(p.dedupKey);
-    if (!other) {
-      kept.set(p.dedupKey, p);
-      continue;
-    }
-    echoes = true;
-    const before = shown.get(p.dedupKey);
-    if (other.id === before) continue;
-    if (p.id === before || rank(p) < rank(other)) kept.set(p.dedupKey, p);
+  for (const [address, group] of copies) {
+    // An instance has one id for a post, so two from the same one are two.
+    if (new Set(group.map((p) => p.instance)).size < group.length) continue;
+    const before = shown.get(address);
+    const pick =
+      group.find((p) => p.id === before) ??
+      group.reduce((best, p) => (rank(p) < rank(best) ? p : best));
+    shown.set(address, pick.id);
+    if (group.length > 1) kept.set(address, pick);
   }
-  for (const [key, p] of kept) shown.set(key, p.id);
-  if (!echoes) return posts;
-  const out: Post[] = [];
-  for (const p of posts) {
-    const copy = canEcho(p) ? kept.get(p.dedupKey) : p;
-    if (!copy) continue; // an earlier copy has its place
-    if (canEcho(p)) kept.delete(p.dedupKey);
-    out.push(copy);
-  }
-  return out;
+  if (kept.size === 0) return posts;
+  const placed = new Set<string>();
+  return posts.flatMap((p) => {
+    const pick = p.source === "lemmy" ? kept.get(p.dedupKey) : undefined;
+    if (!pick) return [p];
+    if (placed.has(p.dedupKey)) return [];
+    placed.add(p.dedupKey);
+    return [pick];
+  });
 }
 
 /** A community's address, the same through whichever instance it's read. */
