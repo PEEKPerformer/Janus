@@ -44,8 +44,8 @@ export function useSignInAgain(
   const { partialFailures, catchUp } = feed;
   const asked = useRef(accountVersion);
   useEffect(() => {
-    // Focusing the instance counts as a change of accounts, too: wait until
-    // the sign-in is done.
+    // Opening the sign-in can count as a change of accounts, too: wait
+    // until it's done.
     if (loginSource || asked.current === accountVersion) return;
     asked.current = accountVersion;
     for (const f of partialFailures) void catchUp(f.key);

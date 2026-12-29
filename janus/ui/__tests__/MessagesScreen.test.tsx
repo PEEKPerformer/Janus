@@ -400,7 +400,9 @@ describe("MessagesScreen", () => {
     );
     await settle();
     expect(ctx.loginSource).toBe("lemmy");
-    expect(ctx.lemmyInstance).toBe("hexbear.net");
+    expect(ctx.loginInstance).toBe("hexbear.net");
+    // Signing in there doesn't make it the server you're browsing.
+    expect(ctx.lemmyInstance).toBe("lemmy.world");
     // Nothing to ask while the sign-in is up.
     expect(hexbear).toHaveBeenCalledTimes(1);
 
