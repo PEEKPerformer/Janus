@@ -26,8 +26,10 @@ describe("sduiPostIds", () => {
       { node: null },
       null as any,
       { node: { __typename: "CellGroup", id: "t3_c" } },
+      // Named by a post's id: a post, whatever its type is called.
+      { node: { __typename: "PostCellGroup", groupId: "t3_d" } },
     ];
-    expect(sduiPostIds(edges)).toEqual(["t3_a", "t3_b", "t3_c"]);
+    expect(sduiPostIds(edges)).toEqual(["t3_a", "t3_b", "t3_c", "t3_d"]);
   });
 
   it("has nothing for no edges", () => {

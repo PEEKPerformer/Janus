@@ -37,13 +37,13 @@ export async function gqlPostsByIds(
       ids,
     });
     const nodes = res.data.postsInfoByIds;
-    // One slot per id, in order. Anything else can't be lined up with the
-    // ids asked for.
-    if (!Array.isArray(nodes) || nodes.length !== ids.length)
+    if (!Array.isArray(nodes) || !nodes.length)
       throw new GqlSchemaError("PostsByIds", "no_data", { errors: res.errors });
-    ids.forEach((id, j) =>
-      found.set(id, isShownGqlPost(nodes[j]) ? mapGqlPost(nodes[j]) : null),
-    );
+    // Signed out there's a slot per id, in order. Each post is matched by
+    // its own id all the same (Hydra reads the list as it comes), so one
+    // that is left out can't cost the whole page.
+    for (const node of nodes)
+      if (isShownGqlPost(node)) found.set((node as any).id, mapGqlPost(node));
   }
   ctx.remember([...found.values()].filter((p): p is Post => p !== null));
   return fullnames.map((id) => found.get(id) ?? null);

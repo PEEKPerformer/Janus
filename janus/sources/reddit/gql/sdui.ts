@@ -40,15 +40,16 @@ export function sduiElements(
 }
 
 /**
- * The post ids on an SDUI page, in order: each post's CellGroup, minus ads
- * (`adPayload`), the sort bar (`sortcell`) and carousels, which aren't
- * `t3_` groups.
+ * The post ids on an SDUI page, in order: every group named by a post's id,
+ * minus ads (`adPayload`). The sort bar (`sortcell`) and carousels aren't
+ * `t3_` groups. A post's group is a CellGroup on every page seen signed
+ * out, but its type isn't asked for, as Hydra doesn't.
  */
 export function sduiPostIds(edges: { node: any }[]): string[] {
   const ids = new Set<string>();
   for (const edge of edges ?? []) {
     const node = edge?.node;
-    if (node?.__typename !== "CellGroup" || node.adPayload) continue;
+    if (!node || node.adPayload) continue;
     const id = node.groupId ?? node.id;
     if (typeof id === "string" && id.startsWith("t3_")) ids.add(id);
   }

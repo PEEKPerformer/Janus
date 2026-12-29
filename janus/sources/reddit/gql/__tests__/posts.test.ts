@@ -102,8 +102,27 @@ describe("gqlPostsByIds", () => {
     expect(ctx.calls).toEqual([]);
   });
 
-  it("won't guess when the answer doesn't line up with the ids", async () => {
-    for (const postsInfoByIds of [null, [template]]) {
+  it("matches posts by id: one left out costs only itself", async () => {
+    const other = nodes.find((n) => n.id === "t3_1xhfx4e");
+    // A profile post its author deleted comes back as its type alone.
+    const postsInfoByIds = [other, { __typename: "DeletedProfilePost" }];
+    const ctx = fakeGqlCtx({
+      responses: { PostsByIds: { body: { data: { postsInfoByIds } } } },
+    });
+    const posts = await gqlPostsByIds(ctx, [
+      "t3_1x65iks",
+      "t3_1xhfx4e",
+      "t3_gone",
+    ]);
+    expect(posts.map((p) => p?.dedupKey ?? null)).toEqual([
+      null,
+      "t3_1xhfx4e",
+      null,
+    ]);
+  });
+
+  it("never takes an answer with no list for posts that are gone", async () => {
+    for (const postsInfoByIds of [null, []]) {
       const ctx = fakeGqlCtx({
         responses: { PostsByIds: { body: { data: { postsInfoByIds } } } },
       });
