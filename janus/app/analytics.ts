@@ -44,6 +44,10 @@
  *                            Reddit refusing a route for a kind of read or
  *                            write (once per process per op+route+outcome,
  *                            and per code for the app API's outcomes)
+ *   reddit_signin            outcome (ok|unconfirmed|signed_out|offline|error|
+ *                            cancelled|gave_up), page (the login page said
+ *                            who signed in; never who), code (what each
+ *                            route answered: "app:edge_block json:forbidden")
  *   ai_lens_ready            backend, coreml_skip, coreml_crashes, sha (model)
  *   ai_verdict               index, confidence_bucket, trigger, surface
  *   ai_lens_judged (≤1/day)  posts, comments, judged, ai_share, too_short
@@ -117,6 +121,7 @@ export const EVENT_SCHEMA = {
     has_retry_after: B,
   },
   reddit_route: { op: S, route: S, outcome: S, code: S },
+  reddit_signin: { outcome: S, page: B, code: S },
   ai_lens_ready: { backend: S, coreml_skip: S, coreml_crashes: N, sha: S },
   ai_verdict: { index: N, confidence_bucket: S, trigger: S, surface: S },
   ai_lens_judged: {
@@ -232,6 +237,14 @@ export function sanitizeProps(
   return out;
 }
 
+/**
+ * Events from before the consent setting has been read (it loads a moment
+ * after launch, and the launch is where a dead session or a blocked route
+ * shows). Held in memory only: sent if the user has opted in, dropped if not.
+ */
+const EARLY_MAX = 30;
+let early: (() => void)[] | null = null;
+
 let client: AnalyticsClient | null = null;
 let factory: (() => AnalyticsClient | null) | null = null;
 let enabled = false;
@@ -300,6 +313,7 @@ export function configureAnalytics(c: AnalyticsClient | null): void {
 export function initAnalytics(): void {
   const apiKey = process.env.EXPO_PUBLIC_POSTHOG_API_KEY;
   if (!apiKey) return;
+  early = [];
   const host =
     process.env.EXPO_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
   factory = () => {
@@ -339,6 +353,9 @@ export function setAnalyticsEnabled(on: boolean): void {
   }
   enabled = on && client !== null;
   if (client) void (on ? client.optIn?.() : client.optOut?.());
+  const held = early;
+  early = null;
+  if (enabled) held?.forEach((send) => send());
 }
 
 /** Is anything actually being sent right now (consented + client built)? */
@@ -354,6 +371,10 @@ export function track<E extends AnalyticsEvent>(
   event: E,
   properties?: EventProps<E>,
 ): void {
+  if (early && early.length < EARLY_MAX) {
+    early.push(() => track(event, properties));
+    return;
+  }
   if (!enabled || !client) return;
   const schema = EVENT_SCHEMA[event] as Record<string, Kind> | undefined;
   if (!schema) return;
