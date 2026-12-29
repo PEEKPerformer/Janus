@@ -98,6 +98,35 @@ describe("WatchesScreen", () => {
 });
 
 describe("WatchesScreen polling", () => {
+  it("coming back while a search is still out doesn't send it again", async () => {
+    addSearch({ query: "cats", source: "lemmy" }, MADE);
+    let answer!: (v: { items: unknown[] }) => void;
+    const search = jest.fn(() => new Promise((r) => (answer = r as any)));
+    const Stack = createNativeStackNavigator();
+    const ref = createNavigationContainerRef<any>();
+    renderWithAdapters(
+      <NavigationContainer ref={ref}>
+        <Stack.Navigator>
+          <Stack.Screen name="Watches" component={WatchesScreen as any} />
+          <Stack.Screen name="Else">{() => null}</Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>,
+      {
+        adapters: makeAdapters({ lemmy: { search } as any }),
+        initialScope: "all",
+      },
+    );
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+    act(() => ref.navigate("Else"));
+    await act(async () => ref.goBack());
+    expect(search).toHaveBeenCalledTimes(1);
+    // Still at it, and it says so.
+    expect(screen.getByLabelText("Checking watches")).toBeTruthy();
+    await act(async () => answer({ items: [fresh, old] }));
+    expect(screen.getByText("1 new")).toBeTruthy();
+    expect(screen.getByLabelText("Refresh watches")).toBeTruthy();
+  });
+
   it("coming straight back re-counts without searching again; Refresh does", async () => {
     const w = addSearch({ query: "cats", source: "lemmy" }, MADE);
     const lemmy = answers([fresh, old]);

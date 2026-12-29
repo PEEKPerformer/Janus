@@ -87,18 +87,18 @@ export function WatchesScreen({ navigation }: Props) {
   const [watches, setWatches] = useState<SavedSearch[]>([]);
   const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
   const [checking, setChecking] = useState(false);
-  // Only the latest pass over the list may end the header's spinner.
-  const pass = useRef(0);
+  // Watches being asked about right now; the header spins until there are none.
+  const asking = useRef(new Set<string>());
   const checkedAt = useRef<Record<string, number>>({});
   // Until the store has been read once, show a skeleton, not "No saved searches".
   const [loaded, setLoaded] = useState(false);
 
   // Coming straight back from a watch's results only re-counts (opening them
   // marked those seen): running every search again would spend requests to
-  // learn nothing. The header's refresh always asks.
+  // learn nothing. The header's refresh always asks. Neither repeats a search
+  // that hasn't been answered yet.
   const refresh = useCallback(
     async (always: boolean) => {
-      const id = ++pass.current;
       await initSavedSearches();
       const list = listSavedSearches();
       setWatches(list);
@@ -106,9 +106,11 @@ export function WatchesScreen({ navigation }: Props) {
       const now = Date.now();
       const due = list.filter(
         (w) =>
-          always ||
-          now - (checkedAt.current[w.id] ?? 0) >= SWR_REVALIDATE_FLOOR_MS,
+          !asking.current.has(w.id) &&
+          (always ||
+            now - (checkedAt.current[w.id] ?? 0) >= SWR_REVALIDATE_FLOOR_MS),
       );
+      for (const w of due) asking.current.add(w.id);
       if (due.length > 0) setChecking(true);
       // Each row fills in as its own answer lands; a slow one holds up nobody.
       await Promise.all(
@@ -130,10 +132,11 @@ export function WatchesScreen({ navigation }: Props) {
           } catch {
             check = { failed: true };
           }
+          asking.current.delete(w.id);
           setChecks((prev) => ({ ...prev, [w.id]: check }));
+          if (asking.current.size === 0) setChecking(false);
         }),
       );
-      if (id === pass.current) setChecking(false);
     },
     [adapters.reddit, adapters.lemmy],
   );
