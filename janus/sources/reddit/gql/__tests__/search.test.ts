@@ -520,6 +520,7 @@ describe("gqlSearchComments", () => {
         query: "infrastructure",
         productSurface: "android",
         pageSize: 25,
+        filters: [{ key: "nsfw", value: "1" }],
       },
     });
     expect(keys(page.items)).toEqual(["t1_p0rih9t", "t1_p1wosm9"]);
@@ -529,6 +530,24 @@ describe("gqlSearchComments", () => {
     expect(page.items[0].context?.postTitle).toBeUndefined();
     expect(page.items[1].context?.postTitle).toBeTruthy();
     expect(page.items[1].postId).toMatch(/t3_1vgbkge$/);
+    expect(page.items[1].context?.postNSFW).toBe(false);
+  });
+
+  it("says when the thread is NSFW, which a comment doesn't", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        SearchComments: found(["t1_p1wosm9"]),
+        LiveCommentsByIds: commentsFor,
+        PostsByIds: (vars) => {
+          const res = postsFor(vars) as any;
+          for (const n of res.body.data.postsInfoByIds) n.isNsfw = true;
+          return res;
+        },
+      },
+    });
+    const { items } = await gqlSearchComments(ctx, "infrastructure", {});
+    expect(items[0].context).toMatchObject({ postNSFW: true });
+    expect(items[0].context?.community.nsfw).toBeFalsy();
   });
 
   it("does without the threads' titles when the window is low or they fail", async () => {
@@ -547,6 +566,9 @@ describe("gqlSearchComments", () => {
       pageSize: 10,
       afterCursor: "MjQ=",
     });
+    // Nobody could tell an NSFW thread from another, so none is asked for.
+    expect(low.calls[0].vars).not.toHaveProperty("filters");
+    expect(page.items[0].context?.postNSFW).toBeUndefined();
     expect(keys(page.items)).toEqual(["t1_p1wosm9"]);
     expect(page.nextCursor).toBeUndefined();
 
@@ -559,6 +581,8 @@ describe("gqlSearchComments", () => {
     });
     const same = await gqlSearchComments(failing, "infrastructure", {});
     expect(keys(same.items)).toEqual(["t1_p1wosm9"]);
+    // NSFW threads were asked for, and this may be one: Hide NSFW must hold.
+    expect(same.items[0].context?.postNSFW).toBe(true);
   });
 
   it("a document Reddit refuses is final, so post search keeps the route", async () => {

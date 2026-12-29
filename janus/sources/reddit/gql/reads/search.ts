@@ -178,20 +178,27 @@ export async function gqlSearchPosts(
 }
 
 /**
- * Which thread each comment is on: its title, and its community with the
- * icon and NSFW flag a comment comes without. Optional, so skipped when the
- * app API's window runs low, and a failure leaves the comments as they are.
+ * Which thread each comment is on: its title, whether it's NSFW, and its
+ * community with the icon and NSFW flag a comment comes without. A thread
+ * that can't be looked up counts as NSFW, since those were asked for too, and
+ * the comment is otherwise left as it is.
  */
 async function nameThreads(ctx: GqlCtx, comments: Comment[]): Promise<void> {
   const ids = [...new Set(comments.map((c) => parseId(c.postId).nativeId))];
-  if (!ids.length || ctx.budgetLow()) return;
+  if (!ids.length) return;
+  for (const c of comments)
+    if (c.context) c.context = { ...c.context, postNSFW: true };
   try {
     const posts = await gqlPostsByIds(ctx, ids);
     const byId = new Map(ids.map((id, i) => [id, posts[i]]));
     for (const c of comments) {
       const post = byId.get(parseId(c.postId).nativeId);
       if (post)
-        c.context = { community: post.community, postTitle: post.title };
+        c.context = {
+          community: post.community,
+          postTitle: post.title,
+          postNSFW: post.isNSFW,
+        };
     }
   } catch (e) {
     if ((e as Error)?.name === "AbortError" || ctx.signal?.aborted) throw e;
@@ -202,8 +209,12 @@ async function nameThreads(ctx: GqlCtx, comments: Comment[]): Promise<void> {
  * Comments matching `q`, across Reddit. Hydra asks this of one post at a
  * time (a `post_ids` filter); without one it's the whole site. Results have
  * no permalink or vote, so the comments themselves come from
- * LiveCommentsByIds, in the order found. No `nsfw` filter is sent, which
- * leaves NSFW threads out, as for a guest's post search.
+ * LiveCommentsByIds, in the order found.
+ *
+ * Reddit leaves NSFW threads out unless asked for them, so like Hydra this
+ * asks for every account, and Hide NSFW is the UI's to apply. Only the thread
+ * says it's NSFW, though: when the app API's window runs low the threads
+ * aren't looked up, and then NSFW ones aren't asked for either.
  *
  * Nothing else searches comments, so Reddit's refusal is the last word on it,
  * not a reason for post search to avoid the app API: a document it won't
@@ -219,10 +230,12 @@ export async function gqlSearchComments(
   if (!query) return { items: [] };
   return searchPages(searchAfter(page.cursor), async (after) => {
     const op = "SearchComments";
+    const lookUp = !ctx.budgetLow();
     const res = await ctx.run(op, {
       query,
       productSurface: PRODUCT_SURFACE,
       pageSize: page.limit ?? SEARCH_PAGE_SIZE,
+      ...(lookUp && { filters: [{ key: "nsfw", value: "1" }] }),
       ...(after && { afterCursor: after }),
     });
     const { edges, pageInfo } = searchConnection(op, res, "comments");
@@ -232,7 +245,7 @@ export async function gqlSearchComments(
     const found = await gqlCommentsByIds(ctx, ids);
     // A comment on its own always says where it is; one that can't is gone.
     const items = found.filter((c): c is Comment => c !== null);
-    await nameThreads(ctx, items);
+    if (lookUp) await nameThreads(ctx, items);
     return { items, pageInfo };
   }).catch((e) => {
     const refusal =

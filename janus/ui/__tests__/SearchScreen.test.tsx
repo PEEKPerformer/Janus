@@ -286,6 +286,31 @@ describe("SearchScreen", () => {
       expect(screen.queryByText("purring about spoilers")).toBeNull();
       expect(screen.getByText("1 comment hidden by your filters")).toBeTruthy();
     });
+
+    it("Hide NSFW goes by the thread, not just its community", async () => {
+      const nsfw = said("lemmy", "purring after dark");
+      nsfw.context.postNSFW = true;
+      const place = said("lemmy", "purring in a nsfw place");
+      place.context.community.nsfw = true;
+      await open(
+        {
+          lemmy: {
+            search: async () => ({
+              items: [said("lemmy", "purring is loud"), nsfw, place],
+            }),
+          },
+        },
+        (ui) => (
+          <SettingsProvider initial={{ ...DEFAULT_SETTINGS, hideNsfw: true }}>
+            {ui}
+          </SettingsProvider>
+        ),
+      );
+      await screen.findByText("purring is loud");
+      expect(screen.queryByText("purring after dark")).toBeNull();
+      expect(screen.queryByText("purring in a nsfw place")).toBeNull();
+      expect(screen.getByText("2 NSFW comments hidden")).toBeTruthy();
+    });
   });
 
   it("opens a result on the first tap, with the keyboard still up", async () => {

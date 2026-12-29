@@ -1795,7 +1795,11 @@ class DemoAdapter implements SourceAdapter {
           .flatMap((p) =>
             demoComments(p).map((c) => ({
               ...c,
-              context: { community: p.community, postTitle: p.title },
+              context: {
+                community: p.community,
+                postTitle: p.title,
+                postNSFW: p.isNSFW,
+              },
             })),
           )
           .filter((c) => c.body.text?.toLowerCase().includes(needle)),

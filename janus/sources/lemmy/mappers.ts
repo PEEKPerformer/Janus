@@ -370,6 +370,7 @@ export function mapLemmyComment(
       ? {
           community: communityRef(instance, cv.community),
           postTitle: cv.post?.name || undefined,
+          postNSFW: cv.post?.nsfw,
         }
       : undefined,
     ext: { source: "lemmy", apId: c.ap_id, local: !!c.local },

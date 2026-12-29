@@ -438,6 +438,11 @@ export interface CommentContext {
   community: CommunityRef;
   /** Title of the post the comment is on, when the listing provides it. */
   postTitle?: string;
+  /**
+   * Whether that post is marked NSFW, when the listing says. Also true when
+   * it may well be and the source couldn't find out, so Hide NSFW holds.
+   */
+  postNSFW?: boolean;
 }
 
 export interface Comment extends EntityBase {

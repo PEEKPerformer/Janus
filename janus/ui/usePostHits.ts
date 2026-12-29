@@ -60,7 +60,8 @@ export interface CommentHits extends Omit<PostHits, "posts"> {
 
 /**
  * Found comments under the same rules: a muted person or community, or a
- * filtered word in what was said or in the title it was said under.
+ * filtered word in what was said or in the title it was said under. One is as
+ * NSFW as its thread, so this hides the threads a post search hides.
  */
 export function commentHits(
   found: Comment[],
@@ -81,7 +82,7 @@ export function commentHits(
       ),
   );
   const comments = hideNsfw
-    ? clean.filter((c) => !c.context?.community.nsfw)
+    ? clean.filter((c) => !c.context?.postNSFW && !c.context?.community.nsfw)
     : clean;
   return {
     comments,
