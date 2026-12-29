@@ -443,6 +443,25 @@ interface CachedPage<T> {
   nextCursor?: PageCursor;
 }
 
+/**
+ * `items` without a second copy of any of them, nor of what's in `have`. One
+ * page can repeat a post: Hacker News lists overlap, so a custom feed of two
+ * of them has a story once from each. A list keyed by id leaves holes where
+ * two rows share one.
+ */
+function withoutRepeats<T>(
+  items: T[],
+  keyOf: ((item: T) => string) | undefined,
+  have: readonly T[] = [],
+): T[] {
+  if (!keyOf) return items;
+  const seen = new Set(have.map(keyOf));
+  return items.filter((i) => {
+    const key = keyOf(i);
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
 function readCachedPage<T>(
   opts: FeedPageCacheOptions<T> | undefined,
 ): { page: CachedPage<T>; paint: boolean; ageMs: number } | null {
@@ -558,7 +577,9 @@ export function useFeed<T>(
   });
   const boot = bootHit?.page ?? null;
   const bootPending = useRef(true);
-  const [items, setItems] = useState<T[]>(() => boot?.items ?? []);
+  const [items, setItems] = useState<T[]>(() =>
+    withoutRepeats(boot?.items ?? [], cache?.keyOf),
+  );
   const [loading, setLoading] = useState(!boot);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -578,7 +599,7 @@ export function useFeed<T>(
   const [listGen, setListGen] = useState(0);
   const [firstPageGen, setFirstPageGen] = useState(0);
   const startOver = useCallback((next: T[]) => {
-    setItems(next);
+    setItems(withoutRepeats(next, cacheRef.current?.keyOf));
     setFirstPageGen((g) => g + 1);
   }, []);
 
@@ -813,12 +834,11 @@ export function useFeed<T>(
         const keyOf = cacheRef.current?.keyOf;
         if (mode !== "more") startOver(page.items);
         else
-          setItems((prev) => {
-            if (!keyOf) return [...prev, ...page.items];
+          setItems((prev) => [
+            ...prev,
             // A cursor carried over from a cached page can overlap what's shown.
-            const have = new Set(prev.map(keyOf));
-            return [...prev, ...page.items.filter((i) => !have.has(keyOf(i)))];
-          });
+            ...withoutRepeats(page.items, keyOf, prev),
+          ]);
         if (mode !== "more") {
           setFromCache(false);
           setPending(null);

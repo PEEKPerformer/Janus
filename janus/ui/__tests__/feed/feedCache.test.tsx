@@ -119,6 +119,28 @@ describe("useFeed page-1 cache", () => {
     ).toEqual(["n", "a"]);
   });
 
+  it("shows an item a page repeats once: from disk, the server and a later page", async () => {
+    const twice = (...names: string[]) => [...names, ...names].map(item);
+    seed(twice("a", "b"), "c1");
+    const first = deferred<Page<Item>>();
+    const { result } = renderHook(() =>
+      useFeed(
+        async (req: PageRequest) =>
+          req.cursor ? { items: twice("c", "d") } : first.promise,
+        ["k"],
+        undefined,
+        opts(),
+      ),
+    );
+    expect(ids(result.current.items)).toEqual(["a", "b"]);
+    await act(async () =>
+      first.resolve({ items: twice("b", "c"), nextCursor: "c2" }),
+    );
+    expect(ids(result.current.items)).toEqual(["b", "c"]);
+    await act(async () => result.current.loadMore());
+    expect(ids(result.current.items)).toEqual(["b", "c", "d"]);
+  });
+
   it("load-more during revalidation waits for it and continues from the FRESH cursor (nothing thrown away)", async () => {
     seed([item("a"), item("b")], "old-cursor", 3 * 24 * 3600_000);
     const first = deferred<Page<Item>>();
