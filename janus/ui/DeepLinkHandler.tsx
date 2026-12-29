@@ -17,6 +17,7 @@ import { planShare, takeSharedItems } from "../app/shareInto";
 import { patchInboxReadState } from "../app/userCaches";
 import { subscribeNotificationTaps } from "../app/notify/present";
 import { setInAppUrlRouter } from "./links";
+import { openableCommunity, redditCommunityRef } from "./communityNav";
 import { showToast } from "./components/Toast";
 import { buildId, parseId, type EntityKind, type JanusId } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
@@ -171,10 +172,12 @@ export function DeepLinkHandler({
         case "community": {
           if (target.about)
             push("CommunityAbout", { community: subreddit(target.name) });
-          else {
-            const id = redditId("community", target.name);
-            push("Community", { community: await reddit.getCommunity(id) });
-          }
+          else
+            // At once, like a name tapped on a card: the feed looks up the
+            // rest, and a packed community opens offline.
+            push("Community", {
+              community: openableCommunity(redditCommunityRef(target.name)),
+            });
           return true;
         }
         case "post": {

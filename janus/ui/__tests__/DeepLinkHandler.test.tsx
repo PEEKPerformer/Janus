@@ -55,6 +55,15 @@ function RemountableHandler({ navRef }: { navRef: unknown }) {
 
 const flush = () => act(async () => {});
 
+/** r/pics by its name alone, for the feed to fill in. */
+const pics = {
+  id: "reddit:www.reddit.com:community:pics",
+  source: "reddit",
+  instance: "www.reddit.com",
+  name: "pics",
+  handle: "r/pics",
+};
+
 describe("DeepLinkHandler", () => {
   beforeEach(() => {
     mockInitialUrl.current = null;
@@ -62,29 +71,25 @@ describe("DeepLinkHandler", () => {
   });
 
   it("a recognised link that can't be resolved shows a toast (A36)", async () => {
-    const getCommunity = jest.fn(async () => {
+    const getPost = jest.fn(async () => {
       throw new Error("404");
     });
     const navRef = makeNavRef();
-    mockInitialUrl.current = "https://www.reddit.com/r/doesnotexist";
+    mockInitialUrl.current = "https://redd.it/abc123";
     renderWithAdapters(
       <ToastProvider>
         <DeepLinkHandler navRef={navRef as any} />
       </ToastProvider>,
-      { adapters: makeAdapters({ reddit: { getCommunity } as any }) },
+      { adapters: makeAdapters({ reddit: { getPost } as any }) },
     );
     expect(await screen.findByText("Couldn't open that link")).toBeTruthy();
     expect(navRef.dispatch).not.toHaveBeenCalled();
   });
 
   it("a Reddit community link pushes the Community route (X2)", async () => {
-    const pics = { id: "reddit:www.reddit.com:community:pics", name: "pics" };
-    const getCommunity = jest.fn(async () => pics);
     const navRef = makeNavRef();
     mockInitialUrl.current = "https://www.reddit.com/r/pics";
-    renderWithAdapters(<DeepLinkHandler navRef={navRef as any} />, {
-      adapters: makeAdapters({ reddit: { getCommunity } as any }),
-    });
+    renderWithAdapters(<DeepLinkHandler navRef={navRef as any} />);
     await waitFor(() =>
       expect(navRef.dispatch).toHaveBeenCalledWith(
         StackActions.push("Community", { community: pics as any }),
@@ -119,11 +124,10 @@ describe("DeepLinkHandler", () => {
   });
 
   it("handles the launch URL once — context recomputes and remounts never re-push", async () => {
-    const pics = { id: "reddit:www.reddit.com:community:pics", name: "pics" };
-    const getCommunity = jest.fn(async () => pics);
+    const getPost = jest.fn(async () => ({ id: "p" }));
     const navRef = makeNavRef();
-    mockInitialUrl.current = "https://www.reddit.com/r/pics";
-    const adapters = makeAdapters({ reddit: { getCommunity } as any });
+    mockInitialUrl.current = "https://redd.it/abc123";
+    const adapters = makeAdapters({ reddit: { getPost } as any });
     renderWithAdapters(
       <>
         <CtxProbe />
@@ -142,18 +146,14 @@ describe("DeepLinkHandler", () => {
     // A remount (new handler instance) doesn't re-handle it either.
     await act(async () => remount());
     await flush();
-    expect(getCommunity).toHaveBeenCalledTimes(1);
+    expect(getPost).toHaveBeenCalledTimes(1);
     expect(navRef.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("defers a cold-start link until the navigator is ready instead of dropping it", async () => {
-    const pics = { id: "reddit:www.reddit.com:community:pics", name: "pics" };
-    const getCommunity = jest.fn(async () => pics);
     const navRef = makeNavRef(false);
     mockInitialUrl.current = "https://www.reddit.com/r/pics";
-    renderWithAdapters(<DeepLinkHandler navRef={navRef as any} />, {
-      adapters: makeAdapters({ reddit: { getCommunity } as any }),
-    });
+    renderWithAdapters(<DeepLinkHandler navRef={navRef as any} />);
     await flush();
     expect(navRef.dispatch).not.toHaveBeenCalled();
     expect(navRef.addListener).toHaveBeenCalledWith(
@@ -233,6 +233,22 @@ describe("DeepLinkHandler", () => {
       browser.mockRestore();
       expect(navRef.dispatch).not.toHaveBeenCalled();
       expect(getCommunity).not.toHaveBeenCalled();
+    });
+
+    it("a community opens at once, whether or not it can be looked up", async () => {
+      const navRef = await mount({
+        reddit: {
+          getCommunity: async () => {
+            throw new Error("offline");
+          },
+        } as any,
+      });
+      const browser = jest.spyOn(WebBrowser, "openBrowserAsync");
+      browser.mockClear();
+      await openLink("/r/pics");
+      expect(pushed(navRef)).toEqual([["Community", { community: pics }]]);
+      expect(browser).not.toHaveBeenCalled();
+      browser.mockRestore();
     });
 
     it("wiki, rules and search links open their screens without a lookup", async () => {
