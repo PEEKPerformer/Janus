@@ -6,6 +6,7 @@
  * `${source}:${instance}:${kind}:${nativeId}`, e.g.
  *   "reddit:www.reddit.com:post:t3_abc123"
  *   "lemmy:lemmy.world:community:42"
+ *   "hn:news.ycombinator.com:post:51086611"
  *
  * IMPORTANT (federation): the JanusId is the *canonical* id, keyed on the local
  * instance you fetched from — it is what routing/display use. It is NOT a safe
@@ -15,7 +16,42 @@
  * fullname for Reddit, which has no federation). See model.ts.
  */
 
-export type SourceKind = "reddit" | "lemmy";
+export type SourceKind = "reddit" | "lemmy" | "hn";
+
+/**
+ * The sources you can sign in to, and so vote, reply and post on. Hacker
+ * News is read as a guest and nothing more, so whatever hangs off an account
+ * (the login sheet, the composer, a feed's scope) deals in these alone.
+ */
+export type AccountSource = Exclude<SourceKind, "hn">;
+
+/**
+ * For code that has an entity rather than its adapter. With the adapter in
+ * hand, ask its capabilities (`supportsAccounts` and the ones after it).
+ */
+export function isAccountSource(source: SourceKind): source is AccountSource {
+  return source !== "hn";
+}
+
+/** "Reddit", "Lemmy", "Hacker News". */
+export function sourceName(source: SourceKind): string {
+  return source === "reddit"
+    ? "Reddit"
+    : source === "hn"
+      ? "Hacker News"
+      : "Lemmy";
+}
+
+/**
+ * Where something is from, by name: a Lemmy thing by its instance, since
+ * "Lemmy" could be any of them; the others are one site each.
+ */
+export function originName(e: {
+  source: SourceKind;
+  instance: string;
+}): string {
+  return e.source === "lemmy" ? e.instance : sourceName(e.source);
+}
 
 export type EntityKind =
   | "post"

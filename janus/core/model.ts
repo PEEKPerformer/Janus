@@ -1,8 +1,8 @@
 /**
  * The unified, source-agnostic domain model. Every UI component renders these
- * shapes and never touches Reddit or Lemmy data directly. Both the RedditAdapter
- * (wrapping Hydra) and the LemmyAdapter (porting Voyager) map their native
- * shapes onto these.
+ * shapes and never touches Reddit or Lemmy data directly. The RedditAdapter
+ * (wrapping Hydra), the LemmyAdapter (porting Voyager) and the HnAdapter map
+ * their native shapes onto these.
  *
  * Design notes on impedance mismatch:
  *  - Reddit subreddits (single host) vs Lemmy communities (federated,
@@ -210,6 +210,11 @@ export type LoadMoreRef =
       shownRoots?: string[];
     }
   | { kind: "lemmy-subtree"; parentId: number; depth: number }
+  /**
+   * Hacker News comments that weren't read with the rest: each with its
+   * replies, in the site's order. `depth` is where they belong.
+   */
+  | { kind: "hn"; ids: number[]; depth: number }
   | { kind: "count-only"; missingCount: number; depth: number }
   /**
    * A "N more replies" / "more comments" stub read off Reddit's web pages
@@ -304,7 +309,17 @@ export interface LemmyExt {
   read?: boolean;
 }
 
-export type SourceExt = RedditExt | LemmyExt;
+export interface HnExt {
+  source: "hn";
+  /**
+   * What the site files a post under. A job takes no comments and shows no
+   * points; an ask or a poll has text of its own. Absent on comments, people
+   * and sections.
+   */
+  story?: "link" | "ask" | "show" | "poll" | "job";
+}
+
+export type SourceExt = RedditExt | LemmyExt | HnExt;
 
 // ---------------------------------------------------------------------------
 // Core entities
@@ -343,7 +358,7 @@ export interface Post extends EntityBase {
   createdAt: number;
   editedAt?: number;
   score: number;
-  /** Reddit-only (score_hidden); always false on Lemmy. */
+  /** Reddit's score_hidden, and a Hacker News job; always false on Lemmy. */
   scoreHidden: boolean;
   userVote: Vote;
   commentCount: number;
@@ -441,7 +456,7 @@ export interface User extends EntityBase {
   createdAt: number;
   isBot: boolean;
   isAdmin: boolean;
-  /** Reddit link_karma; Lemmy post_count (not karma). */
+  /** Reddit link_karma; Lemmy post_count (not karma); HN's one karma. */
   postScore?: number;
   /** Reddit comment_karma; Lemmy comment_count. */
   commentScore?: number;

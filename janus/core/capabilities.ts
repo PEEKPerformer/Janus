@@ -104,4 +104,31 @@ export interface SourceCapabilities {
    * ignore the field). Optional for older mocks (= false).
    */
   supportsImageAltText?: boolean;
+  /**
+   * What a read-only source (Hacker News) hasn't got. Absent means yes, so
+   * only such a source says anything here; ask with {@link sourceCan}. The
+   * UI leaves the control out rather than showing one that can't work.
+   */
+  /** Signing in, and what an account keeps: follows, saves, blocks, inbox. */
+  supportsAccounts?: boolean;
+  supportsVoting?: boolean;
+  /** Replying to a post or a comment. */
+  supportsCommenting?: boolean;
+  /** Submitting a new post. */
+  supportsPosting?: boolean;
+}
+
+const ACTION_FLAG = {
+  account: "supportsAccounts",
+  vote: "supportsVoting",
+  comment: "supportsCommenting",
+  post: "supportsPosting",
+} as const;
+
+/** Whether a source has something at all, signed in or not. */
+export function sourceCan(
+  capabilities: SourceCapabilities,
+  action: keyof typeof ACTION_FLAG,
+): boolean {
+  return capabilities[ACTION_FLAG[action]] !== false;
 }

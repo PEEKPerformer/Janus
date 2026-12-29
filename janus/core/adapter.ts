@@ -1,6 +1,7 @@
 /**
  * SourceAdapter — the single contract every backend implements. RedditAdapter
- * (wrapping Hydra) and LemmyAdapter (porting Voyager) both implement this. The
+ * (wrapping Hydra), LemmyAdapter (porting Voyager) and HnAdapter (read-only:
+ * its writes throw CapabilityError) all implement this. The
  * UI shell and state layer NEVER import Reddit/Lemmy clients directly — only this.
  *
  * Account model (decided after the Phase-0 spike): an adapter instance is bound
@@ -469,7 +470,7 @@ export interface SourceAdapter {
     } & PageRequest,
   ): Promise<Page<Post | Comment | Community | User>>;
 
-  // --- Federation (Lemmy-only; Reddit throws CapabilityError) ---------------
+  // --- Links (Lemmy federates; Hacker News reads its own; Reddit throws) ----
   resolveRemoteUrl(url: string): Promise<ResolvedRemote>;
 
   /**
@@ -477,4 +478,10 @@ export interface SourceAdapter {
    * (Reddit's `/r/<sub>/s/<id>`), or null when it won't say.
    */
   resolveShareLink?(url: string): Promise<string | null>;
+
+  /**
+   * Posts here that link to `url`, near matches included (Hacker News). The
+   * caller decides what counts as the same address: app/hnDiscussion.
+   */
+  findByUrl?(url: string): Promise<Post[]>;
 }

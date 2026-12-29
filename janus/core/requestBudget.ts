@@ -940,7 +940,7 @@ function notifyRegistry(): void {
   }
 }
 
-/** The shared budget for `origin` ("reddit", "lemmy:lemmy.world"), created once. */
+/** The shared budget for `origin` ("reddit", "lemmy:lemmy.world", "hn"), created once. */
 export function budgetFor(
   origin: string,
   opts: RequestBudgetOptions,
@@ -986,7 +986,8 @@ export function budgetsVersion(): number {
 
 /** Origin key for a source + instance (matches the adapters' registrations). */
 export function budgetOrigin(source: string, instance: string): string {
-  return source === "reddit" ? "reddit" : `lemmy:${instance.toLowerCase()}`;
+  // Only Lemmy has many hosts; Reddit and Hacker News are one origin each.
+  return source === "lemmy" ? `lemmy:${instance.toLowerCase()}` : source;
 }
 
 /** Test hook. */
