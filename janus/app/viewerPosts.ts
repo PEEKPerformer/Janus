@@ -314,11 +314,20 @@ function tidy(key: string): void {
  */
 const LISTING_LAG_MS = 60_000;
 
+/** Does this copy say how you voted? Some Reddit routes can't. */
+const saysVote = (p: Post) =>
+  p.ext?.source !== "reddit" || !p.ext.viewerUnknown;
+
+/** …and whether you saved it? A feed's bare cells (`partial`) don't. */
+const saysSaved = (p: Post) =>
+  p.ext?.source !== "reddit" || !(p.ext.viewerUnknown || p.ext.partial);
+
 /**
  * Fresh posts arrived from a server, in answer to a request made at
  * `requestedAt`. Where one disagrees with what you did here well before that,
  * you changed it somewhere else (the website, another phone): the server
- * wins. Anything in flight, queued or recent stays yours.
+ * wins. Anything in flight, queued or recent stays yours, and so does what
+ * the page had no way to report.
  */
 export function noteServerPosts(
   posts: readonly Post[],
@@ -338,6 +347,7 @@ export function noteServerPosts(
         next = { ...next, voteAt: Date.now() };
       } else if (
         e.voteAt + LISTING_LAG_MS < requestedAt &&
+        saysVote(p) &&
         p.userVote !== e.vote
       ) {
         next = {
@@ -352,6 +362,7 @@ export function noteServerPosts(
     if (
       e.saved !== undefined &&
       e.saveAt + LISTING_LAG_MS < requestedAt &&
+      saysSaved(p) &&
       p.saved !== e.saved
     ) {
       next = {

@@ -1,6 +1,9 @@
 /**
  * Your votes, saves and hides, shared by every screen (app/viewerPosts).
  */
+import { readFileSync } from "fs";
+import { join } from "path";
+
 import {
   __resetViewerPosts,
   castPostVote,
@@ -20,6 +23,7 @@ import { enqueueVote, queuedVoteFor, removeOutboxEntry } from "../outbox";
 import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import type { Post } from "../../core/model";
 import { Vote } from "../../core/vote";
+import { parseListingPartial } from "../../sources/reddit/shredditPage";
 
 const ID = "lemmy:lemmy.world:post:1";
 const copy = (over: Partial<Post> = {}): Post =>
@@ -228,6 +232,50 @@ describe("catching up with the server", () => {
     now += 20_000; // Reddit's listings lag its own votes
     noteServerPosts([copy()], now);
     expect(viewerStateOf(p).userVote).toBe(Vote.Up);
+  });
+
+  it("a web page that can't say how you voted or what you saved changes nothing", async () => {
+    const read = () =>
+      parseListingPartial(
+        readFileSync(
+          join(
+            __dirname,
+            "../../sources/reddit/__fixtures__/shredditListing.html",
+          ),
+          "utf8",
+        ),
+      ).items;
+    const [p] = read();
+    await castPostVote(taken, p, Vote.Up);
+    await setPostSaved(
+      saves(async () => {}),
+      p,
+      true,
+    );
+    now += 2 * MIN;
+    noteServerPosts(read(), now);
+    expect(viewerStateOf(p)).toEqual({
+      userVote: Vote.Up,
+      score: p.score + 1,
+      saved: true,
+    });
+  });
+
+  it("a feed's bare cells can say how you voted, but not what you saved", async () => {
+    const ext = { source: "reddit" as const, partial: true };
+    const p = copy({ ext });
+    await castPostVote(taken, p, Vote.Up);
+    await setPostSaved(
+      saves(async () => {}),
+      p,
+      true,
+    );
+    now += 2 * MIN;
+    noteServerPosts([copy({ ext })], now);
+    expect(viewerStateOf(p)).toMatchObject({
+      userVote: Vote.None,
+      saved: true,
+    });
   });
 
   it("a queued vote is yours until it's sent, and for a while after", async () => {

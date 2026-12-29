@@ -249,6 +249,11 @@ export interface RedditExt {
    */
   partial?: boolean;
   /**
+   * Read off a reddit.com page, which doesn't show how you voted or whether
+   * you saved the post: `userVote` and `saved` are blanks here, not answers.
+   */
+  viewerUnknown?: true;
+  /**
    * False on an inbox row Reddit has no way to mark unread: one the app API
    * or the notifications page listed (they only mark read).
    */
