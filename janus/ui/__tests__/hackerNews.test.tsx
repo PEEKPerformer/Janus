@@ -56,7 +56,11 @@ import {
   recordCommunityVisit,
 } from "../../app/communityAffinity";
 import { loadGroups } from "../../app/feedGroups";
-import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
+import {
+  DEFAULT_COMMENT_SWIPE,
+  DEFAULT_SETTINGS,
+  type JanusSettings,
+} from "../../app/settingsStore";
 import { createDemoHnAdapter } from "../../sources/demo/hn";
 import { hnId } from "../../sources/hn";
 import { hnHtmlToMarkdown } from "../../sources/hn/html";
@@ -489,6 +493,28 @@ describe("a thread", () => {
     expect(screen.queryByLabelText("Save post")).toBeNull();
     expect(screen.getByLabelText("Share post")).toBeTruthy();
     browser.mockRestore();
+  });
+
+  it("lets a swipe back start anywhere, unless a swipe right still folds", async () => {
+    const fromAnywhere = () =>
+      mockNavigation.setOptions.mock.lastCall?.[0].fullScreenGestureEnabled;
+    const post = await topPost();
+    mount(thread(post));
+    await screen.findByText(/it was a pun about portals/);
+    expect(fromAnywhere()).toBe(true);
+    screen.unmount();
+    mount(thread(post), {
+      settings: {
+        commentSwipe: { ...DEFAULT_COMMENT_SWIPE, rightLong: "collapse" },
+      },
+    });
+    await screen.findByText(/it was a pun about portals/);
+    expect(fromAnywhere()).toBe(false);
+    screen.unmount();
+    // Where a vote can be sent, the drag is the row's.
+    mount(thread(lemmyPost));
+    await screen.findByText("No comments yet");
+    expect(fromAnywhere()).toBe(false);
   });
 
   it("finds and selects what was typed, not the markdown it's kept as", async () => {

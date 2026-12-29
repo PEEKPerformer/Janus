@@ -18,6 +18,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -61,6 +62,7 @@ import { announce, focusOn } from "../a11y";
 import { spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
 import { sortIcon } from "../sortIcons";
+import { swipeSides } from "../swipeVote";
 import { UserTagEditor } from "../components/UserTagEditor";
 import { ModActionSheet } from "../components/ModActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
@@ -808,6 +810,16 @@ export function PostScreen({ route, navigation }: Props) {
       adapter.account,
     ],
   );
+
+  // Where a swipe back may start. JanusApp keeps it at the edge whenever the
+  // comment swipes have a throw to the right; on Hacker News that throw may
+  // do nothing, and then the drag is iOS's from anywhere (as useSwipeBack
+  // does for a community whose rows don't swipe).
+  const swipesRight = swipeSides(rowConfig.swipeConfig).right;
+  useLayoutEffect(() => {
+    if (!embedded)
+      navigation.setOptions({ fullScreenGestureEnabled: !swipesRight });
+  }, [navigation, embedded, swipesRight]);
 
   // --- Rows -------------------------------------------------------------------------
   const {
