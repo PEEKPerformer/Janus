@@ -52,9 +52,10 @@ export function confirmClearSeen(onDone?: () => void): void {
 }
 
 /**
- * Feed — what a feed opens with and what it shows. "Start on" and the Top
- * range only seed a feed when the app launches (S5), so their footer says so;
- * the default sort applies whenever you open a feed without a remembered sort.
+ * Feed — what a feed opens with and what it shows. A change here never resets
+ * the feed you're reading (S5): Start with and Start on seed the home feed at
+ * launch, the sort and Top range each feed as it opens (useFeedSort). The
+ * footer says so, since home stays as it was behind this page.
  */
 export function FeedPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
@@ -68,7 +69,7 @@ export function FeedPage({ navigation }: SettingsPageProps) {
       <SettingsGroup
         first
         header="Opening"
-        footer="Start with, Start on and Default Top range take effect the next time Janus launches."
+        footer="Default sort and Default Top range apply to the next feed you open. Start with and Start on take effect the next time Janus launches."
       >
         <SegmentedRow
           label="Start with"
@@ -112,7 +113,7 @@ export function FeedPage({ navigation }: SettingsPageProps) {
 
       <SettingsGroup
         header="Mixing"
-        footer="When a feed mixes both networks (All, Subscribed, groups). More ≈ 3 posts to 1."
+        footer="For feeds that mix both networks: All, Subscribed and custom feeds. More Reddit or More Lemmy is about 3 posts to 1."
       >
         <SegmentedRow
           label="Feed blend"

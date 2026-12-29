@@ -581,11 +581,16 @@ describe("Feed", () => {
     ).toBe(true);
   });
 
-  it("labels launch-only defaults as such (S5)", async () => {
+  it("says when each default takes effect (S5)", async () => {
     await renderPage(<FeedPage navigation={nav} />);
     expect(screen.getByLabelText("Start on")).toBeTruthy();
     expect(
-      screen.getByText(/take effect the next time Janus launches/),
+      screen.getByText(
+        /Default sort and Default Top range apply to the next feed you open/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Start on take effect the next time Janus launches/),
     ).toBeTruthy();
   });
 });
