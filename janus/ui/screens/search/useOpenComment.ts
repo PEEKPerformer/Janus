@@ -9,7 +9,8 @@ import type { Comment } from "../../../core/model";
 /**
  * Opens a found comment in its thread. The thread screen needs the post,
  * which a comment only names, so it's fetched first: `openingId` says which
- * row is waiting for it. Opening something else meanwhile calls it off.
+ * row is waiting for it. Opening something else meanwhile calls it off;
+ * tapping the same row again doesn't ask again.
  */
 export function useOpenComment(
   navigation: NativeStackScreenProps<RootStackParamList>["navigation"],
@@ -21,8 +22,11 @@ export function useOpenComment(
   const { adapterForEntity } = useAdapters();
   const [openingId, setOpeningId] = useState<string | null>(null);
   const asked = useRef(0);
+  // The same as `openingId`, known before the next render.
+  const waitingFor = useRef<string | null>(null);
   const cancel = useCallback(() => {
     asked.current++;
+    waitingFor.current = null;
     setOpeningId(null);
   }, []);
   useEffect(() => navigation.addListener("blur", cancel), [navigation, cancel]);
@@ -34,7 +38,9 @@ export function useOpenComment(
   );
 
   const open = async (comment: Comment) => {
+    if (waitingFor.current === comment.id) return;
     const n = ++asked.current;
+    waitingFor.current = comment.id;
     setOpeningId(comment.id);
     try {
       const post = await adapterForEntity(comment).getPost(comment.postId);
@@ -48,7 +54,10 @@ export function useOpenComment(
           action: { label: "Retry", onPress: () => void open(comment) },
         });
     } finally {
-      if (asked.current === n) setOpeningId(null);
+      if (asked.current === n) {
+        waitingFor.current = null;
+        setOpeningId(null);
+      }
     }
   };
   return { open, openingId, cancel };

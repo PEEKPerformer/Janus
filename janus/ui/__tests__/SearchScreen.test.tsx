@@ -238,6 +238,44 @@ describe("SearchScreen", () => {
       expect(screen.getByTestId("search-partial-failure")).toBeTruthy();
     });
 
+    it("tapping a row again while its thread opens doesn't ask again", async () => {
+      mockNavigation.navigate.mockClear();
+      const answers: ((p: unknown) => void)[] = [];
+      const getPost = jest.fn(() => new Promise((r) => answers.push(r)));
+      await open({
+        lemmy: {
+          search: async () => ({
+            items: [
+              said("lemmy", "purring is loud"),
+              said("lemmy", "purring is quiet"),
+            ],
+          }),
+          getPost,
+        },
+      });
+      const loud = await screen.findByLabelText(/purring is loud/);
+      fireEvent.press(loud);
+      fireEvent.press(loud);
+      expect(getPost).toHaveBeenCalledTimes(1);
+      // Another row is a change of mind, and back again is another.
+      fireEvent.press(screen.getByLabelText(/purring is quiet/));
+      fireEvent.press(loud);
+      expect(getPost).toHaveBeenCalledTimes(3);
+      await act(async () => answers.forEach((a) => a(posts[0])));
+      const opened = mockNavigation.navigate.mock.calls.filter(
+        ([to]) => to === "Post",
+      );
+      expect(opened).toEqual([
+        [
+          "Post",
+          { post: posts[0], focusCommentId: "lemmy:x:comment:purring is loud" },
+        ],
+      ]);
+      // Once it's open, the row can be opened again.
+      fireEvent.press(loud);
+      expect(getPost).toHaveBeenCalledTimes(4);
+    });
+
     it("a thread that finishes opening after you searched on stays shut", async () => {
       mockNavigation.navigate.mockClear();
       let answer!: (p: unknown) => void;
