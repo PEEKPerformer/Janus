@@ -96,11 +96,12 @@ async function routeInApp(url: string): Promise<boolean> {
   routing.add(url);
   // The post or community is fetched before its screen can open, and a tap
   // that shows nothing for a second reads as a miss.
+  const opening = { message: "Opening…", durationMs: 15000 };
   let said = false;
   const timer = parseShareUrl(url)
     ? setTimeout(() => {
         said = true;
-        showToast({ message: "Opening…", durationMs: 15000 });
+        showToast(opening);
       }, OPENING_AFTER_MS)
     : undefined;
   try {
@@ -109,7 +110,8 @@ async function routeInApp(url: string): Promise<boolean> {
     return false;
   } finally {
     clearTimeout(timer);
-    if (said) hideToast();
+    // Not whatever has been said since: a vote that failed, a new reply.
+    if (said) hideToast(opening);
     routing.delete(url);
   }
 }
