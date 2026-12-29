@@ -43,6 +43,7 @@ import {
   versionLabel,
 } from "./settings/options";
 import { accountHandle } from "./settings/AccountsPage";
+import { restrictionLabel } from "../accountRestriction";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
 
@@ -56,7 +57,7 @@ export function SettingsScreen({ navigation }: Props) {
   const t = useTheme();
   const nav = navigation as unknown as SettingsNav;
   const { settings, set } = useSettings();
-  const { accounts, lemmyAdapters, groups } = useAdapters();
+  const { accounts, redditAccounts, lemmyAdapters, groups } = useAdapters();
   const [query, setQuery] = useState("");
   // AI Lens / Plane Mode keep their own MMKV prefs; re-read on every return.
   const [focusTick, setFocusTick] = useState(0);
@@ -111,11 +112,14 @@ export function SettingsScreen({ navigation }: Props) {
     accounts.length === 0
       ? "Not signed in"
       : accounts.map(accountHandle).join(", ");
-  const accountSubtitle = `${accounts.length} ${
-    accounts.length === 1 ? "account" : "accounts"
-  } · ${lemmyAdapters.length} Lemmy ${
-    lemmyAdapters.length === 1 ? "instance" : "instances"
-  }`;
+  const limited = redditAccounts.find((r) => r.active && r.restriction);
+  const accountSubtitle = limited?.restriction
+    ? `u/${limited.username}: ${restrictionLabel(limited.restriction)}`
+    : `${accounts.length} ${
+        accounts.length === 1 ? "account" : "accounts"
+      } · ${lemmyAdapters.length} Lemmy ${
+        lemmyAdapters.length === 1 ? "instance" : "instances"
+      }`;
   const sensitiveValue = settings.hideNsfw
     ? "NSFW hidden"
     : settings.blurNsfw

@@ -51,6 +51,7 @@ import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
 import { HistoryAffinityService } from "./HistoryAffinityService";
 import { UsageStatsService } from "./UsageStatsService";
 import { RedditBrowserHost } from "./RedditBrowserHost";
+import { AccountRestrictionNotice } from "./accountRestriction";
 import { RedditLoginModal } from "./components/RedditLoginModal";
 import { LemmyLoginModal } from "./components/LemmyLoginModal";
 import type { AccountManager } from "../app/AccountManager";
@@ -353,6 +354,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
             <NavShell />
             <LoginHost />
             <SessionCheck />
+            <AccountRestrictionNotice />
             <DeepLinkHandler navRef={navRef} />
             <AiAutoMuteBridge
               onReview={() => {

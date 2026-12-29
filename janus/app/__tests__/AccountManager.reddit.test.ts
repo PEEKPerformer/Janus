@@ -104,6 +104,8 @@ interface WorldOptions {
   refuseMeOn?: string[];
   /** Wire Reddit's app API: it answers as the jar's session too. */
   gql?: boolean;
+  /** Accounts Reddit locked, as the app API says. */
+  locked?: string[];
   /** The adapter can read the jar's session cookie (always so with gql). */
   session?: boolean;
 }
@@ -141,7 +143,12 @@ function world(opts: WorldOptions = {}) {
     if (opts.gql && url.includes("gql-fed"))
       return json({
         data: {
-          identity: who ? { redditor: { id: `t2_${who}`, name: who } } : null,
+          identity: who
+            ? {
+                redditor: { id: `t2_${who}`, name: who },
+                isForcePasswordReset: opts.locked?.includes(who),
+              }
+            : null,
         },
       });
     if (url.includes("/user/me/about")) {
@@ -278,6 +285,53 @@ beforeEach(() => {
 });
 
 // --- Tests -------------------------------------------------------------------
+
+describe("an account Reddit locked", () => {
+  const lockOf = (w: ReturnType<typeof world>, username: string) =>
+    w.manager.redditAccounts().find((r) => r.username === username)
+      ?.restriction;
+
+  it("is found out at launch, stays signed in, and isn't stored as locked", async () => {
+    const w = world({ gql: true, locked: ["bob"] });
+    seed(w, ["alice", "bob"], "bob");
+    await w.manager.init();
+    expect(lockOf(w, "bob")).toBeUndefined();
+    // `changed`: the UI has something new to show.
+    expect(await w.manager.confirmSessions()).toEqual({
+      changed: true,
+      ended: [],
+    });
+    expect(lockOf(w, "bob")).toEqual({ kind: "locked" });
+    expect(w.adapter.account.username).toBe("bob");
+    expect(JSON.stringify(await loadAccounts())).not.toContain("locked");
+  });
+
+  it("is found out on a switch, and forgotten once Reddit lifts it", async () => {
+    const locked = ["alice"];
+    const w = world({ gql: true, locked });
+    seed(w, ["alice", "bob"], "bob");
+    await w.manager.init();
+    expect((await w.manager.switchReddit("alice")).ok).toBe(true);
+    expect(lockOf(w, "alice")).toEqual({ kind: "locked" });
+    expect(lockOf(w, "bob")).toBeUndefined();
+    locked.length = 0;
+    await w.manager.switchReddit("bob");
+    await w.manager.switchReddit("alice");
+    expect(lockOf(w, "alice")).toBeUndefined();
+  });
+
+  it("is found out at sign-in, without storing it", async () => {
+    const w = world({ gql: true, locked: ["carol"] });
+    await w.manager.init();
+    w.jar.current = "sess-carol";
+    await w.manager.completeRedditLogin({
+      mode: "webview",
+      capturedCookie: "sess-carol",
+    });
+    expect(lockOf(w, "carol")).toEqual({ kind: "locked" });
+    expect(JSON.stringify(await loadAccounts())).not.toContain("locked");
+  });
+});
 
 describe("multiple Reddit accounts — launch", () => {
   it("restores ONLY the active account; the others are listed, untouched", async () => {

@@ -18,6 +18,7 @@ import { createMMKV } from "react-native-mmkv";
 import type {
   SourceAdapter,
   AccountRef,
+  AccountRestriction,
   FeedQuery,
   LoginChallenge,
   LoginInput,
@@ -1119,6 +1120,7 @@ class DemoAdapter implements SourceAdapter {
         instance: this.instance,
         username: secret.sessionCookie,
         isGuest: false,
+        restriction: DEMO_RESTRICTIONS[secret.sessionCookie],
       };
     }
     return this.account;
@@ -1661,7 +1663,16 @@ class DemoAdapter implements SourceAdapter {
  * fixtures are written as, a second healthy one, and one whose session the
  * demo jar "lost" — switching to it exercises the expired-session fallback.
  */
-const DEMO_REDDIT_USERNAMES = ["demo_reader", "night_owl_dev", "old_throwaway"];
+const DEMO_REDDIT_USERNAMES = [
+  "demo_reader",
+  "night_owl_dev",
+  "old_throwaway",
+  "locked_out",
+];
+/** Reddit has limited this one: switching to it shows what the app says then. */
+const DEMO_RESTRICTIONS: Record<string, AccountRestriction> = {
+  locked_out: { kind: "locked" },
+};
 const DEMO_EXPIRED_REDDIT = new Set(["old_throwaway"]);
 
 export function demoRedditAccounts(): {

@@ -8,7 +8,14 @@ import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { ActionRow } from "../../components/SettingRows";
 import { ActionSheet, type ActionItem } from "../../components/ActionSheet";
+import { Banner } from "../../components/Banner";
 import { showToast } from "../../components/Toast";
+import { openExternal } from "../../links";
+import {
+  REDDIT_PASSWORD_URL,
+  restrictionLabel,
+  restrictionNotice,
+} from "../../accountRestriction";
 import { normalizeInstance } from "../../../sources/lemmy/LemmyInstance";
 import {
   validateLemmyInstance,
@@ -48,6 +55,8 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
   const { switchTo, busy: switching } = useRedditSwitch();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [adding, setAdding] = useState(false);
+  // The account in use can't vote or post: that comes before its row.
+  const limited = redditAccounts.find((r) => r.active && r.restriction);
 
   const logout = (account: AccountRef) => {
     Alert.alert("Log out", `Sign out of ${accountHandle(account)}?`, [
@@ -176,6 +185,13 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
 
   const openReddit = (r: RedditAccountEntry) => {
     const items: ActionItem[] = [];
+    if (r.restriction?.kind === "locked")
+      items.push({
+        label: "Reset password on reddit.com",
+        icon: "key-outline",
+        subtitle: "Reddit unlocks the account when you do",
+        onPress: () => void openExternal(REDDIT_PASSWORD_URL),
+      });
     if (r.needsSignIn)
       items.push({
         label: "Sign in again",
@@ -261,6 +277,21 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
       navigation={navigation}
       testID="settings-accounts-page"
     >
+      {limited?.restriction ? (
+        <Banner
+          tone="warning"
+          {...restrictionNotice(limited.restriction, limited.username)}
+          primaryAction={
+            limited.restriction.kind === "locked"
+              ? {
+                  label: "Reset password",
+                  onPress: () => void openExternal(REDDIT_PASSWORD_URL),
+                }
+              : undefined
+          }
+          testID="account-restricted"
+        />
+      ) : null}
       <SettingsGroup
         header="Reddit"
         first
@@ -291,15 +322,19 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
               subtitle={
                 r.needsSignIn
                   ? "Session expired — sign in again"
-                  : r.active
-                    ? "Active"
-                    : undefined
+                  : r.restriction
+                    ? restrictionLabel(r.restriction)
+                    : r.active
+                      ? "Active"
+                      : undefined
               }
               accessory={r.active ? "check" : undefined}
               selected={r.active}
               accessibilityLabel={`Reddit, u/${r.username}${
                 r.active ? ", active" : ""
-              }${r.needsSignIn ? ", session expired" : ""}`}
+              }${r.needsSignIn ? ", session expired" : ""}${
+                r.restriction ? `, ${restrictionLabel(r.restriction)}` : ""
+              }`}
               hint="Opens account actions"
               onPress={() => openReddit(r)}
               testID={`account-reddit-${r.username}`}
