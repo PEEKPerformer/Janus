@@ -30,7 +30,8 @@ const MEDIA =
 
 /** The address to ask about, or null for a post that isn't about a link. */
 export function discussableUrl(post: Post): string | null {
-  if (post.source === "hn") return null;
+  // An address marked NSFW is nobody else's business, and never on there.
+  if (post.source === "hn" || post.isNSFW) return null;
   const url = (
     post.externalLink ?? post.media.find((m) => m.kind === "link")?.url
   )?.trim();
@@ -50,6 +51,19 @@ function kept(key: string, now: number): Answer | null {
   const hit = CACHE.read<Answer>(key, now, FOUND_TTL_MS);
   if (!hit?.fresh) return null;
   return hit.value.post || hit.ageMs <= NONE_TTL_MS ? hit.value : null;
+}
+
+/**
+ * What an earlier look-up found: the thread, null when there was none, and
+ * undefined when it has to be asked (again).
+ */
+export function knownHnDiscussion(
+  post: Post,
+  now: number = Date.now(),
+): Post | null | undefined {
+  const url = discussableUrl(post);
+  const key = url && normalizeContentUrl(url);
+  return key ? kept(key, now)?.post : null;
 }
 
 /**

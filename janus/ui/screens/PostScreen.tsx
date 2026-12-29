@@ -120,6 +120,7 @@ import { notePostOpened, noteUsage } from "../../app/usageStats";
 import { markSeen } from "../../app/seenPosts";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
 import { useUserMute } from "../useUserMute";
+import { useHnDiscussion } from "../useHnDiscussion";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -379,6 +380,11 @@ export function PostScreen({ route, navigation }: Props) {
     [post, setPostBody],
   );
   const shownPost = editedPost ?? post;
+  // Where else its link is talked about. One of the other discussions already
+  // (it was in the merged feed too) doesn't need a line of its own.
+  const hnFound = useHnDiscussion(post, nav.headerOffscreen);
+  const hnPost =
+    hnFound && !companions.some((c) => c.id === hnFound.id) ? hnFound : null;
   // The score, the count, a lock or the author's edit: pulling down brings
   // the post's own news too, once the comments' has landed. If it doesn't
   // load, the comments still did.
@@ -728,8 +734,11 @@ export function PostScreen({ route, navigation }: Props) {
       toggleSave: () => void latest.current.postActions.onToggleSave(),
       share: () => void latest.current.postActions.share(),
       openSite: () => latest.current.postActions.openInBrowser(),
+      openHackerNews: () => {
+        if (hnPost) navigation.push("Post", { post: hnPost });
+      },
     }),
-    [navigation, post, companions, pushCommunity],
+    [navigation, post, companions, pushCommunity, hnPost],
   );
 
   const showActionBar = settings.showCommentActionBar;
@@ -967,6 +976,7 @@ export function PostScreen({ route, navigation }: Props) {
         aiLensOn={ai.aiLensOn}
         postAiVerdict={ai.postVerdict}
         companions={companions.length}
+        hackerNewsComments={hnPost?.commentCount}
         readOnly={readOnly}
         bodyClampHeight={bodyClampHeight}
         actions={headerActions}

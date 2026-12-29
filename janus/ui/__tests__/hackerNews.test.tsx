@@ -596,6 +596,56 @@ describe("search", () => {
   });
 });
 
+describe("a link post Hacker News talked about", () => {
+  const til = (n: number, over: Partial<Post> = {}): Post => ({
+    ...lemmyPost,
+    id: `lemmy:lemmy.world:post:${n}` as Post["id"],
+    media: [],
+    externalLink: "https://en.wikipedia.org/wiki/Janus",
+    ...over,
+  });
+  const open = (post: Post, params: object = {}, settings = {}) =>
+    mount(
+      <PostScreen
+        navigation={mockNavigation as never}
+        route={mockRoute({ post, ...params }) as never}
+      />,
+      { settings },
+    );
+  const LINE = "post-hacker-news";
+
+  it("says so, with the count, and opens that thread", async () => {
+    const view = open(til(81));
+    const line = await screen.findByTestId(LINE, {}, { timeout: 3000 });
+    const post = await topPost();
+    expect(within(line).getByText("Discussed on Hacker News")).toBeTruthy();
+    expect(
+      within(line).getByText(`${post.commentCount} comments`),
+    ).toBeTruthy();
+    fireEvent.press(line);
+    expect(mockNavigation.push).toHaveBeenLastCalledWith("Post", {
+      post: expect.objectContaining({ id: post.id }),
+    });
+    view.unmount();
+
+    // Known now, so another post of the same link has it from the start.
+    open(til(82));
+    expect(screen.getByTestId(LINE)).toBeTruthy();
+    await act(async () => {});
+  });
+
+  it("not when it's switched off, or it's one of the discussions", async () => {
+    const view = open(til(83), {}, { hackerNews: false });
+    await act(async () => {});
+    expect(screen.queryByTestId(LINE)).toBeNull();
+    view.unmount();
+    open(til(84), { companions: [await topPost()] });
+    await act(async () => {});
+    expect(screen.getByText("Discussed in 1 other community")).toBeTruthy();
+    expect(screen.queryByTestId(LINE)).toBeNull();
+  });
+});
+
 describe("useHnDiscussion", () => {
   const til: Post = {
     ...lemmyPost,
@@ -629,6 +679,36 @@ describe("useHnDiscussion", () => {
     expect(on.current?.source).toBe("hn");
   });
 
+  it("doesn't move what you're reading: found further down, it waits", async () => {
+    const elsewhere = { ...til, externalLink: "https://showhn.example/x" };
+    const adapter = createDemoHnAdapter();
+    const [story] = (
+      await adapter.getFeed({ communityId: hnId("community", "top") }, {})
+    ).items;
+    adapter.findByUrl = async () => [
+      { ...story, externalLink: elsewhere.externalLink },
+    ];
+    const { result, rerender } = renderHook(
+      ({ away }: { away: boolean }) => useHnDiscussion(elsewhere, away),
+      {
+        initialProps: { away: true },
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <SettingsProvider initial={DEFAULT_SETTINGS}>
+            <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
+              {children}
+            </AdapterProvider>
+          </SettingsProvider>
+        ),
+      },
+    );
+    await act(() => new Promise((r) => setTimeout(r, 900)));
+    expect(result.current).toBeNull();
+    rerender({ away: false });
+    expect(result.current?.id).toBe(story.id);
+    // Once it's there it stays, wherever you scroll.
+    rerender({ away: true });
+    expect(result.current?.id).toBe(story.id);
+  });
 });
 
 describe("what it's called", () => {

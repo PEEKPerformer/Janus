@@ -126,4 +126,8 @@ it("only a link out has a discussion to look for", () => {
   ])
     expect(discussableUrl(about(url))).toBeNull();
   expect(discussableUrl(story(1, "https://example.com/a", 3))).toBeNull();
+  // What you open there is not for a search engine to hear about.
+  expect(
+    discussableUrl(about("https://example.com/a", { isNSFW: true })),
+  ).toBeNull();
 });

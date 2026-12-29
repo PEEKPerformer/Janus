@@ -6,8 +6,13 @@ import { sourceName } from "../../../core/ids";
 import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
 import { radius, readableText, spacing, useTheme } from "../../theme";
-import { sourceTint } from "../../sourceLook";
-import { relativeTime, spokenRelativeTime } from "../../format";
+import { sourceIcon, sourceTint } from "../../sourceLook";
+import {
+  compactNumber,
+  relativeTime,
+  spokenQuantity,
+  spokenRelativeTime,
+} from "../../format";
 import { isHttpUrl } from "../../links";
 import { a11yActionProps } from "../../a11y";
 import { isMediaPost } from "../../mediaSize";
@@ -38,6 +43,7 @@ export interface PostHeaderActions {
   share: () => void;
   /** The post on its own site. */
   openSite: () => void;
+  openHackerNews: () => void;
 }
 
 function MicroTag({ label, color }: { label: string; color: string }) {
@@ -56,8 +62,9 @@ function MicroTag({ label, color }: { label: string; color: string }) {
  * The post at the top of the thread (T22): community · time · tags, author,
  * the title (a header for VoiceOver), media or a link card, the body
  * (clamped only when huge, T23), poll, crosspost, "Discussed in N other
- * communities" (T20), and the vote/comment/save/share bar. Memoized — the
- * header doesn't rebuild on every comment-list render (T10).
+ * communities" (T20), "Discussed on Hacker News", and the vote/comment/save/
+ * share bar. Memoized — the header doesn't rebuild on every comment-list
+ * render (T10).
  */
 export const PostHeader = React.memo(function PostHeader({
   post,
@@ -77,6 +84,7 @@ export const PostHeader = React.memo(function PostHeader({
   aiLensOn,
   postAiVerdict,
   companions,
+  hackerNewsComments,
   readOnly = false,
   bodyClampHeight,
   actions,
@@ -100,6 +108,8 @@ export const PostHeader = React.memo(function PostHeader({
   aiLensOn: boolean;
   postAiVerdict: string | null;
   companions: number;
+  /** How many comments the link has on Hacker News, when it was found there. */
+  hackerNewsComments?: number;
   /** Nothing can be sent to this site from here, signed in or not. */
   readOnly?: boolean;
   /** Clamp the body only past this height (≈2.5 screens). */
@@ -319,6 +329,24 @@ export const PostHeader = React.memo(function PostHeader({
           onPress={actions.openDiscussions}
           position="only"
           style={{ marginTop: t.spacing.md }}
+        />
+      ) : null}
+
+      {hackerNewsComments !== undefined ? (
+        <ListRow
+          icon={sourceIcon("hn")}
+          iconTint={t.colors.hn}
+          title="Discussed on Hacker News"
+          subtitle={`${compactNumber(hackerNewsComments)} ${
+            hackerNewsComments === 1 ? "comment" : "comments"
+          }`}
+          accessibilityLabel={`Discussed on Hacker News, ${spokenQuantity(hackerNewsComments, "comment")}`}
+          hint="Opens that thread"
+          accessory="chevron"
+          onPress={actions.openHackerNews}
+          position="only"
+          style={{ marginTop: t.spacing.md }}
+          testID="post-hacker-news"
         />
       ) : null}
 
