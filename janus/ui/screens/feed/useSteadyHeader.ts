@@ -58,11 +58,15 @@ export function useSteadyHeader(
     want.filter((p) => !showing.has(p.key)).map((p) => p.key),
   );
   const waiting = held.size > 0 || parts.length > want.length;
-  const { onReachTop } = gate;
-  useEffect(
-    () => (waiting ? onReachTop(settle) : undefined),
-    [waiting, onReachTop],
-  );
+  const { offset, onReachTop } = gate;
+  useEffect(() => {
+    if (!waiting) return;
+    // A new list (the "N new posts" pill, list ⇄ gallery) starts at its top,
+    // but this render still saw how far the old one was scrolled: the gate is
+    // reset in an effect before this one, so that arrival has been and gone.
+    if (offset() > SWAP_TOP_SLOP) return onReachTop(settle);
+    settle();
+  }, [waiting, offset, onReachTop]);
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     height.current = e.nativeEvent.layout.height;

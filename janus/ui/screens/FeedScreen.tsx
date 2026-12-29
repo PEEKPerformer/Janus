@@ -405,6 +405,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     digest: inboxDigest?.digest ?? null,
     openDigest,
     listKey: feed.firstPageGen,
+    offset: swapGate.offset,
   });
   const listHeader =
     header.parts.length > 0 ? (

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { digestLine, type InboxDigest } from "../../InboxPollerService";
 import { showToast } from "../../components/Toast";
+import { SWAP_TOP_SLOP, type FeedSwapGate } from "./useFeedCache";
 
 /**
  * The header cards worth knowing about before you're back at the top: a
@@ -15,6 +16,7 @@ export function useHeldNews({
   digest,
   openDigest,
   listKey,
+  offset,
 }: {
   /** Header parts waiting for the top (useSteadyHeader). */
   held: ReadonlySet<string>;
@@ -23,9 +25,14 @@ export function useHeldNews({
   openDigest: (target: "inbox" | "messages") => void;
   /** A new list: a source still failing on it may be mentioned again. */
   listKey: number | undefined;
+  /** How far the list is scrolled right now. */
+  offset: FeedSwapGate["offset"];
 }): void {
   const latest = useRef(openDigest);
   latest.current = openDigest;
+  // A new list came with the news and starts at its top: the card is about to
+  // show there (useSteadyHeader).
+  const atTop = () => offset() <= SWAP_TOP_SLOP;
 
   // A flaky source fails, recovers and fails again as pages load; once per
   // list is enough.
@@ -33,7 +40,7 @@ export function useHeldNews({
   useEffect(() => said.current.clear(), [listKey]);
   const failure = held.has("failures") ? failureMessage : "";
   useEffect(() => {
-    if (!failure || said.current.has(failure)) return;
+    if (!failure || said.current.has(failure) || atTop()) return;
     said.current.add(failure);
     showToast({
       message: failure,
@@ -44,7 +51,7 @@ export function useHeldNews({
 
   const waiting = held.has("digest") ? digest : null;
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || atTop()) return;
     const onlyMessages = waiting.total === waiting.counts.messages;
     showToast({
       message: `While you were away: ${digestLine(waiting)}`,

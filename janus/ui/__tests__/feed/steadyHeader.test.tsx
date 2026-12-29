@@ -4,7 +4,12 @@
  */
 import React from "react";
 import { Text } from "react-native";
-import { act, renderHook, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  renderHook,
+  screen,
+} from "@testing-library/react-native";
 import { FlashList } from "@shopify/flash-list";
 
 import { useSteadyHeader } from "../../screens/feed/useSteadyHeader";
@@ -15,10 +20,11 @@ import * as Toast from "../../components/Toast";
 import { SettingsProvider } from "../../SettingsContext";
 import type { InboxDigest } from "../../InboxPollerService";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStore";
+import { noteAppState } from "../../../app/foregroundClock";
 import { __resetFirstRunForTests, updateFirstRun } from "../../../app/firstRun";
 import { ForbiddenError } from "../../../core/errors";
-import { buildId } from "../../../core/ids";
-import type { PageRequest } from "../../../core/pagination";
+import { buildId, type JanusId } from "../../../core/ids";
+import type { Page, PageRequest } from "../../../core/pagination";
 import type { Post } from "../../../core/model";
 import { mapLemmyPost } from "../../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../../sources/lemmy/__fixtures__/lemmySamples";
@@ -116,6 +122,7 @@ describe("useHeldNews", () => {
           digest,
           openDigest,
           listKey,
+          offset: () => 900,
         }),
       { initialProps: { held: [] } as P },
     );
@@ -145,7 +152,15 @@ describe("FeedScreen", () => {
     mapLemmyPost(pv, "lemmy.world"),
   );
 
-  it("a source failing on page 2 doesn't push the list down: a toast now, the strip at the top", async () => {
+  const reddit = {
+    source: "reddit",
+    instance: "www.reddit.com",
+  } as const;
+  /** "All" over a signed-in Reddit and a guest Lemmy, each paged as given. */
+  async function renderAll(pages: {
+    reddit: (page: PageRequest) => Page<Post>;
+    lemmy: (page: PageRequest) => Page<Post>;
+  }) {
     __resetFirstRunForTests();
     updateFirstRun({ status: "legacy" });
     renderWithAdapters(
@@ -162,39 +177,79 @@ describe("FeedScreen", () => {
         adapters: makeAdapters({
           reddit: {
             account: {
-              id: buildId({
-                source: "reddit",
-                instance: "www.reddit.com",
-                kind: "user",
-                nativeId: "me",
-              }),
-              source: "reddit",
-              instance: "www.reddit.com",
+              id: buildId({ ...reddit, kind: "user", nativeId: "me" }),
+              ...reddit,
               username: "me",
               isGuest: false,
             },
-            getFeed: async (_: unknown, page: PageRequest) => {
-              if (page.cursor) throw new ForbiddenError();
-              return { items: [], nextCursor: "r2" };
-            },
+            getFeed: async (_: unknown, page: PageRequest) =>
+              pages.reddit(page),
           },
           lemmy: {
-            getFeed: async (_: unknown, page: PageRequest) => ({
-              items: page.cursor ? [] : posts,
-              nextCursor: "l2",
-            }),
+            getFeed: async (_: unknown, page: PageRequest) => pages.lemmy(page),
           },
         }),
         initialScope: "all",
       },
     );
     await screen.findByText("A local image post");
-    const list = () => screen.UNSAFE_getByType(FlashList).props as any;
+  }
+  const list = () => screen.UNSAFE_getByType(FlashList).props as any;
+  const strip = () => screen.queryByTestId("feed-partial-failure");
+  const blocked = (): Page<Post> => {
+    throw new ForbiddenError();
+  };
+
+  it("a source failing on page 2 doesn't push the list down: a toast now, the strip at the top", async () => {
+    await renderAll({
+      reddit: (page) =>
+        page.cursor ? blocked() : { items: [], nextCursor: "r2" },
+      lemmy: (page) => ({ items: page.cursor ? [] : posts, nextCursor: "l2" }),
+    });
     act(() => list().onScroll(at(900)));
     await act(async () => list().onEndReached());
-    expect(screen.queryByTestId("feed-partial-failure")).toBeNull();
+    expect(strip()).toBeNull();
     expect(screen.getByText(/^Reddit isn't loading/)).toBeTruthy();
     act(() => list().onScroll(at(0)));
-    expect(screen.getByTestId("feed-partial-failure")).toBeTruthy();
+    expect(strip()).toBeTruthy();
+  });
+
+  // The pill swaps in a page 1 held while the reader was scrolled down; its
+  // list starts at the top, and so must its header.
+  it.each([
+    ["recovered: the strip goes with the old list", true],
+    ["failed: the strip comes with the new list, and no toast", false],
+  ])("the new-posts pill, a source having %s", async (_, recovers) => {
+    let hoursLater = false;
+    const newest: Post = {
+      ...posts[0],
+      id: `${posts[0].id}9` as JanusId,
+      title: "Just posted",
+    };
+    await renderAll({
+      reddit: () => (hoursLater === recovers ? { items: [] } : blocked()),
+      lemmy: (page) => ({
+        items: page.cursor ? [] : hoursLater ? [newest, ...posts] : posts,
+      }),
+    });
+    expect(!!strip()).toBe(recovers);
+    act(() => list().onScroll(at(900)));
+
+    hoursLater = true;
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 8 * 3600_000);
+    await act(async () => {
+      noteAppState("background");
+      noteAppState("active");
+    });
+    const toast = jest.spyOn(Toast, "showToast");
+    await act(async () =>
+      fireEvent.press(screen.getByTestId("feed-new-posts")),
+    );
+    expect(screen.getByText("Just posted")).toBeTruthy();
+    expect(!!strip()).toBe(!recovers);
+    expect(toast).not.toHaveBeenCalled();
+    toast.mockRestore();
+    clock.mockRestore();
   });
 });
