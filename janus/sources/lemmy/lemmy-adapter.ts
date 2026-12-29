@@ -213,6 +213,8 @@ export class LemmyAdapter implements SourceAdapter {
   /** Last failed blocking /site load (fail open without hammering). */
   private siteFailedAt = 0;
   private customEmojis?: import("../../core/model").CustomEmoji[]; // cached from /site
+  /** Replies and mentions marked read so far: they move the unread pages. */
+  private markedRead = 0;
 
   constructor(deps: LemmyAdapterDeps) {
     this.instance = deps.instance;
@@ -1117,8 +1119,18 @@ export class LemmyAdapter implements SourceAdapter {
     page: PageRequest,
   ): Promise<Page<Notification>> {
     this.requireJwt();
-    const pageNum = typeof page.cursor === "number" ? page.cursor : 1;
     const limit = page.limit ?? 25;
+    let pageNum = typeof page.cursor === "number" ? page.cursor : 1;
+    // The server numbers the pages of what's unread NOW: read ten of page 1
+    // and the first ten of page 2 move up into it. So an unread cursor also
+    // says how many had been marked read when it was given out, and the next
+    // page is asked for that much earlier. (A row met twice has the same id.)
+    const marked = this.markedRead;
+    if (filter === "unread" && typeof page.cursor === "string") {
+      const [next, markedThen] = page.cursor.split("/").map(Number);
+      const since = Math.max(0, marked - markedThen);
+      pageNum = Math.max(1, next - Math.ceil(since / limit));
+    }
     const activity = filter === "activity" || filter === "unread";
     const want = (k: "replies" | "mentions" | "messages") =>
       filter === "all" || filter === k || (activity && k !== "messages");
@@ -1154,7 +1166,8 @@ export class LemmyAdapter implements SourceAdapter {
       mentions?.mentions,
       messages?.private_messages,
     ].some((rows) => (rows?.length ?? 0) >= limit);
-    return { items, nextCursor: full ? pageNum + 1 : undefined };
+    const next = filter === "unread" ? `${pageNum + 1}/${marked}` : pageNum + 1;
+    return { items, nextCursor: full ? next : undefined };
   }
 
   private mapReply(r: any): Notification {
@@ -1259,17 +1272,25 @@ export class LemmyAdapter implements SourceAdapter {
     const raw = parseId(id).nativeId; // "reply:N" | "mention:N" | "pm:N"
     const [type, num] = raw.split(":");
     const n = Number(num);
-    if (type === "reply")
-      await this.authedPost("/comment/mark_as_read", {
-        comment_reply_id: n,
-        read,
-      });
-    else if (type === "mention")
-      await this.authedPost("/user/mention/mark_as_read", {
-        person_mention_id: n,
-        read,
-      });
-    else if (type === "pm")
+    if (type === "reply" || type === "mention") {
+      // Counted as it goes out: a page asked for meanwhile already lacks it.
+      if (read) this.markedRead++;
+      try {
+        if (type === "reply")
+          await this.authedPost("/comment/mark_as_read", {
+            comment_reply_id: n,
+            read,
+          });
+        else
+          await this.authedPost("/user/mention/mark_as_read", {
+            person_mention_id: n,
+            read,
+          });
+      } catch (e) {
+        if (read) this.markedRead--;
+        throw e;
+      }
+    } else if (type === "pm")
       await this.authedPost("/private_message/mark_as_read", {
         private_message_id: n,
         read,

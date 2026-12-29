@@ -7,6 +7,8 @@ import {
 import { lid, mapLemmyComment } from "../mappers";
 import { buildCommentTree, countComments } from "../../../core/comment-tree";
 import { Vote } from "../../../core/vote";
+import type { JanusId } from "../../../core/ids";
+import type { PageCursor } from "../../../core/pagination";
 
 function fixtureAdapter(jwt?: string) {
   const urls: string[] = [];
@@ -497,6 +499,53 @@ describe("LemmyAdapter", () => {
         expect.stringMatching(/\/user\/replies.*unread_only=true/),
         expect.stringMatching(/\/user\/mention.*unread_only=true/),
       ]);
+    });
+
+    it("getInbox misses no unread reply when some are read between pages", async () => {
+      let unread = Array.from({ length: 80 }, (_, i) => i + 1);
+      const pages: number[] = [];
+      const fetchJson: FetchJson = async (url, init) => {
+        if (init?.body) {
+          const { comment_reply_id } = JSON.parse(init.body);
+          unread = unread.filter((id) => id !== comment_reply_id);
+          return {};
+        }
+        if (!url.includes("/user/replies")) return { mentions: [] };
+        const page = Number(new URL(url).searchParams.get("page"));
+        pages.push(page);
+        return {
+          replies: unread
+            .slice((page - 1) * 25, page * 25)
+            .map((id) => ({ comment_reply: { id, read: false }, comment: {} })),
+        };
+      };
+      const adapter = new LemmyAdapter({
+        instance: "lemmy.world",
+        fetchJson,
+        jwt: "JWT",
+      });
+      const listed = new Set<JanusId>();
+      const read = (from: number, to: number) =>
+        Promise.all(
+          [...listed].slice(from, to).map((id) => adapter.markRead(id, true)),
+        );
+      let cursor: PageCursor | undefined;
+      const next = async () => {
+        const page = await adapter.getInbox("unread", { limit: 25, cursor });
+        for (const n of page.items) listed.add(n.id);
+        cursor = page.nextCursor;
+      };
+      await next();
+      await next();
+      // More than one page's worth, then a few.
+      await read(0, 30);
+      await next();
+      expect(listed.size).toBe(55);
+      await read(30, 35);
+      while (cursor !== undefined) await next();
+      expect(listed.size).toBe(80);
+      // Nothing read since: straight on to the next page.
+      expect(pages).toEqual([1, 2, 1, 1, 2]);
     });
 
     it("getInbox leaves out the messages you sent", async () => {
