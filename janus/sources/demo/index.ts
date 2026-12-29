@@ -30,6 +30,8 @@ import type {
   ResolvedRemote,
   EditPostInput,
   ReportOptions,
+  InboxView,
+  UnreadCounts,
 } from "../../core/adapter";
 import type {
   Post,
@@ -50,6 +52,7 @@ import { buildId, dedupKey, parseId, type JanusId } from "../../core/ids";
 import { NetworkError } from "../../core/errors";
 import { Vote } from "../../core/vote";
 import { emptyPage, type Page, type PageRequest } from "../../core/pagination";
+import { DemoInbox } from "./inbox";
 import { REDDIT_CAPABILITIES } from "../reddit/capabilities";
 import { LEMMY_CAPABILITIES } from "../lemmy/capabilities";
 import { textKey } from "../../app/aiLens";
@@ -652,6 +655,7 @@ class DemoAdapter implements SourceAdapter {
   private editedComments = new Map<string, RichText & { editedAt: number }>();
   /** Messages sent this session, by correspondent id. */
   private sent = new Map<JanusId, DirectMessage[]>();
+  private inbox: DemoInbox;
 
   constructor(source: "reddit" | "lemmy", instance: string, posts: Post[]) {
     this.source = source;
@@ -666,6 +670,13 @@ class DemoAdapter implements SourceAdapter {
       username: "demo_reader",
       isGuest: false, // signed-in so the Subscribed feed pools this adapter
     };
+    this.inbox = new DemoInbox(
+      source,
+      instance,
+      posts,
+      (name) => this.authorRef(name),
+      NOW,
+    );
     // One post of your own per source, so Edit post is reachable from your
     // profile without composing first. Not in the feed.
     this.ownPosts = [
@@ -1106,13 +1117,22 @@ class DemoAdapter implements SourceAdapter {
   async blockUser(): Promise<void> {}
 
   async getUnreadCount(): Promise<number> {
-    return 0;
+    const { inbox, messages } = await this.getUnreadCounts();
+    return inbox + messages;
   }
-  async getInbox(): Promise<Page<Notification>> {
-    return emptyPage();
+  async getUnreadCounts(): Promise<UnreadCounts> {
+    return { inbox: this.inbox.unread(), messages: 0 };
   }
-  async markRead(): Promise<void> {}
-  async markAllRead(): Promise<void> {}
+  async getInbox(filter: InboxView): Promise<Page<Notification>> {
+    await wait(150);
+    return this.inbox.list(filter);
+  }
+  async markRead(id: JanusId, read: boolean): Promise<void> {
+    this.inbox.markRead(id, read);
+  }
+  async markAllRead(): Promise<void> {
+    this.inbox.markAllRead();
+  }
 
   private dmThread(correspondent: string): DirectMessage[] {
     const me = this.authorRef("demo_reader");

@@ -917,6 +917,21 @@ describe("the inbox off reddit.com's notifications page", () => {
     );
   });
 
+  it("lists unread rows, and stops at a page you've read", async () => {
+    const next = `<faceplate-partial src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=p2"></faceplate-partial>`;
+    const read = notificationsHtml.replace(/hoverable selected/g, "hoverable");
+    const r = signedIn((url) =>
+      url.includes("after=p2") ? read + next : notificationsHtml + next,
+    );
+    const page = await r.adapter.getInbox("unread", {});
+    expect(page.items.map((n) => n.read)).toEqual([false, false]);
+    expect(page.nextCursor).toContain("after=p2");
+    const older = await r.adapter.getInbox("unread", {
+      cursor: page.nextCursor,
+    });
+    expect(older).toEqual({ items: [] });
+  });
+
   it("counts the page's unread replies and mentions", async () => {
     const r = signedIn(() => notificationsHtml);
     expect(await r.adapter.getUnreadCounts()).toEqual({

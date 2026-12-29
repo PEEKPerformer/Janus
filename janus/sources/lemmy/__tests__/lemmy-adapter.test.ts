@@ -483,6 +483,38 @@ describe("LemmyAdapter", () => {
       });
     });
 
+    it("getInbox asks for unread replies and mentions, and no messages", async () => {
+      const { adapter, calls } = writeAdapter({
+        "/user/replies": {
+          replies: [{ comment_reply: { id: 1, read: false }, comment: {} }],
+        },
+        "/user/mention": { mentions: [] },
+      });
+      const page = await adapter.getInbox("unread", { limit: 25 });
+      expect(page.items).toHaveLength(1);
+      expect(page.nextCursor).toBeUndefined();
+      expect(calls.map((c) => c.url)).toEqual([
+        expect.stringMatching(/\/user\/replies.*unread_only=true/),
+        expect.stringMatching(/\/user\/mention.*unread_only=true/),
+      ]);
+    });
+
+    it("getInbox leaves out the messages you sent", async () => {
+      const pm = (id: number, creator: number) => ({
+        private_message: { id, read: false, content: `pm ${id}` },
+        creator: { id: creator, name: `user${creator}`, local: true },
+      });
+      const { adapter } = writeAdapter({
+        "/private_message/list": { private_messages: [pm(1, 7), pm(2, 42)] },
+      });
+      adapter.account = {
+        ...adapter.account,
+        id: lid("lemmy.world", "user", 7),
+      };
+      const page = await adapter.getInbox("messages", { limit: 25 });
+      expect(page.items.map((n) => n.author?.username)).toEqual(["user42"]);
+    });
+
     it("markRead routes by the encoded notification type", async () => {
       const { adapter, calls } = writeAdapter({
         "/comment/mark_as_read": {},

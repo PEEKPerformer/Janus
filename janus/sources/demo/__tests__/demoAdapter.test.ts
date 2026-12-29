@@ -18,6 +18,7 @@ import {
   DEMO_LEMMY_INSTANCE,
 } from "..";
 import { buildId } from "../../../core/ids";
+import { notificationTarget } from "../../../app/inboxTarget";
 import { NetworkError } from "../../../core/errors";
 import type { Comment, Community, Post, User } from "../../../core/model";
 
@@ -296,5 +297,32 @@ describe("demo data stays publishable", () => {
     );
     for (const name of [...authors, DEMO_DM_CORRESPONDENT])
       expect([...DEMO_USERS, "thread_regular"]).toContain(name);
+  });
+});
+
+describe("demo inbox", () => {
+  it("has unread rows on fixture posts that can be read", async () => {
+    for (const [a, posts] of [
+      [createDemoLemmyAdapter(DEMO_LEMMY_INSTANCE), DEMO_LEMMY_POSTS],
+      [createDemoRedditAdapter(), DEMO_REDDIT_POSTS],
+    ] as const) {
+      const { items } = await settle(a.getInbox("unread", {}));
+      expect(items.length).toBeGreaterThan(0);
+      expect((await a.getUnreadCounts!()).inbox).toBe(items.length);
+      const target = notificationTarget(items[0]);
+      expect(posts.map((p) => p.id)).toContain(target?.postId);
+      await a.markRead(items[0].id, true);
+      expect(await a.getUnreadCount()).toBe(items.length - 1);
+      await a.markAllRead();
+      expect((await settle(a.getInbox("unread", {}))).items).toEqual([]);
+      expect(
+        (await settle(a.getInbox("activity", {}))).items.length,
+      ).toBeGreaterThan(items.length);
+    }
+  });
+
+  it("an instance without fixtures has an empty one", async () => {
+    const a = createDemoLemmyAdapter("lemmy.ml");
+    expect((await settle(a.getInbox("activity", {}))).items).toEqual([]);
   });
 });
