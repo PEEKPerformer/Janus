@@ -6,6 +6,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import * as Reanimated from "react-native-reanimated";
 import { CommentComposer } from "../components/CommentComposer";
 import { peekCommentDraft, writeCommentDraft } from "../../app/drafts";
 import { buildId } from "../../core/ids";
@@ -370,5 +372,27 @@ describe("CommentComposer — Save draft mid-submit (review #6)", () => {
     unmount();
     await act(async () => ok());
     await waitFor(() => expect(peekCommentDraft("reply:s2")).toBeUndefined());
+  });
+});
+
+describe("CommentComposer — arriving", () => {
+  it("comes up from below with the dim, instead of being there in one frame", () => {
+    const style = jest
+      .spyOn(Reanimated, "useAnimatedStyle")
+      .mockImplementation(((fn: () => object) => fn()) as never);
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    setup();
+    // As first drawn, before the spring has moved anything.
+    const drawn = (n: any) => StyleSheet.flatten(n.props.style ?? {});
+    let dim: any = screen.getByTestId("composer-backdrop", hidden);
+    while (dim && drawn(dim).opacity === undefined) dim = dim.parent;
+    expect(drawn(dim).opacity).toBe(0);
+    const [sheet] = screen.UNSAFE_root.findAll(
+      (n: any) => n.props.accessibilityViewIsModal === true,
+    );
+    expect(drawn(sheet).transform[0].translateY).toBeGreaterThan(200);
+    expect(spring.mock.calls.map(([to]) => to)).toContain(1);
+    style.mockRestore();
+    spring.mockRestore();
   });
 });

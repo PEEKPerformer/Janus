@@ -51,6 +51,7 @@ jest.mock("react-native-reanimated", () => {
         fn(...args),
     runOnUI: (fn) => fn,
     interpolate: (x) => x,
+    interpolateColor: (_x, _from, to) => to[0],
     Extrapolation: { CLAMP: "clamp" },
     // react-native-gesture-handler's GestureDetector wires its callbacks through
     // these when reanimated is present; inert stubs keep it rendering in node.

@@ -9,10 +9,15 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { singleLineInputType, useTheme } from "../theme";
 import { useKeyboardHeight, useKeyboardOffset } from "../useKeyboardHeight";
+import { SPRING } from "../motion";
 import { playHaptic } from "../haptics";
 import { stripUploadPlaceholders, useMarkdownEditor } from "./MarkdownInput";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
@@ -37,6 +42,8 @@ import { useAnnounce } from "../a11y";
 const DRAFT_DEBOUNCE_MS = 400;
 /** Default limit when the host doesn't pass one (Reddit + Lemmy comments/DMs). */
 const DEFAULT_LIMIT = 10000;
+/** How far below its place the composer starts: about its own height. */
+const RISE = 300;
 
 export interface CommentComposerProps {
   // --- Original props (PostScreen / ProfileScreen already pass these) ------
@@ -354,6 +361,14 @@ export function CommentComposer({
   // layout). Expanded, it must fill exactly the space above the keyboard, so
   // the margin itself follows the keyboard.
   const bottomInset = insets.bottom;
+  // It comes up from the edge with the keyboard, and the dim comes with it.
+  const arrival = useSharedValue(0);
+  useEffect(() => {
+    arrival.value = withSpring(1, SPRING.gentle);
+  }, [arrival]);
+  const dimStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, arrival.value),
+  }));
   const sheetStyle = useAnimatedStyle(
     () =>
       expanded
@@ -364,7 +379,11 @@ export function CommentComposer({
         : {
             marginBottom: bottomInset,
             transform: [
-              { translateY: -Math.max(keyboard.value - bottomInset, 0) },
+              {
+                translateY:
+                  (1 - arrival.value) * RISE -
+                  Math.max(keyboard.value - bottomInset, 0),
+              },
             ],
           },
     [expanded, bottomInset],
@@ -418,13 +437,15 @@ export function CommentComposer({
       testID={testID}
     >
       {/* Tapping the dim only dismisses the keyboard (W1); not a VO element. */}
-      <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim }]}
-        onPress={() => Keyboard.dismiss()}
-        accessible={false}
-        importantForAccessibility="no"
-        testID="composer-backdrop"
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, dimStyle]}>
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim }]}
+          onPress={() => Keyboard.dismiss()}
+          accessible={false}
+          importantForAccessibility="no"
+          testID="composer-backdrop"
+        />
+      </Animated.View>
       <Animated.View
         accessibilityViewIsModal
         onAccessibilityEscape={requestCancel}
