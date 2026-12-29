@@ -89,6 +89,8 @@ const EDGE_WIDTH = 28;
 /** Swiped this far (pt) or this fast (pt/s), letting go closes. */
 const EDGE_CLOSE_DX = 100;
 const EDGE_CLOSE_VX = 700;
+/** More slides than this show "3 / 20" instead of a row of dots. */
+const MAX_DOTS = 12;
 const EMPTY: Post[] = [];
 /** The rail's backing while the media is zoomed (denser than mediaScrim). */
 const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
@@ -794,23 +796,41 @@ function ReelPage({
         ) : null}
       </View>
 
-      {/* Gallery position dots */}
+      {/* Gallery position: dots, or a count once they'd run off the page */}
       {slides.length > 1 ? (
         <View
           style={[styles.dots, styles.chrome, { top: height * 0.12 }]}
           pointerEvents="none"
         >
-          {slides.map((_, i) => (
-            <View
-              key={i}
+          {slides.length > MAX_DOTS ? (
+            <JText
+              variant="label"
+              tone="onMedia"
               style={[
-                styles.dot,
+                styles.count,
                 {
-                  backgroundColor: i === mediaIndex ? ink : withAlpha(ink, 0.4),
+                  backgroundColor: t.colors.mediaScrim,
+                  paddingHorizontal: t.spacing.md,
+                  paddingVertical: t.spacing.xs,
                 },
               ]}
-            />
-          ))}
+            >
+              {mediaIndex + 1} / {slides.length}
+            </JText>
+          ) : (
+            slides.map((_, i) => (
+              <View
+                key={i}
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor:
+                      i === mediaIndex ? ink : withAlpha(ink, 0.4),
+                  },
+                ]}
+              />
+            ))
+          )}
         </View>
       ) : null}
 
@@ -1385,6 +1405,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 5,
   },
+  count: { borderRadius: radius.pill, overflow: "hidden" },
   dot: { width: 6, height: 6, borderRadius: radius.pill },
   rail: {
     position: "absolute",

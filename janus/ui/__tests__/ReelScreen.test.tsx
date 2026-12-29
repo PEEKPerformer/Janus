@@ -248,6 +248,18 @@ describe("ReelScreen", () => {
       await settle();
     });
 
+    it("are counted, not dotted, when there are many", async () => {
+      const many: Post = {
+        ...big,
+        media: Array.from({ length: 20 }, () => big.media[0]),
+      };
+      renderReel({ posts: [many], postId: many.id });
+      expect(screen.getByText("1 / 20")).toBeTruthy();
+      pageTo(4);
+      expect(screen.getByText("5 / 20")).toBeTruthy();
+      await settle();
+    });
+
     it("stay uncovered once you've uncovered them", async () => {
       const nsfw: Post = { ...big, isNSFW: true };
       renderReel({ posts: [nsfw], postId: nsfw.id });
