@@ -1,6 +1,6 @@
 import { decode } from "html-entities";
 
-import type { UserContentKind } from "../../../../core/adapter";
+import type { OwnPostList, UserContentKind } from "../../../../core/adapter";
 import {
   ForbiddenError,
   NotFoundError,
@@ -34,7 +34,8 @@ import { gqlPostsByIds } from "./posts";
 
 /**
  * Profiles and their tabs through Reddit's app GraphQL (after Hydra's
- * api/gql/User.ts), plus the signed-in account's saved and upvoted lists.
+ * api/gql/User.ts), plus the signed-in account's own lists: saved, upvoted,
+ * downvoted and hidden.
  *
  * A profile's lists carry ids, not content: the posts tab is an SDUI feed
  * hydrated with PostsByIds, and the comments tab lists previews hydrated
@@ -113,7 +114,10 @@ export function submittedCommentsVariables(
   };
 }
 
-/** UpvotedPosts: the post flags, so its posts come back as PostsByIds' do. */
+/**
+ * UpvotedPosts, and DownvotedPosts and HiddenPosts, which take the same: the
+ * post flags, so their posts come back as PostsByIds' do.
+ */
 export function upvotedVariables(after?: string): Record<string, unknown> {
   return { ...POST_FRAGMENT_VARIABLES, pageSize: 25, ...(after && { after }) };
 }
@@ -677,13 +681,22 @@ export async function gqlUserContent(
   }
 }
 
+/** Each of the account's own post lists: its op, and its field on `identity`. */
+const OWN_LISTS = {
+  upvoted: { op: "UpvotedPosts", field: "upvotedPosts" },
+  downvoted: { op: "DownvotedPosts", field: "downvotedPosts" },
+  hidden: { op: "HiddenPosts", field: "hiddenPosts" },
+} as const satisfies Record<OwnPostList, { op: GqlOpName; field: string }>;
+
 /**
- * The signed-in account's upvoted posts. The list sends whole posts, so a
- * page is one request. Its cursor's format isn't verified (signed in
- * only), so it stays a `g:` cursor and the list never resumes from JSON's.
+ * The signed-in account's upvoted, downvoted or hidden posts. The lists send
+ * whole posts, so a page is one request. Their cursors' format isn't verified
+ * (signed in only), so it stays a `g:` cursor and a list never resumes from
+ * JSON's.
  */
-export async function gqlUpvoted(
+export async function gqlOwnPosts(
   ctx: GqlCtx,
+  which: OwnPostList,
   page: { cursor?: ParsedCursor; limit?: number },
 ): Promise<Page<Post>> {
   let after = page.cursor
@@ -691,12 +704,12 @@ export async function gqlUpvoted(
       ? page.cursor.value
       : cantContinue()
     : undefined;
+  const { op, field } = OWN_LISTS[which];
   for (let n = 0; n < MAX_PAGES; n++) {
-    const op = "UpvotedPosts";
     // A null identity is classify's NotAuthenticatedError (not_authenticated).
     const res = await ctx.run(op, upvotedVariables(after));
-    const list = res.data.identity?.upvotedPosts;
-    if (!list) throw missingList(op, res, ["identity", "upvotedPosts"]);
+    const list = res.data.identity?.[field];
+    if (!list) throw missingList(op, res, ["identity", field]);
     const edges: any[] = Array.isArray(list.edges) ? list.edges : [];
     const items = ctx.remember(mapGqlPostNodes(edges.map((e) => e?.node)));
     const end: string | undefined = list.pageInfo?.endCursor || undefined;

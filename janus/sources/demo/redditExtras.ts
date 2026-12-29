@@ -9,13 +9,16 @@
  *  - Search for "demo_closed" (the drawer's Jump to community) to open a
  *    private community, one waiting on an age check, a banned one and a
  *    quarantined one, whose Continue lets you in.
+ *  - Your profile's Upvoted, Downvoted and Hidden tabs: two of the feed's
+ *    posts, one, and none, which shows what an empty one says.
  */
 
-import type { SourceAdapter } from "../../core/adapter";
+import type { OwnPostList, SourceAdapter } from "../../core/adapter";
 import { hangContinuation } from "../../core/comment-tree";
 import { GatedContentError } from "../../core/errors";
 import { buildId, dedupKey, parseId, type JanusId } from "../../core/ids";
 import type { Comment, Community, LoadMoreRef } from "../../core/model";
+import { Vote } from "../../core/vote";
 import { communityDenied } from "../reddit/accessAnswer";
 
 const THREAD = "demo1";
@@ -64,6 +67,13 @@ const HIDDEN: Record<string, { author: string; body: string }[]> = {
   ],
   root1: [{ author: "night_owl_dev", body: "Here from page two." }],
   root2: [{ author: "openweb_enjoyer", body: "Me too, further down." }],
+};
+
+/** Which of the feed's posts each of your own lists has, and your vote. */
+const OWN_POSTS: Record<OwnPostList, [from: number, to: number, vote: Vote]> = {
+  upvoted: [0, 2, Vote.Up],
+  downvoted: [2, 3, Vote.Down],
+  hidden: [0, 0, Vote.None],
 };
 
 export function addRedditExtras(a: SourceAdapter): SourceAdapter {
@@ -119,6 +129,11 @@ export function addRedditExtras(a: SourceAdapter): SourceAdapter {
         ...(await Promise.all(names.map(closedCommunity))),
       ],
     };
+  };
+  a.getOwnPosts = async (list) => {
+    const { items } = await base.getFeed({}, {});
+    const [from, to, userVote] = OWN_POSTS[list];
+    return { items: items.slice(from, to).map((p) => ({ ...p, userVote })) };
   };
   a.optInToCommunity = async (id) => {
     opened.add(parseId(id).nativeId);

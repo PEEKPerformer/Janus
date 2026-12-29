@@ -1,8 +1,8 @@
 import type { GqlOperationDef } from "../opTypes";
 
 /**
- * Profiles and their tabs, plus the signed-in lists of saved and upvoted
- * posts (after Hydra's api/gql/User.ts).
+ * Profiles and their tabs, plus the signed-in lists of saved, upvoted,
+ * downvoted and hidden posts (after Hydra's api/gql/User.ts).
  */
 export const USER_OPS = {
   // Redditor, UnavailableRedditor (suspended), DeletedRedditor, or null.
@@ -63,5 +63,19 @@ export const USER_OPS = {
     root: "identity",
     onNullRoot: "not_authenticated",
     operationName: "UpvotedPosts",
+  },
+  DownvotedPosts: {
+    hash: "8e0d27e0f698b8718928bc8ebb0c5b5690b51bceb862db7ce4c7da6c4deef0f5",
+    kind: "query",
+    auth: "user",
+    root: "identity",
+    onNullRoot: "not_authenticated",
+  },
+  HiddenPosts: {
+    hash: "7548e75ad724b6888e7901b3a757d5111008c02624af20b0141b40fdca6276d2",
+    kind: "query",
+    auth: "user",
+    root: "identity",
+    onNullRoot: "not_authenticated",
   },
 } as const satisfies Record<string, GqlOperationDef>;

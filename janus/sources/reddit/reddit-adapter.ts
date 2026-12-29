@@ -24,6 +24,7 @@ import type {
   EditPostInput,
   JanusFile,
   SearchKind,
+  OwnPostList,
   UserContentKind,
   VoteResult,
   ResolvedRemote,
@@ -3139,16 +3140,23 @@ export class RedditAdapter implements SourceAdapter {
 
   /** `/user/<me>/upvoted` — private to the signed-in user (see SourceAdapter). */
   async getUpvotedPosts(page: PageRequest): Promise<Page<Post>> {
+    return this.getOwnPosts("upvoted", page);
+  }
+
+  /** `/user/<me>/upvoted`, `/downvoted` and `/hidden`, all three private. */
+  async getOwnPosts(list: OwnPostList, page: PageRequest): Promise<Page<Post>> {
     const me = this.account.username;
     if (!me || this.account.isGuest)
-      throw new NotAuthenticatedError("Sign in to Reddit to see your upvotes.");
+      throw new NotAuthenticatedError(
+        `Sign in to Reddit to see your ${list} posts.`,
+      );
     return this.read({
       op: "user",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
       json: async (c) => {
         const res = await this.getJson(
-          `/user/${me}/upvoted`,
+          `/user/${me}/${list}`,
           {
             limit: page.limit ?? 25,
             after: jsonAfter(c.cursor),
@@ -3165,9 +3173,9 @@ export class RedditAdapter implements SourceAdapter {
         };
       },
       gql: this.viaGql("user", (r, ctx, c) =>
-        r.upvoted(ctx, { cursor: c.cursor, limit: page.limit }),
+        r.ownPosts(ctx, list, { cursor: c.cursor, limit: page.limit }),
       ),
-      // The app API's upvoted cursor may decode to a fullname, but whether
+      // The app API's cursor here may decode to a fullname, but whether
       // JSON could continue it is unverified: it keeps its own.
       accepts: { gql: (c) => c.tag === "g" },
     });

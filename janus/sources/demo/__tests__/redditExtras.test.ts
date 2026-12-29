@@ -60,3 +60,12 @@ it("communities Reddit won't show, each with its own words", async () => {
     (await a.getFeed({ communityId: quarantined }, {})).items.length,
   ).toBeGreaterThan(0);
 });
+
+it("your own lists: two upvoted, one downvoted, nothing hidden", async () => {
+  const a = createDemoRedditAdapter();
+  const votes = async (list: "upvoted" | "downvoted" | "hidden") =>
+    (await a.getOwnPosts!(list, {})).items.map((p) => p.userVote);
+  expect(await votes("upvoted")).toEqual([1, 1]);
+  expect(await votes("downvoted")).toEqual([-1]);
+  expect(await votes("hidden")).toEqual([]);
+});

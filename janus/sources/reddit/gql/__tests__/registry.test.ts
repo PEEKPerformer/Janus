@@ -67,6 +67,8 @@ const EXPECTED_OPS = [
   "SavedComments",
   "UpvotedPosts",
   "UpvotedPostsAmqx",
+  "DownvotedPosts",
+  "HiddenPosts",
   "GetAccount",
   "UserSubreddits",
   "MyAuthoredMultireddits",

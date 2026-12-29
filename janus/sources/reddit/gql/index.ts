@@ -33,7 +33,7 @@ import {
   userSubredditsVariables,
 } from "./reads/signedIn";
 import {
-  gqlUpvoted,
+  gqlOwnPosts,
   gqlUser,
   gqlUserContent,
   upvotedVariables,
@@ -98,7 +98,7 @@ export const GQL_READS = {
   searchUsers: gqlSearchUsers,
   user: gqlUser,
   userContent: gqlUserContent,
-  upvoted: gqlUpvoted,
+  ownPosts: gqlOwnPosts,
   account: gqlAccount,
   accountPreferences: gqlAccountPreferences,
   subscriptions: gqlSubscriptions,
