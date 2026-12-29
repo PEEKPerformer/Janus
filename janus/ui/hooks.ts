@@ -337,6 +337,11 @@ export interface FeedState<T> {
    * list on it so it remounts at the top instead of keeping the old offset.
    */
   listGen?: number;
+  /**
+   * Bumps whenever `items` starts over from a page 1, including the refresh
+   * or silent swap `listGen` leaves alone. Pages appended don't count.
+   */
+  firstPageGen?: number;
 }
 
 /**
@@ -525,6 +530,11 @@ export function useFeed<T>(
     count: number;
   } | null>(null);
   const [listGen, setListGen] = useState(0);
+  const [firstPageGen, setFirstPageGen] = useState(0);
+  const startOver = useCallback((next: T[]) => {
+    setItems(next);
+    setFirstPageGen((g) => g + 1);
+  }, []);
 
   const cursorRef = useRef<PageCursor | undefined>(undefined);
   const inFlight = useRef(false);
@@ -572,7 +582,7 @@ export function useFeed<T>(
     cursorRef.current = page.nextCursor;
     atEndRef.current = page.nextCursor === undefined;
     setAtEnd(atEndRef.current);
-    setItems(page.items);
+    startOver(page.items);
     const { failed } = failuresOf(page);
     setPartialFailures(failed?.length ? failed : NO_FAILURES);
     // A pull-to-refresh still running belongs to the old generation: its
@@ -732,13 +742,14 @@ export function useFeed<T>(
         atEndRef.current = page.nextCursor === undefined;
         setAtEnd(atEndRef.current);
         const keyOf = cacheRef.current?.keyOf;
-        setItems((prev) => {
-          if (mode !== "more") return page.items;
-          if (!keyOf) return [...prev, ...page.items];
-          // A cursor carried over from a cached page can overlap what's shown.
-          const have = new Set(prev.map(keyOf));
-          return [...prev, ...page.items.filter((i) => !have.has(keyOf(i)))];
-        });
+        if (mode !== "more") startOver(page.items);
+        else
+          setItems((prev) => {
+            if (!keyOf) return [...prev, ...page.items];
+            // A cursor carried over from a cached page can overlap what's shown.
+            const have = new Set(prev.map(keyOf));
+            return [...prev, ...page.items.filter((i) => !have.has(keyOf(i)))];
+          });
         if (mode !== "more") {
           setFromCache(false);
           setPending(null);
@@ -778,7 +789,7 @@ export function useFeed<T>(
           cursorRef.current = stale.nextCursor;
           atEndRef.current = stale.nextCursor === undefined;
           setAtEnd(atEndRef.current);
-          setItems(stale.items);
+          startOver(stale.items);
           setFromCache(true);
         }
       } finally {
@@ -827,7 +838,7 @@ export function useFeed<T>(
           atEndRef.current = hit.page.nextCursor === undefined;
           setAtEnd(atEndRef.current);
           // The first render already shows the boot page.
-          if (!first || !boot) setItems(hit.page.items);
+          if (!first || !boot) startOver(hit.page.items);
           setError(undefined);
           setLoadMoreError(undefined);
           setPartialFailures(NO_FAILURES);
@@ -846,7 +857,7 @@ export function useFeed<T>(
           return;
         }
         staleRef.current = hit?.page ?? null;
-        setItems([]);
+        startOver([]);
         setError(undefined);
         setLoadMoreError(undefined);
         setPartialFailures(NO_FAILURES);
@@ -918,6 +929,7 @@ export function useFeed<T>(
     pendingCount: pending?.count ?? 0,
     applyPending,
     listGen,
+    firstPageGen,
   };
 }
 

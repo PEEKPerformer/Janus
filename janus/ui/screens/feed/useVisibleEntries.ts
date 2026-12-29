@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 import { filterPosts } from "../../postFilters";
 import { filterByFlair } from "../../flairFilter";
@@ -19,15 +19,18 @@ export type HiddenBy = "nsfw" | "filters" | "flair" | "read";
  * fold same-content posts across communities/networks into one lead + its
  * companion discussions (the cross-network repost collapse).
  *
- * Seen posts are filtered only at (re)build time so a post you open doesn't
- * vanish mid-scroll; it's gone on the next refresh/load-more. Memo deps are
- * load-bearing (note `community?.id`, not `community`).
+ * Whether a post is already read is decided once, as it joins the list: one
+ * you open while reading stays until the list starts over (`generation`), or
+ * the next load-more would pull it — and everything below it — out from above
+ * the screen. Memo deps are load-bearing (note `community?.id`, not
+ * `community`).
  *
  * `hiddenBy` is set when posts loaded but none of them survived: the feed
  * isn't empty, so it has to say what hid them.
  */
 export function useVisibleEntries({
   items,
+  generation = 0,
   filters,
   hideNsfw,
   hideSeenPosts,
@@ -37,6 +40,8 @@ export function useVisibleEntries({
   activeFlair,
 }: {
   items: Post[];
+  /** useFeed's `firstPageGen`: this list started over from page 1. */
+  generation?: number;
   filters: JanusSettings["filters"];
   hideNsfw: boolean;
   hideSeenPosts: boolean;
@@ -49,6 +54,7 @@ export function useVisibleEntries({
   feedEntries: FeedEntry[];
   hiddenBy: HiddenBy | null;
 } {
+  const read = useRef({ list: "", ids: new Map<string, boolean>() });
   const { visibleItems, hiddenBy } = useMemo(() => {
     let hidden: HiddenBy | null = null;
     const nowEmpty = (left: Post[], by: HiddenBy) => {
@@ -67,15 +73,21 @@ export function useVisibleEntries({
     if (community && activeFlair) {
       filtered = nowEmpty(filterByFlair(filtered, activeFlair), "flair");
     }
+    const list = `${generation}|${hideSeenPosts && seenReady}`;
+    if (read.current.list !== list) read.current = { list, ids: new Map() };
     if (hideSeenPosts && seenReady) {
+      const known = read.current.ids;
+      for (const p of items)
+        if (!known.has(p.id)) known.set(p.id, isSeen(p.id));
       filtered = nowEmpty(
-        filtered.filter((p) => !isSeen(p.id)),
+        filtered.filter((p) => !known.get(p.id)),
         "read",
       );
     }
     return { visibleItems: filtered, hiddenBy: hidden };
   }, [
     items,
+    generation,
     filters,
     hideNsfw,
     hideSeenPosts,

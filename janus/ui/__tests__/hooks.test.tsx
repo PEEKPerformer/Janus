@@ -342,6 +342,7 @@ describe("useFeed", () => {
     };
     const { result } = renderHook(() => useFeed(fetchPage, ["k"]));
     await waitFor(() => expect(result.current.items).toEqual([1, 2]));
+    const { firstPageGen } = result.current;
     await act(async () => result.current.loadMore());
     expect(result.current.items).toEqual([1, 2, 3]);
 
@@ -362,8 +363,12 @@ describe("useFeed", () => {
     await act(async () => result.current.refresh());
     expect(result.current.atEnd).toBe(true);
 
+    // Still the same list, as far as anyone keeping count is concerned.
+    expect(result.current.firstPageGen).toBe(firstPageGen);
+
     failing = false;
     await act(async () => result.current.refresh());
+    expect(result.current.firstPageGen).toBe(firstPageGen! + 1);
     expect(result.current.refreshError).toBeUndefined();
     expect(result.current.items).toEqual([1, 2]);
     expect(result.current.atEnd).toBe(false);

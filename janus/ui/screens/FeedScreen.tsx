@@ -190,6 +190,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   // cross-network repost collapse.
   const { feedEntries, hiddenBy } = useVisibleEntries({
     items: feed.items,
+    generation: feed.firstPageGen,
     filters: settings.filters,
     hideNsfw: settings.hideNsfw,
     hideSeenPosts: settings.hideSeenPosts,
