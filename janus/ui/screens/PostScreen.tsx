@@ -439,6 +439,11 @@ export function PostScreen({ route, navigation }: Props) {
   const onLeave = useRef<() => void>(() => {});
   onLeave.current = () => thread.keepChanges(commentChanges());
   useEffect(() => () => onLeave.current(), []);
+  // Being covered counts too: this thread can be opened again from up there
+  // (a profile, Discussions), and it starts from that copy.
+  useEffect(() => {
+    if (!focused) onLeave.current();
+  }, [focused]);
 
   // Offline cue: say what this thread IS (a plane-mode pack / cached copy)
   // instead of looking mysteriously frozen.
@@ -733,10 +738,13 @@ export function PostScreen({ route, navigation }: Props) {
         }),
       checkPost: () => latest.current.ai.checkPost(),
       openCrosspost: (p) => navigation.push("Post", { post: p }),
-      openDiscussions: () =>
+      openDiscussions: () => {
+        // It draws from the kept copy before this screen hears it's covered.
+        onLeave.current();
         navigation.navigate("MergedDiscussion", {
           posts: [post, ...companions],
-        }),
+        });
+      },
       vote: (next) => void latest.current.postActions.onVote(next),
       reply: () => latest.current.composer.startReply(),
       toggleSave: () => void latest.current.postActions.onToggleSave(),
