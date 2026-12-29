@@ -384,9 +384,16 @@ export function extractMedia(data: any): ExtractedMedia {
       media.some((m) => m.kind === "video")) ||
     !!data.is_gallery ||
     (!!url && /\.(jpe?g|png|gif|gifv|webp|bmp|mp4|mov|m3u8)(\?|$)/i.test(url));
+  const offSite =
+    !!url && !/^https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url);
+  // Reddit's copy of an embed plays here, but silently: keep the way to the
+  // original on the clip itself.
+  if (offSite && isDirectMedia && data.post_hint === "rich:video") {
+    const copy = media.find((m) => m.kind === "video");
+    if (copy) copy.linkUrl = url;
+  }
   if (url && !data.is_self && !isDirectMedia) {
-    if (!/^https?:\/\/([^/]*\.)?(reddit\.com|redd\.it)\b/i.test(url))
-      externalLink = url;
+    if (offSite) externalLink = url;
     // A crosspost's url is its parent's thread, which it already shows.
     else if (
       !data.crosspost_parent_list?.length &&

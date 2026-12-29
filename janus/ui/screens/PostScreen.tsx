@@ -105,6 +105,7 @@ import {
   type CommentRowConfig,
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
+import { hostname, openExternal } from "../links";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
 import { isUserMuted } from "../postFilters";
@@ -1002,6 +1003,8 @@ export function PostScreen({ route, navigation }: Props) {
     : [];
 
   const isOwnPost = isOwnAuthor(post.author, adapter.account);
+  const clip = post.media.find((m) => m.kind === "video");
+  const original = clip?.linkUrl;
   const postItems = postMenuItems(
     {
       queued: postActions.queued,
@@ -1013,6 +1016,8 @@ export function PostScreen({ route, navigation }: Props) {
       canReport: postActions.canReport,
       canModerate: mod.canModerate,
       isOwn: isOwnPost,
+      original: original && hostname(original),
+      silentCopy: clip?.isGif,
     },
     {
       toggleReadLater: postActions.onToggleReadLater,
@@ -1028,6 +1033,7 @@ export function PostScreen({ route, navigation }: Props) {
       // W33: edit in the full compose screen (title/URL/NSFW/spoiler too).
       edit: () => navigation.navigate("Compose", { editPost: shownPost }),
       remove: postActions.deletePost,
+      openOriginal: () => void openExternal(original!),
     },
   );
 

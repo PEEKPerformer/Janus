@@ -407,6 +407,8 @@ describe("where a link post leads", () => {
     });
     expect(post.externalLink).toBeUndefined();
     expect(post.media.map((m) => m.kind)).toEqual(["video"]);
+    // Reddit's copy is silent, so the clip says where the original is.
+    expect(post.media[0].linkUrl).toBe("https://www.redgifs.com/watch/thing");
   });
 
   it("another thread, a community or a share link on Reddit is a link", () => {

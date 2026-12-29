@@ -16,6 +16,10 @@ export interface PostMenuState {
   canReport: boolean;
   canModerate: boolean;
   isOwn: boolean;
+  /** Where the clip came from ("redgifs.com"), when this is a copy of it. */
+  original?: string;
+  /** That copy is a silent loop, whatever the original has. */
+  silentCopy?: boolean;
 }
 
 export interface PostMenuHandlers {
@@ -31,6 +35,7 @@ export interface PostMenuHandlers {
   moderate: () => void;
   edit: () => void;
   remove: () => void;
+  openOriginal?: () => void;
 }
 
 export function postMenuItems(
@@ -52,6 +57,13 @@ export function postMenuItems(
       onPress: on.openInBrowser,
     },
   ];
+  if (s.original && on.openOriginal)
+    items.push({
+      label: `Open on ${s.original}`,
+      icon: "open-outline",
+      subtitle: s.silentCopy ? "Reddit's copy has no sound" : undefined,
+      onPress: on.openOriginal,
+    });
   if (s.hasBody)
     items.push({
       label: "Select text",
