@@ -120,7 +120,73 @@ describe("MessagesScreen", () => {
     // Not a name Reddit allows, and never yourself.
     expect(handles("a b", [])).toEqual([]);
     expect(handles("me", [found("me")])).toEqual([]);
-    expect(cleanName(" /u/alice ")).toBe("alice");
+    expect(cleanName(" /u/alice ")).toEqual({ name: "alice" });
+  });
+
+  it("finds a full Lemmy address by its name, on that instance", async () => {
+    jest.useFakeTimers();
+    try {
+      const alice = (n: string, handle: string): any => ({
+        id: buildId({
+          source: "lemmy",
+          instance: "lemmy.world",
+          kind: "user",
+          nativeId: n,
+        }),
+        username: "alice",
+        handle,
+      });
+      const search = jest.fn(async (_q: string, _k: string, _o: object) => ({
+        items: [
+          alice("1", "alice"),
+          alice("2", "alice@lemmy.ml"),
+          alice("3", "alice@hexbear.net"),
+        ],
+      }));
+      const reddit = jest.fn(async () => ({ items: [] }));
+      const adapters = makeAdapters({
+        lemmy: { ...me, getConversations: async () => ({ items: [] }), search },
+        reddit: {
+          account: {
+            ...me.account,
+            source: "reddit",
+            instance: "www.reddit.com",
+            id: redditUser("me"),
+          },
+          getConversations: async () => ({ items: [] }),
+          search: reddit,
+        },
+      });
+      renderWithAdapters(<MessagesScreen {...props} />, { adapters });
+      await settle();
+      fireEvent.press(screen.getByText("New message"));
+      const type = async (text: string) => {
+        await act(async () =>
+          fireEvent.changeText(screen.getByLabelText("Who to message"), text),
+        );
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(400);
+        });
+      };
+      await type("@alice@lemmy.ml");
+      expect(search).toHaveBeenCalledWith("alice", "users", expect.anything());
+      expect(screen.getByText("alice@lemmy.ml")).toBeTruthy();
+      expect(screen.queryByText("alice")).toBeNull();
+      expect(screen.queryByText("alice@hexbear.net")).toBeNull();
+      // Another host narrows the same answers. This one is your own instance.
+      await type("alice@lemmy.world");
+      expect(screen.getByText("alice")).toBeTruthy();
+      expect(screen.queryByText("alice@lemmy.ml")).toBeNull();
+      await type("alice@nowhere.example");
+      expect(
+        screen.getByText('Nobody called "alice@nowhere.example".'),
+      ).toBeTruthy();
+      expect(search).toHaveBeenCalledTimes(1);
+      // No Reddit name looks like that.
+      expect(reddit).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("labels a conversation with who, unread, source, time and excerpt (A18)", async () => {

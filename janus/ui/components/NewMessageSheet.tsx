@@ -23,6 +23,7 @@ import type { Conversation, User } from "../../core/model";
 import { accountLabel } from "../../app/notify/poller";
 import { singleLineInputType, useTheme } from "../theme";
 import { isHttpUrl } from "../links";
+import { lemmyHome } from "../mentions";
 import { useSearchField } from "../useSearchField";
 import { sameUser } from "../inboxLive";
 import { IconButton } from "./IconButton";
@@ -48,11 +49,22 @@ interface Row extends MessageRecipient {
 const DEBOUNCE_MS = 350;
 const MIN_CHARS = 2;
 const PER_ACCOUNT = 8;
+/** Asked for when only some will do: everyone of that name, any instance. */
+const PER_ACCOUNT_AT_HOST = 50;
 const MAX_RECENT = 8;
 
-/** What someone types for a name: "u/alice", "/u/alice", "@alice@lemmy.ml". */
-export function cleanName(text: string): string {
-  return text.trim().replace(/^(\/?u\/|@)/i, "");
+/**
+ * What someone types for a name: "u/alice", "/u/alice", "@alice@lemmy.ml".
+ * `host` is there once an "@" follows the name (empty right after it): a
+ * Lemmy address. Lemmy's people search only knows names, so the host is for
+ * going through what it finds.
+ */
+export function cleanName(text: string): { name: string; host?: string } {
+  const [name, host] = text
+    .trim()
+    .replace(/^(\/?u\/|@)/i, "")
+    .split("@");
+  return host === undefined ? { name } : { name, host: host.toLowerCase() };
 }
 
 /** Reddit's own rule for a username. */
@@ -61,15 +73,22 @@ const REDDIT_NAME = /^[A-Za-z0-9_-]{3,20}$/;
 /**
  * The rows for what `adapter` found, plus (Reddit) the exact name typed when
  * search didn't bring it: its people search leaves plenty of accounts out.
+ * With a `host`, only people whose home instance starts with it.
  */
 export function recipientRows(
   adapter: SourceAdapter,
   name: string,
   found: readonly User[],
+  host = "",
 ): Row[] {
   const from = `From ${accountLabel(adapter)}`;
   const rows: Row[] = found
-    .filter((u) => !sameUser(u.id, adapter.account.id))
+    .filter(
+      (u) =>
+        !sameUser(u.id, adapter.account.id) &&
+        (!host ||
+          lemmyHome(u.handle, undefined, adapter.instance).startsWith(host)),
+    )
     .slice(0, PER_ACCOUNT)
     .map((u) => ({
       id: u.id,
@@ -79,7 +98,8 @@ export function recipientRows(
       avatarUrl: u.avatar,
       note: from,
     }));
-  if (adapter.source !== "reddit" || !REDDIT_NAME.test(name)) return rows;
+  if (adapter.source !== "reddit" || host || !REDDIT_NAME.test(name))
+    return rows;
   const exact = buildId({
     source: "reddit",
     instance: adapter.instance,
@@ -102,8 +122,10 @@ export function recipientRows(
 }
 
 interface Results {
+  /** What was asked (see `asked` below). */
+  asked: string;
   name: string;
-  rows: Row[];
+  found: { adapter: SourceAdapter; users: User[] }[];
   /** Accounts whose search failed ("lemmy.world"). */
   failed: string[];
 }
@@ -160,8 +182,11 @@ function Recipients({
 }) {
   const t = useTheme();
   const field = useSearchField({ debounceMs: DEBOUNCE_MS });
-  const name = cleanName(field.query);
+  const { name, host } = cleanName(field.query);
   const asking = name.length >= MIN_CHARS;
+  const address = host !== undefined;
+  // Typing the rest of the host only narrows what this found.
+  const asked = address ? `${name}@` : name;
   const [results, setResults] = useState<Results | null>(null);
 
   useEffect(() => {
@@ -170,27 +195,32 @@ function Recipients({
       return;
     }
     const ctrl = new AbortController();
+    // Nobody on Reddit has an address.
+    const pool = adapters.filter((a) => !address || a.source !== "reddit");
+    const limit = address ? PER_ACCOUNT_AT_HOST : PER_ACCOUNT;
     void Promise.allSettled(
-      adapters.map((a) =>
-        a.search(name, "users", { limit: PER_ACCOUNT, signal: ctrl.signal }),
-      ),
+      pool.map((a) => a.search(name, "users", { limit, signal: ctrl.signal })),
     ).then((settled) => {
       if (ctrl.signal.aborted) return;
       const failed: string[] = [];
-      const rows = adapters.flatMap((a, i) => {
+      const found = pool.map((adapter, i) => {
         const r = settled[i];
         if (r.status === "rejected")
-          failed.push(a.source === "reddit" ? "Reddit" : a.instance);
-        return recipientRows(
-          a,
-          name,
-          r.status === "fulfilled" ? (r.value.items as User[]) : [],
-        );
+          failed.push(
+            adapter.source === "reddit" ? "Reddit" : adapter.instance,
+          );
+        return {
+          adapter,
+          users: r.status === "fulfilled" ? (r.value.items as User[]) : [],
+        };
       });
-      setResults({ name, rows, failed });
+      setResults({ asked, name, found, failed });
     });
     return () => ctrl.abort();
-  }, [adapters, name, asking]);
+  }, [adapters, asked, name, address, asking]);
+  const rows = (results?.found ?? []).flatMap((f) =>
+    recipientRows(f.adapter, results!.name, f.users, host),
+  );
 
   const row = (r: Row) => (
     <ListRow
@@ -240,10 +270,10 @@ function Recipients({
       ) : (
         <Hint text="Type the name of someone on Reddit or your Lemmy instance." />
       );
-  else if (results?.name !== name)
+  else if (results?.asked !== asked)
     // The last answers stay up while the next ones are on their way.
-    body = results?.rows.length ? (
-      results.rows.map(row)
+    body = rows.length ? (
+      rows.map(row)
     ) : (
       <ActivityIndicator
         color={t.colors.accentText}
@@ -255,13 +285,13 @@ function Recipients({
   else
     body = (
       <>
-        {results.rows.map(row)}
+        {rows.map(row)}
         {results.failed.length > 0 ? (
           <Hint
             text={`Couldn't search ${results.failed.join(" or ")}. Try again in a moment.`}
           />
-        ) : results.rows.length === 0 ? (
-          <Hint text={`Nobody called "${name}".`} />
+        ) : rows.length === 0 ? (
+          <Hint text={`Nobody called "${host ? `${name}@${host}` : name}".`} />
         ) : null}
       </>
     );
