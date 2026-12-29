@@ -33,7 +33,6 @@ import { discussionsSubtitle } from "../screens/MergedDiscussionScreen";
 import { communityShareUrl } from "../screens/feed/constants";
 import {
   buildFeedMoreItems,
-  communityMuteIdsFor,
   type MoreMenuInput,
 } from "../screens/feed/moreMenu";
 import { deriveFeedLabels } from "../screens/feed/feedLabels";
@@ -45,9 +44,10 @@ import { listingFor } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
 import * as links from "../links";
 import { commentShareUrl, openLink, postShareUrl } from "../links";
-import { describeMute } from "../postFilters";
+import { communityMuteIdsFor, describeMute } from "../postFilters";
 import { nameMatchTier, useCommunitySearch } from "../useCommunitySearch";
 import { useHnDiscussion } from "../useHnDiscussion";
+import { postHits, watchPlace } from "../usePostHits";
 import { AccountManager } from "../../app/AccountManager";
 import {
   loadFavorites,
@@ -649,6 +649,33 @@ describe("search", () => {
     expect(sorts).toEqual(["Sort by Relevance", "Sort by Top", "Sort by New"]);
     type("small tool");
     expect(await screen.findByText(ASK, {}, { timeout: 5000 })).toBeTruthy();
+  });
+
+  it("in a section finds what's there with the site muted", async () => {
+    const community = await section("ask");
+    const filters = {
+      ...DEFAULT_SETTINGS.filters,
+      // From a card's menu: every post says it's from the front page.
+      mutedCommunities: [hnId("community", "top")],
+    };
+    mount(
+      <SearchScreen
+        navigation={mockNavigation as never}
+        route={mockRoute({ community }) as never}
+      />,
+      { settings: { filters } },
+    );
+    type("small tool");
+    expect(await screen.findByText(ASK, {}, { timeout: 5000 })).toBeTruthy();
+
+    // A saved search made there, too; everywhere else the mute holds.
+    const found = [await topPost()];
+    const hits = (within: Parameters<typeof postHits>[2]) =>
+      postHits(found, { filters, hideNsfw: false }, within).hidden;
+    const watch = { communityId: community.id, communityHandle: "Ask HN" };
+    expect(hits(watchPlace(watch))).toBe(0);
+    expect(hits(null)).toBe(1);
+    expect(hits(lemmyPost.community)).toBe(1);
   });
 
   it("finds its sections, but not for picking where to post", async () => {

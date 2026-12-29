@@ -1,6 +1,6 @@
+import { communityMuteIdsFor } from "../../postFilters";
 import {
   buildFeedMoreItems,
-  communityMuteIdsFor,
   type MoreMenuInput,
 } from "../../screens/feed/moreMenu";
 import { FEED_ROUTE_CAPS } from "../../screens/feed/feedRoute";
