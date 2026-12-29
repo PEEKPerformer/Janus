@@ -43,6 +43,7 @@ import { PollView } from "./PollView";
 import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, isHttpUrl, hostname } from "../links";
+import { imageDetails, type ImageDetails } from "../imageViewer";
 import { getVisit } from "../../app/threadVisits";
 
 /** Compact layout thumbnail edge (pt). */
@@ -71,6 +72,7 @@ export interface PostCardProps {
     images: string[],
     index: number,
     placeholders?: string[],
+    details?: ImageDetails,
   ) => void;
   /** Open another post (used for the crosspost original). Falls back to onPress. */
   onOpenPost?: (post: Post) => void;
@@ -297,7 +299,14 @@ export const PostCard = React.memo(function PostCard({
     } else if (isLinkPost) {
       void openExternal(externalUrl!);
     } else if (galleryImages.length) {
-      if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
+      const details = imageDetails(galleryMedia);
+      if (onOpenImage)
+        onOpenImage(
+          galleryImages,
+          0,
+          galleryPlaceholders,
+          ...(details ? [details] : []),
+        );
       else void openExternal(galleryImages[0]);
     }
   };

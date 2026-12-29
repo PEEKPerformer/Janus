@@ -3,9 +3,10 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import type { Post } from "../../../core/model";
+import type { MediaItem, Post } from "../../../core/model";
 import { spacing, useTheme } from "../../theme";
 import { isHttpUrl } from "../../links";
+import { imageDetails, type ImageDetails } from "../../imageViewer";
 import {
   gridSource,
   measureAspectOnLoad,
@@ -19,12 +20,20 @@ import { useOffline } from "../../hooks";
 import { usePackImage } from "../../usePackImage";
 import { isPackedPost } from "../../../app/offlinePack";
 
+/** The pictures a post carries, in order. */
+function postPictures(post: Post): MediaItem[] {
+  return post.media.filter(
+    (m) =>
+      (m.kind === "image" || m.kind === "gallery") &&
+      (isHttpUrl(m.url) || isHttpUrl(m.thumbnailUrl)),
+  );
+}
+
 /** The images a post carries, in order (full-size URL, cached-thumb fallback). */
 export function postGalleryImages(post: Post): string[] {
-  return post.media
-    .filter((m) => m.kind === "image" || m.kind === "gallery")
-    .map((m) => (isHttpUrl(m.url) ? m.url : m.thumbnailUrl))
-    .filter((u): u is string => isHttpUrl(u));
+  return postPictures(post).map((m) =>
+    isHttpUrl(m.url) ? m.url : m.thumbnailUrl!,
+  );
 }
 
 /**
@@ -49,6 +58,7 @@ export function PostMedia({
     images: string[],
     index: number,
     placeholders?: string[],
+    details?: ImageDetails,
   ) => void;
 }) {
   const t = useTheme();
@@ -125,12 +135,14 @@ export function PostMedia({
   const images = gallery.length ? gallery : [imageUri];
   const count = images.length;
   // The title is the heading right above; repeating it here made VoiceOver
-  // read it twice (A32). Posts carry no caption/alt text to prefer instead.
+  // read it twice (A32). Alt text is the picture's own words.
   const label = obscured
     ? `${obscureLabel} image, hidden. Double-tap to reveal.`
     : (count > 1
         ? `Gallery, ${count} images. Double-tap to open`
-        : "View image") +
+        : image.alt
+          ? `View image: ${image.alt}`
+          : "View image") +
       (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
 
   return (
@@ -141,7 +153,11 @@ export function PostMedia({
           onOpenImage(
             images,
             0,
-            placeholder ? [placeholder, ...images.slice(1)] : undefined,
+            // The later pages have their small copy to show too.
+            postPictures(post).map((m, i) =>
+              i === 0 && placeholder ? placeholder : (m.thumbnailUrl ?? ""),
+            ),
+            imageDetails(postPictures(post)),
           );
       }}
       accessibilityRole="imagebutton"

@@ -79,6 +79,9 @@ export type RootStackParamList = {
     placeholders?: string[];
     /** VoiceOver label per image (alt text); default "Image i of n". */
     labels?: string[];
+    /** The poster's caption and outbound link per image ("" = none). */
+    captions?: string[];
+    links?: string[];
   };
   /**
    * TikTok-style media reel opened at `postId` (and its `mediaIndex`th slide).

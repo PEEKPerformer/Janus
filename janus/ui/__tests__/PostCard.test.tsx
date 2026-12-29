@@ -89,6 +89,22 @@ describe("PostCard", () => {
     expect(onPress).not.toHaveBeenCalled(); // tapping the image must not open the post
   });
 
+  it("passes captions, links and alt text on to the viewer", () => {
+    const onOpenImage = jest.fn();
+    const post = {
+      ...imagePost,
+      media: [{ ...imagePost.media[0], caption: "Before", alt: "A shed" }],
+    };
+    render(
+      <PostCard post={post} onPress={() => {}} onOpenImage={onOpenImage} />,
+    );
+    fireEvent.press(screen.getByLabelText(/View image/));
+    expect(onOpenImage.mock.calls[0][3]).toMatchObject({
+      captions: ["Before"],
+      labels: ["A shed"],
+    });
+  });
+
   it("a link post (even with a preview image) clicks through to the link, not the viewer", () => {
     const onOpenImage = jest.fn();
     const spy = jest.spyOn(links, "openExternal").mockResolvedValue(true);

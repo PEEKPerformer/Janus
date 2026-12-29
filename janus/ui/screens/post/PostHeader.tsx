@@ -25,7 +25,7 @@ export interface PostHeaderActions {
   openCommunity: () => void;
   openAuthor: () => void;
   tagAuthor: () => void;
-  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+  openImage: React.ComponentProps<typeof PostMedia>["onOpenImage"];
   checkPost: () => void;
   openCrosspost: (p: Post) => void;
   openDiscussions: () => void;

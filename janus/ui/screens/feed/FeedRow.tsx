@@ -1,7 +1,7 @@
 import React, { useCallback } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { PostCard } from "../../components/PostCard";
+import { PostCard, type PostCardProps } from "../../components/PostCard";
 import { DRAWER_EDGE_WIDTH } from "../../components/CommunityDrawer";
 import { SwipeableVoteRow } from "../../components/SwipeableVoteRow";
 import { useTheme, withAlpha } from "../../theme";
@@ -21,7 +21,7 @@ export interface FeedRowActions {
   openCommunity: (c: Post["community"]) => void;
   openMerged: (post: Post, companions: Post[]) => void;
   openLinkedPost: (post: Post) => void;
-  openImage: (images: string[], index: number, placeholders?: string[]) => void;
+  openImage: NonNullable<PostCardProps["onOpenImage"]>;
 }
 
 export interface FeedRowProps {

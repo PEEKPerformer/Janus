@@ -1,11 +1,18 @@
 import React from "react";
 import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react-native";
 import { ImageViewerScreen } from "../screens/ImageViewerScreen";
+import { __setScreenReader } from "../a11y";
+import * as links from "../links";
 import * as Sharing from "expo-sharing";
 
 function renderViewer(images: string[], index = 0) {
@@ -100,5 +107,71 @@ describe("ImageViewerScreen", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByLabelText("Settings")).toBeTruthy();
+  });
+
+  describe("what the poster wrote about the picture", () => {
+    const LONG = "Step 3 of 8. " + "Sand along the grain. ".repeat(12);
+    function renderWith(details: object, images = ["https://a/1.jpg"]) {
+      render(
+        <ImageViewerScreen
+          navigation={{ goBack: jest.fn() } as never}
+          route={{ params: { images, ...details } } as never}
+        />,
+      );
+    }
+
+    it("shows a caption, all of it on a tap", () => {
+      renderWith({ captions: [LONG] });
+      const caption = () => screen.getByText(LONG.trim());
+      expect(caption().props.numberOfLines).toBe(3);
+      fireEvent.press(caption());
+      expect(caption().props.numberOfLines).toBeUndefined();
+    });
+
+    it("opens the link it came with", () => {
+      const open = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+      renderWith({ links: ["https://shop.example.com/lamp"] });
+      fireEvent.press(screen.getByLabelText("Open link: shop.example.com"));
+      expect(open).toHaveBeenCalledWith("https://shop.example.com/lamp");
+      open.mockRestore();
+    });
+
+    it("keeps alt text behind its chip", () => {
+      renderWith({ labels: ["A red bicycle"] });
+      expect(screen.queryByText("A red bicycle")).toBeNull();
+      fireEvent.press(screen.getByText("ALT"));
+      expect(screen.getByText("A red bicycle")).toBeTruthy();
+    });
+
+    it("draws nothing for a page without any", () => {
+      renderWith({ captions: ["", "Second"], labels: ["", ""] }, [
+        "https://a/1.jpg",
+        "https://a/2.jpg",
+      ]);
+      expect(screen.queryByTestId("media-caption")).toBeNull();
+      expect(screen.queryByText("ALT")).toBeNull();
+    });
+  });
+
+  describe("tapping the picture", () => {
+    const tap = () =>
+      act(() => fireGestureHandler(getByGestureTestId("zoom-tap"), [{}]));
+    const bar = () => screen.getByTestId("image-viewer-bar");
+
+    it("puts the buttons away, and back", () => {
+      renderViewer(["https://a/1.jpg"]);
+      expect(bar().props.pointerEvents).toBe("box-none");
+      tap();
+      expect(bar().props.pointerEvents).toBe("none");
+      tap();
+      expect(bar().props.pointerEvents).toBe("box-none");
+    });
+
+    it("leaves them alone under VoiceOver", () => {
+      renderViewer(["https://a/1.jpg"]);
+      act(() => __setScreenReader(true));
+      tap();
+      expect(bar().props.pointerEvents).toBe("box-none");
+    });
   });
 });

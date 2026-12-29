@@ -51,3 +51,46 @@ describe("a blurred image in the post", () => {
     expect(image().props.placeholder.uri).toMatch(/thumbnail=\d+/);
   });
 });
+
+describe("opening the viewer from the post", () => {
+  it("brings every page's small copy, and what the poster wrote", () => {
+    const gallery: Post = {
+      ...imagePost,
+      media: [1, 2].map((n) => ({
+        kind: "gallery" as const,
+        url: `https://i.redd.it/${n}.jpg`,
+        thumbnailUrl: `https://preview.redd.it/${n}-108.jpg`,
+        caption: n === 2 ? "After" : undefined,
+        linkUrl: n === 2 ? "https://example.com/paint" : undefined,
+        isNSFW: false,
+      })),
+    };
+    const onOpenImage = renderMedia(gallery);
+    fireEvent.press(screen.getByLabelText(/^Gallery, 2 images/));
+    expect(onOpenImage).toHaveBeenCalledWith(
+      ["https://i.redd.it/1.jpg", "https://i.redd.it/2.jpg"],
+      0,
+      [
+        "https://preview.redd.it/1-108.jpg",
+        "https://preview.redd.it/2-108.jpg",
+      ],
+      {
+        labels: undefined,
+        captions: ["", "After"],
+        links: ["", "https://example.com/paint"],
+      },
+    );
+  });
+
+  it("alt text names the image, for VoiceOver and the viewer", () => {
+    const post: Post = {
+      ...imagePost,
+      media: [{ ...imagePost.media[0], alt: "A cat on a keyboard" }],
+    };
+    const onOpenImage = renderMedia(post);
+    fireEvent.press(screen.getByLabelText("View image: A cat on a keyboard"));
+    expect(onOpenImage.mock.calls[0][3].labels).toEqual([
+      "A cat on a keyboard",
+    ]);
+  });
+});
