@@ -284,6 +284,18 @@ describe("a section", () => {
     expect(screen.queryByLabelText(/New post|Compose/)).toBeNull();
   });
 
+  it("opens from the drawer in place, like a community", async () => {
+    mount(feed(), { lemmy: { getFeed: lemmyFeed } });
+    expect(await screen.findByText(lemmyPost.title)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Open menu"));
+    fireEvent.press(await screen.findByTestId("drawer-hn-ask"));
+    expect(await screen.findByText(ASK)).toBeTruthy();
+    expect(
+      within(screen.getByTestId("feed-header")).getByText("Ask HN"),
+    ).toBeTruthy();
+    expect(screen.queryByText(lemmyPost.title)).toBeNull();
+  });
+
   it("the front page is titled by the site's name", async () => {
     const labels = deriveFeedLabels({
       community: await section("top"),
@@ -562,6 +574,22 @@ describe("search", () => {
       await screen.findByText(lemmyPost.title, {}, { timeout: 5000 }),
     ).toBeTruthy();
     expect(screen.queryByText(TOP)).toBeNull();
+  });
+
+  it("in a section offers the orders it has, and finds its posts", async () => {
+    const community = await section("ask");
+    mount(
+      <SearchScreen
+        navigation={mockNavigation as never}
+        route={mockRoute({ community }) as never}
+      />,
+    );
+    const sorts = screen
+      .getAllByLabelText(/^Sort by/)
+      .map((b) => b.props.accessibilityLabel);
+    expect(sorts).toEqual(["Sort by Relevance", "Sort by Top", "Sort by New"]);
+    type("small tool");
+    expect(await screen.findByText(ASK, {}, { timeout: 5000 })).toBeTruthy();
   });
 
   it("finds its sections, but not for picking where to post", async () => {

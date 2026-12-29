@@ -18,6 +18,8 @@ export const HN_CAPABILITIES: SourceCapabilities = {
     ],
     search: [
       { id: "relevance", label: "Relevance" },
+      // Relevance already leans on points; with a time span it's "top of".
+      { id: "top", label: "Top", needsTimeWindow: true },
       { id: "new", label: "New" },
     ],
   },

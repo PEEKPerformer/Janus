@@ -24,6 +24,7 @@ import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
 import { useHackerNews } from "../useHackerNews";
+import { HN_CAPABILITIES } from "../../sources/hn";
 import { sourceIcon, sourceInk } from "../sourceLook";
 import { singleLineInputType, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
@@ -221,6 +222,14 @@ export function SearchScreen({ navigation, route }: Props) {
   const effectiveScope: Scope = inCommunity ? "posts" : scope;
   const sortMeta = SEARCH_SORTS.find((s) => s.id === sort);
   const showSorts = effectiveScope === "posts";
+  // Inside Hacker News there's no "Hot" to offer; elsewhere every source has
+  // something for each of these.
+  const sorts =
+    inCommunity?.source === "hn"
+      ? SEARCH_SORTS.filter((s) =>
+          HN_CAPABILITIES.sorts.search.some((has) => has.id === s.id),
+        )
+      : SEARCH_SORTS;
   const q = query.trim();
   const typed = q.length >= MIN_SEARCH_CHARS;
 
@@ -762,7 +771,7 @@ export function SearchScreen({ navigation, route }: Props) {
       {/* Post-search sort + time window */}
       {showSorts ? (
         <View style={styles.sortBar}>
-          {SEARCH_SORTS.map((s) => {
+          {sorts.map((s) => {
             const active = s.id === sort;
             return (
               <Pressable
