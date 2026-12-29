@@ -13,6 +13,7 @@ import { openExternal, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { peekImageAspect, rememberImageAspect } from "../imageAspectCache";
 import { aspectFromUrl, isAnimatedImage, widthFromUrl } from "../imageUrls";
+import { playHaptic } from "../haptics";
 import { useReduceMotion } from "../motion";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
@@ -47,6 +48,9 @@ function peekSmallWidth(uri: string): number | undefined {
   return width && width < SMALL_PX ? width : undefined;
 }
 
+/** Why a post's pictures are covered until you ask, as its tag puts it. */
+export type Obscured = "NSFW" | "SPOILER";
+
 /**
  * A picture in a post's or comment's text: capped in height, laid out at its
  * own size (remembered, so scrolling back doesn't jump), and opened in the
@@ -54,20 +58,24 @@ function peekSmallWidth(uri: string): number | undefined {
  * away. A GIF is just the GIF, and holds still under Reduce Motion.
  *
  * `href`: the picture is itself a link, and a tap follows that instead.
+ * `obscured`: a row stands in for it, and it isn't loaded, until tapped.
  */
 export function MarkdownImage({
   uri,
   alt,
   href,
+  obscured,
 }: {
   uri: string;
   alt: string;
   href?: string;
+  obscured?: Obscured;
 }) {
   const t = useTheme();
   const window = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const [collapsed, setCollapsed] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [ratio, setRatio] = useState(
     () => peekImageAspect(uri) ?? aspectFromUrl(uri),
   );
@@ -80,6 +88,43 @@ export function MarkdownImage({
   const named = /^gif$/i.test(alt.trim()) ? "" : alt.trim();
   const label = named || (gif ? "GIF" : "Image");
 
+  // Its caption stays covered with it: that can give a spoiler away too.
+  if (obscured && !revealed)
+    return (
+      <Pressable
+        onPress={() => {
+          playHaptic("selection");
+          setRevealed(true);
+        }}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`${obscured} image, hidden. Double-tap to reveal.`}
+        style={[
+          styles.row,
+          {
+            minHeight: t.hit,
+            marginVertical: t.spacing.sm,
+            backgroundColor: t.colors.bgElevated,
+            borderColor: t.colors.border,
+          },
+        ]}
+      >
+        <Icon
+          name="eye-off"
+          size={t.iconSize.sm}
+          color={t.colors.textTertiary}
+        />
+        <Text
+          style={[
+            t.type.small,
+            styles.label,
+            { color: t.colors.textSecondary },
+          ]}
+        >
+          {obscured} image · tap to view
+        </Text>
+      </Pressable>
+    );
+
   if (!source)
     return (
       <Pressable
@@ -88,7 +133,7 @@ export function MarkdownImage({
         accessibilityRole="link"
         accessibilityLabel={`${label} didn't load. Open in browser`}
         style={[
-          styles.failed,
+          styles.row,
           {
             minHeight: t.hit,
             marginVertical: t.spacing.sm,
@@ -216,7 +261,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.sm,
   },
   label: { flex: 1, marginLeft: 6 },
-  failed: {
+  row: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 10,

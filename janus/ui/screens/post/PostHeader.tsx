@@ -252,7 +252,17 @@ export const PostHeader = React.memo(function PostHeader({
       {postBody?.trim() ? (
         <View style={{ marginTop: t.spacing.md }}>
           <CollapsibleBody collapsedHeight={bodyClampHeight}>
-            <Markdown source={postBody} />
+            <Markdown
+              source={postBody}
+              // As PostMedia does for the post's own picture.
+              obscurePictures={
+                post.isNSFW && blurNsfw
+                  ? "NSFW"
+                  : post.isSpoiler && blurSpoilers
+                    ? "SPOILER"
+                    : undefined
+              }
+            />
           </CollapsibleBody>
           {aiLensOn ? (
             postAiVerdict ? (

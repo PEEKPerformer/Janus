@@ -362,6 +362,30 @@ export const DEMO_LEMMY_POSTS: Post[] = [
     score: 642,
     comments: 1_300,
   }),
+  // A spoiler post with pictures in its text, which stay covered until tapped.
+  {
+    ...demoPost({
+      source: "lemmy",
+      instance: "lemmy.world",
+      native: "9050",
+      title: "The last shot of Sintel, and the one it answers",
+      community: "movies",
+      author: "curious_penguin",
+      ageMs: 9 * HOUR,
+      score: 76,
+      comments: 12,
+      body: [
+        "It ends the way it began. The opening:",
+        "",
+        `![The first shot](${pic("snowpass", 900, 500)})`,
+        "",
+        "And the last:",
+        "",
+        `![The last shot](${pic("dragonsky", 900, 500)})`,
+      ].join("\n"),
+    }),
+    isSpoiler: true,
+  },
   demoPost({
     source: "lemmy",
     instance: "lemmy.world",

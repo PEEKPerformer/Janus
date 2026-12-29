@@ -1,0 +1,72 @@
+import React from "react";
+import { fireEvent, screen } from "@testing-library/react-native";
+import { PostHeader, type PostHeaderActions } from "../screens/post/PostHeader";
+import { mapLemmyPost } from "../../sources/lemmy/mappers";
+import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { Vote } from "../../core/vote";
+import type { Post } from "../../core/model";
+import { renderWithAdapters, settle } from "./testUtils";
+
+const post: Post = {
+  ...mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world"),
+  media: [],
+};
+const PICTURE = "https://preview.redd.it/a.png?width=640&s=x";
+const COVERED = /image, hidden\. Double-tap to reveal\./;
+
+async function show(over: Partial<Post>, blurNsfw = true, blurSpoilers = true) {
+  renderWithAdapters(
+    <PostHeader
+      post={{ ...post, ...over }}
+      postBody={`before\n\n${PICTURE}\n\n> ![The ending](https://a.com/b.png)`}
+      blurNsfw={blurNsfw}
+      blurSpoilers={blurSpoilers}
+      locked={false}
+      pinned={false}
+      vote={Vote.None}
+      score={1}
+      saved={false}
+      allowDownvote
+      canVote
+      replyLocked={false}
+      aiLensOn={false}
+      postAiVerdict={null}
+      companions={0}
+      bodyClampHeight={2000}
+      actions={{} as PostHeaderActions}
+    />,
+  );
+  await settle();
+}
+
+describe("pictures in the text of a post you have blurred", () => {
+  it("wait for a tap, unloaded and unnamed, one by one", async () => {
+    await show({ isNSFW: true });
+    expect(screen.queryByLabelText(/Open image/)).toBeNull();
+    expect(screen.queryByText("The ending")).toBeNull();
+    const covered = screen.getAllByLabelText(COVERED);
+    expect(covered.map((c) => c.props.accessibilityLabel)).toEqual([
+      "NSFW image, hidden. Double-tap to reveal.",
+      "NSFW image, hidden. Double-tap to reveal.",
+    ]);
+    fireEvent.press(covered[0]);
+    expect(screen.getByLabelText("Open image: Image")).toBeTruthy();
+    expect(screen.getAllByLabelText(COVERED)).toHaveLength(1);
+  });
+
+  it("follow the spoiler setting for a post marked as one", async () => {
+    await show({ isSpoiler: true });
+    expect(
+      screen.getAllByLabelText("SPOILER image, hidden. Double-tap to reveal."),
+    ).toHaveLength(2);
+  });
+
+  it("show when that blur is off, or the post isn't marked", async () => {
+    await show({ isNSFW: true }, false);
+    expect(screen.getByLabelText("Open image: The ending")).toBeTruthy();
+    expect(screen.queryByLabelText(COVERED)).toBeNull();
+    screen.unmount();
+    await show({});
+    expect(screen.queryByLabelText(COVERED)).toBeNull();
+  });
+});

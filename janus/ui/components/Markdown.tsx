@@ -33,7 +33,7 @@ import {
 } from "../markdownText";
 import { Icon } from "./Icon";
 import { showLinkMenu } from "./LinkMenu";
-import { MarkdownImage } from "./MarkdownImage";
+import { MarkdownImage, type Obscured } from "./MarkdownImage";
 
 export { parseBlocks, tokenizeInline } from "../markdownParser";
 export {
@@ -369,12 +369,11 @@ function BlockText({
   t,
   color,
   topMargin,
+  obscurePictures,
 }: {
   text: string;
-  t: Theme;
-  color: string;
   topMargin: number;
-}) {
+} & Pick<BlockStyle, "t" | "color" | "obscurePictures">) {
   const tokens = tokensOf(text);
   const emoji = loneEmoji(tokens);
   if (emoji)
@@ -416,6 +415,7 @@ function BlockText({
         // By address: the composer's live preview changes it in place.
         key={`${out.length}:${picture.uri}`}
         {...picture}
+        obscured={obscurePictures}
       />,
     );
   }
@@ -482,6 +482,8 @@ interface BlockStyle {
   color: string;
   /** Bulleted lists around this one, which pick the bullet. */
   bullets?: number;
+  /** Why the pictures wait for a tap, when they do. */
+  obscurePictures?: Obscured;
 }
 
 const BULLETS = ["•", "◦", "▪"];
@@ -600,6 +602,7 @@ function renderBlock(b: Block, i: number, style: BlockStyle): React.ReactNode {
           t={t}
           color={color}
           topMargin={i ? t.spacing.sm : 0}
+          obscurePictures={style.obscurePictures}
         />
       );
   }
@@ -669,6 +672,7 @@ export const Markdown = React.memo(function Markdown({
   color,
   numberOfLines,
   onAccent = false,
+  obscurePictures,
 }: {
   source: string;
   color?: string;
@@ -679,6 +683,11 @@ export const Markdown = React.memo(function Markdown({
    * coloured code or links on an accent fill are unreadable.
    */
   onAccent?: boolean;
+  /**
+   * The post is marked NSFW or a spoiler and the reader has such media
+   * blurred: each picture in the text is covered until tapped.
+   */
+  obscurePictures?: Obscured;
 }) {
   const base = useTheme();
   const t = useMemo(
@@ -702,7 +711,13 @@ export const Markdown = React.memo(function Markdown({
 
   return (
     <View>
-      <Blocks blocks={blocksOf(source)} t={t} base={base} color={textColor} />
+      <Blocks
+        blocks={blocksOf(source)}
+        t={t}
+        base={base}
+        color={textColor}
+        obscurePictures={obscurePictures}
+      />
     </View>
   );
 });
