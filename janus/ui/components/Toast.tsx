@@ -25,6 +25,9 @@
  *   showToast({ message: `Muted ${handle}`, haptic: "warning",
  *               action: { label: "Undo", onPress: () => unmute(id) } });
  *
+ * It sits above the keyboard while that's up, and a drag or a flick down puts
+ * it away (holding it keeps it).
+ *
  * VoiceOver: the message is announced on show (queued, so a toast fired as a
  * sheet closes isn't cut off); the toast is non-modal and the action button is
  * focusable while it's up. With VoiceOver running, a toast with an action
@@ -37,8 +40,15 @@
  * Otherwise fire toasts after dismissal (ActionSheet item actions already run
  * post-dismiss).
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Pressable, StyleSheet } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -52,9 +62,10 @@ import { Icon } from "./Icon";
 import type { IoniconName } from "./IconButton";
 import { useTheme } from "../theme";
 import { SHADOW_COLOR } from "../mediaColors";
-import { DURATION, SPRING } from "../motion";
+import { DURATION, SPRING, rubberBand } from "../motion";
 import { playHaptic, type Haptic } from "../haptics";
 import { announce, isScreenReaderOn } from "../a11y";
+import { useKeyboardOffset } from "../useKeyboardHeight";
 
 /** Minimum on-screen time for an actionable toast while VoiceOver runs. */
 export const SCREEN_READER_ACTION_MS = 10000;
@@ -100,6 +111,12 @@ export function hideToast(only?: ToastOptions): boolean {
 
 // How far the toast travels in from below.
 const RISE = 24;
+// Where one that takes over from another starts from: a dip, so the same
+// words twice still look like two toasts.
+const TAKEOVER = 0.5;
+// Dragged down this far, or flicked faster than this, it goes.
+const DISMISS_DY = 20;
+const DISMISS_VY = 400;
 
 /**
  * One toast layer. `ToastProvider` mounts the app's; a native modal screen
@@ -111,7 +128,10 @@ export function ToastHost() {
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Shown | null>(null);
   const progress = useSharedValue(0);
+  const drag = useSharedValue(0);
+  const keyboard = useKeyboardOffset();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const life = useRef(0);
   const seq = useRef(0);
   const currentId = useRef<number | null>(null);
   const currentOptions = useRef<ToastOptions | null>(null);
@@ -141,6 +161,8 @@ export function ToastHost() {
   const show = useCallback(
     (o: ToastOptions) => {
       clearTimer();
+      if (currentId.current !== null) progress.value = TAKEOVER;
+      drag.value = 0;
       const id = ++seq.current;
       currentId.current = id;
       currentOptions.current = o;
@@ -161,10 +183,15 @@ export function ToastHost() {
         (actionable ? DURATION.toastWithAction : DURATION.toast);
       if (actionable && isScreenReaderOn())
         ms = Math.max(ms, SCREEN_READER_ACTION_MS);
+      life.current = ms;
       timer.current = setTimeout(hide, ms);
     },
-    [progress, hide],
+    [progress, drag, hide],
   );
+  const letGo = useCallback(() => {
+    clearTimer();
+    timer.current = setTimeout(hide, life.current);
+  }, [hide]);
 
   // Register once; route through a ref so the module-level entry points
   // always reach the latest closures without re-registering (re-registering
@@ -189,9 +216,43 @@ export function ToastHost() {
     };
   }, []);
 
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .withTestId("toast-drag")
+        .activeOffsetY([-8, 8])
+        .onStart(() => {
+          runOnJS(clearTimer)();
+        })
+        .onUpdate((e) => {
+          const y = e.translationY;
+          drag.value = y > 0 ? y : rubberBand(y, RISE);
+        })
+        .onEnd((e, finished) => {
+          if (
+            finished &&
+            (e.translationY > DISMISS_DY || e.velocityY > DISMISS_VY)
+          ) {
+            runOnJS(hide)();
+            return;
+          }
+          drag.value = withSpring(0, {
+            ...SPRING.snappy,
+            velocity: e.velocityY,
+          });
+          runOnJS(letGo)();
+        }),
+    [drag, hide, letGo],
+  );
+
   const animStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ translateY: (1 - progress.value) * RISE }],
+    transform: [{ translateY: (1 - progress.value) * RISE + drag.value }],
+  }));
+  // Over the keyboard, not under it: a message that wouldn't send says so
+  // while you're still typing.
+  const liftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.max(0, keyboard.value - insets.bottom) }],
   }));
 
   if (!toast) return null;
@@ -216,87 +277,93 @@ export function ToastHost() {
           : c.textSecondary;
 
   return (
-    <View
+    <Animated.View
       pointerEvents="box-none"
-      style={[styles.layer, { bottom: insets.bottom + t.spacing.lg }]}
+      style={[
+        styles.layer,
+        { bottom: insets.bottom + t.spacing.lg },
+        liftStyle,
+      ]}
     >
-      <Animated.View
-        testID="toast"
-        accessibilityLiveRegion="polite"
-        onMagicTap={toast.action ? runAction : undefined}
-        style={[
-          styles.toast,
-          {
-            backgroundColor: c.bgElevated,
-            borderColor: c.border,
-            borderRadius: t.radius.lg,
-            marginHorizontal: t.spacing.lg,
-            paddingLeft: t.spacing.lg,
-            paddingRight:
-              toast.action || toast.secondaryAction
-                ? t.spacing.xs
-                : t.spacing.lg,
-            minHeight: t.hit + 4,
-          },
-          animStyle,
-        ]}
-      >
-        {toast.icon ? (
-          <Icon
-            name={toast.icon}
-            size={t.iconSize.md}
-            color={iconColor}
-            style={{ marginRight: t.spacing.sm }}
-          />
-        ) : null}
-        <JText
-          variant="meta"
-          numberOfLines={2}
-          style={[styles.message, { paddingVertical: t.spacing.sm }]}
+      <GestureDetector gesture={pan}>
+        <Animated.View
+          testID="toast"
+          accessibilityLiveRegion="polite"
+          onMagicTap={toast.action ? runAction : undefined}
+          style={[
+            styles.toast,
+            {
+              backgroundColor: c.bgElevated,
+              borderColor: c.border,
+              borderRadius: t.radius.lg,
+              marginHorizontal: t.spacing.lg,
+              paddingLeft: t.spacing.lg,
+              paddingRight:
+                toast.action || toast.secondaryAction
+                  ? t.spacing.xs
+                  : t.spacing.lg,
+              minHeight: t.hit + 4,
+            },
+            animStyle,
+          ]}
         >
-          {toast.message}
-        </JText>
-        {toast.secondaryAction ? (
-          <Pressable
-            onPress={runSecondary}
-            accessibilityRole="button"
-            accessibilityLabel={toast.secondaryAction.label}
-            testID="toast-secondary"
-            style={({ pressed }) => [
-              styles.action,
-              {
-                minHeight: t.hit,
-                paddingHorizontal: t.spacing.sm,
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
+          {toast.icon ? (
+            <Icon
+              name={toast.icon}
+              size={t.iconSize.md}
+              color={iconColor}
+              style={{ marginRight: t.spacing.sm }}
+            />
+          ) : null}
+          <JText
+            variant="meta"
+            numberOfLines={2}
+            style={[styles.message, { paddingVertical: t.spacing.sm }]}
           >
-            <JText variant="label" tone="secondary">
-              {toast.secondaryAction.label}
-            </JText>
-          </Pressable>
-        ) : null}
-        {toast.action ? (
-          <Pressable
-            onPress={runAction}
-            accessibilityRole="button"
-            accessibilityLabel={toast.action.label}
-            style={({ pressed }) => [
-              styles.action,
-              {
-                minHeight: t.hit,
-                paddingHorizontal: t.spacing.md,
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            <JText variant="label" tone="accent">
-              {toast.action.label}
-            </JText>
-          </Pressable>
-        ) : null}
-      </Animated.View>
-    </View>
+            {toast.message}
+          </JText>
+          {toast.secondaryAction ? (
+            <Pressable
+              onPress={runSecondary}
+              accessibilityRole="button"
+              accessibilityLabel={toast.secondaryAction.label}
+              testID="toast-secondary"
+              style={({ pressed }) => [
+                styles.action,
+                {
+                  minHeight: t.hit,
+                  paddingHorizontal: t.spacing.sm,
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              <JText variant="label" tone="secondary">
+                {toast.secondaryAction.label}
+              </JText>
+            </Pressable>
+          ) : null}
+          {toast.action ? (
+            <Pressable
+              onPress={runAction}
+              accessibilityRole="button"
+              accessibilityLabel={toast.action.label}
+              style={({ pressed }) => [
+                styles.action,
+                {
+                  minHeight: t.hit,
+                  paddingHorizontal: t.spacing.md,
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              <JText variant="label" tone="accent">
+                {toast.action.label}
+              </JText>
+            </Pressable>
+          ) : null}
+        </Animated.View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 

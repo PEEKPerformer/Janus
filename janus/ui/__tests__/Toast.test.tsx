@@ -1,6 +1,12 @@
 import React from "react";
 import { Text } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import * as Reanimated from "react-native-reanimated";
 import {
   ToastHost,
   ToastProvider,
@@ -107,6 +113,67 @@ describe("Toast", () => {
     act(() => expect(hideToast(working)).toBe(true));
     expect(screen.queryByText("Refreshing…")).toBeNull();
     act(() => expect(hideToast(working)).toBe(false));
+  });
+
+  describe("dragging it", () => {
+    const drag = (
+      translationY: number,
+      velocityY = 0,
+      end: typeof State.END | typeof State.CANCELLED = State.END,
+    ) =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("toast-drag"), [
+          { state: State.BEGAN, translationY: 0 },
+          { state: State.ACTIVE, translationY, velocityY },
+          { translationY, velocityY },
+          { state: end, translationY, velocityY },
+        ]),
+      );
+    const up = () => screen.queryByText("Link copied") !== null;
+    beforeEach(() => {
+      render(<ToastProvider>{null}</ToastProvider>);
+      act(() => showToast({ message: "Link copied", durationMs: 1000 }));
+    });
+
+    it("down, or a flick down, puts it away", () => {
+      drag(40);
+      expect(up()).toBe(false);
+      act(() => showToast({ message: "Link copied" }));
+      drag(10, 900);
+      expect(up()).toBe(false);
+    });
+
+    it("a nudge, or a drag the system cuts short, leaves it up for its time again", () => {
+      act(() => jest.advanceTimersByTime(900));
+      drag(10);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      drag(60, 0, State.CANCELLED);
+      act(() => jest.advanceTimersByTime(900));
+      expect(up()).toBe(true);
+      act(() => jest.advanceTimersByTime(200));
+      expect(up()).toBe(false);
+    });
+  });
+
+  it("sits above the keyboard while that's up", () => {
+    const style = jest
+      .spyOn(Reanimated, "useAnimatedStyle")
+      .mockImplementation(((fn: () => object) => fn()) as never);
+    const keyboard = jest
+      .spyOn(
+        jest.requireMock("react-native-keyboard-controller"),
+        "useReanimatedKeyboardAnimation",
+      )
+      .mockReturnValue({ height: { value: -300 } } as never);
+    render(<ToastProvider>{null}</ToastProvider>);
+    act(() => showToast({ message: "Not sent" }));
+    const lifted = screen.UNSAFE_root.findAll((n: any) =>
+      JSON.stringify(n.props.style ?? null).includes('"translateY":-300'),
+    );
+    expect(lifted.length).toBeGreaterThan(0);
+    style.mockRestore();
+    keyboard.mockRestore();
   });
 
   it("stops responding after the provider unmounts", () => {
