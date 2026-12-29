@@ -50,7 +50,12 @@ import {
 } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { useSettings } from "../SettingsContext";
-import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import {
+  MIN_SEARCH_CHARS,
+  nameMatchTier,
+  useCommunitySearch,
+} from "../useCommunitySearch";
+import { localMatches, returnTarget, type LocalMatch } from "../drawerSearch";
 import { useSearchField } from "../useSearchField";
 import { resolveCommunityRef } from "../communityNav";
 import {
@@ -1168,30 +1173,8 @@ function CommunityDrawerImpl({
     const lettersOut: string[] = [];
 
     if (q) {
-      // Local matches first: favorites + subscriptions, one row per id.
-      const seen = new Set<string>();
-      const local: {
-        row: CommunityRowData;
-        full?: Community;
-        fav?: FavoriteEntry;
-      }[] = [];
-      for (const s of subscriptions) {
-        if (matchesQuery(s, q) && !seen.has(s.id)) {
-          seen.add(s.id);
-          local.push({ row: s, full: s });
-        }
-      }
-      for (const f of [...pinned, ...frequent]) {
-        if (matchesQuery(f, q) && !seen.has(f.id)) {
-          seen.add(f.id);
-          local.push({ row: f, fav: f });
-        }
-      }
-      local.sort((a, b) =>
-        a.row.name.localeCompare(b.row.name, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      // Yours first: favorites + subscriptions, one row per id.
+      const local = localMatches(subscriptions, [...pinned, ...frequent], q);
       const feedMatches = [
         ...groups.filter((g) =>
           matchesQuery({ name: g.name, handle: g.name }, q),
@@ -1233,12 +1216,19 @@ function CommunityDrawerImpl({
         for (const m of multiMatches)
           out.push({ type: "multi", key: `q-m-${m.id}`, m });
       }
+      // Above "Everywhere", whose rows arrive one source at a time: below it,
+      // a late answer pushed this out from under a finger.
+      if (onOpenSearchScreen) {
+        out.push({ type: "searchPosts", key: "search-posts", q });
+      }
       if (q.length >= MIN_SEARCH_CHARS) {
         const localDedup = new Set<string>(
           subscriptions.map((s) => s.dedupKey),
         );
         const others = remote.results.filter(
-          (r) => !seen.has(r.id) && !localDedup.has(r.dedupKey),
+          (r) =>
+            !local.some((l) => l.row.id === r.id) &&
+            !localDedup.has(r.dedupKey),
         );
         out.push({
           type: "section",
@@ -1259,15 +1249,12 @@ function CommunityDrawerImpl({
             out.push({ type: "remote", key: `r-${r.id}`, c: r });
           if (remote.loading) out.push({ type: "searching", key: "searching" });
         }
-      } else if (out.length === 0) {
+      } else if (!local.length && !feedMatches.length && !multiMatches.length) {
         out.push({
           type: "note",
           key: "keep-typing",
           text: "Keep typing to search Reddit and Lemmy.",
         });
-      }
-      if (onOpenSearchScreen) {
-        out.push({ type: "searchPosts", key: "search-posts", q });
       }
       return { items: out, letterIndex: letterIdx, letters: lettersOut };
     }
@@ -1420,11 +1407,6 @@ function CommunityDrawerImpl({
     effectiveOrigin,
   ]);
 
-  const localJumpTargets = useMemo(
-    () => items.filter((i) => i.type === "sub" || i.type === "fav"),
-    [items],
-  );
-
   // A29: speak the result count once a search settles (local-only queries
   // settle at once; a remote search when its answer for THIS query lands).
   const searchSummary = useMemo(() => {
@@ -1448,26 +1430,38 @@ function CommunityDrawerImpl({
       jump.flush();
       return;
     }
-    // Return opens the single local match; otherwise the remote section is
-    // already running, so just get the keyboard out of the way.
-    if (localJumpTargets.length === 1) {
-      const only = localJumpTargets[0];
-      if (only.type === "sub") selectRow(only.c, only.c);
-      else if (only.type === "fav") selectRow(only.fav);
+    // Return opens the best of your own matches when there is a clear one;
+    // otherwise the remote section is already running, so just get the
+    // keyboard out of the way.
+    const mine = items.flatMap((i): LocalMatch[] =>
+      i.type === "sub"
+        ? [{ row: i.c, full: i.c, tier: nameMatchTier(i.c, q) }]
+        : i.type === "fav"
+          ? [{ row: i.fav, fav: i.fav, tier: nameMatchTier(i.fav, q) }]
+          : [],
+    );
+    const own = returnTarget(mine);
+    if (own) {
+      selectRow(own.row, own.full);
       return;
     }
     // Only a FINISHED answer to THIS query: during the debounce (or while more
     // sources are still answering) the rows on screen belong to the previous
     // query, or may not stay a single match.
     const remoteSettled = remote.resultsQuery === q && !remote.loading;
-    const remoteRows = items.filter((i) => i.type === "remote");
-    if (
-      remoteSettled &&
-      localJumpTargets.length === 0 &&
-      remoteRows.length === 1
-    ) {
-      const r = remoteRows[0];
-      if (r.type === "remote") selectRow(r.c, r.c);
+    const found =
+      remoteSettled && mine.length === 0
+        ? returnTarget(
+            items.flatMap((i) =>
+              i.type === "remote"
+                ? [{ c: i.c, tier: nameMatchTier(i.c, q) }]
+                : [],
+            ),
+            0, // from the whole network: only that exact name
+          )
+        : null;
+    if (found) {
+      selectRow(found.c, found.c);
       return;
     }
     Keyboard.dismiss();
@@ -1478,6 +1472,24 @@ function CommunityDrawerImpl({
     pendingSubmit.current = false;
     onSubmitSearch();
   }, [q]);
+
+  // Results start at the top: the list keeps its offset when its rows change,
+  // so searching from down in the S's left the matches above the screen.
+  const shownQ = useRef(q);
+  useEffect(() => {
+    if (shownQ.current === q) return;
+    shownQ.current = q;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [q]);
+  // A closed drawer opens at the top again (once it has slid out of sight).
+  useEffect(() => {
+    if (sidebarRef.current || open || !everOpened) return;
+    const timer = setTimeout(
+      () => listRef.current?.scrollToOffset({ offset: 0, animated: false }),
+      400,
+    );
+    return () => clearTimeout(timer);
+  }, [open]);
 
   const jumpToLetter = useCallback(
     (letter: string) => {

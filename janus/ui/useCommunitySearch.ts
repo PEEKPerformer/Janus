@@ -4,6 +4,7 @@ import { interleaveN } from "./unifiedFeed";
 import { originKeyOf } from "./drawerData";
 import type { Community } from "../core/model";
 import type { SourceAdapter } from "../core/adapter";
+import type { SourceKind } from "../core/ids";
 import { ForbiddenError, NotAuthenticatedError } from "../core/errors";
 
 export interface CommunitySearchState {
@@ -40,29 +41,45 @@ function copyRank(c: Community, signedIn: ReadonlySet<string>): number {
   return originKeyOf(c) === c.instance ? 1 : 0;
 }
 
-/** Lowercased bare name: drops "r/", "/r/", "c/", "!" prefixes and "@host". */
-function bareName(s: string): { name: string; host?: string } {
-  const t = s
-    .trim()
-    .toLowerCase()
-    .replace(/^\/?[rc]\/|^!/, "");
+/**
+ * Lowercased bare name: drops "r/", "/r/", "c/", "!" prefixes (which say
+ * which network is meant) and "@host".
+ */
+function bareName(s: string): {
+  name: string;
+  host?: string;
+  source?: SourceKind;
+} {
+  const raw = s.trim().toLowerCase();
+  const prefix = /^\/?([rc])\/|^!/.exec(raw);
+  const source = prefix ? (prefix[1] === "r" ? "reddit" : "lemmy") : undefined;
+  const t = prefix ? raw.slice(prefix[0].length) : raw;
   const at = t.indexOf("@");
   return at >= 0
-    ? { name: t.slice(0, at), host: t.slice(at + 1) || undefined }
-    : { name: t };
+    ? { name: t.slice(0, at), host: t.slice(at + 1) || undefined, source }
+    : { name: t, source };
 }
 
 /**
  * How well a community's name answers the query: 0 = exact name ("linux" for
  * "linux", "r/linux", "!linux" or "linux@lemmy.ml" from lemmy.ml), 1 = the name
  * starts with it, 2 = anything else the source thought relevant. A query that
- * names a host ("linux@lemmy.ml") only gives an exact match to that home.
+ * names a host ("linux@lemmy.ml") or a network ("r/linux") only gives an exact
+ * match to that home.
  */
-export function nameMatchTier(c: Community, query: string): 0 | 1 | 2 {
+export function nameMatchTier(
+  c: Pick<Community, "source" | "instance" | "name" | "handle">,
+  query: string,
+): 0 | 1 | 2 {
   const q = bareName(query);
   if (!q.name) return 2;
   const name = bareName(c.name || c.handle).name;
-  if (name === q.name && (!q.host || originKeyOf(c) === q.host)) return 0;
+  if (
+    name === q.name &&
+    (!q.host || originKeyOf(c) === q.host) &&
+    (!q.source || c.source === q.source)
+  )
+    return 0;
   return name.startsWith(q.name) ? 1 : 2;
 }
 

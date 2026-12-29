@@ -1,0 +1,136 @@
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+
+import { CommunityDrawer, JUMP_SETTLE_MS } from "../components/CommunityDrawer";
+import type { Community } from "../../core/model";
+import { makeAdapters, renderWithAdapters } from "./testUtils";
+
+/* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories can't use imports */
+// The shared FlashList mock has no ref; this one records the scrolls.
+const mockScrollToOffset = jest.fn();
+jest.mock("@shopify/flash-list", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    FlashList: React.forwardRef(
+      ({ data, renderItem, keyExtractor }: any, ref: any) => {
+        React.useImperativeHandle(ref, () => ({
+          scrollToOffset: mockScrollToOffset,
+        }));
+        return React.createElement(
+          View,
+          null,
+          data.map((item: any, index: number) =>
+            React.createElement(
+              React.Fragment,
+              { key: keyExtractor(item) },
+              renderItem({ item, index }),
+            ),
+          ),
+        );
+      },
+    ),
+  };
+});
+
+const user = {
+  id: "reddit:www.reddit.com:user:bob",
+  source: "reddit" as const,
+  instance: "www.reddit.com",
+  username: "bob",
+  isGuest: false,
+};
+const sub = (name: string) =>
+  ({
+    id: `reddit:www.reddit.com:community:${name}`,
+    dedupKey: `t5_${name}`,
+    source: "reddit",
+    instance: "www.reddit.com",
+    name,
+    handle: `r/${name}`,
+    subscription: "subscribed",
+  }) as unknown as Community;
+
+type Search = () => Promise<{ items: Community[] }>;
+function open(subs: Community[], search: Search = async () => ({ items: [] })) {
+  const props = {
+    open: true,
+    onOpenChange: jest.fn(),
+    groups: [],
+    currentMode: "subscribed" as const,
+    hasActiveSelection: false,
+    onSelectScope: jest.fn(),
+    onSelectGroup: jest.fn(),
+    onSelectCommunity: jest.fn(),
+    onSelectFavorite: jest.fn(),
+    onOpenSearchScreen: jest.fn(),
+  };
+  renderWithAdapters(<CommunityDrawer {...props} />, {
+    adapters: makeAdapters({
+      reddit: {
+        account: user,
+        getSubscriptions: async () => subs,
+        searchCommunities: search,
+      },
+      lemmy: { searchCommunities: async () => ({ items: [] }) },
+    }),
+    initialScope: "all",
+  });
+  return props;
+}
+async function type(text: string) {
+  fireEvent.changeText(screen.getByTestId("drawer-jump-input"), text);
+  await act(() => new Promise<void>((r) => setTimeout(r, JUMP_SETTLE_MS + 10)));
+}
+/** Top-to-bottom order of the rows whose text is in `texts`. */
+const order = (texts: string[]) =>
+  screen
+    .getAllByText(new RegExp(`^(${texts.join("|")})$`))
+    .map((n) => [n.props.children].flat().join(""));
+
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+beforeEach(() => mockScrollToOffset.mockClear());
+
+describe("CommunityDrawer search", () => {
+  it("a new query, and clearing it, start the list at the top", async () => {
+    open([sub("linux"), sub("privacy")]);
+    await screen.findByLabelText("r/privacy on reddit");
+    expect(mockScrollToOffset).not.toHaveBeenCalled();
+    await type("li");
+    expect(mockScrollToOffset).toHaveBeenCalledWith({
+      offset: 0,
+      animated: false,
+    });
+    mockScrollToOffset.mockClear();
+    fireEvent.press(screen.getByTestId("drawer-jump-clear"));
+    expect(mockScrollToOffset).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+  });
+
+  it("Return opens the exact name even when other rows match too", async () => {
+    const props = open([sub("alinuxfan"), sub("linux"), sub("linux_gaming")]);
+    await screen.findByLabelText("r/linux on reddit");
+    await type("linux");
+    fireEvent(screen.getByTestId("drawer-jump-input"), "submitEditing");
+    expect(props.onSelectCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "linux" }),
+    );
+    await act(async () => {});
+  });
+
+  it("late remote results land below the Search posts row, not above it", async () => {
+    let answer!: (v: { items: Community[] }) => void;
+    open(
+      [sub("linux")],
+      () => new Promise((r) => (answer = r as typeof answer)),
+    );
+    await screen.findByLabelText("r/linux on reddit");
+    await type("linu");
+    const rows = ["linux", "Search posts for “linu”", "Everywhere"];
+    expect(order(rows)).toEqual(rows);
+    await act(() => new Promise<void>((r) => setTimeout(r, 350)));
+    await act(async () => answer({ items: [sub("linuxmint")] }));
+    expect(order([...rows, "linuxmint"])).toEqual([...rows, "linuxmint"]);
+  });
+});
