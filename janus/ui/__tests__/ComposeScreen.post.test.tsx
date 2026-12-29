@@ -580,6 +580,29 @@ describe("drafts keep everything", () => {
     ]);
   });
 
+  it("a link typed before switching to Image is still a link", async () => {
+    const first = await compose(redditCommunity);
+    title();
+    fireEvent.press(screen.getByLabelText("Link post"));
+    fireEvent.changeText(
+      screen.getByLabelText("Link URL"),
+      "https://example.com/article",
+    );
+    fireEvent.press(screen.getByLabelText("Image post"));
+    await leaveTheApp();
+    first.unmount();
+    await compose(redditCommunity);
+    expect(screen.getByText("Restored your draft")).toBeTruthy();
+    // Not taken for the picture, which was never chosen.
+    expect(screen.getByLabelText("Choose images")).toBeTruthy();
+    expect(screen.getByLabelText("Submit post")).toBeDisabled();
+    fireEvent.press(screen.getByLabelText("Link post"));
+    expect(screen.getByLabelText("Link URL")).toHaveProp(
+      "value",
+      "https://example.com/article",
+    );
+  });
+
   it("a restored draft goes only after a second look", async () => {
     await savePostDraft({
       community: lemmyCommunity,

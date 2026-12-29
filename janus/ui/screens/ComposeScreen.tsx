@@ -473,7 +473,9 @@ export function ComposeScreen({ route, navigation }: Props) {
     body: stripUploadPlaceholders(bodyText),
     kind,
     url,
-    images: images.length ? draftImages(images) : undefined,
+    // Even when there are none: a draft without the list is an old one, whose
+    // `url` was its picture (imagesFromDraft).
+    images: draftImages(images),
     nsfw,
     spoiler: spoiler || undefined,
     flairId: flair.id,
