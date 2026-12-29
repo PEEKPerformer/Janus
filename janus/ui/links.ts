@@ -2,6 +2,10 @@ import { Linking } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import type { Comment, Post } from "../core/model";
 import { parseId } from "../core/ids";
+import { absoluteLinkUrl, parseShareUrl } from "../app/deepLinks";
+import { directImageUrl } from "./imageUrls";
+import { openImageViewer } from "./imageViewer";
+import { hideToast, showToast } from "./components/Toast";
 
 /**
  * Open an external URL safely. Post/comment bodies are untrusted, so we
@@ -81,13 +85,52 @@ export function setInAppUrlRouter(
   inAppUrlRouter = fn;
 }
 
-/** Try in-app routing first; anything unroutable opens like any other link. */
-export async function openLink(url: string): Promise<boolean> {
-  if (inAppUrlRouter) {
-    const routed = await inAppUrlRouter(url).catch(() => false);
-    if (routed) return true;
+/** Links being routed right now: a second tap on one is the same tap. */
+const routing = new Set<string>();
+/** Say something when finding a link's screen takes longer than this. */
+const OPENING_AFTER_MS = 350;
+
+async function routeInApp(url: string): Promise<boolean> {
+  if (!inAppUrlRouter) return false;
+  routing.add(url);
+  // The post or community is fetched before its screen can open, and a tap
+  // that shows nothing for a second reads as a miss.
+  let said = false;
+  const timer = parseShareUrl(url)
+    ? setTimeout(() => {
+        said = true;
+        showToast({ message: "Opening…", durationMs: 15000 });
+      }, OPENING_AFTER_MS)
+    : undefined;
+  try {
+    return await inAppUrlRouter(url);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    if (said) hideToast();
+    routing.delete(url);
   }
-  return openExternal(url);
+}
+
+/**
+ * Open a link from a post, a comment or a menu: a picture in the image
+ * viewer, a Reddit or Lemmy address on its own screen, anything else like any
+ * other link. Relative Reddit paths (`/r/pics/wiki`) work. Says so when
+ * nothing could open it.
+ */
+export async function openLink(raw: string): Promise<boolean> {
+  const url = absoluteLinkUrl(raw);
+  if (routing.has(url)) return true;
+  const image = directImageUrl(url);
+  if (image && openImageViewer([image])) return true;
+  if ((await routeInApp(url)) || (await openExternal(url))) return true;
+  showToast({
+    message: "Couldn't open that link",
+    icon: "alert-circle-outline",
+    tone: "warning",
+  });
+  return false;
 }
 
 export async function openExternal(

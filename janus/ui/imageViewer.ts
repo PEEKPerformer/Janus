@@ -23,11 +23,14 @@ export function setImageViewerOpener(fn: ImageViewerOpener | null): void {
   opener = fn;
 }
 
+/** False when there was nothing to show, or no viewer to show it in. */
 export function openImageViewer(
   images: string[],
   index = 0,
   placeholders?: string[],
   labels?: string[],
-): void {
-  if (images.length) opener?.(images, index, placeholders, labels);
+): boolean {
+  if (!images.length || !opener) return false;
+  opener(images, index, placeholders, labels);
+  return true;
 }

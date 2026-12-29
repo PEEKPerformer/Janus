@@ -1,6 +1,7 @@
 import React from "react";
 import { act, screen, waitFor } from "@testing-library/react-native";
 import { StackActions } from "@react-navigation/native";
+import * as WebBrowser from "expo-web-browser";
 import { DeepLinkHandler, __resetInitialUrlForTests } from "../DeepLinkHandler";
 import { useAdapters } from "../AdapterContext";
 import { openLink } from "../links";
@@ -16,12 +17,13 @@ jest.mock("expo-linking", () => ({
 }));
 
 function makeNavRef(ready = true) {
-  const state = { ready, listeners: [] as (() => void)[] };
+  const state = { ready, listeners: [] as (() => void)[], route: "r1" };
   return {
     state,
     isReady: () => state.ready,
     navigate: jest.fn(),
     dispatch: jest.fn(),
+    getCurrentRoute: () => ({ key: state.route }),
     addListener: jest.fn((_event: string, cb: () => void) => {
       state.listeners.push(cb);
       return () => {
@@ -164,5 +166,152 @@ describe("DeepLinkHandler", () => {
       ),
     );
     expect(navRef.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("links tapped in a post or comment", () => {
+    const REDDIT = "reddit:www.reddit.com";
+    const post = { id: `${REDDIT}:post:t3_abc123`, title: "A cat" };
+
+    async function mount(over: Parameters<typeof makeAdapters>[0]) {
+      const navRef = makeNavRef();
+      renderWithAdapters(
+        <ToastProvider>
+          <DeepLinkHandler navRef={navRef as any} />
+        </ToastProvider>,
+        { adapters: makeAdapters(over) },
+      );
+      await flush();
+      return navRef;
+    }
+    const pushed = (navRef: ReturnType<typeof makeNavRef>) =>
+      navRef.dispatch.mock.calls.map(([a]) => [
+        a.payload.name,
+        a.payload.params,
+      ]);
+
+    it("a comment permalink opens the thread at that comment, on top", async () => {
+      const getPost = jest.fn(async () => post);
+      const navRef = await mount({ reddit: { getPost } as any });
+      await openLink("https://www.reddit.com/r/aww/comments/abc123/a_cat/k9z/");
+      expect(getPost).toHaveBeenCalledWith(`${REDDIT}:post:abc123`);
+      expect(pushed(navRef)).toEqual([
+        ["Post", { post, focusCommentId: `${REDDIT}:comment:t1_k9z` }],
+      ]);
+      // navigate() would replace the thread you're reading.
+      expect(navRef.navigate).not.toHaveBeenCalled();
+    });
+
+    it("a share link opens what it stands for", async () => {
+      const getCommunity = jest.fn();
+      const resolveShareLink = jest.fn(
+        async () => "https://www.reddit.com/r/aww/comments/abc123/a_cat/",
+      );
+      const navRef = await mount({
+        reddit: {
+          getPost: async () => post,
+          getCommunity,
+          resolveShareLink,
+        } as any,
+      });
+      await openLink("https://www.reddit.com/r/aww/s/Ab12Cd");
+      expect(pushed(navRef)).toEqual([["Post", { post }]]);
+      expect(getCommunity).not.toHaveBeenCalled();
+    });
+
+    it("a share link Reddit won't explain goes to the browser, not the community", async () => {
+      const getCommunity = jest.fn();
+      const navRef = await mount({
+        reddit: { getCommunity, resolveShareLink: async () => null } as any,
+      });
+      const browser = jest.spyOn(WebBrowser, "openBrowserAsync");
+      await openLink("https://www.reddit.com/r/aww/s/Ab12Cd");
+      expect(browser).toHaveBeenCalledWith(
+        "https://www.reddit.com/r/aww/s/Ab12Cd",
+        expect.anything(),
+      );
+      browser.mockRestore();
+      expect(navRef.dispatch).not.toHaveBeenCalled();
+      expect(getCommunity).not.toHaveBeenCalled();
+    });
+
+    it("wiki, rules and search links open their screens without a lookup", async () => {
+      const navRef = await mount({});
+      const aww = {
+        id: `${REDDIT}:community:aww`,
+        source: "reddit",
+        instance: "www.reddit.com",
+        name: "aww",
+        handle: "r/aww",
+      };
+      await openLink("/r/aww/wiki/faq");
+      await openLink("https://www.reddit.com/r/aww/about/rules");
+      await openLink("https://www.reddit.com/r/aww/search?q=cats");
+      expect(pushed(navRef)).toEqual([
+        ["Wiki", { community: aww, page: "faq" }],
+        ["CommunityAbout", { community: aww }],
+        ["Search", { community: aww, query: "cats" }],
+      ]);
+    });
+
+    it("a Lemmy comment link opens its post at the comment", async () => {
+      const comment = "lemmy:lemmy.world:comment:9";
+      const lemmyPost = { id: "lemmy:lemmy.world:post:4" };
+      const resolveRemoteUrl = jest.fn(async () => ({
+        kind: "comment",
+        id: comment,
+        postId: lemmyPost.id,
+      }));
+      const getPost = jest.fn(async () => lemmyPost);
+      const navRef = await mount({
+        lemmy: { resolveRemoteUrl, getPost } as any,
+      });
+      await openLink("https://lemmy.world/comment/9");
+      expect(getPost).toHaveBeenCalledWith(lemmyPost.id);
+      expect(pushed(navRef)).toEqual([
+        ["Post", { post: lemmyPost, focusCommentId: comment }],
+      ]);
+    });
+
+    it("asks for a remote community by its home address", async () => {
+      const resolveRemoteUrl = jest.fn(async () => ({
+        kind: "community",
+        id: "lemmy:lemmy.world:community:7",
+      }));
+      await mount({
+        lemmy: { resolveRemoteUrl, getCommunity: async () => ({}) } as any,
+      });
+      await openLink("https://lemmy.world/c/memes@lemmy.ml");
+      expect(resolveRemoteUrl).toHaveBeenCalledWith("https://lemmy.ml/c/memes");
+    });
+
+    it("says it's opening when that takes a moment, and ignores a second tap", async () => {
+      let answer: (p: unknown) => void = () => {};
+      const getPost = jest.fn(() => new Promise((r) => (answer = r)));
+      const navRef = await mount({ reddit: { getPost } as any });
+      const url = "https://www.reddit.com/r/aww/comments/abc123/a_cat/";
+      const first = openLink(url);
+      expect(await screen.findByText("Opening…")).toBeTruthy();
+      await openLink(url);
+      expect(getPost).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        answer(post);
+        await first;
+      });
+      expect(screen.queryByText("Opening…")).toBeNull();
+      expect(navRef.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't open on top of a screen you've since moved to", async () => {
+      let answer: (p: unknown) => void = () => {};
+      const navRef = await mount({
+        reddit: { getPost: () => new Promise((r) => (answer = r)) } as any,
+      });
+      const opening = openLink("https://redd.it/abc123");
+      await flush();
+      navRef.state.route = "r2";
+      answer(post);
+      await expect(opening).resolves.toBe(true);
+      expect(navRef.dispatch).not.toHaveBeenCalled();
+    });
   });
 });

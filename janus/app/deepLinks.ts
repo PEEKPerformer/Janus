@@ -5,7 +5,13 @@
  */
 
 export type DeepLinkTarget =
-  | { kind: "community"; source: "reddit"; name: string }
+  | {
+      kind: "community";
+      source: "reddit";
+      name: string;
+      /** The link is to its rules or sidebar (`/about/…`), not its feed. */
+      about?: boolean;
+    }
   | {
       kind: "community";
       source: "lemmy";
@@ -13,65 +19,155 @@ export type DeepLinkTarget =
       name: string;
       handle: string;
     }
-  | { kind: "post"; source: "reddit"; postId: string; community?: string }
+  | {
+      kind: "post";
+      source: "reddit";
+      postId: string;
+      community?: string;
+      /** The comment a permalink points at (base36, no `t1_`). */
+      commentId?: string;
+    }
   | { kind: "post"; source: "lemmy"; instance: string; postId: string }
+  /** Lemmy comment links don't name their post: it has to be looked up. */
+  | { kind: "comment"; source: "lemmy"; instance: string; commentId: string }
+  /**
+   * `/r/<sub>/s/<id>`, what Reddit's own Share button makes. Only Reddit
+   * knows which post (or comment) it stands for.
+   */
+  | { kind: "share"; source: "reddit"; url: string }
+  | { kind: "wiki"; source: "reddit"; community: string; page?: string }
+  /** `/r/<sub>/search?q=…`, common in stickies and rules. */
+  | { kind: "search"; source: "reddit"; community: string; query?: string }
   | { kind: "user"; source: "reddit"; name: string }
   | { kind: "user"; source: "lemmy"; instance: string; name: string };
 
 const REDDIT_HOSTS = /(^|\.)reddit\.com$/i;
+const REDDIT_SHORT_HOST = /^(www\.)?redd\.it$/i;
+/**
+ * Big sites whose own `/c/`, `/u/` or `/post/` addresses look like Lemmy's.
+ * Without this a YouTube channel link waits on a federation lookup before
+ * it opens.
+ */
+const NOT_LEMMY = /(^|\.)(youtube\.com|patreon\.com|medium\.com|tumblr\.com)$/i;
+const BASE36 = /^[a-z0-9]+$/i;
+const DIGITS = /^\d+$/;
 
-function splitUrl(raw: string): { host: string; segments: string[] } | null {
-  const m = /^https?:\/\/([^/?#]+)(\/[^?#]*)?/i.exec(raw.trim());
+function splitUrl(
+  raw: string,
+): { host: string; segments: string[]; query: string } | null {
+  const m = /^https?:\/\/([^/?#]+)(\/[^?#]*)?(?:\?([^#]*))?/i.exec(raw.trim());
   if (!m) return null;
   const host = m[1].toLowerCase();
   const path = m[2] ?? "";
   const segments = path.split("/").filter(Boolean);
-  return { host, segments };
+  return { host, segments, query: m[3] ?? "" };
+}
+
+/** `…/comments/<post>[/<slug>[/<comment>]]`, from the post id on. */
+function redditPost(
+  [postId, , commentId]: string[],
+  community?: string,
+): DeepLinkTarget | null {
+  if (!postId || !BASE36.test(postId)) return null;
+  return {
+    kind: "post",
+    source: "reddit",
+    postId,
+    ...(community ? { community } : null),
+    ...(commentId && BASE36.test(commentId) ? { commentId } : null),
+  };
+}
+
+function parseRedditUrl(
+  segments: string[],
+  query: string,
+): DeepLinkTarget | null {
+  const [head, name, view, ...rest] = segments;
+  if (head === "comments") return redditPost(segments.slice(1));
+  if (head === "gallery") return redditPost([name]);
+  if (head === "r" && name) {
+    // A profile post's community is `u_<name>`.
+    const profile = /^u_(.+)$/i.exec(name)?.[1];
+    if (view === "comments") return redditPost(rest, name);
+    if (view === "s" && rest[0])
+      return {
+        kind: "share",
+        source: "reddit",
+        url: `https://www.reddit.com/r/${name}/s/${rest[0]}`,
+      };
+    if (profile) return { kind: "user", source: "reddit", name: profile };
+    if (view === "wiki" || view === "w")
+      return {
+        kind: "wiki",
+        source: "reddit",
+        community: name,
+        ...(rest.length ? { page: rest.join("/") } : null),
+      };
+    if (view === "search") {
+      const q = parseQuery(query).q;
+      return {
+        kind: "search",
+        source: "reddit",
+        community: name,
+        ...(q ? { query: q } : null),
+      };
+    }
+    // Nothing in Janus for these: let the browser have them.
+    if (view === "submit") return null;
+    return {
+      kind: "community",
+      source: "reddit",
+      name,
+      ...(view === "about" ? { about: true } : null),
+    };
+  }
+  if ((head === "u" || head === "user") && name && name !== "me") {
+    if (view === "comments") return redditPost(rest);
+    // A custom feed, not a person.
+    if (view === "m") return null;
+    return { kind: "user", source: "reddit", name };
+  }
+  return null;
 }
 
 export function parseShareUrl(raw: string): DeepLinkTarget | null {
   const parsed = splitUrl(raw);
   if (!parsed) return null;
-  const { host, segments } = parsed;
+  const { host, segments, query } = parsed;
 
-  if (REDDIT_HOSTS.test(host)) {
-    // /r/{sub}/comments/{id}/...  ·  /r/{sub}  ·  /u|user/{name}
-    if (segments[0] === "r" && segments[1]) {
-      const sub = segments[1];
-      if (segments[2] === "comments" && segments[3]) {
-        return {
-          kind: "post",
-          source: "reddit",
-          postId: segments[3],
-          community: sub,
-        };
-      }
-      return { kind: "community", source: "reddit", name: sub };
-    }
-    if ((segments[0] === "u" || segments[0] === "user") && segments[1]) {
-      return { kind: "user", source: "reddit", name: segments[1] };
-    }
-    return null;
-  }
+  if (REDDIT_SHORT_HOST.test(host))
+    return segments.length === 1 ? redditPost(segments) : null;
+  if (REDDIT_HOSTS.test(host)) return parseRedditUrl(segments, query);
+  if (NOT_LEMMY.test(host)) return null;
 
   // Otherwise treat the host as a Lemmy instance.
-  if (segments[0] === "c" && segments[1]) {
+  const [head, id, sub, subId] = segments;
+  if (head === "c" && id) {
+    // PieFed's post links hang under the community: /c/<name>/p/<id>/<slug>.
+    if (sub === "p" && DIGITS.test(subId ?? ""))
+      return { kind: "post", source: "lemmy", instance: host, postId: subId };
+    // Anything deeper is some other site's /c/ (a Discourse category).
+    if (sub) return null;
     // community may be bare ("tech") or qualified ("tech@other.world").
-    const [name, qualified] = segments[1].split("@");
+    const [name, qualified] = id.split("@");
     const instance = qualified || host;
     const handle = qualified ? `${name}@${qualified}` : name;
     return { kind: "community", source: "lemmy", instance, name, handle };
   }
-  if (segments[0] === "post" && segments[1]) {
-    return {
-      kind: "post",
-      source: "lemmy",
-      instance: host,
-      postId: segments[1],
-    };
+  if (head === "post" && DIGITS.test(id ?? "")) {
+    if (sub === "comment" && DIGITS.test(subId ?? ""))
+      return {
+        kind: "comment",
+        source: "lemmy",
+        instance: host,
+        commentId: subId,
+      };
+    return { kind: "post", source: "lemmy", instance: host, postId: id };
   }
-  if (segments[0] === "u" && segments[1]) {
-    const [name, qualified] = segments[1].split("@");
+  if (head === "comment" && DIGITS.test(id ?? ""))
+    return { kind: "comment", source: "lemmy", instance: host, commentId: id };
+  if (head === "u" && id && !sub) {
+    const [name, qualified] = id.split("@");
     return {
       kind: "user",
       source: "lemmy",
@@ -80,6 +176,31 @@ export function parseShareUrl(raw: string): DeepLinkTarget | null {
     };
   }
   return null;
+}
+
+/** Paths people write bare in Reddit posts: `[rules](/r/pics/wiki/rules)`. */
+const REDDIT_PATH =
+  /^\/(?:r|u|user|comments|gallery|wiki|message|search|submit|subreddits|settings|prefs|media|poll|live)(?:[/?#]|$)/i;
+
+/**
+ * A link's destination as someone typed it, made absolute: Reddit paths
+ * (`/r/pics`, `u/name`), a community or person on a named Lemmy instance
+ * (`/c/name@host`), and addresses without their `https://`. What it can't
+ * place comes back unchanged, and opening that says so.
+ */
+export function absoluteLinkUrl(raw: string): string {
+  const url = raw.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
+  if (url.startsWith("//")) return `https:${url}`;
+  const lemmy =
+    /^\/?([cu])\/([^/@\s]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?$/i.exec(url);
+  if (lemmy)
+    return `https://${lemmy[3].toLowerCase()}/${lemmy[1].toLowerCase()}/${lemmy[2]}`;
+  if (REDDIT_PATH.test(url)) return `https://www.reddit.com${url}`;
+  if (/^(?:r|u|user)\/[\w-]/i.test(url)) return `https://www.reddit.com/${url}`;
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/?#:]|$)/i.test(url))
+    return `https://${url}`;
+  return url;
 }
 
 // --- janus:// app links -------------------------------------------------------

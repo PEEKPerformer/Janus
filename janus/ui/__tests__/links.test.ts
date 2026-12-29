@@ -6,6 +6,8 @@ import {
   openLink,
   setInAppUrlRouter,
 } from "../links";
+import { setImageViewerOpener } from "../imageViewer";
+import * as Toast from "../components/Toast";
 import { mapLemmyPost, mapLemmyComment } from "../../sources/lemmy/mappers";
 import {
   lemmyListFixture,
@@ -63,6 +65,42 @@ describe("openLink (in-app routing before the browser)", () => {
       }),
     );
     await expect(openLink("ftp://example.com")).resolves.toBe(false);
+  });
+});
+
+describe("openLink: pictures, relative paths, dead ends", () => {
+  afterEach(() => {
+    setInAppUrlRouter(null);
+    setImageViewerOpener(null);
+  });
+
+  it("a link to a picture opens the image viewer, not the browser", async () => {
+    const viewer = jest.fn();
+    const router = jest.fn(async () => false);
+    setImageViewerOpener(viewer);
+    setInAppUrlRouter(router);
+    const url = "https://preview.redd.it/a.png?width=640&s=abc";
+    await expect(openLink(url)).resolves.toBe(true);
+    expect(viewer.mock.calls[0][0]).toEqual([url]);
+    expect(router).not.toHaveBeenCalled();
+  });
+
+  it("a relative Reddit path is routed as the address it means", async () => {
+    const router = jest.fn(async () => true);
+    setInAppUrlRouter(router);
+    await openLink("/r/pics/wiki/index");
+    expect(router).toHaveBeenCalledWith(
+      "https://www.reddit.com/r/pics/wiki/index",
+    );
+  });
+
+  it("says so when nothing can open it", async () => {
+    const toast = jest.spyOn(Toast, "showToast");
+    await expect(openLink("tel:123")).resolves.toBe(false);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Couldn't open that link" }),
+    );
+    toast.mockRestore();
   });
 });
 

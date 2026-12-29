@@ -11,27 +11,45 @@ import {
   parseAppUrl,
   parseShareUrl,
   type AppLinkTarget,
+  type DeepLinkTarget,
 } from "../app/deepLinks";
 import { planShare, takeSharedItems } from "../app/shareInto";
 import { patchInboxReadState } from "../app/userCaches";
 import { subscribeNotificationTaps } from "../app/notify/present";
 import { setInAppUrlRouter } from "./links";
 import { showToast } from "./components/Toast";
-import { buildId, parseId, type JanusId } from "../core/ids";
+import { buildId, parseId, type EntityKind, type JanusId } from "../core/ids";
+import type { SourceAdapter } from "../core/adapter";
 import type { Community } from "../core/model";
 
 const REDDIT_INSTANCE = "www.reddit.com";
 
+const redditId = (kind: EntityKind, nativeId: string): JanusId =>
+  buildId({ source: "reddit", instance: REDDIT_INSTANCE, kind, nativeId });
+
 /**
- * A community link opens the Community route on top of the current screen
- * (X2), so back returns to whatever you were reading.
+ * A subreddit by name alone, for screens that look up whatever else they
+ * show (About, Wiki, in-community search), so they open without waiting.
  */
-function pushCommunity(
-  navRef: NavigationContainerRefWithCurrent<RootStackParamList>,
-  community: Community,
-): void {
-  navRef.dispatch(StackActions.push("Community", { community }));
+function subreddit(name: string): Community {
+  return {
+    id: redditId("community", name),
+    source: "reddit",
+    instance: REDDIT_INSTANCE,
+    name,
+    handle: `r/${name}`,
+  } as Community;
 }
+
+/**
+ * Open a route on top of the current screen (X2), so back returns to
+ * whatever you were reading. Never `navigate`, which would swap the open
+ * post for the linked one in place.
+ */
+type Push = <K extends keyof RootStackParamList>(
+  name: K,
+  params: RootStackParamList[K],
+) => void;
 
 /**
  * The launch URL is handled at most once per process. iOS keeps returning the
@@ -76,10 +94,12 @@ function whenNavReady(
 
 /**
  * Routes incoming Reddit/Lemmy share URLs (cold-start or while running) to the
- * right screen across both networks. Communities resolve reliably on both
- * sources; Lemmy posts/users use the adapter's federation resolve. A share
- * link we recognise but can't resolve shows a toast (A36) instead of failing
- * silently; the in-app router's callers fall back to the browser themselves.
+ * right screen across both networks: posts (at the linked comment),
+ * communities, people, Reddit wikis and searches. Lemmy links use the
+ * adapter's federation resolve, Reddit's `/s/` share links the adapter's
+ * redirect lookup. A share link we recognise but can't resolve shows a toast
+ * (A36) instead of failing silently; the in-app router's callers fall back
+ * to the browser themselves.
  *
  * Also the one router for Janus's own `janus://` links (deepLinks.ts
  * parseAppUrl): home-screen quick actions (New post, Inbox, Search, Pack for a
@@ -100,67 +120,164 @@ export function DeepLinkHandler({
   adaptersRef.current = { manager, adapters };
 
   useEffect(() => {
-    // Returns true when the URL resolved to an in-app screen — also serves as
-    // the tap-a-link-in-a-comment router (registered via setInAppUrlRouter).
-    const handle = async (url: string): Promise<boolean> => {
-      const target = parseShareUrl(url);
-      if (!target) return false;
-      await whenNavReady(navRef);
-      try {
-        if (target.source === "reddit") {
-          const reddit = adaptersRef.current.manager.reddit();
-          if (target.kind === "community") {
-            const id = buildId({
-              source: "reddit",
-              instance: REDDIT_INSTANCE,
-              kind: "community",
-              nativeId: target.name,
-            });
-            pushCommunity(navRef, await reddit.getCommunity(id));
-          } else if (target.kind === "post") {
-            const id = buildId({
-              source: "reddit",
-              instance: REDDIT_INSTANCE,
-              kind: "post",
-              nativeId: target.postId,
-            });
-            navRef.navigate("Post", { post: await reddit.getPost(id) });
-          } else {
-            navRef.navigate("Profile", {
-              userId: buildId({
-                source: "reddit",
-                instance: REDDIT_INSTANCE,
-                kind: "user",
-                nativeId: target.name,
-              }),
-              source: "reddit",
-              handle: `u/${target.name}`,
-            });
+    /** Open a parsed Reddit link. False when it leads nowhere we can show. */
+    const openReddit = async (
+      target: Extract<DeepLinkTarget, { source: "reddit" }>,
+      push: Push,
+    ): Promise<boolean> => {
+      const reddit = adaptersRef.current.manager.reddit();
+      switch (target.kind) {
+        case "community": {
+          if (target.about)
+            push("CommunityAbout", { community: subreddit(target.name) });
+          else {
+            const id = redditId("community", target.name);
+            push("Community", { community: await reddit.getCommunity(id) });
           }
           return true;
         }
+        case "post": {
+          const post = await reddit.getPost(redditId("post", target.postId));
+          push("Post", {
+            post,
+            ...(target.commentId
+              ? {
+                  focusCommentId: redditId("comment", `t1_${target.commentId}`),
+                }
+              : null),
+          });
+          return true;
+        }
+        case "share": {
+          const url = await reddit.resolveShareLink?.(target.url);
+          const next = url ? parseShareUrl(url) : null;
+          if (next?.source !== "reddit" || next.kind === "share") return false;
+          return openReddit(next, push);
+        }
+        case "wiki":
+          push("Wiki", {
+            community: subreddit(target.community),
+            page: target.page,
+          });
+          return true;
+        case "search":
+          push("Search", {
+            community: subreddit(target.community),
+            query: target.query,
+          });
+          return true;
+        case "user":
+          push("Profile", {
+            userId: redditId("user", target.name),
+            source: "reddit",
+            handle: `u/${target.name}`,
+          });
+          return true;
+      }
+    };
 
-        // Lemmy: resolve the URL on the focused instance (federation-aware).
-        const lemmy = adaptersRef.current.adapters.lemmy;
-        const resolved = await lemmy.resolveRemoteUrl(url);
-        if (resolved.kind === "community") {
-          pushCommunity(navRef, await lemmy.getCommunity(resolved.id));
-        } else if (resolved.kind === "post") {
-          navRef.navigate("Post", { post: await lemmy.getPost(resolved.id) });
-        } else if (resolved.kind === "user") {
-          navRef.navigate("Profile", {
+    /** Open a Lemmy link through one adapter; throws when it can't resolve. */
+    const openLemmyWith = async (
+      lemmy: SourceAdapter,
+      target: Extract<DeepLinkTarget, { source: "lemmy" }>,
+      url: string,
+      push: Push,
+    ): Promise<boolean> => {
+      // The address on its home instance, which is the one that federates:
+      // lemmy.world/c/memes@lemmy.ml is lemmy.ml/c/memes.
+      const home =
+        target.kind === "community" || target.kind === "user"
+          ? `https://${target.instance}/${target.kind === "user" ? "u" : "c"}/${target.name}`
+          : url;
+      const resolved = await lemmy.resolveRemoteUrl(home);
+      switch (resolved.kind) {
+        case "community":
+          push("Community", {
+            community: await lemmy.getCommunity(resolved.id),
+          });
+          return true;
+        case "post":
+          push("Post", { post: await lemmy.getPost(resolved.id) });
+          return true;
+        case "comment":
+          if (!resolved.postId) return false;
+          push("Post", {
+            post: await lemmy.getPost(resolved.postId),
+            focusCommentId: resolved.id,
+          });
+          return true;
+        case "user":
+          push("Profile", {
             userId: resolved.id,
             source: "lemmy",
-            handle: target.kind === "user" ? target.name : "",
+            handle:
+              target.kind === "user"
+                ? target.instance === lemmy.instance
+                  ? target.name
+                  : `${target.name}@${target.instance}`
+                : "",
           });
-        } else {
-          return false;
+          return true;
+      }
+    };
+
+    /**
+     * The focused instance opens a Lemmy link, so you can vote and reply
+     * there; an account you have where the link points goes first. What
+     * neither knows (a guest can only look up what's already federated) is
+     * read as a guest on the link's own instance.
+     */
+    const openLemmy = async (
+      target: Extract<DeepLinkTarget, { source: "lemmy" }>,
+      url: string,
+      push: Push,
+    ): Promise<boolean> => {
+      const { manager, adapters } = adaptersRef.current;
+      const account = manager
+        .signedInAdapters()
+        .find((a) => a.source === "lemmy" && a.instance === target.instance);
+      const tried = new Set<SourceAdapter>();
+      const attempts = [
+        () => account,
+        () => adapters.lemmy,
+        // Last, since this sets up a guest session for an unknown instance.
+        () => manager.adapterForEntity(target),
+      ];
+      for (const pick of attempts) {
+        const lemmy = pick();
+        if (!lemmy || tried.has(lemmy)) continue;
+        tried.add(lemmy);
+        try {
+          if (await openLemmyWith(lemmy, target, url, push)) return true;
+        } catch {
+          /* not known there: ask the next one */
         }
-        return true;
-      } catch {
-        /* unresolvable link — ignore */
       }
       return false;
+    };
+
+    // Returns true when the URL resolved to an in-app screen — also serves as
+    // the tap-a-link-in-a-comment router (registered via setInAppUrlRouter).
+    const handle = async (url: string, tapped = false): Promise<boolean> => {
+      const target = parseShareUrl(url);
+      if (!target) return false;
+      await whenNavReady(navRef);
+      // Links stack on what you were reading, so back returns to it. If you
+      // moved on while a tapped one was loading, it stays unopened rather
+      // than landing on top of something else.
+      const screen = () => navRef.getCurrentRoute?.()?.key;
+      const from = tapped ? screen() : undefined;
+      const push: Push = (name, params) => {
+        if (from && screen() !== from) return;
+        navRef.dispatch(StackActions.push(name, params));
+      };
+      try {
+        return target.source === "reddit"
+          ? await openReddit(target, push)
+          : await openLemmy(target, url, push);
+      } catch {
+        return false; // couldn't be loaded
+      }
     };
 
     // Incoming (OS-delivered) links have no fallback, so say when one of
@@ -311,7 +428,7 @@ export function DeepLinkHandler({
       "url",
       (e) => void handleIncoming(e.url),
     );
-    setInAppUrlRouter(handle);
+    setInAppUrlRouter((url) => handle(url, true));
     // Notification taps (the one that launched the app, then every later
     // one) carry a janus://inbox/open… URL.
     const unsubscribeTaps = subscribeNotificationTaps(

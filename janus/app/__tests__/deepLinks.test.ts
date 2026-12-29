@@ -1,4 +1,4 @@
-import { parseShareUrl } from "../deepLinks";
+import { absoluteLinkUrl, parseShareUrl } from "../deepLinks";
 
 describe("parseShareUrl — Reddit", () => {
   it("parses a subreddit URL", () => {
@@ -28,6 +28,85 @@ describe("parseShareUrl — Reddit", () => {
     });
     expect(parseShareUrl("https://www.reddit.com/user/spez")).toMatchObject({
       kind: "user",
+      name: "spez",
+    });
+  });
+
+  it("keeps the comment a permalink points at", () => {
+    const target = {
+      kind: "post",
+      source: "reddit",
+      postId: "abc123",
+      community: "aww",
+      commentId: "k9z",
+    };
+    for (const url of [
+      "https://www.reddit.com/r/aww/comments/abc123/a_cute_cat/k9z/?context=3",
+      "https://www.reddit.com/r/aww/comments/abc123/comment/k9z/",
+    ])
+      expect(parseShareUrl(url)).toEqual(target);
+  });
+
+  it("tells a share link and a wiki page from the community's feed", () => {
+    expect(
+      parseShareUrl("https://www.reddit.com/r/aww/s/Ab12Cd?utm=x"),
+    ).toEqual({
+      kind: "share",
+      source: "reddit",
+      url: "https://www.reddit.com/r/aww/s/Ab12Cd",
+    });
+    expect(parseShareUrl("https://www.reddit.com/r/aww/wiki/faq/cats")).toEqual(
+      {
+        kind: "wiki",
+        source: "reddit",
+        community: "aww",
+        page: "faq/cats",
+      },
+    );
+    expect(parseShareUrl("https://www.reddit.com/r/aww/wiki")).toEqual({
+      kind: "wiki",
+      source: "reddit",
+      community: "aww",
+    });
+    expect(
+      parseShareUrl(
+        "https://www.reddit.com/r/aww/search?q=flair%3Acats&restrict_sr=1",
+      ),
+    ).toEqual({
+      kind: "search",
+      source: "reddit",
+      community: "aww",
+      query: "flair:cats",
+    });
+    expect(
+      parseShareUrl("https://www.reddit.com/r/aww/about/rules"),
+    ).toMatchObject({ kind: "community", name: "aww", about: true });
+    // A sorted feed is still the community.
+    expect(parseShareUrl("https://www.reddit.com/r/aww/top/?t=all")).toEqual({
+      kind: "community",
+      source: "reddit",
+      name: "aww",
+    });
+  });
+
+  it("finds the post in every address Reddit gives one", () => {
+    for (const url of [
+      "https://redd.it/abc123",
+      "https://www.reddit.com/comments/abc123",
+      "https://www.reddit.com/gallery/abc123",
+      "https://www.reddit.com/user/spez/comments/abc123/hello/",
+    ])
+      expect(parseShareUrl(url)).toEqual({
+        kind: "post",
+        source: "reddit",
+        postId: "abc123",
+      });
+  });
+
+  it("reads a u_ community as the person's profile", () => {
+    expect(parseShareUrl("https://www.reddit.com/r/u_spez")).toEqual({
+      kind: "user",
+      source: "reddit",
       name: "spez",
     });
   });
@@ -62,6 +141,29 @@ describe("parseShareUrl — Lemmy", () => {
       postId: "98765",
     });
   });
+
+  it("parses a comment URL", () => {
+    const target = {
+      kind: "comment",
+      source: "lemmy",
+      instance: "hexbear.net",
+      commentId: "55",
+    };
+    expect(parseShareUrl("https://hexbear.net/comment/55")).toEqual(target);
+    expect(parseShareUrl("https://hexbear.net/post/1/comment/55")).toEqual(
+      target,
+    );
+  });
+
+  it("leaves other sites' lookalike addresses to the browser", () => {
+    for (const url of [
+      "https://www.youtube.com/c/SomeChannel",
+      "https://www.patreon.com/c/someone",
+      "https://forum.example.com/c/support/12",
+      "https://example.com/post/a-blog-entry",
+    ])
+      expect(parseShareUrl(url)).toBeNull();
+  });
 });
 
 describe("parseShareUrl — junk", () => {
@@ -69,5 +171,28 @@ describe("parseShareUrl — junk", () => {
     expect(parseShareUrl("not a url")).toBeNull();
     expect(parseShareUrl("https://reddit.com/")).toBeNull();
     expect(parseShareUrl("https://example.com/about")).toBeNull();
+  });
+});
+
+describe("absoluteLinkUrl", () => {
+  it.each([
+    ["/r/pics/wiki/index", "https://www.reddit.com/r/pics/wiki/index"],
+    ["r/pics", "https://www.reddit.com/r/pics"],
+    ["/u/spez", "https://www.reddit.com/u/spez"],
+    ["/message/compose?to=x", "https://www.reddit.com/message/compose?to=x"],
+    ["/c/memes@lemmy.ml", "https://lemmy.ml/c/memes"],
+    ["/u/ann@Hexbear.net", "https://hexbear.net/u/ann"],
+    ["www.example.com/a", "https://www.example.com/a"],
+    ["example.com", "https://example.com"],
+    ["//example.com/a", "https://example.com/a"],
+    [" https://a.b/c ", "https://a.b/c"],
+    ["mailto:a@b.c", "mailto:a@b.c"],
+  ])("%s", (raw, url) => {
+    expect(absoluteLinkUrl(raw)).toBe(url);
+  });
+
+  it("leaves what it can't place alone", () => {
+    for (const raw of ["/c/memes", "/post/5", "giphy|abc", "javascript:x()"])
+      expect(absoluteLinkUrl(raw)).toBe(raw);
   });
 });
