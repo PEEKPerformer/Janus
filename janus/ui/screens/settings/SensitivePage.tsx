@@ -3,12 +3,14 @@ import React from "react";
 import { useSettings } from "../../SettingsContext";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ToggleRow } from "../../components/SettingRows";
+import { blursNsfw, revealsNsfwInReel } from "../../../app/settingsStore";
 import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 
 /**
  * Sensitive Content — every NSFW/spoiler control in one place (they used to
- * be split across Appearance and Feed). Blur/Reveal are disabled while NSFW
- * posts are hidden outright, since there's nothing left to blur (S21).
+ * be split across Appearance and Feed). Hiding NSFW posts settles Blur and
+ * Reveal too (S21): the ones that still turn up outside feeds are blurred
+ * (`blursNsfw`), so both rows show that and wait.
  */
 export function SensitivePage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
@@ -20,13 +22,13 @@ export function SensitivePage({ navigation }: SettingsPageProps) {
         header="NSFW"
         footer={
           hidden
-            ? "NSFW posts are hidden, so blurring doesn't apply."
+            ? "NSFW posts stay out of your feeds, searches and Plane Mode packs. Where one can still turn up, such as a profile, your Saved list or a link you open, it's blurred until you tap it."
             : "Reveal in gallery shows NSFW media in the full-screen gallery without a tap per item. The gallery's eye button flips it too."
         }
       >
         <ToggleRow
           label="Hide NSFW posts"
-          hint="Remove adult posts from feeds entirely."
+          hint="Leave adult posts out of feeds, searches and packs."
           value={settings.hideNsfw}
           onChange={(v) => set({ hideNsfw: v })}
           testID="toggle-hide-nsfw"
@@ -34,14 +36,14 @@ export function SensitivePage({ navigation }: SettingsPageProps) {
         <ToggleRow
           label="Blur NSFW"
           hint="Blur thumbnails on adult posts until tapped."
-          value={settings.blurNsfw}
+          value={blursNsfw(settings)}
           onChange={(v) => set({ blurNsfw: v })}
           disabled={hidden}
           testID="toggle-blur-nsfw"
         />
         <ToggleRow
           label="Reveal NSFW in gallery"
-          value={settings.revealNsfwInReel}
+          value={revealsNsfwInReel(settings)}
           onChange={(v) => set({ revealNsfwInReel: v })}
           disabled={hidden || !settings.blurNsfw}
           testID="toggle-reveal-nsfw"

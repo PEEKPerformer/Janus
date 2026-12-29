@@ -48,6 +48,7 @@ import {
 } from "../outboxPending";
 import { treatmentFor } from "../../app/aiLensPolicy";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw } from "../../app/settingsStore";
 import {
   initUserTags,
   getUserTag,
@@ -893,7 +894,7 @@ export function PostScreen({ route, navigation }: Props) {
         post={shownPost}
         postBody={postActions.postBody}
         authorTag={authorTag}
-        blurNsfw={settings.blurNsfw}
+        blurNsfw={blursNsfw(settings)}
         blurSpoilers={settings.blurSpoilers}
         locked={locked}
         pinned={mod.postPinned}

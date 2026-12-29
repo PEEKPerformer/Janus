@@ -33,6 +33,7 @@ import { usePackImage } from "../usePackImage";
 import { MediaBadge } from "./MediaBadge";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
 import { useSettings } from "../SettingsContext";
+import { blursNsfw } from "../../app/settingsStore";
 import {
   compactNumber,
   relativeTime,
@@ -379,7 +380,7 @@ export const PostCard = React.memo(function PostCard({
     (packImg.missing ? `, ${NOT_IN_PACK_LABEL.toLowerCase()}` : "");
   // Both NSFW and spoiler blur are user-controlled (Blur NSFW / Blur spoilers).
   const blurs = (p: Pick<Post, "isNSFW" | "isSpoiler">) =>
-    (p.isNSFW && settings.blurNsfw) || (p.isSpoiler && settings.blurSpoilers);
+    (p.isNSFW && blursNsfw(settings)) || (p.isSpoiler && settings.blurSpoilers);
   const obscured =
     blurs(post) ||
     // Compact draws the original's picture for a crosspost: its flags count.

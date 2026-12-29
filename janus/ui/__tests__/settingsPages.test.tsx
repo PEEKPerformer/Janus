@@ -464,17 +464,21 @@ describe("Privacy & Data: learned history for Frequent", () => {
 });
 
 describe("Sensitive Content", () => {
-  it("disables blur/reveal while NSFW is hidden (S21)", async () => {
+  it("settles blur/reveal while NSFW is hidden (S21)", async () => {
     await renderPage(<SensitivePage navigation={nav} />, {
-      settings: { hideNsfw: true },
+      settings: { hideNsfw: true, blurNsfw: false, revealNsfwInReel: true },
     });
     const blur = screen.getByRole("switch", { name: "Blur NSFW" });
-    expect(blur.props.accessibilityState.disabled).toBe(true);
+    // Shown as they act: what still turns up is blurred, tap by tap.
+    expect(blur.props.accessibilityState).toMatchObject({
+      disabled: true,
+      checked: true,
+    });
     expect(
       screen.getByRole("switch", { name: "Reveal NSFW in gallery" }).props
-        .accessibilityState.disabled,
-    ).toBe(true);
-    expect(screen.getByText(/blurring doesn't apply/)).toBeTruthy();
+        .accessibilityState,
+    ).toMatchObject({ disabled: true, checked: false });
+    expect(screen.getByText(/it's blurred until you tap it/)).toBeTruthy();
   });
 });
 
