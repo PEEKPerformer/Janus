@@ -17,7 +17,8 @@ const NONE: ReadonlySet<JanusId> = new Set();
  * New-since-last-visit + resume-where-you-left-off. Records this open, learns
  * when we were last here (comments newer than that are NEW — on Reddit and
  * Lemmy alike, visits key on JanusIds), persists the scroll offset on settle,
- * and restores it once comments render.
+ * and restores it once comments render (`resume`: unless the thread opens with
+ * branches folded that weren't, when that offset is some other place).
  */
 export function useThreadVisit({
   post,
@@ -27,6 +28,7 @@ export function useThreadVisit({
   visible,
   roots = NO_ROOTS,
   repliesHidden = NONE,
+  resume = true,
   scrollToOffset,
   scrollYRef,
 }: {
@@ -39,6 +41,7 @@ export function useThreadVisit({
   roots?: readonly CommentNode[];
   /** The roots shown with their replies still folded. */
   repliesHidden?: ReadonlySet<JanusId>;
+  resume?: boolean;
   scrollToOffset: (offset: number) => void;
   scrollYRef: { current: number };
 }) {
@@ -57,7 +60,7 @@ export function useThreadVisit({
       const prev = recordVisit(post);
       setPrevVisit(prev ? prev.lastVisit : null);
       // Resume where you left off (meaningful scroll depth only).
-      if (prev?.scrollOffset && prev.scrollOffset > 400) {
+      if (resume && prev?.scrollOffset && prev.scrollOffset > 400) {
         setResumeOffset(prev.scrollOffset);
       }
     });

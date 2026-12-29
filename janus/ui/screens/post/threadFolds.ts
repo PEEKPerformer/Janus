@@ -17,6 +17,8 @@ const NONE: FoldChoices = new Map();
 /** Threads remembered; the one touched longest ago goes first. */
 const MAX_THREADS = 100;
 const threads = new Map<JanusId, FoldChoices>();
+/** The ones last opened with their replies folded. */
+const startedFolded = new Set<JanusId>();
 
 export function foldsIn(postId: JanusId): FoldChoices {
   return threads.get(postId) ?? NONE;
@@ -25,13 +27,31 @@ export function foldsIn(postId: JanusId): FoldChoices {
 export function rememberFolds(postId: JanusId, folds: FoldChoices): void {
   threads.delete(postId);
   threads.set(postId, folds);
-  if (threads.size > MAX_THREADS)
-    threads.delete(threads.keys().next().value as JanusId);
+  if (threads.size > MAX_THREADS) {
+    const oldest = threads.keys().next().value as JanusId;
+    threads.delete(oldest);
+    startedFolded.delete(oldest);
+  }
+}
+
+/**
+ * Whether a thread that opens with its replies folded has the rows it had when
+ * you left it: it was opened that way this session, and what you opened in it
+ * since is remembered.
+ */
+export function foldedAsBefore(postId: JanusId): boolean {
+  return startedFolded.has(postId);
+}
+
+export function noteStart(postId: JanusId, repliesFolded: boolean): void {
+  if (repliesFolded) startedFolded.add(postId);
+  else startedFolded.delete(postId);
 }
 
 /** Test hook. */
 export function __resetFolds(): void {
   threads.clear();
+  startedFolded.clear();
 }
 
 /** The comments that are folded: what you chose, over how they start. */

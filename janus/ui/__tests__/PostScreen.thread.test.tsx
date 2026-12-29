@@ -24,6 +24,7 @@ import {
   makeMockAdapter,
   mockNavigation,
   mockRoute,
+  settle,
 } from "./testUtils";
 import { mapLemmyComment, mapLemmyPost } from "../../sources/lemmy/mappers";
 import {
@@ -36,6 +37,11 @@ import type { SourceAdapter } from "../../core/adapter";
 import type { Comment, Post } from "../../core/model";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
 import * as am from "../../app/aiLensAutoMute";
+import {
+  initThreadVisits,
+  recordVisit,
+  updateVisitScroll,
+} from "../../app/threadVisits";
 import { setAutoMuteEnabled } from "../../app/aiLensPolicy";
 
 type FlashApi = {
@@ -377,6 +383,36 @@ describe("replies that start folded", () => {
     expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
       expect.objectContaining({ index: 0 }),
     );
+  });
+
+  it("don't take you to where you were when more of it was open", async () => {
+    await initThreadVisits();
+    recordVisit(worldPost, Date.now() - 60_000);
+    updateVisitScroll(worldPost.id, 9000);
+    const open = async (startRepliesFolded: boolean) => {
+      flash().scrollToOffset.mockClear();
+      const view = renderPost(worldPost, {
+        adapters: makeAdapters({
+          lemmy: { getComments: async () => ({ items: comments }) },
+        }),
+        settings: { startRepliesFolded },
+      });
+      await screen.findByText("OP top comment");
+      await settle();
+      // The restore waits a moment for the rows to be laid out.
+      await act(() => new Promise<void>((done) => setTimeout(done, 200)));
+      const [to] = flash().scrollToOffset.mock.calls;
+      // You read on, and leave.
+      updateVisitScroll(worldPost.id, 1500);
+      view.unmount();
+      return to?.[0].offset;
+    };
+    // Read in full, on another day or before you turned this on.
+    expect(await open(true)).toBeUndefined();
+    // Left and opened again: it has what you opened, so the place is right.
+    expect(await open(true)).toBe(1500);
+    expect(await open(false)).toBe(1500);
+    expect(await open(true)).toBeUndefined();
   });
 });
 

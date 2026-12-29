@@ -26,7 +26,14 @@ import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { newestAt } from "../../liveThread";
-import { foldedIn, foldsIn, rememberFolds, unopenedIn } from "./threadFolds";
+import {
+  foldedAsBefore,
+  foldedIn,
+  foldsIn,
+  noteStart,
+  rememberFolds,
+  unopenedIn,
+} from "./threadFolds";
 import { useLiveThread } from "./useLiveThread";
 import { toastRefreshFailed } from "./feedback";
 
@@ -307,6 +314,8 @@ export function useThreadComments({
   // One conversation is there to be read whole.
   const [startFolded] = useState(startRepliesFolded);
   const foldReplies = startFolded && !conversation;
+  const [sameRows] = useState(() => !startFolded || foldedAsBefore(post.id));
+  useEffect(() => noteStart(post.id, startFolded), [post.id, startFolded]);
   const repliesHidden = useMemo(
     () => (foldReplies ? unopenedIn(roots, folds, collapsed) : EMPTY),
     [foldReplies, roots, folds, collapsed],
@@ -559,6 +568,8 @@ export function useThreadComments({
     collapsed,
     /** Not collapsed, but showing none of their replies yet. */
     repliesHidden,
+    /** It opened as tall as you left it: where you were is where it was. */
+    sameRows,
     toggleCollapsed,
     setCollapsedFor,
     expand,

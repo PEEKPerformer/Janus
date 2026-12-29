@@ -378,6 +378,7 @@ export function PostScreen({ route, navigation }: Props) {
     visible: rows,
     roots: thread.roots,
     repliesHidden: thread.repliesHidden,
+    resume: thread.sameRows,
     scrollToOffset: (offset) =>
       nav.listRef.current?.scrollToOffset({ offset, animated: false }),
     scrollYRef: nav.scrollYRef,
