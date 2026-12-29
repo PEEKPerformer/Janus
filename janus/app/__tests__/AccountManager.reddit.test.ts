@@ -670,12 +670,14 @@ describe("switchReddit — the serial swap", () => {
       ok: true,
       account: expect.objectContaining({ username: "bob" }),
     });
-    // Its token and the question: both inside the hold, both as bob.
+    // The page's cookies (the jar only has the session), its token and the
+    // question: all inside the hold, all as bob.
     expect(w.sent.map((s) => new URL(s.url).host)).toEqual([
+      "www.reddit.com",
       "www.reddit.com",
       expect.stringMatching(/gql-fed\.reddit\.com$/),
     ]);
-    expect(w.sent[0].url).toMatch(/\/svc\/shreddit\/token$/);
+    expect(w.sent[1].url).toMatch(/\/svc\/shreddit\/token$/);
     expect(w.sent.every((s) => s.jar === "sess-bob")).toBe(true);
   });
 
