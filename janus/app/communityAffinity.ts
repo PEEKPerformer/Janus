@@ -425,16 +425,17 @@ export function frequentHidesNsfw(
   return settings.hideNsfw || settings.hideNsfwFromFrequent;
 }
 
-async function frequentSettings(): Promise<{
-  excludeNsfw: boolean;
-  useHistory: boolean;
-}> {
+async function frequentSettings(): Promise<Required<FavoritesOptions>> {
   try {
     const s = await loadSettings();
-    return { excludeNsfw: frequentHidesNsfw(s), useHistory: s.historyFrequent };
+    return {
+      excludeNsfw: frequentHidesNsfw(s),
+      useHistory: s.historyFrequent,
+      hackerNews: s.hackerNews,
+    };
   } catch {
     // Settings unreadable: the safe defaults (NSFW hidden, history on).
-    return { excludeNsfw: true, useHistory: true };
+    return { excludeNsfw: true, useHistory: true, hackerNews: true };
   }
 }
 
@@ -450,6 +451,11 @@ export interface FavoritesOptions {
    * Frequent" setting.
    */
   useHistory?: boolean;
+  /**
+   * False leaves Hacker News out, pins included: switched off, it's nowhere
+   * (and its pins are back when it is). Omitted → the setting.
+   */
+  hackerNews?: boolean;
 }
 
 /** True when a community is manually pinned. */
@@ -472,7 +478,9 @@ export async function loadFavorites(
   opts: FavoritesOptions = {},
 ): Promise<FavoriteEntry[]> {
   const needSettings =
-    opts.excludeNsfw === undefined || opts.useHistory === undefined;
+    opts.excludeNsfw === undefined ||
+    opts.useHistory === undefined ||
+    opts.hackerNews === undefined;
   const [visits, pins, hidden, fromSettings] = await Promise.all([
     loadAll(),
     loadPins(),
@@ -481,10 +489,12 @@ export async function loadFavorites(
   ]);
   const excludeNsfw = opts.excludeNsfw ?? fromSettings?.excludeNsfw ?? true;
   const useHistory = opts.useHistory ?? fromSettings?.useHistory ?? true;
+  const hackerNews = opts.hackerNews ?? fromSettings?.hackerNews ?? true;
+  const wanted = (c: CommunityVisit) => hackerNews || c.source !== "hn";
   const history = useHistory ? loadHistoryRanking(now) : [];
   const hiddenSet = new Set(hidden);
   const pinned: FavoriteEntry[] = pins
-    .filter((p) => !hiddenSet.has(p.id))
+    .filter((p) => !hiddenSet.has(p.id) && wanted(p))
     .map((p) => ({ ...p, pinned: true }));
   const pinnedIds = new Set(pinned.map((p) => p.id));
   const pinnedKeys = new Set(pinned.map(historyIdentity));
@@ -499,6 +509,7 @@ export async function loadFavorites(
     now,
     limit,
     (c) =>
+      !wanted(c) ||
       hiddenSet.has(c.id) ||
       hiddenKeys.has(c.key) ||
       pinnedIds.has(c.id) ||

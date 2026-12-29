@@ -19,6 +19,8 @@ import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { SettingsProvider } from "../SettingsContext";
 import { ToastProvider } from "../components/Toast";
 import { SourcePill } from "../components/SourcePill";
+import { CommunityDrawer } from "../components/CommunityDrawer";
+import { CommunityRow } from "../components/CommunityRow";
 import { moreLabel } from "../components/LoadMoreRow";
 import { FeedScreen } from "../screens/FeedScreen";
 import { PostScreen } from "../screens/PostScreen";
@@ -39,9 +41,10 @@ import { listingFor } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
 import { commentShareUrl, openLink, postShareUrl } from "../links";
 import { describeMute } from "../postFilters";
-import { useCommunitySearch } from "../useCommunitySearch";
+import { nameMatchTier, useCommunitySearch } from "../useCommunitySearch";
 import { useHnDiscussion } from "../useHnDiscussion";
 import { AccountManager } from "../../app/AccountManager";
+import { loadFavorites, pinCommunity } from "../../app/communityAffinity";
 import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { createDemoHnAdapter } from "../../sources/demo/hn";
 import { hnId } from "../../sources/hn";
@@ -149,6 +152,97 @@ describe("the merged feed", () => {
     expect(listingFor("hn", "subscribed")).toBe("front");
     expect(listingFor("hn", "all")).toBe("front");
     expect(listingFor("hn", "local")).toBeNull();
+  });
+});
+
+describe("the drawer", () => {
+  const onSelectCommunity = jest.fn();
+  const drawer = (
+    <CommunityDrawer
+      open
+      onOpenChange={jest.fn()}
+      groups={[]}
+      currentMode="all"
+      currentCommunityId={hnId("community", "ask")}
+      hasActiveSelection
+      onSelectScope={jest.fn()}
+      onSelectGroup={jest.fn()}
+      onSelectCommunity={onSelectCommunity}
+      onSelectFavorite={jest.fn()}
+    />
+  );
+  const row = (id: string) => screen.queryByTestId(`drawer-hn-${id}`);
+
+  it("lists the six sections, each a feed to open, pin or group", async () => {
+    mount(drawer);
+    expect(await screen.findByText("Hacker News")).toBeTruthy();
+    expect(
+      ["top", "new", "best", "ask", "show", "jobs"].map(
+        (id) => row(id)?.props.accessibilityLabel,
+      ),
+    ).toEqual([
+      "Hacker News",
+      "HN New",
+      "HN Best",
+      "Ask HN",
+      "Show HN",
+      "HN Jobs",
+    ]);
+    expect(row("ask")!.props.accessibilityState.selected).toBe(true);
+
+    fireEvent(row("show")!, "longPress");
+    expect(await screen.findByText("Pin to top")).toBeTruthy();
+    expect(screen.getByText("Add to custom feed…")).toBeTruthy();
+    expect(screen.queryByText("About community")).toBeNull();
+    expect(screen.queryByText("Follow")).toBeNull();
+
+    fireEvent.press(row("show")!);
+    expect(onSelectCommunity).toHaveBeenCalledWith(await section("show"));
+  });
+
+  it("folds away, and stays that way", async () => {
+    const view = mount(drawer);
+    await screen.findByText("Hacker News");
+    fireEvent.press(screen.getByLabelText("Hide"));
+    await waitFor(() => expect(row("top")).toBeNull());
+    view.unmount();
+    mount(drawer);
+    await screen.findByText("Hacker News");
+    expect(row("top")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Show"));
+    await waitFor(() => expect(row("top")).toBeTruthy());
+  });
+
+  it("has none of it, pins included, when it's switched off", async () => {
+    await pinCommunity(await section("ask"), 1);
+    const view = mount(drawer);
+    // Pinned, it goes by its full name: "ask" alone says nothing up there.
+    expect(await screen.findByText("Pinned")).toBeTruthy();
+    expect(screen.getByText("Ask HN")).toBeTruthy();
+    view.unmount();
+
+    mount(drawer, { settings: { hackerNews: false } });
+    expect(await screen.findByText("Custom feeds")).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByText("Pinned")).toBeNull();
+    expect(row("top")).toBeNull();
+    // Nor does Plane Mode pack it by itself.
+    const ids = async (hackerNews: boolean) =>
+      (await loadFavorites(1, 5, { hackerNews })).map((f) => f.id);
+    expect(await ids(true)).toEqual([hnId("community", "ask")]);
+    expect(await ids(false)).toEqual([]);
+  });
+
+  it("in search: a list goes by its full name, and has no members", async () => {
+    const ask = await section("ask");
+    expect(nameMatchTier(ask, "ask hn")).toBe(0);
+    expect(nameMatchTier(ask, "ask")).toBe(1);
+    expect(nameMatchTier(await section("new"), "new")).toBe(2);
+    render(<CommunityRow community={ask} showMembers />);
+    expect(screen.getByText("Ask HN")).toBeTruthy();
+    expect(screen.getByText("HN")).toBeTruthy();
+    expect(screen.queryByText(/member/)).toBeNull();
+    expect(screen.getByLabelText("Ask HN")).toBeTruthy();
   });
 });
 

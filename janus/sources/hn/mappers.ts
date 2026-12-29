@@ -26,6 +26,7 @@ import { hnHtmlToMarkdown } from "./html";
 import {
   HN_HOME,
   HN_INSTANCE,
+  HN_SECTIONS,
   hnId,
   hnItemUrl,
   hnSectionUrl,
@@ -273,6 +274,10 @@ export function toCommunity(s: HnSection): Community {
     ext: { source: "hn" },
   };
 }
+
+/** Every section, in the site's order: they're known without asking. */
+export const HN_COMMUNITIES: readonly Community[] =
+  HN_SECTIONS.map(toCommunity);
 
 export function toUser(u: FirebaseUser): User {
   return {

@@ -23,6 +23,8 @@
  * name (or handle), and an origin line: `SourcePill` keyed by `originKeyOf`
  * (the community's HOME, not the account it was fetched through), plus the
  * Lemmy title when it differs from the name and, optionally, member count.
+ * One of Hacker News' lists goes by its handle ("Ask HN"): "ask" says little,
+ * and nobody is a member.
  */
 import React, { useState } from "react";
 import {
@@ -233,8 +235,11 @@ export function CommunityRow({
   const t = useTheme();
   const origin = originKeyOf(community);
   // The origin pill below says where it lives, so the handle drops "@home".
+  const hn = community.source === "hn";
   const title =
-    primary === "handle" ? nameBesideOrigin(community) : community.name;
+    primary === "handle" || hn ? nameBesideOrigin(community) : community.name;
+  const members =
+    showMembers && !hn ? (community.subscriberCount ?? undefined) : undefined;
   const extra: string[] = [];
   if (
     community.title &&
@@ -242,19 +247,15 @@ export function CommunityRow({
   ) {
     extra.push(community.title.trim());
   }
-  if (showMembers && community.subscriberCount != null) {
-    extra.push(`${compactNumber(community.subscriberCount)} members`);
-  }
+  if (members !== undefined) extra.push(`${compactNumber(members)} members`);
   return (
     <DrawerRow
       {...row}
       title={title}
       accessibilityLabel={
         row.accessibilityLabel ??
-        `${community.handle} on ${origin}${
-          showMembers && community.subscriberCount != null
-            ? `, ${spokenCount(community.subscriberCount)} members`
-            : ""
+        `${community.handle}${hn ? "" : ` on ${origin}`}${
+          members !== undefined ? `, ${spokenCount(members)} members` : ""
         }`
       }
       leading={<CommunityAvatar community={community} size={avatarSize} />}

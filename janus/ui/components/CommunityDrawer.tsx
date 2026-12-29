@@ -35,6 +35,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createMMKV } from "react-native-mmkv";
 import { radius, singleLineInputType, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
+import { useHackerNews } from "../useHackerNews";
 import { useAsync } from "../hooks";
 import { DURATION, SPRING, rubberBand, useReduceMotion } from "../motion";
 import { playHaptic } from "../haptics";
@@ -120,6 +121,7 @@ import {
   type JanusId,
   type SourceKind,
 } from "../../core/ids";
+import { HN_COMMUNITIES, HN_NAME } from "../../sources/hn";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
 
@@ -147,6 +149,20 @@ const WARM_AFTER_MS = 2500;
 
 const prefs = createMMKV({ id: "janus.drawer.v1" });
 const FREQUENT_COLLAPSED = "frequentCollapsed";
+const HN_COLLAPSED = "hnCollapsed";
+
+/**
+ * Hacker News' lists, under its name. As in the sort pickers: Top is what's
+ * hot there now, Best what got the most votes.
+ */
+const HN_ICONS: Record<string, IoniconName> = {
+  top: "flame-outline",
+  new: "sparkles-outline",
+  best: "trophy-outline",
+  ask: "help-circle-outline",
+  show: "construct-outline",
+  jobs: "briefcase-outline",
+};
 
 const SCOPE_OPTIONS: { id: FeedScope; label: string }[] = [
   { id: "all", label: "All sources" },
@@ -333,6 +349,7 @@ type Item =
   | { type: "remote"; key: string; c: Community }
   | { type: "group"; key: string; g: FeedGroup }
   | { type: "multi"; key: string; m: Multireddit }
+  | { type: "hn"; key: string; c: Community }
   | { type: "newFeed"; key: string }
   | { type: "chips"; key: string }
   | { type: "letter"; key: string; letter: string }
@@ -396,6 +413,7 @@ function sameAddress(a: CommunityAddress, b: CommunityAddress): boolean {
  *    "linux@lemmy.ml", a pasted link) gets a "Go to …" row that needs no search.
  *  - One virtualized FlashList: FEEDS (+ the global source-scope control),
  *    PINNED, FREQUENT (collapsible), CUSTOM FEEDS (groups + multireddits),
+ *    HACKER NEWS (collapsible; not there when it's switched off),
  *    COMMUNITIES (N) with origin chips, A–Z sections and a scrubber.
  *  - Fixed footer tiles: Profile, Later, Watches, Briefing, Plane, Settings.
  *
@@ -494,6 +512,9 @@ function CommunityDrawerImpl({
   const query = jump.query;
   const [frequentCollapsed, setFrequentCollapsed] = useState(
     () => prefs.getString(FREQUENT_COLLAPSED) === "1",
+  );
+  const [hnCollapsed, setHnCollapsed] = useState(
+    () => prefs.getString(HN_COLLAPSED) === "1",
   );
   const inputRef = jump.inputRef;
   const accountRef = useRef<View>(null);
@@ -648,6 +669,7 @@ function CommunityDrawerImpl({
   const { settings } = useSettings();
   const excludeNsfw = frequentHidesNsfw(settings);
   const useHistory = settings.historyFrequent;
+  const hn = useHackerNews();
   const [favVersion, setFavVersion] = useState(0);
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   useEffect(() => subscribeHistory(refreshFavorites), [refreshFavorites]);
@@ -659,6 +681,7 @@ function CommunityDrawerImpl({
     const lists = await loadPinnedAndFrequent(now, FREQUENT_LIMIT, {
       excludeNsfw,
       useHistory,
+      hackerNews: !!hn,
     });
     return { ...lists, history: useHistory ? loadHistoryRanking(now) : [] };
   }, [
@@ -668,6 +691,7 @@ function CommunityDrawerImpl({
     favVersion,
     excludeNsfw,
     useHistory,
+    !!hn,
     subscriptions,
     sidebar ? currentCommunityId : undefined,
   ]);
@@ -715,13 +739,14 @@ function CommunityDrawerImpl({
     () => parseJump(q, manager.defaultLemmy),
     [q, manager.defaultLemmy],
   );
-  // Remote "Everywhere" search (Reddit + every Lemmy instance): for names,
-  // not for people or links.
+  // Remote "Everywhere" search (Reddit + every Lemmy instance, and Hacker
+  // News' lists by name): for names, not for people or links.
   const searchable =
     (!dest || dest.kind === "community") && !/^https?:|\.com\//i.test(q);
   const remote = useCommunitySearch(q, {
     enabled: live && searchable,
     limit: 10,
+    hn,
   });
 
   // Origin chips (D7: ignored while a query is active; reset when stale).
@@ -1271,6 +1296,12 @@ function CommunityDrawerImpl({
       return !v;
     });
   };
+  const toggleHn = () => {
+    setHnCollapsed((v) => {
+      prefs.set(HN_COLLAPSED, v ? "0" : "1");
+      return !v;
+    });
+  };
 
   // ── List model ────────────────────────────────────────────────────────────
   const { items, letterIndex, letters } = useMemo(() => {
@@ -1442,6 +1473,22 @@ function CommunityDrawerImpl({
         out.push({ type: "multi", key: `m-${m.id}`, m });
     out.push({ type: "newFeed", key: "new-feed" });
 
+    // HACKER NEWS: above the communities, which can run to hundreds.
+    if (hn) {
+      out.push({
+        type: "section",
+        key: "s-hn",
+        title: HN_NAME,
+        action: {
+          label: hnCollapsed ? "Show" : "Hide",
+          onPress: toggleHn,
+        },
+      });
+      if (!hnCollapsed)
+        for (const s of HN_COMMUNITIES)
+          out.push({ type: "hn", key: s.id, c: s });
+    }
+
     // COMMUNITIES
     out.push({
       type: "section",
@@ -1528,6 +1575,8 @@ function CommunityDrawerImpl({
     isGuest,
     hasLemmy,
     frequentCollapsed,
+    !!hn,
+    hnCollapsed,
     failed,
     subsState.loading,
     everOpened,
@@ -1839,6 +1888,22 @@ function CommunityDrawerImpl({
                 </JText>
               </View>
             }
+          />
+        );
+      }
+      case "hn": {
+        const com = item.c;
+        return (
+          <DrawerRow
+            title={com.title ?? com.handle}
+            icon={HN_ICONS[com.name]}
+            iconTint={c.hn}
+            selected={com.id === currentCommunityId}
+            onPress={() => selectRow(com, com)}
+            onLongPress={() => openRowMenu(com, com, false)}
+            {...rowA11y(com, com, false)}
+            accessibilityLabel={com.handle}
+            testID={`drawer-hn-${com.name}`}
           />
         );
       }

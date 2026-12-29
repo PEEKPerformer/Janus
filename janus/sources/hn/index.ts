@@ -130,6 +130,7 @@ export function createHnAdapter(opts: CreateHnOptions = {}): HnAdapter {
 
 export { HnAdapter } from "./hn-adapter";
 export { HN_CAPABILITIES } from "./capabilities";
+export { HN_COMMUNITIES } from "./mappers";
 export {
   HN_INSTANCE,
   HN_NAME,

@@ -90,7 +90,8 @@ export function nameMatchTier(
 ): 0 | 1 | 2 {
   const q = bareName(query);
   if (!q.name) return 2;
-  const name = bareName(c.name || c.handle).name;
+  // Hacker News' lists go by "Ask HN": plain "ask" or "new" isn't one of them.
+  const name = bareName(c.source === "hn" ? c.handle : c.name || c.handle).name;
   if (
     name === q.name &&
     (!q.host || originKeyOf(c) === q.host) &&
