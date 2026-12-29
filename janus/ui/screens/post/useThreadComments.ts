@@ -6,6 +6,7 @@ import { NotFoundError } from "../../../core/errors";
 import {
   buildCommentTree,
   flattenVisible,
+  keepSameRows,
   loadMoreKey,
   type VisibleComment,
 } from "../../../core/comment-tree";
@@ -54,6 +55,7 @@ export function useThreadComments({
   collapseAutoModerator,
   focused,
   onRefreshed,
+  beforeInsert,
 }: {
   post: Post;
   /** The adapter that OWNS this post (W2). */
@@ -65,7 +67,11 @@ export function useThreadComments({
   focused: boolean;
   /** A pull-to-refresh brought new comments (the post may have changed too). */
   onRefreshed?: () => void;
+  /** A "load more" is about to put its rows in (to animate them). */
+  beforeInsert?: () => void;
 }) {
+  const beforeInsertRef = useRef(beforeInsert);
+  beforeInsertRef.current = beforeInsert;
   const commentSorts = adapter.capabilities.sorts.comment;
   // Resolve the user's default comment sort against this adapter's options
   // case-insensitively (Lemmy ids are PascalCase, Reddit lowercase), so one
@@ -286,6 +292,7 @@ export function useThreadComments({
           .filter((c) => !c.loadMore && shown.get(c.id)?.loadMore)
           .map((c) => c.id);
         const fresh = more.filter((c) => !shown.has(c.id));
+        beforeInsertRef.current?.();
         addComments(fresh);
         setLoadedMore((prev) => new Set([...prev, key, ...complete]));
         return fresh;
@@ -300,8 +307,13 @@ export function useThreadComments({
     [adapter, post.id, addComments],
   );
 
+  const rowsRef = useRef<VisibleComment[]>([]);
   const visible = useMemo<VisibleComment[]>(
-    () => flattenVisible(roots, collapsed, loadedMore),
+    () =>
+      (rowsRef.current = keepSameRows(
+        rowsRef.current,
+        flattenVisible(roots, collapsed, loadedMore),
+      )),
     [roots, collapsed, loadedMore],
   );
 

@@ -46,6 +46,33 @@ export function buildCommentTree(flat: Comment[]): CommentNode[] {
   return roots;
 }
 
+/**
+ * `next`, with each row that says the same as one in `prev` replaced by that
+ * one. Flattening makes every row anew, so folding one comment would have the
+ * list draw all of them again.
+ */
+export function keepSameRows(
+  prev: readonly VisibleComment[],
+  next: VisibleComment[],
+): VisibleComment[] {
+  const key = (v: VisibleComment) =>
+    v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id;
+  const had = new Map(prev.map((v) => [key(v), v]));
+  return next.map((v) => {
+    const old = had.get(key(v));
+    return old &&
+      old.comment === v.comment &&
+      old.depth === v.depth &&
+      old.descendantCount === v.descendantCount &&
+      old.hasChildren === v.hasChildren &&
+      old.collapsed === v.collapsed &&
+      old.loadMore === v.loadMore &&
+      old.continuation === v.continuation
+      ? old
+      : v;
+  });
+}
+
 /** Total comment count in a forest. */
 export function countComments(forest: CommentNode[]): number {
   let n = 0;

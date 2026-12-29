@@ -179,6 +179,22 @@ describe("a level's continuation row", () => {
     ]);
   });
 
+  it("folding one comment leaves the other rows' objects alone, so only it is drawn again", async () => {
+    const a = mk(1, "a");
+    const a1 = mk(2, "a1", "0.1.2");
+    const b = mk(3, "b");
+    const { result } = threadWith(jest.fn(), [a, a1, b]);
+    await settle();
+    const [rowA, rowA1, rowB] = result.current.visible;
+    act(() => result.current.toggleCollapsed(a.id));
+    expect(shape(result.current.visible)).toEqual(["a@0", "b@0"]);
+    expect(result.current.visible[0]).not.toBe(rowA);
+    expect(result.current.visible[1]).toBe(rowB);
+    act(() => result.current.toggleCollapsed(a.id));
+    expect(result.current.visible[1]).toEqual(rowA1);
+    expect(result.current.visible[2]).toBe(rowB);
+  });
+
   it("a failed load marks only the continuation row", async () => {
     const { result } = threadWith(
       jest.fn(async () => {

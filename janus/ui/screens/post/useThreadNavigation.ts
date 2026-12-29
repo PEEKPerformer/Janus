@@ -121,14 +121,16 @@ export function useThreadNavigation(
   );
 
   /**
-   * After collapsing row `index`: bring its header back if it's above you.
-   * `<=`: a row you've scrolled into is still ≥1% visible, so it IS the first
-   * viewable row — its header is above the viewport even though index ===
-   * current.
+   * After collapsing row `index`: bring its header back if it's above you
+   * (true when it was). `<=`: a row you've scrolled into is still ≥1%
+   * visible, so it IS the first viewable row — its header is above the
+   * viewport even though index === current.
    */
   const correctAfterCollapse = useCallback(
-    (index: number) => {
-      if (index >= 0 && index <= currentIndex()) scrollTo(index, 0);
+    (index: number): boolean => {
+      if (index < 0 || index > currentIndex()) return false;
+      scrollTo(index, 0);
+      return true;
     },
     [currentIndex, scrollTo],
   );

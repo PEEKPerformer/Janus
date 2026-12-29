@@ -100,6 +100,7 @@ import { ThreadSearchBar } from "./post/ThreadSearchBar";
 import { ThreadBanners } from "./post/ThreadBanners";
 import { ConversationBar } from "./post/ConversationBar";
 import { JumpFab } from "./post/JumpFab";
+import { FoldRow, useFoldMotion } from "./post/foldMotion";
 import {
   CommentRow,
   LoadMoreCell,
@@ -119,6 +120,9 @@ type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
 /** Stable default, so memoized header callbacks don't churn. */
 const NO_COMPANIONS: Post[] = [];
+
+const rowKeyOf = (v: ThreadRow): string =>
+  v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id;
 
 /** How long a focused / freshly-posted comment keeps its tint. */
 const FLASH_MS = 2000;
@@ -216,9 +220,11 @@ export function PostScreen({ route, navigation }: Props) {
 
   // --- Data -------------------------------------------------------------------
   const onRefreshed = useRef<() => void>(() => {});
+  const beforeInsert = useRef<() => void>(() => {});
   const thread = useThreadComments({
     post,
     adapter,
+    beforeInsert: () => beforeInsert.current(),
     onRefreshed: () => onRefreshed.current(),
     defaultSortSetting: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
@@ -268,6 +274,12 @@ export function PostScreen({ route, navigation }: Props) {
       if (row && !row.loadMore && !row.pending) focusComment(row.comment.id);
     },
   });
+  const {
+    motion: fold,
+    prepare: prepareFold,
+    onCommit: onListCommit,
+  } = useFoldMotion(nav.listRef, rows, rowKeyOf);
+  beforeInsert.current = prepareFold;
   // "Your Janus": every thread opened (feed, deep link, profile, search…),
   // the distance scrolled through it and the comments that came into view.
   useEffect(() => notePostOpened(post.source), [post.id]);
@@ -517,26 +529,29 @@ export function PostScreen({ route, navigation }: Props) {
   // --- Comment-level navigation ---------------------------------------------------
   const toggleCollapse = useCallback(
     (id: JanusId) => {
-      if (!thread.collapsed.has(id)) {
-        // T9: collapsing a comment you've scrolled into brings its header back.
-        const idx = nav.indexById.get(id);
-        if (idx != null) nav.correctAfterCollapse(idx);
-        playHaptic("light");
-      }
+      // T9: collapsing a comment you've scrolled into brings its header back.
+      // That scroll is the motion then; otherwise the rows below slide.
+      const idx = nav.indexById.get(id);
+      const scrolled =
+        !thread.collapsed.has(id) &&
+        idx != null &&
+        nav.correctAfterCollapse(idx);
+      if (!scrolled) prepareFold();
+      playHaptic("light");
       thread.toggleCollapsed(id);
     },
-    [thread, nav],
+    [thread, nav, prepareFold],
   );
   const collapseThread = useCallback(
     (c: Comment) => {
       const up = ancestorIds(c.id, thread.byId);
       const rootId = (up.length ? up[up.length - 1] : c.id) as JanusId;
       const idx = nav.indexById.get(rootId);
+      if (idx == null || !nav.correctAfterCollapse(idx)) prepareFold();
       thread.setCollapsedFor(rootId, true);
-      if (idx != null) nav.scrollTo(idx, 0);
       playHaptic("light");
     },
-    [thread, nav],
+    [thread, nav, prepareFold],
   );
   const openProfile = useCallback(
     (c: Comment) =>
@@ -850,6 +865,15 @@ export function PostScreen({ route, navigation }: Props) {
     ],
   );
 
+  const renderRow = useCallback(
+    (row: { item: ThreadRow }) => (
+      <FoldRow rowKey={rowKeyOf(row.item)} motion={fold}>
+        {renderItem(row)}
+      </FoldRow>
+    ),
+    [renderItem, fold],
+  );
+
   // A5: find next/previous moves VoiceOver to the match (not while typing).
   const focusNextMatch = useRef(false);
   const { currentMatchId: matchId, gotoMatch } = search;
@@ -1083,10 +1107,6 @@ export function PostScreen({ route, navigation }: Props) {
     (v: ThreadRow) => (v.pending ? "pending" : v.loadMore ? "more" : "comment"),
     [],
   );
-  const keyExtractor = useCallback(
-    (v: ThreadRow) => (v.loadMore ? `more:${loadMoreKey(v)}` : v.comment.id),
-    [],
-  );
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
@@ -1131,10 +1151,11 @@ export function PostScreen({ route, navigation }: Props) {
         <FlashList
           ref={nav.listRef}
           data={rows}
-          keyExtractor={keyExtractor}
+          keyExtractor={rowKeyOf}
           getItemType={getItemType}
-          extraData={renderItem}
-          renderItem={renderItem}
+          extraData={renderRow}
+          renderItem={renderRow}
+          onCommitLayoutEffect={onListCommit}
           onViewableItemsChanged={onViewableRows}
           viewabilityConfig={nav.viewabilityConfig}
           onScroll={odometer.onScroll}
