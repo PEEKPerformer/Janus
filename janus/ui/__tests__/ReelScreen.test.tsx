@@ -303,6 +303,20 @@ describe("ReelScreen", () => {
   });
 });
 
+describe("ReelScreen share", () => {
+  it("says so when the image can't be shared", async () => {
+    const spy = jest
+      .spyOn(shareMedia, "shareImage")
+      .mockResolvedValueOnce(false);
+    renderReel({ posts: [imagePost], postId: imagePost.id });
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Share"));
+    });
+    expect(screen.getByText("Couldn't share the image.")).toBeTruthy();
+    spy.mockRestore();
+  });
+});
+
 describe("ReelScreen VoiceOver / Reduce Motion", () => {
   const { AccessibilityInfo } = jest.requireActual("react-native");
   const videoPost: Post = {

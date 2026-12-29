@@ -582,7 +582,15 @@ function ReelPage({
 
   const onShare = () => {
     if (!current) return;
-    if (current.type === "image") void shareImage(current.uri);
+    if (current.type === "image")
+      void shareImage(current.uri).then((ok) => {
+        if (!ok)
+          showToast({
+            message: "Couldn't share the image.",
+            tone: "warning",
+            icon: "alert-circle",
+          });
+      });
     // A raw mp4/HLS URL is useless to share; share the post itself.
     else void Share.share({ url: postShareUrl(post) }).catch(() => {});
   };

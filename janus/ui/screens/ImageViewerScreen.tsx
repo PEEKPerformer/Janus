@@ -121,7 +121,12 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     if (sharing) return;
     setSharing(true);
     try {
-      await shareImage(images[current]);
+      if (!(await shareImage(images[current])))
+        showToast({
+          message: "Couldn't share the image.",
+          tone: "warning",
+          icon: "alert-circle",
+        });
     } finally {
       setSharing(false);
     }

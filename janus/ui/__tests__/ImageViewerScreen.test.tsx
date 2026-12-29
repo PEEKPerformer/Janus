@@ -36,6 +36,14 @@ describe("ImageViewerScreen", () => {
     );
   });
 
+  it("says so when the image can't be shared", async () => {
+    const { Image } = jest.requireMock("expo-image");
+    Image.getCachePathAsync.mockResolvedValueOnce(null);
+    renderViewer(["https://a/1.jpg"]);
+    fireEvent.press(screen.getByLabelText("Share image"));
+    expect(await screen.findByText("Couldn't share the image.")).toBeTruthy();
+  });
+
   it("closes via the close button", () => {
     const { navigation } = renderViewer(["https://a/1.jpg"]);
     fireEvent.press(screen.getByLabelText("Close image viewer"));
