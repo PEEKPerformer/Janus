@@ -50,6 +50,7 @@ import { excludePackImagesFromBackup } from "../app/packImages";
 import { WatchResultsScreen } from "./screens/WatchResultsScreen";
 import { MergedDiscussionScreen } from "./screens/MergedDiscussionScreen";
 import { DeepLinkHandler } from "./DeepLinkHandler";
+import { stacksOnItself } from "./stackRouter";
 import { InboxPollerService } from "./InboxPollerService";
 import { markNotifyReady } from "../app/notify/runtime";
 import { AiAutoMuteBridge } from "./AiAutoMuteBridge";
@@ -407,6 +408,7 @@ function NavShell() {
       <Stack.Navigator
         screenOptions={screenOptions}
         initialRouteName={initialRoute}
+        UNSTABLE_router={stacksOnItself}
       >
         <Stack.Screen
           name="Onboarding"
