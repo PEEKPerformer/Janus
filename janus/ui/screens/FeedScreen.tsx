@@ -205,6 +205,10 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   const { feedEntries, hiddenBy } = useVisibleEntries({
     items: feed.items,
     generation: feed.firstPageGen,
+    lemmyAccounts: manager
+      .signedInAdapters()
+      .flatMap((a) => (a.source === "lemmy" ? [a.instance] : []))
+      .join(","),
     filters: settings.filters,
     hideNsfw: settings.hideNsfw,
     hideSeenPosts: settings.hideSeenPosts,

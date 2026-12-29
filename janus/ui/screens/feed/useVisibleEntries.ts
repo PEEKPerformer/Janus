@@ -5,6 +5,7 @@ import { filterByFlair } from "../../flairFilter";
 import { isSeen } from "../../../app/seenPosts";
 import {
   collapseCrossposts,
+  foldEchoes,
   type FeedEntry,
 } from "../../../app/crosspostCollapse";
 import type { JanusSettings } from "../../../app/settingsStore";
@@ -14,7 +15,9 @@ import type { Community, Post } from "../../../core/model";
 export type HiddenBy = "nsfw" | "filters" | "flair" | "read";
 
 /**
- * Apply the user's client-side filters (muted communities/users, keywords,
+ * Drop the extra copies of a Lemmy post that several instances sent (they are
+ * one post, so this isn't the repost collapse and has no setting), apply the
+ * user's client-side filters (muted communities/users, keywords,
  * hide-NSFW, hide-seen) to the merged pool — one filter, both sources — then
  * fold same-content posts across communities/networks into one lead + its
  * companion discussions (the cross-network repost collapse).
@@ -29,8 +32,9 @@ export type HiddenBy = "nsfw" | "filters" | "flair" | "read";
  * isn't empty, so it has to say what hid them.
  */
 export function useVisibleEntries({
-  items,
+  items: loaded,
   generation = 0,
+  lemmyAccounts = "",
   filters,
   hideNsfw,
   hideSeenPosts,
@@ -42,6 +46,8 @@ export function useVisibleEntries({
   items: Post[];
   /** useFeed's `firstPageGen`: this list started over from page 1. */
   generation?: number;
+  /** Lemmy instances you're signed in to, comma-separated. */
+  lemmyAccounts?: string;
   filters: JanusSettings["filters"];
   hideNsfw: boolean;
   hideSeenPosts: boolean;
@@ -54,6 +60,13 @@ export function useVisibleEntries({
   feedEntries: FeedEntry[];
   hiddenBy: HiddenBy | null;
 } {
+  const echoes = useRef({ list: "", shown: new Map<string, string>() });
+  const items = useMemo(() => {
+    const list = `${generation}|${lemmyAccounts}`;
+    if (echoes.current.list !== list)
+      echoes.current = { list, shown: new Map() };
+    return foldEchoes(loaded, lemmyAccounts.split(","), echoes.current.shown);
+  }, [loaded, generation, lemmyAccounts]);
   const read = useRef({ list: "", ids: new Map<string, boolean>() });
   const { visibleItems, hiddenBy } = useMemo(() => {
     let hidden: HiddenBy | null = null;
