@@ -79,6 +79,7 @@ import { popularEmojiFor } from "../emojiPopular";
 import { quoteBlock } from "../markdownEditor";
 
 import { useThreadComments } from "./post/useThreadComments";
+import { useFocusedComment } from "./post/useFocusedComment";
 import { useThreadNavigation } from "./post/useThreadNavigation";
 import { isOwnAuthor } from "./post/ownership";
 import { useThreadVisit } from "./post/useThreadVisit";
@@ -97,6 +98,7 @@ import { PostHeader, type PostHeaderActions } from "./post/PostHeader";
 import { CommentsToolbar } from "./post/CommentsToolbar";
 import { ThreadSearchBar } from "./post/ThreadSearchBar";
 import { ThreadBanners } from "./post/ThreadBanners";
+import { ConversationBar } from "./post/ConversationBar";
 import { JumpFab } from "./post/JumpFab";
 import {
   CommentRow,
@@ -407,73 +409,38 @@ export function PostScreen({ route, navigation }: Props) {
     },
     [thread.byId, thread.collapsed, thread.expand, nav.indexById, nav.scrollTo],
   );
-  const revealRef = useRef(revealComment);
-  revealRef.current = revealComment;
   useEffect(() => {
     const p = pendingFocus.current;
     if (!p) return;
     const idx = nav.indexById.get(p.id);
-    if (idx == null) return;
+    if (idx == null) {
+      // It arrived under a comment that's folded.
+      if (thread.byId.has(p.id)) thread.expand(ancestorIds(p.id, thread.byId));
+      return;
+    }
     pendingFocus.current = null;
     nav.scrollTo(idx, p.viewPosition);
     setFlashId(p.id);
-  }, [nav.indexById, nav.scrollTo]);
+  }, [nav.indexById, nav.scrollTo, thread.byId, thread.expand]);
 
-  // Inbox deep-link: scroll to (and tint) the comment the notification was
-  // about. If it isn't in the loaded thread, say so instead of ignoring it.
-  // A thread opened before paints its CACHED copy first — which predates the
-  // reply you were notified about — so a miss only counts once a network load
-  // has settled (forcing one if the fresh cache would skip the network).
-  const focusDone = useRef(false);
-  const focusRefetched = useRef(false);
-  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (focusTimer.current) clearTimeout(focusTimer.current);
-    },
-    [],
+  // Opened at one comment (an inbox reply, a profile's comment, a watch hit).
+  // Keyed on the params themselves, so asking for the same one again works.
+  const focusRequest = useMemo(
+    () => (focusCommentId ? { id: focusCommentId } : null),
+    [route.params],
   );
-  const {
-    data: commentsData,
-    loading: commentsLoading,
-    revalidating: commentsRevalidating,
-    stale: commentsStale,
-    networkLoads: commentsNetworkLoads,
-  } = thread.comments;
-  const { refresh: refreshThread } = thread;
-  useEffect(() => {
-    if (!focusCommentId || focusDone.current) return;
-    if (!commentsData || commentsLoading) return;
-    if (thread.byId.has(focusCommentId)) {
-      focusDone.current = true;
-      focusTimer.current = setTimeout(
-        () => revealRef.current(focusCommentId),
-        400,
-      );
-      return;
-    }
-    if (commentsNetworkLoads === 0) {
-      // Only the cached copy so far. A stale one is already refetching; a
-      // fresh one would skip the network — force one load.
-      if (!commentsStale && !commentsRevalidating && !focusRefetched.current) {
-        focusRefetched.current = true;
-        refreshThread();
-      }
-      return;
-    }
-    if (commentsRevalidating) return;
-    focusDone.current = true;
-    toastInfo("That comment isn't in the loaded thread");
-  }, [
-    focusCommentId,
-    commentsData,
-    commentsLoading,
-    commentsRevalidating,
-    commentsStale,
-    commentsNetworkLoads,
-    thread.byId,
-    refreshThread,
-  ]);
+  const { finding } = useFocusedComment({
+    request: focusRequest,
+    thread,
+    reveal: revealComment,
+  });
+  const { closeConversation } = thread;
+  const showFullThread = useCallback(() => {
+    playHaptic("selection");
+    closeConversation();
+    nav.listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    announce("Showing the full thread");
+  }, [closeConversation, nav.listRef]);
 
   const justPosted = useRef(false);
   const composer = useComposer({
@@ -635,11 +602,13 @@ export function PostScreen({ route, navigation }: Props) {
               announce(`Couldn't load ${many}`);
               return;
             }
-            announce(
-              more.length
-                ? `Loaded ${spokenQuantity(more.length, one, many)}`
-                : `No more ${many}`,
-            );
+            // Deleted since, or from someone you blocked: the row goes, so
+            // say why (the toast speaks too).
+            if (!more.length) {
+              toastInfo(`No more ${many}`);
+              return;
+            }
+            announce(`Loaded ${spokenQuantity(more.length, one, many)}`);
             const first =
               (!continuation && more.find((m) => m.parentId === c.id)) ||
               more[0];
@@ -1113,6 +1082,10 @@ export function PostScreen({ route, navigation }: Props) {
         onFollowSeries={series.follow}
         onDismissSeries={series.dismiss}
       />
+      <ConversationBar
+        state={finding ? "finding" : thread.conversation ? "shown" : null}
+        onShowThread={showFullThread}
+      />
       <View style={styles.fill}>
         <FlashList
           ref={nav.listRef}
@@ -1126,8 +1099,13 @@ export function PostScreen({ route, navigation }: Props) {
           onScroll={odometer.onScroll}
           scrollEventThrottle={odometer.scrollEventThrottle}
           onScrollBeginDrag={nav.onScrollBeginDrag}
-          onScrollEndDrag={visit.persistScroll}
-          onMomentumScrollEnd={visit.persistScroll}
+          // Where you are in one conversation isn't your place in the thread.
+          onScrollEndDrag={
+            thread.conversation ? undefined : visit.persistScroll
+          }
+          onMomentumScrollEnd={
+            thread.conversation ? undefined : visit.persistScroll
+          }
           ListHeaderComponent={listHeader}
           ListEmptyComponent={emptyView}
           refreshControl={
