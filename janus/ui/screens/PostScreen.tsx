@@ -635,11 +635,13 @@ export function PostScreen({ route, navigation }: Props) {
               announce(`Couldn't load ${many}`);
               return;
             }
-            announce(
-              more.length
-                ? `Loaded ${spokenQuantity(more.length, one, many)}`
-                : `No more ${many}`,
-            );
+            // Deleted since, or from someone you blocked: the row goes, so
+            // say why (the toast speaks too).
+            if (!more.length) {
+              toastInfo(`No more ${many}`);
+              return;
+            }
+            announce(`Loaded ${spokenQuantity(more.length, one, many)}`);
             const first =
               (!continuation && more.find((m) => m.parentId === c.id)) ||
               more[0];

@@ -107,6 +107,7 @@ import {
   preflight,
   runRead,
   runWrite,
+  upstream,
   type ReadPlan,
   type RouteCall,
   type RouteImpl,
@@ -124,7 +125,10 @@ import {
 } from "./gql";
 import type { GqlCtx, GqlEvent, GqlStatus } from "./gql/context";
 import { clearDeadHashes, type GqlOpName } from "./gql/operations";
-import { craftedChildrenCursor } from "./gql/reads/comments";
+import {
+  craftedChildrenCursor,
+  craftedRootsCursor,
+} from "./gql/reads/comments";
 import { dropSubredditInfo } from "./gql/reads/lookup";
 import {
   notificationsPartialUrl,
@@ -310,6 +314,74 @@ export function webGqlResult(
 
 function base36(postFullname: string): string {
   return postFullname.replace(/^t3_/, "");
+}
+
+type RedditMoreRef = Extract<LoadMoreRef, { kind: "reddit" }>;
+
+/**
+ * Comments in a thread's first JSON page: what reddit.com itself asks for,
+ * and what the app API's crafted page holds. Still one request.
+ */
+const THREAD_COMMENTS = 200;
+/** Hidden replies JSON loads per tap, at one request each. */
+const MORE_BY_ID = 20;
+
+/** A comment's id without its `t1_`, as JSON's `more` stubs list them. */
+const commentId36 = (c: Comment) => parseId(c.id).nativeId.replace(/^t1_/, "");
+
+/**
+ * What the app API is asked for a JSON thread's stub. It can't fetch replies
+ * by id, but a cursor built from the parent's id lists all of its replies,
+ * and one naming the roots already shown lists the roots after them. With no
+ * list of those the only root cursor is the first page's, which would bring
+ * back what's on screen.
+ */
+function appApiStub(
+  more: RedditMoreRef,
+): Extract<LoadMoreRef, { kind: "reddit-gql" }> | undefined {
+  const base = {
+    kind: "reddit-gql",
+    missingCount: more.missingCount ?? more.childIds.length,
+    depth: more.depth,
+    ...(more.sort && { sort: more.sort }),
+  } as const;
+  if (more.parentId?.startsWith("t1_"))
+    return {
+      ...base,
+      cursor: craftedChildrenCursor(more.parentId),
+      parentId: more.parentId,
+    };
+  return more.shownRoots?.length
+    ? { ...base, cursor: craftedRootsCursor(more.shownRoots), topLevel: true }
+    : undefined;
+}
+
+/**
+ * The app API's answer for a JSON stub, minus the comments of that level the
+ * thread already shows, with their replies. What it says is still missing
+ * goes on the last one kept.
+ */
+function onlyHidden(comments: Comment[], more: RedditMoreRef): Comment[] {
+  const hidden = new Set(more.childIds);
+  const shown = new Set(more.shownRoots);
+  const wanted = (c: Comment) =>
+    more.shownRoots
+      ? !shown.has(commentId36(c))
+      : !hidden.size || hidden.has(commentId36(c));
+  let keep = true;
+  const kept = comments.filter((c) => {
+    if (c.depth === more.depth) keep = wanted(c);
+    return keep;
+  });
+  // Nothing, or only what's on screen: a cursor it ignored, or the hidden
+  // ones past its page. JSON can still fetch them by id.
+  if (!kept.length && (comments.length || hidden.size))
+    throw upstream(new ParseError("Reddit sent no new comments."));
+  const rest = comments.find(
+    (c) => c.depth === more.depth && c.continuation,
+  )?.continuation;
+  if (rest) hangContinuation(kept, rest, { depth: more.depth });
+  return kept;
 }
 
 /**
@@ -893,12 +965,21 @@ export class RedditAdapter implements SourceAdapter {
       json: async (c) => {
         const res = await this.getJson(
           `/comments/${base36(parseId(postId).nativeId)}`,
-          { sort: opts.sort, limit: opts.limit ?? 100 },
+          { sort: opts.sort, limit: opts.limit ?? THREAD_COMMENTS },
           c,
         );
-        const commentChildren: any[] = res?.[1]?.data?.children ?? [];
-        const { comments } = flattenRedditComments(commentChildren, postId);
-        return { items: comments }; // top-level "more" handled via loadMoreComments later
+        const { comments, topLevelMore } = flattenRedditComments(
+          res?.[1]?.data?.children ?? [],
+          postId,
+          { sort: opts.sort },
+        );
+        // The roots Reddit held back load from a row after the last one.
+        if (topLevelMore)
+          hangContinuation(comments, {
+            ...topLevelMore,
+            shownRoots: comments.filter((x) => !x.parentId).map(commentId36),
+          });
+        return { items: comments };
       },
       gql: this.viaGql("comments", (r, ctx) =>
         r.comments(ctx, postId, { sort: opts.sort, limit: opts.limit }),
@@ -1318,25 +1399,18 @@ export class RedditAdapter implements SourceAdapter {
         return this.read({ op: "comments", pinned: "gql", gql });
       }
       case "reddit": {
-        const parentId = more.parentId;
+        const ref = appApiStub(more);
         return this.read({
           op: "comments",
           json: (c) => this.jsonMoreComments(postId, more, c),
-          // The app API can't fetch replies by id, but it can list every
-          // reply of their parent from a cursor built from the parent's id
-          // (a post as the parent means the thread's roots). The ones
-          // already shown come back too; the thread view drops them.
-          gql: parentId
-            ? this.viaGql("comments", (r, ctx) =>
-                r.moreComments(ctx, postId, {
-                  kind: "reddit-gql",
-                  cursor: craftedChildrenCursor(parentId),
-                  missingCount: more.childIds.length,
-                  depth: more.depth,
-                  parentId,
-                }),
-              )
-            : undefined,
+          gql:
+            ref &&
+            this.viaGql("comments", async (r, ctx) =>
+              onlyHidden(await r.moreComments(ctx, postId, ref), more),
+            ),
+          // JSON takes a request per hidden reply, the app API one for the
+          // lot. For a single reply JSON's brings just that one.
+          prefer: more.childIds.length === 1 ? undefined : "gql",
         });
       }
       default:
@@ -1363,32 +1437,102 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /**
-   * Each hidden reply by id. What loads is returned. When none does and a
-   * host refused, that refusal, so the next route gets the read rather than
-   * an empty answer.
+   * Hidden replies by id, a request each, so at most {@link MORE_BY_ID} of
+   * them: the others, and any that failed, are the continuation of the last
+   * one loaded. When none loads, the failure, so the next route gets the
+   * read (or the row says so) rather than an empty answer.
    */
   private async jsonMoreComments(
     postId: JanusId,
-    more: Extract<LoadMoreRef, { kind: "reddit" }>,
+    more: RedditMoreRef,
     c: RouteCall,
   ): Promise<Comment[]> {
-    // Reddit's /comments/{id}/comment/{cid}.json resolves without the subreddit.
+    if (!more.childIds.length) return this.jsonDeeperReplies(postId, more, c);
+    const ids = more.childIds.slice(0, MORE_BY_ID);
     const results = await Promise.all(
-      more.childIds.map((cid) =>
-        this.getJson(
-          `/comments/${base36(parseId(postId).nativeId)}/comment/${cid}`,
-          {},
-          c,
-        ).then(
-          (r) => ({ child: r?.[1]?.data?.children?.[0] }),
-          (error: unknown) => ({ child: undefined, error }),
+      ids.map((id) =>
+        this.jsonComment(postId, id, more.sort, c).then(
+          (child) => ({ id, child, error: undefined }),
+          (error: unknown) => ({ id, child: undefined, error }),
         ),
       ),
     );
-    const valid = results.map((r) => r.child).filter(Boolean);
-    const blocked = results.find((r) => "error" in r && isRouteBlock(r.error));
-    if (!valid.length && blocked && "error" in blocked) throw blocked.error;
-    return flattenRedditComments(valid, postId).comments;
+    const children = results.map((r) => r.child).filter(Boolean);
+    const { comments } = flattenRedditComments(children, postId, {
+      depth: more.depth,
+      sort: more.sort,
+    });
+    // A 404 is a comment that's gone; anything else may load next time.
+    const failed = results.filter(
+      (r) => r.error && !(r.error instanceof NotFoundError),
+    );
+    if (!comments.length && failed.length)
+      throw (failed.find((r) => isRouteBlock(r.error)) ?? failed[0]).error;
+    const left = [
+      ...failed.map((r) => r.id),
+      ...more.childIds.slice(MORE_BY_ID),
+    ];
+    if (!left.length) return comments;
+    const { missingCount, shownRoots, ...stub } = more;
+    const count = (missingCount ?? more.childIds.length) - comments.length;
+    const rest: RedditMoreRef = {
+      ...stub,
+      childIds: left,
+      ...(count > left.length && { missingCount: count }),
+      ...(shownRoots && {
+        shownRoots: [
+          ...shownRoots,
+          ...comments.filter((x) => !x.parentId).map(commentId36),
+        ],
+      }),
+    };
+    // Every one of these was gone: the next ones, rather than "no more".
+    if (!comments.length) return this.jsonMoreComments(postId, rest, c);
+    hangContinuation(comments, rest);
+    return comments;
+  }
+
+  /** One comment with its replies. The path resolves without the subreddit. */
+  private async jsonComment(
+    postId: JanusId,
+    id: string,
+    sort: string | undefined,
+    c: RouteCall,
+  ): Promise<any> {
+    const res = await this.getJson(
+      `/comments/${base36(parseId(postId).nativeId)}/comment/${id}`,
+      { sort },
+      c,
+    );
+    return res?.[1]?.data?.children?.[0];
+  }
+
+  /**
+   * "Continue this thread": Reddit stops a thread at its depth limit with a
+   * stub that names no replies. Read from their parent, they come with it.
+   */
+  private async jsonDeeperReplies(
+    postId: JanusId,
+    more: RedditMoreRef,
+    c: RouteCall,
+  ): Promise<Comment[]> {
+    if (!more.parentId?.startsWith("t1_")) return [];
+    const parent = await this.jsonComment(
+      postId,
+      more.parentId.slice(3),
+      more.sort,
+      c,
+    );
+    if (!parent) return [];
+    const [owner, ...replies] = flattenRedditComments([parent], postId, {
+      depth: more.depth - 1,
+      sort: more.sort,
+    }).comments;
+    // The parent is on screen already: what's behind its own stub is more
+    // of the replies' level.
+    if (owner?.loadMore)
+      hangContinuation(replies, owner.loadMore, { parentId: owner.id });
+    return replies;
   }
 
   // --- Write / interactions -------------------------------------------------

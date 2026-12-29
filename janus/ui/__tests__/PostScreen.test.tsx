@@ -605,6 +605,26 @@ describe("PostScreen", () => {
     );
   });
 
+  it("says so when a load-more row turns out to have nothing behind it", async () => {
+    const adapters = makeAdapters({
+      lemmy: {
+        getComments: async () => ({
+          items: [
+            {
+              ...comments[0],
+              loadMore: { kind: "lemmy-subtree", parentId: 10, depth: 1 },
+            },
+          ],
+        }),
+        loadMoreComments: async () => [],
+      },
+    });
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    fireEvent.press(await screen.findByText(/Load more replies/));
+    expect(await screen.findByText("No more replies")).toBeTruthy();
+    expect(screen.queryByText(/Load more replies/)).toBeNull();
+  });
+
   it("prompts anonymous users to sign in before commenting", async () => {
     const adapters = makeAdapters({
       lemmy: { getComments: async () => ({ items: comments }) },

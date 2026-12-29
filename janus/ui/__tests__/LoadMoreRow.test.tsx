@@ -5,6 +5,15 @@ describe("moreLabel", () => {
     expect(moreLabel({ kind: "reddit", childIds: ["a", "b"], depth: 1 })).toBe(
       "Load 2 more replies",
     );
+    // Two direct replies with their own replies behind the same stub.
+    expect(
+      moreLabel({
+        kind: "reddit",
+        childIds: ["a", "b"],
+        missingCount: 37,
+        depth: 1,
+      }),
+    ).toBe("Load 37 more replies");
     expect(moreLabel({ kind: "count-only", missingCount: 1, depth: 1 })).toBe(
       "Load 1 more reply",
     );
@@ -44,6 +53,10 @@ describe("moreLabel", () => {
       "Load more replies",
     );
     expect(moreLabel({ ...ref, tooDeep: true })).toBe("Continue this thread");
+    // JSON's version of the same stub names no replies.
+    expect(moreLabel({ kind: "reddit", childIds: [], depth: 10 })).toBe(
+      "Continue this thread",
+    );
   });
 
   it("calls a continuation's hidden comments comments, never a deeper thread", () => {

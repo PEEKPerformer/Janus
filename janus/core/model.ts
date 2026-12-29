@@ -188,6 +188,20 @@ export type LoadMoreRef =
        * the same replies with a cursor it builds from it.
        */
       parentId?: string;
+      /**
+       * Every comment behind the stub, the replies under `childIds`
+       * included. Absent when that's `childIds` themselves. An empty
+       * `childIds` is Reddit's "continue this thread": the parent's replies
+       * past the depth limit.
+       */
+      missingCount?: number;
+      /** The sort the thread was read under, so more of it comes in order. */
+      sort?: string;
+      /**
+       * On the stub for a thread's further roots: the roots already shown
+       * (ids without `t1_`), so the app API can be asked for the others.
+       */
+      shownRoots?: string[];
     }
   | { kind: "lemmy-subtree"; parentId: number; depth: number }
   | { kind: "count-only"; missingCount: number; depth: number }

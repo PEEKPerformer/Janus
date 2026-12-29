@@ -56,12 +56,23 @@ function repliesChildren(data: any): any[] {
   return [];
 }
 
-function moreToRef(moreData: any, depth: number): LoadMoreRef {
+type RedditMoreRef = Extract<LoadMoreRef, { kind: "reddit" }>;
+
+function moreToRef(
+  moreData: any,
+  depth: number,
+  sort: string | undefined,
+): RedditMoreRef {
   const parent = moreData.parent_id;
+  const childIds: string[] = moreData.children ?? [];
   return {
     kind: "reddit",
-    childIds: moreData.children ?? [],
-    depth: moreData.depth ?? depth,
+    childIds,
+    // Counted here, not `moreData.depth`: that one starts at 0 wherever the
+    // request did, so in a load-more it isn't the thread's.
+    depth,
+    ...(moreData.count > childIds.length && { missingCount: moreData.count }),
+    ...(sort && { sort }),
     // The comment (t1_) or post (t3_) the replies hang under, so the app API
     // route can load them by a cursor built from it (gql/reads/comments.ts).
     ...(typeof parent === "string" && parent && { parentId: parent }),
@@ -73,12 +84,18 @@ function moreToRef(moreData: any, depth: number): LoadMoreRef {
  * and depth set, so the source-agnostic core CommentTree builder can re-nest it
  * the same way it nests Lemmy comments. Per-comment `loadMore` comes from a
  * `more` node inside that comment's replies; the top-level `more` (more root
- * comments) is returned separately for the adapter to surface as pagination.
+ * comments) is returned separately for the adapter to hang on the last root.
+ *
+ * `at` places comments that are part of a thread: `rootChildren` start at
+ * `depth` and hang under the comment their own `parent_id` names (a post
+ * means none), and each stub keeps the thread's `sort`. Without it they are
+ * mapped as they stand, with no parent.
  */
 export function flattenRedditComments(
   rootChildren: any[],
   postId: JanusId,
-): { comments: Comment[]; topLevelMore?: LoadMoreRef } {
+  at?: { depth?: number; sort?: string },
+): { comments: Comment[]; topLevelMore?: RedditMoreRef } {
   const out: Comment[] = [];
 
   const walk = (
@@ -101,19 +118,33 @@ export function flattenRedditComments(
         parentId,
         depth,
         childCount,
-        loadMore: moreNode ? moreToRef(moreNode.data, depth + 1) : undefined,
+        loadMore: moreNode
+          ? moreToRef(moreNode.data, depth + 1, at?.sort)
+          : undefined,
       });
       out.push(comment);
       walk(t1Replies, comment.id, depth + 1);
     }
   };
 
-  const rootMore = rootChildren.find((c) => c.kind === "more");
-  walk(rootChildren, undefined, 0);
+  const base = at?.depth ?? 0;
+  for (const child of rootChildren) {
+    const parent = at && child.data?.parent_id;
+    walk(
+      [child],
+      typeof parent === "string" && parent.startsWith("t1_")
+        ? S.rid("comment", parent)
+        : undefined,
+      base,
+    );
+  }
 
+  const rootMore = rootChildren.find((c) => c.kind === "more");
   return {
     comments: out,
-    topLevelMore: rootMore ? moreToRef(rootMore.data, 0) : undefined,
+    topLevelMore: rootMore
+      ? moreToRef(rootMore.data, base, at?.sort)
+      : undefined,
   };
 }
 
