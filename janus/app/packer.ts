@@ -9,7 +9,12 @@ import type { TimeWindow } from "../core/capabilities";
 import { RateLimitError } from "../core/errors";
 import { packRenditionUrl } from "../core/mediaRenditions";
 import type { PackPrefs, PackSort } from "./packPrefs";
-import { parseId, type JanusId, type SourceKind } from "../core/ids";
+import {
+  originName,
+  parseId,
+  type JanusId,
+  type SourceKind,
+} from "../core/ids";
 import { listReadLater } from "./readLater";
 import { listAllSeries } from "./threadSeries";
 import { resolveSeriesEdition } from "./seriesResolve";
@@ -402,8 +407,7 @@ class PackCut extends Error {
 }
 
 /** Who a rate limit came from, in the words the UI shows. */
-const serverName = (adapter: SourceAdapter): string =>
-  adapter.source === "reddit" ? "Reddit" : adapter.instance;
+const serverName = (adapter: SourceAdapter): string => originName(adapter);
 
 /** Runs one request, waiting out (or ending the run on) a rate limit. */
 type RateLimitGuard = <T>(
@@ -711,9 +715,12 @@ async function collectTargets(
             deps.topTimeWindow ??
             "day")
           : undefined;
-        const listings = scope.sort
-          ? packListings(scope.sort)
-          : [{ sort, timeWindow }];
+        // A Hacker News section has one order: a mix would be the same list
+        // twice, and half a pack.
+        const listings =
+          scope.sort && adapter.source !== "hn"
+            ? packListings(scope.sort)
+            : [{ sort, timeWindow }];
         const pages = await fetchListings(
           adapter,
           { communityId: c.id as JanusId },
@@ -748,7 +755,11 @@ async function collectTargets(
         if (e instanceof PackCut) throw e;
         unreachable++;
         keepStale.push(
-          (r) => r.origin === "community" && r.communityId === c.id,
+          (r) =>
+            r.origin === "community" &&
+            // Hacker News posts all say "front page", whichever list had them.
+            (r.communityId === c.id ||
+              (r.source === "hn" && c.id.startsWith("hn:"))),
         );
       }
       await deps.sleep(deps.paceMs);

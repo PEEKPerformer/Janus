@@ -3,7 +3,8 @@
  * aggregate feed everything else uses. Each member is resolved to a concrete
  * community on its OWN instance, then merged round-robin.
  *
- * Reddit communities resolve offline (the subreddit name IS the routing id).
+ * Reddit communities resolve offline (the subreddit name IS the routing id),
+ * and so do Hacker News sections.
  * Lemmy needs a real numeric id, so we resolve `https://instance/c/name` through
  * that instance's adapter (federation-aware). Resolution is cached in the
  * fetcher closure so it happens once per feed, not once per page; a member that
@@ -16,6 +17,7 @@ import { createAggregateFeed, type FeedSourceSpec } from "./unifiedFeed";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
 import type { TimeWindow } from "../core/capabilities";
+import { hnId } from "../sources/hn/ids";
 
 interface GroupOpts {
   sort?: string;
@@ -40,6 +42,18 @@ async function resolveMember(
       adapter,
       query: { communityId, sort: opts.sort, timeWindow: opts.timeWindow },
     };
+  }
+
+  if (m.source === "hn") {
+    const adapter = manager.hn();
+    // A section has the one order, whatever the feed is sorted by.
+    return adapter
+      ? {
+          key: `hn:${m.name}`,
+          adapter,
+          query: { communityId: hnId("community", m.name) },
+        }
+      : null;
   }
 
   const instance = (m.instance ?? manager.defaultLemmy).toLowerCase();

@@ -97,7 +97,7 @@ import {
   invalidateMultireddits,
   loadMultireddits,
 } from "../../app/communityExtras";
-import type { JanusId, SourceKind } from "../../core/ids";
+import { isAccountSource, type JanusId, type SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
 
@@ -327,7 +327,9 @@ function snapshotOf(c: CommunityRowData) {
 function addressOf(c: CommunityRowData): CommunityAddress {
   return c.source === "reddit"
     ? { source: "reddit", name: c.name }
-    : { source: "lemmy", instance: originKeyOf(c), name: c.name };
+    : c.source === "hn"
+      ? { source: "hn", name: c.name }
+      : { source: "lemmy", instance: originKeyOf(c), name: c.name };
 }
 
 function sameAddress(a: CommunityAddress, b: CommunityAddress): boolean {
@@ -901,7 +903,7 @@ function CommunityDrawerImpl({
         onPress: () => openAddToMulti(row),
       });
     }
-    if (onOpenAbout) {
+    if (onOpenAbout && isAccountSource(row.source)) {
       items.push({
         label: "About community",
         icon: "information-circle-outline",

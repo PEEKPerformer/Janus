@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import type { SourceKind } from "../core/ids";
+import { HN_NAME, hnSection } from "../sources/hn/ids";
 
 /**
  * Feed groups — Janus's cross-source "multireddit". A group is a named set of
@@ -16,7 +17,10 @@ export interface CommunityAddress {
   source: SourceKind;
   /** Lemmy instance host; omitted/derived for Reddit (single host). */
   instance?: string;
-  /** Bare community/subreddit name (no r/ or c/ prefix, no @instance). */
+  /**
+   * Bare community/subreddit name (no r/ or c/ prefix, no @instance); a
+   * Hacker News section by its id ("top", "ask").
+   */
   name: string;
 }
 
@@ -96,6 +100,7 @@ export function parseCommunityAddress(
 /** Human-facing label for a member, e.g. "r/privacy" or "privacy@lemmy.ml". */
 export function addressLabel(a: CommunityAddress): string {
   if (a.source === "reddit") return `r/${a.name}`;
+  if (a.source === "hn") return hnSection(a.name)?.handle ?? HN_NAME;
   return a.instance ? `${a.name}@${a.instance}` : `c/${a.name}`;
 }
 
@@ -103,7 +108,7 @@ function isAddress(v: unknown): v is CommunityAddress {
   if (!v || typeof v !== "object") return false;
   const a = v as Record<string, unknown>;
   return (
-    (a.source === "reddit" || a.source === "lemmy") &&
+    (a.source === "reddit" || a.source === "lemmy" || a.source === "hn") &&
     typeof a.name === "string"
   );
 }

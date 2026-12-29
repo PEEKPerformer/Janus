@@ -3,6 +3,7 @@ import { Alert, StyleSheet, View } from "react-native";
 
 import { useAdapters } from "../../AdapterContext";
 import { useTheme } from "../../theme";
+import { sourceIcon, sourceTint } from "../../sourceLook";
 import { SettingsGroup } from "../../components/ListGroup";
 import { ListRow } from "../../components/ListRow";
 import { IconButton } from "../../components/IconButton";
@@ -25,6 +26,7 @@ import { SettingsPageLayout, type SettingsPageProps } from "./SettingsLayout";
 export function communityToAddress(c: Community): CommunityAddress {
   if (c.source === "reddit")
     return { source: "reddit", name: c.name.replace(/^r\//i, "") };
+  if (c.source === "hn") return { source: "hn", name: c.name };
   const handle = c.handle.replace(/^[!@]/, "");
   const at = handle.indexOf("@");
   if (at > 0)
@@ -201,10 +203,10 @@ export function GroupDetailPage({
           {group.members.map((m) => (
             <ListRow
               key={memberKey(m)}
-              icon={m.source === "reddit" ? "logo-reddit" : "planet-outline"}
-              iconTint={
-                m.source === "reddit" ? t.colors.reddit : t.colors.lemmy
+              icon={
+                m.source === "lemmy" ? "planet-outline" : sourceIcon(m.source)
               }
+              iconTint={sourceTint(t.colors, m.source)}
               title={addressLabel(m)}
               accessory={
                 <IconButton
