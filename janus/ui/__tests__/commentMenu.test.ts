@@ -17,6 +17,7 @@ const base: CommentMenuState = {
   depth: 0,
   vote: Vote.None,
   saved: false,
+  folded: false,
   allowDownvote: true,
   canVote: true,
   canReply: true,
@@ -63,6 +64,7 @@ describe("commentMenuItems (T6)", () => {
       }),
     ).toEqual([
       "Open on Hacker News",
+      "Fold thread",
       "Share comment",
       "Copy text",
       "Select text",
@@ -79,6 +81,7 @@ describe("commentMenuItems (T6)", () => {
       "Reply",
       "Quote in reply",
       "Save",
+      "Fold thread",
       "Share comment",
       "Copy text",
       "Select text",
@@ -116,12 +119,15 @@ describe("commentMenuItems (T6)", () => {
 
   it("replies get thread navigation; own comments get edit/delete, never report", () => {
     const reply = labels({ depth: 2, isOwn: true });
-    expect(reply).toContain("Collapse thread");
+    expect(reply).toContain("Fold thread");
     expect(reply).toContain("Go to parent");
     expect(reply).toContain("Edit comment");
     expect(reply).toContain("Delete comment");
     expect(reply).not.toContain("Report comment");
     expect(labels({})).not.toContain("Go to parent");
+    // A top-level comment folds too, until it has.
+    expect(labels({})).toContain("Fold thread");
+    expect(labels({ folded: true })).not.toContain("Fold thread");
   });
 
   it("moderators and AI Lens add their items; downvote hides where disabled", () => {

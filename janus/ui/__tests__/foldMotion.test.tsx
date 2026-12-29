@@ -112,6 +112,20 @@ it("never comes from further than a screen away", () => {
   expect(slots.b.offset.value).toBeGreaterThan(0);
 });
 
+it("when the list moves too, rows come from where they were on the screen", () => {
+  const { hook, slots, attach, change } = setup(
+    list("a", "a1", "a2", "a3", "b", "c"),
+  );
+  ["a", "b"].forEach((id) => attach(id));
+  // 250 down, with a 50 pt header: b is 200 below the top. It's put at 60.
+  hook.result.current.prepare({ key: "b", y: 60, from: 250, header: 50 });
+  change(list("a", "b", "c"));
+  hook.result.current.onCommit();
+  expect(slots.b.offset.value).toBe(200 - 60);
+  // Its folded thread's line, 200 above the top, comes down to -40.
+  expect(slots.a.offset.value).toBe(-200 - -40);
+});
+
 it("nothing moves for other changes, or under Reduce Motion", () => {
   const { hook, slots, attach, change } = setup(list("a", "a1", "b"));
   attach("b");

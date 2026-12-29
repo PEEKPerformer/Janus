@@ -114,7 +114,7 @@ conversation across both networks at once.
 - **The thread screen** — threaded comments with collapse that keeps your
   place, load-more, per-community sort memory, jump-to-next relative to the
   viewport, colorful thread lines, and a long-press / ⋯ menu per comment
-  (quote in reply, go to parent, collapse thread, share, copy, select text).
+  (quote in reply, go to parent, fold thread, share, copy, select text).
   Locked and archived threads are labelled; link posts get a link card.
 - **Gallery and reel** — switch any feed to a grid of one sharp, correctly
   sized cell per media post (2–5 columns by width). Tap into a TikTok-style

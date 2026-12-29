@@ -654,7 +654,7 @@ describe("Gestures", () => {
     expect(screen.getByText(/Posts in feeds/)).toBeTruthy();
     // T27: comments have their own slots, which can also reply/collapse.
     fireEvent.press(screen.getByLabelText("Short left swipe on comments"));
-    fireEvent.press(screen.getByLabelText("Collapse thread"));
+    fireEvent.press(screen.getByLabelText(/^Fold thread/));
     expect(current.commentSwipe.leftShort).toBe("collapseThread");
   });
 });

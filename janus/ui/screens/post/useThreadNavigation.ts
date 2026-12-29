@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import type { VisibleComment } from "../../../core/comment-tree";
 import { playHaptic } from "../../haptics";
@@ -72,13 +72,14 @@ export function useThreadNavigation(
   }, []);
 
   const scrollTo = useCallback(
-    (index: number, viewPosition = 0, animated?: boolean) => {
+    (index: number, viewPosition = 0, animated?: boolean, viewOffset = 0) => {
       if (index < 0 || index >= visibleRef.current.length) return;
       jumpAnchorRef.current = { index: -1, rows: visibleRef.current };
       listRef.current?.scrollToIndex({
         index,
         animated: animated ?? !reduceRef.current,
         viewPosition,
+        ...(viewOffset !== 0 && { viewOffset }),
       });
       // Viewability catches up asynchronously; assume we landed so a quick
       // second tap continues from here.
@@ -136,6 +137,30 @@ export function useThreadNavigation(
     [currentIndex, scrollTo],
   );
 
+  /** How far below the top of the screen row `index` starts (negative above). */
+  const placeOf = useCallback((index: number): number => {
+    const list = listRef.current;
+    const y = list?.getLayout?.(index)?.y ?? 0;
+    return y + (list?.getFirstItemOffset?.() ?? 0) - scrollYRef.current;
+  }, []);
+
+  const landing = useRef<{ id: string; y: number } | null>(null);
+  /**
+   * Once the rows have changed, put comment `id` at `y` below the top. In the
+   * same frame, not a scroll: the rows between here and there are gone, and
+   * the ones that stay slide to their places (see useFoldMotion).
+   */
+  const landOn = useCallback((id: string, y: number) => {
+    landing.current = { id, y };
+  }, []);
+  useLayoutEffect(() => {
+    const to = landing.current;
+    if (!to) return;
+    landing.current = null;
+    const index = indexById.get(to.id);
+    if (index != null) scrollTo(index, 0, false, -to.y);
+  }, [indexById, scrollTo]);
+
   const waitingForTop = useRef(new Set<() => void>());
   /**
    * Runs `fn` once the thread is at its top: now, or when you're back there.
@@ -182,6 +207,8 @@ export function useThreadNavigation(
     jumpRoot,
     jumpToNextOf,
     correctAfterCollapse,
+    placeOf,
+    landOn,
     whenAtTop,
     onScrollY,
     onScrollBeginDrag,

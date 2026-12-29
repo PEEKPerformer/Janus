@@ -543,4 +543,24 @@ describe("folded comments", () => {
     });
     expect(texts(hook)).toEqual(["elsewhere", "said there"]);
   });
+
+  it("in a thread of 1500, folding one draws one row again", async () => {
+    // 100 threads of 15, each reply under the one before it.
+    const big = Array.from({ length: 1500 }, (_, i) => {
+      const n = 1000 + i;
+      const top = n - (i % 15);
+      const path = Array.from({ length: (i % 15) + 1 }, (_, d) => top + d);
+      return mk(n, `c${n}`, `0.${path.join(".")}`);
+    });
+    const hook = open({ getComments: jest.fn(async () => ({ items: big })) });
+    await settle();
+    const before = new Set(hook.result.current.visible);
+    expect(before.size).toBe(1500);
+    act(() => hook.result.current.setCollapsedFor(big[15].id, true));
+    const after = hook.result.current.visible;
+    expect(after).toHaveLength(1500 - 14);
+    expect(after.filter((v) => !before.has(v))).toEqual([
+      expect.objectContaining({ collapsed: true, descendantCount: 14 }),
+    ]);
+  });
 });

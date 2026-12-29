@@ -10,6 +10,8 @@ import { Vote } from "../../../core/vote";
 export interface CommentMenuState {
   /** Row depth in the thread (0 = top-level). */
   depth: number;
+  /** It's folded already. */
+  folded: boolean;
   vote: Vote;
   saved: boolean;
   allowDownvote: boolean;
@@ -39,6 +41,7 @@ export interface CommentMenuHandlers {
   /** Reply with the whole body pre-quoted (W7). */
   quote: (c: Comment) => void;
   save: (c: Comment) => void;
+  /** Fold the whole branch, up to its top-level comment. */
   collapseThread: (c: Comment) => void;
   gotoParent: (c: Comment) => void;
   share: (c: Comment) => void;
@@ -106,12 +109,13 @@ export function commentMenuItems(
       icon: s.saved ? "bookmark" : "bookmark-outline",
       onPress: () => on.save(comment),
     });
-  if (s.depth > 0) {
+  if (s.depth > 0 || !s.folded)
     items.push({
-      label: "Collapse thread",
+      label: "Fold thread",
       icon: "contract-outline",
       onPress: () => on.collapseThread(comment),
     });
+  if (s.depth > 0) {
     items.push({
       label: "Go to parent",
       icon: "return-up-back-outline",

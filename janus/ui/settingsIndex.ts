@@ -306,7 +306,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Comment swipe actions",
     page: "gestures",
     highlight: "Comment swipes",
-    keywords: ["swipe", "gesture", "reply", "collapse", "upvote", "downvote"],
+    keywords: [
+      "swipe",
+      "gesture",
+      "reply",
+      "collapse",
+      "fold thread",
+      "upvote",
+      "downvote",
+    ],
   },
   {
     id: "gestures.reset",

@@ -275,7 +275,7 @@ export const CommentItem = React.memo(function CommentItem({
   onReport?: (comment: Comment) => void;
   /** Long-press / ⋯ / VoiceOver "More actions": the full comment menu. */
   onOpenMenu?: (comment: Comment) => void;
-  /** VoiceOver "Collapse thread": fold this reply's whole root thread. */
+  /** VoiceOver "Fold thread": the whole branch, up to its top-level comment. */
   onCollapseThread?: (comment: Comment) => void;
   /** Bring back the classic inline action bar (Settings → Comments). */
   showActionBar?: boolean;
@@ -467,8 +467,8 @@ export const CommentItem = React.memo(function CommentItem({
       });
   }
   if (canReply) a11yActions.push({ name: "reply", label: "Reply" });
-  if (onCollapseThread && depth > 0)
-    a11yActions.push({ name: "collapseThread", label: "Collapse thread" });
+  if (onCollapseThread && (depth > 0 || !collapsed))
+    a11yActions.push({ name: "collapseThread", label: "Fold thread" });
   if (onAuthorPress && !authorGone)
     a11yActions.push({
       name: "openAuthor",

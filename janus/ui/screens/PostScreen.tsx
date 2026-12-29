@@ -632,12 +632,33 @@ export function PostScreen({ route, navigation }: Props) {
     (c: Comment) => {
       const up = ancestorIds(c.id, thread.byId);
       const rootId = (up.length ? up[up.length - 1] : c.id) as JanusId;
-      const idx = nav.indexById.get(rootId);
-      if (idx == null || !nav.correctAfterCollapse(idx)) prepareFold();
+      if (thread.collapsed.has(rootId)) return;
+      const root = nav.indexById.get(rootId) ?? -1;
+      const at = nav.indexById.get(c.id) ?? root;
+      const nextIndex = nav.rootIndices.find((i) => i > root);
+      const next = nextIndex == null ? null : rows[nextIndex].comment;
+      if (next && root <= nav.currentIndex()) {
+        // It starts above the screen, so folding it would leave you in some
+        // later thread. The next one comes to where this comment is, with the
+        // folded one's line in view above it: that's the way back.
+        const y = Math.max(t.hit, Math.min(nav.placeOf(at), windowHeight / 3));
+        prepareFold({
+          key: next.id,
+          y,
+          from: nav.scrollYRef.current,
+          header: nav.listRef.current?.getFirstItemOffset?.() ?? 0,
+        });
+        nav.landOn(next.id, y);
+      }
+      // In view, the ones below move up to it by themselves.
+      else if (!nav.correctAfterCollapse(root)) prepareFold();
       thread.setCollapsedFor(rootId, true);
       playHaptic("light");
+      // VoiceOver was on a comment that's gone now.
+      announce("Thread folded");
+      focusComment(next?.id ?? rootId);
     },
-    [thread, nav, prepareFold],
+    [thread, nav, rows, prepareFold, focusComment, t.hit, windowHeight],
   );
   const openProfile = useCallback(
     (c: Comment) =>
@@ -1103,6 +1124,7 @@ export function PostScreen({ route, navigation }: Props) {
         menuComment,
         {
           depth: menuComment.parentId ? 1 : 0,
+          folded: thread.collapsed.has(menuComment.id),
           vote: effectiveVote(menuComment, votes).vote,
           saved: savedMap.get(menuComment.id) ?? menuComment.saved,
           allowDownvote,

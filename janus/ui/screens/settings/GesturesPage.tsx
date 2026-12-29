@@ -31,7 +31,8 @@ const COMMENT_SWIPE_ACTIONS: readonly ChoiceOption<CommentSwipeActionId>[] = [
   { id: "collapse", label: "Collapse", icon: "chevron-collapse-outline" },
   {
     id: "collapseThread",
-    label: "Collapse thread",
+    label: "Fold thread",
+    subtitle: "Up to its top-level comment, then on to the next",
     icon: "contract-outline",
   },
 ];
@@ -67,7 +68,7 @@ export function GesturesPage({ navigation }: SettingsPageProps) {
       </SettingsGroup>
       <SettingsGroup
         header="Comment swipes"
-        footer="Comments in threads — they can also reply and collapse. With both right swipes set to None, a swipe right anywhere in a thread goes back."
+        footer="Comments in threads — they can also reply and fold. With both right swipes set to None, a swipe right anywhere in a thread goes back."
       >
         {SWIPE_SLOTS.map((slot) => (
           <PickerRow

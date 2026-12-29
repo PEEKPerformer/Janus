@@ -29,6 +29,17 @@ export interface FoldMotion {
   attach: (key: string, slot: Slot) => () => void;
 }
 
+/** Where the list goes along with a fold (see {@link useFoldMotion}). */
+export interface Landing {
+  key: string;
+  /** Below the top of the screen. */
+  y: number;
+  /** How far the list is scrolled now. */
+  from: number;
+  /** The height of what's above the first row. */
+  header: number;
+}
+
 /** A row that attaches this long after a fold began still joins it. */
 const SETTLED_MS = 450;
 
@@ -55,20 +66,28 @@ function begin(
  *
  * Call `prepare` right before the change and hand `onCommit` to the list
  * (`onCommitLayoutEffect`: laid out, not painted yet). Rows go in a
- * {@link FoldRow}.
+ * {@link FoldRow}. When the list is about to be moved as well, so that row
+ * `key` is `y` below the top, say so: rows then come from where they were on
+ * the screen, not from where they were in the list.
  */
 export function useFoldMotion<Row>(
   listRef: RefObject<FlashListRef<Row> | null>,
   rows: Row[],
   keyOf: (row: Row) => string,
-): { motion: FoldMotion; prepare: () => void; onCommit: () => void } {
+): {
+  motion: FoldMotion;
+  prepare: (landing?: Landing) => void;
+  onCommit: () => void;
+} {
   const progress = useSharedValue(0);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const slots = useRef(new Map<string, Slot>()).current;
-  const before = useRef<{ rows: Row[]; tops: Map<string, number> } | null>(
-    null,
-  );
+  const before = useRef<{
+    rows: Row[];
+    tops: Map<string, number>;
+    landing?: Landing;
+  } | null>(null);
   const last = useRef({ at: 0, by: new Map<string, number>() });
 
   const attach = useCallback(
@@ -95,16 +114,19 @@ export function useFoldMotion<Row>(
     [listRef],
   );
 
-  const prepare = useCallback(() => {
-    before.current = null;
-    if (isReduceMotionOn()) return;
-    const tops = new Map<string, number>();
-    rowsRef.current.forEach((row, i) => {
-      const y = topOf(i);
-      if (y !== undefined) tops.set(keyOf(row), y);
-    });
-    before.current = { rows: rowsRef.current, tops };
-  }, [keyOf, topOf]);
+  const prepare = useCallback(
+    (landing?: Landing) => {
+      before.current = null;
+      if (isReduceMotionOn()) return;
+      const tops = new Map<string, number>();
+      rowsRef.current.forEach((row, i) => {
+        const y = topOf(i);
+        if (y !== undefined) tops.set(keyOf(row), y);
+      });
+      before.current = { rows: rowsRef.current, tops, landing };
+    },
+    [keyOf, topOf],
+  );
 
   const onCommit = useCallback(() => {
     const was = before.current;
@@ -115,11 +137,20 @@ export function useFoldMotion<Row>(
     // Never from further than a screen away: a long thread would streak by.
     const reach = Dimensions.get("window").height;
     const by = new Map<string, number>();
+    // How far the list itself is about to move.
+    let moved = 0;
+    const { landing } = was;
+    if (landing) {
+      const at = now.findIndex((row) => keyOf(row) === landing.key);
+      const top = at < 0 ? undefined : topOf(at);
+      if (top !== undefined)
+        moved = Math.max(0, landing.header + top - landing.y) - landing.from;
+    }
     now.forEach((row, i) => {
       const from = was.tops.get(keyOf(row));
       const to = topOf(i);
       if (from === undefined || to === undefined) return;
-      by.set(keyOf(row), Math.max(-reach, Math.min(reach, from - to)));
+      by.set(keyOf(row), Math.max(-reach, Math.min(reach, from - to + moved)));
     });
     last.current = { at: Date.now(), by };
     runOnUI(begin)(

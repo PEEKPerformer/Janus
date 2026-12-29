@@ -57,6 +57,7 @@ jest.mock("@shopify/flash-list", () => {
         (globalThis as any).__flash.scrollToIndex(a),
       scrollToOffset: (a: unknown) =>
         (globalThis as any).__flash.scrollToOffset(a),
+      getLayout: (i: number) => ({ y: i * 100, height: 100 }),
     }));
     (globalThis as any).__flash.props = props;
     const { data = [], renderItem, keyExtractor } = props;
@@ -252,6 +253,69 @@ describe("jump button (T8)", () => {
     fireEvent(fab, "longPress");
     expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
       expect.objectContaining({ index: 0 }),
+    );
+  });
+});
+
+describe("fold thread", () => {
+  const shown = () =>
+    flash().props!.data.map(
+      (r: any) => `${r.comment.body.text}${r.collapsed ? " (folded)" : ""}`,
+    );
+  const fold = async () => {
+    // Rows: 0 = c10 (root), 1 = c11 (its reply), 2 = c12 (root).
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[1]);
+    fireEvent.press(await screen.findByLabelText("Fold thread"));
+  };
+  const open = async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: { getComments: async () => ({ items: comments }) },
+      }),
+    });
+    await screen.findByText("OP top comment");
+  };
+
+  it("deep in one, folds it up to the top and brings the next to where you were", async () => {
+    await open();
+    const [root, reply, next] = shown();
+    act(() => {
+      flash().props!.onScroll({ nativeEvent: { contentOffset: { y: 20 } } });
+      flash().props!.onViewableItemsChanged({
+        viewableItems: [{ index: 0 }, { index: 1 }, { index: 2 }],
+      });
+    });
+    await fold();
+    expect(shown()).toEqual([`${root} (folded)`, next]);
+    expect(shown()).not.toContain(reply);
+    // The reply was 100 - 20 below the top: that's where the next one goes.
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith({
+      index: 1,
+      animated: false,
+      viewPosition: 0,
+      viewOffset: -80,
+    });
+    expect((globalThis as any).__announcements).toContain("Thread folded");
+  });
+
+  it("with its top-level comment in view, nothing scrolls", async () => {
+    await open();
+    const before = flash().scrollToIndex.mock.calls.length;
+    await fold();
+    expect(shown()[0]).toMatch(/\(folded\)$/);
+    expect(flash().scrollToIndex.mock.calls.length).toBe(before);
+  });
+
+  it("the last one comes back to its own line", async () => {
+    await open();
+    act(() => {
+      flash().props!.onViewableItemsChanged({ viewableItems: [{ index: 2 }] });
+    });
+    fireEvent.press(screen.getAllByLabelText("Comment actions")[2]);
+    fireEvent.press(await screen.findByLabelText("Fold thread"));
+    expect(shown()[2]).toMatch(/\(folded\)$/);
+    expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 2, viewPosition: 0 }),
     );
   });
 });
