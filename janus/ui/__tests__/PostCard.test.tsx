@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, render, fireEvent, screen } from "@testing-library/react-native";
 import { PostCard } from "../components/PostCard";
 import { Vote } from "../../core/vote";
@@ -6,6 +7,7 @@ import * as links from "../links";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { __resetOffline, __setOffline } from "../../app/offline";
+import { isSeen, markSeen, markUnseen } from "../../app/seenPosts";
 import { beginPack, clearPack, upsertPackedItem } from "../../app/offlinePack";
 
 const imagePost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
@@ -477,5 +479,59 @@ describe("PostCard split-view selection (I4)", () => {
     expect(state().selected).toBeFalsy();
     rerender(<PostCard post={linkPost} onPress={() => {}} selected />);
     expect(state().selected).toBe(true);
+  });
+});
+
+describe("PostCard: read posts", () => {
+  const title = () =>
+    StyleSheet.flatten(screen.getByTestId("post-card-title").props.style);
+  const label = () => screen.getByTestId("post-card").props.accessibilityLabel;
+
+  it.each([true, false])(
+    "greys the title and says so once it's read, live (compact=%s)",
+    (compact) => {
+      render(
+        <PostCard
+          post={imagePost}
+          onPress={() => {}}
+          compact={compact}
+          dimRead
+        />,
+      );
+      const unread = title().color;
+      expect(label()).not.toMatch(/read$/);
+      act(() => markSeen(imagePost.id));
+      expect(title().color).not.toBe(unread);
+      expect(label()).toMatch(/, read$/);
+      act(() => markUnseen(imagePost.id));
+      expect(title().color).toBe(unread);
+    },
+  );
+
+  it("leaves a read post alone where nobody asked (a profile, the settings preview)", () => {
+    markSeen(imagePost.id);
+    render(<PostCard post={imagePost} onPress={() => {}} />);
+    expect(label()).not.toMatch(/read$/);
+  });
+
+  it("looking at the picture, or following the link, counts as reading it", () => {
+    const spy = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    const image = render(
+      <PostCard post={imagePost} onPress={() => {}} onOpenImage={() => {}} />,
+    );
+    expect(isSeen(imagePost.id)).toBe(false);
+    fireEvent.press(screen.getByLabelText(/View image/));
+    expect(isSeen(imagePost.id)).toBe(true);
+    image.unmount();
+    for (const compact of [true, false]) {
+      markUnseen(linkPost.id);
+      const link = render(
+        <PostCard post={linkPost} onPress={() => {}} compact={compact} />,
+      );
+      fireEvent.press(screen.getByLabelText(/^Open link/));
+      expect(isSeen(linkPost.id)).toBe(true);
+      link.unmount();
+    }
+    spy.mockRestore();
   });
 });

@@ -20,7 +20,7 @@ import {
 import { isPackedPost } from "../../app/offlinePack";
 import { useOffline } from "../hooks";
 import { useQueuedVote } from "../outboxPending";
-import { useViewerPost } from "../postState";
+import { useIsSeen, useViewerPost } from "../postState";
 import { Icon } from "./Icon";
 import { usePackImage } from "../usePackImage";
 import { NotInPack, NOT_IN_PACK_LABEL } from "./NotInPack";
@@ -45,9 +45,12 @@ import { CrosspostCard } from "./CrosspostCard";
 import { CommunityHeaderIcon } from "./CommunityHeaderIcon";
 import { openExternal, isHttpUrl, hostname } from "../links";
 import { getVisit } from "../../app/threadVisits";
+import { markSeen } from "../../app/seenPosts";
 
 /** Compact layout thumbnail edge (pt). */
 const COMPACT_THUMB = 60;
+/** How far a read post's picture steps back (its text goes grey instead). */
+const READ_MEDIA_OPACITY = 0.55;
 
 function clampRatio(r?: number): number {
   if (!r || !Number.isFinite(r)) return 1.6;
@@ -103,6 +106,11 @@ export interface PostCardProps {
   /** VoiceOver name of that action when it isn't the post menu (default "More actions"). */
   moreLabel?: string;
   /**
+   * Dim the card once you've read the post (feeds). Off by default: a profile
+   * or the settings preview isn't something you're working through.
+   */
+  dimRead?: boolean;
+  /**
    * The post open in the split-view detail pane (I4): reported to VoiceOver
    * as selected. The visual highlight is drawn by FeedRow.
    */
@@ -121,6 +129,7 @@ export const PostCard = React.memo(function PostCard({
   onPress,
   onLongPress,
   moreLabel = "More actions",
+  dimRead = false,
   selected,
   companions,
   onOpenMerged,
@@ -142,6 +151,7 @@ export const PostCard = React.memo(function PostCard({
   const { settings } = useSettings();
   // Your vote and save, wherever you made them (the thread, the Reel, a swipe).
   const post = useViewerPost(given);
+  const read = useIsSeen(given.id) && dimRead;
   // I12: size renditions by the pane the card sits in (split view), not the window.
   const winW = usePaneWidth();
   // Reactive: a memoized card already on screen re-picks its source when
@@ -292,16 +302,27 @@ export const PostCard = React.memo(function PostCard({
   );
   // Tapping a thumbnail: a video opens the post (where it plays); a link post
   // clicks through to the LINK (even when it has a preview image); an image-only
-  // post opens the in-app image viewer. Distinct from tapping the card body.
+  // post opens the in-app image viewer. Distinct from tapping the card body,
+  // but it still counts as reading the post.
+  const openLink = (url: string) => {
+    markSeen(post.id);
+    void openExternal(url);
+  };
   const openThumb = () => {
     if (isVideo) {
       onPress();
     } else if (isLinkPost) {
-      void openExternal(externalUrl!);
+      openLink(externalUrl!);
     } else if (galleryImages.length) {
+      markSeen(post.id);
       if (onOpenImage) onOpenImage(galleryImages, 0, galleryPlaceholders);
       else void openExternal(galleryImages[0]);
     }
+  };
+  const openCrossPost = () => {
+    if (!crossPost || !onOpenPost) return onPress();
+    markSeen(post.id);
+    onOpenPost(crossPost);
   };
   const thumbA11y =
     (isVideo ? "Play video" : isLinkPost ? "Open link" : "View image") +
@@ -371,6 +392,7 @@ export const PostCard = React.memo(function PostCard({
       grownComments > 0 ? `${spokenCount(grownComments)} new` : "",
       `by ${post.author.handle}`,
       post.saved ? "saved" : "",
+      read ? "read" : "",
     ]
       .filter(Boolean)
       .join(", "),
@@ -431,16 +453,14 @@ export const PostCard = React.memo(function PostCard({
         break;
       case "media":
         if (!isVideo && !isLinkPost && !galleryImages.length && link)
-          void openExternal(link.url);
+          openLink(link.url);
         else openThumb();
         break;
       case "merged":
         onOpenMerged?.();
         break;
       case "crosspost":
-        if (!crossPost) break;
-        if (onOpenPost) onOpenPost(crossPost);
-        else onPress();
+        openCrossPost();
         break;
       case "more":
         more?.();
@@ -497,6 +517,12 @@ export const PostCard = React.memo(function PostCard({
     />
   ) : null;
 
+  // A read post steps back: grey title, faded picture. The score, the vote
+  // and the "+N new" count keep their colour, since those are why you'd
+  // come back.
+  const titleColor = read ? t.colors.textTertiary : t.colors.text;
+  const readMedia = read ? { opacity: READ_MEDIA_OPACITY } : null;
+
   const header = (
     <View
       style={styles.headerRow}
@@ -519,7 +545,7 @@ export const PostCard = React.memo(function PostCard({
           style={[
             t.type.label,
             {
-              color: t.colors.text,
+              color: read ? t.colors.textSecondary : t.colors.text,
               flexShrink: 1,
             },
           ]}
@@ -669,7 +695,7 @@ export const PostCard = React.memo(function PostCard({
           <View style={styles.compactMain}>
             {header}
             <Text
-              style={[t.type.headline, { color: t.colors.text, marginTop: 4 }]}
+              style={[t.type.headline, { color: titleColor, marginTop: 4 }]}
               numberOfLines={Math.min(2, settings.titleMaxLines)}
               testID="post-card-title"
             >
@@ -683,7 +709,7 @@ export const PostCard = React.memo(function PostCard({
               onPress={openThumb}
               accessibilityRole={isLinkPost ? "link" : "imagebutton"}
               accessibilityLabel={thumbA11y}
-              style={styles.compactThumbWrap}
+              style={[styles.compactThumbWrap, readMedia]}
             >
               {packImg.missing ? (
                 <NotInPack
@@ -744,7 +770,7 @@ export const PostCard = React.memo(function PostCard({
             </Pressable>
           ) : link ? (
             <Pressable
-              onPress={() => openExternal(link.url)}
+              onPress={() => openLink(link.url)}
               accessibilityRole="link"
               accessibilityLabel={`Open link: ${hostname(link.url)}`}
               style={[
@@ -781,10 +807,7 @@ export const PostCard = React.memo(function PostCard({
       {header}
 
       <Text
-        style={[
-          t.type.title,
-          { color: t.colors.text, marginTop: t.spacing.sm },
-        ]}
+        style={[t.type.title, { color: titleColor, marginTop: t.spacing.sm }]}
         numberOfLines={settings.titleMaxLines}
         testID="post-card-title"
       >
@@ -824,7 +847,7 @@ export const PostCard = React.memo(function PostCard({
           onPress={openThumb}
           accessibilityRole={isLinkPost ? "link" : "imagebutton"}
           accessibilityLabel={post.isNSFW ? `${thumbA11y}, NSFW` : thumbA11y}
-          style={{ marginTop: t.spacing.md }}
+          style={[{ marginTop: t.spacing.md }, readMedia]}
         >
           {packImg.missing ? (
             <NotInPack
@@ -885,7 +908,7 @@ export const PostCard = React.memo(function PostCard({
         </Pressable>
       ) : link ? (
         <Pressable
-          onPress={() => openExternal(link.url)}
+          onPress={() => openLink(link.url)}
           accessibilityRole="link"
           accessibilityLabel={`Open link: ${post.openGraph?.title ?? hostname(link.url)}`}
           style={[
@@ -950,7 +973,7 @@ export const PostCard = React.memo(function PostCard({
           <Markdown
             source={bodyPreview}
             numberOfLines={3}
-            color={t.colors.textSecondary}
+            color={read ? t.colors.textTertiary : t.colors.textSecondary}
           />
         </View>
       ) : null}
@@ -962,10 +985,7 @@ export const PostCard = React.memo(function PostCard({
       ) : null}
 
       {crossPost ? (
-        <CrosspostCard
-          post={crossPost}
-          onPress={() => (onOpenPost ? onOpenPost(crossPost) : onPress())}
-        />
+        <CrosspostCard post={crossPost} onPress={openCrossPost} />
       ) : null}
 
       {companionsBar}

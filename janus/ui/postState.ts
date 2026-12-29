@@ -4,6 +4,7 @@ import type { SourceAdapter } from "../core/adapter";
 import type { Post } from "../core/model";
 import type { Vote } from "../core/vote";
 import { isOffline } from "../app/offline";
+import { isSeen, subscribeSeen } from "../app/seenPosts";
 import {
   castPostVote,
   setPostSaved,
@@ -47,6 +48,12 @@ export function useViewerPostsVersion(): number {
     viewerPostsVersion,
     viewerPostsVersion,
   );
+}
+
+/** Have you read this post (opened it, its picture or its link)? Live. */
+export function useIsSeen(postId: string): boolean {
+  const get = useCallback(() => isSeen(postId), [postId]);
+  return useSyncExternalStore(subscribeSeen, get, get);
 }
 
 /** What VoiceOver hears after a vote lands optimistically. */

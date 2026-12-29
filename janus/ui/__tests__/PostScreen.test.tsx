@@ -24,6 +24,7 @@ import { NotAuthenticatedError } from "../../core/errors";
 import { buildId } from "../../core/ids";
 import { Vote } from "../../core/vote";
 import { __setOffline } from "../../app/offline";
+import { isSeen } from "../../app/seenPosts";
 import { beginPack, upsertPackedItem } from "../../app/offlinePack";
 import { SettingsProvider } from "../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../app/settingsStore";
@@ -55,6 +56,16 @@ describe("PostScreen", () => {
     expect(screen.getByText("A local image post")).toBeTruthy(); // header from route param
     expect(await screen.findByText("OP top comment")).toBeTruthy();
     expect(screen.getByText("A reply")).toBeTruthy(); // nested
+  });
+
+  it("marks the post read, however it was opened", async () => {
+    const adapters = makeAdapters({
+      lemmy: { getComments: async () => ({ items: [] }) },
+    });
+    expect(isSeen(post.id)).toBe(false);
+    renderWithAdapters(<PostScreen {...props} />, { adapters });
+    expect(isSeen(post.id)).toBe(true);
+    await screen.findByText("No comments yet");
   });
 
   it("titles the header with the community handle and goes back from it", async () => {

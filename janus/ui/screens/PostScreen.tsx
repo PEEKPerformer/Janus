@@ -111,6 +111,7 @@ import { isUserMuted } from "../postFilters";
 import { useAutoMuteSnapshot } from "../aiAutoMute";
 import { autoMuteRecordFor } from "../../app/aiLensAutoMute";
 import { notePostOpened, noteUsage } from "../../app/usageStats";
+import { markSeen } from "../../app/seenPosts";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
@@ -248,6 +249,8 @@ export function PostScreen({ route, navigation }: Props) {
   // "Your Janus": every thread opened (feed, deep link, profile, search…),
   // the distance scrolled through it and the comments that came into view.
   useEffect(() => notePostOpened(post.source), [post.id]);
+  // However you got here (search, a profile, a link), it's read now.
+  useEffect(() => markSeen(post.id), [post.id]);
   const { onScrollY, onViewableItemsChanged: onNavViewable } = nav;
   const odometer = useScrollOdometer("thread", (e) =>
     onScrollY(e.nativeEvent.contentOffset.y),
