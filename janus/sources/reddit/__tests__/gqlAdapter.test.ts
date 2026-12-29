@@ -536,6 +536,37 @@ describe("7b. who the session is", () => {
     expect(meCalls(r)).toHaveLength(asked);
   });
 
+  it.each([
+    ["is replaced before the first write", true, "MH"],
+    ["still serves while JSON is closed", false, "OLD"],
+  ])("a modhash kept since sign-in %s", async (_, up, sent) => {
+    let composed: RequestOptions | undefined;
+    const r = gqlAdapter({
+      token: "user",
+      cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+      json: (url, o) => {
+        if (url.includes("/user/me/about"))
+          return up ? ME_JSON : new ForbiddenError();
+        composed = o;
+        return { json: { errors: [] } };
+      },
+      gql: { GetAccount: GET_ACCOUNT },
+    });
+    // As a launch does it: the stored identity, then the question.
+    const old = { ...NO_MODHASH, modhash: "OLD" };
+    r.adapter.restoreOffline(old, redditAccount("me"));
+    await r.adapter.confirmSession();
+    const to = rid("user", "bob") as JanusId;
+    await r.adapter.sendMessage({ to, markdown: "hi" });
+    expect(composed?.auth).toEqual({ modhash: sent });
+
+    // And as an account switch does.
+    composed = undefined;
+    await r.adapter.restore(old);
+    await r.adapter.sendMessage({ to, markdown: "hi again" });
+    expect(composed!.auth).toEqual({ modhash: sent });
+  });
+
   it("while JSON still refuses, a write doesn't ask it again each time", async () => {
     const r = session(() => false);
     await r.adapter.restore(NO_MODHASH);

@@ -543,6 +543,8 @@ export class RedditAdapter implements SourceAdapter {
   private modhashLookup?: Promise<void>;
   /** A modhash lookup JSON refused: not asked again before this. */
   private modhashRetryAt = 0;
+  /** The modhash stored with the session: from its sign-in, however old. */
+  private storedModhash?: string;
   private readonly uploadFetch: RedditUploadFetch;
   private readonly archiveFetch: ArchiveFetch;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -733,7 +735,8 @@ export class RedditAdapter implements SourceAdapter {
    * modhash. A session the app API restored has none: the first request
    * that needs one asks JSON's /user/me for it, then it's kept. Callers
    * meanwhile share that one lookup. When JSON refuses, it isn't asked
-   * again for {@link MODHASH_RETRY_MS} and the request goes without: the
+   * again for {@link MODHASH_RETRY_MS} and the request goes with the one
+   * stored at sign-in, which may still do. Without that either, the
    * transport refuses it before sending, and the next route takes over.
    */
   private async signedInAuth(): Promise<RedditAuth> {
@@ -745,6 +748,8 @@ export class RedditAdapter implements SourceAdapter {
       await (this.modhashLookup ??= this.lookUpModhash().finally(() => {
         this.modhashLookup = undefined;
       }));
+    if (this.signedIn && !this.auth.modhash && this.storedModhash)
+      return { modhash: this.storedModhash };
     return this.auth;
   }
 
@@ -776,9 +781,10 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   /** A new session: its modhash, if it has none, may be asked at once. */
-  private forgetModhashLookup(): void {
+  private forgetModhashLookup(stored?: string): void {
     this.modhashLookup = undefined;
     this.modhashRetryAt = 0;
+    this.storedModhash = stored;
   }
 
   // --- Feeds ----------------------------------------------------------------
@@ -1824,9 +1830,9 @@ export class RedditAdapter implements SourceAdapter {
     const lease = heldLease();
     if (secret.source !== "reddit")
       throw new Error("restore() got a non-reddit secret");
-    this.auth = { modhash: secret.modhash };
+    this.auth = {};
     this.gqlRoute?.reset();
-    this.forgetModhashLookup();
+    this.forgetModhashLookup(secret.modhash);
     const me = await this.identify(lease);
     if (me.modhash) this.auth = { modhash: me.modhash };
     this.account = redditUser(me);
@@ -1916,16 +1922,16 @@ export class RedditAdapter implements SourceAdapter {
   /**
    * Sign in from a stored identity without the network (restore couldn't
    * reach Reddit — an offline cold start). The session cookie lives in the
-   * native cookie jar; requests carry the stored modhash, refreshed by the
-   * next successful /user/me call. A dead session surfaces as an auth error
+   * native cookie jar; the first request that needs a modhash asks for a
+   * new one ({@link signedInAuth}). A dead session surfaces as an auth error
    * on the first real request.
    */
   restoreOffline(secret: SecretBundle, account: AccountRef): AccountRef {
     if (secret.source !== "reddit" || account.isGuest) return this.account;
-    this.auth = { modhash: secret.modhash };
+    this.auth = {};
     this.account = account;
     this.gqlRoute?.reset();
-    this.forgetModhashLookup();
+    this.forgetModhashLookup(secret.modhash);
     return this.account;
   }
   async logout(): Promise<void> {
