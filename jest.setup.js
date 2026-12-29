@@ -43,6 +43,8 @@ jest.mock("react-native-reanimated", () => {
       return to;
     },
     withDelay: (_d, v) => v,
+    withDecay: () => 0,
+    cancelAnimation: () => {},
     runOnJS:
       (fn) =>
       (...args) =>
