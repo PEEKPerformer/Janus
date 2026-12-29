@@ -152,7 +152,7 @@ export async function upsertAccount(
 export async function updateAccount(
   id: string,
   patch: Partial<
-    Pick<StoredAccount, "secret" | "needsSignIn" | "sessionRefused">
+    Pick<StoredAccount, "ref" | "secret" | "needsSignIn" | "sessionRefused">
   >,
 ): Promise<void> {
   await editAccounts((list) => {

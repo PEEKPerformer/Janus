@@ -456,8 +456,9 @@ export class AccountManager {
   /**
    * Ask each server about the sessions init() took on trust. `ended`: the
    * accounts whose session turned out to be over (now browsed as a guest).
-   * `changed`: that, or a new name or avatar, so the UI re-reads who is
-   * signed in. Never throws; asks once per launch.
+   * `changed`: that, or someone else is signed in, so the UI starts its feeds
+   * over. A new name or avatar isn't worth that: it's stored for next time.
+   * Never throws; asks once per launch.
    */
   async confirmSessions(): Promise<{ changed: boolean; ended: AccountRef[] }> {
     const due = this.toConfirm;
@@ -476,17 +477,31 @@ export class AccountManager {
         const after = adapter.account;
         if (this.restrictions.get(after.id.toLowerCase()) !== limit)
           changed = true;
-        if (
-          before.id === after.id &&
-          before.avatarUrl === after.avatarUrl &&
-          before.displayName === after.displayName
-        )
-          return;
+        await this.keepIdentity(acc, after);
+        if (before.id === after.id && before.isGuest === after.isGuest) return;
         changed = true;
         if (after.isGuest && !before.isGuest) ended.push(before);
       }),
     );
     return { changed, ended };
+  }
+
+  /**
+   * Store what the server now says about `acc`'s person: the next launch
+   * signs in from it, and would otherwise find the same difference again.
+   */
+  private async keepIdentity(
+    acc: StoredAccount,
+    { restriction: _, ...ref }: AccountRef,
+  ): Promise<void> {
+    if (ref.isGuest || !sameId(ref.username, acc.ref.username)) return;
+    if (
+      ref.id === acc.ref.id &&
+      ref.avatarUrl === acc.ref.avatarUrl &&
+      ref.displayName === acc.ref.displayName
+    )
+      return;
+    await updateAccount(acc.ref.id, { ref }).catch(() => {});
   }
 
   /**
