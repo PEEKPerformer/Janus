@@ -4,6 +4,7 @@ import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
 import { NetworkError } from "../../../core/errors";
 import { buildId } from "../../../core/ids";
 import type { Comment } from "../../../core/model";
+import { Vote } from "../../../core/vote";
 
 jest.useFakeTimers();
 
@@ -74,5 +75,18 @@ describe("the demo thread that doesn't arrive in one piece", () => {
       NetworkError,
     );
     await soon(a.getComments(post, {}));
+  });
+});
+
+it("a thread read again has your votes and saves in it", async () => {
+  const a = createDemoLemmyAdapter("lemmy.world");
+  const [first] = (await soon(a.getComments(post, {}))).items;
+  await a.vote(first.id, Vote.Down);
+  await a.save(first.id, true);
+  const { items } = await soon(a.getComments(post, {}));
+  expect(items.find((c) => c.id === first.id)).toMatchObject({
+    userVote: Vote.Down,
+    score: first.score - 1,
+    saved: true,
   });
 });

@@ -347,5 +347,43 @@ export function addThreadExtras(
     });
     return { ...listed, items: [...replies, ...listed.items] };
   };
+  return rememberYours(a);
+}
+
+/**
+ * Has a demo adapter keep your votes and saves, so that comments read again
+ * (a refresh, another sort) come with them, as from a server.
+ */
+function rememberYours(a: SourceAdapter): SourceAdapter {
+  const votes = new Map<JanusId, Vote>();
+  const saves = new Map<JanusId, boolean>();
+  const yours = (items: Comment[]) =>
+    items.map((c) => {
+      const userVote = votes.get(c.id) ?? c.userVote;
+      return {
+        ...c,
+        userVote,
+        score: c.score + userVote - c.userVote,
+        saved: saves.get(c.id) ?? c.saved,
+      };
+    });
+  const vote = a.vote.bind(a);
+  a.vote = (id, v) => {
+    votes.set(id, v);
+    return vote(id, v);
+  };
+  const save = a.save.bind(a);
+  a.save = (id, on) => {
+    saves.set(id, on);
+    return save(id, on);
+  };
+  const getComments = a.getComments.bind(a);
+  a.getComments = async (postId, opts) => {
+    const page = await getComments(postId, opts);
+    return { ...page, items: yours(page.items) };
+  };
+  const loadMore = a.loadMoreComments.bind(a);
+  a.loadMoreComments = async (postId, ref) =>
+    yours(await loadMore(postId, ref));
   return a;
 }
