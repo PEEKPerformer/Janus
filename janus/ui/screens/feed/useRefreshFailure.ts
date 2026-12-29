@@ -1,8 +1,18 @@
 import { useEffect, useRef } from "react";
 
-import { rateLimitInfo } from "../../feedFailures";
+import { AggregateFeedError, rateLimitInfo } from "../../feedFailures";
 import { spokenQuantity } from "../../format";
 import { showToast, type ToastOptions } from "../../components/Toast";
+import { isDeferredError } from "../../../core/requestBudget";
+
+/**
+ * Nothing was sent: our own request budget held a catch-up back, to keep the
+ * last requests for what the reader asks for. A Retry is one of those.
+ */
+const heldBack = (e: Error): boolean =>
+  e instanceof AggregateFeedError
+    ? e.failures.every((f) => isDeferredError(f.error))
+    : isDeferredError(e);
 
 /**
  * What to say when a refresh failed over posts that are still on screen.
@@ -13,7 +23,7 @@ export function refreshFailureToast(
   error: Error,
   retry: () => void,
 ): ToastOptions {
-  const limited = rateLimitInfo(error);
+  const limited = heldBack(error) ? null : rateLimitInfo(error);
   if (limited) {
     const wait = limited.retryAfterSeconds
       ? `about ${spokenQuantity(Math.ceil(limited.retryAfterSeconds / 60), "minute")}`

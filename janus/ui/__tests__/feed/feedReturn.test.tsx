@@ -33,6 +33,7 @@ import {
 } from "../../../app/foregroundClock";
 import { __resetFirstRunForTests, updateFirstRun } from "../../../app/firstRun";
 import { GatedContentError, RateLimitError } from "../../../core/errors";
+import { ambientPriority } from "../../../core/requestBudget";
 import { buildId } from "../../../core/ids";
 import type { Page, PageRequest } from "../../../core/pagination";
 import type { Post } from "../../../core/model";
@@ -152,6 +153,81 @@ describe("useFeed.catchUp", () => {
     failing = false;
     await act(async () => result.current.refreshQuietly!());
     expect(result.current.refreshError).toBeUndefined();
+  });
+
+  it("over posts too: a failed catch-up waits before the next one, Retry doesn't", async () => {
+    let error: Error | undefined;
+    const asked: (string | undefined)[] = [];
+    const fetchPage = jest.fn(async (): Promise<Page<Item>> => {
+      asked.push(ambientPriority());
+      if (error) throw error;
+      return { items: [item("a")] };
+    });
+    const { result } = renderHook(() =>
+      useFeed(fetchPage, ["k"], undefined, cacheOpts()),
+    );
+    await waitFor(() => expect(ids(result.current.items)).toEqual(["a"]));
+    const catchUp = () => act(async () => result.current.catchUp!());
+
+    error = new RateLimitError(600);
+    later(FEED_FRESH_MS + 1);
+    await catchUp();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    const said = result.current.refreshError;
+    expect(said).toBe(error);
+    // Closing one post after another comes back to this feed each time.
+    await catchUp();
+    later(CATCH_UP_RETRY_MS + 1);
+    await catchUp();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.current.refreshError).toBe(said);
+    // The reader's own Retry isn't held, nor queued behind their other
+    // requests the way a catch-up is.
+    error = new Error("down");
+    await act(async () => result.current.refreshQuietly!());
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(asked.slice(1)).toEqual(["visible", "interactive"]);
+
+    // That one had no wait of its own: a minute. A failed pull-to-refresh
+    // holds the next catch-up as well.
+    await act(async () => result.current.refresh());
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+    await catchUp();
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+    later(CATCH_UP_RETRY_MS + 1);
+    await catchUp();
+    expect(fetchPage).toHaveBeenCalledTimes(5);
+  });
+
+  it("one feed's rate limit doesn't hold up the next feed", async () => {
+    const two = "guest::feed|two";
+    let limited = false;
+    const fetchPage = jest.fn(async (): Promise<Page<Item>> => {
+      if (limited) throw new RateLimitError(7200);
+      return { items: [item("fresh")] };
+    });
+    const { result, rerender } = renderHook(
+      ({ key }: { key: string }) =>
+        useFeed(
+          fetchPage,
+          [key],
+          undefined,
+          // Painted without a request of its own, so only catchUp can ask.
+          cacheOpts({ key, revalidateAfterMs: 60_000 }),
+        ),
+      { initialProps: { key: "guest::feed|one" } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    limited = true;
+    await act(async () => result.current.refresh());
+    limited = false;
+    FEED_CACHE.write(two, { items: [item("b")] }, Date.now());
+    rerender({ key: two });
+    expect(ids(result.current.items)).toEqual(["b"]);
+    later(FEED_FRESH_MS + 1);
+    await act(async () => result.current.catchUp!());
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(ids(result.current.items)).toEqual(["fresh"]);
   });
 
   it("retries an error screen after a minute, but not a gate or inside a rate limit", async () => {

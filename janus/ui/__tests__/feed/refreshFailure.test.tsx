@@ -13,6 +13,8 @@ import { SettingsProvider } from "../../SettingsContext";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStore";
 import { __resetFirstRunForTests, updateFirstRun } from "../../../app/firstRun";
 import { ForbiddenError, RateLimitError } from "../../../core/errors";
+import { RequestDeferredError } from "../../../core/requestBudget";
+import { AggregateFeedError, type SourceFailure } from "../../feedFailures";
 import { mapLemmyPost } from "../../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../../sources/lemmy/__fixtures__/lemmySamples";
 import type { Post } from "../../../core/model";
@@ -43,6 +45,18 @@ describe("refreshFailureToast", () => {
     expect(refreshFailureToast(new RateLimitError(), retry).message).toBe(
       "Rate-limited by the server. Try again in a minute.",
     );
+  });
+
+  it("a request our own budget held back wasn't refused by a server: Retry", () => {
+    const every = (...errors: Error[]) =>
+      new AggregateFeedError(
+        errors.map((error) => ({ error }) as SourceFailure),
+      );
+    const actionFor = (e: Error) => refreshFailureToast(e, () => {}).action;
+    const held = new RequestDeferredError(90);
+    expect(actionFor(held)?.label).toBe("Retry");
+    expect(actionFor(every(held, held))?.label).toBe("Retry");
+    expect(actionFor(every(held, new RateLimitError(90)))).toBeUndefined();
   });
 });
 
