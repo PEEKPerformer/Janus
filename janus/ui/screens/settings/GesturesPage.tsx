@@ -67,7 +67,7 @@ export function GesturesPage({ navigation }: SettingsPageProps) {
       </SettingsGroup>
       <SettingsGroup
         header="Comment swipes"
-        footer="Comments in threads — they can also reply and collapse."
+        footer="Comments in threads — they can also reply and collapse. With both right swipes set to None, a swipe right anywhere in a thread goes back."
       >
         {SWIPE_SLOTS.map((slot) => (
           <PickerRow
