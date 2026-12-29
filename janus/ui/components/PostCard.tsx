@@ -403,6 +403,10 @@ export const PostCard = React.memo(function PostCard({
     instance: post.instance,
     handle: post.community.handle,
   });
+  // One site, and "HN" is short for its name: the tag stands in for both.
+  const tagIsName = showSource && post.source === "hn";
+  // A Hacker News job ad takes no votes and no comments: nothing to count.
+  const isJobAd = post.ext.source === "hn" && post.ext.story === "job";
   const aiChipLabel = aiVerdict
     ? chipLabelFor(aiVerdict.index, showHumanChip)
     : aiPending
@@ -438,7 +442,9 @@ export const PostCard = React.memo(function PostCard({
   const a11y = [
     post.isStickied ? "Pinned" : "",
     post.title,
-    `${post.community.handle}${showSource ? ` on ${originLabel}` : ""}, ` +
+    `${post.community.handle}${
+      showSource && !tagIsName ? ` on ${originLabel}` : ""
+    }, ` +
       spokenRelativeTime(post.createdAt) +
       (post.isNSFW ? ", NSFW" : "") +
       (post.isSpoiler ? ", spoiler" : "") +
@@ -449,7 +455,7 @@ export const PostCard = React.memo(function PostCard({
       post.scoreHidden
         ? ""
         : `${spokenQuantity(post.score, "point")}${voteWord}`,
-      spokenQuantity(post.commentCount, "comment"),
+      isJobAd ? "" : spokenQuantity(post.commentCount, "comment"),
       grownComments > 0 ? `${spokenCount(grownComments)} new` : "",
       `by ${post.author.handle}`,
       post.saved ? "saved" : "",
@@ -551,6 +557,7 @@ export const PostCard = React.memo(function PostCard({
       style={[
         styles.sourceTag,
         { backgroundColor: sourceFill, borderRadius: t.radius.sm },
+        tagIsName ? { marginLeft: 0 } : null,
       ]}
     >
       <Text
@@ -601,25 +608,31 @@ export const PostCard = React.memo(function PostCard({
         hitSlop={6}
         style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
       >
-        <CommunityHeaderIcon
-          community={post.community}
-          source={post.source}
-          resolve={resolveCommunityIcon}
-        />
-        <Text
-          style={[
-            t.type.label,
-            {
-              color: read ? t.colors.textSecondary : t.colors.text,
-              flexShrink: 1,
-            },
-          ]}
-          numberOfLines={1}
-        >
-          {communityLabel}
-        </Text>
+        {tagIsName ? (
+          sourceTag
+        ) : (
+          <>
+            <CommunityHeaderIcon
+              community={post.community}
+              source={post.source}
+              resolve={resolveCommunityIcon}
+            />
+            <Text
+              style={[
+                t.type.label,
+                {
+                  color: read ? t.colors.textSecondary : t.colors.text,
+                  flexShrink: 1,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {communityLabel}
+            </Text>
+          </>
+        )}
       </Pressable>
-      {sourceTag}
+      {tagIsName ? null : sourceTag}
       <View style={styles.headerTrail}>
         <Text style={[t.type.small, { color: t.colors.textTertiary }]}>
           · {relativeTime(post.createdAt)}
@@ -675,10 +688,20 @@ export const PostCard = React.memo(function PostCard({
       style={[styles.footer, compact ? null : { marginTop: t.spacing.md }]}
       importantForAccessibility="no-hide-descendants"
     >
-      <ScoreArrow postId={post.id} vote={post.userVote} color={scoreColor} />
-      <Text style={[t.type.label, { color: scoreColor }]}>
-        {post.scoreHidden ? "• points" : `${compactNumber(post.score)} points`}
-      </Text>
+      {isJobAd ? null : (
+        <>
+          <ScoreArrow
+            postId={post.id}
+            vote={post.userVote}
+            color={scoreColor}
+          />
+          <Text style={[t.type.label, { color: scoreColor }]}>
+            {post.scoreHidden
+              ? "• points"
+              : `${compactNumber(post.score)} points`}
+          </Text>
+        </>
+      )}
       {votePending ? (
         <Icon
           testID="post-vote-pending"
@@ -692,6 +715,7 @@ export const PostCard = React.memo(function PostCard({
         style={[
           styles.stat,
           { marginLeft: compact ? t.spacing.md : t.spacing.lg },
+          isJobAd ? styles.none : null,
         ]}
       >
         <Ionicons
@@ -1227,6 +1251,7 @@ const styles = StyleSheet.create({
   },
   // Trailing, right-aligned: takes the header's free space when it lands.
   aiChip: { marginLeft: "auto", paddingLeft: 6 },
+  none: { display: "none" },
   sourceTag: {
     marginLeft: 6,
     paddingHorizontal: 5,

@@ -18,6 +18,7 @@ import { StackActions } from "@react-navigation/native";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { SettingsProvider } from "../SettingsContext";
 import { ToastProvider } from "../components/Toast";
+import { PostCard } from "../components/PostCard";
 import { SourcePill } from "../components/SourcePill";
 import { CommunityDrawer } from "../components/CommunityDrawer";
 import { CommunityPicker } from "../components/CommunityPicker";
@@ -337,6 +338,50 @@ describe("a section", () => {
   });
 });
 
+describe("a card", () => {
+  // The card is one stop for VoiceOver: what's in it is hidden from it.
+  const seen = { includeHiddenElements: true };
+  const card = (post: Post, over: Partial<Parameters<typeof PostCard>[0]>) => (
+    <PostCard post={post} onPress={jest.fn()} {...over} />
+  );
+
+  it("in a merged feed says HN once, and still opens the front page", async () => {
+    const onOpenCommunity = jest.fn();
+    mount(card(await topPost(), { showSource: true, onOpenCommunity }));
+    expect(screen.getByText("HN", seen)).toBeTruthy();
+    expect(screen.queryByText("Hacker News", seen)).toBeNull();
+    expect(screen.getByText("512 points", seen)).toBeTruthy();
+    const { accessibilityLabel } = screen.getByTestId("post-card").props;
+    expect(accessibilityLabel).toMatch(/\. Hacker News, /);
+    expect(accessibilityLabel).not.toMatch(/on HN/);
+    fireEvent.press(screen.getByText("HN", seen));
+    expect(onOpenCommunity).toHaveBeenCalledWith(
+      expect.objectContaining({ id: hnId("community", "top") }),
+    );
+  });
+
+  it("in its own feed goes by the site's name, with no tag", async () => {
+    mount(card(await topPost(), { compact: true }));
+    expect(screen.getByText("Hacker News", seen)).toBeTruthy();
+    expect(screen.queryByText("HN", seen)).toBeNull();
+    // Compact and without a picture: the link, and whose site it goes to.
+    expect(screen.getByLabelText("Open link: en.wikipedia.org")).toBeTruthy();
+    expect(screen.getByText(/^en\.wikipedia\.org · /, seen)).toBeTruthy();
+  });
+
+  it("for a job counts nothing: no points, no comments", async () => {
+    const [job] = (
+      await hn.getFeed({ communityId: hnId("community", "jobs") }, {})
+    ).items;
+    mount(card(job, {}));
+    expect(screen.getByText("Job", seen)).toBeTruthy();
+    expect(screen.queryByText(/points/, seen)).toBeNull();
+    expect(
+      screen.getByTestId("post-card").props.accessibilityLabel,
+    ).not.toMatch(/point|comment/);
+  });
+});
+
 describe("a thread", () => {
   const thread = (post: Post) => (
     <PostScreen
@@ -567,6 +612,7 @@ describe("useHnDiscussion", () => {
     });
     expect(on.current?.source).toBe("hn");
   });
+
 });
 
 describe("what it's called", () => {
