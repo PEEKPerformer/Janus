@@ -1,6 +1,10 @@
 import { createDemoLemmyAdapter, runDemoCommand } from "..";
 import { notificationTarget } from "../../../app/inboxTarget";
-import { buildCommentTree, flattenVisible } from "../../../core/comment-tree";
+import {
+  buildCommentTree,
+  filledRows,
+  flattenVisible,
+} from "../../../core/comment-tree";
 import { NetworkError } from "../../../core/errors";
 import { buildId } from "../../../core/ids";
 import type { Comment } from "../../../core/model";
@@ -58,6 +62,11 @@ describe("the demo thread that doesn't arrive in one piece", () => {
     expect(joins.items.some((c) => items.some((i) => i.id === c.id))).toBe(
       true,
     );
+    // It brings all five replies, so "Load 5 more replies" goes.
+    const [row] = filledRows(joins.items, new Map(items.map((c) => [c.id, c])));
+    expect(items.find((c) => c.id === row)?.loadMore).toMatchObject({
+      missingCount: 5,
+    });
   });
 
   it("has news on each pull, and fails one on request", async () => {

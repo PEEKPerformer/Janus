@@ -1,6 +1,7 @@
 import {
   buildCommentTree,
   countComments,
+  filledRows,
   flattenVisible,
   hangContinuation,
   loadMoreKey,
@@ -310,5 +311,66 @@ describe("continuations (more comments at a level)", () => {
     // No comment at that level: nothing to hang it on.
     expect(hangContinuation(flat, { ...rest, depth: 2 })).toBe(false);
     expect(hangContinuation([], rest)).toBe(false);
+  });
+});
+
+describe("filledRows: a comment's row after an answer brought it again", () => {
+  const having = (c: Comment, loadMore?: LoadMoreRef): Comment => ({
+    ...c,
+    loadMore,
+  });
+  const shownAs = (...cs: Comment[]) => new Map(cs.map((c) => [c.id, c]));
+  const a = cmt("t1_a");
+  const b = cmt("t1_b", a.id);
+  const c = cmt("t1_c", b.id);
+  const lemmy: LoadMoreRef = {
+    kind: "lemmy-subtree",
+    parentId: 1,
+    depth: 1,
+    missingCount: 5,
+  };
+
+  it("Lemmy: goes unless the answer says there's more", () => {
+    const shown = shownAs(having(a, lemmy));
+    // Fewer came than were counted: the others are removed.
+    expect(filledRows([a, b], shown)).toEqual([a.id]);
+    expect(
+      filledRows([having(a, { ...lemmy, missingCount: 4 }), b], shown),
+    ).toEqual([]);
+    // It had no row, or isn't on screen.
+    expect(filledRows([a, b], shownAs(a))).toEqual([]);
+    expect(filledRows([a, b], shownAs())).toEqual([]);
+  });
+
+  it("Reddit's JSON sends one reply and keeps quiet about the others", () => {
+    const named = (...childIds: string[]): LoadMoreRef => ({
+      kind: "reddit",
+      childIds,
+      depth: 1,
+    });
+    // b was asked for, and brought its own reply c.
+    expect(filledRows([a, b, c], shownAs(having(a, named("b", "x"))))).toEqual(
+      [],
+    );
+    expect(filledRows([a, b, c], shownAs(having(a, named("b"))))).toEqual([
+      a.id,
+    ]);
+    // "Continue this thread" names none.
+    expect(filledRows([a, b], shownAs(having(a, named())))).toEqual([]);
+  });
+
+  it("a row that only counts goes once as many new ones came", () => {
+    const counted = (missingCount: number): LoadMoreRef => ({
+      kind: "reddit-gql",
+      cursor: "x",
+      missingCount,
+      depth: 1,
+    });
+    const answer = [a, b, c];
+    expect(filledRows(answer, shownAs(having(a, counted(3))))).toEqual([]);
+    expect(filledRows(answer, shownAs(having(a, counted(2))))).toEqual([a.id]);
+    // b was there already: one is still to come.
+    expect(filledRows(answer, shownAs(having(a, counted(2)), b))).toEqual([]);
+    expect(filledRows(answer, shownAs(having(a, counted(0))))).toEqual([]);
   });
 });

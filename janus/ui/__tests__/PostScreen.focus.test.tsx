@@ -121,6 +121,10 @@ function open(getComments: jest.Mock, focus: Comment) {
   const view = render(ui({ focusCommentId: focus.id }));
   show = (params) => view.rerender(ui(params));
 }
+const rows = () =>
+  list().props.data.map(
+    (r: any) => `${r.loadMore ? "more of " : ""}${r.comment.body.text}`,
+  );
 const singles = (getComments: jest.Mock) =>
   getComments.mock.calls.filter(([, o]) => o.parentId);
 const landedOn = (text: string) =>
@@ -166,14 +170,8 @@ describe("a comment it doesn't have", () => {
     const get = source(busy, () => [at("1"), at("1.2"), at("1.2.3")]);
     open(get, at("3"));
     await landedOn("c3");
-    expect(list().props.data.map((r: any) => r.comment.body.text)).toEqual([
-      "c1",
-      "c2",
-      "c3",
-      "c1", // "load more", still there
-      "c5",
-      "c5",
-    ]);
+    // All of c1's replies came along, so its "load more" is gone; c5's isn't.
+    expect(rows()).toEqual(["c1", "c2", "c3", "c5", "more of c5"]);
     expect(screen.queryByTestId("conversation-bar")).toBeNull();
     expect(singles(get)).toHaveLength(1);
 
@@ -182,6 +180,44 @@ describe("a comment it doesn't have", () => {
     get.mockImplementation(async () => ({ items: [at("5"), at("5.6")] }));
     show({ focusCommentId: at("5.6").id });
     await landedOn("c6");
+  });
+
+  it('a "load more" stays while the answer says there is more', async () => {
+    open(
+      source(busy, () => [at("1", true), at("1.2"), at("1.2.3")]),
+      at("3"),
+    );
+    await landedOn("c3");
+    expect(rows()).toEqual([
+      "c1",
+      "c2",
+      "c3",
+      "more of c1",
+      "c5",
+      "more of c5",
+    ]);
+  });
+
+  it('shown alone: what it brought leaves no "load more" in the full thread', async () => {
+    // Pulled down while it's looked for; c7 is on the first page by then, but
+    // the conversation is in first.
+    const answers: ((items: Comment[]) => void)[] = [];
+    let calls = 0;
+    open(
+      jest.fn(() =>
+        calls++ === 0
+          ? Promise.resolve({ items: busy })
+          : new Promise((r) => answers.push((items) => r({ items }))),
+      ),
+      at("9"),
+    );
+    await screen.findByText("Finding that comment…");
+    await act(async () => list().props.refreshControl.props.onRefresh());
+    await act(async () => answers[0]([at("7"), at("7.8"), at("7.8.9")]));
+    await act(async () => answers[1]([at("7", true), at("1", true)]));
+    await landedOn("c9");
+    fireEvent.press(screen.getByLabelText("Show full thread"));
+    expect(rows()).toEqual(["c7", "c8", "c9", "c1", "more of c1"]);
   });
 
   it("past its first page: shown as one conversation, with a way to the full thread", async () => {

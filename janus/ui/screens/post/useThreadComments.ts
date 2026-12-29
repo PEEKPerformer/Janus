@@ -6,6 +6,7 @@ import type { Page } from "../../../core/pagination";
 import { NotFoundError } from "../../../core/errors";
 import {
   buildCommentTree,
+  filledRows,
   flattenVisible,
   keepSameRows,
   loadMoreKey,
@@ -146,6 +147,19 @@ export function useThreadComments({
     [addComments],
   );
 
+  // Load-more rows already expanded (hides the row), by loadMoreKey: a
+  // comment's replies under its id, the rest of its level under `<id>#more`,
+  // so the two rows never share a state.
+  const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
+  /** `answer` joins `shown`: rows it leaves with nothing behind them go. */
+  const hideFilled = useCallback(
+    (answer: Comment[], shown: ReadonlyMap<string, Comment>) => {
+      const filled = filledRows(answer, shown);
+      if (filled.length) setLoadedMore((prev) => new Set([...prev, ...filled]));
+    },
+    [],
+  );
+
   const fetched = comments.data?.items;
   const [live, setLive] = useState(false);
   // Ids on screen, for live-mode diffing — computed once per data change, not
@@ -173,8 +187,15 @@ export function useThreadComments({
   } | null>(null);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
-  const knownRef = useRef(knownIds);
-  knownRef.current = knownIds;
+  // The thread's own comments by id, also while a conversation is up instead.
+  const threadById = useRef<() => Map<string, Comment>>(() => new Map());
+  threadById.current = () =>
+    new Map(
+      mergeComments(liveComments ?? fetched ?? [], extraComments).map((c) => [
+        c.id,
+        c,
+      ]),
+    );
   /**
    * Bring in a comment the loaded thread doesn't have. When it answers one
    * that is on screen it joins the thread there. In a busy thread its root is
@@ -191,25 +212,28 @@ export function useThreadComments({
       if (!items.some((c) => c.id === id)) throw new NotFoundError();
       // Refreshed after "Show full thread": it's not what's on screen now.
       if (again && conversationRef.current?.id !== id) return "joined";
-      const known = knownRef.current;
+      const known = threadById.current();
       const joins =
         !conversationRef.current &&
         items.some(
           (c) => known.has(c.id) || (c.parentId && known.has(c.parentId)),
         );
-      if (joins) addComments(items);
-      else setConversation({ id, items });
+      if (joins) {
+        addComments(items);
+        hideFilled(items, known);
+      } else setConversation({ id, items });
       return joins ? "joined" : "alone";
     },
-    [adapter, post.id, effectiveSort, addComments],
+    [adapter, post.id, effectiveSort, addComments, hideFilled],
   );
   /** Back to the thread. What the conversation had stays in it. */
   const closeConversation = useCallback(() => {
     const open = conversationRef.current;
     if (!open) return;
     addComments(open.items);
+    hideFilled(open.items, threadById.current());
     setConversation(null);
-  }, [addComments]);
+  }, [addComments, hideFilled]);
 
   const baseComments = conversation?.items ?? liveComments ?? fetched;
   // Local extras (your posted replies, load-more pages) drop out once the
@@ -273,11 +297,8 @@ export function useThreadComments({
     });
   }, []);
 
-  // Load-more rows already expanded (hides the row), being fetched (spinner)
-  // and failed (retry), by loadMoreKey: a comment's replies under its id,
-  // the rest of its level under `<id>#more`, so the two rows never share a
-  // state.
-  const [loadedMore, setLoadedMore] = useState<Set<JanusId>>(new Set());
+  // Load-more rows being fetched (spinner) and failed (retry), by key, as in
+  // loadedMore.
   const [loadingMore, setLoadingMore] = useState<Set<JanusId>>(new Set());
   const [failedMore, setFailedMore] = useState<Set<JanusId>>(new Set());
   const busyRef = useRef(new Set<JanusId>());
@@ -301,16 +322,13 @@ export function useThreadComments({
       try {
         const more = await adapter.loadMoreComments(post.id, ref);
         // Lemmy and Reddit's app API answer with the whole subtree, comments
-        // already on screen included. One of those that came back complete
-        // has nothing left behind its own row.
+        // already on screen included.
         const shown = byIdRef.current;
-        const complete = more
-          .filter((c) => !c.loadMore && shown.get(c.id)?.loadMore)
-          .map((c) => c.id);
         const fresh = more.filter((c) => !shown.has(c.id));
         beforeInsertRef.current?.();
         addComments(fresh);
-        setLoadedMore((prev) => new Set([...prev, key, ...complete]));
+        setLoadedMore((prev) => toggled(prev, key, true));
+        hideFilled(more, shown);
         return fresh;
       } catch {
         setFailedMore((prev) => toggled(prev, key, true));
@@ -320,7 +338,7 @@ export function useThreadComments({
         setLoadingMore((prev) => toggled(prev, key, false));
       }
     },
-    [adapter, post.id, addComments],
+    [adapter, post.id, addComments, hideFilled],
   );
 
   const rowsRef = useRef<VisibleComment[]>([]);
