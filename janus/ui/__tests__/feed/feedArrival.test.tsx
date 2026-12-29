@@ -36,7 +36,10 @@ const body = (loading: boolean, viewMode = "list") => (
         entries: loading ? [] : [{ post }],
         galleryPosts: [],
         effectivePost: (p: unknown) => p,
-        adapterForEntity: () => ({ account: { isGuest: true } }),
+        adapterForEntity: () => ({
+          account: { isGuest: true },
+          capabilities: {},
+        }),
         allowDownvote: () => true,
         aiFeedVerdicts: new Map(),
         isAiPending: () => false,

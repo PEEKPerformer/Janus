@@ -36,7 +36,7 @@ const show = () =>
           entries,
           galleryPosts: [],
           effectivePost: (p: unknown) => p,
-          adapterForEntity: () => ({ account: { isGuest } }),
+          adapterForEntity: () => ({ account: { isGuest }, capabilities: {} }),
           allowDownvote: () => true,
           aiFeedVerdicts: new Map(),
           isAiPending: () => false,

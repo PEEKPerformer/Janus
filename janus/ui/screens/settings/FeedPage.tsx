@@ -60,8 +60,8 @@ export function confirmClearSeen(onDone?: () => void): void {
 export function FeedPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   // Guests have no subscriptions: say what "Subscribed" does for them.
-  const { accounts } = useAdapters();
-  const guest = accounts.length === 0;
+  const { manager } = useAdapters();
+  const guest = manager.signedInAdapters().length === 0;
   useViewerPostsVersion();
   const hiddenPosts = hiddenPostCount();
   return (

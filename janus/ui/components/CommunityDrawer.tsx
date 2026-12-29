@@ -770,7 +770,9 @@ function CommunityDrawerImpl({
     [chips, effectiveOrigin],
   );
 
-  const isGuest = accounts.length === 0;
+  // Nothing followed, so no Subscribed feed. A Hacker News account alone
+  // doesn't change that: it only votes and replies.
+  const isGuest = manager.signedInAdapters().length === 0;
   // Local is a Lemmy-only listing: hide it with no Lemmy in the pool, or while
   // the source scope is Reddit (it would silently fall back to All — D15).
   const hasLemmy = lemmyAdapters.length > 0 && feedScope !== "reddit";

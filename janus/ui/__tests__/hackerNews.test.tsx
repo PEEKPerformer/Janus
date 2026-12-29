@@ -693,6 +693,25 @@ describe("signed in to Hacker News", () => {
       hnId("user", "demo_reader"),
     );
     expect(manager.signedInAdapters()).not.toContain(me);
+    const drawer = mount(
+      <CommunityDrawer
+        open
+        onOpenChange={jest.fn()}
+        groups={[]}
+        currentMode="all"
+        currentCommunityId={undefined}
+        hasActiveSelection
+        onSelectScope={jest.fn()}
+        onSelectGroup={jest.fn()}
+        onSelectCommunity={jest.fn()}
+        onSelectFavorite={jest.fn()}
+      />,
+      { adapter: me },
+    );
+    expect(await screen.findByText("demo_reader")).toBeTruthy();
+    expect(screen.getByText("Sign in to see your Home feed")).toBeTruthy();
+    expect(screen.queryByText("Subscribed")).toBeNull();
+    drawer.unmount();
     mount(feed(await section("top")), { adapter: me });
     await screen.findByText(TOP);
     expect(screen.queryByLabelText(/^Follow/)).toBeNull();
