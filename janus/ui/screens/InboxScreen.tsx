@@ -45,6 +45,7 @@ import { relativeTime, spokenRelativeTime } from "../format";
 import { a11yActionProps, announce } from "../a11y";
 import { onInboxPoll } from "../inboxLive";
 import type { PollResult } from "../../app/notify/poller";
+import { getNotifyPrefs } from "../../app/notify/prefs";
 import { spokenExcerpt, spokenSource } from "../spokenExcerpt";
 import { notificationTarget } from "../inboxTarget";
 import { queuedReplyMessage, sendReply } from "../sendReply";
@@ -120,6 +121,12 @@ function inView(n: Notification, filter: Filter): boolean {
   if (filter === "replies")
     return n.kind === "commentReply" || n.kind === "postReply";
   return true;
+}
+
+/** "1 new reply", "3 new replies". */
+function countOf(n: number, what: "notification" | "reply" | "mention") {
+  const many = what === "reply" ? "replies" : `${what}s`;
+  return `${n} new ${n === 1 ? what : many}`;
 }
 
 /** Plain-language verb phrase per kind (W21) — never the internal enum name. */
@@ -339,23 +346,40 @@ export function InboxScreen({ navigation }: Props) {
       ),
     ).filter((n) => !n.read);
     // Under a thread it only keeps up; the poller's toast does the telling.
-    if (news.length === 0 || navigation.isFocused?.() === false) return;
+    if (navigation.isFocused?.() === false) return;
     const showTop = () =>
       listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
-    const message = `${news.length} new ${
-      news.length === 1 ? "notification" : "notifications"
-    }`;
     // The list holds its place as rows land above it. At the top that would
     // hide them; further down it's what you want, with a way up.
-    if (scrollY.current < NEAR_TOP) {
-      announce(message);
+    const atTop = scrollY.current < NEAR_TOP;
+    if (news.length > 0 && atTop) {
+      announce(countOf(news.length, "notification"));
       requestAnimationFrame(showTop);
-    } else
-      showToast({
-        message,
-        icon: "notifications-outline",
-        action: { label: "Show", onPress: showTop },
-      });
+    }
+    // On Mentions, a new reply isn't in the list, and the poller leaves
+    // telling you about it to this screen.
+    const elsewhere = getNotifyPrefs().inAppBanners
+      ? r.fresh.filter((f) => f.kind !== "messages" && !inView(f.item, filter))
+      : [];
+    const above = atTop ? 0 : news.length;
+    if (above + elsewhere.length === 0) return;
+    showToast({
+      message:
+        above > 0
+          ? countOf(above + elsewhere.length, "notification")
+          : countOf(
+              elsewhere.length,
+              elsewhere[0].kind === "mentions" ? "mention" : "reply",
+            ),
+      icon: "notifications-outline",
+      action: {
+        label: "Show",
+        onPress: () => {
+          if (elsewhere.length > 0) setFilter("all");
+          requestAnimationFrame(showTop);
+        },
+      },
+    });
   };
   const onPolledRef = useRef(onPolled);
   onPolledRef.current = onPolled;

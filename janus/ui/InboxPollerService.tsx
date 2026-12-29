@@ -64,8 +64,9 @@ const INBOX_ROUTES = new Set(["Inbox", "Messages", "MessageThread"]);
 /**
  * Pure: which new items the screen in front doesn't show by itself. Each list
  * catches up on a poll (inboxLive's onInboxPoll), so a toast would only repeat
- * it: Notifications has replies and mentions, Messages has messages, and a
- * conversation has that one person's.
+ * it: Notifications has replies and mentions (and says so itself when they
+ * aren't on the tab it shows), Messages has messages, and a conversation has
+ * that one person's.
  */
 export function offScreen(
   fresh: readonly FreshItem[],

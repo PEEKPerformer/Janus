@@ -186,6 +186,58 @@ it("an open inbox takes what the poller found, without asking again", async () =
   expect(getInbox).toHaveBeenCalledTimes(1);
 });
 
+it("an open tab that doesn't list a new one says so, with a way to it", async () => {
+  const reply = note("2", "commentReply");
+  const adapters = makeAdapters({
+    lemmy: {
+      ...me,
+      getInbox: async (view: string) => ({
+        items: view === "activity" ? [reply] : [],
+      }),
+    } as object,
+  });
+  renderWithAdapters(
+    <ToastProvider>
+      <InboxScreen
+        navigation={mockNavigation as any}
+        route={mockRoute(undefined) as any}
+      />
+    </ToastProvider>,
+    { adapters },
+  );
+  await settle();
+  const polled = (item: Notification, kind: FreshItem["kind"]) => ({
+    ...poll([item]),
+    fresh: [
+      {
+        accountId: me.account.id,
+        accountLabel: "me@lemmy.world",
+        kind,
+        item,
+      },
+    ],
+  });
+  fireEvent.press(screen.getByLabelText("Replies"));
+  await settle();
+  // This tab lists it.
+  await act(async () => publishPoll(polled(reply, "replies")));
+  expect(screen.getByText("text 2")).toBeTruthy();
+  expect(screen.queryByText("1 new reply")).toBeNull();
+
+  fireEvent.press(screen.getByLabelText("Mentions"));
+  await settle();
+  // The poller's own toast has this one.
+  await act(async () =>
+    publishPoll(polled(note("3", "privateMessage"), "messages")),
+  );
+  expect(screen.queryByText("Show")).toBeNull();
+  await act(async () => publishPoll(polled(reply, "replies")));
+  expect(screen.queryByText("text 2")).toBeNull();
+  expect(screen.getByText("1 new reply")).toBeTruthy();
+  await act(async () => fireEvent.press(screen.getByText("Show")));
+  expect(screen.getByText("text 2")).toBeTruthy();
+});
+
 it("what you read stays read on disk when a poll brings someone else's", async () => {
   const redditId = buildId({
     source: "reddit",
