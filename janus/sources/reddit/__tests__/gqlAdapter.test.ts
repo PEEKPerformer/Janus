@@ -1165,7 +1165,7 @@ describe("every write has its routes", () => {
       flairId: "tmpl",
     });
     expect(post.id).toBe(rid("post", "t3_1zzzzz"));
-    expect(r.gqlCalls()[0].vars.input.flair).toEqual({ templateId: "tmpl" });
+    expect(r.gqlCalls()[0].vars.input.flair).toEqual({ id: "tmpl" });
     expect(r.events).toContainEqual(
       expect.objectContaining({
         op: "write:submit",

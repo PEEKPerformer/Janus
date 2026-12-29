@@ -2401,9 +2401,8 @@ export class RedditAdapter implements SourceAdapter {
     });
     if (fullname) {
       const post = await this.getPost(rid("post", fullname));
-      // Reddit's app takes the flair as `templateId` (Hydra's, in
-      // production); Amqx sends `id`. A post that came back without the
-      // chosen flair says the key is wrong.
+      // A post that came back without the flair it was sent with says the
+      // app API reads that input another way now.
       if (viaGql && input.flairId && !post.flair)
         this.reportGql(
           {

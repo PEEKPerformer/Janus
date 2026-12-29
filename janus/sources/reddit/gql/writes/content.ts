@@ -193,9 +193,9 @@ export async function gqlSubmitPost(
         isClubContent: false,
         postSet: {},
         correlationId: uuid4(),
-        // Hydra's key (production); Amqx sends `id`, which Reddit would
-        // pass on and ignore.
-        ...(input.flairId && { flair: { templateId: input.flairId } }),
+        // `id`, as Hydra and Amqx send it. `templateId` (the key the other
+        // flair input takes) gets the whole post refused as INVALID_INPUT.
+        ...(input.flairId && { flair: { id: input.flairId } }),
         ...body,
       },
     });

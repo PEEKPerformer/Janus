@@ -456,7 +456,7 @@ describe("gqlSubmitPost", () => {
       sent({
         isSpoiler: true,
         isNsfw: true,
-        flair: { templateId: "abc-123" },
+        flair: { id: "abc-123" },
         link: { url: "https://example.com/a" },
       }),
       sent({
