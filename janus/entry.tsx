@@ -12,10 +12,12 @@ import { JanusRoot } from "./ui/JanusApp";
 import { AccountManager } from "./app/AccountManager";
 import { createRedditAdapter, redditBudget } from "./sources/reddit";
 import { createLemmyAdapter, DEFAULT_LEMMY_INSTANCE } from "./sources/lemmy";
+import { createHnAdapter } from "./sources/hn";
 import RedditCookies from "./sources/reddit/RedditCookies";
 import {
   createDemoRedditAdapter,
   createDemoLemmyAdapter,
+  createDemoHnAdapter,
   demoRedditAccounts,
   demoRedditJar,
   seedDemoState,
@@ -27,6 +29,7 @@ import {
   track,
 } from "./app/analytics";
 import { NotAuthenticatedError, type RateLimitInfo } from "./core/errors";
+import type { SourceKind } from "./core/ids";
 import { maybeReportAiLensJudged } from "./app/aiLensDailyReport";
 import { onForeground } from "./app/foregroundClock";
 import { migrateAiLensPolicy } from "./app/aiLensPolicy";
@@ -65,7 +68,7 @@ if (!DEMO) {
 
 // Did a source rate-limit us, for how long, and did it say how long?
 const reportRateLimit =
-  (source: "reddit" | "lemmy") =>
+  (source: SourceKind) =>
   (i: RateLimitInfo): void =>
     track("rate_limited", {
       source,
@@ -119,14 +122,15 @@ const redditBrowserBridge: RedditBrowserBridge = {
   csrfToken: () => activeBrowser().then(() => browserCsrfToken()),
 };
 
-// One manager owns every adapter: the single Reddit adapter plus one per Lemmy
-// instance the user logs into or browses. init() (run inside JanusRoot) restores
+// One manager owns every adapter: the single Reddit adapter, one per Lemmy
+// instance the user logs into or browses, and Hacker News (read-only). init() (run inside JanusRoot) restores
 // all stored accounts on launch.
 const manager = new AccountManager({
   factories: DEMO
     ? {
         createReddit: () => createDemoRedditAdapter(),
         createLemmy: (instance) => createDemoLemmyAdapter(instance),
+        createHn: () => createDemoHnAdapter(),
       }
     : {
         createReddit: () =>
@@ -142,6 +146,8 @@ const manager = new AccountManager({
           createLemmyAdapter(instance, jwt, {
             onRateLimited: reportRateLimit("lemmy"),
           }),
+        createHn: () =>
+          createHnAdapter({ onRateLimited: reportRateLimit("hn") }),
       },
   // Demo: the fixtures' instance, so the signed-in demo Lemmy account and
   // the posts it serves agree (one account, no duplicate communities).

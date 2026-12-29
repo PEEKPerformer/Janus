@@ -1,0 +1,478 @@
+/**
+ * Hacker News in the UI: read-only, out of sight when it's switched off, and
+ * never the reason another source's feed doesn't load. Served by demo mode's
+ * adapter, which is the real one over invented answers.
+ */
+import React from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
+import { StackActions } from "@react-navigation/native";
+
+import { AdapterProvider, useAdapters } from "../AdapterContext";
+import { SettingsProvider } from "../SettingsContext";
+import { ToastProvider } from "../components/Toast";
+import { SourcePill } from "../components/SourcePill";
+import { moreLabel } from "../components/LoadMoreRow";
+import { FeedScreen } from "../screens/FeedScreen";
+import { PostScreen } from "../screens/PostScreen";
+import { ProfileScreen } from "../screens/ProfileScreen";
+import { SearchScreen } from "../screens/SearchScreen";
+import { discussionsSubtitle } from "../screens/MergedDiscussionScreen";
+import { communityShareUrl } from "../screens/feed/constants";
+import {
+  buildFeedMoreItems,
+  communityMuteIdsFor,
+  type MoreMenuInput,
+} from "../screens/feed/moreMenu";
+import { deriveFeedLabels } from "../screens/feed/feedLabels";
+import { FEED_ROUTE_CAPS } from "../screens/feed/feedRoute";
+import { readOnlySwipe } from "../screens/post/readOnly";
+import { DeepLinkHandler } from "../DeepLinkHandler";
+import { listingFor } from "../feedSources";
+import { createGroupFeed } from "../groupFeed";
+import { commentShareUrl, openLink, postShareUrl } from "../links";
+import { describeMute } from "../postFilters";
+import { useCommunitySearch } from "../useCommunitySearch";
+import { useHnDiscussion } from "../useHnDiscussion";
+import { AccountManager } from "../../app/AccountManager";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
+import { createDemoHnAdapter } from "../../sources/demo/hn";
+import { hnId } from "../../sources/hn";
+import { mapLemmyPost } from "../../sources/lemmy/mappers";
+import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
+import { NetworkError } from "../../core/errors";
+import type { SourceAdapter } from "../../core/adapter";
+import type { Community, Post } from "../../core/model";
+import { makeAdapters, mockNavigation, mockRoute } from "./testUtils";
+
+const TOP =
+  "Janus: the Roman god of doorways, and of reading two sites at once";
+const ASK = "Ask HN: What small tool do you miss when it's not there?";
+
+const lemmyPost = mapLemmyPost(lemmyListFixture.posts[0], "lemmy.world");
+const lemmyFeed = async () => ({ items: [lemmyPost], nextCursor: undefined });
+
+const hn = createDemoHnAdapter();
+const section = (id: string): Promise<Community> =>
+  hn.getCommunity(hnId("community", id));
+const topPost = async (): Promise<Post> =>
+  (await hn.getFeed({ communityId: hnId("community", "top") }, {})).items[0];
+
+function mount(
+  ui: React.ReactElement,
+  {
+    settings = {},
+    reddit = {},
+    lemmy = {},
+    adapter = hn,
+  }: {
+    settings?: Partial<JanusSettings>;
+    reddit?: Partial<SourceAdapter>;
+    lemmy?: Partial<SourceAdapter>;
+    adapter?: SourceAdapter;
+  } = {},
+) {
+  return render(
+    <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+      <AdapterProvider
+        adapters={{ ...makeAdapters({ reddit, lemmy }), hn: adapter }}
+        initialScope="all"
+      >
+        <ToastProvider>{ui}</ToastProvider>
+      </AdapterProvider>
+    </SettingsProvider>,
+  );
+}
+
+const feed = (community?: Community) => (
+  <FeedScreen
+    navigation={mockNavigation as never}
+    route={
+      (community
+        ? { key: "c", name: "Community", params: { community } }
+        : mockRoute(undefined)) as never
+    }
+  />
+);
+
+describe("the merged feed", () => {
+  it("has the front page in it only when asked", async () => {
+    const view = mount(feed(), { lemmy: { getFeed: lemmyFeed } });
+    expect(await screen.findByText(lemmyPost.title)).toBeTruthy();
+    expect(screen.queryByText(TOP)).toBeNull();
+    view.unmount();
+
+    mount(feed(), {
+      lemmy: { getFeed: lemmyFeed },
+      settings: { hackerNewsInAll: true },
+    });
+    expect(await screen.findByText(TOP)).toBeTruthy();
+    expect(screen.getByText(lemmyPost.title)).toBeTruthy();
+    expect(screen.getByText("Lemmy + HN")).toBeTruthy();
+  });
+
+  it("is off when Hacker News is, whatever the second switch says", async () => {
+    mount(feed(), {
+      lemmy: { getFeed: lemmyFeed },
+      settings: { hackerNews: false, hackerNewsInAll: true },
+    });
+    expect(await screen.findByText(lemmyPost.title)).toBeTruthy();
+    expect(screen.queryByText(TOP)).toBeNull();
+  });
+
+  it("goes on without it when it fails, and says so", async () => {
+    const down = createDemoHnAdapter();
+    down.getFeed = async () => {
+      throw new NetworkError("Couldn't reach Hacker News.");
+    };
+    mount(feed(), {
+      lemmy: { getFeed: lemmyFeed },
+      settings: { hackerNewsInAll: true },
+      adapter: down,
+    });
+    expect(await screen.findByText(lemmyPost.title)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Hacker News isn't responding. Showing Lemmy only.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("joins Subscribed and All, but has nothing local", () => {
+    expect(listingFor("hn", "subscribed")).toBe("front");
+    expect(listingFor("hn", "all")).toBe("front");
+    expect(listingFor("hn", "local")).toBeNull();
+  });
+});
+
+describe("a section", () => {
+  it("opens as a feed with one order, and nothing to join or post to", async () => {
+    // Signed in to Lemmy, so there would be a compose button.
+    const lemmy = makeAdapters().lemmy;
+    mount(feed(await section("ask")), {
+      lemmy: { account: { ...lemmy.account, isGuest: false } },
+    });
+    expect(await screen.findByText(ASK)).toBeTruthy();
+    expect(screen.getByText("Ask HN")).toBeTruthy();
+    const header = screen.getByTestId("feed-header");
+    expect(within(header).getByText("Hacker News")).toBeTruthy();
+    expect(screen.queryByTestId("feed-sort")).toBeNull();
+    expect(screen.queryByTestId("feed-follow")).toBeNull();
+    expect(screen.queryByLabelText(/New post|Compose/)).toBeNull();
+  });
+
+  it("the front page is titled by the site's name", async () => {
+    const labels = deriveFeedLabels({
+      community: await section("top"),
+      communityAdapter: hn,
+      multi: null,
+      group: null,
+      effectiveMode: "all",
+      mixed: false,
+      multiOrigin: false,
+      activePool: [],
+      feedScope: "all",
+    });
+    expect(labels).toMatchObject({
+      targetLabel: "Hacker News",
+      headerSubtitle: "Front page",
+      sourceLabel: "Hacker News",
+    });
+  });
+
+  it("its menu has no About and no Mute, but can undo a mute of the site", async () => {
+    const ask = await section("ask");
+    const filters = {
+      ...DEFAULT_SETTINGS.filters,
+      // From the menu of a card in the merged feed.
+      mutedCommunities: [hnId("community", "top")],
+    };
+    const labels = (communityMuteIds: MoreMenuInput["communityMuteIds"]) =>
+      buildFeedMoreItems({
+        caps: FEED_ROUTE_CAPS.community,
+        community: ask,
+        communityAdapter: hn,
+        targetLabel: "Ask HN",
+        reddit: makeAdapters().reddit,
+        communityMuteIds,
+      } as unknown as MoreMenuInput).map((i) => i.label);
+    expect(labels([])).toContain("Share");
+    expect(labels([])).not.toContain("About");
+    expect(labels([]).some((l) => l.startsWith("Mute"))).toBe(false);
+    expect(labels(communityMuteIdsFor(filters, ask))).toContain(
+      "Unmute Ask HN",
+    );
+  });
+
+  it("can be a member of a custom feed", async () => {
+    const { reddit, lemmy } = makeAdapters();
+    const manager = AccountManager.fromAdapters({ reddit, lemmy, hn });
+    const page = await createGroupFeed(
+      manager,
+      [{ source: "hn", name: "ask" }],
+      { sort: "top", timeWindow: "week" },
+    )({});
+    expect(page.items.map((p) => p.title)).toEqual([ASK]);
+  });
+});
+
+describe("a thread", () => {
+  const thread = (post: Post) => (
+    <PostScreen
+      navigation={mockNavigation as never}
+      route={mockRoute({ post }) as never}
+    />
+  );
+
+  it("shows its comments, and no way to vote or reply to one", async () => {
+    mount(thread(await topPost()), {
+      settings: { showCommentActionBar: true },
+    });
+    expect(await screen.findByText(/it was a pun about portals/)).toBeTruthy();
+    expect(screen.queryByLabelText(/upvote/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Reply to/)).toBeNull();
+    // A comment's points are nobody's business there, so not "↑ •" either.
+    expect(screen.queryByText(/^↑ •/)).toBeNull();
+    expect(screen.getByText("↑ 512")).toBeTruthy();
+  });
+
+  it("never asks you to sign in to it", async () => {
+    let request: ReturnType<typeof useAdapters> | undefined;
+    const Probe = () => {
+      request = useAdapters();
+      return null;
+    };
+    const [job] = (
+      await hn.getFeed({ communityId: hnId("community", "jobs") }, {})
+    ).items;
+    mount(
+      <>
+        {thread(job)}
+        <Probe />
+      </>,
+    );
+    expect(
+      await screen.findByText("Job ads don't take comments."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Sign in")).toBeNull();
+    act(() => request!.requestLogin("hn"));
+    expect(request!.loginSource).toBeNull();
+  });
+
+  it("keeps the comment swipes that send nothing", () => {
+    expect(
+      readOnlySwipe({
+        rightShort: "upvote",
+        rightLong: "collapse",
+        leftShort: "reply",
+        leftLong: "collapseThread",
+      }),
+    ).toEqual({
+      rightShort: "none",
+      rightLong: "collapse",
+      leftShort: "none",
+      leftLong: "collapseThread",
+    });
+  });
+});
+
+it("a profile has one karma, no points on comments, and no way to write", async () => {
+  mount(
+    <ProfileScreen
+      navigation={mockNavigation as never}
+      route={
+        mockRoute({
+          userId: hnId("user", "numismatist"),
+          source: "hn",
+          handle: "numismatist",
+        }) as never
+      }
+    />,
+  );
+  expect(await screen.findByText("8.4k karma")).toBeTruthy();
+  expect(await screen.findByText(/Nero put the closed doors/)).toBeTruthy();
+  // The post's own points are there; the comment has none to show.
+  expect(screen.queryByText("0")).toBeNull();
+  expect(screen.queryByLabelText("Message numismatist")).toBeNull();
+  expect(screen.queryByLabelText("Block numismatist")).toBeNull();
+});
+
+describe("links to the site", () => {
+  const navRef = () => ({
+    isReady: () => true,
+    navigate: jest.fn(),
+    dispatch: jest.fn(),
+    getCurrentRoute: () => ({ key: "r1" }),
+    addListener: jest.fn(() => () => {}),
+  });
+
+  it("open the thread at the comment, the person and the section", async () => {
+    const nav = navRef();
+    // Switched off: hidden, but a link still belongs here.
+    mount(<DeepLinkHandler navRef={nav as never} />, {
+      settings: { hackerNews: false },
+    });
+    await act(async () => {});
+    const post = await topPost();
+    const { items } = await hn.getComments(post.id, {});
+    const reply = items.find((c) => c.depth === 1)!;
+    const open = (path: string) =>
+      openLink(`https://news.ycombinator.com/${path}`);
+
+    await expect(open(`item?id=${reply.id.split(":").pop()}`)).resolves.toBe(
+      true,
+    );
+    expect(nav.dispatch).toHaveBeenLastCalledWith(
+      StackActions.push("Post", { post, focusCommentId: reply.id }),
+    );
+    await open("user?id=numismatist");
+    expect(nav.dispatch).toHaveBeenLastCalledWith(
+      StackActions.push("Profile", {
+        userId: hnId("user", "numismatist"),
+        source: "hn",
+        handle: "numismatist",
+      }),
+    );
+    await open("show");
+    expect(nav.dispatch).toHaveBeenLastCalledWith(
+      StackActions.push("Community", { community: await section("show") }),
+    );
+  });
+
+  it("are what sharing gives", async () => {
+    const post = await topPost();
+    const [comment] = (await hn.getComments(post.id, {})).items;
+    const page = (id: string) =>
+      `https://news.ycombinator.com/item?id=${id.split(":").pop()}`;
+    expect(postShareUrl(post)).toBe(page(post.id));
+    expect(commentShareUrl(comment)).toBe(page(comment.id));
+    expect(communityShareUrl(await section("new"))).toBe(
+      "https://news.ycombinator.com/newest",
+    );
+  });
+});
+
+describe("search", () => {
+  const search = (
+    <SearchScreen
+      navigation={mockNavigation as never}
+      route={mockRoute(undefined) as never}
+    />
+  );
+  const others = {
+    reddit: { search: async () => ({ items: [] }) },
+    lemmy: { search: async () => ({ items: [lemmyPost] }) },
+  };
+  const type = (q: string) =>
+    fireEvent.changeText(screen.getByLabelText("Search"), q);
+
+  it("finds stories there, next to the others", async () => {
+    mount(search, others);
+    type("doorways");
+    expect(await screen.findByText(TOP, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(lemmyPost.title)).toBeTruthy();
+  });
+
+  it("leaves it out when it's switched off", async () => {
+    mount(search, { ...others, settings: { hackerNews: false } });
+    type("doorways");
+    expect(
+      await screen.findByText(lemmyPost.title, {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText(TOP)).toBeNull();
+  });
+
+  it("finds its sections, but not for picking where to post", async () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <AdapterProvider
+        adapters={{
+          ...makeAdapters({
+            reddit: { searchCommunities: async () => ({ items: [] }) },
+            lemmy: { searchCommunities: async () => ({ items: [] }) },
+          }),
+          hn,
+        }}
+      >
+        {children}
+      </AdapterProvider>
+    );
+    const run = (withHn: boolean) =>
+      renderHook(
+        () =>
+          useCommunitySearch("ask hn", {
+            debounceMs: 0,
+            hn: withHn ? hn : null,
+          }),
+        { wrapper },
+      ).result;
+    const found = run(true);
+    await waitFor(() => expect(found.current.resultsQuery).toBe("ask hn"));
+    expect(found.current.results.map((c) => c.handle)).toEqual(["Ask HN"]);
+    const picking = run(false);
+    await waitFor(() => expect(picking.current.resultsQuery).toBe("ask hn"));
+    expect(picking.current.results).toEqual([]);
+  });
+});
+
+describe("useHnDiscussion", () => {
+  const til: Post = {
+    ...lemmyPost,
+    id: "lemmy:lemmy.world:post:77" as Post["id"],
+    media: [],
+    externalLink: "https://en.wikipedia.org/wiki/Janus",
+  };
+  const run = (settings: Partial<JanusSettings>, adapter: SourceAdapter) =>
+    renderHook(() => useHnDiscussion(til), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+          <AdapterProvider adapters={{ ...makeAdapters(), hn: adapter }}>
+            {children}
+          </AdapterProvider>
+        </SettingsProvider>
+      ),
+    }).result;
+
+  it("asks nothing while switched off, then finds the thread", async () => {
+    const adapter = createDemoHnAdapter();
+    const asked = jest.spyOn(adapter, "findByUrl" as never);
+    const off = run({ hackerNews: false }, adapter);
+    await act(() => new Promise((r) => setTimeout(r, 900)));
+    expect(off.current).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
+
+    const on = run({}, createDemoHnAdapter());
+    await waitFor(() => expect(on.current?.title).toBe(TOP), {
+      timeout: 3000,
+    });
+    expect(on.current?.source).toBe("hn");
+  });
+});
+
+describe("what it's called", () => {
+  it("on a pill, in a mute, and next to other discussions", () => {
+    render(<SourcePill source="hn" instance="news.ycombinator.com" />);
+    expect(screen.getByText("HN")).toBeTruthy();
+    expect(describeMute(hnId("user", "pg"), undefined, "user").title).toBe(
+      "pg",
+    );
+    expect(
+      describeMute(hnId("community", "top"), "Hacker News", "community").title,
+    ).toBe("Hacker News");
+    const on = (...sources: string[]) =>
+      discussionsSubtitle(sources.map((source) => ({ source }) as Post));
+    expect(on("hn", "hn")).toBe("2 communities on Hacker News");
+    expect(on("hn", "lemmy", "reddit")).toBe(
+      "3 communities across Reddit, Lemmy and Hacker News",
+    );
+    expect(moreLabel({ kind: "hn", ids: [1, 2], depth: 1 })).toBe(
+      "Load 2 more replies",
+    );
+  });
+});
