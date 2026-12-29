@@ -141,7 +141,7 @@ describe("AccountManager.init", () => {
     expect(mgr.signedInAdapters()).toHaveLength(2);
   });
 
-  it("drops accounts whose secret is stale on restore", async () => {
+  it("signs out accounts whose secret is stale on restore", async () => {
     await upsertAccount(lemmyAccount("hexbear.net"));
     const { mgr } = makeManager("stale");
     await mgr.init();
@@ -152,7 +152,7 @@ describe("AccountManager.init", () => {
     expect(mgr.get("lemmy:hexbear.net")).toBeTruthy();
   });
 
-  it("drops accounts whose restore is rejected by the server (and their caches)", async () => {
+  it("signs out accounts the server rejects, and drops their caches", async () => {
     await upsertAccount(lemmyAccount("hexbear.net"));
     const sweep = jest.fn();
     const off = registerAccountCache({ removeForAccount: sweep });
@@ -161,7 +161,7 @@ describe("AccountManager.init", () => {
     await mgr.confirmSessions();
     off();
     expect(mgr.accounts()).toHaveLength(0);
-    expect(await loadAccounts()).toHaveLength(0);
+    expect(await loadAccounts()).toMatchObject([{ needsSignIn: true }]);
     expect(sweep).toHaveBeenCalledWith(lemmyAccount("hexbear.net").ref.id);
   });
 
@@ -177,6 +177,99 @@ describe("AccountManager.init", () => {
     expect(await loadAccounts()).toHaveLength(1);
     expect(sweep).not.toHaveBeenCalled();
   });
+});
+
+describe("a Lemmy session that's over", () => {
+  /** A launch, with the server asked about every session. */
+  const launch = async (server: Behavior) => {
+    const { mgr } = makeManager(server);
+    await mgr.init();
+    const asked = await mgr.confirmSessions();
+    return { mgr, ...asked, who: mgr.accounts().map((a) => a.instance) };
+  };
+  const stored = async () =>
+    (await loadAccounts()).map(({ needsSignIn, sessionRefused }) =>
+      sessionRefused ? "refused" : needsSignIn ? "lapsed" : "ok",
+    );
+  beforeEach(() => upsertAccount(lemmyAccount("hexbear.net")));
+
+  it("says whose it was, and asks once more at the next launch", async () => {
+    const first = await launch("rejected");
+    expect(first.mgr.lapsedLemmy("Hexbear.net")?.username).toBe("alice");
+    expect(await stored()).toEqual(["lapsed"]);
+
+    // The server was having a bad day: nothing to sign in to again.
+    const second = await launch("ok");
+    expect(second).toMatchObject({ changed: true, ended: [] });
+    expect(second.who).toEqual(["hexbear.net"]);
+    expect(second.mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+    expect(await stored()).toEqual(["ok"]);
+  });
+
+  it("a second no is final, and isn't announced again", async () => {
+    await launch("rejected");
+    const second = await launch("stale");
+    expect(second).toMatchObject({ changed: false, ended: [], who: [] });
+    expect(await stored()).toEqual(["refused"]);
+    const third = await launch("ok"); // not asked
+    expect(third.who).toEqual([]);
+    expect(third.mgr.lapsedLemmy("hexbear.net")?.username).toBe("alice");
+  });
+
+  it("offline at that launch, it's asked at the one after", async () => {
+    await launch("rejected");
+    expect((await launch("throw")).who).toEqual([]);
+    expect(await stored()).toEqual(["lapsed"]);
+    expect((await launch("ok")).who).toEqual(["hexbear.net"]);
+  });
+
+  it("signing in again clears it", async () => {
+    const { mgr } = await launch("rejected");
+    const alice = lemmyAccount("hexbear.net");
+    mgr.get("lemmy:hexbear.net")!.restoreOffline!(alice.secret, alice.ref);
+    await mgr.onLoginSuccess(alice.ref, alice.secret);
+    expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+    expect(await stored()).toEqual(["ok"]);
+    await mgr.logout(alice.ref);
+    expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+  });
+
+  it("can be forgotten, and goes with its instance", async () => {
+    await upsertAccount(lemmyAccount("lemmygrad.ml"));
+    const { mgr } = await launch("rejected");
+    await mgr.forgetLapsedLemmy("hexbear.net");
+    expect(mgr.lapsedLemmy("hexbear.net")).toBeUndefined();
+    await mgr.removeBrowseInstance("lemmygrad.ml");
+    expect(await loadAccounts()).toEqual([]);
+    const { mgr: next } = await launch("ok");
+    expect(next.get("lemmy:lemmygrad.ml")).toBeUndefined();
+  });
+
+  it("several ending at once are all remembered", async () => {
+    await upsertAccount(lemmyAccount("lemmygrad.ml"));
+    await upsertAccount(lemmyAccount("lemmy.world"));
+    await launch("rejected");
+    expect(await stored()).toEqual(["lapsed", "lapsed", "lapsed"]);
+  });
+});
+
+it("two accounts stored for one instance: the last one added signs in", async () => {
+  const bob = lemmyAccount("hexbear.net");
+  bob.ref = {
+    ...bob.ref,
+    id: accountId("lemmy", "hexbear.net", "bob"),
+    username: "bob",
+  };
+  await upsertAccount({ ...bob, addedAt: 2 });
+  await upsertAccount({ ...lemmyAccount("hexbear.net"), addedAt: 1 });
+  await upsertAccount({ ...lemmyAccount("lemmy.world"), addedAt: 0 });
+  const { mgr } = makeManager("throw"); // the stored names, unconfirmed
+  await mgr.init();
+  expect(mgr.accounts().map((a) => a.username + "@" + a.instance)).toEqual([
+    "bob@hexbear.net",
+    "alice@lemmy.world",
+  ]);
+  expect(await loadAccounts()).toHaveLength(2);
 });
 
 describe("adapterForEntity — routing by origin", () => {

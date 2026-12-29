@@ -38,14 +38,22 @@ export function QuickSwitchSheet({
   onOpenSettings?: () => void;
 }) {
   const t = useTheme();
-  const { redditAccounts, lemmyAdapters, lemmyInstance, changeLemmyInstance } =
-    useAdapters();
+  const {
+    manager,
+    redditAccounts,
+    lemmyAdapters,
+    lemmyInstance,
+    changeLemmyInstance,
+  } = useAdapters();
   const { switchTo } = useRedditSwitch();
   const [chooserOpen, setChooserOpen] = useState(false);
   // Work to run once this sheet has fully slid away (a second sheet / screen).
   const after = useRef<(() => void) | null>(null);
 
   const lemmyAccounts = lemmyAdapters.filter((a) => !a.account.isGuest);
+  const lapsed = lemmyAdapters.flatMap(
+    (a) => manager.lapsedLemmy(a.instance) ?? [],
+  );
 
   const closeThen = (fn: () => void) => {
     after.current = fn;
@@ -141,7 +149,27 @@ export function QuickSwitchSheet({
             accessory={<SourcePill source="lemmy" instance={a.instance} />}
           />
         ))}
-        {lemmyAccounts.length === 0 ? (
+        {lapsed.map((a) => (
+          <ListRow
+            key={a.id}
+            surface="none"
+            icon="planet"
+            iconTint={t.colors.lemmyText}
+            title={a.username}
+            subtitle="Session expired — tap to sign in again"
+            accessibilityLabel={`${a.username} on ${a.instance}, session expired`}
+            hint="Opens Lemmy sign-in"
+            accessory={<SourcePill source="lemmy" instance={a.instance} />}
+            onPress={() =>
+              closeThen(() => {
+                changeLemmyInstance(a.instance); // the login opens on this one
+                onAddAccount("lemmy");
+              })
+            }
+            testID={`lemmy-lapsed-${a.instance}`}
+          />
+        ))}
+        {lemmyAccounts.length + lapsed.length === 0 ? (
           <View style={{ paddingHorizontal: t.spacing.lg }}>
             <JText variant="small" tone="tertiary">
               No Lemmy account yet — you&apos;re browsing Lemmy as a guest.

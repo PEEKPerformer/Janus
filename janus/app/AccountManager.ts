@@ -6,11 +6,7 @@ import type {
 } from "../core/adapter";
 import type { RequestLease } from "../core/requestBudget";
 import type { SourceKind } from "../core/ids";
-import {
-  ForbiddenError,
-  NetworkError,
-  NotAuthenticatedError,
-} from "../core/errors";
+import { NetworkError, NotAuthenticatedError } from "../core/errors";
 import { LEMMY_USER_AGENT } from "../sources/lemmy/lemmy-adapter";
 import {
   SessionUnconfirmedError,
@@ -184,13 +180,13 @@ export interface AccountManagerOptions {
 /**
  * A Lemmy restore failure that means "this session is no longer valid" (the
  * server answered and refused it) — as opposed to "couldn't ask" (offline,
- * timeout, 5xx), which must never sign anyone out. Reddit has its own test,
- * isRedditSignedOut: there a 403 only says it closed another endpoint.
+ * timeout, 5xx), which must never sign anyone out. Nor does a bare 403: that
+ * is the bot wall in front of the instance, not Lemmy, which names its
+ * reason. Reddit has its own test, isRedditSignedOut.
  */
 export function isAuthRejection(e: unknown): boolean {
-  if (e instanceof NotAuthenticatedError || e instanceof ForbiddenError)
-    return true;
-  return e instanceof NetworkError && (e.status === 401 || e.status === 403);
+  if (e instanceof NotAuthenticatedError) return true;
+  return e instanceof NetworkError && e.status === 401;
 }
 
 export class AccountManager {
@@ -210,6 +206,12 @@ export class AccountManager {
    * login, home) promotes it.
    */
   private transient = new Set<AdapterKey>();
+
+  /**
+   * Lemmy accounts whose session is over, by instance: still stored, browsed
+   * as a guest until you sign in again. See {@link lapsedLemmy}.
+   */
+  private lapsed = new Map<string, AccountRef>();
 
   // --- Reddit accounts (many stored, one active) -----------------------------
   /** Stored Reddit accounts (with their secrets), in switcher order. */
@@ -335,7 +337,7 @@ export class AccountManager {
       }),
       loadBrowseInstances(),
     ]);
-    const stored = migrated.accounts;
+    const stored = await this.oneLemmyAccountEach(migrated.accounts);
     this.redditStored = redditAccountsOf(stored);
 
     const lemmyInstances = new Set<string>([
@@ -358,11 +360,49 @@ export class AccountManager {
     await Promise.all([
       ...stored
         .filter((acc) => acc.ref.source !== "reddit")
-        .map((acc) => this.launchAs(acc, () => this.restoreStored(acc))),
+        .map((acc) =>
+          acc.needsSignIn
+            ? this.holdLapsed(acc)
+            : this.launchAs(acc, () => this.restoreStored(acc)),
+        ),
       activeReddit
         ? this.launchAs(activeReddit, () => this.confirmReddit(activeReddit))
         : this.settleRedditGuest(),
     ]);
+  }
+
+  /**
+   * There is one adapter per Lemmy instance, so one account. Signing in as
+   * someone else without logging out used to leave both stored, and both then
+   * signed in to it: the token was one's and the name could be the other's.
+   * Keep the one added last, and forget the rest.
+   */
+  private async oneLemmyAccountEach(
+    accounts: StoredAccount[],
+  ): Promise<StoredAccount[]> {
+    const keep = new Map<string, StoredAccount>();
+    for (const acc of accounts) {
+      if (acc.ref.source !== "lemmy") continue;
+      const instance = acc.ref.instance.toLowerCase();
+      const other = keep.get(instance);
+      const later =
+        !other ||
+        (!!acc.needsSignIn === !!other.needsSignIn
+          ? (acc.addedAt ?? 0) >= (other.addedAt ?? 0)
+          : !acc.needsSignIn);
+      if (later) keep.set(instance, acc);
+    }
+    const extra = accounts.filter(
+      (a) =>
+        a.ref.source === "lemmy" &&
+        keep.get(a.ref.instance.toLowerCase()) !== a,
+    );
+    for (const { ref } of extra) {
+      await removeAccount(ref.id).catch(() => {});
+      invalidateAccountCaches(ref.id);
+      dropOutboxForAccount(ref.id);
+    }
+    return accounts.filter((a) => !extra.includes(a));
   }
 
   /**
@@ -552,16 +592,11 @@ export class AccountManager {
     try {
       if (this.onBeforeRestore) await this.onBeforeRestore(acc.ref);
       const account = await adapter.restore(acc.secret);
-      if (account.isGuest) {
-        await removeAccount(acc.ref.id); // secret was stale
-        invalidateAccountCaches(acc.ref.id);
-      }
+      if (account.isGuest) await this.endLemmySession(acc);
     } catch (e) {
       if (isAuthRejection(e)) {
-        // The server said no: the session is dead — sign out, forget its data.
         await adapter.logout().catch(() => {});
-        await removeAccount(acc.ref.id);
-        invalidateAccountCaches(acc.ref.id);
+        await this.endLemmySession(acc);
         return;
       }
       // Couldn't reach the server (an offline cold start — iOS evicted the
@@ -575,6 +610,65 @@ export class AccountManager {
         /* stays guest this session; the account is kept for next launch */
       }
     }
+  }
+
+  /**
+   * The server refused the stored session. What was read with it goes; the
+   * account stays listed, marked, so you can see who to sign in as. The token
+   * is kept as well: a server that is only having a bad day refuses good ones
+   * too, so the next launch asks once more ({@link holdLapsed}).
+   */
+  private async endLemmySession(acc: StoredAccount): Promise<void> {
+    const stored = await loadAccounts();
+    // Logged out while the server was being asked: nothing to remember.
+    if (!stored.some((a) => a.ref.id === acc.ref.id)) return;
+    this.lapsed.set(acc.ref.instance.toLowerCase(), acc.ref);
+    invalidateAccountCaches(acc.ref.id);
+    await updateAccount(acc.ref.id, { needsSignIn: true }).catch(() => {});
+  }
+
+  /**
+   * Launch with a session that was refused before: as a guest, and asking the
+   * server a second time behind the UI. A second no is final.
+   */
+  private async holdLapsed(acc: StoredAccount): Promise<void> {
+    const instance = acc.ref.instance.toLowerCase();
+    this.lapsed.set(instance, acc.ref);
+    if (acc.sessionRefused) return;
+    const confirm = async () => {
+      const adapter = this.registry.get(adapterKey("lemmy", instance));
+      if (!adapter?.account.isGuest) return; // signed in meanwhile
+      let refused = false;
+      try {
+        refused = (await adapter.restore(acc.secret)).isGuest;
+      } catch (e) {
+        await adapter.logout().catch(() => {});
+        if (!isAuthRejection(e)) return; // couldn't ask: next launch does
+        refused = true;
+      }
+      await updateAccount(
+        acc.ref.id,
+        refused ? { sessionRefused: true } : { needsSignIn: false },
+      ).catch(() => {});
+      if (!refused) this.lapsed.delete(instance);
+    };
+    this.toConfirm.push({ acc, confirm });
+  }
+
+  /** Whose session ended on `instance`, while nobody has signed in since. */
+  lapsedLemmy(instance: string): AccountRef | undefined {
+    const key = instance.toLowerCase();
+    const guest = this.registry.get(adapterKey("lemmy", key))?.account.isGuest;
+    return guest ? this.lapsed.get(key) : undefined;
+  }
+
+  /** Stop remembering the account whose session ended on `instance`. */
+  async forgetLapsedLemmy(instance: string): Promise<void> {
+    const gone = this.lapsedLemmy(instance);
+    if (!gone) return;
+    this.lapsed.delete(instance.toLowerCase());
+    await removeAccount(gone.id);
+    dropOutboxForAccount(gone.id);
   }
 
   /**
@@ -664,7 +758,7 @@ export class AccountManager {
    *    guest — onboarding, where nothing in the browse list was the user's
    *    explicit choice.
    *  - "keep": kept as a browse instance (Settings → "Make home").
-   * A signed-in previous home is always kept. Throws if the home can't be
+   * A previous home with an account is always kept. Throws if the home can't be
    * persisted, before changing anything in memory.
    */
   async setHomeInstance(
@@ -684,7 +778,8 @@ export class AccountManager {
       await addBrowseInstance(prev).catch(() => {});
       return adapter;
     }
-    if (prevAdapter && !prevAdapter.account.isGuest) return adapter;
+    if (prevAdapter && (!prevAdapter.account.isGuest || this.lapsedLemmy(prev)))
+      return adapter;
     const listed = (await loadBrowseInstances().catch(() => [] as string[]))
       .map((i) => i.toLowerCase())
       .includes(prev);
@@ -711,6 +806,8 @@ export class AccountManager {
     const adapter = this.registry.get(key);
     if (adapter && !adapter.account.isGuest)
       throw new Error(`Log out of ${inst} before removing it.`);
+    // Or its stored account would bring the instance back at the next launch.
+    await this.forgetLapsedLemmy(inst);
     this.registry.delete(key);
     await removeStoredBrowseInstance(inst);
   }
@@ -779,6 +876,7 @@ export class AccountManager {
       }
     }
     await removeAccount(account.id);
+    this.lapsed.delete(account.instance.toLowerCase());
     // Its feeds, profile/Saved and inbox must never paint for anyone else.
     invalidateAccountCaches(account.id);
     dropOutboxForAccount(account.id);
