@@ -15,7 +15,9 @@ import { VideoSurface, videoSource } from "./VideoSurface";
 import {
   AUDIBLE_MIXING,
   holdPlaybackSession,
+  isUnderWay,
   SILENT_MIXING,
+  usePlayThroughHandBack,
   useReelOpen,
 } from "../mediaAudio";
 
@@ -235,10 +237,7 @@ function ActiveVideo({
   useEffect(() => {
     try {
       if (standDown) {
-        // `playing` is false while it loads too: that one was on its way.
-        resume.current =
-          !wasAudible.current &&
-          (player.playing !== false || player.status !== "readyToPlay");
+        resume.current = !wasAudible.current && isUnderWay(player);
         player.pause();
         setEngaged(false);
       } else if (resume.current) {
@@ -249,6 +248,7 @@ function ActiveVideo({
       /* released */
     }
   }, [standDown, player]);
+  usePlayThroughHandBack(player, !audible && !standDown && !paused);
 
   const video = (
     <VideoSurface

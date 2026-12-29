@@ -229,6 +229,44 @@ describe("InlineVideo audio (feed clips never fight the user's music)", () => {
     expect(calls()).toEqual(["preparePlayback"]);
   });
 
+  describe("when another clip hands the audio session back", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    /** Something with sound comes and goes; true once the session has ended. */
+    const handBack = async () => {
+      act(() => audio.holdPlaybackSession("inline")());
+      await act(async () => {
+        jest.advanceTimersByTime(audio.RELEASE_DELAY_MS);
+      });
+      return calls().at(-1) === "deactivate";
+    };
+
+    it("a silent one starts again: ending the session stopped it too", async () => {
+      render(<InlineVideo uri="https://v/clip.mp4" autoplay />);
+      last().play.mockClear();
+      expect(await handBack()).toBe(true);
+      expect(last().play).toHaveBeenCalledTimes(1);
+    });
+
+    it("one you paused stays paused", async () => {
+      render(
+        <>
+          <InlineVideo uri="https://v/loop.mp4" gif />
+          <InlineVideo uri="https://v/clip.mp4" autoplay />
+        </>,
+      );
+      const [gif, clip] = expoVideo.__players;
+      fireEvent.press(screen.getByLabelText("Pause GIF"));
+      // From the player's own controls.
+      Object.assign(clip, { playing: false, status: "readyToPlay" });
+      gif.play.mockClear();
+      clip.play.mockClear();
+      expect(await handBack()).toBe(true);
+      expect(gif.play).not.toHaveBeenCalled();
+      expect(clip.play).not.toHaveBeenCalled();
+    });
+  });
+
   describe("in a list", () => {
     let stage: ReturnType<typeof useListStage<{ id: string }>>;
     const List = ({

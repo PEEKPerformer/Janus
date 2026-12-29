@@ -8,7 +8,12 @@ import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import type { MediaItem, Post } from "../../core/model";
 import { __setReduceMotion } from "../motion";
-import { __resetMediaAudio, enterReelAudio } from "../mediaAudio";
+import {
+  __resetMediaAudio,
+  enterReelAudio,
+  holdPlaybackSession,
+  RELEASE_DELAY_MS,
+} from "../mediaAudio";
 import {
   autoPreviewAllowed,
   maxPlayingFor,
@@ -324,6 +329,24 @@ describe("GalleryGrid live previews", () => {
     render(grid([nsfw]));
     showOnScreen([nsfw]);
     expect(previews()).toEqual([]);
+  });
+
+  it("starts again after a post's video hands the audio session back", async () => {
+    jest.useFakeTimers();
+    try {
+      renderPhone(gifs);
+      showOnScreen(gifs);
+      const { play } = expoVideo.__players[0];
+      play.mockClear();
+      // You're back from the post before its session has ended.
+      act(() => holdPlaybackSession("inline")());
+      await act(async () => {
+        jest.advanceTimersByTime(RELEASE_DELAY_MS);
+      });
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("stands down while the Reel covers the grid, and resumes after", async () => {

@@ -48,7 +48,11 @@ import {
 } from "../mediaSize";
 import { subscribeReelActive } from "../reelSession";
 import { DURATION, useReduceMotion } from "../motion";
-import { SILENT_MIXING, useReelOpen } from "../mediaAudio";
+import {
+  SILENT_MIXING,
+  usePlayThroughHandBack,
+  useReelOpen,
+} from "../mediaAudio";
 import { useMediaFocused } from "../mediaStage";
 import { useLowPowerMode } from "../useLowPowerMode";
 import {
@@ -842,6 +846,7 @@ function PreviewVideo({
     p.bufferOptions = { preferredForwardBufferDuration: 3 };
     p.play();
   });
+  usePlayThroughHandBack(player, true);
   return (
     <VideoView
       player={player}
