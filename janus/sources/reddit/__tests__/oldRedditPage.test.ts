@@ -1,11 +1,7 @@
 import { ForbiddenError } from "../../../core/errors";
 import { rid } from "../mappers/shared";
 import { oldListingUrl, parseOldListing } from "../oldRedditPage";
-import {
-  __resetRoutesForTests,
-  isRouteCooling,
-  setReadPreference,
-} from "../routes";
+import { __resetRoutesForTests, isRouteCooling } from "../routes";
 import { gqlAdapter, postsByIdsFor } from "../testing/gqlHarness";
 
 // Rows as old Reddit writes them: attributes on one tag, ads among them.
@@ -38,11 +34,8 @@ describe("parseOldListing", () => {
   });
 });
 
-describe("r/all through the app API route", () => {
-  beforeEach(() => {
-    __resetRoutesForTests();
-    setReadPreference("gql");
-  });
+describe("r/all, signed in", () => {
+  beforeEach(() => __resetRoutesForTests());
   const all = rid("community", "all");
 
   it("takes the ids from old Reddit and the posts from the app API", async () => {
@@ -57,6 +50,8 @@ describe("r/all through the app API route", () => {
     );
     expect(r.calls.filter((c) => c.url.includes("old.reddit"))).toHaveLength(1);
     expect(r.gqlCalls()[0].vars.ids).toEqual(["t3_aaa", "t3_bbb"]);
+    // JSON, first for every other feed, wasn't asked.
+    expect(r.jsonCalls()).toHaveLength(0);
     expect(page.items.map((p) => p.dedupKey)).toEqual(["t3_aaa", "t3_bbb"]);
     expect(page.nextCursor).toBe("t3_bbb");
 
@@ -86,5 +81,26 @@ describe("r/all through the app API route", () => {
         false,
       );
     }
+  });
+
+  it("JSON refusing r/all isn't held against the host for other feeds", async () => {
+    const r = gqlAdapter({
+      account: "me",
+      page: () => new ForbiddenError(),
+      json: () => new ForbiddenError(),
+    });
+    const cooling = () =>
+      isRouteCooling(r.adapter.account.id, "listing", "oauth");
+    const refused = async (sub: string) => {
+      for (let i = 0; i < 3; i++)
+        await expect(
+          r.adapter.getFeed({ communityId: rid("community", sub) }, {}),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+    };
+    await refused("all");
+    expect(r.jsonCalls()[0].url).toContain("https://oauth.reddit.com/r/all/");
+    expect(cooling()).toBe(false);
+    await refused("a+b"); // any other feed, for contrast
+    expect(cooling()).toBe(true);
   });
 });

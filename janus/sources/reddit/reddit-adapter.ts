@@ -698,7 +698,7 @@ export class RedditAdapter implements SourceAdapter {
     path: string,
     params: Record<string, string | number | undefined>,
     c: RouteCall,
-    options: Pick<RequestOptions, "requireAuth"> = {},
+    options: Pick<RequestOptions, "requireAuth" | "forgiveBlocks"> = {},
   ): Promise<any> {
     return this.transport.request<any>(withParams(path, params), {
       ...options,
@@ -795,11 +795,16 @@ export class RedditAdapter implements SourceAdapter {
     const all = sub
       ? /^all$/i.test(sub)
       : !query.multiId && query.listingType === "all";
+    // Reddit refuses r/all's JSON for some sorts (new, rising) while its hosts
+    // serve every other feed. Old Reddit's page and the app API read it in
+    // any sort, so they go first, and no JSON host is marked down for it.
+    const viaOldReddit = all && this.signedIn;
     return this.read<Page<Post>>({
       op: "listing",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
-      json: (c) => this.feedFromJson(query, page.limit, c),
+      prefer: viaOldReddit ? "gql" : undefined,
+      json: (c) => this.feedFromJson(query, page.limit, c, viaOldReddit),
       gql: this.viaGql("listing", (r, ctx, c) =>
         all
           ? this.allFromOldReddit(query, r, ctx, c)
@@ -820,6 +825,7 @@ export class RedditAdapter implements SourceAdapter {
     query: FeedQuery,
     limit: number | undefined,
     c: RouteCall,
+    forgiveBlocks: boolean,
   ): Promise<Page<Post>> {
     const res = await this.getJson(
       this.feedPath(query),
@@ -830,6 +836,7 @@ export class RedditAdapter implements SourceAdapter {
         t: query.timeWindow,
       },
       c,
+      { forgiveBlocks },
     );
     // An answer about the community in place of a listing. It comes with a
     // 403 or 404, which the transport reads; a 200 is read here.

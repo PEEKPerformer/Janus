@@ -180,6 +180,11 @@ export interface RequestOptions {
   onRoute?: (host: "www" | "oauth" | "old") => void;
   /** routedTransport only: the health key of a write (`write:<endpoint>`). */
   routeKey?: `write:${string}`;
+  /**
+   * routedTransport only: a host that refuses this isn't marked down for its
+   * op. For a read Reddit refuses by itself while the host serves the rest.
+   */
+  forgiveBlocks?: boolean;
 }
 
 const DEFAULTS = {

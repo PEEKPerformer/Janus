@@ -796,6 +796,7 @@ function plainOptions(options: RequestOptions): RequestOptions {
     routes: _routes,
     onRoute: _onRoute,
     routeKey: _routeKey,
+    forgiveBlocks: _forgiveBlocks,
     ...rest
   } = options;
   return rest;
@@ -858,12 +859,13 @@ export function routedTransport(
         if (isFinal(e)) throw e;
         if (!isRouteBlock(e) || options.signal?.aborted) throw e;
         first ??= e;
-        noteRouteBlocked(
-          who,
-          op,
-          route,
-          (e as { code?: string }).code ?? "BLOCKED",
-        );
+        if (!options.forgiveBlocks)
+          noteRouteBlocked(
+            who,
+            op,
+            route,
+            (e as { code?: string }).code ?? "BLOCKED",
+          );
       }
     }
     // Every host refused: the first host's error (its wording, e.g. a
