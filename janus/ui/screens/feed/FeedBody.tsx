@@ -9,8 +9,8 @@ import { FlashList } from "@shopify/flash-list";
 
 import { useTheme } from "../../theme";
 import { useReadableInsets } from "../../layout";
-import { useListStage } from "../../mediaStage";
 import { announce } from "../../a11y";
+import { useListStage } from "../../mediaStage";
 import { GalleryGrid } from "../../components/GalleryGrid";
 import {
   EmptyView,
