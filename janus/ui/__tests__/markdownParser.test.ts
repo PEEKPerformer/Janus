@@ -88,9 +88,32 @@ describe("inline: emphasis nests", () => {
     expect(inline(src)).toBe(out);
   });
 
+  // CommonMark leaves the stars showing in these. Reddit doesn't, and people
+  // write them all the time.
+  it.each([
+    ["**Edit:**thanks all", "b(Edit:)thanks all"],
+    ["**Q:**What is **it**? **A:**This", "b(Q:)What is b(it)? b(A:)This"],
+    ["**Rule 1.**No spam, **ever**", "b(Rule 1.)No spam, b(ever)"],
+    ['**"Quoted"**text', 'b("Quoted")text'],
+    ["*Note:*x", "i(Note:)x"],
+    ["***Now.***Go", "i(b(Now.))Go"],
+    ["~~$20.~~now $15", "s($20.)now $15"],
+    ["word**(a)** b", "wordb((a)) b"],
+    ["~~see **this:**ok~~", "s(see b(this:)ok)"],
+    ["**see [a](https://a.com).**Then", "b(see [a→https://a.com].)Then"],
+  ])("%s", (src, out) => {
+    expect(inline(src)).toBe(out);
+  });
+
   it.each([
     "snake_case_name and __dunder",
     "2 * 3 * 4",
+    "a ** b and c ** d",
+    "4*(1+2)*3",
+    "2*(3+4) and 5*(6)",
+    "from $5*, free shipping*",
+    "*.js and *.ts",
+    "_Edit:_thanks",
     "a ~ b ~~ c",
     "*unclosed and **more",
     "[not a link] (really)",
@@ -478,6 +501,7 @@ describe("parsing stays quick on hostile input", () => {
   it.each([
     ["stars", "*a ".repeat(4000)],
     ["closers", "a* ".repeat(4000)],
+    ["glued stars", "a*(b ".repeat(4000) + "a.*b ".repeat(4000)],
     ["brackets", "[".repeat(8000)],
     ["backticks", "` `` ".repeat(3000)],
     ["carets", "^(".repeat(4000)],

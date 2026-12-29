@@ -64,6 +64,9 @@ const STOP =
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const SPACE = /[\s\u200b]/;
 const PUNCTUATION = /[!-/:-@[-`{-~¡¿«»‘’“”–—…、。，！？：；（）「」『』【】]/;
+/** Emphasis never starts right before the first of these, or ends after the second. */
+const ENDS_PHRASE = /[,.;:!?)\]}>»”’…%、。，！？：；）」』】]/;
+const STARTS_PHRASE = /[([{<«“‘¿¡（「『【]/;
 /** Characters a mention can't directly follow (a path, an address, a word). */
 const MENTION_GLUE = /[A-Za-z0-9_/.@#=&?%+-]/;
 
@@ -91,6 +94,9 @@ interface Delimiter {
   length: number;
   open: boolean;
   close: boolean;
+  /** Could start or end emphasis, though CommonMark says no: {@link pairLoose}. */
+  early: boolean;
+  late: boolean;
 }
 type Item = InlineToken | Delimiter;
 const isDelimiter = (x: Item): x is Delimiter => "ch" in x;
@@ -358,12 +364,15 @@ function scan(src: string, depth: number, inLink: boolean): Item[] {
             PUNCTUATION.test(after));
         // `_` works only at the edges of a word, so snake_case stays whole.
         const word = ch === "_";
+        const blank = SPACE.test(before) || SPACE.test(after);
         push({
           ch,
           count: n,
           length: n,
           open: left && (!word || !right || PUNCTUATION.test(before)),
           close: right && (!word || !left || PUNCTUATION.test(after)),
+          early: !word && !blank && !left && !ENDS_PHRASE.test(after),
+          late: !word && !blank && !right && !STARTS_PHRASE.test(before),
         });
         return i + n;
       }
@@ -529,14 +538,16 @@ function scan(src: string, depth: number, inLink: boolean): Item[] {
   return items;
 }
 
+/** Tokens at last: a run with no match is the characters that were typed. */
+const settle = (items: Item[]): InlineToken[] =>
+  mergeText(
+    items.map((x) =>
+      isDelimiter(x) ? { type: "text", content: x.ch.repeat(x.count) } : x,
+    ),
+  );
+
 /** CommonMark's emphasis pairing: each closer takes the nearest opener. */
 function pairEmphasis(items: Item[]): InlineToken[] {
-  const asText = (d: Delimiter): InlineToken => ({
-    type: "text",
-    content: d.ch.repeat(d.count),
-  });
-  const settle = (xs: Item[]): InlineToken[] =>
-    mergeText(xs.map((x) => (isDelimiter(x) ? asText(x) : x)));
   const out: Item[] = [];
   /** Openers in `out` per character, so a stray closer costs no search. */
   const openers: Record<string, number> = { "*": 0, _: 0, "~": 0 };
@@ -569,13 +580,57 @@ function pairEmphasis(items: Item[]): InlineToken[] {
       }
       const type =
         item.ch === "~" ? "strike" : use === 2 ? "bold" : ("italic" as const);
-      out.push(wrap(type, settle(inside)));
+      out.push(wrap(type, settle(pairLoose(inside))));
     }
     if (item.count === 0) continue;
     out.push(item);
     if (item.open) openers[item.ch] += 1;
   }
-  return settle(out);
+  return settle(pairLoose(out));
+}
+
+/**
+ * A second look at the runs CommonMark leaves over. It won't end emphasis
+ * between a full stop and a letter (`**Edit:**thanks`) or start it between a
+ * letter and a bracket (`word**(a)**`), but people write both all the time
+ * and Reddit draws them. The two runs must be the same length as typed, and
+ * one of them unmistakable, so `4*(1+2)*3` stays a sum.
+ */
+function pairLoose(items: Item[]): Item[] {
+  if (!items.some((x) => isDelimiter(x) && (x.early || x.late))) return items;
+  /** What a run can open or close, as a name the two have in common. */
+  const name = (d: Delimiter, strict: boolean, loose: boolean) =>
+    d.count === d.length && (strict || loose)
+      ? `${strict ? "strict" : "early"} ${d.ch.repeat(d.count)}`
+      : "";
+  const opens = (x: Item) => (isDelimiter(x) ? name(x, x.open, x.early) : "");
+  const closes = (d: Delimiter) => name(d, d.late, d.close && !d.early);
+  const out: Item[] = [];
+  /** Openers in `out` by name, so a run with no match costs no search. */
+  const waiting = new Map<string, number>();
+  const track = (x: Item, by: number) => {
+    const key = opens(x);
+    if (key) waiting.set(key, (waiting.get(key) ?? 0) + by);
+  };
+  for (const item of items) {
+    const key = isDelimiter(item) ? closes(item) : "";
+    if (!isDelimiter(item) || !waiting.get(key)) {
+      out.push(item);
+      track(item, 1);
+      continue;
+    }
+    let k = out.length - 1;
+    while (opens(out[k]) !== key) k--;
+    const removed = out.splice(k);
+    for (const x of removed) track(x, -1);
+    let inside = settle(removed.slice(1));
+    for (let n = item.count; n > 0; n -= 2) {
+      const type = item.ch === "~" ? "strike" : n > 1 ? "bold" : "italic";
+      inside = [wrap(type, inside)];
+    }
+    out.push(...inside);
+  }
+  return out;
 }
 
 /** Join neighbouring text and drop zero-width characters (`&#x200B;`). */
