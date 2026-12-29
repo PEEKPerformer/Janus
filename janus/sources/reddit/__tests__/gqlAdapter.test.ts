@@ -722,15 +722,12 @@ describe("8. a retired document", () => {
   });
 
   it("an op switched off runs neither itself nor its backup", async () => {
-    setGqlOverrides({ off: ["AllFeedSdui"] });
+    setGqlOverrides({ off: ["PostComments"] });
     const r = gqlAdapter({
-      gql: {
-        AllFeedSduiAmqx: "AllFeedSdui-top-day",
-        PostsByIds: postsByIdsFor,
-      },
-      page: () => listingHtml,
+      gql: { PostCommentsAmqx: "PostComments-small-contest-crafted" },
+      page: () => "<html></html>",
     });
-    await r.adapter.getFeed({ communityId: rid("community", "all") }, {});
+    await r.adapter.getComments(rid("post", "t3_contest"), {});
     expect(r.gqlCalls()).toEqual([]);
   });
 });

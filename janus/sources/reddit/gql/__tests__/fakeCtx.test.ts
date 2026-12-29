@@ -42,30 +42,30 @@ describe("fakeGqlCtx", () => {
 
   it("runs the backup when the primary's hash is dead", async () => {
     const ctx = fakeGqlCtx({
-      responses: { AllFeedSduiAmqx: { body: { data: { allV3: {} } } } },
-      usable: { AllFeedSdui: false },
+      responses: { SearchPostsAmqx: { body: { data: { search: {} } } } },
+      usable: { SearchPosts: false },
     });
-    const res = await ctx.run("AllFeedSdui", { sort: "TOP" });
-    expect(res.data).toEqual({ allV3: {} });
+    const res = await ctx.run("SearchPosts", { sort: "TOP" });
+    expect(res.data).toEqual({ search: {} });
     expect(ctx.calls).toEqual([
-      { op: "AllFeedSduiAmqx", vars: { sort: "TOP" } },
+      { op: "SearchPostsAmqx", vars: { sort: "TOP" } },
     ]);
     expect(ctx.events).toEqual([
       {
         kind: "op",
-        op: "AllFeedSdui",
+        op: "SearchPosts",
         outcome: "backup_used",
-        code: "AllFeedSduiAmqx",
+        code: "SearchPostsAmqx",
       },
     ]);
   });
 
   it("an op switched off runs neither itself nor its backup", async () => {
-    setGqlOverrides({ off: ["AllFeedSdui"] });
+    setGqlOverrides({ off: ["SearchPosts"] });
     const ctx = fakeGqlCtx({
-      responses: { AllFeedSduiAmqx: { body: { data: { allV3: {} } } } },
+      responses: { SearchPostsAmqx: { body: { data: { search: {} } } } },
     });
-    const e = await ctx.run("AllFeedSdui", {}).catch((x) => x);
+    const e = await ctx.run("SearchPosts", {}).catch((x) => x);
     expect(e).toBeInstanceOf(GqlHashError);
     expect(isPreflight(e)).toBe(true);
     expect(ctx.calls).toEqual([]);
@@ -77,9 +77,9 @@ describe("fakeGqlCtx", () => {
     const e = await ctx.run("GetRules", {}).catch((x) => x);
     expect(e).toBeInstanceOf(GqlHashError);
     expect(isPreflight(e)).toBe(true);
-    setGqlOverrides({ off: ["AllFeedSduiAmqx"] });
-    const ctx2 = fakeGqlCtx({ responses: {}, usable: { AllFeedSdui: false } });
-    expect(isPreflight(await ctx2.run("AllFeedSdui", {}).catch((x) => x))).toBe(
+    setGqlOverrides({ off: ["SearchPostsAmqx"] });
+    const ctx2 = fakeGqlCtx({ responses: {}, usable: { SearchPosts: false } });
+    expect(isPreflight(await ctx2.run("SearchPosts", {}).catch((x) => x))).toBe(
       true,
     );
     expect(ctx2.calls).toEqual([]);

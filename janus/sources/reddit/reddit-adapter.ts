@@ -82,6 +82,7 @@ import {
 } from "./mappers/shared";
 import { decode as decodeEntities } from "html-entities";
 import { mapPost } from "./mappers/post";
+import { oldListingUrl, parseOldListing } from "./oldRedditPage";
 import { parseSearchPartial, searchPartialUrl } from "./searchPage";
 import {
   identifySession,
@@ -789,13 +790,18 @@ export class RedditAdapter implements SourceAdapter {
       sub && !/^(all|popular)$/i.test(sub) && !sub.includes("+")
         ? sub
         : undefined;
+    const all = sub
+      ? /^all$/i.test(sub)
+      : !query.multiId && query.listingType === "all";
     return this.read<Page<Post>>({
       op: "listing",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
       signal: page.signal,
       json: (c) => this.feedFromJson(query, page.limit, c),
       gql: this.viaGql("listing", (r, ctx, c) =>
-        r.feed(ctx, query, { cursor: c.cursor, limit: page.limit }),
+        all
+          ? this.allFromOldReddit(query, r, ctx, c)
+          : r.feed(ctx, query, { cursor: c.cursor, limit: page.limit }),
       ),
       page: (c) => this.feedFromWeb(query, communitySub, c),
       accepts: {
@@ -836,6 +842,46 @@ export class RedditAdapter implements SourceAdapter {
         children.filter((c) => c.kind === "t3").map(mapPost),
       ),
       nextCursor: res?.data?.after ?? undefined,
+    };
+  }
+
+  /**
+   * r/all for the app API route: Reddit's app has no such feed any more, so
+   * old Reddit's page says which posts are on it (oldRedditPage.ts). What
+   * goes wrong with that page is no mark against the app API, which serves
+   * every other feed.
+   */
+  private async allFromOldReddit(
+    query: FeedQuery,
+    r: GqlReads,
+    ctx: GqlCtx,
+    c: RouteCall,
+  ): Promise<Page<Post>> {
+    // Old Reddit sends a guest to its login page.
+    if (!this.signedIn) throw preflight(new NotAuthenticatedError());
+    const url = oldListingUrl(this.feedPath(query), {
+      timeWindow: query.timeWindow,
+      after: jsonAfter(c.cursor),
+    });
+    let html: string;
+    try {
+      html = await this.transport.request<string>(url, {
+        auth: this.auth,
+        signal: c.signal,
+        parse: "text",
+      });
+    } catch (e) {
+      throw isRouteBlock(e) ? upstream(e as Error) : e;
+    }
+    const { ids, more } = parseOldListing(html);
+    if (!ids.length) {
+      if (c.cursor) return { items: [] };
+      throw upstream(new ParseError("Reddit sent no posts for r/all."));
+    }
+    const posts = await r.postsByIds(ctx, ids);
+    return {
+      items: posts.filter((p): p is Post => p !== null),
+      nextCursor: more ? ids[ids.length - 1] : undefined,
     };
   }
 

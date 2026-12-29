@@ -38,8 +38,6 @@ const HASH_B = "b".repeat(64);
 const EXPECTED_OPS = [
   "HomeFeedSdui",
   "PopularFeedSdui",
-  "AllFeedSdui",
-  "AllFeedSduiAmqx",
   "SubredditFeedSdui",
   "CustomFeedSdui",
   "PostsByIds",
@@ -150,7 +148,7 @@ describe("the registry", () => {
 
   it("sends a backup document under its primary's name", () => {
     const wire = (n: GqlOpName) => gqlOperation(n).operationName;
-    expect(wire("AllFeedSduiAmqx")).toBe("AllFeedSdui");
+    expect(wire("SearchPostsAmqx")).toBe("SearchPosts");
     expect(wire("PostCommentsAmqx")).toBe("PostComments");
     expect(wire("CreateCommentHydra")).toBe("CreateComment");
     expect(wire("CommunityPickerSearchPaginated")).toBe(

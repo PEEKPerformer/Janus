@@ -20,8 +20,8 @@ import { gqlPostsByIds } from "./posts";
 import { gqlAccountPreferences } from "./signedIn";
 
 /**
- * Post feeds (home, popular, all, a subreddit, a multireddit) from Reddit's
- * app GraphQL. Like the app, each page is two requests: a *FeedSdui query
+ * Post feeds (home, popular, a subreddit, a multireddit) from Reddit's app
+ * GraphQL. Like the app, each page is two requests: a *FeedSdui query
  * for the page's post ids, then PostsByIds for the posts (after Hydra's
  * api/gql/Posts.ts).
  *
@@ -31,7 +31,7 @@ import { gqlAccountPreferences } from "./signedIn";
  * base64-encoded, so a feed can move between the two mid-scroll.
  */
 
-type FeedOp = Exclude<keyof typeof FEED_OPS, "AllFeedSduiAmqx" | "PostsByIds">;
+type FeedOp = Exclude<keyof typeof FEED_OPS, "PostsByIds">;
 
 export interface FeedOperation {
   op: FeedOp;
@@ -45,8 +45,14 @@ export interface FeedOperation {
 const LISTINGS: Record<string, FeedOp> = {
   home: "HomeFeedSdui",
   popular: "PopularFeedSdui",
-  all: "AllFeedSdui",
 };
+
+/**
+ * Home is the communities you joined. Accounts in Reddit's For You /
+ * Following split get For You unless asked, which mixes in ones you didn't
+ * (after Hydra fbe639c).
+ */
+const HOME_VARIABLES = { feedContextInput: { homeVariant: "FOLLOWING" } };
 
 /** A first page under this many posts takes the second page along. */
 const TOP_UP_BELOW = 10;
@@ -55,8 +61,8 @@ const MAX_PAGES = 5;
 
 /**
  * The feed query for a FeedQuery, without its cursor. Undefined when the
- * app has no such feed: a combined feed (`pics+aww`) fails there like a
- * subreddit that doesn't exist.
+ * app has no such feed: r/all is gone from it, and a combined feed
+ * (`pics+aww`) fails there like a subreddit that doesn't exist.
  */
 export function feedOperation(query: FeedQuery): FeedOperation | undefined {
   // Hot by default everywhere, as on the JSON route (Hydra's home is Best).
@@ -74,12 +80,13 @@ export function feedOperation(query: FeedQuery): FeedOperation | undefined {
     });
   if (query.communityId) {
     const name = parseId(query.communityId).nativeId;
-    if (/^(popular|all)$/i.test(name)) return of(LISTINGS[name.toLowerCase()]);
-    if (name.includes("+")) return undefined;
+    if (/^popular$/i.test(name)) return of("PopularFeedSdui");
+    if (/^all$/i.test(name) || name.includes("+")) return undefined;
     return of("SubredditFeedSdui", { subredditName: name }, name);
   }
   const listing = LISTINGS[(query.listingType ?? "popular").toLowerCase()];
-  return listing ? of(listing) : undefined;
+  if (!listing) return undefined;
+  return of(listing, listing === "HomeFeedSdui" ? HOME_VARIABLES : {});
 }
 
 /** A PostsByIds failure that leaves the posts to the feed's cells. */
