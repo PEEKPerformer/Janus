@@ -161,6 +161,7 @@ export function createGroupFeed(
     // good would have the feed complain about its instance forever.
     const unreachable = first
       ? failed.flatMap(({ member, error }): SourceFailure[] => {
+          if (member.source !== "lemmy") return []; // nothing to look up
           if (!(error instanceof JanusError) || error.code !== "NETWORK")
             return [];
           const instance = (
