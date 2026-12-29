@@ -1,10 +1,12 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { Vote } from "../../core/vote";
 import { iconSize, useTheme } from "../theme";
 import { compactNumber, spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
+import { useVotePop } from "../useVotePop";
 import { Icon } from "./Icon";
 
 export function VoteControl({
@@ -17,6 +19,7 @@ export function VoteControl({
   target,
   allowDownvote = true,
   pending = false,
+  itemKey,
 }: {
   score: number;
   userVote: Vote;
@@ -34,8 +37,12 @@ export function VoteControl({
    * score dim and a small clock marks the score; VoiceOver hears "pending".
    */
   pending?: boolean;
+  /** What is being voted on, when a list recycles this control. */
+  itemKey?: string;
 }) {
   const t = useTheme();
+  const upPop = useVotePop(itemKey, userVote, Vote.Up);
+  const downPop = useVotePop(itemKey, userVote, Vote.Down);
   const vertical = layout === "vertical";
   const suffix = target ? ` ${target}` : "";
 
@@ -69,13 +76,15 @@ export function VoteControl({
         accessibilityValue={userVote === Vote.Up ? pendingValue : undefined}
         style={[styles.hit, userVote === Vote.Up && dim]}
       >
-        <Ionicons
-          name="arrow-up"
-          size={size}
-          color={
-            userVote === Vote.Up ? t.colors.upvoteText : t.colors.textTertiary
-          }
-        />
+        <Animated.View style={upPop}>
+          <Ionicons
+            name="arrow-up"
+            size={size}
+            color={
+              userVote === Vote.Up ? t.colors.upvoteText : t.colors.textTertiary
+            }
+          />
+        </Animated.View>
       </Pressable>
       <View style={dim}>
         <Text
@@ -108,15 +117,17 @@ export function VoteControl({
           accessibilityValue={userVote === Vote.Down ? pendingValue : undefined}
           style={[styles.hit, userVote === Vote.Down && dim]}
         >
-          <Ionicons
-            name="arrow-down"
-            size={size}
-            color={
-              userVote === Vote.Down
-                ? t.colors.downvoteText
-                : t.colors.textTertiary
-            }
-          />
+          <Animated.View style={downPop}>
+            <Ionicons
+              name="arrow-down"
+              size={size}
+              color={
+                userVote === Vote.Down
+                  ? t.colors.downvoteText
+                  : t.colors.textTertiary
+              }
+            />
+          </Animated.View>
         </Pressable>
       ) : null}
     </View>
