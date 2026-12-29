@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { CommunityPicker } from "../components/CommunityPicker";
+import { ToastProvider } from "../components/Toast";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
 import { AccountManager } from "../../app/AccountManager";
 import { onSubscriptionChanged } from "../../app/subscriptionEvents";
@@ -227,6 +228,53 @@ describe("CommunityPicker", () => {
     await waitFor(() =>
       expect(setSubscription).toHaveBeenCalledWith(redditCommunity.id, true),
     );
+  });
+
+  it("keeps a fast typing burst: nothing is echoed back to the field", async () => {
+    const searchCommunities = jest.fn(async () => ({
+      items: [redditCommunity],
+    }));
+    const adapters = makeAdapters({ reddit: { searchCommunities } });
+    renderWithAdapters(
+      <CommunityPicker scope="reddit" onSelect={() => {}} onClose={() => {}} />,
+      { adapters },
+    );
+    const input = screen.getByLabelText("Search communities");
+    for (const text of ["a", "aw", "aww"]) fireEvent.changeText(input, text);
+    expect(input.props.value).toBeUndefined();
+    expect(await screen.findByText("r/aww")).toBeTruthy();
+    expect(searchCommunities).toHaveBeenCalledTimes(1);
+    expect(searchCommunities).toHaveBeenCalledWith("aww", expect.anything());
+    fireEvent.press(screen.getByLabelText("Clear search"));
+    expect(screen.queryByText("r/aww")).toBeNull();
+    await settle();
+  });
+
+  it("says when a follow was refused", async () => {
+    const adapters = makeAdapters({
+      reddit: {
+        account: redditUser,
+        getSubscriptions: async () => [],
+        setSubscription: async () => {
+          throw new Error("refused");
+        },
+        searchCommunities: async () => ({ items: [redditCommunity] }),
+      },
+    });
+    renderWithAdapters(
+      <ToastProvider>
+        <CommunityPicker
+          scope="reddit"
+          onSelect={() => {}}
+          onClose={() => {}}
+        />
+      </ToastProvider>,
+      { adapters },
+    );
+    fireEvent.changeText(screen.getByLabelText("Search communities"), "aww");
+    fireEvent.press(await screen.findByLabelText("Follow r/aww"));
+    expect(await screen.findByText("Couldn't follow r/aww")).toBeTruthy();
+    expect(screen.getByLabelText("Follow r/aww")).toBeTruthy();
   });
 
   it("is a plain chooser by default: no feed-only rows (D19)", async () => {

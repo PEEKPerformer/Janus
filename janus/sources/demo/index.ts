@@ -1253,7 +1253,8 @@ class DemoAdapter implements SourceAdapter {
     };
   }
   async getTrendingCommunities(): Promise<Community[]> {
-    return [];
+    await wait(300);
+    return EXTRA_COMMUNITIES.map((n) => this.community(n));
   }
   async getCommunityRules(): Promise<CommunityRule[]> {
     await wait(150);

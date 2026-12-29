@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +25,10 @@ import {
   unseenIds,
   type WatchAdapters,
 } from "../runWatch";
+import { failureName } from "../feedFailures";
+import { postHits, watchPlace } from "../usePostHits";
+import { useSettings } from "../SettingsContext";
+import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import {
   initSavedSearches,
   listSavedSearches,
@@ -49,6 +53,16 @@ const scopeLabel = (s: SavedSearch): string => {
   );
 };
 
+/** What a watch's last check found, or that it couldn't be made. */
+type Check =
+  | { failed: true }
+  | {
+      failed: false;
+      items: { id: string; createdAt: number }[];
+      /** Sources that didn't answer ("Reddit"), so 0 new isn't all clear. */
+      missing: string[];
+    };
+
 /**
  * Saved searches — each watch re-runs on focus and badges how many results are
  * NEW since you last opened it. The in-app, no-server take on keyword alerts
@@ -65,49 +79,72 @@ export function WatchesScreen({ navigation }: Props) {
     adapterForEntity,
   };
 
+  // Read when a check lands: a post you muted isn't news.
+  const { settings: now } = useSettings();
+  const settings = useRef(now);
+  settings.current = now;
+
   const [watches, setWatches] = useState<SavedSearch[]>([]);
-  const [counts, setCounts] = useState<
-    Record<string, number | "err" | undefined>
-  >({});
+  const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
   const [checking, setChecking] = useState(false);
+  // Watches being asked about right now; the header spins until there are none.
+  const asking = useRef(new Set<string>());
+  const checkedAt = useRef<Record<string, number>>({});
   // Until the store has been read once, show a skeleton, not "No saved searches".
   const [loaded, setLoaded] = useState(false);
 
-  const refresh = useCallback(async () => {
-    await initSavedSearches();
-    const list = listSavedSearches();
-    setWatches(list);
-    setLoaded(true);
-    if (list.length === 0) return;
-    setChecking(true);
-    // Fetch each watch's current results and diff against its seen ring.
-    const entries = await Promise.all(
-      list.map(async (w) => {
-        try {
-          const ids =
-            w.kind === "comments"
-              ? (await runCommentWatch(w, ctx)).matches.map((c) => c.id)
-              : (await runWatch(w, ctx)).map((p) => p.id);
-          return [
-            w.id,
-            unseenIds(
-              w.seenIds,
-              ids.map((id) => ({ id })),
-            ).length,
-          ] as const;
-        } catch {
-          return [w.id, "err" as const] as const;
-        }
-      }),
-    );
-    setCounts(Object.fromEntries(entries));
-    setChecking(false);
-  }, [adapters.reddit, adapters.lemmy]);
+  // Coming straight back from a watch's results only re-counts (opening them
+  // marked those seen): running every search again would spend requests to
+  // learn nothing. The header's refresh always asks. Neither repeats a search
+  // that hasn't been answered yet.
+  const refresh = useCallback(
+    async (always: boolean) => {
+      await initSavedSearches();
+      const list = listSavedSearches();
+      setWatches(list);
+      setLoaded(true);
+      const now = Date.now();
+      const due = list.filter(
+        (w) =>
+          !asking.current.has(w.id) &&
+          (always ||
+            now - (checkedAt.current[w.id] ?? 0) >= SWR_REVALIDATE_FLOOR_MS),
+      );
+      for (const w of due) asking.current.add(w.id);
+      if (due.length > 0) setChecking(true);
+      // Each row fills in as its own answer lands; a slow one holds up nobody.
+      await Promise.all(
+        due.map(async (w) => {
+          let check: Check;
+          try {
+            if (w.kind === "comments") {
+              const { matches } = await runCommentWatch(w, ctx);
+              check = { failed: false, items: matches, missing: [] };
+            } else {
+              const { posts, failures } = await runWatch(w, ctx);
+              check = {
+                failed: false,
+                items: postHits(posts, settings.current, watchPlace(w)).posts,
+                missing: failures.map(failureName),
+              };
+            }
+            checkedAt.current[w.id] = now;
+          } catch {
+            check = { failed: true };
+          }
+          asking.current.delete(w.id);
+          setChecks((prev) => ({ ...prev, [w.id]: check }));
+          if (asking.current.size === 0) setChecking(false);
+        }),
+      );
+    },
+    [adapters.reddit, adapters.lemmy],
+  );
 
-  // Re-check every time the screen regains focus (cheap in-app polling).
+  // Re-check every time the screen regains focus (in-app polling).
   useFocusEffect(
     useCallback(() => {
-      void refresh();
+      void refresh(false);
     }, [refresh]),
   );
   useEffect(() => {
@@ -143,7 +180,7 @@ export function WatchesScreen({ navigation }: Props) {
                 {
                   icon: "refresh",
                   label: "Refresh watches",
-                  onPress: () => void refresh(),
+                  onPress: () => void refresh(true),
                   tone: "secondary",
                 },
               ]
@@ -165,9 +202,21 @@ export function WatchesScreen({ navigation }: Props) {
       <FlashList
         data={watches}
         keyExtractor={(w) => w.id}
-        extraData={counts}
+        extraData={checks}
         renderItem={({ item }) => {
-          const n = counts[item.id];
+          const check = checks[item.id];
+          const n =
+            check && !check.failed
+              ? unseenIds(item, check.items).length
+              : undefined;
+          // "Couldn't check" beats a tick: silence isn't "nothing new".
+          const problem = !check
+            ? undefined
+            : check.failed
+              ? "couldn't check"
+              : check.missing.length > 0
+                ? `couldn't check ${check.missing.join(" or ")}`
+                : undefined;
           return (
             <Pressable
               onPress={() =>
@@ -178,8 +227,8 @@ export function WatchesScreen({ navigation }: Props) {
               // A19: removal is a custom action (long-press stays for touch).
               accessibilityLabel={[
                 `Watch for ${item.query}`,
-                typeof n === "number" && n > 0 ? `${n} new` : undefined,
-                n === "err" ? "couldn't check" : undefined,
+                n ? `${n} new` : undefined,
+                problem,
                 scopeLabel(item),
                 item.lastCheckedAt
                   ? `checked ${spokenRelativeTime(item.lastCheckedAt)}`
@@ -204,11 +253,7 @@ export function WatchesScreen({ navigation }: Props) {
               <Ionicons
                 name="notifications"
                 size={18}
-                color={
-                  typeof n === "number" && n > 0
-                    ? t.colors.accentText
-                    : t.colors.textTertiary
-                }
+                color={n ? t.colors.accentText : t.colors.textTertiary}
               />
               <View style={{ flex: 1, marginLeft: spacing.md }}>
                 <Text
@@ -225,18 +270,13 @@ export function WatchesScreen({ navigation }: Props) {
                   numberOfLines={1}
                 >
                   {scopeLabel(item)} ·{" "}
-                  {item.lastCheckedAt
-                    ? `checked ${relativeTime(item.lastCheckedAt)}`
-                    : "not checked yet"}
+                  {problem ??
+                    (item.lastCheckedAt
+                      ? `checked ${relativeTime(item.lastCheckedAt)}`
+                      : "not checked yet")}
                 </Text>
               </View>
-              {n === "err" ? (
-                <Ionicons
-                  name="cloud-offline-outline"
-                  size={t.iconSize.sm}
-                  color={t.colors.textTertiary}
-                />
-              ) : typeof n === "number" && n > 0 ? (
+              {n ? (
                 <View
                   style={[
                     styles.badge,
@@ -253,6 +293,12 @@ export function WatchesScreen({ navigation }: Props) {
                     {n} new
                   </Text>
                 </View>
+              ) : problem ? (
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={t.iconSize.sm}
+                  color={t.colors.warning}
+                />
               ) : n === 0 ? (
                 <Ionicons
                   name="checkmark"

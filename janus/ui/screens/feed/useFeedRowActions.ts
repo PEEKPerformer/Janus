@@ -6,7 +6,7 @@ import { usePushCommunity } from "../../communityNav";
 import type { Vote } from "../../../core/vote";
 import type { Community, Post } from "../../../core/model";
 import type { FeedRowActions } from "./FeedRow";
-import type { AdapterForEntity, FeedNavigation } from "./types";
+import type { FeedNavigation } from "./types";
 
 /**
  * The handler object every feed row shares (X7). Created ONCE per navigation
@@ -21,7 +21,6 @@ import type { AdapterForEntity, FeedNavigation } from "./types";
  */
 export function useFeedRowActions({
   navigation,
-  adapterForEntity,
   community,
   openPost,
   swipeVotePost,
@@ -29,7 +28,6 @@ export function useFeedRowActions({
   openMenu,
 }: {
   navigation: FeedNavigation;
-  adapterForEntity: AdapterForEntity;
   community: Community | null;
   openPost: (post: Post, companions?: Post[]) => void;
   swipeVotePost: (post: Post, target: Vote) => void;
@@ -37,7 +35,7 @@ export function useFeedRowActions({
   /** A stable setter (the raw `setMenuPost`). */
   openMenu: (post: Post) => void;
 }): FeedRowActions {
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const pushCommunity = usePushCommunity(navigation);
 
   // Everything the rows call goes through `latest`, so the handler object
   // below is created once and memo'd rows/cards hold (X7).

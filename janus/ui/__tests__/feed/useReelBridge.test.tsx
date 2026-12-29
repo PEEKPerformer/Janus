@@ -135,12 +135,10 @@ describe("useFeedRowActions", () => {
   function rows(initial: R) {
     const navigation = { navigate: jest.fn(), push: jest.fn() };
     const openMenu = jest.fn();
-    const getCommunity = jest.fn(async (id: string) => ({ id }));
     const hook = renderHook(
       (p: R) =>
         useFeedRowActions({
           navigation: navigation as any,
-          adapterForEntity: (() => ({ getCommunity })) as any,
           community: p.community as any,
           openPost: p.openPost,
           swipeVotePost: jest.fn(),
@@ -149,7 +147,7 @@ describe("useFeedRowActions", () => {
         }),
       { initialProps: initial },
     );
-    return { ...hook, navigation, openMenu, getCommunity };
+    return { ...hook, navigation, openMenu };
   }
 
   it("keeps one identity across renders while calls reach the latest closures", () => {
@@ -166,19 +164,16 @@ describe("useFeedRowActions", () => {
     expect(r.openMenu).toHaveBeenCalledWith(post("a"));
   });
 
-  it("tapping the community already shown is a no-op; another pushes it", async () => {
+  it("tapping the community already shown is a no-op; another pushes it", () => {
     const id = "lemmy:lemmy.world:community:7";
     const r = rows({ community: { id }, openPost: jest.fn() });
     r.result.current.openCommunity({ id } as any);
-    await act(async () => {});
-    expect(r.getCommunity).not.toHaveBeenCalled();
     expect(r.navigation.push).not.toHaveBeenCalled();
 
     const other = "lemmy:lemmy.world:community:8";
     r.result.current.openCommunity({ id: other } as any);
-    await act(async () => {});
     expect(r.navigation.push).toHaveBeenCalledWith("Community", {
-      community: { id: other },
+      community: expect.objectContaining({ id: other }),
     });
   });
 

@@ -10,7 +10,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { radius, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync } from "../hooks";
-import { buildId } from "../../core/ids";
+import { openableCommunity, redditCommunityRef } from "../communityNav";
+import { showToast } from "./Toast";
 import type { Community } from "../../core/model";
 import {
   curatedTwinsFor,
@@ -20,14 +21,12 @@ import {
 } from "../../app/communityTwins";
 import { track } from "../../app/analytics";
 
-const REDDIT_INSTANCE = "www.reddit.com";
-
 /**
  * "There's a home for this on the other network too." The signature
  * cross-network nudge: verified curated twins shown with confidence, plus a
  * single threshold-gated *suggested* fallback (clearly labelled) when no curated
- * mapping exists. Resolving a twin to a routable Community is async — Reddit via
- * getCommunity, Lemmy via federation resolve — so each row shows its own spinner.
+ * mapping exists. A subreddit opens at once; a Lemmy twin needs a federation
+ * resolve first, so its row shows a spinner (and says so if that fails).
  */
 export function CommunityTwinsCard({
   community,
@@ -96,26 +95,18 @@ export function CommunityTwinsCard({
     setOpening(s.handle);
     try {
       if (s.source === "reddit") {
-        const c = await adapters.reddit.getCommunity(
-          buildId({
-            source: "reddit",
-            instance: REDDIT_INSTANCE,
-            kind: "community",
-            nativeId: s.name,
-          }),
-        );
-        onOpenCommunity(c);
+        // A subreddit's name is its id: nothing to wait for.
+        onOpenCommunity(openableCommunity(redditCommunityRef(s.name)));
       } else {
         const lemmy = adapters.lemmy;
         const resolved = await lemmy.resolveRemoteUrl(
           `https://${s.instance}/c/${s.name}`,
         );
-        if (resolved.kind === "community") {
-          onOpenCommunity(await lemmy.getCommunity(resolved.id));
-        }
+        if (resolved.kind !== "community") throw new Error("Not a community");
+        onOpenCommunity(await lemmy.getCommunity(resolved.id));
       }
     } catch {
-      /* couldn't resolve — leave the user where they are */
+      showToast({ message: `Couldn't open ${s.handle}`, tone: "danger" });
     } finally {
       setOpening(null);
     }

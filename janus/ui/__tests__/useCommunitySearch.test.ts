@@ -1,6 +1,7 @@
 import React from "react";
 import { act, renderHook } from "@testing-library/react-native";
 import {
+  keepPlaces,
   mergeSearchResults,
   isQuietlyUnavailable,
   nameMatchTier,
@@ -110,6 +111,18 @@ describe("ranking", () => {
   });
 });
 
+describe("keepPlaces", () => {
+  it("adds new rows below, and swaps in a better copy where it is", () => {
+    const row = (id: string, key: string) =>
+      com(id, key, "lemmy", "lemmy.world", id);
+    const out = keepPlaces(
+      [row("mirror", "a"), row("b", "b")],
+      [row("new", "c"), row("b", "b"), row("own", "a")],
+    );
+    expect(out.map((c) => c.id)).toEqual(["own", "b", "new"]);
+  });
+});
+
 describe("isQuietlyUnavailable", () => {
   const adapter = (source: "reddit" | "lemmy", isGuest: boolean) =>
     ({ source, account: { isGuest } }) as unknown as SourceAdapter;
@@ -207,6 +220,29 @@ describe("useCommunitySearch (progressive, time-boxed)", () => {
     await act(async () => answerLemmy({ items: [lemmyHit] }));
     expect(hook.result.current.results.map((c) => c.id)).toEqual(["r1", "l1"]);
     expect(hook.result.current.loading).toBe(false);
+  });
+
+  it("ranks a late exact match first, until the reader starts scrolling", async () => {
+    const fan = com("l2", "k2", "lemmy", "lemmy.world", "linuxfans", 9);
+    const answers: ((p: Page<Community>) => void)[] = [];
+    const { hook } = setup(
+      () => new Promise((r) => answers.push(r)),
+      async () => ({ items: [fan] }),
+    );
+    const ids = () => hook.result.current.results.map((c) => c.id);
+    const wait = () => act(async () => jest.advanceTimersByTime(10));
+    // Dragged before anything is in: those were the last query's rows.
+    hook.result.current.hold();
+    await wait();
+    await act(async () => answers[0]({ items: [redditHit] }));
+    expect(ids()).toEqual(["r1", "l2"]);
+
+    hook.rerender({ q: "linu" });
+    await wait();
+    expect(ids()).toEqual(["l2"]);
+    hook.result.current.hold();
+    await act(async () => answers[1]({ items: [redditHit] }));
+    expect(ids()).toEqual(["l2", "r1"]);
   });
 
   it("errors only when every source failed or timed out", async () => {

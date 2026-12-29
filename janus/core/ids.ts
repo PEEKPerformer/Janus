@@ -64,6 +64,15 @@ export function parseId(id: JanusId): IdParts {
   };
 }
 
+/**
+ * What two ids share when they name the same community. A typed "r/askreddit"
+ * is r/AskReddit, and on Reddit the name is the id, so the two can differ in
+ * case alone. (Lemmy's native ids are numbers.)
+ */
+export function communityKey(id: string): string {
+  return id.toLowerCase();
+}
+
 export function dedupKey(value: string): DedupKey {
   return value as DedupKey;
 }

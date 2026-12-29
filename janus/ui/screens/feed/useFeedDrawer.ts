@@ -15,6 +15,7 @@ import {
 import { focusOn } from "../../a11y";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
+import type { RootStackParamList } from "../../types";
 import type { FeedNavigation } from "./types";
 
 export interface FeedDrawerNav {
@@ -25,6 +26,8 @@ export interface FeedDrawerNav {
   planeMode: () => void;
   searchScreen: (q: string) => void;
   about: (c: Community) => void;
+  profile: (user: RootStackParamList["Profile"]) => void;
+  editGroup: (groupId: string) => void;
 }
 
 /**
@@ -122,7 +125,14 @@ export function useFeedDrawer({
       planeMode: () => navigation.navigate("PlaneMode"),
       searchScreen: (q: string) => navigation.navigate("Search", { query: q }),
       about: (c: Community) =>
-        navigation.navigate("CommunityAbout", { community: c }),
+        navigation.navigate("CommunityAbout", {
+          community: c,
+          offerPosts: true,
+        }),
+      profile: ({ userId, source, handle }: RootStackParamList["Profile"]) =>
+        navigation.navigate("Profile", { userId, source, handle }),
+      editGroup: (groupId: string) =>
+        navigation.navigate("SettingsPage", { page: "group", groupId }),
     }),
     [navigation],
   );

@@ -642,6 +642,50 @@ describe("Group detail (S19)", () => {
     await waitFor(() => expect(screen.getByText("r/privacy")).toBeTruthy());
   });
 
+  it("the picker stays open: several can be added, and a second tap takes one out", async () => {
+    const sub = (name: string) =>
+      ({
+        id: `reddit:www.reddit.com:community:${name}`,
+        dedupKey: name,
+        source: "reddit",
+        instance: "www.reddit.com",
+        name,
+        handle: `r/${name}`,
+        subscriberCount: 1,
+      }) as unknown as Community;
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({
+        reddit: {
+          searchCommunities: async () => ({
+            items: [sub("privacy"), sub("pics"), sub("piano")],
+          }),
+        },
+        lemmy: { searchCommunities: async () => ({ items: [] }) },
+      }),
+    );
+    await renderPage(<GroupDetailPage navigation={nav} groupId="g1" />, {
+      manager,
+    });
+    fireEvent.press(await screen.findByLabelText("Add a community to Privacy"));
+    fireEvent.changeText(screen.getByLabelText("Search communities"), "pi");
+    // What's already in the feed says so.
+    expect(await screen.findByLabelText("r/privacy, added")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("r/pics, not added"));
+    fireEvent.press(screen.getByLabelText("r/piano, not added"));
+    expect(await screen.findByLabelText("r/pics, added")).toBeTruthy();
+    fireEvent.press(await screen.findByLabelText("r/piano, added"));
+    expect(await screen.findByLabelText("r/piano, not added")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByLabelText("Search communities")).toBeNull();
+    const stored = JSON.parse(
+      (await SecureStore.getItemAsync("janus.feedGroups.v1"))!,
+    );
+    expect(stored[0].members.map((m: { name: string }) => m.name)).toEqual([
+      "privacy",
+      "pics",
+    ]);
+  });
+
   it("explains a missing group instead of crashing", async () => {
     await renderPage(<GroupDetailPage navigation={nav} groupId="nope" />);
     expect(screen.getByText("This custom feed no longer exists")).toBeTruthy();

@@ -89,13 +89,10 @@ describe("ProfileScreen", () => {
   });
 
   it("a post's community name pushes the Community route (X2)", async () => {
-    const full = { ...posts[0].community, subscriberCount: 1 } as any;
-    const getCommunity = jest.fn(async () => full);
     const adapters = makeAdapters({
       lemmy: {
         getUser: async () => user,
         getUserContent: async () => ({ items: posts, nextCursor: undefined }),
-        getCommunity,
       },
     });
     renderWithAdapters(<ProfileScreen {...props} />, { adapters });
@@ -105,10 +102,32 @@ describe("ProfileScreen", () => {
         includeHiddenElements: true,
       })[0],
     );
-    await waitFor(() =>
-      expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
-        community: full,
+    expect(mockNavigation.push).toHaveBeenCalledWith("Community", {
+      community: expect.objectContaining({
+        id: posts[0].community.id,
+        handle: posts[0].community.handle,
       }),
+    });
+  });
+
+  it("a post's picture opens in the image viewer, not the browser", async () => {
+    mockNavigation.navigate.mockClear();
+    const adapters = makeAdapters({
+      lemmy: {
+        getUser: async () => user,
+        getUserContent: async () => ({ items: posts, nextCursor: undefined }),
+      },
+    });
+    renderWithAdapters(<ProfileScreen {...props} />, { adapters });
+    await screen.findByText("A local image post");
+    fireEvent.press(
+      screen.getAllByLabelText(/^View image/, {
+        includeHiddenElements: true,
+      })[0],
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      "ImageViewer",
+      expect.objectContaining({ index: 0 }),
     );
   });
 

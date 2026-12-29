@@ -1,4 +1,5 @@
 import React, {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -50,9 +51,15 @@ import {
 } from "../drawerData";
 import { useSubscriptions } from "../useSubscriptions";
 import { useSettings } from "../SettingsContext";
-import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import {
+  MIN_SEARCH_CHARS,
+  nameMatchTier,
+  useCommunitySearch,
+} from "../useCommunitySearch";
+import { localMatches, returnTarget, type LocalMatch } from "../drawerSearch";
+import { useJump, type JumpPlace } from "../jumpTo";
 import { useSearchField } from "../useSearchField";
-import { resolveCommunityRef } from "../communityNav";
+import { isCommunitySnapshot, resolveCommunityRef } from "../communityNav";
 import {
   backfillCommunityNsfw,
   frequentHidesNsfw,
@@ -65,13 +72,20 @@ import {
   type FavoriteEntry,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
+import { subscriptionOf, withSubscription } from "../../app/communityAbout";
 import {
   loadHistoryRanking,
   subscribeHistory,
 } from "../../app/historyAffinity";
-import { outboxCount } from "../../app/outbox";
 import {
-  addressLabel,
+  jumpLabel,
+  parseJump,
+  redditJump,
+  type JumpTarget,
+} from "../../app/jumpTarget";
+import { outboxCount } from "../../app/outbox";
+import { track } from "../../app/analytics";
+import {
   removeGroup,
   saveGroup,
   updateGroup,
@@ -81,6 +95,7 @@ import {
 import { QuickSwitchSheet } from "./QuickSwitchSheet";
 import { ActionSheet, type ActionItem } from "./ActionSheet";
 import { CommunityRow, DrawerRow, type CommunityRowData } from "./CommunityRow";
+import { JumpRow } from "./JumpRow";
 import { SectionHeader } from "./SectionHeader";
 import { SegmentedControl } from "./SegmentedControl";
 import { IconButton, type IoniconName } from "./IconButton";
@@ -96,8 +111,10 @@ import type { Community, Multireddit } from "../../core/model";
 import {
   invalidateMultireddits,
   loadMultireddits,
+  multisSpec,
+  peekExtras,
 } from "../../app/communityExtras";
-import type { JanusId, SourceKind } from "../../core/ids";
+import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
 import type { FeedScope } from "../AdapterContext";
 
@@ -120,6 +137,8 @@ const SCRUBBER_MIN = 30;
 // "Your active communities" shows once the A–Z list is long enough to bury them.
 const ACTIVE_MIN = 12;
 const FREQUENT_LIMIT = 5;
+/** Draw the closed panel this long after launch, once the feed has painted. */
+const WARM_AFTER_MS = 2500;
 
 const prefs = createMMKV({ id: "janus.drawer.v1" });
 const FREQUENT_COLLAPSED = "frequentCollapsed";
@@ -172,6 +191,14 @@ export interface CommunityDrawerProps {
   onOpenSearchScreen?: (query: string) => void;
   /** Open a community's About page (row long-press menu). */
   onOpenAbout?: (community: Community) => void;
+  /** Open a custom feed's own page: its communities, name, delete. */
+  onEditGroup?: (groupId: string) => void;
+  /** Open someone's profile ("u/name" typed in the jump field). */
+  onOpenUser?: (user: {
+    userId: JanusId;
+    source: SourceKind;
+    handle: string;
+  }) => void;
   /** When the drawer opens, focus the "Jump to community…" field (title tap). */
   focusSearch?: boolean;
   /** Left-edge swipe-to-open via the drawer's own 20pt strip (default on). */
@@ -211,6 +238,8 @@ export interface DrawerMotion {
    * and scrolls that start in the strip pass through to the content.
    */
   edgePan: PanGesture;
+  /** Called when an edge swipe starts, before the panel is open. */
+  onPull: React.MutableRefObject<() => void>;
 }
 
 /**
@@ -236,6 +265,9 @@ export function useDrawerMotion(
     openChangeRef.current(true);
   }, []);
 
+  const onPull = useRef<() => void>(() => {});
+  const pulled = useCallback(() => onPull.current(), []);
+
   const edgePan = useMemo(
     () =>
       Gesture.Pan()
@@ -243,6 +275,9 @@ export function useDrawerMotion(
         .hitSlop({ left: 0, width: DRAWER_EDGE_WIDTH })
         .activeOffsetX(10)
         .failOffsetY([-12, 12])
+        .onStart(() => {
+          runOnJS(pulled)();
+        })
         .onUpdate((e) => {
           fade.value = 1;
           tx.value = Math.min(0, -W + Math.max(0, e.translationX));
@@ -261,11 +296,11 @@ export function useDrawerMotion(
             });
           }
         }),
-    [W, open, openFromEdge],
+    [W, open, openFromEdge, pulled],
   );
 
   return useMemo(
-    () => ({ tx, fade, width: W, gestureDriven, edgePan }),
+    () => ({ tx, fade, width: W, gestureDriven, edgePan, onPull }),
     [tx, fade, W, edgePan],
   );
 }
@@ -302,7 +337,8 @@ type Item =
   | { type: "guest"; key: string }
   | { type: "note"; key: string; text: string }
   | { type: "searching"; key: string }
-  | { type: "searchPosts"; key: string; q: string };
+  | { type: "searchPosts"; key: string; q: string }
+  | { type: "goTo"; key: string; target: JumpTarget };
 
 /** Rows that count as a search hit in the spoken result count (A29). */
 const SEARCH_RESULT_TYPES: ReadonlySet<Item["type"]> = new Set([
@@ -349,7 +385,8 @@ function sameAddress(a: CommunityAddress, b: CommunityAddress): boolean {
  *    Settings gear.
  *  - Fixed "Jump to community…" field: filters everything below instantly; at
  *    2+ characters adds an "Everywhere" section (Reddit + EVERY Lemmy instance)
- *    and a "Search posts for …" row.
+ *    and a "Search posts for …" row. An address ("r/pics", "u/spez",
+ *    "linux@lemmy.ml", a pasted link) gets a "Go to …" row that needs no search.
  *  - One virtualized FlashList: FEEDS (+ the global source-scope control),
  *    PINNED, FREQUENT (collapsible), CUSTOM FEEDS (groups + multireddits),
  *    COMMUNITIES (N) with origin chips, A–Z sections and a scrubber.
@@ -382,6 +419,8 @@ function CommunityDrawerImpl({
   onOpenPlaneMode,
   onOpenSearchScreen,
   onOpenAbout,
+  onOpenUser,
+  onEditGroup,
   focusSearch = false,
   edgeSwipeEnabled = true,
   motion,
@@ -398,7 +437,14 @@ function CommunityDrawerImpl({
   const sidebarRef = useRef(sidebar);
   sidebarRef.current = sidebar;
   const ownMotion = useDrawerMotion(open, onOpenChange);
-  const { tx, fade, width: W, gestureDriven, edgePan } = motion ?? ownMotion;
+  const {
+    tx,
+    fade,
+    width: W,
+    gestureDriven,
+    edgePan,
+    onPull,
+  } = motion ?? ownMotion;
   const reduceMotion = useReduceMotion();
   const {
     manager,
@@ -413,6 +459,20 @@ function CommunityDrawerImpl({
   } = useAdapters();
 
   const [everOpened, setEverOpened] = useState(live);
+  // Drawn ahead of the first open, from what's stored on the phone: the first
+  // edge swipe used to pull out a blank panel, and the first tap paid for
+  // mounting the whole list mid-slide. The network waits for a real open.
+  const [warm, setWarm] = useState(false);
+  onPull.current = () => setWarm(true);
+  useEffect(() => {
+    if (everOpened || sidebarRef.current) return;
+    const timer = setTimeout(
+      () => startTransition(() => setWarm(true)),
+      WARM_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, []);
+  const drawn = everOpened || warm;
   const [switchOpen, setSwitchOpen] = useState(false);
   const [menu, setMenu] = useState<{
     title?: string;
@@ -435,6 +495,8 @@ function CommunityDrawerImpl({
   // Latest callbacks for the gesture → JS hops (stable function identities).
   const openChangeRef = useRef(onOpenChange);
   openChangeRef.current = onOpenChange;
+  const openRef = useRef(open);
+  openRef.current = open;
   // A persistent sidebar has nothing to close: picking a row just selects it.
   const close = useCallback(() => {
     if (!sidebarRef.current) openChangeRef.current(false);
@@ -558,7 +620,11 @@ function CommunityDrawerImpl({
   }, [focusSearchNonce]);
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  const subsState = useSubscriptions({ enabled: everOpened, active: live });
+  const subsState = useSubscriptions({
+    enabled: everOpened,
+    active: live,
+    peek: warm,
+  });
   const { subscriptions, failed, reload: reloadSubs, patch } = subsState;
   const subsById = useMemo(
     () => new Map<string, Community>(subscriptions.map((s) => [s.id, s])),
@@ -579,7 +645,7 @@ function CommunityDrawerImpl({
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   useEffect(() => subscribeHistory(refreshFavorites), [refreshFavorites]);
   const { data: favs } = useAsync(async () => {
-    if (!everOpened) return { pinned: [], frequent: [], history: [] };
+    if (!drawn) return { pinned: [], frequent: [], history: [] };
     if (subscriptions.length)
       await backfillCommunityNsfw(subscriptions).catch(() => 0);
     const now = Date.now();
@@ -589,7 +655,7 @@ function CommunityDrawerImpl({
     });
     return { ...lists, history: useHistory ? loadHistoryRanking(now) : [] };
   }, [
-    everOpened,
+    drawn,
     open,
     accountVersion,
     favVersion,
@@ -608,9 +674,10 @@ function CommunityDrawerImpl({
   const [multiVersion, setMultiVersion] = useState(0);
   const multisFetchedAt = useRef(0);
   const { data: multis } = useAsync<Multireddit[]>(async () => {
-    if (!everOpened || !onSelectMulti) return [];
+    if (!drawn || !onSelectMulti) return [];
     const r = manager.reddit();
     if (r.account.isGuest || !r.getMultireddits) return [];
+    if (!everOpened) return peekExtras(multisSpec(r.account.id))?.value ?? [];
     multisFetchedAt.current = Date.now();
     try {
       // Disk-cached per account: paints instantly, a stale list refetches in
@@ -621,7 +688,7 @@ function CommunityDrawerImpl({
     } catch {
       return [];
     }
-  }, [everOpened, accountVersion, multiVersion]);
+  }, [drawn, everOpened, accountVersion, multiVersion]);
   const multireddits = multis ?? [];
   useEffect(() => {
     if (
@@ -635,10 +702,18 @@ function CommunityDrawerImpl({
   const canManageMultis =
     !!onSelectMulti && !reddit.account.isGuest && !!reddit.createMultireddit;
 
-  // Remote "Everywhere" search (Reddit + every Lemmy instance).
   const q = query.trim();
+  // The text already says where to go ("r/pics", "u/spez", a pasted link).
+  const dest = useMemo(
+    () => parseJump(q, manager.defaultLemmy),
+    [q, manager.defaultLemmy],
+  );
+  // Remote "Everywhere" search (Reddit + every Lemmy instance): for names,
+  // not for people or links.
+  const searchable =
+    (!dest || dest.kind === "community") && !/^https?:|\.com\//i.test(q);
   const remote = useCommunitySearch(q, {
-    enabled: live,
+    enabled: live && searchable,
     limit: 10,
   });
 
@@ -695,6 +770,20 @@ function CommunityDrawerImpl({
     });
   };
 
+  const jumpTo = useJump((place: JumpPlace) => {
+    // Closed while it was looking: they went somewhere else.
+    if (!sidebarRef.current && !openRef.current) return;
+    if (place.kind === "opened") close();
+    else if (place.kind === "user") choose(() => onOpenUser?.(place));
+    else {
+      const id = place.ref.id.toLowerCase();
+      // Typed in any case, "r/askreddit" is the r/AskReddit you follow.
+      const sub = subscriptions.find((s) => s.id.toLowerCase() === id);
+      if (sub) selectRow(sub, sub);
+      else selectRow({ ...place.ref, ...parseId(place.ref.id) });
+    }
+  });
+
   const openAbout = (row: CommunityRowData, full?: Community) => {
     if (!onOpenAbout) return;
     const known = full ?? subsById.get(row.id);
@@ -704,9 +793,6 @@ function CommunityDrawerImpl({
     }
     void resolveCommunityRef(adapterForEntity, {
       id: row.id as JanusId,
-      name: row.name,
-      handle: row.handle,
-      icon: row.icon,
     }).then((resolved) => {
       if (resolved) choose(() => onOpenAbout(resolved));
       else
@@ -714,65 +800,96 @@ function CommunityDrawerImpl({
     });
   };
 
-  const unsubscribe = (sub: Community) => {
-    patch({ communityId: sub.id, subscribed: false });
-    void adapterForEntity(sub)
-      .setSubscription(sub.id, false)
-      .then(() => {
-        emitSubscriptionChanged({ communityId: sub.id, subscribed: false });
-        showToast({
-          message: `Left ${sub.handle}`,
-          action: {
-            label: "Undo",
-            onPress: () => {
-              patch({ communityId: sub.id, subscribed: true, community: sub });
-              void adapterForEntity(sub)
-                .setSubscription(sub.id, true)
-                .then(() =>
-                  emitSubscriptionChanged({
-                    communityId: sub.id,
-                    subscribed: true,
-                    community: sub,
-                  }),
-                )
-                .catch(() => {
-                  patch({ communityId: sub.id, subscribed: false });
-                  showToast({
-                    message: `Couldn't rejoin ${sub.handle}`,
-                    tone: "danger",
-                  });
-                });
-            },
-          },
-        });
-      })
-      .catch(() => {
-        patch({ communityId: sub.id, subscribed: true, community: sub });
-        showToast({ message: `Couldn't leave ${sub.handle}`, tone: "danger" });
+  /** Follow or unfollow, on the list at once and undone if it's refused. */
+  const setFollowed = async (
+    com: Community,
+    next: boolean,
+  ): Promise<boolean> => {
+    const change = (subscribed: boolean) => ({
+      communityId: com.id,
+      subscribed,
+      ...(subscribed ? { community: withSubscription(com, true) } : null),
+    });
+    playHaptic("light");
+    patch(change(next));
+    track("subscribe", { source: com.source, on: next });
+    try {
+      await adapterForEntity(com).setSubscription(com.id, next);
+      emitSubscriptionChanged(change(next));
+      return true;
+    } catch {
+      patch(change(!next));
+      showToast({
+        message: `Couldn't ${next ? "follow" : "unfollow"} ${com.handle}`,
+        tone: "danger",
+      });
+      return false;
+    }
+  };
+
+  const follow = async (com: Community) => {
+    if (await setFollowed(com, true))
+      showToast({
+        message: `Following ${com.handle}`,
+        icon: "checkmark-circle",
+        tone: "success",
       });
   };
 
-  const confirmUnsubscribe = (sub: Community) => {
-    Alert.alert(`Leave ${sub.handle}?`, "You can rejoin any time.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Leave", style: "destructive", onPress: () => unsubscribe(sub) },
-    ]);
+  const unfollow = async (sub: Community) => {
+    if (await setFollowed(sub, false))
+      showToast({
+        message: `Unfollowed ${sub.handle}`,
+        action: { label: "Undo", onPress: () => void setFollowed(sub, true) },
+      });
   };
+
+  const confirmUnfollow = (sub: Community) => {
+    Alert.alert(
+      `Unfollow ${sub.handle}?`,
+      "You can follow it again any time.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Unfollow",
+          style: "destructive",
+          onPress: () => void unfollow(sub),
+        },
+      ],
+    );
+  };
+
+  /** A search result you could follow: signed in there, and not followed yet. */
+  const canFollow = (com: Community | undefined): com is Community =>
+    !!com &&
+    !subsById.has(com.id) &&
+    !isCommunitySnapshot(com) &&
+    subscriptionOf(com) !== "subscribed" &&
+    !adapterForEntity(com).account.isGuest;
 
   const promptNewGroup = (seed?: CommunityRowData) => {
     Alert.prompt?.("New custom feed", "Name (e.g. Privacy)", async (name) => {
       const trimmed = (name ?? "").trim();
       if (!trimmed) return;
-      await saveGroup({
+      const made: FeedGroup = {
         id: `g${Date.now()}`,
         name: trimmed,
         members: seed ? [addressOf(seed)] : [],
-      });
+      };
+      await saveGroup(made);
       await reloadGroups();
+      if (!seed && onEditGroup) {
+        // An empty feed is no use yet: fill it now, and come back to it.
+        choose(() => {
+          onSelectGroup(made);
+          onEditGroup(made.id);
+        });
+        return;
+      }
       showToast({
         message: seed
           ? `Created ${trimmed} with ${seed.handle}`
-          : `Created ${trimmed} — long-press a community to add it`,
+          : `Created ${trimmed}`,
         icon: "checkmark-circle",
         tone: "success",
       });
@@ -915,12 +1032,19 @@ function CommunityDrawerImpl({
         onPress: () => hideFrequent(row),
       });
     }
+    if (canFollow(full)) {
+      items.push({
+        label: "Follow",
+        icon: "add-circle-outline",
+        onPress: () => void follow(full),
+      });
+    }
     if (sub && !adapterForEntity(sub).account.isGuest) {
       items.push({
-        label: "Unsubscribe",
+        label: "Unfollow",
         icon: "exit-outline",
         destructive: true,
-        onPress: () => confirmUnsubscribe(sub),
+        onPress: () => confirmUnfollow(sub),
       });
     }
     setMenu({ title: row.handle, items });
@@ -943,16 +1067,19 @@ function CommunityDrawerImpl({
         label: pinnedIds.has(row.id) ? "Unpin" : "Pin to top",
       },
       ...(subsById.has(row.id)
-        ? [{ name: "unsubscribe", label: "Unsubscribe" }]
-        : []),
+        ? [{ name: "unfollow", label: "Unfollow" }]
+        : canFollow(full)
+          ? [{ name: "follow", label: "Follow" }]
+          : []),
       { name: "longpress", label: "More actions" },
     ],
     onAccessibilityAction: (e: AccessibilityActionEvent) => {
       const name = e.nativeEvent.actionName;
       if (name === "togglePin") togglePin(row);
-      else if (name === "unsubscribe") {
+      else if (name === "follow" && full) void follow(full);
+      else if (name === "unfollow") {
         const sub = subsById.get(row.id);
-        if (sub) confirmUnsubscribe(sub);
+        if (sub) confirmUnfollow(sub);
       } else if (name === "longpress") openRowMenu(row, full, isFrequent);
     },
     // No "long press" hint: the actions rotor already offers every action (A26).
@@ -1012,7 +1139,7 @@ function CommunityDrawerImpl({
           icon: "pencil-outline",
           onPress: () =>
             Alert.prompt?.(
-              "Rename group",
+              "Rename custom feed",
               undefined,
               async (name) => {
                 const trimmed = (name ?? "").trim();
@@ -1023,42 +1150,16 @@ function CommunityDrawerImpl({
               g.name,
             ),
         },
-        {
-          label: "Edit members",
-          icon: "list-outline",
-          subtitle: `${g.members.length} communities`,
-          onPress: () =>
-            setMenu({
-              title: `${g.name} — tap to remove`,
-              items:
-                g.members.length === 0
-                  ? [
-                      {
-                        label: "No communities yet",
-                        subtitle:
-                          "Long-press any community → Add to custom feed",
-                        icon: "information-circle-outline",
-                        disabled: true,
-                        onPress: () => {},
-                      },
-                    ]
-                  : g.members.map((m) => ({
-                      label: addressLabel(m),
-                      icon: "remove-circle-outline" as const,
-                      destructive: true,
-                      onPress: async () => {
-                        const ok = await editGroup(g.id, (cur) => ({
-                          ...cur,
-                          members: cur.members.filter(
-                            (x) => !sameAddress(x, m),
-                          ),
-                        }));
-                        if (!ok) return;
-                        showToast({ message: `Removed ${addressLabel(m)}` });
-                      },
-                    })),
-            }),
-        },
+        ...(onEditGroup
+          ? [
+              {
+                label: "Edit communities",
+                icon: "list-outline" as const,
+                subtitle: `${g.members.length} communities`,
+                onPress: () => choose(() => onEditGroup(g.id)),
+              },
+            ]
+          : []),
         {
           label: "Delete custom feed",
           icon: "trash-outline",
@@ -1171,30 +1272,8 @@ function CommunityDrawerImpl({
     const lettersOut: string[] = [];
 
     if (q) {
-      // Local matches first: favorites + subscriptions, one row per id.
-      const seen = new Set<string>();
-      const local: {
-        row: CommunityRowData;
-        full?: Community;
-        fav?: FavoriteEntry;
-      }[] = [];
-      for (const s of subscriptions) {
-        if (matchesQuery(s, q) && !seen.has(s.id)) {
-          seen.add(s.id);
-          local.push({ row: s, full: s });
-        }
-      }
-      for (const f of [...pinned, ...frequent]) {
-        if (matchesQuery(f, q) && !seen.has(f.id)) {
-          seen.add(f.id);
-          local.push({ row: f, fav: f });
-        }
-      }
-      local.sort((a, b) =>
-        a.row.name.localeCompare(b.row.name, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      // Yours first: favorites + subscriptions, one row per id.
+      const local = localMatches(subscriptions, [...pinned, ...frequent], q);
       const feedMatches = [
         ...groups.filter((g) =>
           matchesQuery({ name: g.name, handle: g.name }, q),
@@ -1205,12 +1284,15 @@ function CommunityDrawerImpl({
             matchesQuery({ name: m.name, handle: m.name }, q),
           )
         : [];
+      // What Return opens leads: the address itself, unless it's one of yours.
+      if (dest && local[0]?.tier !== 0)
+        out.push({ type: "goTo", key: "go-to", target: dest });
       if (local.length) {
         out.push({
           type: "section",
           key: "s-local",
           title: "Your communities",
-          first: true,
+          first: out.length === 0,
         });
         for (const l of local) {
           if (l.full)
@@ -1229,19 +1311,28 @@ function CommunityDrawerImpl({
           type: "section",
           key: "s-qfeeds",
           title: "Custom feeds",
-          first: !local.length,
+          first: out.length === 0,
         });
         for (const g of feedMatches)
           out.push({ type: "group", key: `q-g-${g.id}`, g });
         for (const m of multiMatches)
           out.push({ type: "multi", key: `q-m-${m.id}`, m });
       }
-      if (q.length >= MIN_SEARCH_CHARS) {
+      // Above "Everywhere", whose rows arrive one source at a time: below it,
+      // a late answer pushed this out from under a finger.
+      if (onOpenSearchScreen) {
+        out.push({ type: "searchPosts", key: "search-posts", q });
+      }
+      if (!searchable) {
+        // Nothing to look for: the text is an address.
+      } else if (q.length >= MIN_SEARCH_CHARS) {
         const localDedup = new Set<string>(
           subscriptions.map((s) => s.dedupKey),
         );
         const others = remote.results.filter(
-          (r) => !seen.has(r.id) && !localDedup.has(r.dedupKey),
+          (r) =>
+            !local.some((l) => l.row.id === r.id) &&
+            !localDedup.has(r.dedupKey),
         );
         out.push({
           type: "section",
@@ -1262,15 +1353,24 @@ function CommunityDrawerImpl({
             out.push({ type: "remote", key: `r-${r.id}`, c: r });
           if (remote.loading) out.push({ type: "searching", key: "searching" });
         }
-      } else if (out.length === 0) {
+        // Reddit's search skips communities, and is refused outright some
+        // days: when the exact name didn't turn up, offer it anyway.
+        const word = dest ? null : redditJump(q, "community");
+        if (
+          word &&
+          !remote.loading &&
+          remote.resultsQuery === q &&
+          ![...local.map((l) => l.row), ...others].some(
+            (r) => r.source === "reddit" && nameMatchTier(r, q) === 0,
+          )
+        )
+          out.push({ type: "goTo", key: "go-to-word", target: word });
+      } else if (!local.length && !feedMatches.length && !multiMatches.length) {
         out.push({
           type: "note",
           key: "keep-typing",
           text: "Keep typing to search Reddit and Lemmy.",
         });
-      }
-      if (onOpenSearchScreen) {
-        out.push({ type: "searchPosts", key: "search-posts", q });
       }
       return { items: out, letterIndex: letterIdx, letters: lettersOut };
     }
@@ -1353,7 +1453,8 @@ function CommunityDrawerImpl({
           ...f,
         });
       if (subsState.loading) {
-        out.push({ type: "skeleton", key: "skeleton" });
+        // Not while it waits off screen: its pulse would run for nobody.
+        if (everOpened) out.push({ type: "skeleton", key: "skeleton" });
       } else if (subscriptions.length === 0) {
         if (!failed.length)
           out.push({
@@ -1402,6 +1503,8 @@ function CommunityDrawerImpl({
     return { items: out, letterIndex: letterIdx, letters: lettersOut };
   }, [
     q,
+    dest,
+    searchable,
     subscriptions,
     pinned,
     frequent,
@@ -1412,6 +1515,7 @@ function CommunityDrawerImpl({
     onSelectMulti,
     remote.results,
     remote.loading,
+    remote.resultsQuery,
     remote.error,
     onOpenSearchScreen,
     isGuest,
@@ -1419,28 +1523,34 @@ function CommunityDrawerImpl({
     frequentCollapsed,
     failed,
     subsState.loading,
+    everOpened,
     showChips,
     effectiveOrigin,
   ]);
-
-  const localJumpTargets = useMemo(
-    () => items.filter((i) => i.type === "sub" || i.type === "fav"),
-    [items],
-  );
 
   // A29: speak the result count once a search settles (local-only queries
   // settle at once; a remote search when its answer for THIS query lands).
   const searchSummary = useMemo(() => {
     if (!q) return null;
     if (
+      searchable &&
       q.length >= MIN_SEARCH_CHARS &&
       (remote.loading || remote.resultsQuery !== q)
     )
       return null;
     const n = items.filter((i) => SEARCH_RESULT_TYPES.has(i.type)).length;
     if (n > 0) return `${n} ${n === 1 ? "result" : "results"}`;
+    if (dest) return jumpLabel(dest);
     return remote.error ?? `No communities match ${q}`;
-  }, [q, items, remote.loading, remote.resultsQuery, remote.error]);
+  }, [
+    q,
+    dest,
+    searchable,
+    items,
+    remote.loading,
+    remote.resultsQuery,
+    remote.error,
+  ]);
   useAnnounce(searchSummary, { delayMs: 500 });
   // Return can beat the transition that settles the typed text: settle it
   // now and submit once the list for THAT text has rendered.
@@ -1451,36 +1561,84 @@ function CommunityDrawerImpl({
       jump.flush();
       return;
     }
-    // Return opens the single local match; otherwise the remote section is
-    // already running, so just get the keyboard out of the way.
-    if (localJumpTargets.length === 1) {
-      const only = localJumpTargets[0];
-      if (only.type === "sub") selectRow(only.c, only.c);
-      else if (only.type === "fav") selectRow(only.fav);
+    // Return opens the best of your own matches when there is a clear one;
+    // otherwise the remote section is already running, so just get the
+    // keyboard out of the way.
+    const mine = items.flatMap((i): LocalMatch[] =>
+      i.type === "sub"
+        ? [{ row: i.c, full: i.c, tier: nameMatchTier(i.c, q) }]
+        : i.type === "fav"
+          ? [{ row: i.fav, fav: i.fav, tier: nameMatchTier(i.fav, q) }]
+          : [],
+    );
+    // An address names one place: that one, or yours if it's the same.
+    const own = returnTarget(dest ? mine.filter((m) => m.tier === 0) : mine);
+    if (dest && !own) {
+      jumpTo.go(dest);
+      return;
+    }
+    if (own) {
+      selectRow(own.row, own.full);
+      return;
+    }
+    // No community of yours, but one of your custom feeds.
+    const feeds = items.flatMap((i) =>
+      i.type === "group" || i.type === "multi" ? [i] : [],
+    );
+    if (mine.length === 0 && feeds.length === 1) {
+      const [f] = feeds;
+      if (f.type === "group") choose(() => onSelectGroup(f.g));
+      else choose(() => onSelectMulti?.(f.m));
       return;
     }
     // Only a FINISHED answer to THIS query: during the debounce (or while more
     // sources are still answering) the rows on screen belong to the previous
     // query, or may not stay a single match.
     const remoteSettled = remote.resultsQuery === q && !remote.loading;
-    const remoteRows = items.filter((i) => i.type === "remote");
-    if (
-      remoteSettled &&
-      localJumpTargets.length === 0 &&
-      remoteRows.length === 1
-    ) {
-      const r = remoteRows[0];
-      if (r.type === "remote") selectRow(r.c, r.c);
+    const found =
+      remoteSettled && mine.length === 0
+        ? returnTarget(
+            items.flatMap((i) =>
+              i.type === "remote"
+                ? [{ c: i.c, tier: nameMatchTier(i.c, q) }]
+                : [],
+            ),
+            0, // from the whole network: only that exact name
+          )
+        : null;
+    if (found) {
+      selectRow(found.c, found.c);
       return;
     }
     Keyboard.dismiss();
   };
 
+  // Typing on means the address being looked up isn't wanted any more.
+  // (Before the submit below, which may start a new one.)
+  useEffect(() => jumpTo.cancel(), [q]);
   useEffect(() => {
     if (!pendingSubmit.current) return;
     pendingSubmit.current = false;
     onSubmitSearch();
   }, [q]);
+
+  // Results start at the top: the list keeps its offset when its rows change,
+  // so searching from down in the S's left the matches above the screen.
+  const shownQ = useRef(q);
+  useEffect(() => {
+    if (shownQ.current === q) return;
+    shownQ.current = q;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [q]);
+  // A closed drawer opens at the top again (once it has slid out of sight).
+  useEffect(() => {
+    if (sidebarRef.current || open || !everOpened) return;
+    const timer = setTimeout(
+      () => listRef.current?.scrollToOffset({ offset: 0, animated: false }),
+      400,
+    );
+    return () => clearTimeout(timer);
+  }, [open]);
 
   const jumpToLetter = useCallback(
     (letter: string) => {
@@ -1603,6 +1761,14 @@ function CommunityDrawerImpl({
                   tone={isPinned ? "accent" : "tertiary"}
                   selected={isPinned}
                   onPress={() => togglePin(com)}
+                />
+              ) : canFollow(com) ? (
+                <IconButton
+                  icon="add-circle-outline"
+                  label={`Follow ${com.handle}`}
+                  size="sm"
+                  tone="accent"
+                  onPress={() => void follow(com)}
                 />
               ) : undefined
             }
@@ -1843,6 +2009,14 @@ function CommunityDrawerImpl({
             </JText>
           </View>
         );
+      case "goTo":
+        return (
+          <JumpRow
+            target={item.target}
+            busy={jumpTo.busy}
+            onPress={() => jumpTo.go(item.target)}
+          />
+        );
       case "searchPosts":
         return (
           <DrawerRow
@@ -1871,7 +2045,7 @@ function CommunityDrawerImpl({
     accounts.length > 1 && activeReddit
       ? `Browsing as u/${activeReddit.username}, plus ${accounts.length - 1} more`
       : accountLine;
-  const showContent = everOpened || live;
+  const showContent = drawn || live;
 
   const tiles: {
     key: string;
@@ -2073,6 +2247,7 @@ function CommunityDrawerImpl({
               feedScope,
               pinnedIds,
               origin: effectiveOrigin,
+              jumping: jumpTo.busy,
             }}
             keyboardShouldPersistTaps="handled"
             // Off screen or beside the feed, the status-bar tap is the feed's.

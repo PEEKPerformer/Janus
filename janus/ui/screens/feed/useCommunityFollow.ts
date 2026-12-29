@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 
 import { track } from "../../../app/analytics";
-import { emitSubscriptionChanged } from "../../../app/subscriptionEvents";
+import { subscriptionOf } from "../../../app/communityAbout";
+import {
+  emitSubscriptionChanged,
+  onSubscriptionChanged,
+} from "../../../app/subscriptionEvents";
+import { isCommunitySnapshot } from "../../communityNav";
 import { showToast } from "../../components/Toast";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Community } from "../../../core/model";
 
 /**
- * Follow state for the currently-viewed community (optimistic), with a
- * per-instance busy guard. A change is broadcast on the shared
- * `subscriptionEvents` bus so the drawer/picker patch their lists (D11).
+ * Follow state for the community on screen (its feed, its About page):
+ * optimistic, with a per-instance busy guard. A change is broadcast on the
+ * shared `subscriptionEvents` bus so the drawer/picker patch their lists
+ * (D11), and heard from it: following on About must show on the feed under it.
+ * It starts from the last change made here, not just from `community`, which
+ * can be a search result from before you followed it.
  *
  * `toggleFollow` is a fresh closure every render.
  */
@@ -25,9 +33,23 @@ export function useCommunityFollow(
   const [following, setFollowing] = useState(false);
   const followBusy = useRef(false);
   useEffect(() => {
-    setFollowing(community?.subscription === "subscribed");
+    const now = community ? subscriptionOf(community) : "none";
+    // Pending = you asked and the other instance hasn't confirmed yet.
+    setFollowing(now === "subscribed" || now === "pending");
   }, [community?.id, community?.subscription]);
-  const canFollow = !!community && !communityAdapter!.account.isGuest;
+  useEffect(
+    () =>
+      onSubscriptionChanged((change) => {
+        if (change.communityId === community?.id)
+          setFollowing(change.subscribed);
+      }),
+    [community?.id],
+  );
+  // Not while it's unknown whether you already follow it.
+  const canFollow =
+    !!community &&
+    !isCommunitySnapshot(community) &&
+    !communityAdapter!.account.isGuest;
   const toggleFollow = async () => {
     if (!community || followBusy.current) return;
     followBusy.current = true;

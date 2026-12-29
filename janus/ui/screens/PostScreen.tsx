@@ -153,7 +153,7 @@ export function PostScreen({ route, navigation }: Props) {
     };
   }, [routePost.id]);
   const post = completed?.id === routePost.id ? completed : routePost;
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const pushCommunity = usePushCommunity(navigation);
   const { settings, set } = useSettings();
   const focused = useScreenFocused(navigation);
 

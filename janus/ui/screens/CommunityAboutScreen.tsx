@@ -10,14 +10,20 @@ import { radius, spacing, useTheme } from "../theme";
 import { useAdapters } from "../AdapterContext";
 import { useAsync, useCachedAsync } from "../hooks";
 import { COMMUNITY_ABOUT_CACHE } from "../../app/contentCaches";
+import {
+  COMMUNITY_ABOUT_TTL_MS,
+  communityAboutKey,
+} from "../../app/communityAbout";
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
-import { track } from "../../app/analytics";
 import { loadCommunityRules } from "../../app/communityExtras";
 import { compactNumber, spokenCount } from "../format";
 import { isHttpUrl } from "../links";
+import { isCommunitySnapshot } from "../communityNav";
+import { useCommunityFollow } from "./feed/useCommunityFollow";
 import { Markdown } from "../components/Markdown";
 import { CommunityTwinsCard } from "../components/CommunityTwinsCard";
 import { ErrorView, LoadingView } from "../components/StateViews";
+import type { IoniconName } from "../components/IconButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
 import { useReadableInsets } from "../layout";
@@ -28,7 +34,6 @@ type Props = NativeStackScreenProps<RootStackParamList, "CommunityAbout">;
 // instant, with a background refetch keeping description/subscriber count fresh.
 // Shared with the account sweep (its `subscribed` flag is per viewer).
 const COMMUNITY_CACHE = COMMUNITY_ABOUT_CACHE;
-const COMMUNITY_TTL_MS = 60 * 60 * 1000; // 1h
 
 /** Plain markdown source out of a RichText (both sources feed the renderer markdown). */
 function textOf(rt?: RichText): string | undefined {
@@ -60,13 +65,16 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     reload,
   } = useCachedAsync<Community>(
     COMMUNITY_CACHE,
-    `community:${seed.id}`,
-    COMMUNITY_TTL_MS,
+    communityAboutKey(seed.id),
+    COMMUNITY_ABOUT_TTL_MS,
     () => adapter.getCommunity(seed.id),
     [seed.id],
     { revalidateAfterMs: SWR_REVALIDATE_FLOOR_MS },
   );
   const community = full ?? seed;
+  // A community tapped in a list came with its name, size and blurb: show
+  // those while (or if) the full text can't be had.
+  const known = !!full || !isCommunitySnapshot(seed);
 
   const { data: rules } = useAsync<CommunityRule[]>(async () => {
     if (!caps.supportsRules || !adapter.getCommunityRules) return [];
@@ -81,33 +89,17 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
     community.source === "reddit" ? t.colors.reddit : t.colors.lemmy;
   const description = textOf(community.description);
 
-  // Optimistic subscribe toggle. `override` wins over the fetched state once the
-  // user acts; until then we reflect whatever the (re)fetched community says.
-  const [override, setOverride] = useState<boolean | null>(null);
-  const [subBusy, setSubBusy] = useState(false);
-  const subscribed = override ?? community.subscription !== "none";
-  const canSubscribe = !adapter.account.isGuest;
-  const toggleSub = async () => {
-    if (subBusy || !canSubscribe) return;
-    setSubBusy(true);
-    const next = !subscribed;
-    setOverride(next);
-    track("subscribe", { source: community.source, on: next });
-    try {
-      await adapter.setSubscription(community.id, next);
-    } catch {
-      setOverride(!next);
-    } finally {
-      setSubBusy(false);
-    }
-  };
+  const { following, canFollow, toggleFollow } = useCommunityFollow(
+    community,
+    adapter,
+  );
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
       <ScreenHeader title={community.handle} back={() => navigation.goBack()} />
-      {loading && !full ? (
+      {loading && !known ? (
         <LoadingView label="Loading community…" />
-      ) : error && !full ? (
+      ) : error && !known ? (
         <ErrorView error={error} onRetry={reload} />
       ) : (
         <ScrollView
@@ -183,26 +175,26 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                 {community.source === "reddit" ? "members" : "subscribers"}
               </Text>
             </View>
-            {canSubscribe ? (
+            {canFollow ? (
               <Pressable
-                onPress={toggleSub}
+                onPress={() => void toggleFollow()}
                 accessibilityRole="button"
+                // A31: the label already says which; "selected" misled.
                 accessibilityLabel={
-                  subscribed
-                    ? `Leave ${community.handle}`
-                    : `Join ${community.handle}`
+                  following
+                    ? `Unfollow ${community.handle}`
+                    : `Follow ${community.handle}`
                 }
-                // A31: the label already says Join/Leave; "selected" misled.
-                accessibilityState={{ busy: subBusy }}
+                testID="about-follow"
                 hitSlop={{ top: 4, bottom: 4 }}
                 style={[
                   styles.joinBtn,
                   {
                     borderRadius: t.radius.pill,
-                    backgroundColor: subscribed
+                    backgroundColor: following
                       ? t.colors.bgElevated
                       : t.colors.accentActive,
-                    borderColor: subscribed
+                    borderColor: following
                       ? t.colors.border
                       : t.colors.accentActive,
                   },
@@ -213,54 +205,36 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
                   style={[
                     t.type.headline,
                     {
-                      color: subscribed
+                      color: following
                         ? t.colors.textSecondary
                         : t.colors.onAccent,
                     },
                   ]}
                 >
-                  {subscribed ? "Joined" : "Join"}
+                  {following ? "Following" : "Follow"}
                 </Text>
               </Pressable>
             ) : null}
           </View>
 
+          {/* Opened from the drawer there's no feed underneath to go back to. */}
+          {route.params.offerPosts ? (
+            <LinkRow
+              title="Posts"
+              icon="reader-outline"
+              accessibilityLabel={`Posts in ${community.handle}`}
+              onPress={() => navigation.push("Community", { community })}
+            />
+          ) : null}
+
           {/* Wiki entry — Reddit only (capability-gated). */}
           {caps.supportsWiki && adapter.getWikiPage ? (
-            <Pressable
-              onPress={() => navigation.navigate("Wiki", { community })}
-              accessibilityRole="button"
+            <LinkRow
+              title="Wiki"
+              icon="book-outline"
               accessibilityLabel="Community wiki"
-              style={({ pressed }) => [
-                styles.linkRow,
-                {
-                  borderColor: t.colors.border,
-                  backgroundColor: pressed
-                    ? t.colors.cardPressed
-                    : t.colors.card,
-                  borderRadius: t.radius.md,
-                },
-              ]}
-            >
-              <Ionicons
-                name="book-outline"
-                size={t.iconSize.md}
-                color={t.colors.accentText}
-              />
-              <Text
-                style={[
-                  t.type.body,
-                  { color: t.colors.text, flex: 1, marginLeft: spacing.md },
-                ]}
-              >
-                Wiki
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={t.iconSize.sm}
-                color={t.colors.textTertiary}
-              />
-            </Pressable>
+              onPress={() => navigation.navigate("Wiki", { community })}
+            />
           ) : null}
 
           <CommunityTwinsCard
@@ -288,6 +262,56 @@ export function CommunityAboutScreen({ route, navigation }: Props) {
         </ScrollView>
       )}
     </View>
+  );
+}
+
+function LinkRow({
+  title,
+  icon,
+  accessibilityLabel,
+  onPress,
+}: {
+  title: string;
+  icon: IoniconName;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [
+        styles.linkRow,
+        {
+          borderColor: t.colors.border,
+          backgroundColor: pressed ? t.colors.cardPressed : t.colors.card,
+          borderRadius: t.radius.md,
+        },
+      ]}
+    >
+      <Ionicons
+        name={icon}
+        size={t.iconSize.md}
+        color={t.colors.accentText}
+        accessible={false}
+      />
+      <Text
+        style={[
+          t.type.body,
+          { color: t.colors.text, flex: 1, marginLeft: spacing.md },
+        ]}
+      >
+        {title}
+      </Text>
+      <Ionicons
+        name="chevron-forward"
+        size={t.iconSize.sm}
+        color={t.colors.textTertiary}
+        accessible={false}
+      />
+    </Pressable>
   );
 }
 

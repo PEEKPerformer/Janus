@@ -248,10 +248,20 @@ export function GroupDetailPage({
         <CommunityPicker
           adapters={adapters}
           scope="all"
+          title={`Add to ${group.name}`}
+          isPicked={(c) => {
+            const key = memberKey(communityToAddress(c));
+            return group.members.some((m) => memberKey(m) === key);
+          }}
+          // Stays open, so several can be added in a row; a second tap on
+          // one takes it out again.
           onSelect={(sel) => {
-            setPicking(false);
-            if (sel && sel !== "subscribed")
-              void addMember(communityToAddress(sel));
+            if (!sel || sel === "subscribed") return;
+            const addr = communityToAddress(sel);
+            const has = group.members.some(
+              (m) => memberKey(m) === memberKey(addr),
+            );
+            void (has ? removeMember(addr) : addMember(addr));
           }}
           onClose={() => setPicking(false)}
         />

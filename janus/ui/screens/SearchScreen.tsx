@@ -2,11 +2,19 @@ import React, {
   startTransition,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Image } from "expo-image";
+import {
+  ActivityIndicator,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,27 +23,47 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../types";
 import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
-import { radius, singleLineInputType, spacing, useTheme } from "../theme";
+import { singleLineInputType, spacing, useTheme } from "../theme";
 import { PostCard } from "../components/PostCard";
-import { SourcePill } from "../components/SourcePill";
-import { EmptyView, ErrorView, LoadingView } from "../components/StateViews";
+import {
+  EmptyView,
+  ErrorView,
+  ListSkeleton,
+  LoadingView,
+} from "../components/StateViews";
 import { IconButton } from "../components/IconButton";
+import { JumpRow } from "../components/JumpRow";
+import { HiddenPostsRow } from "../components/HiddenPostsRow";
+import { JText } from "../components/JText";
 import { BACK_GLYPH } from "../components/ScreenHeader";
 import { SectionHeader } from "../components/SectionHeader";
-import { interleave } from "../unifiedFeed";
+import { useJump } from "../jumpTo";
+import { usePostListMenu } from "../usePostListMenu";
+import { postHits, usePostHits } from "../usePostHits";
+import { useSettings } from "../SettingsContext";
+import { MIN_SEARCH_CHARS, useCommunitySearch } from "../useCommunitySearch";
+import { useSearchResults } from "../useSearchResults";
+import type { SearchView } from "../searchRun";
 import { track } from "../../app/analytics";
+import { parseJump, redditJump } from "../../app/jumpTarget";
+import {
+  clearRecentSearches,
+  forgetSearch,
+  listRecentSearches,
+  rememberSearch,
+} from "../../app/recentSearches";
 import { Banner } from "../components/Banner";
 import {
+  AggregateFeedError,
   describePartialFailures,
   failureCode,
+  failureName,
+  sourceFailure,
   type SourceFailure,
 } from "../feedFailures";
-import { compactNumber, spokenCount } from "../format";
 import { announce, visuallyHidden } from "../a11y";
-import { isHttpUrl } from "../links";
 import type { Post, Community, User } from "../../core/model";
-import type { SourceKind } from "../../core/ids";
-import type { SearchKind } from "../../core/adapter";
+import type { SourceAdapter } from "../../core/adapter";
 import type { TimeWindow } from "../../core/capabilities";
 import { TIME_WINDOWS, TIME_WINDOW_LABELS } from "../../core/capabilities";
 import { ActionSheet, type ActionItem } from "../components/ActionSheet";
@@ -47,15 +75,21 @@ import {
 } from "../../app/savedSearches";
 import { useReadableInsets } from "../layout";
 import { useScrollOdometer } from "../useScrollOdometer";
+import { FeedFooter } from "./feed/FeedFooter";
+import { CommunityHit, PersonHit } from "./search/HitRow";
+import { RecentSearches } from "./search/RecentSearches";
+import { useTrending } from "./search/useTrending";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
 type Scope = "posts" | "communities" | "users";
-const SCOPES: { id: Scope; kind: SearchKind; label: string }[] = [
-  { id: "posts", kind: "posts", label: "Posts" },
-  { id: "communities", kind: "communities", label: "Communities" },
-  { id: "users", kind: "users", label: "People" },
+const SCOPES: { id: Scope; label: string }[] = [
+  { id: "posts", label: "Posts" },
+  { id: "communities", label: "Communities" },
+  { id: "users", label: "People" },
 ];
+type Hit = Post | Community | User;
+const NO_POSTS: Post[] = [];
 
 /**
  * How long typing must pause before the query "settles" and a search runs.
@@ -75,20 +109,15 @@ const SEARCH_SORTS: { id: string; label: string; needsTimeWindow?: boolean }[] =
   ];
 
 /**
- * What a user row's count is. Lemmy's is posts. Reddit's is post karma
- * when comment karma comes alongside (the JSON route), and the account's
- * whole karma when it doesn't (the app API's search gives one total).
- */
-export function scoreNoun(u: Pick<User, "source" | "commentScore">): string {
-  if (u.source !== "reddit") return "posts";
-  return u.commentScore === undefined ? "karma" : "post karma";
-}
-
-/**
  * Cross-source search. The scope selector switches between posts, communities
- * (subreddits + Lemmy communities) and people. In "All" feed scope it queries
- * both sources and interleaves the source-tagged results; otherwise it queries
- * just the active source. Debounced, with a request-id race guard.
+ * (subreddits + Lemmy communities) and people. In "All" feed scope it asks
+ * Reddit and Lemmy together, otherwise just the active network. "Lemmy" is
+ * every instance you have an account on plus the one you're browsing.
+ *
+ * Posts and people come from `useSearchResults` (paged, shown as each source
+ * answers); communities from the drawer's `useCommunitySearch` (every known
+ * instance, best name match first). Before you type: your recent searches, and
+ * what's trending on the Communities tab.
  */
 export function SearchScreen({ navigation, route }: Props) {
   // "Your Janus" distance scrolled.
@@ -96,8 +125,10 @@ export function SearchScreen({ navigation, route }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { adapters, feedScope, adapterForEntity } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const { adapters, adapterForEntity, lemmyAdapters, feedScope, manager } =
+    useAdapters();
+  const { settings } = useSettings();
+  const pushCommunity = usePushCommunity(navigation);
 
   // When opened with a community, the search is scoped to it (posts only).
   const inCommunity = route.params?.community ?? null;
@@ -111,6 +142,9 @@ export function SearchScreen({ navigation, route }: Props) {
   // (the debounced search kicking off, results mounting): the stale `value`
   // echoed back from JS overwrites characters UIKit already accepted.
   const initialQuery = route.params?.query ?? "";
+  // A recent search fills the field: a new key mounts it with that text (an
+  // uncontrolled field can't be told).
+  const [field, setField] = useState({ key: 0, text: initialQuery });
   const [query, setQuery] = useState(initialQuery);
   const draft = useRef(initialQuery);
   const inputRef = useRef<TextInput>(null);
@@ -123,7 +157,24 @@ export function SearchScreen({ navigation, route }: Props) {
     },
     [],
   );
+  const jump = useJump((place) => {
+    if (place.kind === "community") pushCommunity(place.ref);
+    else if (place.kind === "user")
+      navigation.navigate("Profile", {
+        userId: place.userId,
+        source: place.source,
+        handle: place.handle,
+      });
+  });
+  const { cancel: cancelJump } = jump;
+  // Something else was opened while it looked: finding the place now would
+  // cover what you're reading.
+  useEffect(
+    () => navigation.addListener("blur", cancelJump),
+    [navigation, cancelJump],
+  );
   const onChangeText = useCallback((text: string) => {
+    cancelJump(); // an address still being looked up isn't wanted any more
     draft.current = text;
     setHasText(text.length > 0);
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -134,6 +185,7 @@ export function SearchScreen({ navigation, route }: Props) {
     }, SEARCH_DEBOUNCE_MS);
   }, []);
   const clearQuery = useCallback(() => {
+    cancelJump();
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = null;
     draft.current = "";
@@ -141,38 +193,49 @@ export function SearchScreen({ navigation, route }: Props) {
     setHasText(false);
     setQuery("");
   }, []);
+  const searchFor = (text: string) => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = null;
+    draft.current = text;
+    setField((f) => ({ key: f.key + 1, text }));
+    setHasText(true);
+    setQuery(text);
+    setRecents(rememberSearch(text));
+  };
+  const [recents, setRecents] = useState(listRecentSearches);
   const [sort, setSort] = useState("relevance");
   const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
   const [windowPickerOpen, setWindowPickerOpen] = useState(false);
-  const [results, setResults] = useState<(Post | Community | User)[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<Error>();
-  // Bumped by ErrorView's "Try again" to re-run the current search.
-  const [retryNonce, setRetryNonce] = useState(0);
-  // Sources that failed while another answered: a mixed search used to drop
-  // them silently, so a Reddit failure read as "Reddit has no results".
-  const [failures, setFailures] = useState<SourceFailure[]>([]);
-  const [trending, setTrending] = useState<Community[]>([]);
-  const [trendingLoading, setTrendingLoading] = useState(false);
-  const reqId = useRef(0);
-
   // Saved-search ("watch") toggle for the current post query + scope.
   const [watchVersion, setWatchVersion] = useState(0);
   useEffect(() => {
     void initSavedSearches().then(() => setWatchVersion((v) => v + 1));
   }, []);
 
-  // In-community search hits only that community's source.
-  const sources: SourceKind[] = inCommunity
-    ? [inCommunity.source]
-    : feedScope === "all"
-      ? ["reddit", "lemmy"]
-      : [feedScope];
-  const unified = !inCommunity && feedScope === "all";
+  const mixed = !inCommunity && feedScope === "all";
   const effectiveScope: Scope = inCommunity ? "posts" : scope;
-  const kind = SCOPES.find((s) => s.id === effectiveScope)!.kind;
   const sortMeta = SEARCH_SORTS.find((s) => s.id === sort);
   const showSorts = effectiveScope === "posts";
+  const q = query.trim();
+  const typed = q.length >= MIN_SEARCH_CHARS;
+
+  // Who gets asked for posts and people. In-community search asks only the
+  // community's own instance: a Lemmy community's id means nothing elsewhere.
+  const sources = useMemo<SourceAdapter[]>(() => {
+    if (inCommunity) return [adapterForEntity(inCommunity)];
+    const lemmy = lemmyAdapters.filter((a) => !a.account.isGuest);
+    if (!lemmy.some((a) => a.instance === adapters.lemmy.instance))
+      lemmy.push(adapters.lemmy);
+    return [
+      ...(feedScope === "lemmy" ? [] : [adapters.reddit]),
+      ...(feedScope === "reddit" ? [] : lemmy),
+    ];
+  }, [inCommunity, adapterForEntity, adapters, lemmyAdapters, feedScope]);
+  // Results name their network when they can come from more than one place.
+  const showSource =
+    mixed ||
+    sources.length > 1 ||
+    (feedScope === "lemmy" && lemmyAdapters.length > 1 && !inCommunity);
 
   // A post query (2+ chars) can be saved as a cross-network watch.
   const watchSource: WatchSource = inCommunity
@@ -195,297 +258,312 @@ export function SearchScreen({ navigation, route }: Props) {
     return now;
   };
 
-  // Trending/popular communities power the Communities tab before you type —
-  // an Explore surface. Loaded from each source and interleaved.
-  useEffect(() => {
-    if (scope !== "communities") return;
-    let alive = true;
-    setTrendingLoading(true);
-    Promise.allSettled(
-      sources.map(
-        (s) => adapters[s].getTrendingCommunities?.() ?? Promise.resolve([]),
+  /** VoiceOver hears how a search came out (A21); analytics counts it. */
+  const report = (
+    count: number,
+    asked: number,
+    failures: SourceFailure[],
+    spoken = count,
+  ) => {
+    if (failures.length < asked)
+      announce(
+        spoken === 0
+          ? "No results"
+          : `${spoken} result${spoken === 1 ? "" : "s"}`,
+        { delayMs: 300 },
+      );
+    track("search_performed", {
+      scope: effectiveScope,
+      unified: mixed, // searched Reddit + Lemmy together
+      sources: asked,
+      result_count: count,
+      zero_results: count === 0,
+      failed_sources: failures.length,
+      failed_codes: failures
+        .map((f) => `${f.source}:${failureCode(f.error)}`)
+        .join(","),
+    });
+  };
+
+  const found = useSearchResults({
+    q,
+    kind: effectiveScope === "users" ? "users" : "posts",
+    sources,
+    sort: showSorts ? sort : undefined,
+    timeWindow: showSorts && sortMeta?.needsTimeWindow ? timeWindow : undefined,
+    communityId: inCommunity?.id,
+    enabled: effectiveScope !== "communities",
+    onSettled: (view: SearchView<Post | User>) =>
+      report(
+        view.items.length,
+        sources.length,
+        view.error instanceof AggregateFeedError
+          ? view.error.failures
+          : view.error
+            ? [sourceFailure(sources[0], view.error)]
+            : view.failures,
+        effectiveScope === "posts"
+          ? postHits(view.items as Post[], settings, inCommunity).posts.length
+          : undefined,
       ),
-    )
-      .then((settled) => {
-        if (!alive) return;
-        const lists = settled.map((r) =>
-          r.status === "fulfilled" ? r.value : [],
-        );
-        setTrending(
-          (lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0]) ??
-            [],
-        );
-      })
-      .finally(() => {
-        if (alive) setTrendingLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [scope, feedScope]);
+  });
+  const posts = usePostHits(
+    effectiveScope === "posts" ? (found.items as Post[]) : NO_POSTS,
+    inCommunity,
+  );
 
-  const showTrending = scope === "communities" && query.trim().length < 2;
-
+  /** Who `useCommunitySearch` asks: every known instance, like the drawer. */
+  const communitySources = [
+    ...(feedScope === "lemmy" ? [] : [adapters.reddit]),
+    ...(feedScope === "reddit" ? [] : lemmyAdapters),
+  ];
+  // Kept on for this query once the tab has asked it, so a look at another
+  // tab and back doesn't ask everyone again.
+  const communitiesAsked = useRef<string | null>(null);
+  if (effectiveScope === "communities") communitiesAsked.current = q;
+  const communities = useCommunitySearch(q, {
+    scope: feedScope,
+    enabled: communitiesAsked.current === q,
+    limit: 25,
+    debounceMs: 0, // the field already waited
+  });
+  const communitiesSettled =
+    effectiveScope === "communities" &&
+    communities.active &&
+    !communities.loading &&
+    communities.resultsQuery === q;
+  const reported = useRef<string | null>(null);
   useEffect(() => {
-    const q = query.trim();
-    if (q.length < 2) {
-      // Invalidate any search still in flight: its answer must not land
-      // (and be announced) over a cleared or shortened field.
-      reqId.current++;
-      setResults([]);
-      setLoading(false);
-      setError(undefined);
-      return;
-    }
-    const id = ++reqId.current;
-    setLoading(true);
-    setError(undefined);
-    setFailures([]);
-    // The typing debounce already happened (onChangeText); this just keeps
-    // the network kick-off out of the render/commit that set `query`.
-    const timer = setTimeout(async () => {
-      try {
-        const settled = await Promise.allSettled(
-          sources.map((s) =>
-            adapters[s].search(q, kind, {
-              limit: 25,
-              sort: showSorts ? sort : undefined,
-              timeWindow:
-                showSorts && sortMeta?.needsTimeWindow ? timeWindow : undefined,
-              communityId:
-                inCommunity && inCommunity.source === s
-                  ? inCommunity.id
-                  : undefined,
-            }),
-          ),
-        );
-        if (id !== reqId.current) return;
-        const lists = settled.map((r) =>
-          r.status === "fulfilled" ? r.value.items : [],
-        );
-        const failed: SourceFailure[] = settled.flatMap((r, i) =>
-          r.status === "rejected"
-            ? [
-                {
-                  key: sources[i],
-                  source: sources[i],
-                  instance: adapters[sources[i]].instance,
-                  guest: adapters[sources[i]].account.isGuest,
-                  error:
-                    r.reason instanceof Error
-                      ? r.reason
-                      : new Error(String(r.reason)),
-                },
-              ]
-            : [],
-        );
-        if (failed.length < sources.length) setFailures(failed);
-        const merged =
-          lists.length === 2 ? interleave(lists[0], lists[1]) : lists[0];
-        startTransition(() =>
-          setResults(merged as (Post | Community | User)[]),
-        );
-        // A21: VoiceOver hears the outcome once the search settles.
-        announce(
-          merged.length === 0
-            ? settled.every((r) => r.status === "rejected")
-              ? null
-              : "No results"
-            : `${merged.length} result${merged.length === 1 ? "" : "s"}`,
-          { delayMs: 300 },
-        );
-        track("search_performed", {
-          scope: effectiveScope,
-          unified, // searched Reddit + Lemmy together
-          sources: sources.length,
-          result_count: merged.length,
-          zero_results: merged.length === 0,
-          failed_sources: failed.length,
-          failed_codes: failed
-            .map((f) => `${f.source}:${failureCode(f.error)}`)
-            .join(","),
-        });
-        if (
-          merged.length === 0 &&
-          settled.every((r) => r.status === "rejected")
-        ) {
-          const first = settled[0];
-          setError(
-            first?.status === "rejected" && first.reason instanceof Error
-              ? first.reason
-              : new Error("Couldn't search. Check your connection."),
-          );
-        }
-      } catch (e) {
-        if (id === reqId.current)
-          setError(e instanceof Error ? e : new Error("Couldn't search."));
-      } finally {
-        if (id === reqId.current) setLoading(false);
-      }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [query, feedScope, effectiveScope, sort, timeWindow, retryNonce]);
+    if (!communitiesSettled || reported.current === q) return;
+    reported.current = q;
+    report(
+      communities.results.length,
+      communitySources.length,
+      communities.failures,
+    );
+  }, [communitiesSettled, q]);
 
+  // Before typing, the Communities tab is an Explore surface.
+  const showTrending = effectiveScope === "communities" && !typed;
+  const trending = useTrending(sources, showTrending);
+
+  // Text that already names a place ("u/spez", a pasted link) can go straight
+  // there; so can a plain word read as what the tab is looking for, which
+  // still works while Reddit is refusing to search.
+  const address = useMemo(
+    () => (inCommunity ? null : parseJump(query, manager.defaultLemmy)),
+    [query, inCommunity, manager.defaultLemmy],
+  );
+  const jumpTarget =
+    address ??
+    (inCommunity || effectiveScope === "posts" || feedScope === "lemmy"
+      ? null
+      : redditJump(query, effectiveScope === "users" ? "user" : "community"));
   const placeholder = inCommunity
     ? `Search ${inCommunity.handle}`
     : scope === "communities"
-      ? unified
+      ? mixed
         ? "Search communities"
         : feedScope === "reddit"
           ? "Search subreddits"
           : "Search Lemmy communities"
       : scope === "users"
         ? "Search people"
-        : unified
+        : mixed
           ? "Search Reddit + Lemmy"
           : feedScope === "reddit"
             ? "Search Reddit"
             : "Search Lemmy";
 
-  const renderCommunity = (c: Community) => (
-    <Pressable
-      onPress={() => navigation.push("Community", { community: c })}
-      accessibilityRole="button"
-      accessibilityLabel={`${c.handle}, ${spokenCount(c.subscriberCount)} members${
-        unified ? `, ${c.source === "reddit" ? "Reddit" : "Lemmy"}` : ""
-      }`}
-      accessibilityHint="Opens the community"
-      style={({ pressed }) => [
-        styles.entityRow,
-        { backgroundColor: pressed ? t.colors.cardPressed : "transparent" },
-      ]}
-    >
-      {isHttpUrl(c.icon) ? (
-        <Image source={{ uri: c.icon }} style={styles.entityIcon} />
-      ) : (
-        <View
-          style={[
-            styles.entityIcon,
-            styles.entityIconFallback,
-            { backgroundColor: t.colors.cardPressed },
-          ]}
-        >
-          <Ionicons
-            name="people"
-            size={18}
-            color={t.colors.textTertiary}
-            accessible={false}
-          />
-        </View>
-      )}
-      <View style={{ flex: 1, marginLeft: spacing.md }}>
-        <View style={styles.entityNameRow}>
-          <Text
-            style={[t.type.label, { color: t.colors.text }]}
-            numberOfLines={1}
-          >
-            {c.handle}
-          </Text>
-          {unified ? (
-            <SourcePill source={c.source} instance={c.instance} size="xs" />
-          ) : null}
-        </View>
-        <Text
-          style={[t.type.small, { color: t.colors.textTertiary, marginTop: 1 }]}
-          numberOfLines={1}
-        >
-          {compactNumber(c.subscriberCount)} members
-          {c.description?.text ? ` · ${c.description.text}` : ""}
-        </Text>
-      </View>
-      <Ionicons
-        name="chevron-forward"
-        size={t.iconSize.sm}
-        color={t.colors.textTertiary}
-      />
-    </Pressable>
-  );
+  const list = usePostListMenu(navigation);
 
-  const renderUser = (u: User) => (
-    <Pressable
-      onPress={() =>
-        navigation.navigate("Profile", {
-          userId: u.id,
-          source: u.source,
-          handle: u.handle,
-        })
-      }
-      accessibilityRole="button"
-      accessibilityLabel={`${u.handle}${
-        u.postScore !== undefined
-          ? `, ${spokenCount(u.postScore)} ${scoreNoun(u)}`
-          : ""
-      }${unified ? `, ${u.source === "reddit" ? "Reddit" : "Lemmy"}` : ""}`}
-      accessibilityHint="Opens the profile"
-      style={({ pressed }) => [
-        styles.entityRow,
-        { backgroundColor: pressed ? t.colors.cardPressed : "transparent" },
-      ]}
-    >
-      {isHttpUrl(u.avatar) ? (
-        <Image source={{ uri: u.avatar }} style={styles.entityIcon} />
-      ) : (
-        <View
-          style={[
-            styles.entityIcon,
-            styles.entityIconFallback,
-            { backgroundColor: t.colors.cardPressed },
-          ]}
-        >
-          <Ionicons
-            name="person"
-            size={18}
-            color={t.colors.textTertiary}
-            accessible={false}
-          />
-        </View>
-      )}
-      <View style={{ flex: 1, marginLeft: spacing.md }}>
-        <View style={styles.entityNameRow}>
-          <Text
-            style={[t.type.label, { color: t.colors.text }]}
-            numberOfLines={1}
-          >
-            {u.handle}
-          </Text>
-          {unified ? (
-            <SourcePill source={u.source} instance={u.instance} size="xs" />
-          ) : null}
-        </View>
-        {u.postScore !== undefined ? (
-          <Text
-            style={[
-              t.type.small,
-              { color: t.colors.textTertiary, marginTop: 1 },
-            ]}
-            numberOfLines={1}
-          >
-            {compactNumber(u.postScore)} {scoreNoun(u)}
-          </Text>
-        ) : null}
-      </View>
-      <Ionicons
-        name="chevron-forward"
-        size={t.iconSize.sm}
-        color={t.colors.textTertiary}
-      />
-    </Pressable>
-  );
+  // Opening something means the search was meant: keep it. The keyboard goes
+  // away first, or it's back up over the results on return.
+  const opening = (go: () => void) => () => {
+    Keyboard.dismiss();
+    if (typed) setRecents(rememberSearch(q));
+    go();
+  };
 
-  const renderItem = ({ item }: { item: Post | Community | User }) => {
-    if (effectiveScope === "communities")
-      return renderCommunity(item as Community);
-    if (effectiveScope === "users") return renderUser(item as User);
+  const renderItem = ({ item }: { item: Hit }) => {
+    if (effectiveScope === "communities") {
+      const c = item as Community;
+      return (
+        <CommunityHit
+          community={c}
+          showSource={showSource}
+          onPress={opening(() =>
+            navigation.push("Community", { community: c }),
+          )}
+        />
+      );
+    }
+    if (effectiveScope === "users") {
+      const u = item as User;
+      return (
+        <PersonHit
+          user={u}
+          showSource={showSource}
+          onPress={opening(() =>
+            navigation.navigate("Profile", {
+              userId: u.id,
+              source: u.source,
+              handle: u.handle,
+            }),
+          )}
+        />
+      );
+    }
+    const card = list.cardProps(item as Post);
     return (
       <PostCard
         post={item as Post}
-        onPress={() => navigation.navigate("Post", { post: item as Post })}
-        onOpenCommunity={pushCommunity}
+        {...card}
+        onPress={opening(card.onPress)}
         compact
-        showSource={unified}
+        showSource={showSource}
       />
     );
   };
+
+  // ── What the list shows ──────────────────────────────────────────────────
+  const onCommunities = effectiveScope === "communities";
+  const answered = onCommunities
+    ? communities.resultsQuery === q
+    : !found.loading;
+  const rows: Hit[] = showTrending
+    ? trending.communities
+    : !typed
+      ? []
+      : onCommunities
+        ? communities.results
+        : effectiveScope === "users"
+          ? found.items
+          : posts.posts;
+  // Results for the last search stay up (dimmed) until this one's arrive.
+  const stale = typed && !answered && rows.length > 0;
+  const busy =
+    typed &&
+    (!answered ||
+      (onCommunities ? communities.loading : found.waiting.length > 0));
+  const error = showTrending
+    ? trending.error
+    : !typed || !answered
+      ? undefined
+      : onCommunities
+        ? communities.allFailed
+          ? new AggregateFeedError(communities.failures)
+          : undefined
+        : found.error;
+  const failures = showTrending
+    ? trending.failures
+    : typed && answered
+      ? onCommunities
+        ? communities.failures
+        : found.failures
+      : [];
+  const retry = showTrending
+    ? trending.retry
+    : onCommunities
+      ? communities.retry
+      : found.retry;
+  const missing = new Set(failures.map((f) => f.key));
+  const answering = (onCommunities && typed ? communitySources : sources)
+    .filter((s) => !missing.has(`${s.source}:${s.instance}`))
+    .map((s) => s.source);
+
+  const header = (
+    <>
+      {failures.length > 0 ? (
+        <Banner
+          compact
+          tone="warning"
+          icon="cloud-offline-outline"
+          message={describePartialFailures(failures, answering)}
+          secondaryAction={{ label: "Retry", onPress: retry }}
+          testID="search-partial-failure"
+        />
+      ) : null}
+      {typed && answered && !onCommunities && found.waiting.length > 0 ? (
+        <JText
+          variant="small"
+          tone="tertiary"
+          style={{
+            paddingHorizontal: t.spacing.lg,
+            paddingBottom: t.spacing.sm,
+          }}
+        >
+          Still searching {found.waiting.map(failureName).join(" and ")}…
+        </JText>
+      ) : null}
+      {typed && answered && effectiveScope === "posts" ? (
+        <HiddenPostsRow
+          hits={posts}
+          onEdit={(page) => navigation.navigate("SettingsPage", { page })}
+        />
+      ) : null}
+      {showTrending && rows.length > 0 ? (
+        <SectionHeader title="Trending communities" first />
+      ) : null}
+    </>
+  );
+  // "Keep looking" is at work, or came to nothing: the footer says which.
+  const lookingOn = found.loadingMore || !!found.loadMoreError;
+  const empty = showTrending ? (
+    <EmptyView
+      title="Nothing trending right now"
+      detail="Type a name to search for a community."
+      icon="people-outline"
+    />
+  ) : !typed ? (
+    <RecentSearches
+      queries={recents}
+      hint={
+        scope === "users"
+          ? "Find people across your sources."
+          : "Search for posts across your selected sources."
+      }
+      onSearch={searchFor}
+      onForget={(text) => setRecents(forgetSearch(text))}
+      onClear={() => setRecents(clearRecentSearches())}
+    />
+  ) : posts.hidden > 0 ? (
+    <EmptyView
+      title="Everything found is hidden"
+      detail="Your settings left out all of it."
+      icon="eye-off-outline"
+      action={
+        found.atEnd || found.waiting.length > 0 || lookingOn
+          ? undefined
+          : { label: "Keep looking", onPress: found.loadMoreNow }
+      }
+    />
+  ) : (
+    <EmptyView
+      title="No results"
+      detail="Try different keywords."
+      icon="search-outline"
+    />
+  );
+  const footed = rows.length > 0 || (posts.hidden > 0 && lookingOn);
+  const footer =
+    !typed || onCommunities || !footed ? null : found.atEnd ? (
+      <JText
+        variant="meta"
+        tone="tertiary"
+        style={{ textAlign: "center", paddingVertical: t.spacing.xl }}
+      >
+        No more results
+      </JText>
+    ) : (
+      <FeedFooter
+        loadingMore={found.loadingMore}
+        loadMoreError={found.loadMoreError}
+        atEnd={false}
+        hasItems
+        onRetry={found.loadMoreNow}
+      />
+    );
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.bg }]}>
@@ -531,25 +609,46 @@ export function SearchScreen({ navigation, route }: Props) {
               },
             ]}
           >
-            <Ionicons
-              name="search"
-              size={t.iconSize.sm}
-              color={t.colors.textTertiary}
-              accessible={false}
-            />
+            {/* In the glyph's place, so nothing moves while it works. */}
+            <View style={{ width: t.iconSize.md, alignItems: "center" }}>
+              {busy ? (
+                <ActivityIndicator
+                  size="small"
+                  color={t.colors.accentText}
+                  accessibilityLabel="Searching"
+                />
+              ) : (
+                <Ionicons
+                  name="search"
+                  size={t.iconSize.sm}
+                  color={t.colors.textTertiary}
+                  accessible={false}
+                />
+              )}
+            </View>
             <TextInput
+              key={field.key}
               ref={inputRef}
               // Uncontrolled (defaultValue, no `value`): see `draft` above.
-              defaultValue={initialQuery}
+              defaultValue={field.text}
               onChangeText={onChangeText}
               onSubmitEditing={() => {
                 // Return searches now instead of waiting out the debounce.
                 if (settleTimer.current) clearTimeout(settleTimer.current);
                 settleTimer.current = null;
                 setQuery(draft.current);
+                // An address leads somewhere; any other link is as likely
+                // meant as "who has posted this?".
+                const to = inCommunity
+                  ? null
+                  : parseJump(draft.current, manager.defaultLemmy);
+                if (to && (to.kind !== "link" || to.post)) jump.go(to);
+                else setRecents(rememberSearch(draft.current));
               }}
               testID="search-input"
-              autoFocus
+              // Opened with a query ("Search posts for …"): the results are
+              // the point, so don't cover them with the keyboard.
+              autoFocus={!field.text}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
@@ -738,70 +837,70 @@ export function SearchScreen({ navigation, route }: Props) {
         </View>
       ) : null}
 
-      {(showTrending ? trendingLoading : loading) ? (
-        <LoadingView label="Searching…" />
-      ) : error && !showTrending ? (
-        <ErrorView error={error} onRetry={() => setRetryNonce((n) => n + 1)} />
-      ) : (
-        <FlashList
-          data={showTrending ? trending : results}
-          keyExtractor={(item) => item.id}
-          onScroll={odometer.onScroll}
-          scrollEventThrottle={odometer.scrollEventThrottle}
-          keyboardDismissMode="on-drag"
-          renderItem={renderItem}
-          ListHeaderComponent={
-            showTrending && trending.length > 0 ? (
-              <SectionHeader title="Trending communities" first />
-            ) : !showTrending && failures.length > 0 ? (
-              <Banner
-                compact
-                tone="warning"
-                icon="cloud-offline-outline"
-                message={describePartialFailures(
-                  failures,
-                  sources.filter((s) => !failures.some((f) => f.source === s)),
-                )}
-                secondaryAction={{
-                  label: "Retry",
-                  onPress: () => setRetryNonce((n) => n + 1),
-                }}
-                testID="search-partial-failure"
-              />
-            ) : null
+      {jumpTarget ? (
+        <View style={readable}>
+          <JumpRow
+            target={jumpTarget}
+            busy={jump.busy}
+            onPress={opening(() => jump.go(jumpTarget))}
+          />
+        </View>
+      ) : null}
+      {showTrending && trending.loading ? (
+        <ListSkeleton variant="row" />
+      ) : error ? (
+        <ErrorView
+          error={error}
+          title={
+            error instanceof AggregateFeedError
+              ? showTrending
+                ? "Couldn't load communities"
+                : "Couldn't search"
+              : undefined
           }
-          ListEmptyComponent={
-            showTrending ? null : query.trim().length >= 2 ? (
-              <EmptyView
-                title="No results"
-                detail="Try different keywords."
-                icon="search-outline"
-              />
-            ) : (
-              <Text
-                style={[
-                  t.type.meta,
-                  {
-                    color: t.colors.textTertiary,
-                    textAlign: "center",
-                    marginTop: spacing.xxl,
-                    paddingHorizontal: spacing.xl,
-                  },
-                ]}
-              >
-                {scope === "users"
-                  ? "Find people across your sources."
-                  : "Search for posts across your selected sources."}
-              </Text>
-            )
-          }
-          contentContainerStyle={{
-            ...readable,
-            paddingTop: t.spacing.sm,
-            paddingBottom: insets.bottom + 24,
-          }}
+          onRetry={retry}
         />
+      ) : busy && rows.length === 0 && (!answered || posts.hidden === 0) ? (
+        // Asking again (Retry) too: "No results" isn't known yet.
+        <LoadingView label="Searching…" />
+      ) : (
+        <View style={[styles.fill, stale && styles.stale]}>
+          <FlashList<Hit>
+            // A new search starts at the top of a new list.
+            key={
+              onCommunities
+                ? `communities:${communities.resultsQuery}`
+                : `${effectiveScope}:${found.listKey}`
+            }
+            data={rows}
+            keyExtractor={(item) => item.id}
+            onScroll={odometer.onScroll}
+            scrollEventThrottle={odometer.scrollEventThrottle}
+            onScrollBeginDrag={onCommunities ? communities.hold : found.hold}
+            // By default FlashList keeps the first row where it is when
+            // others land above it, so a late network's best hit went in off
+            // the top of the screen. Once you scroll, `hold` adds below.
+            maintainVisibleContentPosition={{ disabled: true }}
+            onEndReached={typed && !onCommunities ? found.loadMore : undefined}
+            onEndReachedThreshold={0.6}
+            keyboardDismissMode="on-drag"
+            // Results land while the keyboard is up; by default the first tap
+            // on one only puts the keyboard away.
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+            renderItem={renderItem}
+            ListHeaderComponent={header}
+            ListEmptyComponent={empty}
+            ListFooterComponent={footer}
+            contentContainerStyle={{
+              ...readable,
+              paddingTop: t.spacing.sm,
+              paddingBottom: insets.bottom + 24,
+            }}
+          />
+        </View>
       )}
+      {list.sheets}
       <ActionSheet
         visible={windowPickerOpen}
         title={`${sortMeta?.label ?? "Top"} of…`}
@@ -861,16 +960,5 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  entityRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-  },
-  entityIcon: { width: 38, height: 38, borderRadius: radius.pill },
-  entityIconFallback: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  entityNameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  stale: { opacity: 0.5 },
 });

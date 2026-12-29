@@ -1,10 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdapters, type FeedScope } from "./AdapterContext";
 import { interleaveN } from "./unifiedFeed";
 import { originKeyOf } from "./drawerData";
+import { sourceFailure, type SourceFailure } from "./feedFailures";
 import type { Community } from "../core/model";
 import type { SourceAdapter } from "../core/adapter";
-import { ForbiddenError, NotAuthenticatedError } from "../core/errors";
+import type { SourceKind } from "../core/ids";
+import {
+  ForbiddenError,
+  NetworkError,
+  NotAuthenticatedError,
+} from "../core/errors";
 
 export interface CommunitySearchState {
   results: Community[];
@@ -12,6 +18,16 @@ export interface CommunitySearchState {
   loading: boolean;
   /** Every source failed (nothing to show). */
   error?: string;
+  /** Every source that couldn't be searched, a guest's Reddit included. */
+  failures: SourceFailure[];
+  /** None of the sources could be searched. */
+  allFailed: boolean;
+  retry: () => void;
+  /**
+   * The reader started scrolling these results: whatever arrives for this
+   * query from here on goes below them, not in at its rank.
+   */
+  hold: () => void;
   /** The query is long enough to search (≥ 2 chars). */
   active: boolean;
   /**
@@ -21,6 +37,8 @@ export interface CommunitySearchState {
    */
   resultsQuery?: string;
 }
+
+const NO_FAILURES: SourceFailure[] = [];
 
 /** Minimum query length before we hit the network. */
 export const MIN_SEARCH_CHARS = 2;
@@ -40,29 +58,45 @@ function copyRank(c: Community, signedIn: ReadonlySet<string>): number {
   return originKeyOf(c) === c.instance ? 1 : 0;
 }
 
-/** Lowercased bare name: drops "r/", "/r/", "c/", "!" prefixes and "@host". */
-function bareName(s: string): { name: string; host?: string } {
-  const t = s
-    .trim()
-    .toLowerCase()
-    .replace(/^\/?[rc]\/|^!/, "");
+/**
+ * Lowercased bare name: drops "r/", "/r/", "c/", "!" prefixes (which say
+ * which network is meant) and "@host".
+ */
+function bareName(s: string): {
+  name: string;
+  host?: string;
+  source?: SourceKind;
+} {
+  const raw = s.trim().toLowerCase();
+  const prefix = /^\/?([rc])\/|^!/.exec(raw);
+  const source = prefix ? (prefix[1] === "r" ? "reddit" : "lemmy") : undefined;
+  const t = prefix ? raw.slice(prefix[0].length) : raw;
   const at = t.indexOf("@");
   return at >= 0
-    ? { name: t.slice(0, at), host: t.slice(at + 1) || undefined }
-    : { name: t };
+    ? { name: t.slice(0, at), host: t.slice(at + 1) || undefined, source }
+    : { name: t, source };
 }
 
 /**
  * How well a community's name answers the query: 0 = exact name ("linux" for
  * "linux", "r/linux", "!linux" or "linux@lemmy.ml" from lemmy.ml), 1 = the name
  * starts with it, 2 = anything else the source thought relevant. A query that
- * names a host ("linux@lemmy.ml") only gives an exact match to that home.
+ * names a host ("linux@lemmy.ml") or a network ("r/linux") only gives an exact
+ * match to that home.
  */
-export function nameMatchTier(c: Community, query: string): 0 | 1 | 2 {
+export function nameMatchTier(
+  c: Pick<Community, "source" | "instance" | "name" | "handle">,
+  query: string,
+): 0 | 1 | 2 {
   const q = bareName(query);
   if (!q.name) return 2;
   const name = bareName(c.name || c.handle).name;
-  if (name === q.name && (!q.host || originKeyOf(c) === q.host)) return 0;
+  if (
+    name === q.name &&
+    (!q.host || originKeyOf(c) === q.host) &&
+    (!q.source || c.source === q.source)
+  )
+    return 0;
   return name.startsWith(q.name) ? 1 : 2;
 }
 
@@ -111,6 +145,22 @@ export function mergeSearchResults(
   return ranked.map((r) => r.c);
 }
 
+/** `ranked`, with the rows already on screen left where they are. */
+export function keepPlaces(
+  onScreen: Community[],
+  ranked: Community[],
+): Community[] {
+  const keyOf = (c: Community) => c.dedupKey || c.id;
+  const left = new Map(ranked.map((c) => [keyOf(c), c]));
+  const kept = onScreen.map((c) => {
+    // A better copy of the same community may have come in since.
+    const best = left.get(keyOf(c)) ?? c;
+    left.delete(keyOf(c));
+    return best;
+  });
+  return [...kept, ...left.values()];
+}
+
 /**
  * Reddit's anonymous web API refuses subreddit search (403) for some clients.
  * For a guest that's "Reddit search is unavailable", not a failed search: the
@@ -157,7 +207,14 @@ export function useCommunitySearch(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [resultsQuery, setResultsQuery] = useState<string>();
+  const [failures, setFailures] = useState<SourceFailure[]>(NO_FAILURES);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const reqId = useRef(0);
+  const held = useRef(false);
+  const hold = useCallback(() => {
+    held.current = true;
+  }, []);
 
   const sources = useMemo(() => {
     const list: SourceAdapter[] = [];
@@ -173,10 +230,12 @@ export function useCommunitySearch(
       setResultsQuery(undefined);
       setLoading(false);
       setError(undefined);
+      setFailures(NO_FAILURES);
       return;
     }
     setLoading(true);
     setError(undefined);
+    setFailures(NO_FAILURES);
     const controllers = sources.map(() => new AbortController());
     const signedInLemmy = new Set(
       sources
@@ -194,20 +253,30 @@ export function useCommunitySearch(
       // failures — "every source failed" is judged over the rest.
       let unavailable = 0;
       let shown = false;
-      const settle = (i: number, items: Community[] | null, quiet = false) => {
+      let onScreen: Community[] = [];
+      const refused: SourceFailure[] = [];
+      const settle = (i: number, items: Community[] | null, e?: unknown) => {
         if (id !== reqId.current) return;
         pending--;
         if (items) lists[i] = items;
-        else if (quiet) unavailable++;
-        else failed++;
+        else {
+          refused.push(sourceFailure(sources[i], e));
+          if (isQuietlyUnavailable(sources[i], e)) unavailable++;
+          else failed++;
+        }
         // Swap in the new query's results on its first answer (the previous
         // ones stay up until then), then grow as more sources answer.
         if (items?.length || (!shown && pending === 0)) {
+          const ranked = mergeSearchResults(lists, signedInLemmy, q);
+          // A drag before now was over the previous query's results.
+          if (!shown) held.current = false;
           shown = true;
-          setResults(mergeSearchResults(lists, signedInLemmy, q));
+          onScreen = held.current ? keepPlaces(onScreen, ranked) : ranked;
+          setResults(onScreen);
           setResultsQuery(q);
         }
         if (pending > 0) return;
+        if (refused.length > 0) setFailures(refused);
         setError(
           failed > 0 && failed + unavailable === sources.length
             ? "Couldn't search communities. Check your connection."
@@ -226,7 +295,7 @@ export function useCommunitySearch(
         const deadline = setTimeout(() => ctl.abort(), SOURCE_TIMEOUT_MS);
         const aborted = new Promise<never>((_, reject) =>
           ctl.signal.addEventListener("abort", () =>
-            reject(new Error("aborted")),
+            reject(new NetworkError("Took too long to answer")),
           ),
         );
         Promise.race([
@@ -238,7 +307,7 @@ export function useCommunitySearch(
         ])
           .then(
             (page) => settle(i, page.items),
-            (e: unknown) => settle(i, null, isQuietlyUnavailable(a, e)),
+            (e: unknown) => settle(i, null, e),
           )
           .finally(() => clearTimeout(deadline));
       });
@@ -247,7 +316,17 @@ export function useCommunitySearch(
       clearTimeout(timer);
       for (const c of controllers) c.abort();
     };
-  }, [q, active, sources, limit, debounceMs]);
+  }, [q, active, sources, limit, debounceMs, attempt]);
 
-  return { results, loading, error, active, resultsQuery };
+  return {
+    results,
+    loading,
+    error,
+    active,
+    resultsQuery,
+    failures,
+    allFailed: failures.length > 0 && failures.length === sources.length,
+    retry,
+    hold,
+  };
 }

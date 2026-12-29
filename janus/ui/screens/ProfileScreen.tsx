@@ -125,7 +125,12 @@ export function ProfileScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { userId, source, handle } = route.params;
   const { adapterForEntity, requestLogin } = useAdapters();
-  const pushCommunity = usePushCommunity(navigation, adapterForEntity);
+  const pushCommunity = usePushCommunity(navigation);
+  const openImage = (
+    images: string[],
+    index: number,
+    placeholders?: string[],
+  ) => navigation.navigate("ImageViewer", { images, index, placeholders });
   // W2: the account that owns this user id (its instance), not whichever
   // Lemmy account happens to be focused — Lemmy user ids are per-instance.
   const instance = parseId(userId).instance;
@@ -808,6 +813,7 @@ export function ProfileScreen({ route, navigation }: Props) {
               <PostCard
                 post={item}
                 onPress={() => openPost(item)}
+                onOpenImage={openImage}
                 compact
                 showSource={false}
                 aiVerdict={ai.verdicts.get(item.id)}
@@ -919,6 +925,7 @@ export function ProfileScreen({ route, navigation }: Props) {
               onLongPress={savedTab ? () => setCatTarget(item.id) : undefined}
               moreLabel={savedTab ? "File under category" : undefined}
               onOpenCommunity={pushCommunity}
+              onOpenImage={openImage}
               compact
               showSource={false}
               aiVerdict={ai.verdicts.get(item.id)}
