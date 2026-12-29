@@ -36,7 +36,8 @@ function normalizeAccount(v: unknown): AccountNotifyPrefs {
   };
 }
 
-function normalize(raw: unknown): NotifyPrefs {
+/** Whatever was stored (or is in a backup), with every field made safe. */
+export function coerceNotifyPrefs(raw: unknown): NotifyPrefs {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<
     string,
     unknown
@@ -66,16 +67,16 @@ function normalize(raw: unknown): NotifyPrefs {
 
 export function getNotifyPrefs(): NotifyPrefs {
   const raw = store.getString(KEY);
-  if (!raw) return normalize(null);
+  if (!raw) return coerceNotifyPrefs(null);
   try {
-    return normalize(JSON.parse(raw));
+    return coerceNotifyPrefs(JSON.parse(raw));
   } catch {
-    return normalize(null);
+    return coerceNotifyPrefs(null);
   }
 }
 
 export function setNotifyPrefs(patch: Partial<NotifyPrefs>): NotifyPrefs {
-  const next = normalize({ ...getNotifyPrefs(), ...patch });
+  const next = coerceNotifyPrefs({ ...getNotifyPrefs(), ...patch });
   store.set(KEY, JSON.stringify(next));
   for (const l of listeners) l();
   return next;

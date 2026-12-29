@@ -89,6 +89,12 @@ describe("PlaneModeScreen", () => {
     expect(screen.queryByLabelText("Posts per network: 50")).toBeNull();
   });
 
+  it("shows choices changed elsewhere, as a restored backup does", async () => {
+    await renderScreen();
+    act(() => void setPackPrefs({ feedSnapshot: false }));
+    expect(screen.queryByLabelText("Posts per network: 50")).toBeNull();
+  });
+
   it("lists packed communities as removable rows", async () => {
     setPackPrefs({
       communities: [{ id: "c1", handle: "linux@lemmy.ml", source: "lemmy" }],

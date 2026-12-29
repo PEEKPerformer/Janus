@@ -124,10 +124,14 @@ function isGroup(v: unknown): v is FeedGroup {
   );
 }
 
+/** Whatever was stored (or is in a backup), as groups; anything else is left out. */
+export function coerceGroups(raw: unknown): FeedGroup[] {
+  return Array.isArray(raw) ? raw.filter(isGroup) : [];
+}
+
 function parseGroups(raw: string | null): FeedGroup[] {
   try {
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter(isGroup) : [];
+    return coerceGroups(raw ? JSON.parse(raw) : []);
   } catch {
     return []; // a corrupt blob is unrecoverable either way
   }
@@ -223,4 +227,14 @@ export function removeGroup(id: string): Promise<FeedGroup[]> {
     await writeGroups(next);
     return next;
   });
+}
+
+/**
+ * Rewrite the whole list from what's stored now, inside the write chain (a
+ * restored backup). Throws on a storage error, with nothing changed.
+ */
+export function rewriteGroups(
+  fn: (stored: FeedGroup[]) => FeedGroup[],
+): Promise<void> {
+  return serialized(async () => writeGroups(fn(await readGroupsForWrite())));
 }

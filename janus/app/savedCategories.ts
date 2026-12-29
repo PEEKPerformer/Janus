@@ -14,22 +14,40 @@ const CAP = 2000;
 let cache: Map<string, string> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Load assignments into memory once. Safe to call repeatedly. */
-export async function initSavedCategories(): Promise<void> {
-  if (cache) return;
+const NAME_MAX = 40;
+
+/** Whatever was stored (or is in a backup), as item id to category name. */
+export function coerceSavedCategories(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).flatMap(([id, v]) => {
+      const name = typeof v === "string" ? v.trim().slice(0, NAME_MAX) : "";
+      return name ? [[id, name]] : [];
+    }),
+  );
+}
+
+/**
+ * Load assignments into memory once. Safe to call repeatedly. False when
+ * storage couldn't be read: it isn't taken for empty, and the next call tries
+ * again.
+ */
+export async function initSavedCategories(): Promise<boolean> {
+  if (cache) return true;
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
+    raw = await SecureStore.getItemAsync(KEY);
+  } catch {
+    return false;
+  }
+  try {
     cache = new Map(
-      parsed && typeof parsed === "object"
-        ? Object.entries(parsed as Record<string, string>).filter(
-            ([, v]) => typeof v === "string" && v.length > 0,
-          )
-        : [],
+      Object.entries(coerceSavedCategories(raw ? JSON.parse(raw) : {})),
     );
   } catch {
-    cache = new Map();
+    cache = new Map(); // corrupt: unrecoverable either way
   }
+  return true;
 }
 
 /** Synchronous — only meaningful after {@link initSavedCategories} resolves. */
@@ -40,7 +58,7 @@ export function getCategory(id: string): string | undefined {
 /** Assign (or clear, with null/empty) the category for a saved item. */
 export function setCategory(id: string, category: string | null): void {
   if (!cache) cache = new Map();
-  const name = category?.trim().slice(0, 40);
+  const name = category?.trim().slice(0, NAME_MAX);
   if (!name) {
     cache.delete(id);
   } else {
@@ -52,6 +70,23 @@ export function setCategory(id: string, category: string | null): void {
     }
   }
   schedulePersist();
+}
+
+/** Every assignment, oldest first (a backup reads them all). */
+export function allCategories(): Record<string, string> {
+  return Object.fromEntries(cache ?? new Map<string, string>());
+}
+
+/**
+ * Every assignment at once (a restored backup). Written before it's shown, and
+ * a failed write throws and changes nothing.
+ */
+export async function replaceCategories(
+  all: Record<string, string>,
+): Promise<void> {
+  const next = new Map(Object.entries(all).slice(-CAP));
+  await SecureStore.setItemAsync(KEY, JSON.stringify(Object.fromEntries(next)));
+  cache = next;
 }
 
 /** Distinct category names, alphabetical — drives the filter chips. */

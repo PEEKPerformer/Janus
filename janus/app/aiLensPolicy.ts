@@ -178,40 +178,47 @@ const KEY = "policy";
 const ANE_AUTO_FLAG = "aneAutoApplied2";
 const HUMAN_FLAG = "humanFlagDefaultedOn";
 
+/** Whatever was stored (or is in a backup), with every field made safe. */
+export function coerceAiLensPolicy(raw: unknown): AiLensPolicy {
+  const parsed = (
+    raw && typeof raw === "object" ? raw : {}
+  ) as Partial<AiLensPolicy>;
+  const valid = (t: unknown): t is AiTreatment =>
+    AI_TREATMENTS.includes(t as AiTreatment);
+  return {
+    light: valid(parsed.light) ? parsed.light : DEFAULT_AI_POLICY.light,
+    moderate: valid(parsed.moderate)
+      ? parsed.moderate
+      : DEFAULT_AI_POLICY.moderate,
+    full: valid(parsed.full) ? parsed.full : DEFAULT_AI_POLICY.full,
+    auto: AI_AUTO_MODES.includes(parsed.auto as AiAutoMode)
+      ? (parsed.auto as AiAutoMode)
+      : DEFAULT_AI_POLICY.auto,
+    scanCap: SCAN_CAP_OPTIONS.includes(parsed.scanCap as number)
+      ? (parsed.scanCap as number)
+      : DEFAULT_AI_POLICY.scanCap,
+    autoCap: AUTO_CAP_OPTIONS.includes(parsed.autoCap as number)
+      ? (parsed.autoCap as number)
+      : DEFAULT_AI_POLICY.autoCap,
+    showActivity:
+      typeof parsed.showActivity === "boolean"
+        ? parsed.showActivity
+        : DEFAULT_AI_POLICY.showActivity,
+    showHuman:
+      typeof parsed.showHuman === "boolean"
+        ? parsed.showHuman
+        : DEFAULT_AI_POLICY.showHuman,
+    // Policies saved before auto-mute existed have no block → OFF.
+    autoMute: coerceAutoMute(parsed.autoMute),
+  };
+}
+
 export function getAiLensPolicy(): AiLensPolicy {
   try {
     const raw = store.getString(KEY);
     if (!raw)
       return { ...DEFAULT_AI_POLICY, autoMute: { ...DEFAULT_AUTO_MUTE } };
-    const parsed = JSON.parse(raw) as Partial<AiLensPolicy>;
-    const valid = (t: unknown): t is AiTreatment =>
-      AI_TREATMENTS.includes(t as AiTreatment);
-    return {
-      light: valid(parsed.light) ? parsed.light : DEFAULT_AI_POLICY.light,
-      moderate: valid(parsed.moderate)
-        ? parsed.moderate
-        : DEFAULT_AI_POLICY.moderate,
-      full: valid(parsed.full) ? parsed.full : DEFAULT_AI_POLICY.full,
-      auto: AI_AUTO_MODES.includes(parsed.auto as AiAutoMode)
-        ? (parsed.auto as AiAutoMode)
-        : DEFAULT_AI_POLICY.auto,
-      scanCap: SCAN_CAP_OPTIONS.includes(parsed.scanCap as number)
-        ? (parsed.scanCap as number)
-        : DEFAULT_AI_POLICY.scanCap,
-      autoCap: AUTO_CAP_OPTIONS.includes(parsed.autoCap as number)
-        ? (parsed.autoCap as number)
-        : DEFAULT_AI_POLICY.autoCap,
-      showActivity:
-        typeof parsed.showActivity === "boolean"
-          ? parsed.showActivity
-          : DEFAULT_AI_POLICY.showActivity,
-      showHuman:
-        typeof parsed.showHuman === "boolean"
-          ? parsed.showHuman
-          : DEFAULT_AI_POLICY.showHuman,
-      // Policies saved before auto-mute existed have no block → OFF.
-      autoMute: coerceAutoMute(parsed.autoMute),
-    };
+    return coerceAiLensPolicy(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_AI_POLICY, autoMute: { ...DEFAULT_AUTO_MUTE } };
   }

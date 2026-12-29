@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 
 import { useSettings } from "../../SettingsContext";
 import { useOptionalAdapters } from "../../AdapterContext";
+import { ActionSheet } from "../../components/ActionSheet";
 import { SettingsGroup } from "../../components/ListGroup";
 import {
   ActionRow,
@@ -12,6 +13,7 @@ import {
   ToggleRow,
 } from "../../components/SettingRows";
 import { showToast } from "../../components/Toast";
+import { pasteBackup, pickBackup, shareBackup } from "../../backupFlow";
 import {
   browsingBytes,
   confirmClearBrowsing,
@@ -79,6 +81,21 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   const accountIds = (useOptionalAdapters()?.accounts ?? []).map((a) => a.id);
   const [browsing, setBrowsing] = useState(browsingBytes);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  const backUp = async () => {
+    setBackingUp(true);
+    const ok = await shareBackup(settings);
+    setBackingUp(false);
+    if (!ok)
+      showToast({
+        message: "Couldn't make a backup. Try again.",
+        icon: "alert-circle-outline",
+        tone: "warning",
+        haptic: "warning",
+      });
+  };
 
   const setArchive = (mode: ArchiveMode) => {
     if (mode === "ask") set({ archiveRecovery: false });
@@ -130,6 +147,27 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
           options={ARCHIVE_MODES}
           onChange={setArchive}
           testID="archive-lookups"
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        header="Backup"
+        footer="One file with your settings, custom feeds, pins, mutes, tags, watches, Read Later and more. Accounts, drafts, history and caches aren't in it, so after a reinstall you sign in again. Anyone who has the file can read it."
+      >
+        <ActionRow
+          title="Back up Janus"
+          subtitle="Save or send the file from the share sheet"
+          icon="share-outline"
+          loading={backingUp}
+          onPress={() => void backUp()}
+          testID="back-up"
+        />
+        <ActionRow
+          title="Restore from a backup"
+          subtitle="See what's in it before anything changes"
+          icon="arrow-undo-outline"
+          onPress={() => setRestoring(true)}
+          testID="restore-from-backup"
         />
       </SettingsGroup>
 
@@ -214,6 +252,26 @@ export function PrivacyPage({ navigation }: SettingsPageProps) {
           testID="clear-image-cache"
         />
       </SettingsGroup>
+
+      <ActionSheet
+        visible={restoring}
+        title="Restore from a backup"
+        items={[
+          {
+            label: "Choose a file",
+            icon: "folder-open-outline",
+            onPress: () => void pickBackup(),
+            testID: "restore-file",
+          },
+          {
+            label: "Paste from the clipboard",
+            icon: "clipboard-outline",
+            onPress: () => void pasteBackup(),
+            testID: "restore-paste",
+          },
+        ]}
+        onClose={() => setRestoring(false)}
+      />
     </SettingsPageLayout>
   );
 }

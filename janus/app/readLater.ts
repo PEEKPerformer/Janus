@@ -35,22 +35,46 @@ export interface QueueablePost {
 let cache: Map<string, ReadLaterEntry> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Load the queue into memory once. Safe to call repeatedly. */
-export async function initReadLater(): Promise<void> {
-  if (cache) return;
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** Whatever was stored (or is in a backup), as entries; anything else is left out. */
+export function coerceReadLater(raw: unknown): ReadLaterEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (e): e is ReadLaterEntry =>
+        !!e && typeof e.id === "string" && typeof e.addedAt === "number",
+    )
+    .map((e) => ({
+      id: e.id,
+      title: str(e.title),
+      community: str(e.community),
+      source: str(e.source),
+      commentCount: typeof e.commentCount === "number" ? e.commentCount : 0,
+      addedAt: e.addedAt,
+    }));
+}
+
+/**
+ * Load the queue into memory once. Safe to call repeatedly. False when
+ * storage couldn't be read: it isn't taken for empty, and the next call tries
+ * again.
+ */
+export async function initReadLater(): Promise<boolean> {
+  if (cache) return true;
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    const entries: ReadLaterEntry[] = Array.isArray(parsed)
-      ? parsed.filter(
-          (e): e is ReadLaterEntry =>
-            !!e && typeof e.id === "string" && typeof e.addedAt === "number",
-        )
-      : [];
+    raw = await SecureStore.getItemAsync(KEY);
+  } catch {
+    return false;
+  }
+  try {
+    const entries = coerceReadLater(raw ? JSON.parse(raw) : []);
     cache = new Map(entries.map((e) => [e.id, e]));
   } catch {
-    cache = new Map();
+    cache = new Map(); // corrupt: unrecoverable either way
   }
+  return true;
 }
 
 /** Synchronous — only meaningful after {@link initReadLater} resolves. */
@@ -110,6 +134,18 @@ export function readLaterCount(): number {
 export function clearReadLater(): void {
   cache = new Map();
   schedulePersist();
+}
+
+/**
+ * The whole queue at once (a restored backup), oldest first like the store.
+ * Written before it's shown, and a failed write throws and changes nothing.
+ */
+export async function replaceReadLater(
+  list: readonly ReadLaterEntry[],
+): Promise<void> {
+  const next = new Map(list.slice(-CAP).map((e) => [e.id, e]));
+  await SecureStore.setItemAsync(KEY, JSON.stringify([...next.values()]));
+  cache = next;
 }
 
 function schedulePersist(): void {

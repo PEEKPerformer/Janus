@@ -80,27 +80,59 @@ export function watchId(
 let cache: Map<string, SavedSearch> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Load watches into memory once. Safe to call repeatedly. */
-export async function initSavedSearches(): Promise<void> {
-  if (cache) return;
+const SOURCES: readonly WatchSource[] = ["all", "reddit", "lemmy", "hn"];
+const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+
+/** Whatever was stored (or is in a backup), as watches; anything else is left out. */
+export function coerceSavedSearches(raw: unknown): SavedSearch[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (s): s is SavedSearch =>
+        !!s && typeof s.id === "string" && typeof s.query === "string",
+    )
+    .map((s) => {
+      const createdAt = typeof s.createdAt === "number" ? s.createdAt : 0;
+      return {
+        id: s.id,
+        kind: s.kind === "comments" ? "comments" : "posts",
+        query: s.query,
+        source: SOURCES.includes(s.source) ? s.source : "all",
+        communityId: text(s.communityId),
+        communityHandle: text(s.communityHandle),
+        createdAt,
+        lastCheckedAt:
+          typeof s.lastCheckedAt === "number" ? s.lastCheckedAt : createdAt,
+        seenIds: Array.isArray(s.seenIds)
+          ? s.seenIds.filter((x) => typeof x === "string")
+          : [],
+        seriesKey: text(s.seriesKey),
+        seriesLabel: text(s.seriesLabel),
+        postId: text(s.postId),
+      };
+    });
+}
+
+/**
+ * Load watches into memory once. Safe to call repeatedly. False when
+ * storage couldn't be read: it isn't taken for empty, and the next call tries
+ * again.
+ */
+export async function initSavedSearches(): Promise<boolean> {
+  if (cache) return true;
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    const entries: SavedSearch[] = Array.isArray(parsed)
-      ? parsed.filter(
-          (s): s is SavedSearch =>
-            !!s && typeof s.id === "string" && typeof s.query === "string",
-        )
-      : [];
-    cache = new Map(
-      entries.map((s) => [
-        s.id,
-        { ...s, kind: s.kind ?? "posts", seenIds: s.seenIds ?? [] },
-      ]),
-    );
+    raw = await SecureStore.getItemAsync(KEY);
   } catch {
-    cache = new Map();
+    return false;
   }
+  try {
+    const entries = coerceSavedSearches(raw ? JSON.parse(raw) : []);
+    cache = new Map(entries.map((s) => [s.id, s]));
+  } catch {
+    cache = new Map(); // corrupt: unrecoverable either way
+  }
+  return true;
 }
 
 /** Newest first. */
@@ -226,6 +258,18 @@ export async function flushSavedSearches(): Promise<void> {
   } catch {
     /* non-fatal */
   }
+}
+
+/**
+ * Every watch at once (a restored backup), oldest first like the store. Written
+ * before it's shown, and a failed write throws and changes nothing.
+ */
+export async function replaceSavedSearches(
+  list: readonly SavedSearch[],
+): Promise<void> {
+  const next = new Map(list.slice(-CAP).map((s) => [s.id, s]));
+  await SecureStore.setItemAsync(KEY, JSON.stringify([...next.values()]));
+  cache = next;
 }
 
 /** Test-only: drop in-memory state so each test starts clean. */

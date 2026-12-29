@@ -19,6 +19,7 @@ import { subscribeNotificationTaps } from "../app/notify/present";
 import { setInAppUrlRouter } from "./links";
 import { openableCommunity, redditCommunityRef } from "./communityNav";
 import { showToast } from "./components/Toast";
+import { openBackupFile, openRestore } from "./backupFlow";
 import { buildId, parseId, type EntityKind, type JanusId } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Community } from "../core/model";
@@ -147,7 +148,7 @@ function whenNavReady(
  * parseAppUrl): home-screen quick actions (New post, Inbox, Search, Pack for a
  * flight), tapped inbox notifications (open the thread at the comment or the
  * conversation, marking the item read), and the share extension's
- * `janus://expo-sharing` hand-off (shareInto.ts).
+ * `janus://expo-sharing` hand-off (shareInto.ts), a backup's file included.
  */
 export function DeepLinkHandler({
   navRef,
@@ -418,10 +419,13 @@ export function DeepLinkHandler({
     };
 
     // Shared into Janus: a Reddit/Lemmy link opens here (falling back to a
-    // Link post if it won't resolve); anything else prefills Compose.
+    // Link post if it won't resolve); a backup shows what it holds; anything
+    // else prefills Compose.
     const handleShared = async () => {
       const action = planShare(takeSharedItems());
       if (!action) return;
+      if (action.kind === "backup") return openRestore(action.text);
+      if (action.kind === "file") return openBackupFile(action.uri);
       if (action.kind === "open") {
         if (!(await handle(action.url))) compose({ url: action.url });
         return;

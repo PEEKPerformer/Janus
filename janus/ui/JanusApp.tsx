@@ -62,6 +62,7 @@ import type { RootStackParamList } from "./types";
 import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider, showToast } from "./components/Toast";
 import { ReportSheetHost } from "./components/ReportSheet";
+import { RestoreBackupHost } from "./components/RestoreBackupSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
 import { useAppliedAppearance, useSystemScheme } from "./systemScheme";
 import { releaseSplash } from "./launchSplash";
@@ -390,6 +391,7 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
               }}
             />
             <ReportSheetHost />
+            <RestoreBackupHost />
           </InboxPollerService>
         </ToastProvider>
       </AdapterProvider>

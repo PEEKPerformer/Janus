@@ -32,6 +32,7 @@ import {
 import { SWR_REVALIDATE_FLOOR_MS } from "../../app/swrCache";
 import {
   pinCommunity,
+  replaceFavorites,
   recordCommunityVisit,
 } from "../../app/communityAffinity";
 import { emitSubscriptionChanged } from "../../app/subscriptionEvents";
@@ -1028,6 +1029,24 @@ describe("CommunityDrawer variant=sidebar (I17)", () => {
     fireEvent.press(screen.getByLabelText("Privacy group"));
     expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
     expect(props.onOpenChange).not.toHaveBeenCalled();
+    await settle();
+  });
+
+  it("shows the pins of a restored backup without being touched", async () => {
+    renderDrawer({ variant: "sidebar", open: false });
+    await settle();
+    expect(screen.queryByText("Pinned")).toBeNull();
+    const pin = {
+      id: "reddit:www.reddit.com:community:woodworking",
+      source: "reddit" as const,
+      instance: "www.reddit.com",
+      name: "woodworking",
+      handle: "r/woodworking",
+      count: 0,
+      lastTs: 1,
+    };
+    await act(() => replaceFavorites({ pinned: [pin], hidden: [] }));
+    expect(await screen.findByText("Pinned")).toBeTruthy();
     await settle();
   });
 
