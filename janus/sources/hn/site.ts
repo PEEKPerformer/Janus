@@ -280,9 +280,10 @@ export class HnSite {
   }
 
   /**
-   * The comment that was just posted. The page the site went on to is a
-   * guest's (a redirect drops the cookie), where a comment that only its
-   * author can see is missing, so your own list is the second place to look.
+   * The comment that was just posted, on the page the site went on to. That
+   * one can lack it (a long thread's is cut into pages, and a redirect isn't
+   * sure to keep the cookie, without which a comment only its author can see
+   * isn't there), so your own list is the second place to look.
    */
   private async findMine(
     page: string,

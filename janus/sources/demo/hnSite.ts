@@ -233,7 +233,7 @@ export function createFakeHnSite(
         };
         site.items.push(made);
         opts.onReply?.(made);
-        // The redirect is followed without the cookie, so as a guest.
+        // The redirect may be followed without the cookie: as a guest.
         return {
           url: `${ORIGIN}/${sent.goto}`,
           body: itemPage(parent.id, null),

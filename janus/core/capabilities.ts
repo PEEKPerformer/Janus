@@ -126,6 +126,11 @@ export interface SourceCapabilities {
    */
   supportsAccounts?: boolean;
   supportsVoting?: boolean;
+  /**
+   * Voting down, for a source where nobody can. Where it's up to each server
+   * (Lemmy), ask the adapter's `getDownvotesEnabled` too.
+   */
+  supportsDownvoting?: boolean;
   /** Replying to a post or a comment. */
   supportsCommenting?: boolean;
   /** Submitting a new post. */
@@ -142,6 +147,7 @@ export interface SourceCapabilities {
 const ACTION_FLAG = {
   account: "supportsAccounts",
   vote: "supportsVoting",
+  downvote: "supportsDownvoting",
   comment: "supportsCommenting",
   post: "supportsPosting",
   edit: "supportsEditing",

@@ -25,6 +25,7 @@ import { openReportFor } from "../../reportFlow";
 import { toggleSavePost, voteOnPost } from "../../postState";
 import { Vote } from "../../../core/vote";
 import { hasHome, type SourceAdapter } from "../../../core/adapter";
+import { sourceCan } from "../../../core/capabilities";
 import { isJobAd } from "../../../sources/hn/ids";
 import type { Community, Post } from "../../../core/model";
 import type { AdapterForEntity } from "./types";
@@ -116,7 +117,7 @@ export function usePostMenu({
       ...(signedIn && p.interactionStatus !== "archived" && !isJobAd(p)
         ? [
             voteItem(Vote.Up, "upvote", "Upvoted"),
-            ...(allowDownvote(p)
+            ...(sourceCan(adapter.capabilities, "downvote") && allowDownvote(p)
               ? [voteItem(Vote.Down, "downvote", "Downvoted")]
               : []),
           ]

@@ -43,6 +43,7 @@ import { useStatusBarReturn } from "../../useStatusBarReturn";
 import { notePostsSeen } from "../../../app/usageStats";
 import type { AdapterForEntity, ViewMode } from "./types";
 import { hasHome } from "../../../core/adapter";
+import { sourceCan } from "../../../core/capabilities";
 import { isJobAd } from "../../../sources/hn/ids";
 
 /** What each list row needs; read fresh every render (the rows are memo'd). */
@@ -422,7 +423,10 @@ export function FeedList({
             shown={shown}
             guest={guest}
             canSave={hasHome(owner)}
-            allowDownvote={rows.allowDownvote(post)}
+            allowDownvote={
+              sourceCan(owner.capabilities, "downvote") &&
+              rows.allowDownvote(post)
+            }
             swipe={rows.swipe}
             haptics={rows.haptics}
             compact={rows.compact}

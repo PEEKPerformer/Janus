@@ -411,3 +411,10 @@ jest.mock("expo-alternate-app-icons", () => ({
   });
   AccessibilityInfo.isScreenReaderEnabled = jest.fn(async () => false);
 }
+
+// The sign-in pages' web view, which has no native side here. A test that
+// drives one mocks its own.
+jest.mock("react-native-webview", () => {
+  const { View } = jest.requireActual("react-native");
+  return { WebView: View, default: View };
+});

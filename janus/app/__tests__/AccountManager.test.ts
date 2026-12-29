@@ -48,6 +48,7 @@ function fakeAdapter(
   const a: Partial<SourceAdapter> & { account: AccountRef } = {
     source,
     instance,
+    capabilities: {} as SourceAdapter["capabilities"],
     account: guest,
     async restore(secret: SecretBundle) {
       if (restoreBehavior === "throw")

@@ -41,6 +41,8 @@ export const HN_CAPABILITIES: SourceCapabilities = {
   markdownInput: "markdown",
   supportsAccounts: false,
   supportsVoting: true,
+  // Nobody can downvote a post, and few a comment: it takes 500 karma.
+  supportsDownvoting: false,
   supportsCommenting: true,
   supportsPosting: false,
   supportsEditing: false,

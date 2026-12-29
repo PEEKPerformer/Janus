@@ -56,6 +56,7 @@ function fakeReddit() {
     source: "reddit",
     instance: "www.reddit.com",
     account: guest("reddit", "www.reddit.com"),
+    capabilities: {},
     async restore(secret: SecretBundle) {
       if (secret.source !== "reddit") throw new Error("wrong secret");
       a.account = ref(secret.sessionCookie);
@@ -78,6 +79,7 @@ const lemmyGuest = (instance: string) =>
     source: "lemmy",
     instance,
     account: guest("lemmy", instance),
+    capabilities: {},
     logout: async () => {},
   }) as unknown as SourceAdapter;
 

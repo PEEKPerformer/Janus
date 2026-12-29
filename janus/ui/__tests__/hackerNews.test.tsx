@@ -674,6 +674,15 @@ describe("signed in to Hacker News", () => {
     expect(await screen.findByLabelText("Reply")).toBeTruthy();
   });
 
+  it("a post's menu has a vote up, and none down or save", async () => {
+    const me = signedIn();
+    mount(feed(await section("top")), { adapter: me });
+    fireEvent(await screen.findByText(TOP), "longPress");
+    expect(await screen.findByLabelText("Upvote")).toBeTruthy();
+    expect(screen.queryByLabelText("Downvote")).toBeNull();
+    expect(screen.queryByLabelText("Save")).toBeNull();
+  });
+
   it("isn't a home: no Subscribed feed, inbox or follows come with it", async () => {
     const me = signedIn();
     const manager = AccountManager.fromAdapters({

@@ -803,11 +803,6 @@ export class HnAdapter implements SourceAdapter {
     this.account = GUEST;
   }
 
-  /** Nobody can downvote a post, and few a comment: it takes 500 karma. */
-  async getDownvotesEnabled(): Promise<boolean> {
-    return false;
-  }
-
   async vote(target: JanusId, vote: Vote): Promise<VoteResult> {
     if (vote === Vote.Down) throw new CapabilityError("downvoting");
     await this.told("vote", this.site.vote(hnNumber(target), vote));

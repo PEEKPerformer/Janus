@@ -20,6 +20,24 @@ const POLL_MS = 400;
 /** Until the native view has gone, it still writes its cookies to the jar. */
 const PAGE_GONE_MS = 150;
 
+/**
+ * The site's page is bare HTML: text at a size where iOS zooms in on a tapped
+ * field and cuts off the rest, and white whatever the theme. Only its looks
+ * are touched.
+ */
+const pageStyle = (dark: boolean) => `
+(() => {
+  const s = document.createElement("style");
+  s.textContent = ${JSON.stringify(
+    `:root{color-scheme:${dark ? "dark" : "light"}}` +
+      "body{font:16px -apple-system,sans-serif;margin:20px}" +
+      "input{font:inherit;padding:8px 10px;margin:4px 0;box-sizing:border-box}" +
+      "input:not([type=submit]){width:100%;max-width:220px}",
+  )};
+  document.head.appendChild(s);
+})();
+true;`;
+
 type Phase = "preparing" | "web" | "checking" | "failed";
 
 interface Failure {
@@ -167,13 +185,28 @@ export function HnLoginModal({
                 // How the cookie gets out: the native side copies the page's
                 // into the shared jar.
                 sharedCookiesEnabled
+                injectedJavaScript={pageStyle(t.scheme === "dark")}
+                // Without a listener iOS doesn't run the line above.
+                onMessage={() => {}}
+                startInLoadingState
+                renderLoading={() => (
+                  <View
+                    style={[
+                      StyleSheet.absoluteFill,
+                      styles.center,
+                      { backgroundColor: t.colors.bg },
+                    ]}
+                  >
+                    <ActivityIndicator color={t.colors.accentText} />
+                  </View>
+                )}
                 onError={() => setPageError(true)}
                 allowsBackForwardNavigationGestures
                 style={styles.fill}
                 testID="hn-login-page"
               />
               <JText
-                variant="caption"
+                variant="small"
                 tone="secondary"
                 style={[
                   styles.centered,

@@ -252,7 +252,8 @@ export function PostScreen({ route, navigation }: Props) {
         : Promise.resolve(true),
     [adapter],
   );
-  const allowDownvote = downvotes.data ?? true;
+  const allowDownvote =
+    sourceCan(adapter.capabilities, "downvote") && (downvotes.data ?? true);
   // Instance custom emoji for the composer picker (Lemmy/Hexbear).
   const customEmojis = useAsync(
     () =>

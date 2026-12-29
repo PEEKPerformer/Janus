@@ -83,10 +83,11 @@ conversation across both networks at once.
   `technology@lemmy.world` (and vice-versa), from a curated map.
 - **Merged discussions** — every community's thread about the same content in one
   source-tagged, filterable view.
-- **Hacker News, to read** — its lists in the drawer, its threads, profiles and
-  search. No account, so no voting or replying: a button opens the site for
-  that. Two switches, off by default, mix its front page into the home feed
-  and put a "Discussed on Hacker News" line under link posts.
+- **Hacker News** — its lists in the drawer, its threads, profiles and search,
+  with no account needed. Sign in on its own page to upvote and reply; that
+  goes through the site itself, since its API only reads. Two switches, off by
+  default, mix its front page into the home feed and put a "Discussed on
+  Hacker News" line under link posts.
 
 **Getting around**
 - **Onboarding** — a skippable, resumable first-run welcome: pick your
@@ -285,6 +286,10 @@ conversation across both networks at once.
 Janus has no server of its own. Accounts, drafts, caches, stats, AI Lens
 verdicts and learned Frequent communities stay on the device, and logging out
 clears an account's cached and learned data.
+
+You sign in to Hacker News on its own page, and Janus never sees the password.
+It keeps the session cookie in the Keychain and sends it to
+news.ycombinator.com alone.
 
 "Find discussions of links" (Settings → Accounts & Instances) is off by
 default. With it on, opening a link post sends the link's address to Hacker
