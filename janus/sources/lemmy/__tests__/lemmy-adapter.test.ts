@@ -461,6 +461,28 @@ describe("LemmyAdapter", () => {
       expect(page.items[0].id).toBe(lid("lemmy.world", "message", "reply:1"));
     });
 
+    it("getInbox tells a comment on your post from a reply to your comment", async () => {
+      const reply = (id: number, path?: string) => ({
+        comment_reply: { id, read: false },
+        comment: { id, content: "hi", path },
+        post: { id: 9, name: "The Post" },
+      });
+      const { adapter } = writeAdapter({
+        "/user/replies": {
+          replies: [reply(5, "0.5"), reply(6, "0.5.6"), reply(7)],
+        },
+      });
+      const page = await adapter.getInbox("replies", { limit: 25 });
+      const kinds = Object.fromEntries(
+        page.items.map((n) => [n.contextRoute?.params?.commentId, n.kind]),
+      );
+      expect(kinds).toEqual({
+        "5": "postReply",
+        "6": "commentReply",
+        "7": "commentReply",
+      });
+    });
+
     it("markRead routes by the encoded notification type", async () => {
       const { adapter, calls } = writeAdapter({
         "/comment/mark_as_read": {},

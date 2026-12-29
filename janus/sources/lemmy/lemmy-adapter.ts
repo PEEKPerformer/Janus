@@ -1170,7 +1170,12 @@ export class LemmyAdapter implements SourceAdapter {
       dedupKey: dedupKey(c.ap_id ?? `reply:${r.comment_reply?.id}`),
       source: "lemmy",
       instance: this.instance,
-      kind: "commentReply",
+      // A comment straight on your post has the path "0.<id>"; one under
+      // your comment is longer (Voyager tells them apart the same way).
+      kind:
+        String(c.path ?? "").split(".").length === 2
+          ? "postReply"
+          : "commentReply",
       read: !!r.comment_reply?.read,
       createdAt: lemmyTime(c.published),
       author: r.creator
