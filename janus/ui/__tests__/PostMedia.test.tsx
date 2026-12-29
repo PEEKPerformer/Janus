@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { PostMedia } from "../screens/post/PostMedia";
 import type { Post } from "../../core/model";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
@@ -92,5 +93,58 @@ describe("opening the viewer from the post", () => {
     expect(onOpenImage.mock.calls[0][3].labels).toEqual([
       "A cat on a keyboard",
     ]);
+  });
+});
+
+describe("the picture's box", () => {
+  const shaped = (width?: number, height?: number): Post => ({
+    ...imagePost,
+    media: [
+      {
+        kind: "image",
+        url: "https://i.redd.it/shape.jpg",
+        width,
+        height,
+        isNSFW: false,
+      },
+    ],
+  });
+  const style = () => StyleSheet.flatten(image().props.style);
+  const layout = (width: number, height: number) =>
+    fireEvent(image(), "layout", {
+      nativeEvent: { layout: { width, height } },
+    });
+
+  it("is the picture's own shape, portrait or not", () => {
+    renderMedia(shaped(3000, 4000));
+    expect(style().aspectRatio).toBe(0.75);
+    layout(400, 533);
+    expect(screen.queryByText("Tap for full image")).toBeNull();
+  });
+
+  it("cuts a very tall one at the bottom, and says there's more", () => {
+    renderMedia(shaped(1000, 9000));
+    layout(400, 700);
+    expect(image().props.contentFit).toBe("cover");
+    expect(image().props.contentPosition).toBe("top");
+    expect(screen.getByText("Tap for full image")).toBeTruthy();
+  });
+
+  it("shows a picture of unknown shape whole, without grey bars once loaded", () => {
+    renderMedia(shaped());
+    layout(400, 286);
+    expect(image().props.contentFit).toBe("contain");
+    expect(style().backgroundColor).toBeTruthy();
+    act(() => image().props.onLoad({ source: { width: 300, height: 900 } }));
+    expect(style().backgroundColor).toBeUndefined();
+    expect(screen.queryByText("Tap for full image")).toBeNull();
+  });
+
+  it("offers another try when it won't load", () => {
+    const onOpenImage = renderMedia(shaped(3000, 4000));
+    act(() => image().props.onError());
+    fireEvent.press(screen.getByText("Try again"));
+    expect(screen.queryByText("Couldn't load this image.")).toBeNull();
+    expect(onOpenImage).not.toHaveBeenCalled();
   });
 });

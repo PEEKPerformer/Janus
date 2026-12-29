@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,11 +14,15 @@ import {
   targetPixels,
 } from "../../mediaSize";
 import { InlineVideo } from "../../components/InlineVideo";
+import { MediaError } from "../../components/MediaError";
 import { JText } from "../../components/JText";
 import { NotInPack, NOT_IN_PACK_LABEL } from "../../components/NotInPack";
 import { useOffline } from "../../hooks";
 import { usePackImage } from "../../usePackImage";
 import { isPackedPost } from "../../../app/offlinePack";
+
+/** The most of the window's height a picture takes up here. */
+const MAX_HEIGHT = 0.75;
 
 /** The pictures a post carries, in order. */
 function postPictures(post: Post): MediaItem[] {
@@ -41,6 +45,8 @@ export function postGalleryImages(post: Post): string[] {
  *
  *  - Blur follows Settings (Blur NSFW / Blur spoilers), like the feed card;
  *    the first tap on blurred media reveals it, the second opens the viewer.
+ *  - A picture is drawn at full width in its own shape; one much taller than
+ *    the screen shows its top and a "Tap for full image" badge.
  *  - A gallery shows a "1/N" badge (only the first image renders inline).
  *  - The feed's cached rendition paints first as a placeholder, so the
  *    image is instant when you came from the feed.
@@ -63,7 +69,11 @@ export function PostMedia({
 }) {
   const t = useTheme();
   const width = usePaneWidth();
+  const { height: windowHeight } = useWindowDimensions();
   const [revealed, setRevealed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  // The box came out shorter than the picture: only its top shows.
+  const [clipped, setClipped] = useState(false);
 
   const image = post.media.find(
     (m) => m.kind === "image" || m.kind === "gallery",
@@ -129,7 +139,7 @@ export function PostMedia({
               packed: offline && isPackedPost(post.id),
             })?.uri
           }
-          aspectRatio={video?.aspectRatio ?? 1.4}
+          aspectRatio={mediaAspectRatio(video) ?? 1.4}
           obscured={settingObscured}
           obscureLabel={obscureLabel}
           gif={!!video?.isGif}
@@ -142,6 +152,16 @@ export function PostMedia({
   const gallery = postGalleryImages(post);
   const images = gallery.length ? gallery : [imageUri];
   const count = images.length;
+  // Full width at its own shape, like the feed. Only something taller than
+  // most of the screen is cut, at the bottom, so the comments stay in reach.
+  const ratio = Math.min(Math.max(imageAspect ?? 1.4, 0.05), 5);
+  const fitted = !!imageAspect && ratio === imageAspect;
+  const box = {
+    borderRadius: t.radius.md,
+    aspectRatio: ratio,
+    maxHeight: windowHeight * MAX_HEIGHT,
+  };
+  const measure = measureAspectOnLoad(image);
   // The title is the heading right above; repeating it here made VoiceOver
   // read it twice (A32). Alt text is the picture's own words.
   const label = obscured
@@ -173,20 +193,12 @@ export function PostMedia({
       style={{ marginTop: t.spacing.md }}
     >
       {packImg.missing ? (
-        <NotInPack
-          style={[
-            styles.image,
-            {
-              borderRadius: t.radius.md,
-              aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
-            },
-          ]}
-        />
+        <NotInPack style={[styles.image, box]} />
       ) : (
         <Image
           // A new view on reveal: the old one would keep the blurred picture
           // up until the original arrives, instead of the sharp small copy.
-          key={obscured ? "covered" : "shown"}
+          key={`${obscured ? "covered" : "shown"}-${packImg.attempt}`}
           source={{ uri: packImg.uri }}
           // expo-image never blurs the placeholder — none while obscured.
           placeholder={
@@ -194,18 +206,26 @@ export function PostMedia({
               ? { uri: packImg.placeholder }
               : undefined
           }
-          placeholderContentFit="contain"
+          placeholderContentFit={fitted ? "cover" : "contain"}
           style={[
             styles.image,
-            {
-              borderRadius: t.radius.md,
-              backgroundColor: t.colors.skeleton,
-              aspectRatio: Math.min(Math.max(imageAspect ?? 1.4, 0.6), 1.8),
-            },
+            box,
+            // Once it's there, a guessed shape shouldn't leave grey bars.
+            loaded ? null : { backgroundColor: t.colors.skeleton },
           ]}
-          contentFit="contain"
+          // The box is the picture's shape, so "cover" only ever cuts a tall
+          // one short; a shape we had to guess is shown whole.
+          contentFit={fitted ? "cover" : "contain"}
+          contentPosition="top"
+          onLayout={(e) => {
+            const { width: w, height: h } = e.nativeEvent.layout;
+            setClipped(fitted && w / ratio > h + 1);
+          }}
           onError={packImg.onError}
-          onLoad={measureAspectOnLoad(image)}
+          onLoad={(e) => {
+            measure?.(e);
+            setLoaded(true);
+          }}
           recyclingKey={post.id}
           blurRadius={obscured ? 55 : 0}
           transition={150}
@@ -236,9 +256,37 @@ export function PostMedia({
           </JText>
         </View>
       ) : null}
+      {packImg.failed && !obscured ? (
+        <MediaError
+          message="Couldn't load this image."
+          onRetry={packImg.retry}
+        />
+      ) : clipped && !obscured && !packImg.missing ? (
+        <View
+          style={[
+            styles.badge,
+            styles.clippedBadge,
+            {
+              backgroundColor: t.colors.mediaScrim,
+              borderRadius: t.radius.pill,
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <Ionicons name="expand-outline" size={12} color={t.colors.onMedia} />
+          <JText
+            variant="micro"
+            tone="onMedia"
+            style={{ marginLeft: spacing.xs }}
+          >
+            Tap for full image
+          </JText>
+        </View>
+      ) : null}
       {count > 1 && !obscured ? (
         <View
           style={[
+            styles.badge,
             styles.countBadge,
             {
               backgroundColor: t.colors.mediaScrim,
@@ -262,16 +310,16 @@ export function PostMedia({
 }
 
 const styles = StyleSheet.create({
-  image: { width: "100%", maxHeight: 420 },
+  image: { width: "100%" },
   obscure: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
   },
-  countBadge: {
+  countBadge: { top: 8, right: 8 },
+  clippedBadge: { bottom: 8, right: 8 },
+  badge: {
     position: "absolute",
-    top: 8,
-    right: 8,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: spacing.sm,
