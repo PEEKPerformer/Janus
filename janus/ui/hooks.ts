@@ -839,6 +839,9 @@ export function useFeed<T>(
       // fails, paging carries on from where it was (nothing can page in the
       // meantime: `run` marks the refresh in flight).
       if (mode === "initial") {
+        // The last feed's pull-to-refresh belongs to the old generation now:
+        // its `finally` won't stop the spinner, and this feed may not fetch.
+        setRefreshing(false);
         extraPages.current = 0;
         cursorRef.current = undefined;
         atEndRef.current = false;
