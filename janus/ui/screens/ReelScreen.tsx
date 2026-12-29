@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer } from "expo-video";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -45,7 +45,7 @@ import { isHttpUrl, postShareUrl } from "../links";
 import { shareImage, saveImageToLibrary } from "../shareMedia";
 import { applyVote } from "../swipeVote";
 import { playHaptic } from "../haptics";
-import { isMediaPost } from "../mediaSize";
+import { gridSource, isMediaPost, targetPixels } from "../mediaSize";
 import { nameBesideOrigin, originKeyOf } from "../drawerData";
 import {
   getReelSession,
@@ -59,6 +59,8 @@ import { isConnectivityError } from "../../core/errors";
 import { isOffline } from "../../app/offline";
 import { enqueueVote } from "../../app/outbox";
 import { markSeen } from "../../app/seenPosts";
+import { cellImageWidth, columnsFor } from "../components/GalleryGrid";
+import { VideoSurface, videoSource } from "../components/VideoSurface";
 import { ZoomableImage } from "../components/ZoomableImage";
 import { IconButton } from "../components/IconButton";
 import { PressableScale } from "../components/PressableScale";
@@ -86,6 +88,8 @@ const RAIL_SCRIM_ZOOMED = withAlpha(MEDIA_BLACK, 0.7);
 export interface ReelSlide {
   type: "image" | "video";
   uri: string;
+  /** A video's other rendition (its mp4), for when `uri` won't play. */
+  fallbackUri?: string;
   /** Video poster, or the image's cached low-res copy (shown while decoding). */
   poster?: string;
   /** Silent looping clip (Reddit gif-as-mp4): muted, no transport controls. */
@@ -97,12 +101,18 @@ export interface ReelSlide {
 /**
  * Source-agnostic: turn any Post's media into playable reel slides. Link and
  * article posts have none — their preview image is decoration, not content.
+ * `posterPx`: use the rendition sized for a box that wide as the poster (the
+ * one the grid has cached) rather than the source's smallest.
  */
-export function reelSlides(post: Post): ReelSlide[] {
+export function reelSlides(post: Post, posterPx?: number): ReelSlide[] {
   if (!isMediaPost(post)) return [];
   const slides: ReelSlide[] = [];
   for (const m of post.media) {
-    const thumb = isHttpUrl(m.thumbnailUrl) ? m.thumbnailUrl : undefined;
+    const thumb = posterPx
+      ? gridSource(m, posterPx)?.uri
+      : isHttpUrl(m.thumbnailUrl)
+        ? m.thumbnailUrl
+        : undefined;
     if (m.kind === "video") {
       const uri = isHttpUrl(m.hlsUrl)
         ? m.hlsUrl
@@ -113,6 +123,7 @@ export function reelSlides(post: Post): ReelSlide[] {
         slides.push({
           type: "video",
           uri,
+          fallbackUri: isHttpUrl(m.url) && m.url !== uri ? m.url : undefined,
           poster: thumb,
           isGif: m.isGif,
           isNSFW: m.isNSFW || post.isNSFW,
@@ -521,13 +532,20 @@ function ReelPage({
   const t = useTheme();
   const ink = t.colors.onMedia;
   const { width } = useWindowDimensions();
-  const slides = useMemo(() => reelSlides(post), [post]);
+  const slides = useMemo(
+    () =>
+      reelSlides(post, targetPixels(cellImageWidth(width, columnsFor(width)))),
+    [post, width],
+  );
   const firstIndex = Math.min(
     Math.max(0, initialMediaIndex),
     Math.max(0, slides.length - 1),
   );
   const [mediaIndex, setMediaIndex] = useState(firstIndex);
   const [zoomed, setZoomed] = useState(false);
+  // Which blurred slides you've uncovered. Kept here, not in the slide: slides
+  // unmount as you page past them.
+  const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle",
   );
@@ -645,8 +663,13 @@ function ReelPage({
       label={`${post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
+      revealed={revealed.has(i)}
+      onReveal={() => setRevealed((was) => new Set(was).add(i))}
     />
   );
+  // The page you're on keeps its neighbours ready; the posts above and below
+  // hold only the slide they'll open on.
+  const near = active ? 1 : 0;
 
   return (
     <View style={[styles.page, { height, width }]}>
@@ -666,7 +689,13 @@ function ReelPage({
             contentOffset={{ x: firstIndex * width, y: 0 }}
             onMomentumScrollEnd={onScrollEnd}
           >
-            {slides.map(media)}
+            {slides.map((s, i) =>
+              Math.abs(i - mediaIndex) <= near ? (
+                media(s, i)
+              ) : (
+                <View key={`${s.uri}-${i}`} style={{ width, height }} />
+              ),
+            )}
           </ScrollView>
         ) : current ? (
           media(current, 0)
@@ -878,6 +907,8 @@ function ReelMedia({
   label,
   onZoomChange,
   muted,
+  revealed,
+  onReveal,
 }: {
   slide: ReelSlide;
   width: number;
@@ -886,10 +917,12 @@ function ReelMedia({
   label: string;
   onZoomChange: (zoomed: boolean) => void;
   muted: boolean;
+  /** Its blur was tapped away. */
+  revealed: boolean;
+  onReveal: () => void;
 }) {
   const t = useTheme();
   const { settings } = useSettings();
-  const [revealed, setRevealed] = useState(false);
   // The session-wide reveal toggle skips per-image taps for NSFW; spoilers
   // follow Blur spoilers. A single tap reveals just this slide.
   const nsfwBlur =
@@ -903,6 +936,8 @@ function ReelMedia({
         {slide.type === "video" ? (
           <ReelVideo
             uri={slide.uri}
+            fallbackUri={slide.fallbackUri}
+            poster={slide.poster}
             active={active}
             isGif={slide.isGif}
             width={width}
@@ -928,7 +963,7 @@ function ReelMedia({
   const what = nsfwBlur ? "NSFW" : "Spoiler";
   return (
     <Pressable
-      onPress={() => setRevealed(true)}
+      onPress={onReveal}
       accessibilityRole="button"
       accessibilityLabel={`${what}. Tap to reveal.`}
       style={{ width, height }}
@@ -974,6 +1009,8 @@ function ReelMedia({
  */
 function ReelVideo({
   uri,
+  fallbackUri,
+  poster,
   active,
   isGif,
   width,
@@ -981,6 +1018,8 @@ function ReelVideo({
   muted,
 }: {
   uri: string;
+  fallbackUri?: string;
+  poster?: string;
   active: boolean;
   isGif?: boolean;
   width: number;
@@ -988,7 +1027,7 @@ function ReelVideo({
   muted: boolean;
 }) {
   const t = useTheme();
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useVideoPlayer(videoSource(uri), (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.
     p.muted = !!isGif || muted;
@@ -1080,12 +1119,14 @@ function ReelVideo({
 
   return (
     <View style={{ width, height }} {...(pan ? pan.panHandlers : null)}>
-      <VideoView
+      <VideoSurface
         player={player}
+        uri={uri}
+        fallbackUri={fallbackUri}
+        poster={poster}
+        playing={shouldPlay}
+        controls={!isGif}
         style={{ width, height }}
-        contentFit="contain"
-        nativeControls={!isGif}
-        fullscreenOptions={{ enable: !isGif }}
       />
       {active && !shouldPlay ? (
         <View style={styles.playWrap} pointerEvents="box-none">

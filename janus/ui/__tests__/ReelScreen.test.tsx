@@ -1,5 +1,5 @@
 import React from "react";
-import { FlatList, ScrollView, StyleSheet } from "react-native";
+import { Dimensions, FlatList, ScrollView, StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ReelScreen, reelSlides, reelSourceTag } from "../screens/ReelScreen";
 import { originKeyOf } from "../drawerData";
@@ -58,6 +58,24 @@ describe("reelSlides", () => {
     expect(
       reelSlides({ ...imagePost, externalLink: "https://example.com/a" }),
     ).toEqual([]);
+  });
+  it("uses the rendition the grid has cached as the poster, when sized", () => {
+    const reddit: Post = {
+      ...imagePost,
+      media: [
+        {
+          kind: "image",
+          url: "https://i.redd.it/a.jpg",
+          thumbnailUrl: "https://preview.redd.it/a.jpg?width=108",
+          variants: [108, 640].map((width) => ({
+            uri: `https://preview.redd.it/a.jpg?width=${width}`,
+            width,
+          })),
+          isNSFW: false,
+        },
+      ],
+    };
+    expect(reelSlides(reddit, 570)[0].poster).toMatch(/width=640$/);
   });
   it("carries spoiler state and the thumbnail as a placeholder", () => {
     const [s] = reelSlides(spoilerPost);
@@ -192,6 +210,50 @@ describe("ReelScreen", () => {
     expect(pager?.props.contentOffset.x).toBeGreaterThan(0);
     expect(screen.getByLabelText(/Three photos, image 3 of 3/)).toBeTruthy();
     await settle();
+  });
+
+  describe("a gallery's slides", () => {
+    const big: Post = {
+      ...galleryPost,
+      media: Array.from({ length: 8 }, (_, n) => ({
+        ...galleryPost.media[0],
+        url: `https://i.redd.it/big${n}.jpg`,
+      })),
+    };
+    const loading = () =>
+      screen.UNSAFE_root.findAll(
+        (n: { type: unknown; props: Record<string, any> }) =>
+          typeof n.type === "string" && /big\d/.test(n.props.source?.uri ?? ""),
+      ).map((n: any) => /big(\d)/.exec(n.props.source.uri)![1]);
+    const pageTo = (i: number) => {
+      const pager = screen
+        .UNSAFE_getAllByType(ScrollView)
+        .find((v) => v.props.horizontal)!;
+      const { width } = Dimensions.get("window");
+      act(() =>
+        pager.props.onMomentumScrollEnd({
+          nativeEvent: { contentOffset: { x: i * width } },
+        }),
+      );
+    };
+
+    it("load as you page: the one on screen and its neighbours", async () => {
+      renderReel({ posts: [big], postId: big.id, mediaIndex: 3 });
+      expect(loading()).toEqual(["2", "3", "4"]);
+      await settle();
+    });
+
+    it("stay uncovered once you've uncovered them", async () => {
+      const nsfw: Post = { ...big, isNSFW: true };
+      renderReel({ posts: [nsfw], postId: nsfw.id });
+      fireEvent.press(screen.getAllByLabelText("NSFW. Tap to reveal.")[0]);
+      expect(screen.getByLabelText(/, image 1 of 8$/)).toBeTruthy();
+      pageTo(4);
+      expect(screen.queryByLabelText(/, image 1 of 8$/)).toBeNull();
+      pageTo(0);
+      expect(screen.getByLabelText(/, image 1 of 8$/)).toBeTruthy();
+      await settle();
+    });
   });
 
   it("is a live view over a registered session and syncs votes back", async () => {
@@ -553,8 +615,9 @@ describe("ReelScreen sound (TikTok mode plays with sound)", () => {
     renderSoundReel([clip(1)]);
     await settle();
     const p = lastPlayer();
-    const [event, listener] = p.addListener.mock.calls[0];
-    expect(event).toBe("mutedChange");
+    const [, listener] = p.addListener.mock.calls.find(
+      ([event]) => event === "mutedChange",
+    )!;
     act(() => listener({ muted: true }));
     expect(screen.getByLabelText("Unmute")).toBeTruthy();
   });
