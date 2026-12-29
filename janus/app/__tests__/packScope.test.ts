@@ -246,6 +246,13 @@ describe("packedFeedPage (first-class offline feed)", () => {
     expect(last.nextCursor).toBeUndefined();
   });
 
+  it("a community's threads are found however its name was typed", () => {
+    seed(2);
+    const typed = "reddit:www.reddit.com:community:Churning";
+    expect(packedFeedPage({ limit: 25 }, typed).items).toHaveLength(2);
+    expect(packedFeedPage({ limit: 25 }, `${typed}2`).items).toHaveLength(0);
+  });
+
   it("skips failed rows and filters by community when pinned", () => {
     seed(2);
     upsertPackedItem({

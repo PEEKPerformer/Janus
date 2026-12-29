@@ -1,3 +1,4 @@
+import { communityKey } from "../core/ids";
 import type { PageCursor } from "../core/pagination";
 import { accountScopedKey, createIndexedCache } from "./accountCaches";
 
@@ -93,7 +94,9 @@ export function communityFeedCacheKey(p: {
 }): string {
   return accountScopedKey(
     p.accountIds,
-    ["community", p.communityId, p.sort, p.timeWindow ?? ""].join("|"),
+    ["community", communityKey(p.communityId), p.sort, p.timeWindow ?? ""].join(
+      "|",
+    ),
   );
 }
 

@@ -55,6 +55,18 @@ describe("communityPrefs view + galleryOffered", () => {
     expect(peekGalleryOffered("c9")).toBe(true);
   });
 
+  it("finds a subreddit's prefs however its name was typed", async () => {
+    const id = (name: string) => `reddit:www.reddit.com:community:${name}`;
+    await setCommunitySort(id("AskReddit"), "post", "new");
+    expect(await getCommunitySort(id("askreddit"), "post")).toBe("new");
+    // And adds to them instead of starting a second set.
+    await setCommunityView(id("askreddit"), "gallery");
+    expect(peekCommunityView(id("AskReddit"))).toBe("gallery");
+    expect(
+      Object.keys(JSON.parse((await SecureStore.getItemAsync(KEY))!)),
+    ).toEqual([id("AskReddit")]);
+  });
+
   it("ignores a corrupt stored view", async () => {
     await SecureStore.setItemAsync(
       KEY,

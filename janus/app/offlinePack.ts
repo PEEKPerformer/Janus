@@ -1,7 +1,7 @@
 import { createMMKV } from "react-native-mmkv";
 import type { Post } from "../core/model";
 import type { Page, PageRequest } from "../core/pagination";
-import { parseId, type JanusId } from "../core/ids";
+import { communityKey, parseId, type JanusId } from "../core/ids";
 import { noteUsage } from "./usageStats";
 import {
   COMMENTS_CACHE,
@@ -681,10 +681,11 @@ export function packedFeedPage(
   req: PageRequest,
   communityId?: string,
 ): Page<Post> {
+  const wanted = communityId && communityKey(communityId);
   return pageOfRows(
     (i) => isFeedRow(i),
     req,
-    (p) => !communityId || p.community.id === communityId,
+    (p) => !wanted || communityKey(p.community.id) === wanted,
   );
 }
 

@@ -80,6 +80,17 @@ describe("usePushCommunity", () => {
     ).toBe(true);
   });
 
+  it("a name typed in another case finds the same stored copy", () => {
+    const id = (name: string) =>
+      `reddit:www.reddit.com:community:${name}` as Community["id"];
+    const ask = { ...full, id: id("AskReddit"), name: "AskReddit" };
+    rememberCommunity(ask);
+    const n = nav();
+    const { result } = renderHook(() => usePushCommunity(n));
+    result.current({ id: id("askreddit"), name: "askreddit", handle: "" });
+    expect(pushed(n)).toEqual(ask);
+  });
+
   it("a double tap pushes ONE screen; coming back and tapping again works", () => {
     const n = nav();
     const { result } = renderHook(() => usePushCommunity(n));

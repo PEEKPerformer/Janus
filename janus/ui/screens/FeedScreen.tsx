@@ -13,6 +13,7 @@ import { EmptyView } from "../components/StateViews";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
 import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
+import { communityKey } from "../../core/ids";
 
 import type { FeedProps } from "./feed/types";
 import { FEED_ROUTE_CAPS, feedRouteOf } from "./feed/feedRoute";
@@ -110,7 +111,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     resetKeys: {
       feedScope,
       effectiveMode,
-      communityId: community?.id,
+      communityId: community ? communityKey(community.id) : undefined,
       multiId: multi?.id,
       groupId: src.feedGroup?.id,
     },

@@ -532,6 +532,34 @@ describe("useFeedData page-1 cache", () => {
       }),
     );
   });
+
+  it("a typed name turning out to be spelled differently keeps the list", async () => {
+    const named = (name: string) =>
+      ({
+        id: `reddit:www.reddit.com:community:${name}`,
+        handle: `r/${name}`,
+      }) as unknown as FeedDataInput["community"];
+    const getFeed = jest.fn(async () => ({ items: [post("c-1")] }));
+    const { reddit, manager } = redditAs(ALICE, getFeed);
+    const { result, rerender } = renderHook(
+      ({ name }: { name: string }) =>
+        useFeedData(
+          input(reddit, manager, {
+            community: named(name),
+            communityAdapter: reddit,
+          }),
+        ),
+      { initialProps: { name: "askreddit" } },
+    );
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    const { items, listGen, cacheKey } = result.current;
+    rerender({ name: "AskReddit" });
+    await act(async () => {});
+    expect(result.current.items).toBe(items);
+    expect(result.current.listGen).toBe(listGen);
+    expect(result.current.cacheKey).toBe(cacheKey);
+    expect(getFeed).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ── FeedScreen: instant paint, filters, the "N new posts" pill ─────────────

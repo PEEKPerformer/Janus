@@ -11,6 +11,11 @@ import {
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import type { CommunityDrawerProps } from "../components/CommunityDrawer";
+import { communitySnapshot, redditCommunityRef } from "../communityNav";
+import { setCommunitySort } from "../../app/communityPrefs";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
+import { SettingsProvider } from "../SettingsContext";
+import type { Community } from "../../core/model";
 
 // Capture the drawer's callbacks so a test can drive selections directly.
 const mockDrawer: { props: CommunityDrawerProps | null } = { props: null };
@@ -117,6 +122,71 @@ describe("FeedScreen — drawer selection races", () => {
     await waitFor(() =>
       expect(mockDrawer.props!.currentCommunityId).toBe(tech.id),
     );
+  });
+});
+
+describe("FeedScreen — a typed subreddit name", () => {
+  const full = {
+    ...communitySnapshot(redditCommunityRef("AskReddit")),
+    subscription: "none",
+  } as Community;
+  /** r/askreddit's feed, whose lookup finds r/AskReddit at `release()`. */
+  async function openTyped(settings: Partial<JanusSettings> = {}) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const getCommunity = jest.fn(async () => {
+      await gate;
+      return full;
+    });
+    const getFeed = jest.fn(async () => ({ items: posts }));
+    const community = communitySnapshot(redditCommunityRef("askreddit"));
+    renderWithAdapters(
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
+        <FeedScreen
+          navigation={mockNavigation as any}
+          route={{ key: "c", name: "Community", params: { community } } as any}
+        />
+      </SettingsProvider>,
+      {
+        adapters: makeAdapters({ reddit: { getFeed, getCommunity } as any }),
+        initialSource: "reddit",
+      },
+    );
+    await screen.findByText("A local image post");
+    return {
+      getFeed,
+      land: async () => {
+        await act(async () => release());
+        await act(async () => {});
+        expect(screen.getByText("r/AskReddit")).toBeTruthy();
+      },
+    };
+  }
+
+  it("opens on the sort you left it on, and loads once", async () => {
+    await setCommunitySort(full.id, "post", "new");
+    const { getFeed, land } = await openTyped();
+    expect(getFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "new" }),
+      expect.anything(),
+    );
+    const asked = getFeed.mock.calls.length;
+    await land();
+    expect(screen.getByText("A local image post")).toBeTruthy();
+    expect(getFeed).toHaveBeenCalledTimes(asked);
+  });
+
+  it("keeps the sort you picked while it was being looked up", async () => {
+    const { getFeed, land } = await openTyped({ rememberCommunitySort: false });
+    fireEvent.press(screen.getByLabelText(/^Sort/));
+    fireEvent.press(await screen.findByTestId("sort-option-new"));
+    await act(async () => {});
+    await land();
+    expect(getFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "new" }),
+      expect.anything(),
+    );
+    expect(screen.getByLabelText("Sort: New")).toBeTruthy();
   });
 });
 

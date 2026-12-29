@@ -1,5 +1,5 @@
 import type { Community } from "../core/model";
-import type { JanusId } from "../core/ids";
+import { communityKey, type JanusId } from "../core/ids";
 import { COMMUNITY_ABOUT_CACHE } from "./contentCaches";
 
 /**
@@ -11,7 +11,9 @@ import { COMMUNITY_ABOUT_CACHE } from "./contentCaches";
 /** A community's description, icon and counts change slowly. */
 export const COMMUNITY_ABOUT_TTL_MS = 60 * 60 * 1000;
 
-export const communityAboutKey = (id: string): string => `community:${id}`;
+/** One copy per community, however its name was typed. */
+export const communityAboutKey = (id: string): string =>
+  `community:${communityKey(id)}`;
 
 /** The stored copy, unless it's too old to vouch for. */
 export function cachedCommunity(id: JanusId): Community | null {
