@@ -2221,7 +2221,13 @@ export class RedditAdapter implements SourceAdapter {
           : undefined,
     });
     if (fullname) {
-      const post = await this.getPost(rid("post", fullname));
+      // The post is up from here on. Failing because it couldn't be read
+      // back would have the user post it again.
+      const post = await this.getPost(rid("post", fullname)).catch(() => {
+        throw new SubmissionPendingError(
+          "Posted. Reddit is slow to show it, so look for it in your profile.",
+        );
+      });
       // Reddit's app takes the flair as `templateId` (Hydra's, in
       // production); Amqx sends `id`. A post that came back without the
       // chosen flair says the key is wrong.
