@@ -316,7 +316,7 @@ describe("LemmyAdapter", () => {
   });
 
   describe("writes (require JWT)", () => {
-    it("save posts to /post/save and comments to /comment/save", async () => {
+    it("save PUTs to /post/save and /comment/save (a POST there is a 404)", async () => {
       const { adapter, calls } = writeAdapter({
         "/post/save": {},
         "/comment/save": {},
@@ -324,11 +324,15 @@ describe("LemmyAdapter", () => {
       await adapter.save(lid("lemmy.world", "post", 1001), true);
       await adapter.save(lid("lemmy.world", "comment", 11), false);
       expect(calls[0]).toMatchObject({
-        method: "POST",
+        method: "PUT",
         body: { post_id: 1001, save: true },
       });
       expect(calls[0].url).toContain("/post/save");
-      expect(calls[1]).toMatchObject({ body: { comment_id: 11, save: false } });
+      expect(calls[1]).toMatchObject({
+        method: "PUT",
+        body: { comment_id: 11, save: false },
+      });
+      expect(calls[1].url).toContain("/comment/save");
     });
 
     it("save without a JWT throws NotAuthenticated", async () => {

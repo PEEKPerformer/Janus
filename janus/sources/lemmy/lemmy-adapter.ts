@@ -279,11 +279,18 @@ export class LemmyAdapter implements SourceAdapter {
     }
   }
 
-  /** Authenticated POST of a JSON body to a v3 endpoint. */
-  private async authedPost(path: string, body: object): Promise<any> {
+  /**
+   * Authenticated write of a JSON body to a v3 endpoint. Most are POST; the
+   * wrong verb is a 404, as if the endpoint didn't exist.
+   */
+  private async authedPost(
+    path: string,
+    body: object,
+    method: "POST" | "PUT" = "POST",
+  ): Promise<any> {
     this.requireJwt();
     return this.fetchJson(`${this.base}${path}`, {
-      method: "POST",
+      method,
       headers: { ...this.authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
@@ -533,17 +540,16 @@ export class LemmyAdapter implements SourceAdapter {
   async save(target: JanusId, saved: boolean): Promise<void> {
     this.assertLocal(target);
     const { kind, nativeId } = parseId(target);
-    if (kind === "comment") {
-      await this.authedPost("/comment/save", {
-        comment_id: Number(nativeId),
-        save: saved,
-      });
-    } else {
-      await this.authedPost("/post/save", {
-        post_id: Number(nativeId),
-        save: saved,
-      });
-    }
+    const id = Number(nativeId);
+    // PUT, unlike every other write here that isn't an edit.
+    if (kind === "comment")
+      await this.authedPost(
+        "/comment/save",
+        { comment_id: id, save: saved },
+        "PUT",
+      );
+    else
+      await this.authedPost("/post/save", { post_id: id, save: saved }, "PUT");
   }
 
   async reportContent(
