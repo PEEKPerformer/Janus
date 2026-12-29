@@ -28,7 +28,8 @@
  *   >{children}</Sheet>
  *
  * Drag-to-dismiss: always from the grip/header; from the body too unless the
- * content is actually scrolling (so scroll and drag don't fight).
+ * content is actually scrolling (so scroll and drag don't fight). A body that
+ * scrolls closes when it's pulled down past its top.
  * A11y: accessibilityViewIsModal + onAccessibilityEscape (two-finger Z) → onClose.
  *
  * iPad (any non-compact window, I6): a floating card instead of a full-width
@@ -73,6 +74,9 @@ const WIDE_SHEET_BOTTOM_GAP = 24;
 // Past this drag (or with enough downward flick velocity) on release, dismiss.
 const DISMISS_DY = 110;
 const DISMISS_VY = 800;
+// A body that scrolls resists being pulled past its top, so less of a pull
+// means the same.
+const DISMISS_OVERSCROLL = 60;
 
 export interface SheetProps {
   visible: boolean;
@@ -133,7 +137,10 @@ export function Sheet({
   // Stay mounted through the close animation so the slide-out can play.
   const [mounted, setMounted] = useState(visible);
   const translateY = useSharedValue(0);
-  const sheetH = useSharedValue(600);
+  // Before it's been laid out, the window's: whatever it turns out to be, none
+  // of it shows.
+  const sheetH = useSharedValue(winH);
+  const opening = useRef(false);
   const [viewportH, setViewportH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const needsScroll = scrollable && contentH > viewportH + 1;
@@ -171,6 +178,7 @@ export function Sheet({
   useEffect(() => {
     if (visible) {
       setMounted(true);
+      opening.current = true;
       translateY.value = sheetH.value; // start just below its own height
       translateY.value = withSpring(0, SPRING.gentle);
     } else if (mounted) {
@@ -187,12 +195,17 @@ export function Sheet({
 
   const makePan = () =>
     Gesture.Pan()
+      .withTestId("sheet-drag")
       .activeOffsetY(8)
       .onUpdate((e) => {
         translateY.value = Math.max(0, e.translationY);
       })
-      .onEnd((e) => {
-        if (e.translationY > DISMISS_DY || e.velocityY > DISMISS_VY) {
+      .onEnd((e, finished) => {
+        // Cancelled (a call, a notification pulled down) isn't letting go.
+        if (
+          finished &&
+          (e.translationY > DISMISS_DY || e.velocityY > DISMISS_VY)
+        ) {
           runOnJS(onClose)(); // visible → false drives the slide-out
         } else {
           translateY.value = withSpring(0, {
@@ -225,6 +238,9 @@ export function Sheet({
       keyboardShouldPersistTaps="handled"
       onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
       onContentSizeChange={(_w, h) => setContentH(h)}
+      onScrollEndDrag={(e) => {
+        if (e.nativeEvent.contentOffset.y < -DISMISS_OVERSCROLL) onClose();
+      }}
     >
       {children}
     </ScrollView>
@@ -267,7 +283,18 @@ export function Sheet({
             accessibilityLabel={accessibilityLabel}
             onLayout={(e) => {
               const h = e.nativeEvent.layout.height;
-              sheetH.value = h ? h + liftRef.current : sheetH.value;
+              if (!h) return;
+              const own = h + liftRef.current;
+              const known = own === sheetH.value;
+              sheetH.value = own;
+              // The first time, the slide in began from further down than its
+              // own height. Start it at its own edge, or a short menu spends
+              // the first half of the spring getting to the screen.
+              if (opening.current && !known) {
+                translateY.value = own;
+                translateY.value = withSpring(0, SPRING.gentle);
+              }
+              opening.current = false;
             }}
             style={[
               styles.sheet,

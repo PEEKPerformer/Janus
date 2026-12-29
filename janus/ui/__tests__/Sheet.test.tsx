@@ -1,6 +1,12 @@
 import React from "react";
-import { Platform, StyleSheet, Text } from "react-native";
-import { render, fireEvent, screen } from "@testing-library/react-native";
+import { Platform, ScrollView, StyleSheet, Text } from "react-native";
+import { act, render, fireEvent, screen } from "@testing-library/react-native";
+import { State } from "react-native-gesture-handler";
+import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import * as Reanimated from "react-native-reanimated";
 import { Sheet } from "../components/Sheet";
 
 describe("Sheet", () => {
@@ -164,6 +170,87 @@ describe("Sheet", () => {
         includeHiddenElements: true,
       }),
     ).toBeTruthy();
+  });
+
+  it("a drag down closes it; one the system cuts short doesn't", () => {
+    const onClose = jest.fn();
+    render(
+      <Sheet visible onClose={onClose}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    const drag = (state: typeof State.END | typeof State.CANCELLED) =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("sheet-drag"), [
+          { state: State.BEGAN, translationY: 0 },
+          { state: State.ACTIVE, translationY: 160, velocityY: 0 },
+          { translationY: 160, velocityY: 0 },
+          { state, translationY: 160, velocityY: 0 },
+        ]),
+      );
+    drag(State.CANCELLED);
+    expect(onClose).not.toHaveBeenCalled();
+    drag(State.END);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a long one closes when its content is pulled past the top", () => {
+    const onClose = jest.fn();
+    render(
+      <Sheet visible onClose={onClose}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    const letGoAt = (y: number) =>
+      fireEvent(screen.UNSAFE_getByType(ScrollView), "scrollEndDrag", {
+        nativeEvent: { contentOffset: { x: 0, y } },
+      });
+    letGoAt(400);
+    letGoAt(-20);
+    expect(onClose).not.toHaveBeenCalled();
+    letGoAt(-80);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("rises from its own height, not from wherever a taller one would start", () => {
+    // Shared values that persist and remember what they were set to.
+    const set: unknown[] = [];
+    const shared = jest
+      .spyOn(Reanimated, "useSharedValue")
+      .mockImplementation(((init: unknown) => {
+        const box = React.useRef<{ value: unknown } | null>(null);
+        if (!box.current) {
+          let now = init;
+          box.current = {
+            get value() {
+              return now;
+            },
+            set value(v) {
+              now = v;
+              set.push(v);
+            },
+          };
+        }
+        return box.current;
+      }) as never);
+    render(
+      <Sheet visible onClose={() => {}} testID="sheet">
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    set.length = 0;
+    const layout = (height: number) =>
+      fireEvent(screen.getByTestId("sheet"), "layout", {
+        nativeEvent: { layout: { height } },
+      });
+    layout(240);
+    // Its height noted, put at its own edge, then in.
+    expect(set).toEqual([240, 240, 0]);
+    // Growing while it's open doesn't send it out and in again.
+    set.length = 0;
+    layout(300);
+    expect(set).toEqual([300]);
+    shared.mockRestore();
   });
 
   describe("I6: iPad layout", () => {
