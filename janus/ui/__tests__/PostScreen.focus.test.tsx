@@ -16,7 +16,7 @@ import { PostScreen } from "../screens/PostScreen";
 import { AdapterProvider } from "../AdapterContext";
 import { ToastProvider } from "../components/Toast";
 import { SettingsProvider } from "../SettingsContext";
-import { DEFAULT_SETTINGS } from "../../app/settingsStore";
+import { DEFAULT_SETTINGS, type JanusSettings } from "../../app/settingsStore";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
 import { __resetOffline, __setOffline } from "../../app/offline";
 import { makeAdapters, mockNavigation, mockRoute, settle } from "./testUtils";
@@ -100,7 +100,12 @@ function source(page: Comment[] | (() => Comment[]), alone?: () => unknown) {
 }
 
 let show: (params: object) => void;
-function open(getComments: jest.Mock, focus: Comment, over: object = {}) {
+function open(
+  getComments: jest.Mock,
+  focus: Comment,
+  over: object = {},
+  settings: Partial<JanusSettings> = {},
+) {
   const adapters = makeAdapters({ lemmy: { getComments, ...over } });
   const ui = (params: object) => (
     <AdapterProvider
@@ -108,7 +113,7 @@ function open(getComments: jest.Mock, focus: Comment, over: object = {}) {
       initialSource="lemmy"
       initialScope="lemmy"
     >
-      <SettingsProvider initial={DEFAULT_SETTINGS}>
+      <SettingsProvider initial={{ ...DEFAULT_SETTINGS, ...settings }}>
         <ToastProvider>
           <PostScreen
             navigation={mockNavigation as any}
@@ -150,6 +155,14 @@ describe("a comment the loaded thread has", () => {
     await landedOn("c3");
     expect(get).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("conversation-bar")).toBeNull();
+  });
+
+  it("is unfolded to, in threads that start with replies folded", async () => {
+    const get = source([at("1"), at("1.2"), at("1.2.3"), at("4"), at("4.5")]);
+    open(get, at("1.2.3"), {}, { startRepliesFolded: true });
+    await landedOn("c3");
+    // Only its own way there: the other thread is as it started.
+    expect(rows()).toEqual(["c1", "c2", "c3", "c4"]);
   });
 
   it("another comment asked for in the same thread (a notification) goes there too", async () => {

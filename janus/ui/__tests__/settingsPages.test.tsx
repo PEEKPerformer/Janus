@@ -21,6 +21,7 @@ import { FiltersPage } from "../screens/settings/FiltersPage";
 import { PrivacyPage } from "../screens/settings/PrivacyPage";
 import { SensitivePage } from "../screens/settings/SensitivePage";
 import { GesturesPage } from "../screens/settings/GesturesPage";
+import { CommentsPage } from "../screens/settings/CommentsPage";
 import {
   AppearancePage,
   PREVIEW_POST,
@@ -623,6 +624,18 @@ describe("Sensitive Content", () => {
         .accessibilityState,
     ).toMatchObject({ disabled: true, checked: false });
     expect(screen.getByText(/it's blurred until you tap it/)).toBeTruthy();
+  });
+});
+
+describe("Comments", () => {
+  it("can have threads start with their replies folded", async () => {
+    await renderPage(<CommentsPage navigation={nav} />);
+    const row = screen.getByRole("switch", {
+      name: "Start with replies folded",
+    });
+    expect(row.props.accessibilityState).toMatchObject({ checked: false });
+    fireEvent.press(row);
+    expect(current.startRepliesFolded).toBe(true);
   });
 });
 

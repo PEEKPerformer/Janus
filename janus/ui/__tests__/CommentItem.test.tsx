@@ -44,6 +44,24 @@ describe("CommentItem (single virtualized row)", () => {
     expect(screen.queryByText("OP top comment")).toBeNull();
   });
 
+  it("counts the replies folded under it and keeps its own text", () => {
+    const [row] = flattenVisible(
+      roots,
+      new Set(),
+      undefined,
+      new Set([rootRow.comment.id]),
+    );
+    const onToggle = jest.fn();
+    render(<CommentItem item={row} onToggle={onToggle} />);
+    expect(screen.getByText("OP top comment")).toBeTruthy();
+    expect(screen.getByText("1 reply")).toBeTruthy();
+    const comment = screen.getByLabelText(/1 reply hidden\. OP top comment/);
+    expect(comment.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(comment.props.accessibilityHint).toMatch(/show the replies/);
+    fireEvent.press(screen.getByText("1 reply"));
+    expect(onToggle).toHaveBeenCalledWith(row.comment.id);
+  });
+
   it("shows the NEW badge for comments since the last visit", () => {
     render(<CommentItem item={rootRow} onToggle={() => {}} isNew />);
     expect(screen.getByText("NEW")).toBeTruthy();

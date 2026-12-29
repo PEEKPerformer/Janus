@@ -264,6 +264,7 @@ export function PostScreen({ route, navigation }: Props) {
     defaultSortSetting: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
     collapseAutoModerator: settings.collapseAutoModerator,
+    startRepliesFolded: settings.startRepliesFolded,
     focused,
   });
   // O4: replies queued offline show in place, greyed, until the outbox sends
@@ -382,6 +383,7 @@ export function PostScreen({ route, navigation }: Props) {
     byId: thread.byId,
     indexById: nav.indexById,
     collapsed: thread.collapsed,
+    repliesHidden: thread.repliesHidden,
     expand: thread.expand,
     scrollTo: nav.scrollTo,
     currentIndex: nav.currentIndex,
@@ -522,8 +524,10 @@ export function PostScreen({ route, navigation }: Props) {
   );
   const revealComment = useCallback(
     (id: string, viewPosition = 0.2) => {
-      const hidden = ancestorIds(id, thread.byId).filter((a) =>
-        thread.collapsed.has(a as JanusId),
+      const hidden = ancestorIds(id, thread.byId).filter(
+        (a) =>
+          thread.collapsed.has(a as JanusId) ||
+          thread.repliesHidden.has(a as JanusId),
       );
       if (hidden.length) thread.expand(hidden);
       const idx = hidden.length ? undefined : nav.indexById.get(id);
@@ -532,7 +536,14 @@ export function PostScreen({ route, navigation }: Props) {
         setFlashId(id);
       } else pendingFocus.current = { id, viewPosition };
     },
-    [thread.byId, thread.collapsed, thread.expand, nav.indexById, nav.scrollTo],
+    [
+      thread.byId,
+      thread.collapsed,
+      thread.repliesHidden,
+      thread.expand,
+      nav.indexById,
+      nav.scrollTo,
+    ],
   );
   useEffect(() => {
     const p = pendingFocus.current;

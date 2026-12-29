@@ -26,7 +26,7 @@ import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { newestAt } from "../../liveThread";
-import { foldedIn, foldsIn, rememberFolds } from "./threadFolds";
+import { foldedIn, foldsIn, rememberFolds, unopenedIn } from "./threadFolds";
 import { useLiveThread } from "./useLiveThread";
 import { toastRefreshFailed } from "./feedback";
 
@@ -60,6 +60,7 @@ export function useThreadComments({
   defaultSortSetting,
   rememberCommunitySort,
   collapseAutoModerator,
+  startRepliesFolded = false,
   focused,
   onRefreshed,
   beforeInsert,
@@ -70,6 +71,8 @@ export function useThreadComments({
   defaultSortSetting: string;
   rememberCommunitySort: boolean;
   collapseAutoModerator: boolean;
+  /** Open with only the top-level comments (as set when the thread opened). */
+  startRepliesFolded?: boolean;
   /** Screen focus — live mode only polls while focused. */
   focused: boolean;
   /** A pull-to-refresh brought new comments (the post may have changed too). */
@@ -301,8 +304,15 @@ export function useThreadComments({
     () => foldedIn(roots, folds, { autoModerator: collapseAutoModerator }),
     [roots, folds, collapseAutoModerator],
   );
-  const foldState = useRef({ folds, collapsed });
-  foldState.current = { folds, collapsed };
+  // One conversation is there to be read whole.
+  const [startFolded] = useState(startRepliesFolded);
+  const foldReplies = startFolded && !conversation;
+  const repliesHidden = useMemo(
+    () => (foldReplies ? unopenedIn(roots, folds) : EMPTY),
+    [foldReplies, roots, folds],
+  );
+  const foldState = useRef({ folds, collapsed, repliesHidden });
+  foldState.current = { folds, collapsed, repliesHidden };
   const fold = useCallback(
     (ids: readonly JanusId[], on: boolean) => {
       const next = new Map(foldState.current.folds);
@@ -313,10 +323,12 @@ export function useThreadComments({
     },
     [post.id],
   );
-  /** As of the last tap, drawn yet or not. */
+  /** As of the last tap, drawn yet or not. Its replies alone count too. */
   const isFolded = useCallback((id: JanusId) => {
-    const { folds: chosen, collapsed: shown } = foldState.current;
-    return chosen.get(id) ?? shown.has(id);
+    const now = foldState.current;
+    return (
+      now.folds.get(id) ?? (now.collapsed.has(id) || now.repliesHidden.has(id))
+    );
   }, []);
   const toggleCollapsed = useCallback(
     (id: JanusId) => fold([id], !isFolded(id)),
@@ -379,6 +391,8 @@ export function useThreadComments({
             );
         }
         beforeInsertRef.current?.();
+        // You asked for these: they don't start folded.
+        if (startFolded && !continuation) fold([parent.id], false);
         addComments(fresh);
         setLoadedMore((prev) => toggled(prev, key, true));
         hideFilled(more, shown);
@@ -391,7 +405,7 @@ export function useThreadComments({
         setLoadingMore((prev) => toggled(prev, key, false));
       }
     },
-    [adapter, post.id, addComments, hideFilled],
+    [adapter, post.id, addComments, hideFilled, startFolded, fold],
   );
 
   const rowsRef = useRef<VisibleComment[]>([]);
@@ -399,9 +413,9 @@ export function useThreadComments({
     () =>
       (rowsRef.current = keepSameRows(
         rowsRef.current,
-        flattenVisible(roots, collapsed, loadedMore),
+        flattenVisible(roots, collapsed, loadedMore, repliesHidden),
       )),
-    [roots, collapsed, loadedMore],
+    [roots, collapsed, loadedMore, repliesHidden],
   );
 
   // Pull-to-refresh, of whichever is on screen: the thread, or one
@@ -528,6 +542,8 @@ export function useThreadComments({
     roots,
     visible,
     collapsed,
+    /** Not collapsed, but showing none of their replies yet. */
+    repliesHidden,
     toggleCollapsed,
     setCollapsedFor,
     expand,

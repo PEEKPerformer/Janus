@@ -153,6 +153,8 @@ export interface JanusSettings {
   rememberCommunitySort: boolean;
   /** Start AutoModerator comments collapsed. */
   collapseAutoModerator: boolean;
+  /** Open threads with only the top-level comments, their replies folded. */
+  startRepliesFolded: boolean;
   /** Show the classic inline action row (vote · reply · …) under each comment. */
   showCommentActionBar: boolean;
   /** Six distinct hues for comment nesting rails instead of the neutral ramp. */
@@ -270,6 +272,7 @@ export const DEFAULT_SETTINGS: JanusSettings = {
   markReadOnScroll: false,
   rememberCommunitySort: true,
   collapseAutoModerator: false,
+  startRepliesFolded: false,
   showCommentActionBar: false,
   colorfulThreadLines: false,
   colorizeUsernames: true,
@@ -470,6 +473,8 @@ export function coerceSettings(raw: unknown): JanusSettings {
       typeof o.collapseAutoModerator === "boolean"
         ? o.collapseAutoModerator
         : false,
+    startRepliesFolded:
+      typeof o.startRepliesFolded === "boolean" ? o.startRepliesFolded : false,
     showCommentActionBar:
       typeof o.showCommentActionBar === "boolean"
         ? o.showCommentActionBar

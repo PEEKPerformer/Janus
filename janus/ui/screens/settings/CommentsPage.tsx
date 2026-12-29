@@ -24,6 +24,12 @@ export function CommentsPage({ navigation }: SettingsPageProps) {
       </SettingsGroup>
       <SettingsGroup footer="OP's name keeps the accent color.">
         <ToggleRow
+          label="Start with replies folded"
+          hint="Threads open with only the top-level comments. Tap one for its replies."
+          value={settings.startRepliesFolded}
+          onChange={(v) => set({ startRepliesFolded: v })}
+        />
+        <ToggleRow
           label="Collapse AutoModerator"
           hint="Start AutoModerator and bot comments collapsed."
           value={settings.collapseAutoModerator}

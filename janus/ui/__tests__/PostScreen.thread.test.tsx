@@ -316,6 +316,31 @@ describe("find in thread (T19)", () => {
     );
   });
 
+  it("reaches a hit under replies that start folded", async () => {
+    renderPost(worldPost, {
+      adapters: makeAdapters({
+        lemmy: {
+          getComments: async () => ({ items: [...comments, automod, buried] }),
+        },
+      }),
+      settings: { startRepliesFolded: true },
+    });
+    await screen.findByText("OP top comment");
+    // Only the top level, each with its count.
+    expect(screen.getAllByText("1 reply")).toHaveLength(2);
+    expect(screen.queryByText("a needle under the bot")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Search comments"));
+    fireEvent.changeText(screen.getByLabelText("Find in thread"), "needle");
+    expect(await screen.findByText("a needle under the bot")).toBeTruthy();
+    // The other one stays folded.
+    expect(screen.getAllByText("1 reply")).toHaveLength(1);
+    await waitFor(() =>
+      expect(flash().scrollToIndex).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: 3 }),
+      ),
+    );
+  });
+
   it("says 'No matches' instead of '0'", async () => {
     renderPost(worldPost, {
       adapters: makeAdapters({

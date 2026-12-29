@@ -98,6 +98,16 @@ describe("coerceSettings", () => {
     expect(s.swipe.leftShort).toBe(DEFAULT_SWIPE.leftShort); // 7 rejected
   });
 
+  it("threads open unfolded unless you ask", () => {
+    expect(coerceSettings({}).startRepliesFolded).toBe(false);
+    expect(
+      coerceSettings({ startRepliesFolded: "yes" }).startRepliesFolded,
+    ).toBe(false);
+    expect(
+      coerceSettings({ startRepliesFolded: true }).startRepliesFolded,
+    ).toBe(true);
+  });
+
   it("defaults the feed view to list and rejects unknown views", () => {
     expect(coerceSettings({}).defaultFeedView).toBe("list");
     expect(coerceSettings({ defaultFeedView: "gallery" }).defaultFeedView).toBe(

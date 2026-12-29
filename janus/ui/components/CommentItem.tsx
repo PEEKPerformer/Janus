@@ -19,6 +19,7 @@ import {
 } from "../theme";
 import {
   compactNumber,
+  compactQuantity,
   relativeTime,
   spokenQuantity,
   spokenRelativeTime,
@@ -35,6 +36,7 @@ import { a11yActionProps, announce, focusOn } from "../a11y";
 import { isHttpUrl, openLink } from "../links";
 import { openImageViewer } from "../imageViewer";
 import { VoteControl } from "./VoteControl";
+import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { JText } from "./JText";
 import type { UserTag } from "../../app/userTags";
@@ -116,6 +118,8 @@ export function commentA11yLabel(opts: {
   isNew: boolean;
   body: string | undefined;
   missing: "moderator" | "author" | null;
+  /** Replies folded under it, with the comment itself shown. */
+  repliesHidden?: number;
   aiChip?: string | null;
   /** A vote on it is queued offline. */
   votePending?: boolean;
@@ -155,6 +159,10 @@ export function commentA11yLabel(opts: {
     );
     return parts.join(", ");
   }
+  if (opts.repliesHidden)
+    parts.push(
+      `${spokenQuantity(opts.repliesHidden, "reply", "replies")} hidden`,
+    );
   const text = opts.missing
     ? opts.missing === "moderator"
       ? "Removed by a moderator"
@@ -346,6 +354,10 @@ export const CommentItem = React.memo(function CommentItem({
   const t = useTheme();
   const rowRef = useRef<View>(null);
   const { comment, depth, collapsed, descendantCount, hasChildren } = item;
+  // With some of them still to be loaded, the site's own count is the one.
+  const repliesHidden = item.repliesHidden
+    ? Math.max(descendantCount, comment.childCount)
+    : 0;
   const indent = Math.min(depth, MAX_INDENT);
   const edited =
     (!!comment.editedAt && comment.editedAt > comment.createdAt) ||
@@ -437,6 +449,7 @@ export const CommentItem = React.memo(function CommentItem({
     isNew,
     body: aiVeil || muteVeil ? undefined : body,
     missing,
+    repliesHidden,
     aiChip: showAiChip ? aiChip : null,
     votePending: canVote && votePending,
     muted: muteVeil,
@@ -573,13 +586,17 @@ export const CommentItem = React.memo(function CommentItem({
       // Only a comment that can fold (has replies) or is folded is
       // "expanded"/"collapsed" (A31); a leaf would otherwise say "expanded".
       accessibilityState={
-        hasChildren || collapsed ? { expanded: !collapsed } : undefined
+        hasChildren || collapsed
+          ? { expanded: !collapsed && !repliesHidden }
+          : undefined
       }
       accessibilityLabel={a11yLabel}
       accessibilityHint={
         collapsed
           ? "Double-tap to expand."
-          : "Double-tap to collapse. Swipe up or down for actions."
+          : repliesHidden
+            ? "Double-tap to show the replies. Swipe up or down for actions."
+            : "Double-tap to collapse. Swipe up or down for actions."
       }
       {...a11yActionProps(a11yActions, onA11yAction)}
       style={[
@@ -782,7 +799,7 @@ export const CommentItem = React.memo(function CommentItem({
             size={t.iconSize.sm}
             color={t.colors.textTertiary}
           />
-        ) : hasChildren ? (
+        ) : hasChildren && !repliesHidden ? (
           <Ionicons
             name="chevron-down"
             size={t.iconSize.sm}
@@ -938,6 +955,20 @@ export const CommentItem = React.memo(function CommentItem({
           ) : null}
         </>
       )}
+      {repliesHidden ? (
+        // Not a button of its own: tapping anywhere on the comment opens them.
+        <View style={styles.repliesRow}>
+          <JText variant="label" tone="accent">
+            {compactQuantity(repliesHidden, "reply", "replies")}
+          </JText>
+          <Icon
+            name="chevron-down"
+            size={t.iconSize.xs}
+            color={t.colors.accentText}
+            style={styles.repliesIcon}
+          />
+        </View>
+      ) : null}
       {showActionBar &&
       !collapsed &&
       !deleted &&
@@ -1067,6 +1098,8 @@ const styles = StyleSheet.create({
   moreBtn: { marginVertical: -12, marginLeft: 2 },
   actionRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
   stubText: { marginLeft: 5 },
+  repliesRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
+  repliesIcon: { marginLeft: 4 },
   verdictRow: {
     flexDirection: "row",
     alignItems: "center",

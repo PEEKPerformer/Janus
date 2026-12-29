@@ -50,3 +50,18 @@ export function foldedIn(
         folded.add(c.id);
   return folded;
 }
+
+/**
+ * "Start with replies folded": the top-level comments shown without what's
+ * under them, being every one you haven't opened or folded yourself.
+ */
+export function unopenedIn(
+  roots: readonly CommentNode[],
+  folds: FoldChoices,
+): Set<JanusId> {
+  return new Set(
+    roots
+      .filter((r) => r.replies.length > 0 && !folds.has(r.comment.id))
+      .map((r) => r.comment.id),
+  );
+}

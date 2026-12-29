@@ -155,8 +155,13 @@ export function withPendingReplies(
   for (const v of visible) {
     flushTo(v.depth);
     out.push(v);
-    // A collapsed parent hides its pending replies along with the rest.
-    if (!v.loadMore && !v.collapsed && under.has(v.comment.id))
+    // A folded parent hides its pending replies along with the rest.
+    if (
+      !v.loadMore &&
+      !v.collapsed &&
+      !v.repliesHidden &&
+      under.has(v.comment.id)
+    )
       open.push({ id: v.comment.id, depth: v.depth });
   }
   flushTo(0);

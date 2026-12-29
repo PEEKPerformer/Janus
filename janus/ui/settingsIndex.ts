@@ -241,6 +241,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["best", "top", "new", "old", "controversial", "hot", "order"],
   },
   {
+    id: "comments.repliesFolded",
+    label: "Start with replies folded",
+    page: "comments",
+    keywords: ["collapse", "children", "top-level", "fold", "threads"],
+  },
+  {
     id: "comments.automod",
     label: "Collapse AutoModerator",
     page: "comments",

@@ -405,7 +405,13 @@ describe("folded comments", () => {
     author: { ...root.author, username: "AutoModerator" },
   } as Comment;
   const open = (
-    opts: { id?: string; getComments?: jest.Mock; bot?: boolean } = {},
+    opts: {
+      id?: string;
+      getComments?: jest.Mock;
+      loadMoreComments?: jest.Mock;
+      bot?: boolean;
+      repliesFolded?: boolean;
+    } = {},
   ) =>
     renderHook(() =>
       useThreadComments({
@@ -415,16 +421,21 @@ describe("folded comments", () => {
           getComments:
             opts.getComments ??
             jest.fn(async () => ({ items: [root, reply, bot] })),
+          loadMoreComments: opts.loadMoreComments,
         } as any,
         defaultSortSetting: "hot",
         rememberCommunitySort: false,
         collapseAutoModerator: !!opts.bot,
+        startRepliesFolded: opts.repliesFolded,
         focused: true,
       }),
     );
   const texts = (hook: ReturnType<typeof open>) =>
     hook.result.current.visible.map(
-      (v) => `${v.comment.body.text}${v.collapsed ? " (folded)" : ""}`,
+      (v) =>
+        `${v.comment.body.text}${v.collapsed ? " (folded)" : ""}${
+          v.repliesHidden ? ` +${v.descendantCount}` : ""
+        }`,
     );
 
   it("stay folded through a refresh and when you come back", async () => {
@@ -468,5 +479,68 @@ describe("folded comments", () => {
     const again = open({ bot: true });
     await settle();
     expect(texts(again)).toEqual(["a root", "its reply", "the rules"]);
+  });
+
+  it("start with only the top-level comments, when you want that", async () => {
+    const deeper = mk(85, "a deeper reply", "0.81.82.85");
+    const later = mk(86, "a later root", "0.86");
+    const underLater = mk(87, "under the later one", "0.86.87");
+    const getComments = jest
+      .fn()
+      .mockResolvedValueOnce({ items: [root, reply, deeper, bot] })
+      .mockResolvedValue({
+        items: [root, reply, deeper, bot, later, underLater],
+      });
+    const hook = open({ getComments, repliesFolded: true, bot: true });
+    await settle();
+    // AutoModerator's own setting still folds the whole comment.
+    expect(texts(hook)).toEqual(["a root +2", "the rules (folded)"]);
+    // Opened, folded and opened again: as any other comment.
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    expect(texts(hook).slice(0, 3)).toEqual([
+      "a root",
+      "its reply",
+      "a deeper reply",
+    ]);
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    expect(texts(hook)[0]).toBe("a root (folded)");
+    act(() => hook.result.current.toggleCollapsed(root.id));
+    // What turns up later starts folded; what you opened stays open.
+    act(() => hook.result.current.refresh());
+    await settle();
+    expect(texts(hook)).toEqual([
+      "a root",
+      "its reply",
+      "a deeper reply",
+      "the rules (folded)",
+      "a later root +1",
+    ]);
+    // A search hit or a link opens its way.
+    act(() => hook.result.current.expand([later.id]));
+    expect(texts(hook)).toContain("under the later one");
+  });
+
+  it("replies you asked for don't start folded, and a conversation opens whole", async () => {
+    const more: LoadMoreRef = { kind: "lemmy-subtree", parentId: 1, depth: 1 };
+    const cut = { ...root, loadMore: more };
+    const getComments = jest.fn(async (_id: JanusId, q: any) => ({
+      items: q.parentId
+        ? [mk(90, "elsewhere", "0.90"), mk(91, "said there", "0.90.91")]
+        : [cut, bot],
+    }));
+    const hook = open({
+      getComments: getComments as jest.Mock,
+      loadMoreComments: jest.fn(async () => [reply]),
+      repliesFolded: true,
+    });
+    await settle();
+    await act(async () => {
+      await hook.result.current.loadMore(cut, more);
+    });
+    expect(texts(hook).slice(0, 2)).toEqual(["a root", "its reply"]);
+    await act(async () => {
+      await hook.result.current.openConversation(mk(91, "").id);
+    });
+    expect(texts(hook)).toEqual(["elsewhere", "said there"]);
   });
 });
