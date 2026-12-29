@@ -6,6 +6,7 @@ import type { JanusId } from "../core/ids";
 import type { DirectMessage } from "../core/model";
 import { atPriority, type RequestPriority } from "../core/requestBudget";
 import { readConditions } from "../app/aiLensConditions";
+import { onForeground } from "../app/foregroundClock";
 import { onInboxPoll, sameUser } from "./inboxLive";
 
 /**
@@ -13,6 +14,8 @@ import { onInboxPoll, sameUser } from "./inboxLive";
  * room for a conversational pace; Reddit's request budget doesn't.
  */
 export const LIVE_DM_MS = { lemmy: 30_000, reddit: 90_000 } as const;
+/** Coming back to it doesn't ask again within this long of an answer. */
+export const BACK_AFTER_MS = 25_000;
 /** After failures it asks half as often each time, down to this. */
 const SLOWEST_MS = 10 * 60_000;
 /** Most urgent first. */
@@ -29,9 +32,9 @@ interface Focusable {
  * own list of what turned up since ({@link messages} is both, by id).
  *
  * It asks for the newest page on a timer, when you come back to the screen or
- * the app, when the inbox poller sees a message from them it doesn't have, and
- * when {@link check} is called. Never while something else is in front: what
- * lands here is marked read.
+ * the app after a while, when the inbox poller sees a message from them it
+ * doesn't have, and when {@link check} is called. Never while something else
+ * is in front: what lands here is marked read.
  */
 export function useLiveConversation({
   adapter,
@@ -71,6 +74,9 @@ export function useLiveConversation({
   const inFlight = useRef<{ urgency: number; asked: Promise<number> } | null>(
     null,
   );
+  const answeredAt = useRef(0);
+  /** Starts the timer's wait over. */
+  const rewind = useRef(() => {});
   const ask = useCallback(
     (priority: RequestPriority): Promise<number> => {
       const urgency = URGENCY.indexOf(priority);
@@ -83,6 +89,8 @@ export function useLiveConversation({
       const asked = atPriority(adapter, priority)
         .getMessageThread(correspondentId, { limit: 25 })
         .then(({ items }) => {
+          answeredAt.current = Date.now();
+          rewind.current();
           const have = new Map(known.current.map((m) => [m.id, m]));
           const news = items.filter((m) => {
             const held = have.get(m.id);
@@ -125,31 +133,36 @@ export function useLiveConversation({
     [navigation],
   );
 
-  // The timer. A quiet miss (budget low, offline) just waits longer.
+  // The timer, counted from the last answer, whoever asked. A quiet miss
+  // (budget low, offline) just waits longer.
   useEffect(() => {
     if (!ready) return;
     const every = LIVE_DM_MS[adapter.source === "reddit" ? "reddit" : "lemmy"];
     let misses = 0;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const schedule = () => {
       if (stopped) return;
+      clearTimeout(timer);
       const slow = readConditions().lowPower ? 2 : 1;
       timer = setTimeout(
-        () => void tick(),
+        tick,
         Math.min(SLOWEST_MS, every * slow * 2 ** misses),
       );
     };
-    const tick = async () => {
-      if (inFront())
-        try {
-          await ask("background");
-          misses = 0;
-        } catch {
-          misses++;
-        }
+    const tick = () => {
+      if (!inFront()) return schedule();
+      ask("background").catch(() => {
+        misses++;
+        schedule();
+      });
+    };
+    rewind.current = () => {
+      misses = 0;
       schedule();
     };
+    // The history has only just landed.
+    answeredAt.current = Date.now();
     schedule();
     return () => {
       stopped = true;
@@ -157,15 +170,17 @@ export function useLiveConversation({
     };
   }, [ready, adapter, ask, inFront]);
 
-  // Back to the app, or to this screen: they may have written meanwhile.
+  // Back to the app, or to this screen: they may have written meanwhile. Not
+  // if it was read moments ago, and a pull on Control Center isn't leaving.
   useEffect(() => {
     if (!ready) return;
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active" && inFront()) peek();
-    });
-    const unfocus = navigation.addListener?.("focus", peek);
+    const back = () => {
+      if (inFront() && Date.now() - answeredAt.current >= BACK_AFTER_MS) peek();
+    };
+    const offForeground = onForeground(back);
+    const unfocus = navigation.addListener?.("focus", back);
     return () => {
-      sub.remove();
+      offForeground();
       unfocus?.();
     };
   }, [ready, peek, inFront, navigation]);
