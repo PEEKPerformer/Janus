@@ -17,6 +17,7 @@ import {
   type JanusId,
   type EntityKind,
 } from "../../core/ids";
+import { isPictrsUrl, pictrsSized } from "../../core/mediaRenditions";
 import { toVote } from "../../core/vote";
 import type {
   Post,
@@ -77,6 +78,16 @@ export function subscribedState(s: string | undefined): SubscribedState {
   return "none";
 }
 
+/**
+ * An icon, avatar or banner at the size it's drawn. Lemmy hands out the file
+ * as it was uploaded, up to most of a megabyte for a community icon, and
+ * every feed row has one. The largest avatar is 72pt, on a profile.
+ */
+export function drawnImage(url?: string | null, px = 256): string | undefined {
+  if (!url) return undefined;
+  return isPictrsUrl(url) ? pictrsSized(url, px) : url;
+}
+
 export function markdown(content?: string | null): RichText {
   if (!content) return {};
   return { markdown: content, text: content };
@@ -97,7 +108,7 @@ function authorRef(instance: string, person: any): AuthorRef {
     id: lid(instance, "user", person.id),
     username: person.name,
     handle: handle(person.name, !!person.local, person.actor_id ?? ""),
-    avatarUrl: person.avatar || undefined,
+    avatarUrl: drawnImage(person.avatar),
   };
 }
 
@@ -106,7 +117,7 @@ function communityRef(instance: string, community: any): CommunityRef {
     id: lid(instance, "community", community.id),
     name: community.name,
     handle: handle(community.name, !!community.local, community.actor_id ?? ""),
-    icon: community.icon || undefined,
+    icon: drawnImage(community.icon),
     ...(typeof community.nsfw === "boolean" && { nsfw: community.nsfw }),
   };
 }
@@ -387,8 +398,8 @@ export function mapLemmyCommunity(cv: any, instance: string): Community {
     handle: handle(c.name, !!c.local, c.actor_id ?? ""),
     title: c.title || undefined,
     description: markdown(c.description),
-    icon: c.icon || undefined,
-    banner: c.banner || undefined,
+    icon: drawnImage(c.icon),
+    banner: drawnImage(c.banner, 1080),
     subscriberCount: cv.counts?.subscribers ?? 0,
     localSubscriberCount: cv.counts?.subscribers_local,
     subscription: subscribedState(cv.subscribed),
@@ -415,8 +426,8 @@ export function mapLemmyPerson(pv: any, instance: string): User {
     username: p.name,
     handle: handle(p.name, !!p.local, p.actor_id ?? ""),
     displayName: p.display_name || undefined,
-    avatar: p.avatar || undefined,
-    banner: p.banner || undefined,
+    avatar: drawnImage(p.avatar),
+    banner: drawnImage(p.banner, 1080),
     bio: markdown(p.bio),
     createdAt: lemmyTime(p.published),
     isBot: !!p.bot_account,

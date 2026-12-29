@@ -322,6 +322,32 @@ describe("a comment that's gone", () => {
   });
 });
 
+it("icons, avatars and banners are asked for at the size they're drawn", () => {
+  // hexbear.net's own: an 806 KB PNG, 10 KB like this.
+  const png = "https://hexbear.net/pictrs/image/88b584e3.png";
+  const small = `${png}?thumbnail=256&format=webp`;
+  const community = { ...localPost.community, icon: png, banner: png };
+  const post = mapLemmyPost(
+    { ...localPost, community, creator: { ...localPost.creator, avatar: png } },
+    INSTANCE,
+  );
+  expect(post.community.icon).toBe(small);
+  expect(post.author.avatarUrl).toBe(small);
+  expect(mapLemmyCommunity({ community }, INSTANCE)).toMatchObject({
+    icon: small,
+    banner: `${png}?thumbnail=1080&format=webp`,
+  });
+  const { person, ...rest } = lemmyPersonFixture;
+  const user = { ...rest, person: { ...person, avatar: png } };
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBe(small);
+  // One from elsewhere can't be resized, and none stays none.
+  const other = "https://example.com/me.png";
+  user.person.avatar = other;
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBe(other);
+  user.person.avatar = null;
+  expect(mapLemmyPerson(user, INSTANCE).avatar).toBeUndefined();
+});
+
 describe("isThreadiverseCommunity", () => {
   it("keeps /c/ communities and /m/ magazines, drops other fediverse groups", () => {
     const ok = (a?: string) =>

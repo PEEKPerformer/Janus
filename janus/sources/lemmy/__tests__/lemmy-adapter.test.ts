@@ -726,7 +726,8 @@ describe("LemmyAdapter.getCommunityIcons", () => {
     const icons = await adapter.getCommunityIcons(ids);
     expect(urls.every((u) => u.includes("/api/v3/community?id="))).toBe(true);
     expect(icons).toEqual({
-      [ids[0]]: "https://lemmy.world/pictrs/image/pics.png",
+      [ids[0]]:
+        "https://lemmy.world/pictrs/image/pics.png?thumbnail=256&format=webp",
       [ids[1]]: null,
     });
   });
@@ -762,7 +763,7 @@ describe("LemmyAdapter.getCommunityIcons", () => {
       "lemmy.world",
     );
     expect(c.context?.community.icon).toBe(
-      "https://lemmy.world/pictrs/image/pics.png",
+      "https://lemmy.world/pictrs/image/pics.png?thumbnail=256&format=webp",
     );
   });
 });

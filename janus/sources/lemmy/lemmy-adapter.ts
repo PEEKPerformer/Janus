@@ -62,6 +62,7 @@ import {
   lemmyTime,
   markdown,
   commentBody,
+  drawnImage,
   LEMMY_SOURCE,
 } from "./mappers";
 import { readEmojiCache, writeEmojiCache } from "./emojiCache";
@@ -745,7 +746,7 @@ export class LemmyAdapter implements SourceAdapter {
       instance: this.instance,
       username: person.name,
       displayName: person.display_name || undefined,
-      avatarUrl: person.avatar || undefined,
+      avatarUrl: drawnImage(person.avatar),
       isGuest: false,
     };
     writeCachedIdentity(this.instance, jwt, account, Date.now());
@@ -1436,7 +1437,7 @@ export class LemmyAdapter implements SourceAdapter {
       id: lid(this.instance, "user", p?.id ?? 0),
       username: p?.name ?? "",
       handle: handle(p?.name ?? "", !!p?.local, p?.actor_id ?? ""),
-      avatarUrl: p?.avatar || undefined,
+      avatarUrl: drawnImage(p?.avatar),
     };
   }
 
