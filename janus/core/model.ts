@@ -445,6 +445,8 @@ export interface User extends EntityBase {
   postScore?: number;
   /** Reddit comment_karma; Lemmy comment_count. */
   commentScore?: number;
+  /** True when the source says you've blocked them (Lemmy never does). */
+  blocked?: boolean;
   ext: SourceExt;
 }
 

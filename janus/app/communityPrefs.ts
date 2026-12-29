@@ -198,14 +198,14 @@ export function setCommunityPostSort(
 export function peekCommunityPostSort(
   communityId: string,
 ): RememberedPostSort | null {
-  return cache ? postSortOf(cache[communityId]) : null;
+  return cache ? postSortOf(entryOf(communityId)) : null;
 }
 
 export async function getCommunityPostSort(
   communityId: string,
 ): Promise<RememberedPostSort> {
   await load();
-  return postSortOf(known()[communityId]);
+  return postSortOf(entryOf(communityId));
 }
 
 function postSortOf(e: Entry | undefined): RememberedPostSort {

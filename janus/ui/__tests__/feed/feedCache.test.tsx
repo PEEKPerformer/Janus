@@ -357,6 +357,28 @@ describe("useAggregateFeed page-1 cache (inbox)", () => {
       ),
     ).toEqual(["new"]);
   });
+
+  it("an empty page saved last time is loading from the first frame", async () => {
+    const key = "guest::inbox|conversations";
+    INBOX_CACHE.write(key, { items: [] }, Date.now());
+    const next = deferred<Page<Item>>();
+    const sources = [{ key: "s", fetch: () => next.promise }];
+    const loading: boolean[] = [];
+    renderHook(() => {
+      const feed = useAggregateFeed<Item>(
+        sources,
+        (i) => i.id,
+        () => 0,
+        ["s"],
+        { cache: INBOX_CACHE, key },
+      );
+      loading.push(feed.loading);
+    });
+    // Otherwise "No messages" shows for a frame before the skeleton.
+    expect(new Set(loading)).toEqual(new Set([true]));
+    await act(async () => next.resolve({ items: [] }));
+    expect(loading.at(-1)).toBe(false);
+  });
 });
 
 // ── useFeedData: keys and the Plane-mode pack ──────────────────────────────

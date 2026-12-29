@@ -3,7 +3,7 @@ import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Vote } from "../core/vote";
 import type { Comment } from "../core/model";
-import { isConnectivityError } from "../core/errors";
+import { isConnectivityError, NetworkError } from "../core/errors";
 
 /**
  * The offline outbox — interact on the plane, send on landing. Two tiers,
@@ -333,6 +333,14 @@ export function sendMayHaveLanded(e: unknown): boolean {
   if (!isConnectivityError(e)) return false;
   const err = e as Error | null;
   return err?.name === "AbortError" || /timed? ?out/i.test(err?.message ?? "");
+}
+
+/**
+ * A server error after the request went out: the write may have landed all
+ * the same (Reddit's backend timing out behind its app API reads as a 504).
+ */
+export function serverFailedAfterSend(e: unknown): boolean {
+  return e instanceof NetworkError && (e.status ?? 0) >= 500;
 }
 
 /** The outbox's note on a comment {@link sendMayHaveLanded} kept back. */

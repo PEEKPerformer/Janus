@@ -15,7 +15,7 @@ import { useAdapters } from "./AdapterContext";
 import { showToast } from "./components/Toast";
 import type { IoniconName } from "./components/IconButton";
 import { routeAppUrl } from "./DeepLinkHandler";
-import { publishUnread } from "./inboxLive";
+import { publishPoll, publishUnread, sameUser } from "./inboxLive";
 import { readConditions } from "../app/aiLensConditions";
 import { INBOX_CACHE, unreadKey } from "../app/userCaches";
 import { getLastActiveAt, setLastActiveAt } from "../app/notify/ledger";
@@ -41,8 +41,8 @@ import {
  * signed-in account while Janus is open and surfaces what's new without
  * system notifications —
  *
- *  - a toast for new items (1–2 named, more as a count) unless you're
- *    already in the Inbox / Messages;
+ *  - a toast for new items (1–2 named, more as a count), except those the
+ *    screen in front lists itself (it catches up on the poll);
  *  - a "While you were away" digest (feed header) when you come back after
  *    ≥ {@link AWAY_MS} to new items;
  *  - the app icon badge = unread total (with notification permission);
@@ -58,8 +58,31 @@ export const INTERVAL_MS = 2 * 60_000;
 export const LOW_POWER_INTERVAL_MS = 6 * 60_000;
 export const AWAY_MS = 30 * 60_000;
 const LAUNCH_DELAY_MS = 4_000;
-/** Screens where a new-item toast would be redundant. */
+/** Screens where the "While you were away" card would be redundant. */
 const INBOX_ROUTES = new Set(["Inbox", "Messages", "MessageThread"]);
+
+/**
+ * Pure: which new items the screen in front doesn't show by itself. Each list
+ * catches up on a poll (inboxLive's onInboxPoll), so a toast would only repeat
+ * it: Notifications has replies and mentions (and says so itself when they
+ * aren't on the tab it shows), Messages has messages, and a conversation has
+ * that one person's.
+ */
+export function offScreen(
+  fresh: readonly FreshItem[],
+  route: { name: string; params?: object } | undefined,
+): FreshItem[] {
+  const open =
+    route?.name === "MessageThread"
+      ? (route.params as RootStackParamList["MessageThread"] | undefined)
+          ?.correspondentId
+      : undefined;
+  return fresh.filter((f) => {
+    if (route?.name === "Inbox") return f.kind === "messages";
+    if (route?.name === "Messages") return f.kind !== "messages";
+    return !open || f.kind !== "messages" || !sameUser(f.item.author?.id, open);
+  });
+}
 
 export interface InboxDigest {
   /** Unread items that arrived while you were away, per kind. */
@@ -180,7 +203,7 @@ export function InboxPollerService({
   const awayRef = useRef<{ since: number; awayMs: number } | null>(null);
 
   const currentRoute = useCallback(
-    () => (navRef.isReady() ? navRef.getCurrentRoute()?.name : undefined),
+    () => (navRef.isReady() ? navRef.getCurrentRoute() : undefined),
     [navRef],
   );
 
@@ -197,6 +220,7 @@ export function InboxPollerService({
       const key = unreadKey(ids);
       INBOX_CACHE.write(key, total, result.at);
       publishUnread({ key, total, at: result.at });
+      publishPoll(result);
 
       const prefs = getNotifyPrefs();
       if (prefs.enabled) void setBadge(total);
@@ -204,15 +228,15 @@ export function InboxPollerService({
       const away = awayRef.current;
       awayRef.current = null;
       const route = currentRoute();
-      if (away && prefs.digest && !INBOX_ROUTES.has(route ?? "")) {
+      if (away && prefs.digest && !INBOX_ROUTES.has(route?.name ?? "")) {
         const d = digestFrom(result, away.since, away.awayMs);
         if (d) {
           setDigest(d);
           return;
         }
       }
-      if (!prefs.inAppBanners || INBOX_ROUTES.has(route ?? "")) return;
-      const toast = toastFor(result.fresh);
+      if (!prefs.inAppBanners) return;
+      const toast = toastFor(offScreen(result.fresh, route));
       if (toast)
         showToast({
           message: toast.message,
@@ -290,7 +314,7 @@ export function InboxPollerService({
   useEffect(() => {
     if (!navRef.addListener) return;
     return navRef.addListener("state", () => {
-      const route = currentRoute();
+      const route = currentRoute()?.name;
       if (route !== "Inbox" && route !== "Messages") return;
       setDigest(null);
       if (getNotifyPrefs().enabled) void clearDelivered();

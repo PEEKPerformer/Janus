@@ -30,6 +30,7 @@ import type {
   ModAction,
   RecoveredComment,
   ReportOptions,
+  InboxView,
   UnreadCounts,
 } from "../../core/adapter";
 import { SubmissionPendingError } from "../../core/adapter";
@@ -235,6 +236,16 @@ function notificationIds(nativeId: string): string[] | undefined {
     .map((id) => id.trim())
     .filter(Boolean);
   return ids.length ? ids : undefined;
+}
+
+/**
+ * The unread rows of an inbox page from a route that can't list just those.
+ * Unread ones sit at the top, so a page with none ends the list instead of
+ * reading back through everything you've seen.
+ */
+function unreadOf(page: Page<Notification>): Page<Notification> {
+  const items = page.items.filter((n) => !n.read);
+  return items.length > 0 ? { ...page, items } : { items };
 }
 
 function redditUser(username: string): AccountRef {
@@ -2400,7 +2411,13 @@ export class RedditAdapter implements SourceAdapter {
           : undefined,
     });
     if (fullname) {
-      const post = await this.getPost(rid("post", fullname));
+      // The post is up from here on. Failing because it couldn't be read
+      // back would have the user post it again.
+      const post = await this.getPost(rid("post", fullname)).catch(() => {
+        throw new SubmissionPendingError(
+          "Posted. Reddit is slow to show it, so look for it in your profile.",
+        );
+      });
       // Reddit's app takes the flair as `templateId` (Hydra's, in
       // production); Amqx sends `id`. A post that came back without the
       // chosen flair says the key is wrong.
@@ -3011,12 +3028,22 @@ export class RedditAdapter implements SourceAdapter {
     const g = this.gqlRoute;
     await this.write({
       ...w,
-      classic: (c) =>
+      classic: async (c) =>
         this.apiPost(
           w.endpoint,
           w,
           c,
-          blocked ? { name } : { name, type: "enemy" },
+          blocked
+            ? { name }
+            : {
+                name,
+                type: "enemy",
+                // Unfriend serves every kind of list. For this one Reddit
+                // wants to be told whose it is, by the account's t2 id.
+                container: sessionAccountId(
+                  await this.webCookie("reddit_session"),
+                ),
+              },
         ),
       gql:
         g &&
@@ -3166,18 +3193,20 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getInbox(
-    filter: "all" | "replies" | "mentions" | "messages",
+    filter: InboxView,
     page: PageRequest,
   ): Promise<Page<Notification>> {
     const section =
       filter === "replies"
         ? "comments"
-        : filter === "mentions"
-          ? "mentions"
-          : filter === "messages"
-            ? "messages"
-            : "inbox";
-    const notifications = filter === "messages" ? undefined : filter;
+        : filter === "all" || filter === "activity"
+          ? "inbox"
+          : filter;
+    // JSON lists private messages among the rest.
+    const activityOnly = filter === "activity" || filter === "unread";
+    const unread = filter === "unread";
+    const notifications =
+      filter === "messages" ? undefined : activityOnly ? "all" : filter;
     return this.read({
       op: "inbox",
       cursor: typeof page.cursor === "string" ? page.cursor : undefined,
@@ -3191,21 +3220,29 @@ export class RedditAdapter implements SourceAdapter {
         );
         const children: any[] = res?.data?.children ?? [];
         return {
-          items: children.map((child) => mapRedditNotification(child)),
+          items: children
+            .map((child) => mapRedditNotification(child))
+            .filter((n) => !activityOnly || n.kind !== "privateMessage"),
           nextCursor: res?.data?.after ?? undefined,
         };
       },
       // Private messages are JSON's alone. The notifications page and the
       // app API list replies and mentions under notification ids, so each
       // continues only its own cursor.
-      page: notifications && ((c) => this.inboxFromPage(notifications, c)),
+      page:
+        notifications &&
+        (async (c) => {
+          const out = await this.inboxFromPage(notifications, c);
+          return unread ? unreadOf(out) : out;
+        }),
       gql: notifications
-        ? this.viaGql("inbox", (r, ctx, c) =>
-            r.inbox(ctx, notifications, {
+        ? this.viaGql("inbox", async (r, ctx, c) => {
+            const out = await r.inbox(ctx, notifications, {
               cursor: c.cursor,
               limit: page.limit,
-            }),
-          )
+            });
+            return unread ? unreadOf(out) : out;
+          })
         : undefined,
       accepts: { page: (c) => c.tag === "w", gql: (c) => c.tag === "g" },
     });

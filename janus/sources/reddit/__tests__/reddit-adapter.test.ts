@@ -567,6 +567,30 @@ describe("RedditAdapter writes", () => {
     expect(page.nextCursor).toBe("t1_next");
   });
 
+  it("getInbox lists unread activity without the private messages", async () => {
+    const { adapter, calls } = authedWriteAdapter({
+      "/message/unread": {
+        kind: "Listing",
+        data: {
+          after: null,
+          children: [
+            {
+              kind: "t1",
+              data: { name: "t1_a", new: true, author: "bob", body: "hi" },
+            },
+            {
+              kind: "t4",
+              data: { name: "t4_b", new: true, author: "carol", body: "psst" },
+            },
+          ],
+        },
+      },
+    });
+    const page = await adapter.getInbox("unread", { limit: 25 });
+    expect(calls[0].url).toContain("/message/unread.json");
+    expect(page.items.map((n) => n.author?.username)).toEqual(["bob"]);
+  });
+
   it("markRead and markAllRead hit the right endpoints", async () => {
     const { adapter, calls } = authedWriteAdapter({
       "/api/read_message": {},

@@ -105,6 +105,10 @@ export const makeLemmyFetchJson = (
           });
         } catch (e) {
           if (e instanceof Error && e.name === "AbortError") throw e;
+          // A timeout stays one: the request went out, so a new post or
+          // message may have landed (outbox.ts sendMayHaveLanded).
+          if (e instanceof Error && /timed? ?out/i.test(e.message))
+            throw new NetworkError(`${hostOf(url)} timed out.`);
           throw new NetworkError(`Couldn't reach ${hostOf(url)}.`);
         }
         const seen = ctx.report(

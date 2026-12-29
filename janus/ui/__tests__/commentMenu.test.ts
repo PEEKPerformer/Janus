@@ -22,6 +22,7 @@ const base: CommentMenuState = {
   canReply: true,
   canSave: true,
   isOwn: false,
+  authorMuted: false,
   canModerate: false,
   canReport: true,
   canCheckWriting: false,
@@ -40,6 +41,7 @@ const handlers = () => ({
   checkWriting: jest.fn(),
   viewAuthor: jest.fn(),
   tagAuthor: jest.fn(),
+  muteAuthor: jest.fn(),
   edit: jest.fn(),
   remove: jest.fn(),
   moderate: jest.fn(),
@@ -61,6 +63,7 @@ describe("commentMenuItems (T6)", () => {
       "Select text",
       `View ${comment.author.handle}`,
       `Tag ${comment.author.handle}`,
+      `Mute ${comment.author.handle}`,
       "Report comment",
     ]);
   });
@@ -109,6 +112,21 @@ describe("commentMenuItems (T6)", () => {
     expect(labels({ saved: true })).toContain("Unsave");
   });
 
+  it("mutes the author, and unmutes one already muted; never yourself", () => {
+    const on = handlers();
+    const mute = commentMenuItems(comment, base, on).find(
+      (i) => i.label === `Mute ${comment.author.handle}`,
+    )!;
+    mute.onPress();
+    expect(on.muteAuthor).toHaveBeenCalledWith(comment);
+    expect(labels({ authorMuted: true })).toContain(
+      `Unmute ${comment.author.handle}`,
+    );
+    expect(labels({ isOwn: true })).not.toContain(
+      `Mute ${comment.author.handle}`,
+    );
+  });
+
   it("Delete is destructive and calls the remove handler", () => {
     const on = handlers();
     const del = commentMenuItems(comment, { ...base, isOwn: true }, on).find(
@@ -146,6 +164,18 @@ describe("postMenuItems (T4)", () => {
     canModerate: false,
     isOwn: false,
   };
+  it("mutes the author, but not when it's you", () => {
+    const muteAuthor = jest.fn();
+    const items = (over: object) =>
+      postMenuItems(
+        { ...state, author: "u/spammer", ...over },
+        { ...on, muteAuthor },
+      ).map((i) => i.label);
+    expect(items({})).toContain("Mute u/spammer");
+    expect(items({ authorMuted: true })).toContain("Unmute u/spammer");
+    expect(items({ isOwn: true })).not.toContain("Mute u/spammer");
+  });
+
   it("gates owner, mod, AI Lens and companion items", () => {
     const plain = postMenuItems(state, on).map((i) => i.label);
     expect(plain).toEqual([

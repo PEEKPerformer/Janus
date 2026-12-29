@@ -1,4 +1,5 @@
 import { makeLemmyFetchJson, LemmyAdapter } from "../index";
+import { sendMayHaveLanded } from "../../../app/outbox";
 import {
   RequestBudget,
   RequestDeferredError,
@@ -90,6 +91,22 @@ describe("Lemmy request budget", () => {
     limited = false;
     await expect(f("https://lemmy.world/api/v3/site")).resolves.toEqual({});
     expect(peekBudget("lemmy:lemmy.world")!.pausedForSeconds()).toBe(0);
+  });
+
+  it("a timeout reads as one, so a write knows it may have landed", async () => {
+    const send = (message: string) => {
+      global.fetch = jest.fn(async () => {
+        throw new TypeError(message);
+      }) as never;
+      return makeLemmyFetchJson()("https://lemmy.world/api/v3/comment", {
+        method: "POST",
+        body: "{}",
+      }).catch((e: unknown) => e);
+    };
+    const slow = await send("Network request timed out");
+    expect(slow).toMatchObject({ code: "NETWORK" });
+    expect(sendMayHaveLanded(slow)).toBe(true);
+    expect(sendMayHaveLanded(await send("Network request failed"))).toBe(false);
   });
 
   it("one budget per instance: a pause on one leaves another alone", async () => {

@@ -12,8 +12,8 @@ import {
  * own profile). Painted instantly — stale ones too, a profile barely moves —
  * then revalidated.
  *
- * Inbox: page 1 of the merged inbox per filter, plus the bell's unread
- * count, per signed-in account set. Mark read / mark all read patch these in
+ * Inbox: page 1 of the merged inbox per filter, the Messages list, plus the
+ * bell's unread count, per signed-in account set. Mark read / mark all read patch these in
  * place, so a relaunch never resurrects unread state the user cleared.
  */
 const DAY = 24 * 60 * 60_000;
@@ -59,6 +59,21 @@ export interface CachedInboxPage<T> {
   items: T[];
 }
 
+type ReadStateListener = (
+  unreadDelta: number | "zero",
+  /** Lowercased account ids; undefined = every account. */
+  accounts: string[] | undefined,
+) => void;
+const readStateListeners = new Set<ReadStateListener>();
+
+/** Hear about each {@link patchInboxReadState} (the live unread total does). */
+export function onReadStatePatched(fn: ReadStateListener): () => void {
+  readStateListeners.add(fn);
+  return () => {
+    readStateListeners.delete(fn);
+  };
+}
+
 /**
  * Apply a read-state change to the cached inbox pages and nudge the cached
  * unread counts, keeping timestamps.
@@ -81,6 +96,7 @@ export function patchInboxReadState(
   const set = ids === "all" ? null : new Set(ids);
   const mine = opts.accounts?.map((a) => a.toLowerCase());
   const wholeSet = ids === "all" || unreadDelta === "zero";
+  for (const l of readStateListeners) l(unreadDelta, mine);
   for (const key of INBOX_CACHE.keys()) {
     if (mine) {
       const owners = accountsOfKey(key);

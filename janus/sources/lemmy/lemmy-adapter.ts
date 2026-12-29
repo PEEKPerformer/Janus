@@ -26,6 +26,7 @@ import type {
   ResolvedRemote,
   ModAction,
   ReportOptions,
+  InboxView,
   UnreadCounts,
 } from "../../core/adapter";
 import { InstanceMismatchError } from "../../core/adapter";
@@ -212,6 +213,8 @@ export class LemmyAdapter implements SourceAdapter {
   /** Last failed blocking /site load (fail open without hammering). */
   private siteFailedAt = 0;
   private customEmojis?: import("../../core/model").CustomEmoji[]; // cached from /site
+  /** Replies and mentions marked read so far: they move the unread pages. */
+  private markedRead = 0;
 
   constructor(deps: LemmyAdapterDeps) {
     this.instance = deps.instance;
@@ -1139,55 +1142,59 @@ export class LemmyAdapter implements SourceAdapter {
   }
 
   async getInbox(
-    filter: "all" | "replies" | "mentions" | "messages",
+    filter: InboxView,
     page: PageRequest,
   ): Promise<Page<Notification>> {
     this.requireJwt();
-    const pageNum = typeof page.cursor === "number" ? page.cursor : 1;
     const limit = page.limit ?? 25;
-    const items: Notification[] = [];
-    const want = (k: typeof filter) => filter === "all" || filter === k;
-
-    if (want("replies")) {
-      const res = await this.fetchJson(
-        this.url("/user/replies", {
-          sort: "New",
-          unread_only: "false",
+    let pageNum = typeof page.cursor === "number" ? page.cursor : 1;
+    // The server numbers the pages of what's unread NOW: read ten of page 1
+    // and the first ten of page 2 move up into it. So an unread cursor also
+    // says how many had been marked read when it was given out, and the next
+    // page is asked for that much earlier. (A row met twice has the same id.)
+    const marked = this.markedRead;
+    if (filter === "unread" && typeof page.cursor === "string") {
+      const [next, markedThen] = page.cursor.split("/").map(Number);
+      const since = Math.max(0, marked - markedThen);
+      pageNum = Math.max(1, next - Math.ceil(since / limit));
+    }
+    const activity = filter === "activity" || filter === "unread";
+    const want = (k: "replies" | "mentions" | "messages") =>
+      filter === "all" || filter === k || (activity && k !== "messages");
+    const list = async (path: string, query: { sort?: string } = {}) =>
+      this.fetchJson(
+        this.url(path, {
+          ...query,
+          unread_only: filter === "unread" ? "true" : "false",
           page: pageNum,
           limit,
         }),
         { headers: this.authHeaders(), signal: page.signal },
       );
-      for (const r of res?.replies ?? []) items.push(this.mapReply(r));
-    }
-    if (want("mentions")) {
-      const res = await this.fetchJson(
-        this.url("/user/mention", {
-          sort: "New",
-          unread_only: "false",
-          page: pageNum,
-          limit,
-        }),
-        { headers: this.authHeaders(), signal: page.signal },
-      );
-      for (const m of res?.mentions ?? []) items.push(this.mapMention(m));
-    }
-    if (want("messages")) {
-      const res = await this.fetchJson(
-        this.url("/private_message/list", {
-          unread_only: "false",
-          page: pageNum,
-          limit,
-        }),
-        { headers: this.authHeaders(), signal: page.signal },
-      );
-      for (const pm of res?.private_messages ?? []) items.push(this.mapPm(pm));
-    }
-    items.sort((a, b) => b.createdAt - a.createdAt);
-    return {
-      items,
-      nextCursor: items.length >= limit ? pageNum + 1 : undefined,
-    };
+    // Asked together: one after another tripled the wait for page 1.
+    const [replies, mentions, messages] = await Promise.all([
+      want("replies") ? list("/user/replies", { sort: "New" }) : null,
+      want("mentions") ? list("/user/mention", { sort: "New" }) : null,
+      want("messages") ? list("/private_message/list") : null,
+    ]);
+    // The list of private messages holds the ones you sent, too. Those aren't
+    // news, though one they haven't opened yet says it's unread.
+    const received = (messages?.private_messages ?? []).filter(
+      (pm: any) => pm?.creator?.id !== this.myUserId,
+    );
+    const items: Notification[] = [
+      ...(replies?.replies ?? []).map((r: any) => this.mapReply(r)),
+      ...(mentions?.mentions ?? []).map((m: any) => this.mapMention(m)),
+      ...received.map((pm: any) => this.mapPm(pm)),
+    ];
+    items.sort((x, y) => y.createdAt - x.createdAt);
+    const full = [
+      replies?.replies,
+      mentions?.mentions,
+      messages?.private_messages,
+    ].some((rows) => (rows?.length ?? 0) >= limit);
+    const next = filter === "unread" ? `${pageNum + 1}/${marked}` : pageNum + 1;
+    return { items, nextCursor: full ? next : undefined };
   }
 
   private mapReply(r: any): Notification {
@@ -1197,7 +1204,12 @@ export class LemmyAdapter implements SourceAdapter {
       dedupKey: dedupKey(c.ap_id ?? `reply:${r.comment_reply?.id}`),
       source: "lemmy",
       instance: this.instance,
-      kind: "commentReply",
+      // A comment straight on your post has the path "0.<id>"; one under
+      // your comment is longer (Voyager tells them apart the same way).
+      kind:
+        String(c.path ?? "").split(".").length === 2
+          ? "postReply"
+          : "commentReply",
       read: !!r.comment_reply?.read,
       createdAt: lemmyTime(c.published),
       author: r.creator
@@ -1287,17 +1299,25 @@ export class LemmyAdapter implements SourceAdapter {
     const raw = parseId(id).nativeId; // "reply:N" | "mention:N" | "pm:N"
     const [type, num] = raw.split(":");
     const n = Number(num);
-    if (type === "reply")
-      await this.authedPost("/comment/mark_as_read", {
-        comment_reply_id: n,
-        read,
-      });
-    else if (type === "mention")
-      await this.authedPost("/user/mention/mark_as_read", {
-        person_mention_id: n,
-        read,
-      });
-    else if (type === "pm")
+    if (type === "reply" || type === "mention") {
+      // Counted as it goes out: a page asked for meanwhile already lacks it.
+      if (read) this.markedRead++;
+      try {
+        if (type === "reply")
+          await this.authedPost("/comment/mark_as_read", {
+            comment_reply_id: n,
+            read,
+          });
+        else
+          await this.authedPost("/user/mention/mark_as_read", {
+            person_mention_id: n,
+            read,
+          });
+      } catch (e) {
+        if (read) this.markedRead--;
+        throw e;
+      }
+    } else if (type === "pm")
       await this.authedPost("/private_message/mark_as_read", {
         private_message_id: n,
         read,

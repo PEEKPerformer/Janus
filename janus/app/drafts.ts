@@ -269,6 +269,8 @@ export interface FailedMessage {
   id: string;
   text: string;
   ts: number;
+  /** No answer came back: it may have been sent, so it isn't just retried. */
+  maybeSent?: boolean;
 }
 
 function readFailed(): Record<string, FailedMessage[]> {

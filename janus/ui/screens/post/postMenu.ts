@@ -20,6 +20,10 @@ export interface PostMenuState {
   original?: string;
   /** That copy is a silent loop, whatever the original has. */
   silentCopy?: boolean;
+  /** The author's handle (absent: deleted). */
+  author?: string;
+  /** You've muted the author (on this device). */
+  authorMuted?: boolean;
 }
 
 export interface PostMenuHandlers {
@@ -32,6 +36,8 @@ export interface PostMenuHandlers {
   scanThread: () => void;
   otherDiscussions: () => void;
   report: () => void;
+  /** Mute the author, or unmute them. */
+  muteAuthor?: () => void;
   moderate: () => void;
   edit: () => void;
   remove: () => void;
@@ -91,6 +97,12 @@ export function postMenuItems(
         s.companions === 1 ? "community" : "communities"
       }`,
       onPress: on.otherDiscussions,
+    });
+  if (s.author && on.muteAuthor && !s.isOwn)
+    items.push({
+      label: `${s.authorMuted ? "Unmute" : "Mute"} ${s.author}`,
+      icon: s.authorMuted ? "person-add-outline" : "person-remove-outline",
+      onPress: on.muteAuthor,
     });
   if (s.canReport && !s.isOwn)
     items.push({

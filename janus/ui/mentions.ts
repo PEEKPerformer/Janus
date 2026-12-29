@@ -151,7 +151,7 @@ function hostOfUrl(url: string | undefined): string | undefined {
 }
 
 /** The actor's home instance: from "name@host", its ActivityPub id, or local. */
-function lemmyHome(
+export function lemmyHome(
   handle: string,
   apId: string | undefined,
   local: string,

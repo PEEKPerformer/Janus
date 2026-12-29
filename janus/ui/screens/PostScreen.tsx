@@ -114,6 +114,7 @@ import { autoMuteRecordFor } from "../../app/aiLensAutoMute";
 import { notePostOpened, noteUsage } from "../../app/usageStats";
 import { markSeen } from "../../app/seenPosts";
 import { useScrollOdometer, useViewableCounter } from "../useScrollOdometer";
+import { useUserMute } from "../useUserMute";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Post">;
 
@@ -743,6 +744,7 @@ export function PostScreen({ route, navigation }: Props) {
   // show" for auto-mutes): muted, never silently removed. Re-derived when
   // the mute list or the auto-mute ledger changes.
   const autoMuteLedger = useAutoMuteSnapshot();
+  const userMute = useUserMute();
   const filters = settings.filters;
   const account = rowConfig.account;
   const mutedOf = useCallback(
@@ -969,6 +971,7 @@ export function PostScreen({ route, navigation }: Props) {
           canReply: rowConfig.canReply && !deletedIds.has(menuComment.id),
           canSave: !guest,
           isOwn: isOwnAuthor(menuComment.author, adapter.account),
+          authorMuted: userMute.isMuted(menuComment.author),
           canModerate: mod.canModerate,
           canReport: commentActions.canReport,
           canCheckWriting:
@@ -997,6 +1000,7 @@ export function PostScreen({ route, navigation }: Props) {
           checkWriting: ai.checkComment,
           viewAuthor: openProfile,
           tagAuthor: (c) => setTagTarget(c.author.handle),
+          muteAuthor: (c) => userMute.toggleMute(c.author),
           edit: startEditComment,
           remove: commentActions.deleteComment,
           moderate: mod.openCommentMod,
@@ -1021,6 +1025,9 @@ export function PostScreen({ route, navigation }: Props) {
       isOwn: isOwnPost,
       original: original && hostname(original),
       silentCopy: clip?.isGif,
+      author:
+        post.author.username === "[deleted]" ? undefined : post.author.handle,
+      authorMuted: userMute.isMuted(post.author),
     },
     {
       toggleReadLater: postActions.onToggleReadLater,
@@ -1032,6 +1039,7 @@ export function PostScreen({ route, navigation }: Props) {
       scanThread: () => void ai.startThreadScan(),
       otherDiscussions: headerActions.openDiscussions,
       report: postActions.report,
+      muteAuthor: () => userMute.toggleMute(post.author),
       moderate: mod.openPostMod,
       // W33: edit in the full compose screen (title/URL/NSFW/spoiler too).
       edit: () => navigation.navigate("Compose", { editPost: shownPost }),

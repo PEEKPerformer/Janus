@@ -912,6 +912,21 @@ describe("the inbox off reddit.com's notifications page", () => {
     );
   });
 
+  it("lists unread rows, and stops at a page you've read", async () => {
+    const next = `<faceplate-partial src="/svc/shreddit/notifications-inbox-content/20/route?render-mode=partial&amp;after=p2"></faceplate-partial>`;
+    const read = notificationsHtml.replace(/hoverable selected/g, "hoverable");
+    const r = signedIn((url) =>
+      url.includes("after=p2") ? read + next : notificationsHtml + next,
+    );
+    const page = await r.adapter.getInbox("unread", {});
+    expect(page.items.map((n) => n.read)).toEqual([false, false]);
+    expect(page.nextCursor).toContain("after=p2");
+    const older = await r.adapter.getInbox("unread", {
+      cursor: page.nextCursor,
+    });
+    expect(older).toEqual({ items: [] });
+  });
+
   it("counts the page's unread replies and mentions", async () => {
     const r = signedIn(() => notificationsHtml);
     expect(await r.adapter.getUnreadCounts()).toEqual({
@@ -1273,6 +1288,33 @@ describe("every write has its routes", () => {
     expect(r.gqlCalls()[1]).toMatchObject({
       op: "UpdateRedditorBlockState",
       vars: { redditorId: "t2_1w72", blockState: "BLOCKED" },
+    });
+  });
+
+  it("an unblock tells the classic API whose list it is, then tries the app API", async () => {
+    let form: any;
+    const r = blocked(
+      {
+        UserProfile: "UserProfile-spez",
+        UpdateRedditorBlockState: ok("updateRedditorBlockState"),
+      },
+      {
+        cookies: { reddit_session: testJwt({ sub: HARNESS_T2 }) },
+        json: (url: string, o: any) => {
+          if (url.includes("/api/unfriend")) form = o?.body;
+          return new ForbiddenError();
+        },
+      },
+    );
+    await r.adapter.blockUser(rid("user", "spez"), false);
+    expect(form).toMatchObject({
+      name: "spez",
+      type: "enemy",
+      container: HARNESS_T2,
+    });
+    expect(r.gqlCalls().at(-1)).toMatchObject({
+      op: "UpdateRedditorBlockState",
+      vars: { redditorId: "t2_1w72", blockState: "NONE" },
     });
   });
 

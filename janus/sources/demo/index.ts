@@ -30,6 +30,8 @@ import type {
   ResolvedRemote,
   EditPostInput,
   ReportOptions,
+  InboxView,
+  UnreadCounts,
 } from "../../core/adapter";
 import type {
   Post,
@@ -50,6 +52,7 @@ import { buildId, dedupKey, parseId, type JanusId } from "../../core/ids";
 import { NetworkError } from "../../core/errors";
 import { Vote } from "../../core/vote";
 import { emptyPage, type Page, type PageRequest } from "../../core/pagination";
+import { DemoInbox } from "./inbox";
 import { REDDIT_CAPABILITIES } from "../reddit/capabilities";
 import { LEMMY_CAPABILITIES } from "../lemmy/capabilities";
 import { addRedditExtras } from "./redditExtras";
@@ -815,6 +818,8 @@ const MEGATHREAD_COMMENTS: {
 
 /** How long a demo write "takes" (the composer's sending state is visible). */
 export const DEMO_WRITE_MS = 600;
+/** How long until the person you messaged writes back. */
+export const DEMO_ANSWER_MS = 8_000;
 /** How long a demo image upload "takes" (long enough to see its progress). */
 export const DEMO_UPLOAD_MS = 1500;
 
@@ -835,6 +840,8 @@ const FAIL_KINDS: DemoFailKind[] = [
   "report",
 ];
 const armed = new Map<DemoFailKind, number>();
+/** The armed failures get no answer at all, instead of a refusal. */
+let unanswered = false;
 
 /**
  * Make the next `times` writes of `kind` (or of every kind) fail with a
@@ -842,7 +849,17 @@ const armed = new Map<DemoFailKind, number>();
  * by every demo adapter.
  */
 export function armDemoFailure(kind: DemoFailKind | "all", times = 1): void {
+  unanswered = false;
   for (const k of kind === "all" ? FAIL_KINDS : [kind]) armed.set(k, times);
+}
+
+/**
+ * The same, but no answer comes back: a post, reply or message that may have
+ * gone through all the same (the "may have been sent" copy).
+ */
+export function armDemoNoAnswer(): void {
+  armDemoFailure("all");
+  unanswered = true;
 }
 
 /** Disarm every pending demo failure (and put the feed back as it was). */
@@ -898,7 +915,9 @@ function maybeFail(kind: DemoFailKind): void {
   const n = armed.get(kind) ?? 0;
   if (n <= 0) return;
   armed.set(kind, n - 1);
-  throw new NetworkError("Demo: simulated server error", 503);
+  throw unanswered
+    ? new NetworkError("Demo: the request timed out")
+    : new NetworkError("Demo: simulated refusal", 400);
 }
 
 /**
@@ -931,6 +950,10 @@ export const DEMO_COMMANDS: Record<string, () => string> = {
   "demo:long-feed": () => (
     (demoFeed.pages = 8),
     "Feeds go on for 8 pages after a refresh"
+  ),
+  "demo:no-answer": () => (
+    armDemoNoAnswer(),
+    "Next write of each kind gets no answer"
   ),
   "demo:reset": () => (resetDemoFailures(), "Demo failures cleared"),
 };
@@ -1036,6 +1059,9 @@ class DemoAdapter implements SourceAdapter {
   private editedComments = new Map<string, RichText & { editedAt: number }>();
   /** Messages sent this session, by correspondent id. */
   private sent = new Map<JanusId, DirectMessage[]>();
+  /** Received messages opened this session. */
+  private readDms = new Set<JanusId>();
+  private inbox: DemoInbox;
 
   constructor(source: "reddit" | "lemmy", instance: string, posts: Post[]) {
     this.source = source;
@@ -1050,6 +1076,13 @@ class DemoAdapter implements SourceAdapter {
       username: "demo_reader",
       isGuest: false, // signed-in so the Subscribed feed pools this adapter
     };
+    this.inbox = new DemoInbox(
+      source,
+      instance,
+      posts,
+      (name) => this.authorRef(name),
+      NOW,
+    );
     // One post of your own per source, so Edit post is reachable from your
     // profile without composing first. Not in the feed.
     this.ownPosts = [
@@ -1507,13 +1540,27 @@ class DemoAdapter implements SourceAdapter {
   async blockUser(): Promise<void> {}
 
   async getUnreadCount(): Promise<number> {
-    return 0;
+    const { inbox, messages } = await this.getUnreadCounts();
+    return inbox + messages;
   }
-  async getInbox(): Promise<Page<Notification>> {
-    return emptyPage();
+  async getUnreadCounts(): Promise<UnreadCounts> {
+    const { items } = await this.getConversations();
+    return {
+      inbox: this.inbox.unread(),
+      messages: items.reduce((n, c) => n + c.unreadCount, 0),
+    };
   }
-  async markRead(): Promise<void> {}
-  async markAllRead(): Promise<void> {}
+  async getInbox(filter: InboxView): Promise<Page<Notification>> {
+    await wait(150);
+    return this.inbox.list(filter);
+  }
+  async markRead(id: JanusId, read: boolean): Promise<void> {
+    this.inbox.markRead(id, read);
+    if (read) this.readDms.add(id);
+  }
+  async markAllRead(): Promise<void> {
+    this.inbox.markAllRead();
+  }
 
   private dmThread(correspondent: string): DirectMessage[] {
     const me = this.authorRef("demo_reader");
@@ -1530,7 +1577,8 @@ class DemoAdapter implements SourceAdapter {
             dedupKey: dedupKey(`demo-dm-${this.instance}-${i}`),
             source: this.source,
             instance: this.instance,
-            read: true,
+            // On Lemmy the last one hasn't been opened yet.
+            read: this.source === "reddit" || i < DM_SAMPLE.length - 1,
             createdAt: NOW - m.ageMs,
             from: m.fromMe ? me : them,
             to: m.fromMe ? them : me,
@@ -1538,7 +1586,33 @@ class DemoAdapter implements SourceAdapter {
             fromMe: m.fromMe,
           }))
         : [];
-    return [...base, ...(this.sent.get(them.id) ?? [])];
+    return [...base, ...(this.sent.get(them.id) ?? [])].map((m) =>
+      this.readDms.has(m.id) ? { ...m, read: true } : m,
+    );
+  }
+
+  /** They write back a little later, so an open conversation has news. */
+  private answer(name: string): void {
+    const key = this.userId(name);
+    const n = ++writeSeq;
+    const reply: DirectMessage = {
+      id: buildId({
+        source: this.source,
+        instance: this.instance,
+        kind: "message",
+        nativeId: `demo-answer-${n}`,
+      }),
+      dedupKey: dedupKey(`demo-answer-${this.instance}-${n}`),
+      source: this.source,
+      instance: this.instance,
+      read: false,
+      createdAt: Date.now(),
+      from: this.authorRef(name),
+      to: this.authorRef("demo_reader"),
+      body: text("Got it, thanks! I'll try that tonight."),
+      fromMe: false,
+    };
+    this.sent.set(key, [...(this.sent.get(key) ?? []), reply]);
   }
 
   async sendMessage(input: {
@@ -1569,6 +1643,7 @@ class DemoAdapter implements SourceAdapter {
     };
     const key = this.userId(name);
     this.sent.set(key, [...(this.sent.get(key) ?? []), msg]);
+    setTimeout(() => this.answer(name), DEMO_ANSWER_MS);
   }
   async getConversations(): Promise<Page<Conversation>> {
     const names = new Set<string>([DEMO_DM_CORRESPONDENT]);
@@ -1583,7 +1658,7 @@ class DemoAdapter implements SourceAdapter {
         instance: this.instance,
         correspondent: this.authorRef(name),
         lastMessage: thread[thread.length - 1],
-        unreadCount: 0,
+        unreadCount: thread.filter((m) => !m.read && !m.fromMe).length,
       });
     }
     return { items };
