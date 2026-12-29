@@ -402,10 +402,16 @@ export function DeepLinkHandler({
         ...(shared?.title ? { title: shared.title } : null),
         ...(shared?.text ? { text: shared.text } : null),
       };
-      navRef.navigate(
-        "Compose",
-        Object.keys(prefill).length > 0 ? { shared: prefill } : undefined,
-      );
+      const empty = Object.keys(prefill).length === 0;
+      // "New post" while you're writing one goes back to it.
+      const open = navRef.getCurrentRoute?.();
+      if (
+        empty &&
+        open?.name === "Compose" &&
+        !(open.params as RootStackParamList["Compose"])?.editPost
+      )
+        return;
+      navRef.navigate("Compose", empty ? undefined : { shared: prefill });
     };
 
     // Shared into Janus: a Reddit/Lemmy link opens here (falling back to a

@@ -217,8 +217,12 @@ export function ComposeScreen({ route, navigation }: Props) {
     ),
   );
   const inNavigator = useContext(NavigationContext) != null;
-  /** W33: edit mode — the post being edited (no drafts, no community switch). */
-  const editPost = route.params?.editPost ?? null;
+  /**
+   * W33: edit mode — the post being edited (no drafts, no community switch).
+   * Kept from the start: new params must never turn an open edit into a new
+   * post holding the old one's text.
+   */
+  const [editPost] = useState(() => route.params?.editPost ?? null);
   const editing = editPost !== null;
   const preset = editing ? null : (route.params?.presetCommunity ?? null);
   // Shared into Janus: a link becomes a Link post, text the body.
