@@ -1,4 +1,4 @@
-import { ForbiddenError, ParseError } from "../../core/errors";
+import { ForbiddenError, NetworkError, ParseError } from "../../core/errors";
 import type { PageCursor } from "../../core/pagination";
 import { parseCursor, type ParsedCursor } from "./cursor";
 import { isFinal, isPreflight, isUpstream } from "./routeMarks";
@@ -198,7 +198,7 @@ export async function runRead<T>(
       if (isFinal(e) || noFallback(e, plan.signal)) throw e;
       // Reddit's backend failed behind a route that works: try the next one
       // without holding it against this one.
-      if (isUpstream(e)) {
+      if (isUpstream(e) || serverFailed(e)) {
         first ??= e;
         continue;
       }
@@ -316,6 +316,15 @@ function hostsOf(
   onRoute: (h: JsonHost) => void,
 ): Pick<RouteCall, "hosts" | "onRoute"> {
   return seg.family === "json" ? { hosts: seg.hosts, onRoute } : {};
+}
+
+/**
+ * An answer that is only a failure (a 5xx, a 410): the network is fine and
+ * this server isn't, which says nothing about another. A lost signal or a
+ * timeout has no status.
+ */
+function serverFailed(e: unknown): boolean {
+  return e instanceof NetworkError && e.status !== undefined;
 }
 
 function isHashDead(e: unknown): boolean {

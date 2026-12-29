@@ -135,6 +135,18 @@ describe("runRead", () => {
     expect(r.tried()).toEqual(["www+oauth"]);
   });
 
+  it("a host whose server fails hands over without a mark against it", async () => {
+    const r = routes({
+      json: () => new NetworkError("HTTP 503", 503),
+      gql: () => "gql",
+    });
+    for (let i = 0; i < 3; i++)
+      await expect(
+        runRead(ME, { op: "user", json: r.json, gql: r.gql }),
+      ).resolves.toBe("gql");
+    expect(isRouteCooling(ME.account, "user", "www")).toBe(false);
+  });
+
   it("stops when the caller has gone", async () => {
     const ctl = new AbortController();
     const r = routes({
