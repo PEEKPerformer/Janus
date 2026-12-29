@@ -374,6 +374,16 @@ describe("CommunityDrawer", () => {
     );
   });
 
+  it("Return opens a custom feed when that's all that matches", async () => {
+    const { props } = renderDrawer({}, { adapters: signedInLemmy([]) });
+    await screen.findByText(/Communities you follow/);
+    const input = screen.getByLabelText("Jump to community");
+    await typeJump(input, "privac");
+    fireEvent(input, "submitEditing");
+    expect(props.onSelectGroup).toHaveBeenCalledWith(groups[0]);
+    await settle();
+  });
+
   it("Return during the search debounce never opens the previous query's result", async () => {
     const remote = lemmyCom("linux", "lemmy.ml");
     const adapters = makeAdapters({

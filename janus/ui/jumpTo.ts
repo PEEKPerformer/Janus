@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { buildId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
@@ -74,32 +74,41 @@ export async function resolveJump(
 /**
  * Go to a typed address: `busy` while it's being found, and a toast when it
  * can't be. A second tap while busy is dropped. `open` gets the place (links
- * have already opened by then) and decides how to show it.
+ * have already opened by then) and decides how to show it. `cancel` when the
+ * text changes: what was asked for is no longer wanted.
  */
 export function useJump(open: (place: JumpPlace) => void): {
   busy: boolean;
   go: (target: JumpTarget) => void;
+  /** Stable. */
+  cancel: () => void;
 } {
   const { adapters, adapterForEntity } = useAdapters();
   const [busy, setBusy] = useState(false);
-  const running = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+  /** The search under way; a new object is a new one, null is none. */
+  const running = useRef<object | null>(null);
+  const cancel = useCallback(() => {
+    if (!running.current) return;
+    running.current = null;
+    setBusy(false);
   }, []);
+  useEffect(
+    () => () => {
+      running.current = null;
+    },
+    [],
+  );
   const go = async (target: JumpTarget) => {
     if (running.current) return;
-    running.current = true;
+    const mine = {};
+    running.current = mine;
     setBusy(true);
     const place = await resolveJump(target, {
       lemmy: adapters.lemmy,
       adapterForEntity,
     });
-    running.current = false;
-    if (!mounted.current) return;
+    if (running.current !== mine) return;
+    running.current = null;
     setBusy(false);
     if (place) open(place);
     else
@@ -111,5 +120,5 @@ export function useJump(open: (place: JumpPlace) => void): {
         tone: "danger",
       });
   };
-  return { busy, go: (target) => void go(target) };
+  return { busy, go: (target) => void go(target), cancel };
 }

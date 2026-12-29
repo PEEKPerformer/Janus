@@ -157,7 +157,18 @@ export function SearchScreen({ navigation, route }: Props) {
     },
     [],
   );
+  const jump = useJump((place) => {
+    if (place.kind === "community") pushCommunity(place.ref);
+    else if (place.kind === "user")
+      navigation.navigate("Profile", {
+        userId: place.userId,
+        source: place.source,
+        handle: place.handle,
+      });
+  });
+  const { cancel: cancelJump } = jump;
   const onChangeText = useCallback((text: string) => {
+    cancelJump(); // an address still being looked up isn't wanted any more
     draft.current = text;
     setHasText(text.length > 0);
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -168,6 +179,7 @@ export function SearchScreen({ navigation, route }: Props) {
     }, SEARCH_DEBOUNCE_MS);
   }, []);
   const clearQuery = useCallback(() => {
+    cancelJump();
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = null;
     draft.current = "";
@@ -341,16 +353,6 @@ export function SearchScreen({ navigation, route }: Props) {
     (inCommunity || effectiveScope === "posts" || feedScope === "lemmy"
       ? null
       : redditJump(query, effectiveScope === "users" ? "user" : "community"));
-  const jump = useJump((place) => {
-    if (place.kind === "community") pushCommunity(place.ref);
-    else if (place.kind === "user")
-      navigation.navigate("Profile", {
-        userId: place.userId,
-        source: place.source,
-        handle: place.handle,
-      });
-  });
-
   const placeholder = inCommunity
     ? `Search ${inCommunity.handle}`
     : scope === "communities"

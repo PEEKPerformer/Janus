@@ -1,4 +1,8 @@
-import { resolveJump } from "../jumpTo";
+import React from "react";
+import { act, renderHook } from "@testing-library/react-native";
+
+import { AdapterProvider } from "../AdapterContext";
+import { resolveJump, useJump } from "../jumpTo";
 import type { SourceAdapter } from "../../core/adapter";
 import { makeMockAdapter } from "./testUtils";
 
@@ -73,5 +77,48 @@ describe("resolveJump on Lemmy", () => {
       }),
     ).toBeNull();
     expect(refuses).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useJump", () => {
+  function setup() {
+    let answer!: (v: unknown) => void;
+    const lemmy = at(
+      "lemmy.ml",
+      jest.fn(() => new Promise((r) => (answer = r))),
+    );
+    const adapters = { reddit: makeMockAdapter("reddit"), lemmy };
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <AdapterProvider adapters={adapters}>{children}</AdapterProvider>
+    );
+    const open = jest.fn();
+    const hook = renderHook(() => useJump(open), { wrapper });
+    const found = () =>
+      act(async () =>
+        answer({ kind: "community", id: "lemmy:lemmy.ml:community:9" }),
+      );
+    return { ...hook, open, lemmy, found };
+  }
+
+  it("is busy until the place is found, and drops a second tap", async () => {
+    const j = setup();
+    await act(async () => {
+      j.result.current.go(linux);
+      j.result.current.go(linux);
+    });
+    expect(j.result.current.busy).toBe(true);
+    expect(j.lemmy.resolveRemoteUrl).toHaveBeenCalledTimes(1);
+    await j.found();
+    expect(j.result.current.busy).toBe(false);
+    expect(j.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens nothing once it's no longer wanted", async () => {
+    const j = setup();
+    await act(async () => j.result.current.go(linux));
+    act(() => j.result.current.cancel());
+    expect(j.result.current.busy).toBe(false);
+    await j.found();
+    expect(j.open).not.toHaveBeenCalled();
   });
 });

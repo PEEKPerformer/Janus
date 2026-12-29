@@ -863,6 +863,7 @@ function CommunityDrawerImpl({
     !!com &&
     !subsById.has(com.id) &&
     !isCommunitySnapshot(com) &&
+    com.subscription !== "subscribed" &&
     !adapterForEntity(com).account.isGuest;
 
   const promptNewGroup = (seed?: CommunityRowData) => {
@@ -1579,6 +1580,16 @@ function CommunityDrawerImpl({
       selectRow(own.row, own.full);
       return;
     }
+    // No community of yours, but one of your custom feeds.
+    const feeds = items.flatMap((i) =>
+      i.type === "group" || i.type === "multi" ? [i] : [],
+    );
+    if (mine.length === 0 && feeds.length === 1) {
+      const [f] = feeds;
+      if (f.type === "group") choose(() => onSelectGroup(f.g));
+      else choose(() => onSelectMulti?.(f.m));
+      return;
+    }
     // Only a FINISHED answer to THIS query: during the debounce (or while more
     // sources are still answering) the rows on screen belong to the previous
     // query, or may not stay a single match.
@@ -1601,6 +1612,9 @@ function CommunityDrawerImpl({
     Keyboard.dismiss();
   };
 
+  // Typing on means the address being looked up isn't wanted any more.
+  // (Before the submit below, which may start a new one.)
+  useEffect(() => jumpTo.cancel(), [q]);
   useEffect(() => {
     if (!pendingSubmit.current) return;
     pendingSubmit.current = false;
