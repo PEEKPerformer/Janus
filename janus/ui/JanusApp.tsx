@@ -1,10 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  useColorScheme,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -64,6 +59,8 @@ import { applyOverrides, palettes, ThemeProvider, useTheme } from "./theme";
 import { ToastProvider, showToast } from "./components/Toast";
 import { ReportSheetHost } from "./components/ReportSheet";
 import { SettingsProvider, useSettings } from "./SettingsContext";
+import { applyAppearance, useSystemScheme } from "./systemScheme";
+import { releaseSplash } from "./launchSplash";
 import { setImageViewerOpener } from "./imageViewer";
 import { trackScreen } from "../app/analytics";
 import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
@@ -76,6 +73,7 @@ import {
 import {
   hasLegacyKeychainSettings,
   hasPriorSettings,
+  readSettingsSync,
 } from "../app/settingsStore";
 import { loadAccounts } from "../app/accountStore";
 import { hasPriorUseTraces } from "../app/priorUse";
@@ -292,9 +290,11 @@ function ThemedNavigation({ manager }: { manager: AccountManager }) {
     }, 6000);
     return () => clearTimeout(id);
   }, []);
-  const system = useColorScheme() === "light" ? "light" : "dark";
+  const system = useSystemScheme();
   const scheme =
     settings.appearance === "system" ? system : settings.appearance;
+  // The keyboard, alerts and sheets iOS draws follow the setting as well.
+  useEffect(() => applyAppearance(settings.appearance), [settings.appearance]);
 
   // Only for the pre-ready splash; everything inside ThemeProvider reads
   // useTheme() so OLED black + a custom accent are respected (X10).
@@ -421,7 +421,10 @@ function NavShell() {
       ref={navRef}
       theme={navTheme}
       initialState={navState.current}
-      onReady={reportCurrentScreen}
+      onReady={() => {
+        requestAnimationFrame(releaseSplash);
+        reportCurrentScreen();
+      }}
       onStateChange={(state) => {
         navState.current = state;
         reportCurrentScreen();
@@ -574,7 +577,12 @@ function NavShell() {
 }
 
 export function JanusRoot({ manager }: { manager: AccountManager }) {
-  const scheme = useColorScheme() ?? "dark";
+  // What's behind the splash (and shows if launching takes long) is already
+  // in the user's theme. Null before the settings were ever migrated.
+  const system = useSystemScheme();
+  const [stored] = useState(readSettingsSync);
+  const scheme =
+    !stored || stored.appearance === "system" ? system : stored.appearance;
   const [ready, setReady] = useState(false);
 
   // Restore every stored account (Reddit + each Lemmy instance) before mounting
@@ -593,13 +601,18 @@ export function JanusRoot({ manager }: { manager: AccountManager }) {
     };
   }, [manager]);
 
-  const colors = scheme === "light" ? palettes.light : palettes.dark;
-
   if (!ready) {
+    const colors = applyOverrides(
+      scheme === "light" ? palettes.light : palettes.dark,
+      scheme,
+      stored?.themeAccent,
+      stored?.oledBlack,
+    );
     return (
       <SafeAreaProvider>
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
         <View
+          testID="janus-loading"
           style={{
             flex: 1,
             backgroundColor: colors.bg,
