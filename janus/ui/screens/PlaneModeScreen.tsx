@@ -51,6 +51,7 @@ import { initThreadSeries, listAllSeries } from "../../app/threadSeries";
 import {
   excludeFrequentCommunity,
   getPackPrefs,
+  subscribePackPrefs,
   restoreFrequentCommunities,
   setPackPrefs,
   togglePackCommunity,
@@ -203,6 +204,7 @@ export function PlaneModeScreen({ navigation, route }: Props) {
   // The chosen extent + contexts of the scrape, persisted across launches.
   const [prefs, setPrefsState] = useState<PackPrefs>(() => getPackPrefs());
   const patch = (p: Partial<PackPrefs>) => setPrefsState(setPackPrefs(p));
+  useEffect(() => subscribePackPrefs(() => setPrefsState(getPackPrefs())), []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const aiReady = aiLensStatus() === "ready";
   // Packing state is process-wide (the background refresher can start one

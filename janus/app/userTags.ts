@@ -36,19 +36,34 @@ let persistTimer: ReturnType<typeof setTimeout> | null = null;
 const norm = (handle: string | null | undefined) =>
   (handle ?? "").trim().toLowerCase();
 
+const LABEL_MAX = 40;
+
+/** Whatever was stored (or is in a backup), as handle to tag. */
+export function coerceUserTags(raw: unknown): Record<string, UserTag> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).flatMap(([handle, v]) => {
+      const tag = (v ?? {}) as Partial<Record<keyof UserTag, unknown>>;
+      const label =
+        typeof tag.label === "string"
+          ? tag.label.trim().slice(0, LABEL_MAX)
+          : "";
+      if (!norm(handle) || !label) return [];
+      const color =
+        typeof tag.color === "string" && /^#[0-9a-f]{6}$/i.test(tag.color)
+          ? tag.color
+          : TAG_COLORS[0];
+      return [[norm(handle), { label, color }]];
+    }),
+  );
+}
+
 /** Load tags into memory once. Safe to call repeatedly. */
 export async function initUserTags(): Promise<void> {
   if (cache) return;
   try {
     const raw = await SecureStore.getItemAsync(KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    cache = new Map(
-      parsed && typeof parsed === "object"
-        ? Object.entries(parsed as Record<string, UserTag>).filter(
-            ([, v]) => !!v && typeof v.label === "string",
-          )
-        : [],
-    );
+    cache = new Map(Object.entries(coerceUserTags(raw ? JSON.parse(raw) : {})));
   } catch {
     cache = new Map();
   }
@@ -68,7 +83,10 @@ export function setUserTag(handle: string, tag: UserTag): void {
   } else {
     // Re-insert so Map order tracks recency (eviction drops the oldest).
     cache.delete(key);
-    cache.set(key, { label: tag.label.trim().slice(0, 40), color: tag.color });
+    cache.set(key, {
+      label: tag.label.trim().slice(0, LABEL_MAX),
+      color: tag.color,
+    });
     if (cache.size > CAP) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
@@ -80,6 +98,23 @@ export function setUserTag(handle: string, tag: UserTag): void {
 export function removeUserTag(handle: string): void {
   cache?.delete(norm(handle));
   schedulePersist();
+}
+
+/** Every tag, oldest first (a backup reads them all). */
+export function allUserTags(): Record<string, UserTag> {
+  return Object.fromEntries(cache ?? new Map<string, UserTag>());
+}
+
+/**
+ * Every tag at once (a restored backup). Written before it's shown, and a
+ * failed write throws and changes nothing.
+ */
+export async function replaceUserTags(
+  all: Record<string, UserTag>,
+): Promise<void> {
+  const next = new Map(Object.entries(all).slice(-CAP));
+  await SecureStore.setItemAsync(KEY, JSON.stringify(Object.fromEntries(next)));
+  cache = next;
 }
 
 function schedulePersist(): void {

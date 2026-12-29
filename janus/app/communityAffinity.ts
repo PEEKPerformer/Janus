@@ -458,6 +458,66 @@ export interface FavoritesOptions {
   hackerNews?: boolean;
 }
 
+/** Your own favorites choices: what you pinned, and what you took off Frequent. */
+export interface FavoriteChoices {
+  pinned: CommunityVisit[];
+  /** Community ids. */
+  hidden: string[];
+}
+
+/** What a backup holds, as pins and hidden ids; anything else is left out. */
+export function coerceFavorites(raw: unknown): FavoriteChoices {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const pinned = (Array.isArray(o.pinned) ? o.pinned : [])
+    .filter(
+      (v): v is CommunityVisit =>
+        isVisit(v) &&
+        [v.source, v.instance, v.name, v.handle].every(
+          (x) => typeof x === "string",
+        ),
+    )
+    .map((v) => ({
+      id: v.id,
+      source: v.source,
+      instance: v.instance,
+      name: v.name,
+      handle: v.handle,
+      ...(typeof v.icon === "string" && { icon: v.icon }),
+      ...(typeof v.nsfw === "boolean" && { nsfw: v.nsfw }),
+      ...(v.nsfwInferred === true && { nsfwInferred: true }),
+      count: v.count,
+      lastTs: typeof v.lastTs === "number" ? v.lastTs : 0,
+    }));
+  const hidden = (Array.isArray(o.hidden) ? o.hidden : []).filter(
+    (x): x is string => typeof x === "string",
+  );
+  return { pinned, hidden };
+}
+
+export async function favoriteChoices(): Promise<FavoriteChoices> {
+  return { pinned: await loadPins(), hidden: await readHidden() };
+}
+
+const favoriteListeners = new Set<() => void>();
+
+/** Told when every pin is replaced at once, which no drawer asked for itself. */
+export function subscribeFavorites(fn: () => void): () => void {
+  favoriteListeners.add(fn);
+  return () => {
+    favoriteListeners.delete(fn);
+  };
+}
+
+/** Every pin and hidden community at once (a restored backup). */
+export async function replaceFavorites(next: FavoriteChoices): Promise<void> {
+  await writeVisits(PIN_KEY, next.pinned);
+  await writeHidden(next.hidden);
+  for (const l of [...favoriteListeners]) l();
+}
+
 /** True when a community is manually pinned. */
 export async function isPinned(id: string): Promise<boolean> {
   return (await loadPins()).some((p) => p.id === id);

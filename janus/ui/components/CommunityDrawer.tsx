@@ -68,6 +68,7 @@ import {
   hideFromFavorites,
   loadPinnedAndFrequent,
   pinCommunity,
+  subscribeFavorites,
   unhideFavorite,
   unpinCommunity,
   type CommunityVisit,
@@ -676,6 +677,7 @@ function CommunityDrawerImpl({
   const [favVersion, setFavVersion] = useState(0);
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   useEffect(() => subscribeHistory(refreshFavorites), [refreshFavorites]);
+  useEffect(() => subscribeFavorites(refreshFavorites), [refreshFavorites]);
   const { data: favs } = useAsync(async () => {
     if (!drawn) return { pinned: [], frequent: [], history: [] };
     if (subscriptions.length)

@@ -165,6 +165,72 @@ export const DEFAULT_PACK_PREFS: PackPrefs = {
 const nonNegative = (v: unknown, fallback: number): number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
 
+const flag = (v: unknown, fallback: boolean): boolean =>
+  typeof v === "boolean" ? v : fallback;
+
+/** A stored amount, no higher than the most a pack offers. */
+const amount = (v: unknown, most: number, fallback: number): number =>
+  typeof v === "number" && v > 0 ? Math.min(most, Math.round(v)) : fallback;
+
+/** Whatever was stored (or is in a backup), with every field made safe. */
+export function coercePackPrefs(raw: unknown): PackPrefs {
+  const parsed = (raw && typeof raw === "object" ? raw : {}) as Partial<
+    Record<keyof PackPrefs, unknown>
+  >;
+  const d = DEFAULT_PACK_PREFS;
+  return {
+    readLater: flag(parsed.readLater, d.readLater),
+    saved: flag(parsed.saved, d.saved),
+    series: flag(parsed.series, d.series),
+    feedSnapshot: flag(parsed.feedSnapshot, d.feedSnapshot),
+    feedLimit: amount(
+      parsed.feedLimit,
+      Math.max(...PACK_FEED_LIMITS),
+      d.feedLimit,
+    ),
+    communities: Array.isArray(parsed.communities)
+      ? parsed.communities.filter(
+          (c): c is PackCommunity =>
+            !!c &&
+            [c.id, c.handle, c.source].every((x) => typeof x === "string"),
+        )
+      : [],
+    communityLimit: amount(
+      parsed.communityLimit,
+      Math.max(...PACK_COMMUNITY_LIMITS),
+      d.communityLimit,
+    ),
+    // Prefs from before auto-inclusion existed have no key: default ON (the
+    // feature is the point — favorites pack without picking them by hand).
+    includeFrequent: flag(parsed.includeFrequent, d.includeFrequent),
+    frequentLimit: (PACK_FREQUENT_LIMITS as readonly number[]).includes(
+      parsed.frequentLimit as number,
+    )
+      ? (parsed.frequentLimit as number)
+      : d.frequentLimit,
+    excludedFrequent: Array.isArray(parsed.excludedFrequent)
+      ? parsed.excludedFrequent.filter(
+          (x): x is string => typeof x === "string",
+        )
+      : [],
+    includeImages: flag(parsed.includeImages, d.includeImages),
+    aiScan: flag(parsed.aiScan, d.aiScan),
+    packSort: PACK_SORTS.includes(parsed.packSort as PackSort)
+      ? (parsed.packSort as PackSort)
+      : d.packSort,
+    autoRefresh:
+      parsed.autoRefresh === "off" ||
+      parsed.autoRefresh === "onOpen" ||
+      parsed.autoRefresh === "background"
+        ? parsed.autoRefresh
+        : d.autoRefresh,
+    autoOnCellular: parsed.autoOnCellular === true,
+    keepPack: parsed.keepPack === true,
+    budgetMB: snapBudgetMB(nonNegative(parsed.budgetMB, d.budgetMB)),
+    expireDays: nonNegative(parsed.expireDays, d.expireDays),
+  };
+}
+
 export function getPackPrefs(): PackPrefs {
   try {
     const raw = store.getString(KEY);
@@ -180,42 +246,7 @@ export function getPackPrefs(): PackPrefs {
       store.set(KEY, JSON.stringify(parsed));
       store.set(REFRESH_BUMP_KEY, "1");
     }
-    return {
-      ...DEFAULT_PACK_PREFS,
-      ...parsed,
-      communities: Array.isArray(parsed.communities) ? parsed.communities : [],
-      // Prefs from before auto-inclusion existed have no key: default ON (the
-      // feature is the point — favorites pack without picking them by hand).
-      includeFrequent:
-        typeof parsed.includeFrequent === "boolean"
-          ? parsed.includeFrequent
-          : DEFAULT_PACK_PREFS.includeFrequent,
-      frequentLimit: (PACK_FREQUENT_LIMITS as readonly number[]).includes(
-        parsed.frequentLimit as number,
-      )
-        ? (parsed.frequentLimit as number)
-        : DEFAULT_PACK_PREFS.frequentLimit,
-      excludedFrequent: Array.isArray(parsed.excludedFrequent)
-        ? parsed.excludedFrequent.filter(
-            (x): x is string => typeof x === "string",
-          )
-        : [],
-      packSort: PACK_SORTS.includes(parsed.packSort as PackSort)
-        ? (parsed.packSort as PackSort)
-        : DEFAULT_PACK_PREFS.packSort,
-      autoRefresh:
-        parsed.autoRefresh === "off" ||
-        parsed.autoRefresh === "onOpen" ||
-        parsed.autoRefresh === "background"
-          ? parsed.autoRefresh
-          : DEFAULT_PACK_PREFS.autoRefresh,
-      autoOnCellular: parsed.autoOnCellular === true,
-      keepPack: parsed.keepPack === true,
-      budgetMB: snapBudgetMB(
-        nonNegative(parsed.budgetMB, DEFAULT_PACK_PREFS.budgetMB),
-      ),
-      expireDays: nonNegative(parsed.expireDays, DEFAULT_PACK_PREFS.expireDays),
-    };
+    return coercePackPrefs(parsed);
   } catch {
     return { ...DEFAULT_PACK_PREFS };
   }
@@ -235,7 +266,18 @@ export function setPackPrefs(patch: Partial<PackPrefs>): PackPrefs {
   } catch {
     /* best-effort */
   }
+  for (const l of [...listeners]) l();
   return next;
+}
+
+const listeners = new Set<() => void>();
+
+/** Told of every change, so Plane Mode hears of one made elsewhere. */
+export function subscribePackPrefs(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 /** Toggle a community in the pack list; returns the new prefs. */

@@ -28,13 +28,14 @@ const CAP = 300; // bound the store
 
 export type CommunitySortKind = "post" | "comment";
 export type CommunityView = "list" | "gallery";
-type Entry = {
+export type CommunityPrefsEntry = {
   post?: string;
   postWindow?: string;
   comment?: string;
   view?: CommunityView;
   galleryOffered?: boolean;
 };
+type Entry = CommunityPrefsEntry;
 type Store = Record<string, Entry>;
 
 /** The stored prefs, once they've been read successfully. */
@@ -47,6 +48,28 @@ let cache: Store | null = null;
 let unsynced: Store = {};
 let loading: Promise<Store | null> | null = null;
 let writes: Promise<void> = Promise.resolve();
+
+/** What a backup holds, as prefs per community; anything else is left out. */
+export function coerceCommunityPrefs(raw: unknown): Store {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Store = {};
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== "object") continue;
+    const e = v as Record<string, unknown>;
+    const view = validView(e.view);
+    const entry: Entry = {
+      ...(typeof e.post === "string" && { post: e.post }),
+      ...(TIME_WINDOWS.some((w) => w === e.postWindow) && {
+        postWindow: e.postWindow as string,
+      }),
+      ...(typeof e.comment === "string" && { comment: e.comment }),
+      ...(view && { view }),
+      ...(e.galleryOffered === true && { galleryOffered: true }),
+    };
+    if (Object.keys(entry).length) out[id] = entry;
+  }
+  return out;
+}
 
 /** The stored prefs; null when storage couldn't be read (retry later). */
 async function readDisk(): Promise<Store | null> {
@@ -149,6 +172,32 @@ function mutate(communityId: string, patch: Partial<Entry>): Promise<void> {
   };
   writes = writes.then(run, run);
   return writes;
+}
+
+/** Every community's prefs, for a backup. Throws when storage can't be read. */
+export async function allCommunityPrefs(): Promise<Store> {
+  const store = await load();
+  if (!store) throw new Error("Community preferences couldn't be read");
+  return { ...store };
+}
+
+/**
+ * Rewrite every community's prefs from what's stored now (a restored backup),
+ * the newest last. A storage error throws and changes nothing.
+ */
+export function rewriteCommunityPrefs(
+  fn: (stored: Store) => Store,
+): Promise<void> {
+  const run = async () => {
+    const next = Object.fromEntries(
+      Object.entries(fn(await allCommunityPrefs())).slice(-CAP),
+    );
+    await SecureStore.setItemAsync(KEY, JSON.stringify(next));
+    cache = next;
+  };
+  const done = writes.then(run, run);
+  writes = done.catch(() => undefined);
+  return done;
 }
 
 /** Warm the in-memory copy (call early so {@link peekCommunityView} answers). */
