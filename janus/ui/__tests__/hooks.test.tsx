@@ -81,6 +81,30 @@ describe("useCachedAsync (cache-first / Reddit-politeness)", () => {
     expect(calls).toBe(1); // the win: no extra Reddit hit
   });
 
+  it("a cached value is read once per mount, and keeps its identity", async () => {
+    const cache = memCache();
+    cache.write("k", { rows: [1, 2, 3] }, Date.now());
+    const read = jest.spyOn(cache, "read");
+    const { result, rerender } = renderHook(
+      ({ k }: { k: string }) =>
+        useCachedAsync(cache, k, 60_000, async () => ({ rows: [9] }), [k], {
+          cacheFirst: true,
+        }),
+      { initialProps: { k: "k" } },
+    );
+    const painted = result.current.data;
+    await settle();
+    // Drawn, and left alone: no second parse, no new objects under the rows.
+    expect(result.current.data).toBe(painted);
+    expect(read).toHaveBeenCalledTimes(1);
+    // Coming back to the key later reads what's there now.
+    rerender({ k: "other" });
+    await waitFor(() => expect(result.current.data).toEqual({ rows: [9] }));
+    cache.write("k", { rows: [4] }, Date.now());
+    rerender({ k: "k" });
+    await waitFor(() => expect(result.current.data).toEqual({ rows: [4] }));
+  });
+
   it("default (SWR) mode always revalidates on mount", async () => {
     const cache = memCache();
     let calls = 0;
