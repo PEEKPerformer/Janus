@@ -10,6 +10,15 @@ describe("spokenExcerpt", () => {
     );
     expect(spokenExcerpt(undefined)).toBe("");
   });
+  it("never speaks what a spoiler hides", () => {
+    expect(spokenExcerpt("so >!Snape dies!< then")).toBe("so spoiler then");
+    expect(spokenExcerpt("::: spoiler The end\nhe dies\n:::\nok")).toBe(
+      "Spoiler: The end ok",
+    );
+  });
+  it("leaves words with underscores whole", () => {
+    expect(spokenExcerpt("set _my_var_name_ now")).toBe("set my_var_name now");
+  });
   it("truncates on a word boundary", () => {
     const out = spokenExcerpt("alpha beta gamma delta epsilon", 20);
     expect(out).toBe("alpha beta gamma…");

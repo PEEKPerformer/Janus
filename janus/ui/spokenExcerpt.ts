@@ -1,7 +1,9 @@
+import { flattenForPreview, inlineToPlain } from "./markdownText";
+
 /**
- * Plain-text excerpt of user content for VoiceOver labels: strips the common
- * markdown punctuation (so "**bold**" isn't read as "star star bold"),
- * collapses whitespace and truncates on a word boundary.
+ * Plain-text excerpt of user content for VoiceOver labels: read by the same
+ * parser that draws it (so "**bold**" isn't "star star bold", and a spoiler
+ * is just "spoiler"), whitespace collapsed, truncated on a word boundary.
  *
  *   spokenExcerpt("**Hi** there\n\n> quoted", 40) // "Hi there quoted"
  */
@@ -10,11 +12,8 @@ export function spokenExcerpt(
   max = 140,
 ): string {
   if (!text) return "";
-  const plain = text
-    // images/links: keep the visible text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  const plain = inlineToPlain(flattenForPreview(text))
     .replace(/https?:\/\/\S+/g, "link")
-    .replace(/[*_~`>#|]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (plain.length <= max) return plain;
