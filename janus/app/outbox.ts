@@ -15,8 +15,9 @@ import { isConnectivityError, NetworkError } from "../core/errors";
  *  - COMMENTS are visible in the outbox until sent. A failed send keeps the
  *    entry (with the error) instead of dropping it — a reply written over the
  *    Atlantic is never silently lost, and never double-sent: one that went
- *    out and got no answer in time may have posted, so it waits for the
- *    user ({@link sendMayHaveLanded}).
+ *    out and got no answer in time, or a server error for one, may have
+ *    posted, so it waits for the user ({@link sendMayHaveLanded},
+ *    {@link serverFailedAfterSend}).
  *
  * Cross-network like everything else: each entry replays through whichever
  * adapter owns its JanusId. MMKV-backed, synchronous reads.
@@ -343,9 +344,9 @@ export function serverFailedAfterSend(e: unknown): boolean {
   return e instanceof NetworkError && (e.status ?? 0) >= 500;
 }
 
-/** The outbox's note on a comment {@link sendMayHaveLanded} kept back. */
+/** The outbox's note on a comment it kept back because it may be up. */
 export const MAY_HAVE_POSTED =
-  "No answer in time — it may have posted. Check the thread before you send it again.";
+  "It may have posted. Check the thread before you send it again.";
 
 let commentSeq = 0;
 
@@ -467,10 +468,13 @@ export async function drainOutbox(
         const entries = load();
         const i = entries.findIndex((x) => x.id === entry.id);
         if (i >= 0) {
-          // A comment that got no answer in time may have posted: no
-          // automatic drain sends it again, only the user's "Send now".
+          // A comment that got no answer in time, or a server error, may
+          // have posted: no automatic drain sends it again, only the user's
+          // "Send now". That goes for a 5xx that names a reason too: a look
+          // at the thread costs less than the same comment twice.
           const mayHavePosted =
-            entry.action.kind === "comment" && sendMayHaveLanded(e);
+            entry.action.kind === "comment" &&
+            (sendMayHaveLanded(e) || serverFailedAfterSend(e));
           // Unreachable says nothing about the action and costs the server
           // nothing: no backoff (the reconnect drain must go right away) and
           // no attempt used — the budget is for answers from the server.

@@ -386,6 +386,26 @@ describe("outbox", () => {
     expect(submitComment).toHaveBeenCalledTimes(2);
   });
 
+  it.each([502, 504])(
+    "a comment answered with a %s may have posted too: no drain repeats it",
+    async (status) => {
+      const submitComment = jest.fn(async () => {
+        throw new NetworkError(`HTTP ${status}`, status);
+      });
+      const reddit = fakeAdapter("reddit", { submitComment });
+      const { adapterForEntity } = ctx(reddit, fakeAdapter("lemmy"));
+      const post = "reddit:www.reddit.com:post:a";
+      enqueueComment(
+        { postId: post, parentId: post, markdown: "hi", postTitle: "T" },
+        1,
+      );
+      await drainOutbox(adapterForEntity, "auto", 0);
+      expect(listOutbox()[0].error).toMatch(/may have posted/);
+      await drainOutbox(adapterForEntity, "auto", 10 ** 12);
+      expect(submitComment).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("a vote that got no answer in time is sent again as before: repeating it is harmless", async () => {
     const vote = jest
       .fn()
