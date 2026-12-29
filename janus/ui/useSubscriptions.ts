@@ -53,22 +53,42 @@ export interface SubscriptionsState {
  *  - `active` (e.g. the drawer is open): flipping it on refetches when the last
  *    fetch is older than the TTL, so a long-lived drawer doesn't go stale.
  *
- * `enabled: false` idles everything (no key, no fetch) until first needed.
+ * `enabled: false` idles everything (no key, no fetch) until first needed;
+ * `peek` then still reads the stored list, for a drawer drawn before anyone
+ * has opened it.
  */
 export function useSubscriptions({
   enabled = true,
   active = true,
-}: { enabled?: boolean; active?: boolean } = {}): SubscriptionsState {
+  peek = false,
+}: {
+  enabled?: boolean;
+  active?: boolean;
+  peek?: boolean;
+} = {}): SubscriptionsState {
   const { manager, accountVersion } = useAdapters();
   const signedIn = useMemo(
     () => manager.signedInAdapters(),
     // accountVersion changes when an account is added/removed.
     [manager, accountVersion],
   );
-  const cacheKey =
-    enabled && signedIn.length > 0
+  const storedKey =
+    signedIn.length > 0
       ? subscriptionsCacheKey(signedIn.map((a) => a.account.id))
       : null;
+  const cacheKey = enabled ? storedKey : null;
+  const peeking = peek && !enabled;
+  const stored = useMemo(
+    () =>
+      peeking && storedKey
+        ? SUBSCRIPTIONS_CACHE.read<Community[]>(
+            storedKey,
+            Date.now(),
+            Number.MAX_SAFE_INTEGER,
+          )?.value
+        : undefined,
+    [peeking, storedKey],
+  );
 
   // Keyed by the account set it was fetched for: a fetch that resolves after
   // an account was added/removed must not name accounts that are gone (or
@@ -165,7 +185,7 @@ export function useSubscriptions({
   }, [active, cacheKey, reload]);
 
   const subscriptions = useMemo(() => {
-    const base = cacheKey ? (state.data ?? []) : [];
+    const base = (cacheKey ? state.data : stored) ?? [];
     if (overlay.removed.size === 0 && overlay.added.size === 0) return base;
     const now = Date.now();
     const live = (ts: number) => now - ts < OVERLAY_TTL_MS;
@@ -176,11 +196,13 @@ export function useSubscriptions({
       const ts = overlay.removed.get(c.id);
       return ts === undefined || !live(ts);
     });
-  }, [cacheKey, state.data, overlay]);
+  }, [cacheKey, state.data, stored, overlay]);
 
   return {
     subscriptions,
-    loading: !!cacheKey && state.loading && !state.data,
+    loading: peeking
+      ? !!storedKey && !stored
+      : !!cacheKey && state.loading && !state.data,
     revalidating: state.revalidating,
     error: state.data ? undefined : state.error,
     failed: cacheKey && failed.key === cacheKey ? failed.list : EMPTY_FAILED,

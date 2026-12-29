@@ -16,6 +16,8 @@ import {
   AlphabetScrubber,
   CommunityDrawer,
   JUMP_SETTLE_MS,
+  useDrawerMotion,
+  type DrawerMotion,
 } from "../components/CommunityDrawer";
 import { renderWithAdapters, makeAdapters, settle } from "./testUtils";
 import { AdapterProvider, useAdapters } from "../AdapterContext";
@@ -824,6 +826,53 @@ describe("CommunityDrawer: VoiceOver (A3/A4/A26)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("CommunityDrawer before it's first opened", () => {
+  const hidden = { includeHiddenElements: true };
+
+  it("draws itself from the phone's stored lists, asking nobody", async () => {
+    jest.useFakeTimers();
+    try {
+      const getSubscriptions = jest.fn(async () => [lemmyCom("privacy")]);
+      const getMultireddits = jest.fn(async () => []);
+      SUBSCRIPTIONS_CACHE.write(
+        subscriptionsCacheKey([redditUser.id, lemmyUser.id]),
+        [lemmyCom("linux")],
+        Date.now() - SWR_REVALIDATE_FLOOR_MS - 1,
+      );
+      const adapters = makeAdapters({
+        lemmy: { account: lemmyUser, getSubscriptions },
+        reddit: { account: redditUser, getSubscriptions, getMultireddits },
+      });
+      renderDrawer({ open: false, onSelectMulti: jest.fn() }, { adapters });
+      expect(screen.queryByLabelText("All feed", hidden)).toBeNull();
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(screen.getByLabelText("All feed", hidden)).toBeTruthy();
+      expect(
+        screen.getByLabelText("linux on lemmy.world", hidden),
+      ).toBeTruthy();
+      expect(getSubscriptions).not.toHaveBeenCalled();
+      expect(getMultireddits).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an edge swipe right after launch pulls out a drawn panel", async () => {
+    let motion!: DrawerMotion;
+    function Host() {
+      motion = useDrawerMotion(false, () => {});
+      return <CommunityDrawer {...baseProps()} open={false} motion={motion} />;
+    }
+    renderWithAdapters(<Host />);
+    expect(screen.queryByLabelText("All feed", hidden)).toBeNull();
+    act(() => motion.onPull.current());
+    expect(screen.getByLabelText("All feed", hidden)).toBeTruthy();
+    await settle();
   });
 });
 

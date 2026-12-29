@@ -1,4 +1,5 @@
 import React, {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -110,6 +111,8 @@ import type { Community, Multireddit } from "../../core/model";
 import {
   invalidateMultireddits,
   loadMultireddits,
+  multisSpec,
+  peekExtras,
 } from "../../app/communityExtras";
 import { parseId, type JanusId, type SourceKind } from "../../core/ids";
 import type { FeedMode } from "../feedSources";
@@ -134,6 +137,8 @@ const SCRUBBER_MIN = 30;
 // "Your active communities" shows once the A–Z list is long enough to bury them.
 const ACTIVE_MIN = 12;
 const FREQUENT_LIMIT = 5;
+/** Draw the closed panel this long after launch, once the feed has painted. */
+const WARM_AFTER_MS = 2500;
 
 const prefs = createMMKV({ id: "janus.drawer.v1" });
 const FREQUENT_COLLAPSED = "frequentCollapsed";
@@ -231,6 +236,8 @@ export interface DrawerMotion {
    * and scrolls that start in the strip pass through to the content.
    */
   edgePan: PanGesture;
+  /** Called when an edge swipe starts, before the panel is open. */
+  onPull: React.MutableRefObject<() => void>;
 }
 
 /**
@@ -256,6 +263,9 @@ export function useDrawerMotion(
     openChangeRef.current(true);
   }, []);
 
+  const onPull = useRef<() => void>(() => {});
+  const pulled = useCallback(() => onPull.current(), []);
+
   const edgePan = useMemo(
     () =>
       Gesture.Pan()
@@ -263,6 +273,9 @@ export function useDrawerMotion(
         .hitSlop({ left: 0, width: DRAWER_EDGE_WIDTH })
         .activeOffsetX(10)
         .failOffsetY([-12, 12])
+        .onStart(() => {
+          runOnJS(pulled)();
+        })
         .onUpdate((e) => {
           fade.value = 1;
           tx.value = Math.min(0, -W + Math.max(0, e.translationX));
@@ -281,11 +294,11 @@ export function useDrawerMotion(
             });
           }
         }),
-    [W, open, openFromEdge],
+    [W, open, openFromEdge, pulled],
   );
 
   return useMemo(
-    () => ({ tx, fade, width: W, gestureDriven, edgePan }),
+    () => ({ tx, fade, width: W, gestureDriven, edgePan, onPull }),
     [tx, fade, W, edgePan],
   );
 }
@@ -421,7 +434,14 @@ function CommunityDrawerImpl({
   const sidebarRef = useRef(sidebar);
   sidebarRef.current = sidebar;
   const ownMotion = useDrawerMotion(open, onOpenChange);
-  const { tx, fade, width: W, gestureDriven, edgePan } = motion ?? ownMotion;
+  const {
+    tx,
+    fade,
+    width: W,
+    gestureDriven,
+    edgePan,
+    onPull,
+  } = motion ?? ownMotion;
   const reduceMotion = useReduceMotion();
   const {
     manager,
@@ -436,6 +456,20 @@ function CommunityDrawerImpl({
   } = useAdapters();
 
   const [everOpened, setEverOpened] = useState(live);
+  // Drawn ahead of the first open, from what's stored on the phone: the first
+  // edge swipe used to pull out a blank panel, and the first tap paid for
+  // mounting the whole list mid-slide. The network waits for a real open.
+  const [warm, setWarm] = useState(false);
+  onPull.current = () => setWarm(true);
+  useEffect(() => {
+    if (everOpened || sidebarRef.current) return;
+    const timer = setTimeout(
+      () => startTransition(() => setWarm(true)),
+      WARM_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, []);
+  const drawn = everOpened || warm;
   const [switchOpen, setSwitchOpen] = useState(false);
   const [menu, setMenu] = useState<{
     title?: string;
@@ -583,7 +617,11 @@ function CommunityDrawerImpl({
   }, [focusSearchNonce]);
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  const subsState = useSubscriptions({ enabled: everOpened, active: live });
+  const subsState = useSubscriptions({
+    enabled: everOpened,
+    active: live,
+    peek: warm,
+  });
   const { subscriptions, failed, reload: reloadSubs, patch } = subsState;
   const subsById = useMemo(
     () => new Map<string, Community>(subscriptions.map((s) => [s.id, s])),
@@ -604,7 +642,7 @@ function CommunityDrawerImpl({
   const refreshFavorites = useCallback(() => setFavVersion((v) => v + 1), []);
   useEffect(() => subscribeHistory(refreshFavorites), [refreshFavorites]);
   const { data: favs } = useAsync(async () => {
-    if (!everOpened) return { pinned: [], frequent: [], history: [] };
+    if (!drawn) return { pinned: [], frequent: [], history: [] };
     if (subscriptions.length)
       await backfillCommunityNsfw(subscriptions).catch(() => 0);
     const now = Date.now();
@@ -614,7 +652,7 @@ function CommunityDrawerImpl({
     });
     return { ...lists, history: useHistory ? loadHistoryRanking(now) : [] };
   }, [
-    everOpened,
+    drawn,
     open,
     accountVersion,
     favVersion,
@@ -633,9 +671,10 @@ function CommunityDrawerImpl({
   const [multiVersion, setMultiVersion] = useState(0);
   const multisFetchedAt = useRef(0);
   const { data: multis } = useAsync<Multireddit[]>(async () => {
-    if (!everOpened || !onSelectMulti) return [];
+    if (!drawn || !onSelectMulti) return [];
     const r = manager.reddit();
     if (r.account.isGuest || !r.getMultireddits) return [];
+    if (!everOpened) return peekExtras(multisSpec(r.account.id))?.value ?? [];
     multisFetchedAt.current = Date.now();
     try {
       // Disk-cached per account: paints instantly, a stale list refetches in
@@ -646,7 +685,7 @@ function CommunityDrawerImpl({
     } catch {
       return [];
     }
-  }, [everOpened, accountVersion, multiVersion]);
+  }, [drawn, everOpened, accountVersion, multiVersion]);
   const multireddits = multis ?? [];
   useEffect(() => {
     if (
@@ -1427,7 +1466,8 @@ function CommunityDrawerImpl({
           ...f,
         });
       if (subsState.loading) {
-        out.push({ type: "skeleton", key: "skeleton" });
+        // Not while it waits off screen: its pulse would run for nobody.
+        if (everOpened) out.push({ type: "skeleton", key: "skeleton" });
       } else if (subscriptions.length === 0) {
         if (!failed.length)
           out.push({
@@ -1496,6 +1536,7 @@ function CommunityDrawerImpl({
     frequentCollapsed,
     failed,
     subsState.loading,
+    everOpened,
     showChips,
     effectiveOrigin,
   ]);
@@ -2004,7 +2045,7 @@ function CommunityDrawerImpl({
     accounts.length > 1 && activeReddit
       ? `Browsing as u/${activeReddit.username}, plus ${accounts.length - 1} more`
       : accountLine;
-  const showContent = everOpened || live;
+  const showContent = drawn || live;
 
   const tiles: {
     key: string;
