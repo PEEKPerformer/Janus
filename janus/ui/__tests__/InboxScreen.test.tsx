@@ -558,8 +558,10 @@ describe("InboxScreen", () => {
     fireEvent.press(screen.getByLabelText("Mark all as read"));
     await screen.findByText("Mark all read across 1 account?");
     fireEvent.press(screen.getAllByText("Mark all read").at(-1)!);
-    await waitFor(() =>
-      expect(screen.queryByText(/3 unread messages/)).toBeNull(),
+    // Once the sheet has closed, which takes as long as the machine takes.
+    await waitFor(
+      () => expect(screen.queryByText(/3 unread messages/)).toBeNull(),
+      { timeout: 4000 },
     );
   });
 

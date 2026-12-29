@@ -137,7 +137,10 @@ describe("DeepLinkHandler: janus:// links", () => {
     renderHandler(ref, { reddit: { getCommunity } as any });
     await waitFor(() =>
       expect(ref.dispatch).toHaveBeenCalledWith(
-        StackActions.push("Community", { community: pics as any }),
+        // It opens on what the link says; the rest fills in behind it.
+        StackActions.push("Community", {
+          community: expect.objectContaining(pics) as any,
+        }),
       ),
     );
   });
