@@ -4,6 +4,7 @@ import type { JanusId } from "../core/ids";
 import type { Comment, Post } from "../core/model";
 import { Vote } from "../core/vote";
 import {
+  outboxMayHavePosted,
   outboxVersion,
   queuedCommentsFor,
   queuedVoteFor,
@@ -46,7 +47,13 @@ export function withQueuedVote(
 
 /** A row in the thread list: a real comment, or one of your queued replies. */
 export type ThreadRow = VisibleComment & {
-  pending?: { entryId: string; failed: boolean; queuedAt: number };
+  pending?: {
+    entryId: string;
+    failed: boolean;
+    /** It went out, and may be in the thread already. */
+    maybeSent?: boolean;
+    queuedAt: number;
+  };
 };
 
 export const PENDING_PREFIX = "pending:";
@@ -109,6 +116,7 @@ export function withPendingReplies(
     const meta = {
       entryId: entry.id,
       failed: entry.status === "failed",
+      maybeSent: outboxMayHavePosted(entry),
       queuedAt: entry.queuedAt,
     };
     const row = (depth: number): ThreadRow => ({

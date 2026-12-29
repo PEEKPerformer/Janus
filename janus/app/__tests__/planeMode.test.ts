@@ -25,6 +25,7 @@ import {
   listOutbox,
   outboxCount,
   removeOutboxEntry,
+  resendOutboxEntry,
   clearOutbox,
   drainOutbox,
   onOutboxDrained,
@@ -381,8 +382,12 @@ describe("outbox", () => {
     await drainOutbox(adapterForEntity, "auto", 1);
     await drainOutbox(adapterForEntity, "auto", 10 ** 12);
     expect(submitComment).toHaveBeenCalledTimes(1);
-    // …only the user's "Send now".
+    // …nor does "Send now", which is for everything else in there…
     await drainOutbox(adapterForEntity, "manual", 2);
+    expect(submitComment).toHaveBeenCalledTimes(1);
+    // …only asking for this one.
+    resendOutboxEntry(listOutbox()[0].id);
+    await drainOutbox(adapterForEntity, "manual", 3);
     expect(submitComment).toHaveBeenCalledTimes(2);
   });
 

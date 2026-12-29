@@ -317,6 +317,19 @@ export function maybeExpirePack(now: number = Date.now()): boolean {
 export function drainToastMessage(r: DrainResult): string {
   const n = (k: number) => `${k} queued action${k === 1 ? "" : "s"}`;
   if (r.failed === 0) return `Back online — sent ${n(r.sent)}`;
+  if (r.maybeSent) {
+    // Not "didn't send", and nothing retries them.
+    const rest = r.failed - r.maybeSent;
+    return [
+      r.sent > 0 ? `Sent ${r.sent}` : "",
+      r.maybeSent === 1
+        ? "1 reply may have posted"
+        : `${r.maybeSent} replies may have posted`,
+      rest > 0 ? `${rest} didn't send` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
   if (r.sent === 0)
     return `${n(r.failed).replace(/^./, (c) => c.toUpperCase())} didn't send — they'll retry`;
   return `Sent ${r.sent}, ${r.failed} didn't send — they'll retry`;

@@ -74,11 +74,22 @@ export interface OutboxEntry {
   attempts?: number;
   /** An automatic drain leaves a failed entry alone until this time (backoff). */
   retryAt?: number;
+  /** A reply that went out and may be up (read it with {@link outboxMayHavePosted}). */
+  maybeSent?: boolean;
+}
+
+/**
+ * Did this reply go out, and may it be up? No drain sends it again, "Send
+ * now" included: only {@link resendOutboxEntry}, once the user has looked.
+ * Entries from 0.7.17 say so in their error alone.
+ */
+export function outboxMayHavePosted(e: OutboxEntry): boolean {
+  return e.maybeSent ?? /it may have posted/i.test(e.error ?? "");
 }
 
 /**
  * Automatic retries per entry before it waits for the user ("Send now" in
- * Plane Mode retries everything). A vote on a deleted post fails forever —
+ * Plane Mode retries it). A vote on a deleted post fails forever —
  * without a cap it retried (and toasted) on every return to the feed.
  */
 export const MAX_AUTO_ATTEMPTS = 5;
@@ -93,11 +104,15 @@ export function outboxBackoffMs(attempts: number): number {
   );
 }
 
+/** Has a failed entry any automatic retries left? */
+export function outboxRetries(e: OutboxEntry): boolean {
+  return !outboxMayHavePosted(e) && (e.attempts ?? 0) < MAX_AUTO_ATTEMPTS;
+}
+
 /** Will an automatic drain try this entry at `now`? */
 export function autoRetryDue(e: OutboxEntry, now: number): boolean {
   if (e.status !== "failed") return true;
-  if ((e.attempts ?? 0) >= MAX_AUTO_ATTEMPTS) return false;
-  return (e.retryAt ?? 0) <= now;
+  return outboxRetries(e) && (e.retryAt ?? 0) <= now;
 }
 
 function load(): OutboxEntry[] {
@@ -141,6 +156,8 @@ export interface DrainResult {
   failed: number;
   /** Of `failed`, entries that hadn't failed before this drain. */
   newlyFailed?: number;
+  /** Of `failed`, replies that may have posted all the same. */
+  maybeSent?: number;
   /** Entries left waiting for another account (not attempted). */
   held?: number;
   /** "auto" = a reconnect/focus drain; "manual" = the user tapped Send now. */
@@ -375,6 +392,23 @@ export function removeOutboxEntry(id: string): void {
   save(load().filter((e) => e.id !== id));
 }
 
+/** The user looked, and the reply isn't up: the next drain sends it again. */
+export function resendOutboxEntry(id: string): void {
+  save(
+    load().map((e) =>
+      e.id === id
+        ? {
+            id: e.id,
+            action: e.action,
+            ...(e.account ? { account: e.account } : {}),
+            queuedAt: e.queuedAt,
+            status: "queued",
+          }
+        : e,
+    ),
+  );
+}
+
 export function clearOutbox(): void {
   save([]);
 }
@@ -386,7 +420,8 @@ let draining = false;
  * Successes are removed; failures stay marked "failed" (with the message).
  * An AUTOMATIC drain retries a failed entry only after its backoff, and gives
  * up after {@link MAX_AUTO_ATTEMPTS} server-side failures (it stays in the
- * outbox for the user); a MANUAL drain retries everything now. Connectivity
+ * outbox for the user); a MANUAL drain retries everything now. Neither sends
+ * a reply that may have posted ({@link outboxMayHavePosted}). Connectivity
  * failures neither back off nor use up attempts. Re-entrant calls no-op so
  * a flappy connection can't double-send. An entry queued as an account the
  * owning adapter isn't signed in as right now is skipped (held), untouched.
@@ -405,8 +440,10 @@ export async function drainOutbox(
     let sent = 0;
     let failed = 0;
     let newlyFailed = 0;
+    let maybeSent = 0;
     let held = 0;
     for (const entry of listOutbox()) {
+      if (outboxMayHavePosted(entry)) continue;
       if (trigger === "auto" && !autoRetryDue(entry, now)) continue;
       const routeId =
         entry.action.kind === "vote"
@@ -469,9 +506,9 @@ export async function drainOutbox(
         const i = entries.findIndex((x) => x.id === entry.id);
         if (i >= 0) {
           // A comment that got no answer in time, or a server error, may
-          // have posted: no automatic drain sends it again, only the user's
-          // "Send now". That goes for a 5xx that names a reason too: a look
-          // at the thread costs less than the same comment twice.
+          // have posted: no drain sends it again until the user has looked.
+          // That goes for a 5xx that names a reason too: a look at the
+          // thread costs less than the same comment twice.
           const mayHavePosted =
             entry.action.kind === "comment" &&
             (sendMayHaveLanded(e) || serverFailedAfterSend(e));
@@ -494,8 +531,10 @@ export async function drainOutbox(
             retryAt: unreachable
               ? entries[i].retryAt
               : now + outboxBackoffMs(attempts),
+            ...(mayHavePosted ? { maybeSent: true } : {}),
           };
           save(entries);
+          if (mayHavePosted) maybeSent++;
         }
         if (entry.status !== "failed") newlyFailed++;
         failed++;
@@ -505,7 +544,7 @@ export async function drainOutbox(
     if (news || (trigger === "manual" && failed > 0))
       for (const l of [...drainListeners]) {
         try {
-          l({ sent, failed, newlyFailed, held, trigger });
+          l({ sent, failed, newlyFailed, maybeSent, held, trigger });
         } catch {
           /* a listener's problem, not the drain's */
         }

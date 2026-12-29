@@ -38,7 +38,12 @@ import { useAdapters } from "../AdapterContext";
 import { usePushCommunity } from "../communityNav";
 import { useAsync, useOffline } from "../hooks";
 import { getPackManifest, getPackedItem } from "../../app/offlinePack";
-import { onOutboxCommentSent, queuedVoteFor } from "../../app/outbox";
+import {
+  drainOutbox,
+  onOutboxCommentSent,
+  queuedVoteFor,
+} from "../../app/outbox";
+import { askMaybePosted } from "../askMaybePosted";
 import {
   useOutboxVersion,
   usePendingReplies,
@@ -257,6 +262,17 @@ export function PostScreen({ route, navigation }: Props) {
   const rows = useMemo<ThreadRow[]>(
     () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
     [thread.visible, pendingReplies, thread.byId],
+  );
+  const askPending = useCallback(
+    (entryId: string) => {
+      const entry = pendingReplies.find((p) => p.entry.id === entryId)?.entry;
+      if (entry)
+        askMaybePosted(
+          entry,
+          () => void drainOutbox(adapterForEntity, "manual"),
+        );
+    },
+    [pendingReplies, adapterForEntity],
   );
   const { addPosted } = thread;
   useEffect(
@@ -833,6 +849,7 @@ export function PostScreen({ route, navigation }: Props) {
           <PendingCommentRow
             row={item}
             colorfulRails={rowConfig.colorfulRails}
+            onAsk={askPending}
           />
         );
       if (item.loadMore)
@@ -915,6 +932,7 @@ export function PostScreen({ route, navigation }: Props) {
       revealed,
       a11yFocus,
       outboxV,
+      askPending,
       mutedOf,
     ],
   );

@@ -6,14 +6,21 @@ import { ListRow } from "../../components/ListRow";
 import { IconButton } from "../../components/IconButton";
 import { outboxSubtitle, outboxTitle } from "../../planeCopy";
 import { getPackedPost } from "../../../app/offlinePack";
-import { outboxEntryHeld, type OutboxEntry } from "../../../app/outbox";
+import {
+  outboxEntryHeld,
+  outboxMayHavePosted,
+  outboxRetries,
+  type OutboxEntry,
+} from "../../../app/outbox";
+import { askMaybePosted } from "../../askMaybePosted";
 import { discardOutboxEntry } from "../../../app/viewerPosts";
 import { useOptionalAdapters } from "../../AdapterContext";
 
 /**
  * Votes and replies made offline, waiting to send. Each row says what it is
  * and on what, how long it's waited (or why it didn't send), and can be
- * discarded. "Send now" retries everything when online.
+ * discarded. "Send now" retries everything when online, but for a reply that
+ * may have posted: a tap on that one asks what to do with it.
  */
 export function OutboxSection({
   entries,
@@ -27,22 +34,29 @@ export function OutboxSection({
   const t = useTheme();
   const activeIds = (useOptionalAdapters()?.accounts ?? []).map((a) => a.id);
   if (entries.length === 0) return null;
-  const failed = entries.filter((e) => e.status === "failed").length;
-  const held = entries.filter((e) => outboxEntryHeld(e, activeIds)).length;
+  const sendable = entries.filter((e) => !outboxMayHavePosted(e));
+  const failed = sendable.filter((e) => e.status === "failed");
+  const held = sendable.filter((e) => outboxEntryHeld(e, activeIds)).length;
   return (
     <SettingsGroup
       header={`Waiting to send (${entries.length})`}
       headerAction={
-        offline ? undefined : { label: "Send now", onPress: onSendNow }
+        offline || sendable.length === 0
+          ? undefined
+          : { label: "Send now", onPress: onSendNow }
       }
       footer={
-        offline
-          ? "Sends automatically when you're back online."
-          : failed > 0
-            ? "Some didn't send. They retry each time you're online — or discard them."
-            : held > 0
-              ? "Actions queued as another account only send as that account — switch to it to send them, or discard them."
-              : undefined
+        sendable.length === 0
+          ? undefined
+          : offline
+            ? "Sends automatically when you're back online."
+            : failed.length > 0
+              ? failed.some(outboxRetries)
+                ? "Some didn't send. They retry each time you're online — or discard them."
+                : "Some didn't send. Send them now, or discard them."
+              : held > 0
+                ? "Actions queued as another account only send as that account — switch to it to send them, or discard them."
+                : undefined
       }
       testID="pack-outbox"
     >
@@ -68,7 +82,18 @@ export function OutboxSection({
                 : "arrow-up-circle-outline"
               : "chatbubble-ellipses-outline"
           }
-          iconTint={entry.status === "failed" ? t.colors.danger : undefined}
+          iconTint={
+            outboxMayHavePosted(entry)
+              ? t.colors.warning
+              : entry.status === "failed"
+                ? t.colors.danger
+                : undefined
+          }
+          onPress={
+            outboxMayHavePosted(entry)
+              ? () => askMaybePosted(entry, onSendNow)
+              : undefined
+          }
           accessory={
             <IconButton
               icon="close-circle"

@@ -5,6 +5,7 @@ import {
   enqueueVote,
   enqueueComment,
   listOutbox,
+  MAX_AUTO_ATTEMPTS,
   onOutboxDrained,
   subscribeOutbox,
 } from "../../app/outbox";
@@ -74,6 +75,7 @@ describe("outbox: live updates and the reconnect sync summary", () => {
       sent: 1,
       failed: 1,
       newlyFailed: 1,
+      maybeSent: 0,
       held: 0,
       trigger: "auto",
     });
@@ -86,6 +88,7 @@ describe("outbox: live updates and the reconnect sync summary", () => {
       sent: 1,
       failed: 0,
       newlyFailed: 0,
+      maybeSent: 0,
       held: 0,
       trigger: "manual",
     });
@@ -264,6 +267,56 @@ describe("plane copy", () => {
         now,
       ),
     ).toBe("Didn't send (403) — retries when you're online");
+    // Out of automatic retries: it no longer says so.
+    expect(
+      outboxSubtitle(
+        {
+          ...vote("x"),
+          status: "failed" as const,
+          error: "403",
+          attempts: MAX_AUTO_ATTEMPTS,
+        },
+        now,
+      ),
+    ).toBe("Didn't send (403)");
+  });
+
+  it("a reply that may have posted isn't called unsent, nor retrying", () => {
+    const reply = {
+      id: "c",
+      action: {
+        kind: "comment" as const,
+        postId: "p",
+        parentId: "p",
+        markdown: "hi",
+        postTitle: "T",
+      },
+      queuedAt: now - HOUR,
+      status: "failed" as const,
+      attempts: MAX_AUTO_ATTEMPTS,
+    };
+    const says =
+      "May have posted — check the thread, then discard or send again";
+    expect(outboxSubtitle({ ...reply, maybeSent: true }, now)).toBe(says);
+    // One 0.7.17 left behind, with only its error to tell.
+    expect(
+      outboxSubtitle(
+        {
+          ...reply,
+          error:
+            "No answer in time — it may have posted. Check the thread before you send it again.",
+        },
+        now,
+      ),
+    ).toBe(says);
+    expect(
+      drainToastMessage({
+        sent: 2,
+        failed: 2,
+        maybeSent: 1,
+        trigger: "auto",
+      }),
+    ).toBe("Sent 2, 1 reply may have posted, 1 didn't send");
   });
 
   it("packed rows say what's missing", () => {
