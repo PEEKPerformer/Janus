@@ -1,8 +1,9 @@
 import type { AccountRef } from "../../../core/adapter";
+import { NetworkError } from "../../../core/errors";
 import type { JanusId } from "../../../core/ids";
 import type { Post } from "../../../core/model";
 import { preflight } from "../routeMarks";
-import type { RedditTransport } from "../transport";
+import { isTimeoutError, type RedditTransport } from "../transport";
 import { assertMutationOk } from "./classify";
 import { GqlClient } from "./client";
 import {
@@ -114,7 +115,16 @@ export function createGqlRuntime(deps: GqlRuntimeDeps): GqlRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     if (deps.account().isGuest) throw preflight(new GqlAuthError(op));
-    const token = await client.tokens.get(transport, { signal });
+    const token = await client.tokens
+      .get(transport, { signal })
+      .catch((e: unknown) => {
+        // The token's request got no answer in time. The write itself hadn't
+        // gone out: another route may send it, and nobody should hear that
+        // it may have landed (app/outbox.ts), as a timeout says.
+        throw isTimeoutError(e)
+          ? preflight(new NetworkError("Network request failed"))
+          : e;
+      });
     const claims = tokenClaims(token.value);
     if (!claims || claims.sub === "loid")
       throw preflight(

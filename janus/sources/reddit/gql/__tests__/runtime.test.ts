@@ -3,12 +3,14 @@ import {
   NotAuthenticatedError,
   NotFoundError,
   SessionSwitchError,
+  isConnectivityError,
 } from "../../../../core/errors";
 import type { Post } from "../../../../core/model";
 import { REDDIT_INSTANCE, rid } from "../../mappers/shared";
 import { isFinal, isPreflight } from "../../routeMarks";
 import {
   RedditTransport,
+  isTimeoutError,
   type HttpRequest,
   type HttpResponse,
 } from "../../transport";
@@ -259,6 +261,28 @@ describe("ctx.mutate: the signed-in check", () => {
     const [call] = r.gqlCalls();
     expect(JSON.parse(call.req.body!).variables).toEqual(saved);
     expect(call.req.headers.Authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("a token that never came is nothing sent, not a write that may have landed", async () => {
+    const t = new RedditTransport({
+      userAgent: "test-ua",
+      delay: async () => {},
+      fetchImpl: async () => {
+        throw new TypeError("Network request timed out");
+      },
+    });
+    const { runtime } = fakeRuntime({
+      account: ME,
+      jar: { reddit_session: SESSION },
+    });
+    const e = await runtime
+      .ctx(t, ctxOptions("write:comment"))
+      .mutate("CreateComment", { input: {} })
+      .catch((x) => x);
+    // The next route may send it, and with none left it reads as offline.
+    expect(isPreflight(e)).toBe(true);
+    expect(isConnectivityError(e)).toBe(true);
+    expect(isTimeoutError(e)).toBe(false);
   });
 
   it("a logout between the check and the send: nothing goes out (the race harness)", async () => {

@@ -2581,7 +2581,7 @@ export class RedditAdapter implements SourceAdapter {
               });
               const postId = (out.post as { id?: string } | undefined)?.id;
               if (!postId)
-                throw new NotFoundError("Reddit didn't return the new post.");
+                throw new ParseError("Reddit didn't return the new post.");
               return postId;
             }
           : undefined,
@@ -2594,8 +2594,9 @@ export class RedditAdapter implements SourceAdapter {
         );
       throw e;
     });
+    // No error and no post: it may well be up, and the user is told so.
     if (!fullname && kind !== "image")
-      throw new NotFoundError("Reddit didn't return the new post.");
+      throw new ParseError("Reddit didn't return the new post.");
     const post = fullname
       ? await this.readBackPost(rid("post", fullname))
       : await this.awaitImageSubmission(sr, input.title, before, !!body);
@@ -2728,8 +2729,9 @@ export class RedditAdapter implements SourceAdapter {
           );
         }
         const thing = res?.json?.data?.things?.[0];
+        // No error and no comment: it may well be up (outbox.ts).
         if (!thing || thing.kind !== "t1")
-          throw new NotFoundError("Reddit didn't return the new comment.");
+          throw new ParseError("Reddit didn't return the new comment.");
         return mapPostedComment(thing.data, {
           postId: input.postId,
           parentId: parseId(input.parentId).nativeId.startsWith("t1_")

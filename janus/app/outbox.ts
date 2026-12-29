@@ -3,7 +3,12 @@ import { parseId, type JanusId, type SourceKind } from "../core/ids";
 import type { SourceAdapter } from "../core/adapter";
 import type { Vote } from "../core/vote";
 import type { Comment } from "../core/model";
-import { isConnectivityError, NetworkError } from "../core/errors";
+import { isConnectivityError, NetworkError, ParseError } from "../core/errors";
+import {
+  isPreflight,
+  isRedirected,
+  isRefused,
+} from "../sources/reddit/routeMarks";
 
 /**
  * The offline outbox — interact on the plane, send on landing. Two tiers,
@@ -354,10 +359,14 @@ export function sendMayHaveLanded(e: unknown): boolean {
 }
 
 /**
- * A server error after the request went out: the write may have landed all
- * the same (Reddit's backend timing out behind its app API reads as a 504).
+ * A server error after the request went out, or an answer that can't be
+ * read: the write may have landed all the same (Reddit's backend timing out
+ * behind its app API reads as a 504). An answer that says the request never
+ * ran (a login wall, a retired app query) isn't one of these.
  */
 export function serverFailedAfterSend(e: unknown): boolean {
+  if (e instanceof ParseError)
+    return !isPreflight(e) && !isRefused(e) && !isRedirected(e);
   return e instanceof NetworkError && (e.status ?? 0) >= 500;
 }
 
