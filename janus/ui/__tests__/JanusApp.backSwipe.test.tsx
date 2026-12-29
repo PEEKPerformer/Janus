@@ -51,7 +51,7 @@ import { JanusRoot } from "../JanusApp";
  */
 function backFromAnywhere(): string {
   const told = screen.UNSAFE_root.findAll(
-    (n) => "fullScreenSwipeEnabled" in n.props,
+    (n: any) => "fullScreenSwipeEnabled" in n.props,
   );
   return told[told.length - 1].props.fullScreenSwipeEnabled;
 }
