@@ -3338,7 +3338,8 @@ export class RedditAdapter implements SourceAdapter {
     }
     if (!found) return null;
     if (found.startsWith("/")) found = `${BASE}${found}`;
-    this.shareLinks.set(url, found);
+    // "Today's thread" is another thread tomorrow.
+    if (!/\/about\/sticky\b/.test(url)) this.shareLinks.set(url, found);
     return found;
   }
 

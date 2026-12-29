@@ -9,7 +9,7 @@ export type DeepLinkTarget =
       kind: "community";
       source: "reddit";
       name: string;
-      /** The link is to its rules or sidebar (`/about/…`), not its feed. */
+      /** The link is to its rules or sidebar (`/about/rules`), not its feed. */
       about?: boolean;
     }
   | {
@@ -31,8 +31,9 @@ export type DeepLinkTarget =
   /** Lemmy comment links don't name their post: it has to be looked up. */
   | { kind: "comment"; source: "lemmy"; instance: string; commentId: string }
   /**
-   * `/r/<sub>/s/<id>`, what Reddit's own Share button makes. Only Reddit
-   * knows which post (or comment) it stands for.
+   * `/r/<sub>/s/<id>` or `/u/<name>/s/<id>`, what Reddit's own Share button
+   * makes, and `/r/<sub>/about/sticky`, a sidebar's "Daily thread". Only
+   * Reddit knows which post (or comment) they stand for.
    */
   | { kind: "share"; source: "reddit"; url: string }
   | { kind: "wiki"; source: "reddit"; community: string; page?: string }
@@ -78,6 +79,12 @@ function redditPost(
   };
 }
 
+const shareLink = (path: string): DeepLinkTarget => ({
+  kind: "share",
+  source: "reddit",
+  url: `https://www.reddit.com/${path}`,
+});
+
 function parseRedditUrl(
   segments: string[],
   query: string,
@@ -90,12 +97,9 @@ function parseRedditUrl(
     const profile = /^u_(.+)$/i.exec(name)?.[1];
     // Without an id it's a list of comments: the community (or person) it is.
     if (view === "comments" && rest[0]) return redditPost(rest, name);
-    if (view === "s" && rest[0])
-      return {
-        kind: "share",
-        source: "reddit",
-        url: `https://www.reddit.com/r/${name}/s/${rest[0]}`,
-      };
+    if (view === "s" && rest[0]) return shareLink(`r/${name}/s/${rest[0]}`);
+    if (view === "about" && rest[0] === "sticky")
+      return shareLink(`r/${name}/about/sticky${query ? `?${query}` : ""}`);
     if (profile) return { kind: "user", source: "reddit", name: profile };
     if (view === "wiki" || view === "w")
       return {
@@ -119,11 +123,14 @@ function parseRedditUrl(
       kind: "community",
       source: "reddit",
       name,
-      ...(view === "about" ? { about: true } : null),
+      ...(view === "about" && /^(?:rules|sidebar)?$/.test(rest[0] ?? "")
+        ? { about: true }
+        : null),
     };
   }
   if ((head === "u" || head === "user") && name && name !== "me") {
     if (view === "comments" && rest[0]) return redditPost(rest);
+    if (view === "s" && rest[0]) return shareLink(`u/${name}/s/${rest[0]}`);
     // A custom feed, not a person.
     if (view === "m") return null;
     return { kind: "user", source: "reddit", name };

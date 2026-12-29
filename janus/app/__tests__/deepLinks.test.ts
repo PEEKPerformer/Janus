@@ -103,6 +103,35 @@ describe("parseShareUrl — Reddit", () => {
       });
   });
 
+  it("follows the other addresses that only stand for a post", () => {
+    for (const [url, share] of [
+      ["https://www.reddit.com/u/spez/s/Ab12Cd?utm=x", "u/spez/s/Ab12Cd"],
+      ["https://www.reddit.com/user/spez/s/Ab12Cd", "u/spez/s/Ab12Cd"],
+      [
+        "https://old.reddit.com/r/nba/about/sticky?num=1",
+        "r/nba/about/sticky?num=1",
+      ],
+      ["https://www.reddit.com/r/nba/about/sticky", "r/nba/about/sticky"],
+    ])
+      expect(parseShareUrl(url)).toEqual({
+        kind: "share",
+        source: "reddit",
+        url: `https://www.reddit.com/${share}`,
+      });
+  });
+
+  it("only the rules and the sidebar are the About screen", () => {
+    const about = (path: string) =>
+      parseShareUrl(`https://www.reddit.com/r/nba/${path}`);
+    for (const path of ["about", "about/", "about/rules/", "about/sidebar"])
+      expect(about(path)).toMatchObject({ name: "nba", about: true });
+    expect(about("about/moderators")).toEqual({
+      kind: "community",
+      source: "reddit",
+      name: "nba",
+    });
+  });
+
   it("a list of comments, with no post in it, is whose it is", () => {
     for (const url of [
       "https://www.reddit.com/user/spez/comments/",

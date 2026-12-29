@@ -38,6 +38,14 @@ describe("resolveShareLink", () => {
     expect(calls).toEqual([`HEAD ${SHARE}`]);
   });
 
+  it("asks again for a sticky, which moves on to the next one", async () => {
+    const { adapter, calls } = adapterWith(() => ({ url: THREAD }));
+    const sticky = "https://www.reddit.com/r/aww/about/sticky?num=1";
+    await expect(adapter.resolveShareLink(sticky)).resolves.toBe(THREAD);
+    await adapter.resolveShareLink(sticky);
+    expect(calls).toHaveLength(2);
+  });
+
   it("a refused HEAD falls back to the page's canonical address", async () => {
     const { adapter, calls } = adapterWith((method) =>
       method === "HEAD"
