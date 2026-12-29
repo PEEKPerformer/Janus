@@ -146,16 +146,22 @@ export function useSubscriptions({
 
   // Optimistic follow/unfollow overlay. Entries outlive a refetch for a short
   // while (Reddit's subscription listing can lag a just-made change), then
-  // lapse so the server's list is the truth again.
+  // lapse so the server's list is the truth again. Keyed like `failed`: what
+  // one account followed isn't followed by the next.
   const [overlay, setOverlay] = useState<{
+    key: string | null;
     removed: ReadonlyMap<string, number>;
     added: ReadonlyMap<string, { c: Community; ts: number }>;
-  }>({ removed: new Map(), added: new Map() });
+  }>({ key: null, removed: new Map(), added: new Map() });
+  const currentKey = useRef(storedKey);
+  currentKey.current = storedKey;
 
   const patch = useCallback((change: SubscriptionChange) => {
+    const key = currentKey.current;
     setOverlay((prev) => {
-      const removed = new Map(prev.removed);
-      const added = new Map(prev.added);
+      const mine = prev.key === key;
+      const removed = new Map(mine ? prev.removed : undefined);
+      const added = new Map(mine ? prev.added : undefined);
       const now = Date.now();
       if (change.subscribed) {
         removed.delete(change.communityId);
@@ -165,7 +171,7 @@ export function useSubscriptions({
         removed.set(change.communityId, now);
         added.delete(change.communityId);
       }
-      return { removed, added };
+      return { key, removed, added };
     });
   }, []);
 
@@ -186,6 +192,7 @@ export function useSubscriptions({
 
   const subscriptions = useMemo(() => {
     const base = (cacheKey ? state.data : stored) ?? [];
+    if (overlay.key !== storedKey) return base;
     if (overlay.removed.size === 0 && overlay.added.size === 0) return base;
     const now = Date.now();
     const live = (ts: number) => now - ts < OVERLAY_TTL_MS;
@@ -196,7 +203,7 @@ export function useSubscriptions({
       const ts = overlay.removed.get(c.id);
       return ts === undefined || !live(ts);
     });
-  }, [cacheKey, state.data, stored, overlay]);
+  }, [cacheKey, storedKey, state.data, stored, overlay]);
 
   return {
     subscriptions,

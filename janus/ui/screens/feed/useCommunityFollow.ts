@@ -36,7 +36,7 @@ export function useCommunityFollow(
     const now = community ? subscriptionOf(community) : "none";
     // Pending = you asked and the other instance hasn't confirmed yet.
     setFollowing(now === "subscribed" || now === "pending");
-  }, [community?.id, community?.subscription]);
+  }, [community?.id, community?.subscription, communityAdapter?.account.id]);
   useEffect(
     () =>
       onSubscriptionChanged((change) => {

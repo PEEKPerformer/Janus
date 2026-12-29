@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isOffline } from "../../../app/offline";
 import type { CommunityVisit } from "../../../app/communityAffinity";
@@ -66,6 +66,19 @@ export function useFeedSelection({
   useEffect(() => {
     if (routeCommunity) recordVisit(routeCommunity);
   }, []);
+  // Whether you follow it was the last account's answer: once you've switched,
+  // it's unknown again, and looked up below like any snapshot.
+  const viewer = community ? adapterForEntity(community).account.id : null;
+  const readAs = useRef({ id: community?.id, viewer });
+  useEffect(() => {
+    const last = readAs.current;
+    readAs.current = { id: community?.id, viewer };
+    if (community && last.id === community.id && last.viewer !== viewer)
+      setCommunity({
+        ...community,
+        subscription: undefined,
+      } as unknown as Community);
+  }, [community?.id, viewer]);
   const offline = useOffline();
   const snapshotId =
     community && isCommunitySnapshot(community) ? community.id : null;
@@ -84,7 +97,7 @@ export function useFeedSelection({
     return () => {
       alive = false;
     };
-  }, [snapshotId, offline]);
+  }, [snapshotId, viewer, offline]);
   const [multi, setMulti] = useState<Multireddit | null>(null);
   const [picked, setGroup] = useState<FeedGroup | null>(null);
   // As it's stored now: back from its editor, the feed shows the communities
