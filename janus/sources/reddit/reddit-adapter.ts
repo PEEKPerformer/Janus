@@ -83,6 +83,7 @@ import {
   rkey,
   richText,
   communityRef,
+  communityRoute,
   subredditIcon,
 } from "./mappers/shared";
 import { decode as decodeEntities } from "html-entities";
@@ -2331,7 +2332,25 @@ export class RedditAdapter implements SourceAdapter {
     });
     // The session's cached community still has the old subscription.
     if (g) dropSubredditInfo(this.gqlCtx("community"), name);
-    const community = await this.getCommunity(id);
+    // The change is made whatever becomes of this read (a private community
+    // just left, a followed profile): a failed one is never "couldn't join".
+    const community = await this.getCommunity(id).catch(
+      (): Community => ({
+        id,
+        dedupKey: rkey(name),
+        source: "reddit",
+        instance: REDDIT_INSTANCE,
+        name,
+        handle: `r/${name}`,
+        subscriberCount: 0,
+        subscription: subscribed ? "subscribed" : "none",
+        isNSFW: false,
+        isModerator: false,
+        postingRestrictedToMods: false,
+        permalinkRoute: communityRoute(name),
+        ext: { source: "reddit" },
+      }),
+    );
     // Reddit's own lists lag behind a change made through the app API, so
     // the community read back may not show it yet: the write's answer wins.
     if (!state) return community;

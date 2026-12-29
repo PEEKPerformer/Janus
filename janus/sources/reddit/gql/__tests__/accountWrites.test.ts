@@ -185,6 +185,67 @@ describe("gqlSubscribe", () => {
     ).toBe(true);
   });
 
+  it("goes by the ok alone when no payload comes with it, as Hydra does", async () => {
+    for (const extra of [{}, { payloads: null }, { payloads: [] }])
+      expect(
+        await gqlSubscribe(
+          signedIn(ok("updateSubredditSubscriptions", extra)),
+          "pics",
+          true,
+        ),
+      ).toEqual({ subscribed: true });
+  });
+
+  it("leaves a community that has been banned or made private since", async () => {
+    const ctx = signedIn(answer("NONE"), "SubredditInfoByName-banned");
+    expect(await gqlSubscribe(ctx, "fatpeoplehate", false)).toEqual({
+      subscribed: false,
+    });
+    expect(ctx.calls[1].vars.input.inputs).toEqual([
+      { subredditId: "t5_2x9xz", subscribeState: "NONE" },
+    ]);
+  });
+
+  it("follows and unfollows a profile by its account's t2 id", async () => {
+    const ctx = fakeGqlCtx({
+      responses: {
+        UserProfile: "UserProfile-spez",
+        UpdateProfileFollowState: ok("updateProfileFollowState"),
+      },
+      account: "me",
+    });
+    expect(await gqlSubscribe(ctx, "u_spez", true)).toEqual({
+      subscribed: true,
+    });
+    expect(await gqlSubscribe(ctx, "u_spez", false)).toEqual({
+      subscribed: false,
+    });
+    expect(ctx.calls.slice(1)).toEqual([
+      {
+        op: "UpdateProfileFollowState",
+        vars: { input: { accountId: "t2_1w72", state: "FOLLOWED" } },
+      },
+      {
+        op: "UpdateProfileFollowState",
+        vars: { input: { accountId: "t2_1w72", state: "NONE" } },
+      },
+    ]);
+  });
+
+  it("lets the classic API try a name it has no id for", async () => {
+    const gone = signedIn(answer(), "SubredditInfoByName-nonexistent");
+    expect(
+      isRefused(await gqlSubscribe(gone, "x", false).catch((x) => x)),
+    ).toBe(true);
+    const suspended = fakeGqlCtx({
+      responses: { UserProfile: "UserProfile-suspended" },
+      account: "me",
+    });
+    expect(
+      isRefused(await gqlSubscribe(suspended, "u_x", false).catch((x) => x)),
+    ).toBe(true);
+  });
+
   it("sends no write for a community that can't be joined", async () => {
     for (const [info, error] of [
       ["SubredditInfoByName-nonexistent", NotFoundError],
@@ -361,6 +422,43 @@ describe("gqlAddToMulti", () => {
         },
       })),
     );
+  });
+
+  it("adds a user's profile by the profile's own t5 id", async () => {
+    const profile = (info: object | null): FakeResponse => ({
+      body: { data: { redditorInfoByName: { profileInfo: info } } },
+    });
+    const add = async (info: object | null) => {
+      const ctx = fakeGqlCtx({
+        responses: {
+          ...wouldBe,
+          GetProfilePostFlairTemplates: profile(info),
+        },
+        account: "me",
+      });
+      const e = await gqlAddToMulti(ctx, "user/me/m/news", "u_spez").catch(
+        (x) => x,
+      );
+      return { e, calls: ctx.calls };
+    };
+    expect((await add({ id: "t5_6l4z3" })).calls).toEqual([
+      {
+        op: "GetProfilePostFlairTemplates",
+        vars: { username: "spez", range: "ALL" },
+      },
+      {
+        op: "AddSubredditsToMultireddit",
+        vars: {
+          input: {
+            multiLabel: "/user/me/m/news/",
+            subredditIds: ["t5_6l4z3"],
+          },
+        },
+      },
+    ]);
+    const none = await add(null);
+    expect(none.e).toBeInstanceOf(NotFoundError);
+    expect(none.calls).toHaveLength(1);
   });
 
   it("passes on Reddit's 'Invalid ID(s)' as its final answer", async () => {

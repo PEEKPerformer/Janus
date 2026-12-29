@@ -13,6 +13,15 @@ export const USER_OPS = {
     root: "redditorInfoByName",
     onNullRoot: "empty",
   },
+  // Asked only for a profile's t5 id, which UserProfile leaves out: the
+  // cheapest of the app's queries that has it (Hydra's Multireddit.ts).
+  GetProfilePostFlairTemplates: {
+    hash: "2802ebddb0635b51e36e2b6e49002f184e78df0fd5c433105a0070859d71c239",
+    kind: "query",
+    auth: "any",
+    root: "redditorInfoByName",
+    onNullRoot: "not_found",
+  },
   SubmittedPostsFeedSdui: {
     hash: "d973adb1955e30c12e200bd2dbe843172276aebbae0ff1a8dda76f0ad19a0605",
     kind: "query",
