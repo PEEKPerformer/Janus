@@ -31,6 +31,7 @@ import { GatedCommunityView } from "./GatedCommunityView";
 import { ConnectivityEmptyView } from "./ConnectivityEmptyView";
 import { isFeedConnectivityError } from "../../feedFailures";
 import { connectivityEmptyCopy } from "../../../app/firstRunFeed";
+import { FilteredEmptyView, type HiddenPosts } from "./FilteredEmptyView";
 import { NewPostsPill } from "./NewPostsPill";
 import { useScrollOdometer, useViewableCounter } from "../../useScrollOdometer";
 import { notePostsSeen } from "../../../app/usageStats";
@@ -94,6 +95,8 @@ export interface FeedBodyProps {
     label: string;
     unmute: (ids: JanusId[], label: string) => void;
   };
+  /** Posts loaded but a filter hid them all: why, and the way out. */
+  hidden?: HiddenPosts;
   /**
    * The page-1 cache's swap gate: how far the list is scrolled, and whether
    * the grid was touched (see useFeedSwapGate).
@@ -128,6 +131,7 @@ export function FeedBody({
   gallery,
   rows,
   muted,
+  hidden,
   engagement,
 }: FeedBodyProps): React.ReactElement {
   // A29: the skeleton turning into posts is silent for VoiceOver — say how
@@ -140,6 +144,22 @@ export function FeedBody({
     if (!was || feed.loading || loadedCount === 0) return;
     announce(`${loadedCount} ${loadedCount === 1 ? "post" : "posts"} loaded`);
   }, [feed.loading, loadedCount]);
+
+  // Every loaded post is hidden: look a few pages further before saying so.
+  // The list can't do it — FlashList never fires onEndReached for a list that
+  // mounted empty — and useFeed's guard bounds the run (Reddit 429s). A muted
+  // community has nothing to find.
+  const isMuted = muted.ids.length > 0 && !!community;
+  const allHidden = !!hidden?.by && !isMuted;
+  const searching =
+    allHidden && !feed.atEnd && !feed.morePaused && !feed.loadMoreError;
+  const idle = !feed.loading && !feed.loadingMore && !feed.refreshing;
+  const { items, loadMore } = feed;
+  useEffect(() => {
+    if (searching && idle) loadMore();
+    // `items`: a page that loads and lands within one render never shows as
+    // "not idle", but it always makes a new list.
+  }, [searching, idle, items, loadMore]);
 
   // A quarantined/gated community returns a warning instead of a feed; the
   // user must accept before we can load it. Opt in, then refetch.
@@ -159,7 +179,9 @@ export function FeedBody({
     }
   };
 
-  if (feed.loading) {
+  // Retrying from the error screen is a refresh with nothing to keep on
+  // screen: the skeleton, not "Nothing here yet".
+  if (feed.loading || (feed.refreshing && feed.items.length === 0)) {
     // G17: the skeleton matches the layout that's about to appear.
     return viewMode === "gallery" ? (
       <ListSkeleton variant="grid" />
@@ -222,6 +244,23 @@ export function FeedBody({
     pending > 0 && feed.applyPending ? (
       <NewPostsPill count={pending} onPress={feed.applyPending} />
     ) : null;
+  // Why the list is empty, when it isn't simply an empty feed.
+  const emptyReason = isMuted ? (
+    <EmptyView
+      icon="eye-off-outline"
+      title={`You muted ${muted.label}`}
+      detail="Its posts are hidden everywhere, including here."
+      action={{
+        label: "Unmute",
+        onPress: () => muted.unmute(muted.ids, community.handle),
+      }}
+    />
+  ) : allHidden && hidden?.by ? (
+    <FilteredEmptyView
+      hidden={{ ...hidden, by: hidden.by }}
+      atEnd={feed.atEnd}
+    />
+  ) : null;
   if (viewMode === "gallery") {
     return (
       <View style={styles.fill} onTouchStart={engagement?.onTouchStart}>
@@ -235,13 +274,14 @@ export function FeedBody({
           onSwitchToList={gallery.onSwitchToList}
           // Its pump effect keys on this identity: pass feed.loadMore itself.
           onEndReached={feed.loadMore}
-          loadingMore={feed.loadingMore}
+          loadingMore={feed.loadingMore || searching}
           atEnd={feed.atEnd}
           showSource={showSource}
           refreshing={feed.refreshing}
           onRefresh={feed.refresh}
           ListHeaderComponent={listHeader}
           ListFooterComponent={footer}
+          emptyComponent={emptyReason}
           contentBottomInset={bottomInset}
         />
         {pill}
@@ -260,21 +300,15 @@ export function FeedBody({
         bottomInset={bottomInset}
         onScroll={engagement?.onScroll}
         emptyComponent={
-          muted.ids.length && community ? (
-            <EmptyView
-              icon="eye-off-outline"
-              title={`You muted ${muted.label}`}
-              detail="Its posts are hidden everywhere, including here."
-              action={{
-                label: "Unmute",
-                onPress: () => muted.unmute(muted.ids, community.handle),
-              }}
-            />
+          searching || (allHidden && !idle) ? (
+            <ListSkeleton count={3} />
           ) : (
-            <EmptyView
-              title="Nothing here yet"
-              detail="This feed has no posts."
-            />
+            (emptyReason ?? (
+              <EmptyView
+                title="Nothing here yet"
+                detail="This feed has no posts."
+              />
+            ))
           )
         }
       />

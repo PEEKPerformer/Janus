@@ -171,6 +171,7 @@ export function GalleryGrid({
   followsReelSession,
   ListHeaderComponent,
   ListFooterComponent,
+  emptyComponent,
   contentBottomInset = 24,
 }: {
   posts: Post[];
@@ -205,6 +206,8 @@ export function GalleryGrid({
   followsReelSession?: (sessionId: string | undefined) => boolean;
   ListHeaderComponent?: React.ComponentType | React.ReactElement | null;
   ListFooterComponent?: React.ComponentType | React.ReactElement | null;
+  /** Replaces "No images in this feed" (e.g. your filters hid every post). */
+  emptyComponent?: React.ReactElement | null;
   contentBottomInset?: number;
 }) {
   const { settings } = useSettings();
@@ -433,17 +436,22 @@ export function GalleryGrid({
     loadingMore || refreshing ? (
       <ListSkeleton variant="grid" />
     ) : (
-      <EmptyView
-        icon="images-outline"
-        title="No images in this feed"
-        detail="Posts here are mostly text and links."
-        action={
-          onSwitchToList
-            ? { label: "Show as list", onPress: onSwitchToList }
-            : undefined
-        }
-      />
+      (emptyComponent ?? (
+        <EmptyView
+          icon="images-outline"
+          title="No images in this feed"
+          detail="Posts here are mostly text and links."
+          action={
+            onSwitchToList
+              ? { label: "Show as list", onPress: onSwitchToList }
+              : undefined
+          }
+        />
+      ))
     );
+  // An empty grid still offers the next page (the sparse-feed pump gives up
+  // after a few); its own copy covers loading and the end of the feed.
+  const showFooter = cells.length > 0 || !(atEnd || loadingMore || refreshing);
 
   return (
     <View style={styles.fill} onLayout={onLayout} testID="gallery-grid">
@@ -493,7 +501,7 @@ export function GalleryGrid({
         maintainVisibleContentPosition={{ disabled: true }}
         ListHeaderComponent={ListHeaderComponent}
         ListEmptyComponent={empty}
-        ListFooterComponent={cells.length ? ListFooterComponent : null}
+        ListFooterComponent={showFooter ? ListFooterComponent : null}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           padding: OUTER,

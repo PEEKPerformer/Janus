@@ -298,6 +298,14 @@ export interface FeedState<T> {
    * Cleared when the next refresh starts. An empty list gets `error` instead.
    */
   refreshError?: Error;
+  /**
+   * The runaway guard stopped a back-to-back run of automatic page loads
+   * (see {@link MAX_AUTO_CHAIN}); more pages exist. {@link loadMoreNow}
+   * carries on.
+   */
+  morePaused?: boolean;
+  /** `loadMore` because the reader asked: starts a fresh automatic run. */
+  loadMoreNow?: () => void;
   /** Showing the disk-cached page 1 (not yet replaced by a fresh fetch). */
   fromCache?: boolean;
   /** A background refetch of page 1 is in flight over the cached page. */
@@ -383,7 +391,8 @@ function readCachedPage<T>(
  * onEndReached because a page added little (a sparse-media gallery or Reel,
  * heavy filters). The 2026-10-14 Reddit 429s followed ~35 such pages in
  * ~35 s. After {@link MAX_AUTO_CHAIN} back-to-back loads the chain stops until
- * the user scrolls again (the next onEndReached after a pause).
+ * the user scrolls again (the next onEndReached after a pause) or asks for
+ * more (`loadMoreNow`): a list too short to scroll never re-fires on its own.
  */
 export const AUTO_CHAIN_GAP_MS = 1000;
 export const MAX_AUTO_CHAIN = 3;
@@ -483,6 +492,7 @@ export function useFeed<T>(
   const [loadMoreError, setLoadMoreError] = useState<Error>();
   const [refreshError, setRefreshError] = useState<Error>();
   const [atEnd, setAtEnd] = useState(false);
+  const [morePaused, setMorePaused] = useState(false);
   const [partialFailures, setPartialFailures] =
     useState<SourceFailure[]>(NO_FAILURES);
   const [fromCache, setFromCache] = useState(!!boot);
@@ -527,6 +537,9 @@ export function useFeed<T>(
     genRef.current++;
     inFlight.current = false;
     extraPages.current = 0;
+    moreChain.current = 0;
+    lastMoreEnd.current = -Infinity;
+    setMorePaused(false);
     cursorRef.current = page.nextCursor;
     atEndRef.current = page.nextCursor === undefined;
     setAtEnd(atEndRef.current);
@@ -573,7 +586,8 @@ export function useFeed<T>(
             : 0;
         if (moreChain.current >= MAX_AUTO_CHAIN) {
           if (waited) setLoadingMore(false);
-          return; // a runaway chain: wait for the reader to scroll again
+          setMorePaused(true);
+          return; // a runaway chain: wait for the reader to scroll or ask
         }
       }
       const gen = genRef.current;
@@ -653,6 +667,7 @@ export function useFeed<T>(
       if (mode === "more") {
         setLoadingMore(true);
         setLoadMoreError(undefined);
+        setMorePaused(false);
       } else {
         setError(undefined);
         setRefreshError(undefined);
@@ -740,6 +755,7 @@ export function useFeed<T>(
       inFlight.current = false;
       moreChain.current = 0;
       lastMoreEnd.current = -Infinity;
+      setMorePaused(false);
       revalidation.current = null; // a waiting load-more re-checks the new list
       setRevalidating(false);
       keyRef.current = cacheRef.current?.key ?? null;
@@ -801,6 +817,11 @@ export function useFeed<T>(
 
   const refresh = useCallback(() => resetAndLoad("refresh"), [resetAndLoad]);
   const loadMore = useCallback(() => run("more"), [run]);
+  const loadMoreNow = useCallback(() => {
+    moreChain.current = 0;
+    lastMoreEnd.current = -Infinity;
+    return run("more");
+  }, [run]);
   const applyPending = useCallback(() => {
     const held = pendingRef.current;
     if (!held) return;
@@ -820,6 +841,8 @@ export function useFeed<T>(
     partialFailures,
     refresh,
     loadMore,
+    morePaused,
+    loadMoreNow,
     fromCache,
     revalidating,
     pendingCount: pending?.count ?? 0,

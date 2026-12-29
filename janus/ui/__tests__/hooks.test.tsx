@@ -302,6 +302,15 @@ describe("useFeed", () => {
       });
     // 1 initial + MAX_AUTO_CHAIN back-to-back pages, then it waits.
     expect(calls).toBe(1 + MAX_AUTO_CHAIN);
+    // It says it stopped, so a list too short to scroll can offer more…
+    expect(result.current.morePaused).toBe(true);
+    // …and asking for more starts a new run at once.
+    await act(async () => {
+      await result.current.loadMoreNow!();
+    });
+    expect(calls).toBe(2 + MAX_AUTO_CHAIN);
+    expect(result.current.morePaused).toBe(false);
+    calls -= 1;
     // The reader scrolls again a moment later: paging resumes.
     const later = Date.now() + AUTO_CHAIN_GAP_MS + 1;
     jest.spyOn(Date, "now").mockImplementation(() => later);
@@ -323,7 +332,7 @@ describe("useFeed", () => {
 
   it("a failed refresh keeps the list, its cursor and end mark, and says so", async () => {
     let failing = false;
-    const calls: (string | undefined)[] = [];
+    const calls: PageRequest["cursor"][] = [];
     const fetchPage = async (req: PageRequest): Promise<Page<number>> => {
       calls.push(req.cursor);
       if (failing && !req.cursor) throw new RateLimitError(60);

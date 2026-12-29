@@ -17,13 +17,19 @@ export interface FeedFooterProps {
   loadingMore: boolean;
   loadMoreError: Error | null | undefined;
   atEnd: boolean;
+  /** Posts are showing (an empty list explains itself above the footer). */
   hasItems: boolean;
+  /** Load the next page because the reader asked: after a failure, or from
+   * the "Load more posts" row. */
   onRetry: () => void;
 }
 
 /**
  * The list/grid footer: a spinner while paging, a retry (or rate-limit) row
- * when a page failed, "all caught up" at the end. Rendered by the parent as an
+ * when a page failed, "all caught up" at the end, and otherwise "Load more
+ * posts" — normally off screen, since the list pages by itself long before
+ * you reach it, but the way on when it can't (filters hid every new post, or
+ * the list is too short to scroll). Rendered by the parent as an
  * ELEMENT of this stable type — never an inline component, which would
  * remount the footer on every feed render.
  */
@@ -58,6 +64,8 @@ export function FeedFooter({
         : "Couldn't load more posts";
   // A29: a failed page is otherwise silent below the fold.
   useAnnounce(spokenError);
+  // Nothing above it: the empty list has its own loading state.
+  if (loadingMore && !hasItems) return <View style={styles.spacer} />;
   if (loadingMore)
     return (
       <ActivityIndicator
@@ -99,7 +107,27 @@ export function FeedFooter({
         You&apos;re all caught up
       </Text>
     );
-  return <View style={{ height: 24 }} />;
+  if (atEnd) return <View style={styles.spacer} />;
+  return (
+    <Pressable
+      onPress={onRetry}
+      accessibilityRole="button"
+      accessibilityLabel="Load more posts"
+      style={styles.footerRetry}
+      testID="feed-footer-more"
+    >
+      <Icon
+        name="chevron-down"
+        size={t.iconSize.xs}
+        color={t.colors.accentText}
+      />
+      <Text
+        style={[t.type.meta, { color: t.colors.accentText, marginLeft: 6 }]}
+      >
+        Load more posts
+      </Text>
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -109,5 +137,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 18,
   },
+  spacer: { height: 24 },
   caughtUp: { textAlign: "center", paddingVertical: spacing.xl },
 });

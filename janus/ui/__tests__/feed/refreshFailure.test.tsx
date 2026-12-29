@@ -52,15 +52,12 @@ describe("FeedScreen", () => {
     updateFirstRun({ status: "legacy" });
   });
 
-  function renderFeed(
-    getFeed: () => Promise<{ items: Post[] }>,
-    focused = true,
-  ) {
+  function renderFeed(getFeed: () => Promise<{ items: Post[] }>) {
     return renderWithAdapters(
       <SettingsProvider initial={DEFAULT_SETTINGS}>
         <ToastProvider>
           <FeedScreen
-            navigation={{ ...mockNavigation, isFocused: () => focused } as any}
+            navigation={{ ...mockNavigation, isFocused: () => true } as any}
             route={mockRoute(undefined) as any}
           />
         </ToastProvider>
@@ -90,5 +87,19 @@ describe("FeedScreen", () => {
     const before = getFeed.mock.calls.length;
     await act(async () => fireEvent.press(screen.getByLabelText("Retry")));
     expect(getFeed.mock.calls.length).toBe(before + 1);
+  });
+
+  it("retrying from the error screen shows the skeleton, not an empty feed", async () => {
+    let failing = true;
+    renderFeed(() =>
+      failing
+        ? Promise.reject(new ForbiddenError())
+        : new Promise<{ items: Post[] }>(() => {}),
+    );
+    await screen.findByTestId("error-view");
+    failing = false;
+    await act(async () => fireEvent.press(screen.getByLabelText("Retry")));
+    expect(screen.getByTestId("skeleton-post")).toBeTruthy();
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
   });
 });

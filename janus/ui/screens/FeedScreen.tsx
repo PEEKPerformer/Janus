@@ -179,7 +179,7 @@ export function FeedScreen({ navigation, route }: FeedProps) {
   });
   // Client-side filters (mutes, keywords, NSFW, hide-seen, flair), then the
   // cross-network repost collapse.
-  const { feedEntries } = useVisibleEntries({
+  const { feedEntries, hiddenBy } = useVisibleEntries({
     items: feed.items,
     filters: settings.filters,
     hideNsfw: settings.hideNsfw,
@@ -430,8 +430,8 @@ export function FeedScreen({ navigation, route }: FeedProps) {
           loadingMore={feed.loadingMore}
           loadMoreError={feed.loadMoreError}
           atEnd={feed.atEnd}
-          hasItems={feed.items.length > 0}
-          onRetry={feed.loadMore}
+          hasItems={feedEntries.length > 0}
+          onRetry={feed.loadMoreNow ?? feed.loadMore}
         />
       }
       bottomInset={bottomInset}
@@ -463,6 +463,19 @@ export function FeedScreen({ navigation, route }: FeedProps) {
         ids: communityMuteIds,
         label: labels.targetLabel,
         unmute: mutes.unmuteCommunity,
+      }}
+      hidden={{
+        by: hiddenBy,
+        flair: flair.activeFlair,
+        showRead: () => set({ hideSeenPosts: false }),
+        clearFlair: () => flair.setActiveFlair(null),
+        editFilters: () =>
+          navigation.navigate("SettingsPage", { page: "filters" }),
+        editNsfw: () =>
+          navigation.navigate("SettingsPage", {
+            page: "sensitive",
+            highlight: "Hide NSFW posts",
+          }),
       }}
       engagement={swapGate}
     />
