@@ -1035,7 +1035,12 @@ export function ComposeScreen({ route, navigation }: Props) {
   };
   const clearForm = () => {
     if (editPost) {
+      // All of it, not just the text that was restored: the sheet said so.
+      setTitle(editPost.title);
       setBodyText(postMarkdown(editPost));
+      setUrl(postLinkUrl(editPost));
+      setNsfw(editPost.isNSFW);
+      setSpoiler(editPost.isSpoiler);
       setDraftRestored(false);
       void clearOwnDraft();
       return;

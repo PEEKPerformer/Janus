@@ -5,7 +5,7 @@
 import React from "react";
 import { AppState } from "react-native";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
-import { ComposeScreen } from "../screens/ComposeScreen";
+import { ComposeScreen, postLinkUrl } from "../screens/ComposeScreen";
 import {
   renderWithAdapters,
   makeAdapters,
@@ -711,6 +711,27 @@ describe("drafts keep everything", () => {
       await choose("Discard changes");
       expect(screen.getByLabelText("Post body").props.value).toBe("As posted");
       expect(peekCommentDraft(draftKeys.edit(mine.id))).toBeUndefined();
+    });
+
+    it("given up goes back to the post as it is, all of it", async () => {
+      const first = await edit();
+      fireEvent.changeText(screen.getByLabelText("Post body"), "Rewritten");
+      await leaveTheApp();
+      first.unmount();
+      await edit();
+      title("New title");
+      fireEvent.changeText(
+        screen.getByLabelText("Link URL"),
+        "https://example.com/new",
+      );
+      fireEvent.press(screen.getByLabelText("Mark as NSFW"));
+      fireEvent.press(screen.getByLabelText("Discard"));
+      await choose("Discard changes");
+      expect(screen.getByLabelText("Post title").props.value).toBe(mine.title);
+      expect(screen.getByLabelText("Link URL").props.value).toBe(
+        postLinkUrl(mine),
+      );
+      expect(screen.getByLabelText("Save changes")).toBeDisabled();
     });
 
     it("can't be saved while an image is still going up into it", async () => {
