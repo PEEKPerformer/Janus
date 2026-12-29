@@ -241,14 +241,14 @@ export function PostScreen({ route, navigation }: Props) {
     () => withPendingReplies(thread.visible, pendingReplies, thread.byId),
     [thread.visible, pendingReplies, thread.byId],
   );
-  const { addComments } = thread;
+  const { addPosted } = thread;
   useEffect(
     () =>
       onOutboxCommentSent(({ entry, created }) => {
         if (entry.action.kind === "comment" && entry.action.postId === post.id)
-          addComments([created]);
+          addPosted(created);
       }),
-    [post.id, addComments],
+    [post.id, addPosted],
   );
   // Queued votes show as pending on their controls; re-render rows on change.
   const outboxV = useOutboxVersion();
@@ -402,6 +402,17 @@ export function PostScreen({ route, navigation }: Props) {
     requestLogin,
   });
 
+  // Fresh comments carry your settled votes; leaving puts the others, your
+  // replies and your edits into the copy the thread reopens from.
+  const { forgetOld, changes: commentChanges } = commentActions;
+  const { networkLoads } = thread.comments;
+  useEffect(() => {
+    if (networkLoads > 0) forgetOld();
+  }, [networkLoads, forgetOld]);
+  const onLeave = useRef<() => void>(() => {});
+  onLeave.current = () => thread.keepChanges(commentChanges());
+  useEffect(() => () => onLeave.current(), []);
+
   // Offline cue: say what this thread IS (a plane-mode pack / cached copy)
   // instead of looking mysteriously frozen.
   const offline = useOffline();
@@ -502,7 +513,7 @@ export function PostScreen({ route, navigation }: Props) {
     replyBlockedReason,
     requestLogin,
     onPosted: (created: Comment) => {
-      thread.addComments([created]);
+      thread.addPosted(created);
       // W32: land on the new comment and flash it.
       pendingFocus.current = { id: created.id, viewPosition: 0.3 };
       justPosted.current = true;

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Alert, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import type { SourceAdapter, RecoveredComment } from "../../../core/adapter";
-import type { Comment, Post } from "../../../core/model";
+import type { Comment, Post, RichText } from "../../../core/model";
 import type { JanusId, SourceKind } from "../../../core/ids";
 import { Vote } from "../../../core/vote";
 import {
@@ -16,6 +16,7 @@ import {
   queuedVoteFor,
 } from "../../../app/outbox";
 import { withQueuedVote } from "../../outboxPending";
+import { showToast } from "../../components/Toast";
 import { track } from "../../../app/analytics";
 import { ensureArchiveConsent } from "../../archiveConsent";
 import { commentShareUrl } from "../../links";
@@ -30,6 +31,16 @@ function setToggled<T>(prev: Set<T>, id: T, on: boolean): Set<T> {
   else next.delete(id);
   return next;
 }
+
+const asBody = (b: string | RichText): RichText =>
+  typeof b === "string" ? { markdown: b, text: b } : b;
+
+/**
+ * How far a thread's page may run behind your own writes. Reddit's can show
+ * the old vote for a while after taking the new one; believing it would
+ * flash your vote away.
+ */
+const PAGE_LAG_MS = 60_000;
 
 /**
  * Per-comment writes and their optimistic state: votes, saves, edits,
@@ -65,6 +76,18 @@ export function useCommentActions({
   >(new Map());
   const votesRef = useRef(votes);
   votesRef.current = votes;
+  // Votes on their way, per comment: the latest one's number, how many are
+  // unanswered, and what the server last agreed to. Changing your mind sends
+  // a second vote before the first is answered, and a refusal then puts back
+  // what the server has, not whatever was on screen in between.
+  const sending = useRef(
+    new Map<
+      JanusId,
+      { latest: number; open: number; agreed: { vote: Vote; score: number } }
+    >(),
+  );
+  // When you last voted on or saved each comment (see forgetOld).
+  const touched = useRef(new Map<JanusId, number>());
   const vote = useCallback(
     (comment: Comment, next: Vote) => {
       if (guest) {
@@ -77,20 +100,38 @@ export function useCommentActions({
       }
       const cur = effectiveVote(comment, votesRef.current);
       const optimistic = { vote: next, score: cur.score + (next - cur.vote) };
+      touched.current.set(comment.id, Date.now());
       setVotes((prev) => new Map(prev).set(comment.id, optimistic));
       if (next !== 0 && next !== cur.vote) {
         noteVote(next);
         track("vote", { source: comment.source, target: "comment", dir: next });
       }
+      const out = sending.current.get(comment.id) ?? {
+        latest: 0,
+        open: 0,
+        agreed: cur,
+      };
+      const mine = ++out.latest;
       // Offline: keep the optimistic state, queue the vote for landing.
       if (isOffline()) {
         enqueueVote(comment.id, next, Date.now(), commentVoteTitle(post.title));
         return;
       }
+      sending.current.set(comment.id, out);
+      out.open++;
+      const answered = () => {
+        if (--out.open === 0) sending.current.delete(comment.id);
+        return mine === out.latest;
+      };
       adapter.vote(comment.id, next).then(
-        // Sent live: a vote queued earlier must not replay over this one.
-        () => dropQueuedVote(comment.id),
+        () => {
+          out.agreed = optimistic;
+          // Sent live: a vote queued earlier must not replay over this one.
+          if (answered()) dropQueuedVote(comment.id);
+        },
         (e) => {
+          // The newer vote speaks for this one.
+          if (!answered()) return;
           if (isConnectivityError(e)) {
             // keep optimistic, send on reconnect
             enqueueVote(
@@ -101,7 +142,7 @@ export function useCommentActions({
             );
             return;
           }
-          setVotes((prev) => new Map(prev).set(comment.id, cur));
+          setVotes((prev) => new Map(prev).set(comment.id, out.agreed));
           if (e instanceof NotAuthenticatedError)
             toastSignIn("Sign in to vote", post.source, requestLogin);
           else toastFailed("Couldn't vote — try again");
@@ -132,7 +173,17 @@ export function useCommentActions({
         toastSignIn("Sign in to save", post.source, requestLogin);
         return;
       }
+      if (isOffline()) {
+        // Saves aren't queued.
+        showToast({
+          message: "You're offline. Save this comment when you're back online.",
+          icon: "cloud-offline-outline",
+          tone: "warning",
+        });
+        return;
+      }
       const next = !(savedRef.current.get(comment.id) ?? comment.saved);
+      touched.current.set(comment.id, Date.now());
       setSaved((prev) => new Map(prev).set(comment.id, next));
       if (next) noteUsage("saves");
       adapter
@@ -202,9 +253,7 @@ export function useCommentActions({
               return next;
             });
           })
-          .catch(() => {
-            /* archive offline / no coverage — leave the body as-is */
-          });
+          .catch(() => toastFailed("Couldn't reach the archive — try again"));
       });
     },
     [adapter, post.id, archiveRecovery, enableArchiveRecovery],
@@ -232,6 +281,36 @@ export function useCommentActions({
     },
     [bodyOf],
   );
+
+  /**
+   * A fresh page came in: it has your votes and saves in it by now, and the
+   * scores as they are, so stop showing the ones from when you voted. The
+   * newest stay (see PAGE_LAG_MS), as do votes still on their way or queued.
+   */
+  const forgetOld = useCallback(() => {
+    const old = (id: JanusId) =>
+      Date.now() - (touched.current.get(id) ?? 0) > PAGE_LAG_MS &&
+      !sending.current.has(id) &&
+      queuedVoteFor(id) === null;
+    const pruned = <T>(prev: Map<JanusId, T>) => {
+      const next = new Map([...prev].filter(([id]) => !old(id)));
+      return next.size === prev.size ? prev : next;
+    };
+    setVotes(pruned);
+    setSaved(pruned);
+  }, []);
+
+  /** What you changed here, for the copy of the thread that's kept. */
+  const changes = (): Map<JanusId, Partial<Comment>> => {
+    const out = new Map<JanusId, Partial<Comment>>();
+    const add = (id: JanusId, change: Partial<Comment>) =>
+      out.set(id, { ...out.get(id), ...change });
+    for (const [id, v] of votes) add(id, { userVote: v.vote, score: v.score });
+    for (const [id, on] of saved) add(id, { saved: on });
+    for (const [id, edited] of editedBodies) add(id, { body: asBody(edited) });
+    for (const id of deletedIds) add(id, { body: asBody("[deleted]") });
+    return out;
+  };
 
   const canReport = !guest && !!adapter.reportContent;
   // W17: the report sheet (community rules + reasons) through the OWNING
@@ -268,6 +347,8 @@ export function useCommentActions({
     copy,
     canReport,
     report,
+    forgetOld,
+    changes,
   };
 }
 

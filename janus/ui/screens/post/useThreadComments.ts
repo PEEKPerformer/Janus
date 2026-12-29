@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SourceAdapter } from "../../../core/adapter";
 import type { Comment, LoadMoreRef, Post } from "../../../core/model";
 import type { JanusId } from "../../../core/ids";
+import type { Page } from "../../../core/pagination";
 import { NotFoundError } from "../../../core/errors";
 import {
   buildCommentTree,
@@ -113,9 +114,10 @@ export function useThreadComments({
   const effectiveSort =
     liveFallback ?? (userPicked ? null : latchedSort) ?? commentSort;
 
+  const cacheKey = commentsCacheKey(post.source, post.id, effectiveSort);
   const comments = useCachedAsync(
     COMMENTS_CACHE,
-    commentsCacheKey(post.source, post.id, effectiveSort),
+    cacheKey,
     COMMENTS_TTL_MS,
     () => adapter.getComments(post.id, { sort: effectiveSort || undefined }),
     [post.id, effectiveSort],
@@ -131,6 +133,15 @@ export function useThreadComments({
   const addComments = useCallback((more: Comment[]) => {
     if (more.length) setExtraComments((prev) => [...prev, ...more]);
   }, []);
+  // The ones you wrote, for the cached page (see keepChanges).
+  const posted = useRef<Comment[]>([]);
+  const addPosted = useCallback(
+    (created: Comment) => {
+      posted.current.push(created);
+      addComments([created]);
+    },
+    [addComments],
+  );
 
   const fetched = comments.data?.items;
   const [live, setLive] = useState(false);
@@ -374,6 +385,34 @@ export function useThreadComments({
     } else if (latest.current.tell)
       toastRefreshFailed(loadError, () => latest.current.refresh());
   }, [refreshing, networkLoads, loadError, resetLive]);
+  /**
+   * Put what you did here into the cached page, on the way out. Opened again
+   * within minutes, or on a plane, the thread comes from that page: without
+   * this your reply was missing from it and your votes were gone.
+   */
+  const keepChanges = useCallback(
+    (changes: ReadonlyMap<JanusId, Partial<Comment>>) => {
+      const mine = posted.current;
+      if (!changes.size && !mine.length) return;
+      const now = Date.now();
+      const hit = COMMENTS_CACHE.read<Page<Comment>>(
+        cacheKey,
+        now,
+        COMMENTS_TTL_MS,
+      );
+      if (!hit) return;
+      const all = mergeComments(hit.value.items, mine);
+      const ids = new Set(all.map((c) => c.id));
+      const items = all
+        // A reply to a comment that page doesn't have would sit there alone.
+        .filter((c) => !c.parentId || !mine.includes(c) || ids.has(c.parentId))
+        .map((c) => (changes.has(c.id) ? { ...c, ...changes.get(c.id) } : c));
+      // No newer than it was: it's still refetched when it would have been.
+      COMMENTS_CACHE.write(cacheKey, { ...hit.value, items }, now - hit.ageMs);
+    },
+    [cacheKey],
+  );
+
   // Another sort is another request; the old one's answer won't come.
   useEffect(() => setRefreshing(null), [effectiveSort]);
 
@@ -396,7 +435,10 @@ export function useThreadComments({
     loadingMore,
     failedMore,
     loadMore,
+    /** Into the thread on this screen; `addPosted` also into what's kept. */
     addComments,
+    addPosted,
+    keepChanges,
     /** The comment whose conversation is shown instead of the thread. */
     conversation: conversation?.id ?? null,
     openConversation,
