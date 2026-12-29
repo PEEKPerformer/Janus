@@ -26,7 +26,11 @@ import { NetworkError, NotFoundError } from "../../core/errors";
 import type { Comment } from "../../core/model";
 
 const list = () =>
-  (globalThis as any).__list as { sentTo: jest.Mock; props: any };
+  (globalThis as any).__list as {
+    sentTo: jest.Mock;
+    props: any;
+    mounts: number;
+  };
 
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories can't use imports */
 jest.mock("@shopify/flash-list", () => {
@@ -40,6 +44,7 @@ jest.mock("@shopify/flash-list", () => {
       scrollToOffset: ({ offset }: { offset: number }) => l.sentTo(offset),
     }));
     l.props = props;
+    React.useEffect(() => void l.mounts++, []);
     const { data = [], renderItem, keyExtractor } = props;
     return React.createElement(
       View,
@@ -130,7 +135,7 @@ const cached = (items: Comment[]) =>
   );
 
 beforeEach(() => {
-  (globalThis as any).__list = { sentTo: jest.fn(), props: null };
+  (globalThis as any).__list = { sentTo: jest.fn(), props: null, mounts: 0 };
 });
 afterEach(() => __resetOffline());
 
@@ -195,7 +200,8 @@ describe("a comment it doesn't have", () => {
     expect(screen.getByText("c1")).toBeTruthy();
     // What you just read hasn't gone anywhere.
     expect(screen.getByText("c9")).toBeTruthy();
-    expect(list().sentTo).toHaveBeenLastCalledWith(0);
+    // At its top: a list of its own, not this one scrolled about.
+    expect(list().mounts).toBe(3);
     expect(screen.queryByTestId("conversation-bar")).toBeNull();
     expect(get).toHaveBeenCalledTimes(2);
   });

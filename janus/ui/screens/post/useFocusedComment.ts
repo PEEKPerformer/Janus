@@ -32,7 +32,8 @@ export function useFocusedComment({
   >;
   reveal: (id: string) => void;
 }): {
-  /** Still looking for it, with the thread already up. */ finding: boolean;
+  /** Still looking for it, with the thread already up. */
+  finding: boolean;
 } {
   const [done, setDone] = useState<object | null>(null);
   const waiting = request && done !== request ? request : null;
@@ -65,9 +66,15 @@ export function useFocusedComment({
       const current = () => alive.current && requestRef.current === wanted;
       setDone((was) => (was === wanted ? null : was)); // a retry
       try {
-        await openConversation(wanted.id as JanusId);
+        const where = await openConversation(wanted.id as JanusId);
         if (!current()) return;
-        revealRef.current(wanted.id);
+        // Alone, it's in a list of its own that has yet to be laid out.
+        if (where === "joined") revealRef.current(wanted.id);
+        else
+          timer.current = setTimeout(
+            () => revealRef.current(wanted.id),
+            SETTLE_MS,
+          );
       } catch (e) {
         if (!current()) return;
         if (e instanceof NotFoundError)

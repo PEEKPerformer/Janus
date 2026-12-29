@@ -176,17 +176,18 @@ export function useThreadComments({
    * Bring in a comment the loaded thread doesn't have. When it answers one
    * that is on screen it joins the thread there. In a busy thread its root is
    * usually past the first page: then the conversation is shown by itself.
-   * Rejects when it couldn't be read. `again`: refresh the one that's open.
+   * Resolves with which it was, and rejects when it couldn't be read.
+   * `again`: refresh the one that's open.
    */
   const openConversation = useCallback(
-    async (id: JanusId, again = false): Promise<void> => {
+    async (id: JanusId, again = false): Promise<"joined" | "alone"> => {
       const { items } = await adapter.getComments(post.id, {
         parentId: id,
         sort: effectiveSort || undefined,
       });
       if (!items.some((c) => c.id === id)) throw new NotFoundError();
       // Refreshed after "Show full thread": it's not what's on screen now.
-      if (again && conversationRef.current?.id !== id) return;
+      if (again && conversationRef.current?.id !== id) return "joined";
       const known = knownRef.current;
       const joins =
         !conversationRef.current &&
@@ -195,6 +196,7 @@ export function useThreadComments({
         );
       if (joins) addComments(items);
       else setConversation({ id, items });
+      return joins ? "joined" : "alone";
     },
     [adapter, post.id, effectiveSort, addComments],
   );

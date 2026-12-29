@@ -160,7 +160,7 @@ export function PostScreen({ route, navigation }: Props) {
   // A post from Reddit's search page is only a title, counts and a thumbnail
   // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
   // show it in place. Offline or on failure the partial stays. A
-  // pull-to-refresh replaces it too (refreshPost).
+  // pull-to-refresh replaces it too (onRefreshed).
   const [completed, setCompleted] = useState<Post | null>(null);
   useEffect(() => {
     if (routePost.ext?.source !== "reddit" || !routePost.ext.partial) return;
@@ -502,9 +502,12 @@ export function PostScreen({ route, navigation }: Props) {
   const showFullThread = useCallback(() => {
     playHaptic("selection");
     closeConversation();
-    nav.listRef.current?.scrollToOffset({ offset: 0, animated: false });
     announce("Showing the full thread");
-  }, [closeConversation, nav.listRef]);
+  }, [closeConversation]);
+  // One conversation and the thread are two lists (see the FlashList's key),
+  // each starting at its top.
+  const alone = thread.conversation !== null;
+  useEffect(() => onScrollY(0), [alone, onScrollY]);
 
   const justPosted = useRef(false);
   const composer = useComposer({
@@ -1155,11 +1158,14 @@ export function PostScreen({ route, navigation }: Props) {
         onDismissSeries={series.dismiss}
       />
       <ConversationBar
-        state={finding ? "finding" : thread.conversation ? "shown" : null}
+        state={finding ? "finding" : alone ? "shown" : null}
         onShowThread={showFullThread}
       />
       <View style={styles.fill}>
         <FlashList
+          // Swapping one for the other in place would have the list hunt for
+          // the comment you were on and scroll to wherever it went.
+          key={alone ? "conversation" : "thread"}
           ref={nav.listRef}
           data={rows}
           keyExtractor={rowKeyOf}
@@ -1173,12 +1179,8 @@ export function PostScreen({ route, navigation }: Props) {
           scrollEventThrottle={odometer.scrollEventThrottle}
           onScrollBeginDrag={nav.onScrollBeginDrag}
           // Where you are in one conversation isn't your place in the thread.
-          onScrollEndDrag={
-            thread.conversation ? undefined : visit.persistScroll
-          }
-          onMomentumScrollEnd={
-            thread.conversation ? undefined : visit.persistScroll
-          }
+          onScrollEndDrag={alone ? undefined : visit.persistScroll}
+          onMomentumScrollEnd={alone ? undefined : visit.persistScroll}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={emptyView}
           refreshControl={
