@@ -119,6 +119,11 @@ export interface MediaItem {
   linkUrl?: string;
   /** Alt text: a description for VoiceOver (Lemmy `alt_text`). */
   alt?: string;
+  /**
+   * Reddit made it out of a link in a text post's own words. When that link
+   * is to a picture, the text shows it too.
+   */
+  fromText?: true;
   isNSFW: boolean;
 }
 
@@ -312,6 +317,11 @@ export interface RedditExt {
    * you saved the post: `userVote` and `saved` are blanks here, not answers.
    */
   viewerUnknown?: true;
+  /**
+   * The same for a comment, which does show your vote there but not whether
+   * you saved it.
+   */
+  savedUnknown?: true;
   /**
    * False on an inbox row Reddit has no way to mark unread: one the app API
    * or the notifications page listed (they only mark read).

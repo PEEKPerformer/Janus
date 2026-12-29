@@ -18,6 +18,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -66,12 +67,13 @@ import { announce, focusOn } from "../a11y";
 import { spokenQuantity } from "../format";
 import { playHaptic } from "../haptics";
 import { sortIcon } from "../sortIcons";
+import { swipeSides } from "../swipeVote";
 import { UserTagEditor } from "../components/UserTagEditor";
 import { ModActionSheet } from "../components/ModActionSheet";
 import { SelectTextModal } from "../components/SelectTextModal";
 import { CommentComposer } from "../components/CommentComposer";
 import { ActionSheet } from "../components/ActionSheet";
-import { LinkMenuHost } from "../components/Markdown";
+import { LinkMenuHost, markdownToCopyText } from "../components/Markdown";
 import { obscuredUnder } from "../components/MarkdownImage";
 import { Chip } from "../components/Chip";
 import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
@@ -142,13 +144,23 @@ const rowKeyOf = (v: ThreadRow): string =>
 const FLASH_MS = 2000;
 
 /**
+ * `latest`, with your vote and save from `post` when it came off a web page
+ * that can't show them: its blanks would switch both off.
+ */
+function withViewer(post: Post, latest: Post): Post {
+  if (latest.ext.source !== "reddit" || !latest.ext.viewerUnknown)
+    return latest;
+  return { ...latest, userVote: post.userVote, saved: post.saved };
+}
+
+/**
  * `post` as it is now, from a refresh. The community and pictures stay the
  * copy's on screen: they don't change, and the listing it was opened from
  * can know more of them (icons, sizes) than the thread's answer does.
  */
 function withNews(post: Post, latest: Post): Post {
   return {
-    ...latest,
+    ...withViewer(post, latest),
     community: post.community,
     ...(post.media.length > 0 &&
       latest.editedAt === post.editedAt && {
@@ -182,7 +194,7 @@ export function PostScreen({ route, navigation }: Props) {
     adapterForEntity(routePost)
       .getPost(routePost.id)
       .then((full) => {
-        if (alive) setCompleted(full);
+        if (alive) setCompleted(withViewer(routePost, full));
       })
       .catch(() => {});
     return () => {
@@ -456,6 +468,11 @@ export function PostScreen({ route, navigation }: Props) {
   const onLeave = useRef<() => void>(() => {});
   onLeave.current = () => thread.keepChanges(commentChanges());
   useEffect(() => () => onLeave.current(), []);
+  // Being covered counts too: this thread can be opened again from up there
+  // (a profile, Discussions), and it starts from that copy.
+  useEffect(() => {
+    if (!focused) onLeave.current();
+  }, [focused]);
 
   // Offline cue: say what this thread IS (a plane-mode pack / cached copy)
   // instead of looking mysteriously frozen.
@@ -630,6 +647,10 @@ export function PostScreen({ route, navigation }: Props) {
     text: string;
     replyTo?: Comment;
   } | null>(null);
+  // A quote needs the markdown, spoiler marks and all. Hacker News takes no
+  // reply, and its marks are escaped: there, the words as they were typed.
+  const selectable = (text: string) =>
+    readOnly ? markdownToCopyText(text) : text;
   const openCommentMenu = useCallback((c: Comment) => {
     playHaptic("medium");
     setMenuComment(c);
@@ -750,10 +771,13 @@ export function PostScreen({ route, navigation }: Props) {
         }),
       checkPost: () => latest.current.ai.checkPost(),
       openCrosspost: (p) => navigation.push("Post", { post: p }),
-      openDiscussions: () =>
+      openDiscussions: () => {
+        // It draws from the kept copy before this screen hears it's covered.
+        onLeave.current();
         navigation.navigate("MergedDiscussion", {
           posts: [post, ...companions],
-        }),
+        });
+      },
       vote: (next) => void latest.current.postActions.onVote(next),
       reply: () => latest.current.composer.startReply(),
       toggleSave: () => void latest.current.postActions.onToggleSave(),
@@ -767,7 +791,7 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   const showActionBar = settings.showCommentActionBar;
-  const obscurePictures = obscuredUnder(post, settings);
+  const obscurePictures = obscuredUnder(shownPost, settings);
   const rowConfig = useMemo<CommentRowConfig>(
     () => ({
       allowDownvote,
@@ -812,6 +836,16 @@ export function PostScreen({ route, navigation }: Props) {
       obscurePictures,
     ],
   );
+
+  // Where a swipe back may start. JanusApp keeps it at the edge whenever the
+  // comment swipes have a throw to the right; on Hacker News that throw may
+  // do nothing, and then the drag is iOS's from anywhere (as useSwipeBack
+  // does for a community whose rows don't swipe).
+  const swipesRight = swipeSides(rowConfig.swipeConfig).right;
+  useLayoutEffect(() => {
+    if (!embedded)
+      navigation.setOptions({ fullScreenGestureEnabled: !swipesRight });
+  }, [navigation, embedded, swipesRight]);
 
   // --- Rows -------------------------------------------------------------------------
   const {
@@ -1099,7 +1133,10 @@ export function PostScreen({ route, navigation }: Props) {
             void openExternal(commentShareUrl(c), { linkHandling: "browser" }),
           copy: commentActions.copy,
           selectText: (c) =>
-            setSelectText({ text: commentActions.bodyOf(c), replyTo: c }),
+            setSelectText({
+              text: selectable(commentActions.bodyOf(c)),
+              replyTo: c,
+            }),
           checkWriting: ai.checkComment,
           viewAuthor: openProfile,
           tagAuthor: (c) => setTagTarget(c.author.handle),
@@ -1137,7 +1174,8 @@ export function PostScreen({ route, navigation }: Props) {
       share: () => void postActions.share(),
       copyLink: postActions.copyLink,
       openInBrowser: postActions.openInBrowser,
-      selectText: () => setSelectText({ text: postActions.postBody ?? "" }),
+      selectText: () =>
+        setSelectText({ text: selectable(postActions.postBody ?? "") }),
       toggleLive,
       scanThread: () => void ai.startThreadScan(),
       otherDiscussions: headerActions.openDiscussions,
@@ -1379,6 +1417,7 @@ export function PostScreen({ route, navigation }: Props) {
               : undefined
           }
           error={composer.error?.message}
+          canRetry={composer.error?.retryable}
           errorAction={composer.errorAction}
           onUploadImage={
             post.source === "lemmy"

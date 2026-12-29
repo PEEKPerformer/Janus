@@ -145,6 +145,48 @@ describe("a level's continuation row", () => {
     await act(async () => pending[1]());
   });
 
+  it("outlives a batch that ends on a comment that's here already", async () => {
+    // Its root joined from a conversation, so it isn't the thread's own copy.
+    const known = mk(9, "known root", "0.9");
+    const rest2: LoadMoreRef = { ...rest, missingCount: 5 };
+    const rest3: LoadMoreRef = { ...rest, missingCount: 2 };
+    const ended = mk(8, "ended too", "0.8");
+    const loadMoreComments = jest
+      .fn()
+      .mockResolvedValueOnce([later, { ...known, continuation: rest2 }])
+      .mockResolvedValueOnce([{ ...ended, continuation: rest3 }]);
+    const { result } = threadWith(loadMoreComments, [
+      { ...root, loadMore: undefined },
+    ]);
+    await settle();
+    act(() => result.current.addComments([known, ended]));
+    await act(async () => {
+      await result.current.loadMore(root, rest, true);
+    });
+    // It goes with the last new one, at the end of the list.
+    expect(shape(result.current.visible)).toEqual([
+      "last root@0",
+      "known root@0",
+      "ended too@0",
+      "a later root@0",
+      "more@0",
+    ]);
+    // Nothing new at all: it's on the one that was here.
+    let got: Comment[] | null = null;
+    await act(async () => {
+      got = await result.current.loadMore(later, rest2, true);
+    });
+    expect(loadMoreComments).toHaveBeenLastCalledWith(post.id, rest2);
+    expect(got).toHaveLength(1); // not "No more comments"
+    expect(shape(result.current.visible)).toEqual([
+      "last root@0",
+      "known root@0",
+      "ended too@0",
+      "more@0",
+      "a later root@0",
+    ]);
+  });
+
   it("clears the rows the answer filled in along the way", async () => {
     // Lemmy: a's row loads everything under a, b's four replies included.
     const a = { ...mk(1, "a"), loadMore: replies };

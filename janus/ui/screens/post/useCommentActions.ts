@@ -288,8 +288,9 @@ export function useCommentActions({
    * A fresh page came in. The comments in it have your votes and saves by
    * now, and the scores as they are, so stop showing the ones from when you
    * voted. The newest stay (see PAGE_LAG_MS), as do votes still on their way
-   * or queued, and anything on a comment the page doesn't have. Returns what
-   * the page says of the ones let go, for the thread's other copies of them.
+   * or queued, and anything on a comment the page doesn't have, or a save it
+   * had no way to show. Returns what the page says of the ones let go, for
+   * the thread's other copies of them.
    */
   const forgetOld = useCallback((page: readonly Comment[]) => {
     const settled = new Map<JanusId, Partial<Comment>>();
@@ -302,14 +303,20 @@ export function useCommentActions({
       settled.set(c.id, {
         userVote: c.userVote,
         score: c.score,
-        saved: c.saved,
+        ...(!(c.ext?.source === "reddit" && c.ext.savedUnknown) && {
+          saved: c.saved,
+        }),
       });
     }
     if (settled.size) {
-      const without = <T>(prev: Map<JanusId, T>) =>
-        new Map([...prev].filter(([id]) => !settled.has(id)));
-      setVotes(without);
-      setSaved(without);
+      const without =
+        (key: "userVote" | "saved") =>
+        <T>(prev: Map<JanusId, T>) =>
+          new Map(
+            [...prev].filter(([id]) => settled.get(id)?.[key] === undefined),
+          );
+      setVotes(without("userVote"));
+      setSaved(without("saved"));
     }
     return settled;
   }, []);

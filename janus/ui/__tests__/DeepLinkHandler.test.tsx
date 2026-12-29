@@ -7,7 +7,7 @@ import { useAdapters } from "../AdapterContext";
 import { AccountManager } from "../../app/AccountManager";
 import { openLink } from "../links";
 import { makeAdapters, renderWithAdapters } from "./testUtils";
-import { ToastProvider } from "../components/Toast";
+import { ToastProvider, showToast } from "../components/Toast";
 
 const mockInitialUrl: { current: string | null } = { current: null };
 jest.mock("expo-linking", () => ({
@@ -387,6 +387,22 @@ describe("DeepLinkHandler", () => {
       });
       expect(screen.queryByText("Opening…")).toBeNull();
       expect(navRef.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("then leaves up whatever was said while it was opening", async () => {
+      let answer: (p: unknown) => void = () => {};
+      const navRef = await mount({
+        reddit: { getPost: () => new Promise((r) => (answer = r)) } as any,
+      });
+      const opening = openLink("https://redd.it/abc123");
+      await screen.findByText("Opening…");
+      act(() => showToast({ message: "Couldn't vote — try again" }));
+      await act(async () => {
+        answer(post);
+        await opening;
+      });
+      expect(navRef.dispatch).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Couldn't vote — try again")).toBeTruthy();
     });
 
     it("doesn't open on top of a screen you've since moved to", async () => {

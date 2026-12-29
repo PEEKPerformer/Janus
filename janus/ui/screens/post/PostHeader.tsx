@@ -16,6 +16,9 @@ import {
 import { isHttpUrl } from "../../links";
 import { a11yActionProps } from "../../a11y";
 import { isMediaPost } from "../../mediaSize";
+import { markdownLinks } from "../../markdownText";
+import { useOffline } from "../../hooks";
+import { isPackedPost } from "../../../app/offlinePack";
 import { JText } from "../../components/JText";
 import { Chip } from "../../components/Chip";
 import { ListRow } from "../../components/ListRow";
@@ -125,7 +128,17 @@ export const PostHeader = React.memo(function PostHeader({
     post.ext.source === "reddit" ? post.ext.crossPost : undefined;
   const linkUrl =
     post.externalLink ?? post.media.find((m) => m.kind === "link")?.url;
-  const showMedia = isMediaPost(post) || !linkUrl;
+  const offline = useOffline();
+  // A text post's picture is one from its text, so show it there, once. (A
+  // pack holds only this copy of it.)
+  const shownInText =
+    post.media.length > 0 &&
+    post.media.every((m) => m.fromText) &&
+    !(offline && isPackedPost(post.id)) &&
+    markdownLinks(postBody ?? "").some(
+      (l) => l.kind === "image" && isHttpUrl(l.url),
+    );
+  const showMedia = (isMediaPost(post) || !linkUrl) && !shownInText;
   const isJobAd = post.ext.source === "hn" && post.ext.story === "job";
 
   return (

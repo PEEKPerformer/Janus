@@ -1,10 +1,13 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import * as Reanimated from "react-native-reanimated";
 import { SPRING } from "../motion";
 import { PostActionBar } from "../screens/post/PostActionBar";
 import { PostHeader, type PostHeaderActions } from "../screens/post/PostHeader";
+import { __setOffline } from "../../app/offline";
+import { beginPack, upsertPackedItem } from "../../app/offlinePack";
+import { mapPost } from "../../sources/reddit/mappers/post";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { Vote } from "../../core/vote";
@@ -20,14 +23,17 @@ const COVERED = /image, hidden\. Double-tap to reveal\./;
 
 async function show(
   over: Partial<Post>,
-  blurNsfw = true,
-  blurSpoilers = true,
-  allowDownvote = true,
+  {
+    blurNsfw = true,
+    blurSpoilers = true,
+    allowDownvote = true,
+    postBody = `before\n\n${PICTURE}\n\n> ![The ending](https://a.com/b.png)`,
+  } = {},
 ) {
   renderWithAdapters(
     <PostHeader
       post={{ ...post, ...over }}
-      postBody={`before\n\n${PICTURE}\n\n> ![The ending](https://a.com/b.png)`}
+      postBody={postBody}
       blurNsfw={blurNsfw}
       blurSpoilers={blurSpoilers}
       locked={false}
@@ -71,12 +77,80 @@ describe("pictures in the text of a post you have blurred", () => {
   });
 
   it("show when that blur is off, or the post isn't marked", async () => {
-    await show({ isNSFW: true }, false);
+    await show({ isNSFW: true }, { blurNsfw: false });
     expect(screen.getByLabelText("Open image: The ending")).toBeTruthy();
     expect(screen.queryByLabelText(COVERED)).toBeNull();
     screen.unmount();
     await show({});
     expect(screen.queryByLabelText(COVERED)).toBeNull();
+  });
+});
+
+describe("a text post's picture, which Reddit made from a link in the text", () => {
+  /** As its JSON has it: `preview` is a copy of the first picture linked. */
+  const mapped = (data: object): Partial<Post> => {
+    const { source, media, ext } = mapPost({
+      data: {
+        name: "t3_p",
+        author: "a",
+        subreddit: "pics",
+        permalink: "/r/pics/comments/p/x/",
+        url: "https://www.reddit.com/r/pics/comments/p/x/",
+        preview: {
+          images: [
+            {
+              source: {
+                url: "https://external-preview.redd.it/copy.jpg?s=x",
+                width: 800,
+                height: 600,
+              },
+              resolutions: [],
+            },
+          ],
+        },
+        ...data,
+      },
+    });
+    return { source, media, ext };
+  };
+  const inHeader = () => screen.queryByTestId("post-media-box");
+  const FOUND = "Found it:\n\nhttps://i.imgur.com/x.jpg\n\nAny ideas?";
+  const inText = () => screen.queryByLabelText("Open image: Image");
+
+  it("is drawn once, where the text has it", async () => {
+    await show(mapped({ is_self: true }), { postBody: FOUND });
+    expect(inText()).toBeTruthy();
+    expect(inHeader()).toBeNull();
+  });
+
+  it("stays on top when the text only links to a page", async () => {
+    await show(mapped({ is_self: true }), {
+      postBody: "Read https://example.com/story first",
+    });
+    expect(inHeader()).toBeTruthy();
+  });
+
+  it("isn't mistaken for a picture post's own, whatever its text shows", async () => {
+    const url = "https://i.redd.it/own.jpg";
+    await show(mapped({ url, post_hint: "image" }), { postBody: FOUND });
+    expect(inHeader()).toBeTruthy();
+    expect(inText()).toBeTruthy();
+  });
+
+  it("stays on top on a plane: the pack has that copy, not the text's", async () => {
+    beginPack(Date.now());
+    upsertPackedItem({
+      id: post.id,
+      title: post.title,
+      community: post.community.handle,
+      source: "reddit",
+      commentCount: 0,
+      origin: "feed",
+      status: "packed",
+    });
+    act(() => __setOffline(true));
+    await show(mapped({ is_self: true }), { postBody: FOUND });
+    expect(inHeader()).toBeTruthy();
   });
 });
 
@@ -95,7 +169,7 @@ describe("how much of the voting is upvotes", () => {
     await show({ upvoteRatio: 0.917, scoreHidden: true });
     expect(ratio()).toBeNull();
     screen.unmount();
-    await show({ upvoteRatio: 1 }, true, true, false);
+    await show({ upvoteRatio: 1 }, { allowDownvote: false });
     expect(ratio()).toBeNull();
   });
 });

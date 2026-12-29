@@ -1056,6 +1056,7 @@ export function InboxScreen({ navigation }: Props) {
             replyTarget.commentId ?? replyTarget.postId,
           )}
           error={replyError?.message}
+          canRetry={replyError?.retryable}
           errorAction={
             replyError?.signIn
               ? {

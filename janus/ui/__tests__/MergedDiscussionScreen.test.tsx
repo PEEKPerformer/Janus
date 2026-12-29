@@ -1,5 +1,10 @@
 import React from "react";
+import { Text } from "react-native";
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { NavigationContainer } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { PostScreen } from "../screens/PostScreen";
+import { ToastProvider } from "../components/Toast";
 import {
   MergedDiscussionScreen,
   discussionsSubtitle,
@@ -145,5 +150,99 @@ describe("MergedDiscussionScreen (T21)", () => {
         expect.objectContaining({ handle: "alice" }),
       ),
     );
+  });
+});
+
+describe("a thread you just replied in, covered by another screen", () => {
+  // The real stack: the thread stays mounted underneath, and only hears it
+  // was covered once the screen on top has drawn.
+  const Stack = createNativeStackNavigator<any>();
+  const Someone = ({ navigation }: any) => (
+    <Text onPress={() => navigation.push("Post", { post: a })}>
+      their comment in that thread
+    </Text>
+  );
+  const me = {
+    id: "lemmy:lemmy.world:user:me" as never,
+    source: "lemmy" as const,
+    instance: "lemmy.world",
+    username: "me",
+    handle: "me",
+    isGuest: false,
+  };
+  const getComments = jest.fn(async (id: string) => ({
+    items: id === a.id ? comments : [],
+  }));
+
+  async function reply() {
+    getComments.mockClear();
+    renderWithAdapters(
+      <ToastProvider>
+        <NavigationContainer>
+          <Stack.Navigator screenOptions={{ headerShown: false }}>
+            <Stack.Screen
+              name="Post"
+              component={PostScreen as any}
+              initialParams={{ post: a, companions: [b] }}
+            />
+            <Stack.Screen
+              name="MergedDiscussion"
+              component={MergedDiscussionScreen as any}
+            />
+            <Stack.Screen name="Profile" component={Someone} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </ToastProvider>,
+      {
+        adapters: makeAdapters({
+          lemmy: {
+            account: me,
+            getComments,
+            submitComment: async () => ({
+              ...comments[0],
+              id: "lemmy:lemmy.world:comment:999",
+              author: me,
+              body: { text: "my reply" },
+            }),
+          } as any,
+        }),
+      },
+    );
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "my reply");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Comment text")).toBeNull(),
+    );
+  }
+  /** On the screen in front: the ones it covers are hidden from queries. */
+  const hasReply = async () => {
+    await settle();
+    expect(screen.getAllByText("my reply")).toHaveLength(1);
+    // From the kept copy: nothing asked for the thread again.
+    expect(getComments.mock.calls.filter(([id]) => id === a.id)).toHaveLength(
+      1,
+    );
+  };
+
+  it("has your reply in Discussions, and opened again from there", async () => {
+    await reply();
+    fireEvent.press(screen.getByText("Discussed in 1 other community"));
+    await screen.findByText("Discussions");
+    await hasReply();
+    fireEvent.press(
+      screen.getByLabelText(new RegExp(`^${a.community.handle} discussion`)),
+    );
+    await screen.findByTestId("post-title");
+    await hasReply();
+  });
+
+  it("has your reply opened again from a profile", async () => {
+    await reply();
+    fireEvent.press(screen.getAllByLabelText(/alice\. Tap for profile/)[0]);
+    fireEvent.press(await screen.findByText("their comment in that thread"));
+    await screen.findByTestId("post-title");
+    await hasReply();
   });
 });

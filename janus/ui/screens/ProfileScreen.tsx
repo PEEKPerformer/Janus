@@ -855,6 +855,7 @@ export function ProfileScreen({ route, navigation }: Props) {
           draftKey={draftKeys.dm(source, adapter.instance, userId)}
           subject={source === "reddit" ? {} : undefined}
           error={dmError?.message}
+          canRetry={dmError?.retryable}
           errorAction={
             dmError?.signIn
               ? {

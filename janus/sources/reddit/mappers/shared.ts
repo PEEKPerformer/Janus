@@ -258,6 +258,7 @@ export function extractMedia(data: any): ExtractedMedia {
 
   // Single preview image.
   const previewImages = data.preview?.images;
+  const fromText = data.is_self ? { fromText: true as const } : {};
   if (previewImages?.length) {
     for (const img of previewImages) {
       const variants = (img.resolutions ?? []).map((r: any) => ({
@@ -292,6 +293,7 @@ export function extractMedia(data: any): ExtractedMedia {
           isGif: true,
           isNSFW,
           ...alt,
+          ...fromText,
         });
         continue;
       }
@@ -323,6 +325,7 @@ export function extractMedia(data: any): ExtractedMedia {
         variants,
         isNSFW,
         ...alt,
+        ...fromText,
       });
     }
   }

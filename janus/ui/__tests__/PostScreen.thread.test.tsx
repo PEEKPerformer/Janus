@@ -31,7 +31,7 @@ import {
   lemmyListFixture,
 } from "../../sources/lemmy/__fixtures__/lemmySamples";
 import { buildId } from "../../core/ids";
-import { NotAuthenticatedError } from "../../core/errors";
+import { NetworkError, NotAuthenticatedError } from "../../core/errors";
 import type { SourceAdapter } from "../../core/adapter";
 import type { Comment, Post } from "../../core/model";
 import { COMMENTS_CACHE, commentsCacheKey } from "../../app/contentCaches";
@@ -474,6 +474,22 @@ describe("composer + report wiring (W1/W3/W7/W17)", () => {
     fireEvent.press(screen.getByLabelText("Retry"));
     await waitFor(() => expect(submitComment).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Sign in")).toBeTruthy();
+  });
+
+  it("a reply that may have posted has no Retry beside that warning", async () => {
+    const submitComment = jest
+      .fn()
+      .mockRejectedValue(new NetworkError("lemmy.world timed out."));
+    renderPost(worldPost, { adapters: signedAdapters({ submitComment }) });
+    await screen.findByText("OP top comment");
+    fireEvent.press(screen.getByLabelText("Add a comment"));
+    fireEvent.changeText(screen.getByLabelText("Comment text"), "my reply");
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    expect(await screen.findByText(/your reply may have posted/)).toBeTruthy();
+    expect(screen.queryByLabelText("Retry")).toBeNull();
+    // Looked, and it isn't there: sending it again is still possible.
+    fireEvent.press(screen.getByLabelText("Post comment"));
+    await waitFor(() => expect(submitComment).toHaveBeenCalledTimes(2));
   });
 
   it("reports open the report sheet through the owning adapter", async () => {
