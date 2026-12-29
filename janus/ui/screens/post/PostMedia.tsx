@@ -94,9 +94,15 @@ export function PostMedia({
       : isHttpUrl(image?.thumbnailUrl) && image!.thumbnailUrl !== imageUri
         ? image!.thumbnailUrl
         : undefined;
+  // While blurred, the feed's small copy is plenty, and it's already here:
+  // the original loads on reveal.
+  const covered = settingObscured && !revealed;
   // Offline: the pack's files, then the image cache, then "Not in your pack".
-  const packImg = usePackImage(videoUri ? undefined : imageUri, placeholder);
-  const obscured = settingObscured && !revealed && !packImg.missing;
+  const packImg = usePackImage(
+    videoUri ? undefined : covered ? (placeholder ?? imageUri) : imageUri,
+    placeholder,
+  );
+  const obscured = covered && !packImg.missing;
 
   if (videoUri) {
     return (
@@ -153,9 +159,15 @@ export function PostMedia({
         />
       ) : (
         <Image
+          // A new view on reveal: the old one would keep the blurred picture
+          // up until the original arrives, instead of the sharp small copy.
+          key={obscured ? "covered" : "shown"}
           source={{ uri: packImg.uri }}
+          // expo-image never blurs the placeholder — none while obscured.
           placeholder={
-            packImg.placeholder ? { uri: packImg.placeholder } : undefined
+            !obscured && packImg.placeholder
+              ? { uri: packImg.placeholder }
+              : undefined
           }
           placeholderContentFit="contain"
           style={[
