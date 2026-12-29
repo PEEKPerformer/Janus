@@ -1,7 +1,15 @@
-import { SessionSwitchError } from "../../../core/errors";
+import {
+  isConnectivityError,
+  RateLimitError,
+  SessionSwitchError,
+} from "../../../core/errors";
 import { b64decode } from "../cursor";
 import { preflight } from "../routeMarks";
-import type { RawResponse, RedditTransport } from "../transport";
+import {
+  isTimeoutError,
+  type RawResponse,
+  type RedditTransport,
+} from "../transport";
 import { joinShared, throwIfAborted, type GqlEvent } from "./context";
 import { GqlAuthError, GqlForbiddenError } from "./errors";
 
@@ -18,6 +26,11 @@ import { GqlAuthError, GqlForbiddenError } from "./errors";
  *  - Failing that, `POST /svc/shreddit/graphql {}` answers 400 but sets the
  *    cookie (Hydra's way), and the cookie is read.
  *  - Signed in, the hidden browser can ask too (`browserMint`).
+ * Both need the cookies a page load sets (csrf_token, loid). After a
+ * restore, a switch or a cold start the jar may hold only reddit_session,
+ * so signed in they are fetched first, with a HEAD of the front page (as
+ * Hydra does before every mint). Page loads themselves stopped setting
+ * token_v2 in October 2026.
  * Both endpoints hand back the jar's token while it is valid, so a forced
  * mint clears the cookie first.
  *
@@ -454,6 +467,10 @@ export class WebTokenManager {
       const c = tokenClaims(v);
       return !!c && (!wantUser || tokenKind(c) === "user");
     };
+    let primed = wantUser && !(await this.hasPageCookies());
+    live();
+    if (primed) await this.prime(t);
+    live();
     let value = await this.svcToken(t, live);
     live();
     if (!usable(value)) {
@@ -461,6 +478,12 @@ export class WebTokenManager {
       // when the request carries none.
       await this.clear("token_v2");
       live();
+      if (wantUser && !primed) {
+        // The jar's cookies were there but may be stale: fresh ones, once.
+        primed = true;
+        await this.prime(t);
+        live();
+      }
       value = (await this.graphqlMint(t)) ?? value;
       live();
     }
@@ -554,6 +577,36 @@ export class WebTokenManager {
     this.lastError = undefined;
     this.emit({ kind: "token", outcome, code: kind });
     return token;
+  }
+
+  /** Whether the jar has the cookies a page load sets and a mint needs. */
+  private async hasPageCookies(): Promise<boolean> {
+    return !!(await this.cookie("csrf_token")) && !!(await this.cookie("loid"));
+  }
+
+  /**
+   * The front page's cookies without the page: a HEAD sends the same
+   * Set-Cookie headers (after Hydra's primeWebCookies). It renews
+   * reddit_session too, which is why accounts are compared here, never
+   * cookie values. A page Reddit refuses or is slow with doesn't end the
+   * mint, which may still work; no network or a rate limit does.
+   */
+  private async prime(t: RedditTransport): Promise<void> {
+    try {
+      await t.request<RawResponse>(`${WWW}/`, {
+        method: "HEAD",
+        parse: "raw",
+        priority: "interactive",
+        resendOnTimeout: false,
+        timeoutMs: MINT_TIMEOUT_MS,
+      });
+    } catch (e) {
+      if (
+        e instanceof RateLimitError ||
+        (isConnectivityError(e) && !isTimeoutError(e))
+      )
+        throw e;
+    }
   }
 
   /**

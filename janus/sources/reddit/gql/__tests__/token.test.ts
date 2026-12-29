@@ -23,6 +23,7 @@ import {
 } from "../token";
 
 const NOW = 1_793_207_600_000;
+const HOME = "https://www.reddit.com/";
 const jwt = (claims: Record<string, unknown>) =>
   testJwt({ exp: NOW / 1000 + 86_400, iat: NOW / 1000, ...claims });
 const GUEST_TOKEN = jwt({ sub: "loid", lid: "t2_test" });
@@ -47,6 +48,8 @@ function fakeWww(opts: {
   account?: { id: string; isGuest: boolean };
   svc?: (n: number, body: any) => Reply;
   graphql?: (n: number) => Reply;
+  /** The front page's HEAD; a block by default. */
+  head?: () => Reply;
   browserMint?: () => Promise<string | undefined>;
 }) {
   const jar = new Map(Object.entries(opts.jar ?? {}));
@@ -78,7 +81,9 @@ function fakeWww(opts: {
         ? svc(n, JSON.parse(req.body ?? "{}"))
         : url.endsWith("/svc/shreddit/graphql")
           ? graphql(n)
-          : { status: 404, text: "" };
+          : req.method === "HEAD" && url === HOME
+            ? (opts.head?.() ?? { status: 403 })
+            : { status: 404, text: "" };
       for (const [k, v] of Object.entries(reply.cookies ?? {})) jar.set(k, v);
       const status = reply.status ?? 200;
       return {
@@ -496,7 +501,7 @@ describe("WebTokenManager.get", () => {
   it("a reset between the mint's requests: the next one never goes out", async () => {
     const www = fakeWww({
       account: ME,
-      jar: { reddit_session: SESSION },
+      jar: { reddit_session: SESSION, csrf_token: "c", loid: "0a.2.1.s" },
       svc: () => ({ text: loadGqlFixture("SvcShredditToken-guest") }),
     });
     const release = www.hold();
@@ -646,6 +651,78 @@ describe("WebTokenManager.get", () => {
     const guest = fakeWww({ browserMint: guestMint });
     await guest.tokens.get(guest.t);
     expect(guestMint).not.toHaveBeenCalled();
+  });
+});
+
+describe("a jar that holds only reddit_session (after a restore, a switch, a cold start)", () => {
+  /** A page load's cookies: no token_v2 since October 2026. */
+  const pageCookies = { csrf_token: "fresh", loid: "0000000000me.2.1.sig" };
+
+  it("loads the front page's cookies first, then mints for the account", async () => {
+    const bodies: unknown[] = [];
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      head: () => ({ cookies: pageCookies }),
+      svc: (_n, body) => {
+        bodies.push(body);
+        return { text: JSON.stringify({ token: USER_TOKEN }) };
+      },
+    });
+    expect(await www.tokens.get(www.t)).toMatchObject({
+      kind: "user",
+      lid: "t2_me",
+    });
+    expect(www.calls.map((c) => [c.req.method, c.url])).toEqual([
+      ["HEAD", HOME],
+      ["POST", SVC],
+    ]);
+    expect(bodies).toEqual([{ csrf_token: "fresh" }]);
+  });
+
+  it("the cookie mint (Hydra's) works from there too, with one page load", async () => {
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      head: () => ({
+        // The page load renews the session: another cookie, same account.
+        cookies: {
+          ...pageCookies,
+          reddit_session: testJwt({ sub: "t2_me", iat: 2 }),
+        },
+      }),
+      svc: () => ({ status: 403, text: "<html>" }),
+      graphql: () => ({ status: 400, cookies: { token_v2: USER_TOKEN } }),
+    });
+    expect(await www.tokens.get(www.t)).toMatchObject({ value: USER_TOKEN });
+    expect(www.calls.map((c) => c.url)).toEqual([HOME, SVC, GRAPHQL]);
+  });
+
+  it("a page load Reddit refuses doesn't end the mint", async () => {
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION },
+      svc: () => ({ text: JSON.stringify({ token: USER_TOKEN }) }),
+    });
+    expect(await www.tokens.get(www.t)).toMatchObject({ kind: "user" });
+  });
+
+  it("with the cookies there, loads the page only before the second way", async () => {
+    const www = fakeWww({
+      account: ME,
+      jar: { reddit_session: SESSION, csrf_token: "stale", loid: "0a.2.1.s" },
+      head: () => ({ cookies: pageCookies }),
+      svc: () => ({ status: 403 }),
+      graphql: () => ({ status: 400, cookies: { token_v2: USER_TOKEN } }),
+    });
+    await www.tokens.get(www.t);
+    expect(www.calls.map((c) => c.url)).toEqual([SVC, HOME, GRAPHQL]);
+  });
+
+  it("a guest mints without a page load", async () => {
+    const www = fakeWww({});
+    await www.tokens.get(www.t);
+    expect(www.calls.map((c) => c.url)).toEqual([SVC]);
   });
 });
 
