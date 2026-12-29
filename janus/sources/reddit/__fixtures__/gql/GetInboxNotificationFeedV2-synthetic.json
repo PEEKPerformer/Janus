@@ -1,5 +1,5 @@
 {
- "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Replace with a real capture once signed in (Settings > About > Capture).",
+ "_synthetic": "SYNTHETIC: a guest token cannot fetch this. Built from the fields Hydra (api/gql/*.ts @ ba07295, production 2026-10-28) and Amqx/reddit-gql read. Field NAMES are from that code; values and anything Hydra does not read are invented. Checked again on 2026-12-29 against Hydra @ 16289d3: it still reads these same fields. Replace with a real capture once signed in (Settings > About > Capture).",
  "data": {
   "notificationInboxV2": {
    "elements": {
