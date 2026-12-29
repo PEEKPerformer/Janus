@@ -28,12 +28,7 @@ export function useFocusedComment({
   request: { id: string } | null;
   thread: Pick<
     ReturnType<typeof useThreadComments>,
-    | "comments"
-    | "byId"
-    | "allComments"
-    | "refresh"
-    | "conversation"
-    | "openConversation"
+    "comments" | "byId" | "allComments" | "conversation" | "openConversation"
   >;
   reveal: (id: string) => void;
 }): {
@@ -93,8 +88,9 @@ export function useFocusedComment({
     [openConversation],
   );
 
-  const { byId, allComments, refresh, conversation } = thread;
-  const { data, loading, revalidating, stale, networkLoads } = thread.comments;
+  const { byId, allComments, conversation } = thread;
+  const { data, loading, revalidating, stale, networkLoads, reload } =
+    thread.comments;
   // Everything the server had when this copy was made: no row says otherwise.
   const whole = useMemo(
     () => !allComments.some((c) => c.loadMore || c.continuation),
@@ -126,7 +122,7 @@ export function useFocusedComment({
       if (whole && !conversation) {
         if (!s.reread) {
           s.reread = true;
-          refresh();
+          reload();
         }
         return;
       }
@@ -143,7 +139,7 @@ export function useFocusedComment({
     byId,
     whole,
     conversation,
-    refresh,
+    reload,
     find,
   ]);
 

@@ -123,6 +123,24 @@ const NO_COMPANIONS: Post[] = [];
 /** How long a focused / freshly-posted comment keeps its tint. */
 const FLASH_MS = 2000;
 
+/**
+ * `post` as it is now, from a refresh. The community and pictures stay the
+ * copy's on screen: they don't change, and the listing it was opened from
+ * can know more of them (icons, sizes) than the thread's answer does.
+ */
+function withNews(post: Post, latest: Post): Post {
+  return {
+    ...latest,
+    community: post.community,
+    ...(post.media.length > 0 &&
+      latest.editedAt === post.editedAt && {
+        media: post.media,
+        thumbnail: post.thumbnail,
+        openGraph: post.openGraph,
+      }),
+  };
+}
+
 export function PostScreen({ route, navigation }: Props) {
   const readable = useReadableInsets();
   const t = useTheme();
@@ -137,7 +155,8 @@ export function PostScreen({ route, navigation }: Props) {
   const { adapters, adapterForEntity, requestLogin } = useAdapters();
   // A post from Reddit's search page is only a title, counts and a thumbnail
   // (ext.partial, sources/reddit/searchPage.ts): fetch the whole post and
-  // show it in place. Offline or on failure the partial stays.
+  // show it in place. Offline or on failure the partial stays. A
+  // pull-to-refresh replaces it too (refreshPost).
   const [completed, setCompleted] = useState<Post | null>(null);
   useEffect(() => {
     if (routePost.ext?.source !== "reddit" || !routePost.ext.partial) return;
@@ -196,9 +215,11 @@ export function PostScreen({ route, navigation }: Props) {
   );
 
   // --- Data -------------------------------------------------------------------
+  const onRefreshed = useRef<() => void>(() => {});
   const thread = useThreadComments({
     post,
     adapter,
+    onRefreshed: () => onRefreshed.current(),
     defaultSortSetting: settings.defaultCommentSort,
     rememberCommunitySort: settings.rememberCommunitySort,
     collapseAutoModerator: settings.collapseAutoModerator,
@@ -336,6 +357,26 @@ export function PostScreen({ route, navigation }: Props) {
     [post, setPostBody],
   );
   const shownPost = editedPost ?? post;
+  // The score, the count, a lock or the author's edit: pulling down brings
+  // the post's own news too, once the comments' has landed. If it doesn't
+  // load, the comments still did.
+  onRefreshed.current = () => {
+    adapter
+      .getPost(post.id)
+      .then((latest) => {
+        // A search result again (its page was all that answered) knows less.
+        if (latest.ext.source === "reddit" && latest.ext.partial) return;
+        setCompleted(withNews(post, latest));
+        setEditedPost(null);
+      })
+      .catch(() => {});
+  };
+  // The body has its own state (an edit replaces it), so hand it a whole
+  // post's, or a refreshed one's.
+  const { body } = post;
+  useEffect(() => {
+    if (body !== routePost.body) setPostBody(body.text);
+  }, [body]);
   const enableArchiveRecovery = useCallback(
     () => set({ archiveRecovery: true }),
     [set],
@@ -1110,7 +1151,7 @@ export function PostScreen({ route, navigation }: Props) {
           ListEmptyComponent={emptyView}
           refreshControl={
             <RefreshControl
-              refreshing={thread.comments.loading && thread.roots.length > 0}
+              refreshing={thread.refreshing}
               onRefresh={thread.refresh}
               tintColor={t.colors.accentText}
             />

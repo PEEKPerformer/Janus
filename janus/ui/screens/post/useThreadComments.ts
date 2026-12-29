@@ -23,6 +23,7 @@ import { getPackedItem } from "../../../app/offlinePack";
 import { track, trackError } from "../../../app/analytics";
 import { useCachedAsync, useOffline } from "../../hooks";
 import { useLiveThread } from "./useLiveThread";
+import { toastRefreshFailed } from "./feedback";
 
 const EMPTY = new Set<JanusId>();
 
@@ -52,6 +53,7 @@ export function useThreadComments({
   rememberCommunitySort,
   collapseAutoModerator,
   focused,
+  onRefreshed,
 }: {
   post: Post;
   /** The adapter that OWNS this post (W2). */
@@ -61,6 +63,8 @@ export function useThreadComments({
   collapseAutoModerator: boolean;
   /** Screen focus — live mode only polls while focused. */
   focused: boolean;
+  /** A pull-to-refresh brought new comments (the post may have changed too). */
+  onRefreshed?: () => void;
 }) {
   const commentSorts = adapter.capabilities.sorts.comment;
   // Resolve the user's default comment sort against this adapter's options
@@ -155,15 +159,17 @@ export function useThreadComments({
    * Bring in a comment the loaded thread doesn't have. When it answers one
    * that is on screen it joins the thread there. In a busy thread its root is
    * usually past the first page: then the conversation is shown by itself.
-   * Resolves with which it was; rejects when it couldn't be read.
+   * Rejects when it couldn't be read. `again`: refresh the one that's open.
    */
   const openConversation = useCallback(
-    async (id: JanusId): Promise<"thread" | "alone"> => {
+    async (id: JanusId, again = false): Promise<void> => {
       const { items } = await adapter.getComments(post.id, {
         parentId: id,
         sort: effectiveSort || undefined,
       });
       if (!items.some((c) => c.id === id)) throw new NotFoundError();
+      // Refreshed after "Show full thread": it's not what's on screen now.
+      if (again && conversationRef.current?.id !== id) return;
       const known = knownRef.current;
       const joins =
         !conversationRef.current &&
@@ -172,7 +178,6 @@ export function useThreadComments({
         );
       if (joins) addComments(items);
       else setConversation({ id, items });
-      return joins ? "thread" : "alone";
     },
     [adapter, post.id, effectiveSort, addComments],
   );
@@ -317,11 +322,48 @@ export function useThreadComments({
     }
   }, [roots, collapseAutoModerator, post.id]);
 
-  /** Pull-to-refresh: a manual refresh supersedes the live snapshot. */
+  // Pull-to-refresh, of whichever is on screen: the thread, or one
+  // conversation. What's there stays up until the answer comes, and the
+  // spinner turns until then. (`comments.loading` never says so: with a
+  // cached copy to show, the hook counts as loaded.) `at` is the network
+  // loads there had been, so the one this asked for can be told apart.
+  const [refreshing, setRefreshing] = useState<{ at: number } | null>(null);
+  const { reload, networkLoads } = comments;
   const refresh = useCallback(() => {
-    resetLive();
-    comments.reload();
-  }, [resetLive, comments.reload]);
+    setRefreshing({ at: networkLoads });
+    const alone = conversationRef.current;
+    if (!alone) {
+      reload();
+      return;
+    }
+    openConversation(alone.id, true)
+      .then(
+        () => latest.current.onRefreshed?.(),
+        (e) => {
+          if (latest.current.tell)
+            toastRefreshFailed(e, () => latest.current.refresh());
+        },
+      )
+      .finally(() => setRefreshing(null));
+  }, [networkLoads, reload, openConversation]);
+  // With nothing on screen the list itself says what went wrong; with the
+  // screen covered it's not the moment.
+  const tell = focused && allComments.length > 0;
+  const latest = useRef({ tell, onRefreshed, refresh });
+  latest.current = { tell, onRefreshed, refresh };
+  useEffect(() => {
+    if (!refreshing || conversationRef.current) return;
+    if (networkLoads === refreshing.at) return;
+    setRefreshing(null);
+    if (!loadError) {
+      // It supersedes the live snapshot.
+      resetLive();
+      latest.current.onRefreshed?.();
+    } else if (latest.current.tell)
+      toastRefreshFailed(loadError, () => latest.current.refresh());
+  }, [refreshing, networkLoads, loadError, resetLive]);
+  // Another sort is another request; the old one's answer won't come.
+  useEffect(() => setRefreshing(null), [effectiveSort]);
 
   return {
     commentSorts,
@@ -352,6 +394,8 @@ export function useThreadComments({
     liveRunning: liveThread.running,
     liveNewIds,
     refresh,
+    /** A pull-to-refresh is still waiting for its answer. */
+    refreshing: refreshing !== null,
     /** The sort is refetching over an already-painted thread. */
     sortLoading: comments.loading && roots.length > 0,
   };

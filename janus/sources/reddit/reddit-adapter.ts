@@ -865,6 +865,10 @@ export class RedditAdapter implements SourceAdapter {
   }
 
   async getPost(id: JanusId): Promise<Post> {
+    const kept = this.threadPost;
+    this.threadPost = undefined;
+    if (kept?.post.id === id && Date.now() - kept.at < 5_000)
+      return this.remember([kept.post])[0];
     return this.read<Post>({
       op: "comments",
       json: async (c) => {
@@ -896,7 +900,7 @@ export class RedditAdapter implements SourceAdapter {
       op: "comments",
       signal: opts.signal,
       json: async (c) => {
-        const res = await this.getJson(
+        const res = await this.threadJson(
           `/comments/${base36(parseId(postId).nativeId)}`,
           { sort: opts.sort, limit: opts.limit ?? 100 },
           c,
@@ -910,6 +914,24 @@ export class RedditAdapter implements SourceAdapter {
       ),
       page: (c) => this.commentsFromWeb(postId, opts.sort, c.signal),
     });
+  }
+
+  /**
+   * A thread's JSON leads with the post. Kept for a moment, for the getPost
+   * a pull-to-refresh makes when the comments are in, so the post's new
+   * score, lock or edit doesn't cost a request of its own.
+   */
+  private threadPost?: { post: Post; at: number };
+  private async threadJson(
+    path: string,
+    params: Record<string, string | number | undefined>,
+    c: RouteCall,
+  ): Promise<any> {
+    const res = await this.getJson(path, params, c);
+    const child = res?.[0]?.data?.children?.[0];
+    if (child?.kind === "t3")
+      this.threadPost = { post: mapPost(child), at: Date.now() };
+    return res;
   }
 
   /**
