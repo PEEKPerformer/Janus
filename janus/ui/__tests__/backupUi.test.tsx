@@ -1,5 +1,6 @@
 import React from "react";
 import * as Clipboard from "expo-clipboard";
+import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import {
   act,
@@ -107,6 +108,16 @@ const press = (id: string) =>
     fireEvent.press(screen.getByTestId(id));
   });
 
+/** Outside the sheet, which hides what's behind it from VoiceOver. */
+const tapScrim = () =>
+  act(async () => {
+    fireEvent.press(
+      screen.getByTestId("restore-backup-scrim", {
+        includeHiddenElements: true,
+      }),
+    );
+  });
+
 beforeEach(() => {
   mockFiles.clear();
   mockPick.mockReset();
@@ -180,6 +191,30 @@ describe("Restore from a backup", () => {
     expect(screen.getByText(/what you have there now is gone/)).toBeTruthy();
     await press("restore-confirm");
     expect(settings.fontScale).toBe(1.2);
+  });
+
+  it("stays up while it's restoring, and then says how it went", async () => {
+    const put = SecureStore.setItemAsync as jest.Mock;
+    const real = put.getMockImplementation()!;
+    let stored = () => {};
+    put.mockImplementation(async (k: string, v: string) => {
+      await new Promise<void>((resolve) => (stored = resolve));
+      return real(k, v);
+    });
+    await renderApp();
+    act(() => openRestore(BACKUP));
+    await press("restore-confirm");
+    await tapScrim();
+    expect(screen.getByText("Custom feeds")).toBeTruthy();
+
+    put.mockImplementation(real);
+    await act(async () => stored());
+    expect(await screen.findByText("Backup restored")).toBeTruthy();
+    expect(screen.queryByText("Custom feeds")).toBeNull();
+    // Nothing is running now, so the next one closes.
+    act(() => openRestore(BACKUP));
+    await tapScrim();
+    expect(screen.queryByText("Custom feeds")).toBeNull();
   });
 
   it("Cancel changes nothing", async () => {

@@ -86,7 +86,8 @@ export function RestoreBackupSheet({
   return (
     <Sheet
       visible={visible}
-      onClose={onClose}
+      // Not while it's being restored: it would go without saying how it went.
+      onClose={busy ? () => {} : onClose}
       onDismissed={onDismissed}
       title="Restore a backup"
       maxHeight={0.9}
@@ -163,6 +164,7 @@ export function RestoreBackupHost() {
   const outcome = useRef<string[] | null>(null);
   useEffect(() => {
     setRestoreHost((b) => {
+      outcome.current = null;
       setBackup(b);
       setVisible(true);
     });
