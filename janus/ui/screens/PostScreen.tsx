@@ -71,7 +71,7 @@ import { ListSkeleton, ErrorView, EmptyView } from "../components/StateViews";
 import { ScreenHeader, type HeaderAction } from "../components/ScreenHeader";
 import { RenderGuard } from "../components/RenderGuard";
 import { longEnoughToJudge } from "../aiPrefetch";
-import { originName, type JanusId } from "../../core/ids";
+import { originName, sourceName, type JanusId } from "../../core/ids";
 import { sourceCan } from "../../core/capabilities";
 import { loadMoreKey } from "../../core/comment-tree";
 import type { Comment, Post } from "../../core/model";
@@ -110,7 +110,7 @@ import {
 } from "./post/CommentRow";
 import { toastInfo } from "./post/feedback";
 import { readOnlySwipe } from "./post/readOnly";
-import { hostname, openExternal } from "../links";
+import { commentShareUrl, hostname, openExternal } from "../links";
 import { onPostEdited } from "../postEdits";
 import { useReadableInsets } from "../layout";
 import { isUserMuted } from "../postFilters";
@@ -206,6 +206,7 @@ export function PostScreen({ route, navigation }: Props) {
   }, [adapterForEntity, adapters, post.source, post.instance]);
   // Hacker News is read-only: no vote, reply or save, signed in or not.
   const votable = sourceCan(adapter.capabilities, "vote");
+  const readOnly = !sourceCan(adapter.capabilities, "comment");
   const guest = adapter.account.isGuest;
   const me = guest ? null : adapter.account.username;
 
@@ -726,6 +727,7 @@ export function PostScreen({ route, navigation }: Props) {
       reply: () => latest.current.composer.startReply(),
       toggleSave: () => void latest.current.postActions.onToggleSave(),
       share: () => void latest.current.postActions.share(),
+      openSite: () => latest.current.postActions.openInBrowser(),
     }),
     [navigation, post, companions, pushCommunity],
   );
@@ -965,6 +967,7 @@ export function PostScreen({ route, navigation }: Props) {
         aiLensOn={ai.aiLensOn}
         postAiVerdict={ai.postVerdict}
         companions={companions.length}
+        readOnly={readOnly}
         bodyClampHeight={bodyClampHeight}
         actions={headerActions}
         titleRef={postTitleRef}
@@ -1031,6 +1034,7 @@ export function PostScreen({ route, navigation }: Props) {
           authorMuted: userMute.isMuted(menuComment.author),
           canModerate: mod.canModerate,
           canReport: commentActions.canReport,
+          site: readOnly ? sourceName(post.source) : undefined,
           canCheckWriting:
             ai.aiLensOn &&
             !verdicts.has(menuComment.id) &&
@@ -1051,6 +1055,8 @@ export function PostScreen({ route, navigation }: Props) {
             if (c.parentId) revealComment(c.parentId, 0.1);
           },
           share: commentActions.share,
+          openSite: (c) =>
+            void openExternal(commentShareUrl(c), { linkHandling: "browser" }),
           copy: commentActions.copy,
           selectText: (c) =>
             setSelectText({ text: commentActions.bodyOf(c), replyTo: c }),
@@ -1121,14 +1127,11 @@ export function PostScreen({ route, navigation }: Props) {
       onRetry={thread.comments.reload}
       sourceLabel={originName(post)}
     />
-  ) : !sourceCan(adapter.capabilities, "comment") ? (
+  ) : readOnly ? (
     <EmptyView
-      title="No comments yet"
-      detail={
-        post.ext.source === "hn" && post.ext.story === "job"
-          ? "Job ads don't take comments."
-          : "Pull down to check again."
-      }
+      {...(post.ext.source === "hn" && post.ext.story === "job"
+        ? { title: "No comments", detail: "Job ads don't take comments." }
+        : { title: "No comments yet", detail: "Pull down to check again." })}
       icon="chatbubbles-outline"
     />
   ) : locked ? (
@@ -1263,7 +1266,7 @@ export function PostScreen({ route, navigation }: Props) {
         text={selectText?.text ?? ""}
         onClose={() => setSelectText(null)}
         onQuote={
-          replyBlockedReason
+          replyBlockedReason || readOnly
             ? undefined
             : (q) =>
                 composer.startReply(selectText?.replyTo, `${quoteBlock(q)}\n\n`)

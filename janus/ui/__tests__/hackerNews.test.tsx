@@ -41,6 +41,7 @@ import { readOnlySwipe } from "../screens/post/readOnly";
 import { DeepLinkHandler } from "../DeepLinkHandler";
 import { listingFor } from "../feedSources";
 import { createGroupFeed } from "../groupFeed";
+import * as links from "../links";
 import { commentShareUrl, openLink, postShareUrl } from "../links";
 import { describeMute } from "../postFilters";
 import { nameMatchTier, useCommunitySearch } from "../useCommunitySearch";
@@ -400,6 +401,21 @@ describe("a thread", () => {
     // A comment's points are nobody's business there, so not "↑ •" either.
     expect(screen.queryByText(/^↑ •/)).toBeNull();
     expect(screen.getByText("↑ 512")).toBeTruthy();
+  });
+
+  it("has one way out for all of that: the site itself", async () => {
+    const browser = jest.spyOn(links, "openExternal").mockResolvedValue(true);
+    const post = await topPost();
+    mount(thread(post));
+    fireEvent.press(await screen.findByText("Open on Hacker News"));
+    expect(browser).toHaveBeenLastCalledWith(postShareUrl(post), {
+      linkHandling: "browser",
+    });
+    // What the bar has for a post you can act on.
+    expect(screen.queryByTestId("post-reply")).toBeNull();
+    expect(screen.queryByLabelText("Save post")).toBeNull();
+    expect(screen.getByLabelText("Share post")).toBeTruthy();
+    browser.mockRestore();
   });
 
   it("never asks you to sign in to it", async () => {

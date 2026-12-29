@@ -29,6 +29,8 @@ export interface CommentMenuState {
   canCheckWriting: boolean;
   /** The body has text worth copying/selecting. */
   hasText: boolean;
+  /** The site's name, when it can't be voted or replied to from here. */
+  site?: string;
 }
 
 export interface CommentMenuHandlers {
@@ -40,6 +42,8 @@ export interface CommentMenuHandlers {
   collapseThread: (c: Comment) => void;
   gotoParent: (c: Comment) => void;
   share: (c: Comment) => void;
+  /** The comment on its own site. */
+  openSite: (c: Comment) => void;
   copy: (c: Comment) => void;
   selectText: (c: Comment) => void;
   checkWriting: (c: Comment) => void;
@@ -75,6 +79,14 @@ export function commentMenuItems(
           on.vote(comment, s.vote === Vote.Down ? Vote.None : Vote.Down),
       });
   }
+  // In the place of Upvote and Reply, which it's for.
+  if (s.site)
+    items.push({
+      label: `Open on ${s.site}`,
+      icon: "open-outline",
+      subtitle: "Vote and reply there",
+      onPress: () => on.openSite(comment),
+    });
   if (s.canReply) {
     items.push({
       label: "Reply",

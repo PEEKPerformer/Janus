@@ -36,6 +36,7 @@ const handlers = () => ({
   collapseThread: jest.fn(),
   gotoParent: jest.fn(),
   share: jest.fn(),
+  openSite: jest.fn(),
   copy: jest.fn(),
   selectText: jest.fn(),
   checkWriting: jest.fn(),
@@ -51,6 +52,26 @@ const labels = (s: Partial<CommentMenuState>) =>
   commentMenuItems(comment, { ...base, ...s }, handlers()).map((i) => i.label);
 
 describe("commentMenuItems (T6)", () => {
+  it("on a site Janus only reads, leads to the site to vote and reply", () => {
+    expect(
+      labels({
+        canVote: false,
+        canReply: false,
+        canSave: false,
+        canReport: false,
+        site: "Hacker News",
+      }),
+    ).toEqual([
+      "Open on Hacker News",
+      "Share comment",
+      "Copy text",
+      "Select text",
+      `View ${comment.author.handle}`,
+      `Tag ${comment.author.handle}`,
+      `Mute ${comment.author.handle}`,
+    ]);
+  });
+
   it("offers the full set for someone else's top-level comment", () => {
     expect(labels({})).toEqual([
       "Upvote",

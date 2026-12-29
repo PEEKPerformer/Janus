@@ -436,7 +436,9 @@ export function MergedDiscussionScreen({ route, navigation }: Props) {
             ? [
                 {
                   label: "Open in the full discussion",
-                  subtitle: `${menuPost.community.handle}. Vote and reply there.`,
+                  subtitle: `${menuPost.community.handle}.${
+                    menuPost.source === "hn" ? "" : " Vote and reply there."
+                  }`,
                   icon: "open-outline",
                   onPress: () =>
                     navigation.navigate("Post", {

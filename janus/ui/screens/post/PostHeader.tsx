@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, View, type Text } from "react-native";
 import { Image } from "expo-image";
 import type { Post } from "../../../core/model";
+import { sourceName } from "../../../core/ids";
 import type { Vote } from "../../../core/vote";
 import type { UserTag } from "../../../app/userTags";
 import { radius, readableText, spacing, useTheme } from "../../theme";
@@ -20,6 +21,7 @@ import { CrosspostCard } from "../../components/CrosspostCard";
 import { PostMedia } from "./PostMedia";
 import { LinkCard } from "./LinkCard";
 import { PostActionBar } from "./PostActionBar";
+import { SiteBar } from "./SiteBar";
 
 /** Stable callbacks for the header (built once per screen). */
 export interface PostHeaderActions {
@@ -34,6 +36,8 @@ export interface PostHeaderActions {
   reply: () => void;
   toggleSave: () => void;
   share: () => void;
+  /** The post on its own site. */
+  openSite: () => void;
 }
 
 function MicroTag({ label, color }: { label: string; color: string }) {
@@ -73,6 +77,7 @@ export const PostHeader = React.memo(function PostHeader({
   aiLensOn,
   postAiVerdict,
   companions,
+  readOnly = false,
   bodyClampHeight,
   actions,
   titleRef,
@@ -95,6 +100,8 @@ export const PostHeader = React.memo(function PostHeader({
   aiLensOn: boolean;
   postAiVerdict: string | null;
   companions: number;
+  /** Nothing can be sent to this site from here, signed in or not. */
+  readOnly?: boolean;
   /** Clamp the body only past this height (≈2.5 screens). */
   bodyClampHeight: number;
   actions: PostHeaderActions;
@@ -109,6 +116,7 @@ export const PostHeader = React.memo(function PostHeader({
   const linkUrl =
     post.externalLink ?? post.media.find((m) => m.kind === "link")?.url;
   const showMedia = isMediaPost(post) || !linkUrl;
+  const isJobAd = post.ext.source === "hn" && post.ext.story === "job";
 
   return (
     <View style={{ padding: t.spacing.lg, backgroundColor: t.colors.bg }}>
@@ -314,21 +322,31 @@ export const PostHeader = React.memo(function PostHeader({
         />
       ) : null}
 
-      <PostActionBar
-        score={score}
-        vote={vote}
-        votePending={votePending}
-        scoreHidden={post.scoreHidden}
-        allowDownvote={allowDownvote}
-        canVote={canVote}
-        commentCount={post.commentCount}
-        saved={saved}
-        replyLocked={replyLocked}
-        onVote={actions.vote}
-        onReply={actions.reply}
-        onToggleSave={actions.toggleSave}
-        onShare={actions.share}
-      />
+      {readOnly ? (
+        <SiteBar
+          site={sourceName(post.source)}
+          score={isJobAd ? undefined : score}
+          commentCount={isJobAd ? undefined : post.commentCount}
+          onOpen={actions.openSite}
+          onShare={actions.share}
+        />
+      ) : (
+        <PostActionBar
+          score={score}
+          vote={vote}
+          votePending={votePending}
+          scoreHidden={post.scoreHidden}
+          allowDownvote={allowDownvote}
+          canVote={canVote}
+          commentCount={post.commentCount}
+          saved={saved}
+          replyLocked={replyLocked}
+          onVote={actions.vote}
+          onReply={actions.reply}
+          onToggleSave={actions.toggleSave}
+          onShare={actions.share}
+        />
+      )}
     </View>
   );
 });
