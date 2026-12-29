@@ -10,8 +10,9 @@ import { isHttpUrl } from "./links";
  *
  * `placeholders[i]`, when given, is an already-cached low-res copy of
  * `images[i]` (a feed thumbnail) the viewer shows until the full image decodes.
- * `labels[i]`, when given, is its VoiceOver label (markdown alt text, a
- * caption); the viewer falls back to "Image i of n".
+ * `labels[i]`, when given, is what the text called it (markdown's alt text):
+ * its VoiceOver label, and its caption when it {@link isWritten}. The viewer
+ * falls back to "Image i of n".
  */
 export type ImageViewerOpener = (
   images: string[],
@@ -26,7 +27,7 @@ export type ImageViewerOpener = (
  */
 export interface ImageDetails {
   /** Alt text: VoiceOver's label, and behind the viewer's ALT chip. */
-  labels?: string[];
+  alts?: string[];
   /** The poster's captions. */
   captions?: string[];
   /** Where the poster linked each image to. */
@@ -39,10 +40,24 @@ export function imageDetails(media: MediaItem[]): ImageDetails | undefined {
     const all = media.map((m) => of(m)?.trim() ?? "");
     return all.some(Boolean) ? all : undefined;
   };
-  const labels = pick((m) => m.alt);
+  const alts = pick((m) => m.alt);
   const captions = pick((m) => m.caption);
   const links = pick((m) => (isHttpUrl(m.linkUrl) ? m.linkUrl : undefined));
-  return labels || captions || links ? { labels, captions, links } : undefined;
+  return alts || captions || links ? { alts, captions, links } : undefined;
+}
+
+/** What apps and mappers put where nobody wrote anything: "gif", "IMG_2041". */
+const STAND_IN =
+  /^(?:alt(?: text)?|emoji|emote|gif|image|img|photo|pic|picture|screenshot)s?[\s_-]*\d*$/i;
+const FILE_OR_URL = /^https?:\/\/\S+$|\.(?:avif|bmp|gif|heic|jpe?g|png|webp)$/i;
+
+/**
+ * Did somebody write this about the picture? Markdown has one slot for a
+ * caption, a description and the uploader's file name alike.
+ */
+export function isWritten(label?: string): boolean {
+  const text = label?.trim();
+  return !!text && !STAND_IN.test(text) && !FILE_OR_URL.test(text);
 }
 
 let opener: ImageViewerOpener | null = null;

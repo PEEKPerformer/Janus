@@ -77,8 +77,10 @@ export type RootStackParamList = {
     images: string[];
     index?: number;
     placeholders?: string[];
-    /** VoiceOver label per image (alt text); default "Image i of n". */
+    /** What the text it's in calls each image; default "Image i of n". */
     labels?: string[];
+    /** Each image's description, behind the ALT chip ("" = none). */
+    alts?: string[];
     /** The poster's caption and outbound link per image ("" = none). */
     captions?: string[];
     links?: string[];

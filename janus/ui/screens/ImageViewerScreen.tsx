@@ -30,6 +30,7 @@ import { IconButton } from "../components/IconButton";
 import { showToast, ToastHost } from "../components/Toast";
 import { announce, useScreenReader } from "../a11y";
 import { DURATION } from "../motion";
+import { isWritten } from "../imageViewer";
 import { noteUsage } from "../../app/usageStats";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ImageViewer">;
@@ -47,8 +48,9 @@ const WINDOW = 1;
  * tap on the picture puts the buttons and caption away, and they fade with the
  * backdrop as you pull it to close.
  *
- * VoiceOver: each page is an image element labelled with its alt text
- * (`labels[i]`) or "Image i of n"; a page turn announces the new position;
+ * VoiceOver: each page is an image element labelled with its alt text, what
+ * the text around it calls it, or "Image i of n"; a page turn announces the
+ * new position;
  * the two-finger escape (Z) gesture closes. Presented as a transparentModal,
  * which covers the app's toast layer, so it mounts its own ToastHost for the
  * Save outcome. Rotation re-anchors the pager on the current page (I9).
@@ -63,12 +65,17 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     index = 0,
     placeholders,
     labels,
+    alts,
     captions,
     links,
   } = route.params;
   const n = images.length;
+  const nameOf = (i: number) => alts?.[i]?.trim() || labels?.[i]?.trim();
   const pageLabel = (i: number) =>
-    labels?.[i]?.trim() || (n > 1 ? `Image ${i + 1} of ${n}` : "Image");
+    nameOf(i) || (n > 1 ? `Image ${i + 1} of ${n}` : "Image");
+  const captionAt = (i: number) =>
+    captions?.[i]?.trim() ||
+    (isWritten(labels?.[i]) ? labels![i].trim() : undefined);
   const placeholderAt = (i: number) => {
     const p = placeholders?.[i];
     return p && p !== images[i] ? p : undefined;
@@ -138,11 +145,7 @@ export function ImageViewerScreen({ route, navigation }: Props) {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i !== current) {
       setCurrent(i);
-      announce(
-        labels?.[i]?.trim()
-          ? `${pageLabel(i)}, ${i + 1} of ${n}`
-          : pageLabel(i),
-      );
+      announce(nameOf(i) ? `${nameOf(i)}, ${i + 1} of ${n}` : pageLabel(i));
     }
   };
 
@@ -343,9 +346,10 @@ export function ImageViewerScreen({ route, navigation }: Props) {
       >
         <MediaCaption
           key={current}
-          caption={captions?.[current]?.trim()}
+          caption={captionAt(current)}
+          captionIsLabel={captionAt(current) === pageLabel(current)}
           linkUrl={links?.[current]}
-          alt={labels?.[current]?.trim()}
+          alt={alts?.[current]?.trim()}
         />
       </Animated.View>
       {/* The transparentModal covers the app's toast layer. */}

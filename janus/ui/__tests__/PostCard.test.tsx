@@ -101,7 +101,7 @@ describe("PostCard", () => {
     fireEvent.press(screen.getByLabelText(/View image/));
     expect(onOpenImage.mock.calls[0][3]).toMatchObject({
       captions: ["Before"],
-      labels: ["A shed"],
+      alts: ["A shed"],
     });
   });
 

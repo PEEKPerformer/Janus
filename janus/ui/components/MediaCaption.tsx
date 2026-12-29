@@ -4,7 +4,8 @@
  * "ALT" chip that opens its description. Draws nothing when there's nothing.
  *
  * API:
- *   <MediaCaption caption? linkUrl? alt? style? />
+ *   <MediaCaption caption? captionIsLabel? linkUrl? alt? style? />
+ *     captionIsLabel — the picture's VoiceOver label already says it
  *
  * Key it by picture: an opened caption belongs to the one you opened.
  * VoiceOver: the description is already the image's own label, so the chip is
@@ -27,11 +28,13 @@ import { JText } from "./JText";
 
 export function MediaCaption({
   caption,
+  captionIsLabel = false,
   linkUrl,
   alt,
   style,
 }: {
   caption?: string;
+  captionIsLabel?: boolean;
   linkUrl?: string;
   alt?: string;
   style?: StyleProp<ViewStyle>;
@@ -44,6 +47,7 @@ export function MediaCaption({
   const link = isHttpUrl(linkUrl) ? linkUrl : undefined;
   if (!caption && !alt && !link) return null;
   const expanded = open || showAlt;
+  const unspoken = captionIsLabel && !showAlt;
   return (
     <View style={style} pointerEvents="box-none">
       {words ? (
@@ -52,6 +56,8 @@ export function MediaCaption({
           accessibilityRole="button"
           accessibilityLabel={words}
           accessibilityHint={expanded ? "Shows less" : "Shows all of it"}
+          accessibilityElementsHidden={unspoken}
+          importantForAccessibility={unspoken ? "no-hide-descendants" : "auto"}
           testID="media-caption"
           style={{
             backgroundColor: t.colors.mediaScrim,

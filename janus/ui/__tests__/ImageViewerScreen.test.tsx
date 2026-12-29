@@ -137,14 +137,43 @@ describe("ImageViewerScreen", () => {
     });
 
     it("keeps alt text behind its chip", () => {
-      renderWith({ labels: ["A red bicycle"] });
+      renderWith({ alts: ["A red bicycle"] });
+      expect(screen.getByRole("image", { name: "A red bicycle" })).toBeTruthy();
       expect(screen.queryByText("A red bicycle")).toBeNull();
       fireEvent.press(screen.getByText("ALT"));
       expect(screen.getByText("A red bicycle")).toBeTruthy();
     });
 
+    it("words written with a picture in a comment are its caption", () => {
+      renderWith({ labels: ["Before the storm"] });
+      expect(
+        screen.getByText("Before the storm", { includeHiddenElements: true }),
+      ).toBeTruthy();
+      expect(screen.queryByText("ALT")).toBeNull();
+      // VoiceOver hears it once, as the picture's name.
+      expect(screen.getAllByLabelText("Before the storm")).toHaveLength(1);
+    });
+
+    it.each([
+      "gif",
+      "emote",
+      "img",
+      "Image",
+      "image 2",
+      "IMG_2041",
+      "Screenshot_20260114-093000.png",
+      "https://i.imgur.com/abc.jpg",
+    ])("%s isn't one", (label) => {
+      renderWith({ labels: [label] });
+      expect(screen.getByLabelText(label)).toBeTruthy();
+      expect(
+        screen.queryByTestId("media-caption", { includeHiddenElements: true }),
+      ).toBeNull();
+      expect(screen.queryByText("ALT")).toBeNull();
+    });
+
     it("draws nothing for a page without any", () => {
-      renderWith({ captions: ["", "Second"], labels: ["", ""] }, [
+      renderWith({ captions: ["", "Second"], alts: ["", ""] }, [
         "https://a/1.jpg",
         "https://a/2.jpg",
       ]);

@@ -76,7 +76,7 @@ describe("opening the viewer from the post", () => {
         "https://preview.redd.it/2-108.jpg",
       ],
       {
-        labels: undefined,
+        alts: undefined,
         captions: ["", "After"],
         links: ["", "https://example.com/paint"],
       },
@@ -90,9 +90,7 @@ describe("opening the viewer from the post", () => {
     };
     const onOpenImage = renderMedia(post);
     fireEvent.press(screen.getByLabelText("View image: A cat on a keyboard"));
-    expect(onOpenImage.mock.calls[0][3].labels).toEqual([
-      "A cat on a keyboard",
-    ]);
+    expect(onOpenImage.mock.calls[0][3].alts).toEqual(["A cat on a keyboard"]);
   });
 });
 
