@@ -117,6 +117,9 @@ export function holdPlaybackSession(tag: string): () => void {
   if (releaseTimer) {
     clearTimeout(releaseTimer);
     releaseTimer = null;
+    // That release isn't coming: whoever waits on it (a Reel that closed a
+    // moment ago) would otherwise count as open until this holder is done.
+    releasedListeners.forEach((fn) => fn());
   }
   void call("preparePlayback", tag);
   let released = false;
@@ -150,10 +153,10 @@ function setReelOpen(open: boolean): void {
 }
 
 /**
- * The Reel mounted: hold the playback session and tell the screens behind it
- * (feed videos, gallery previews) to stand down. They resume only after the
+ * The Reel is in front: hold the playback session and tell the screens behind
+ * it (feed videos, gallery previews) to stand down. They resume only after the
  * session has been handed back, so their players never run into the
- * deactivation. Returns the leave function (call on unmount).
+ * deactivation. Returns the leave function (call when it's covered or closed).
  */
 export function enterReelAudio(): () => void {
   reelCount += 1;

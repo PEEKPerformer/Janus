@@ -111,6 +111,27 @@ describe("the Reel is open", () => {
   });
 });
 
+describe("something plays in the moment after the Reel is left", () => {
+  // Opening the comments from the Reel and pressing play in the post.
+  it("it keeps the session, and the Reel no longer counts as open", () => {
+    const leave = enterReelAudio();
+    leave();
+    const release = holdPlaybackSession("inline");
+    expect(isReelOpen()).toBe(false);
+    jest.advanceTimersByTime(RELEASE_DELAY_MS * 2);
+    expect(native.deactivate).not.toHaveBeenCalled();
+    release();
+  });
+
+  it("going straight back to the Reel leaves it open", () => {
+    enterReelAudio()();
+    enterReelAudio();
+    expect(isReelOpen()).toBe(true);
+    jest.advanceTimersByTime(RELEASE_DELAY_MS * 2);
+    expect(isReelOpen()).toBe(true);
+  });
+});
+
 describe("Reel mute", () => {
   it("follows the setting until the rail overrides it for the session", () => {
     expect(reelMuted(false)).toBe(false);

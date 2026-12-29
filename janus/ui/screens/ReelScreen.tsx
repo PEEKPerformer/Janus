@@ -66,6 +66,7 @@ import { JText } from "../components/JText";
 import { showToast, ToastHost } from "../components/Toast";
 import { noteUsage, noteVote } from "../../app/usageStats";
 import { useScrollOdometer } from "../useScrollOdometer";
+import { useScreenFocused } from "./post/useLiveThread";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reel">;
 
@@ -179,7 +180,8 @@ type VoteState = ReelVoteState;
  * there, the post is marked seen), and pushes votes/saves back to the list.
  * Without one it pages over the `posts` snapshot in its params.
  *
- * Only the active page autoplays; off-screen pages are virtualized away by the
+ * Only the active page autoplays, and only while the Reel is in front (the
+ * post opens over it); off-screen pages are virtualized away by the
  * FlatList (windowSize), which releases their video players. Under Reduce
  * Motion nothing autoplays: a video/GIF waits behind a play button.
  *
@@ -200,8 +202,10 @@ export function ReelScreen({ route, navigation }: Props) {
   const { height: winH } = useWindowDimensions();
   const { adapterForEntity } = useAdapters();
   const { settings, set } = useSettings();
-  // Playback session for the Reel's lifetime; leaving hands audio back.
-  useEffect(() => enterReelAudio(), []);
+  // Comments open over the Reel: a covered clip stops, and gives the audio
+  // session back so the thread's own videos can play.
+  const focused = useScreenFocused(navigation);
+  useEffect(() => (focused ? enterReelAudio() : undefined), [focused]);
   const muted = useReelMuted(settings.reelStartsMuted);
 
   const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
@@ -406,7 +410,7 @@ export function ReelScreen({ route, navigation }: Props) {
             <ReelPage
               post={item}
               vote={effective(item)}
-              active={index === activeIndex}
+              active={focused && index === activeIndex}
               height={pageH}
               initialMediaIndex={item.id === postId ? startMedia : 0}
               canVote={!guest}
@@ -422,7 +426,7 @@ export function ReelScreen({ route, navigation }: Props) {
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ overlay, activeIndex, muted }}
+        extraData={{ overlay, activeIndex, muted, focused }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}

@@ -479,6 +479,52 @@ describe("ReelScreen sound (TikTok mode plays with sound)", () => {
     }
   });
 
+  it("opening the comments stops the clip and lets the thread's media play", async () => {
+    jest.useFakeTimers();
+    const on: Record<string, () => void> = {};
+    const nav = {
+      ...navigation,
+      addListener: (e: string, fn: () => void) => {
+        on[e] = fn;
+        return () => {};
+      },
+    };
+    try {
+      const post = clip(1);
+      renderWithAdapters(
+        <ReelScreen
+          navigation={nav as never}
+          route={
+            {
+              key: "r",
+              name: "Reel",
+              params: { posts: [post], postId: post.id },
+            } as never
+          }
+        />,
+      );
+      const p = lastPlayer() as ReturnType<typeof lastPlayer> & {
+        play: jest.Mock;
+        pause: jest.Mock;
+      };
+      expect(p.play).toHaveBeenCalledTimes(1);
+      expect(audio.isReelOpen()).toBe(true);
+      act(() => on.blur());
+      expect(p.pause).toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(audio.RELEASE_DELAY_MS);
+      });
+      expect(native.deactivate).toHaveBeenCalledTimes(1);
+      expect(audio.isReelOpen()).toBe(false);
+      // Back from the comments: the clip carries on.
+      act(() => on.focus());
+      expect(p.play).toHaveBeenCalledTimes(2);
+      expect(audio.isReelOpen()).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("the rail's speaker button mutes and unmutes, and holds for the session", async () => {
     const view = renderSoundReel([clip(1)]);
     await settle();
