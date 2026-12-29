@@ -20,6 +20,8 @@ export interface CommentMenuState {
   /** Signed in (saving needs an account). */
   canSave: boolean;
   isOwn: boolean;
+  /** You've muted the author (on this device). */
+  authorMuted: boolean;
   canModerate: boolean;
   /** Signed in with a report endpoint (never offered on your own comment). */
   canReport: boolean;
@@ -43,6 +45,8 @@ export interface CommentMenuHandlers {
   checkWriting: (c: Comment) => void;
   viewAuthor: (c: Comment) => void;
   tagAuthor: (c: Comment) => void;
+  /** Mute the author, or unmute them. */
+  muteAuthor: (c: Comment) => void;
   edit: (c: Comment) => void;
   remove: (c: Comment) => void;
   moderate: (c: Comment) => void;
@@ -136,6 +140,12 @@ export function commentMenuItems(
       icon: "pricetag-outline",
       onPress: () => on.tagAuthor(comment),
     });
+    if (!s.isOwn)
+      items.push({
+        label: `${s.authorMuted ? "Unmute" : "Mute"} ${comment.author.handle}`,
+        icon: s.authorMuted ? "person-add-outline" : "person-remove-outline",
+        onPress: () => on.muteAuthor(comment),
+      });
   }
   if (s.isOwn) {
     items.push({

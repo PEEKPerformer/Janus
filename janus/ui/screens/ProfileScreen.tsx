@@ -34,6 +34,8 @@ import { CommentComposer } from "../components/CommentComposer";
 import { popularEmojiFor } from "../emojiPopular";
 import { ErrorView, EmptyView, SkeletonFeed } from "../components/StateViews";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Button } from "../components/Button";
+import { showToast } from "../components/Toast";
 import {
   compactNumber,
   relativeTime,
@@ -41,7 +43,9 @@ import {
   spokenQuantity,
   spokenRelativeTime,
 } from "../format";
-import { a11yActionProps, useAnnounce } from "../a11y";
+import { a11yActionProps } from "../a11y";
+import { isBlocked, setBlocked, useBlockedVersion } from "../blockUser";
+import { useUserMute } from "../useUserMute";
 import { spokenExcerpt } from "../spokenExcerpt";
 import { isHttpUrl } from "../links";
 import type { Post, Comment, User } from "../../core/model";
@@ -283,7 +287,6 @@ export function ProfileScreen({ route, navigation }: Props) {
   const [dmOpen, setDmOpen] = useState(false);
   const [sendingDm, setSendingDm] = useState(false);
   const [dmError, setDmError] = useState<WriteErrorInfo>();
-  const [notice, setNotice] = useState<string>();
 
   // W37: Reddit's subject lives inside the composer (no Alert.prompt step).
   const openDm = () => {
@@ -327,31 +330,30 @@ export function ProfileScreen({ route, navigation }: Props) {
     }
   };
 
-  const blockUser = () => {
-    Alert.alert("Block user", `Block ${handle}? You won't see their content.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Block",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await adapter.blockUser(userId, true);
-            setNotice(`Blocked ${handle}`);
-          } catch {
-            setNotice("Couldn't block — try again");
-          }
+  const person = { id: userId, handle };
+  // Mute is this device's own list, so it needs no account.
+  const { isMuted, toggleMute } = useUserMute();
+  const muted = isMuted(person);
+  useBlockedVersion();
+  const blocked = canInteract && isBlocked(adapter, userId, user.data);
+  const toggleBlock = () => {
+    if (blocked) {
+      void setBlocked(adapter, person, false);
+      return;
+    }
+    Alert.alert(
+      `Block ${handle}?`,
+      `${source === "reddit" ? "Reddit" : adapter.instance} will hide their posts and comments from you, and they can't message you.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: () => void setBlocked(adapter, person, true),
         },
-      },
-    ]);
+      ],
+    );
   };
-
-  // A2: the bottom notice is an alert visually; speak it for VoiceOver.
-  useAnnounce(notice);
-  useEffect(() => {
-    if (!notice) return;
-    const id = setTimeout(() => setNotice(undefined), 2400);
-    return () => clearTimeout(id);
-  }, [notice]);
 
   const openPost = (post: Post) => navigation.navigate("Post", { post });
 
@@ -365,7 +367,14 @@ export function ProfileScreen({ route, navigation }: Props) {
       const post = await adapter.getPost(comment.postId);
       navigation.navigate("Post", { post, focusCommentId: comment.id });
     } catch {
-      setNotice("Couldn't open that thread");
+      showToast({
+        message: "Couldn't open that thread",
+        tone: "warning",
+        action: {
+          label: "Retry",
+          onPress: () => void openCommentThread(comment),
+        },
+      });
     } finally {
       setOpeningThread(false);
     }
@@ -453,67 +462,41 @@ export function ProfileScreen({ route, navigation }: Props) {
           </View>
         ) : null}
 
-        {canInteract ? (
-          <View style={styles.actions}>
-            <Pressable
-              onPress={openDm}
-              accessibilityRole="button"
-              accessibilityLabel={`Message ${handle}`}
-              style={[
-                styles.actionBtn,
-                {
-                  backgroundColor: t.colors.accentActive,
-                  borderRadius: t.radius.pill,
-                },
-              ]}
-            >
-              <Ionicons
-                name="mail-outline"
-                size={t.iconSize.sm}
-                color={t.colors.onAccent}
+        {isOwnProfile ? null : (
+          <View style={[styles.actions, { gap: t.spacing.sm }]}>
+            {canInteract ? (
+              <Button
+                title="Message"
+                icon="mail-outline"
+                onPress={openDm}
+                accessibilityLabel={`Message ${handle}`}
               />
-              <Text
-                style={[
-                  t.type.label,
-                  {
-                    color: t.colors.onAccent,
-                    marginLeft: 6,
-                  },
-                ]}
-              >
-                Message
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={blockUser}
-              accessibilityRole="button"
-              accessibilityLabel={`Block ${handle}`}
-              style={[
-                styles.actionBtn,
-                {
-                  borderColor: t.colors.border,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  borderRadius: t.radius.pill,
-                  marginLeft: 10,
-                },
-              ]}
-            >
-              <Ionicons
-                name="ban-outline"
-                size={t.iconSize.sm}
-                color={t.colors.danger}
+            ) : null}
+            <Button
+              title={muted ? "Unmute" : "Mute"}
+              icon={muted ? "volume-high-outline" : "volume-mute-outline"}
+              variant="secondary"
+              onPress={() => toggleMute(person)}
+              accessibilityLabel={`${muted ? "Unmute" : "Mute"} ${handle}`}
+              hint={
+                muted
+                  ? "Shows their posts and comments again"
+                  : "Hides their posts and comments on this device"
+              }
+              testID="profile-mute"
+            />
+            {canInteract ? (
+              <Button
+                title={blocked ? "Unblock" : "Block"}
+                icon="ban-outline"
+                variant={blocked ? "secondary" : "destructive"}
+                onPress={toggleBlock}
+                accessibilityLabel={`${blocked ? "Unblock" : "Block"} ${handle}`}
+                testID="profile-block"
               />
-              <Text
-                style={[
-                  t.type.label,
-                  { color: t.colors.danger, marginLeft: 6 },
-                ]}
-              >
-                Block
-              </Text>
-            </Pressable>
+            ) : null}
           </View>
-        ) : null}
+        )}
       </View>
 
       <View
@@ -972,22 +955,6 @@ export function ProfileScreen({ route, navigation }: Props) {
       />
       {header}
       <View style={styles.fill}>{body}</View>
-      {notice ? (
-        <View
-          style={[
-            styles.toast,
-            {
-              bottom: insets.bottom + 24,
-              backgroundColor: t.colors.bgElevated,
-              borderColor: t.colors.border,
-              borderRadius: t.radius.pill,
-            },
-          ]}
-          accessibilityRole="alert"
-        >
-          <Text style={[t.type.meta, { color: t.colors.text }]}>{notice}</Text>
-        </View>
-      ) : null}
       {dmOpen ? (
         <CommentComposer
           contextLabel={`Message ${handle}`}
@@ -1055,19 +1022,11 @@ const styles = StyleSheet.create({
   avatar: { width: 72, height: 72, borderRadius: radius.pill, borderWidth: 2 },
   avatarFallback: { alignItems: "center", justifyContent: "center" },
   karmaRow: { flexDirection: "row", marginTop: spacing.sm },
-  actions: { flexDirection: "row", marginTop: 14 },
-  actionBtn: {
+  actions: {
     flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-  },
-  toast: {
-    position: "absolute",
-    alignSelf: "center",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    flexWrap: "wrap",
+    justifyContent: "center",
+    marginTop: 14,
   },
   tabs: {
     flexDirection: "row",

@@ -1,6 +1,8 @@
 import React from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
+import { useAdapters } from "../../AdapterContext";
+import { setBlocked, useBlockedVersion } from "../../blockUser";
 import { useSettings } from "../../SettingsContext";
 import { useSearchField } from "../../useSearchField";
 import { singleLineInputType, useTheme } from "../../theme";
@@ -17,6 +19,8 @@ import { showToast } from "../../components/Toast";
 import { describeMute } from "../../postFilters";
 import { useAutoMuteActions, useAutoMuteSnapshot } from "../../aiAutoMute";
 import { autoMuteRecordFor } from "../../../app/aiLensAutoMute";
+import { listBlocked } from "../../../app/blockedUsers";
+import { accountLabel } from "../../../app/notify/poller";
 import type { JanusId } from "../../../core/ids";
 import type { PostFilters } from "../../../app/settingsStore";
 import {
@@ -30,8 +34,9 @@ type MuteList = "mutedCommunities" | "mutedUsers";
 /**
  * Muted & Filtered (S2, S18) — keyword filters with an inline add field and
  * undoable removal, then muted communities and users named by their real
- * handles (r/privacy, asklemmy@lemmy.ml) with the right network icon. All of it
- * is local to this device: nothing here blocks anyone server-side.
+ * handles (r/privacy, asklemmy@lemmy.ml) with the right network icon. Those are
+ * local to this device. Below them, the people you blocked from Janus: a block
+ * is the network's own, so undoing one here undoes it there.
  */
 export function FiltersPage({ navigation }: SettingsPageProps) {
   const t = useTheme();
@@ -43,6 +48,14 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
   // Re-render when the auto-mute ledger changes (labels, review count).
   const autoMute = useAutoMuteSnapshot();
   const { unmute: unmuteAuto } = useAutoMuteActions();
+
+  const { manager } = useAdapters();
+  useBlockedVersion();
+  const blockedPeople = manager
+    .signedInAdapters()
+    .flatMap((adapter) =>
+      listBlocked(adapter.account.id).map((person) => ({ adapter, person })),
+    );
 
   const patchFilters = (fn: (f: PostFilters) => Partial<PostFilters>) =>
     set((s) => ({ filters: { ...s.filters, ...fn(s.filters) } }));
@@ -227,12 +240,49 @@ export function FiltersPage({ navigation }: SettingsPageProps) {
       <SettingsGroup
         header="Muted users"
         footer={
-          (f.mutedUsers.length ? "" : "Mute someone from a post's ⋯ menu. ") +
+          (f.mutedUsers.length
+            ? ""
+            : "Mute someone from their profile, a comment's menu or a post's ⋯ menu. ") +
           "Only on this device — muting hides posts here; it doesn't block anyone on Reddit or Lemmy."
         }
       >
         {f.mutedUsers.map((id) => muteRow("mutedUsers", id))}
       </SettingsGroup>
+
+      {blockedPeople.length > 0 ? (
+        <SettingsGroup
+          header="Blocked people"
+          footer="Blocked from Janus, on Reddit or your Lemmy instance. Blocks you made on their websites aren't listed."
+        >
+          {blockedPeople.map(({ adapter, person }) => (
+            <ListRow
+              key={`${adapter.account.id}|${person.id}`}
+              icon="ban-outline"
+              iconTint={
+                adapter.source === "reddit" ? t.colors.reddit : t.colors.lemmy
+              }
+              title={person.handle}
+              subtitle={`Blocked by ${accountLabel(adapter)}`}
+              accessibilityLabel={`${person.handle}, blocked by ${accountLabel(adapter)}`}
+              accessory={
+                <Button
+                  title="Unblock"
+                  variant="ghost"
+                  size="sm"
+                  accessibilityLabel={`Unblock ${person.handle}`}
+                  onPress={() =>
+                    void setBlocked(
+                      adapter,
+                      { id: person.id as JanusId, handle: person.handle },
+                      false,
+                    )
+                  }
+                />
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
 
       {autoMute.enabled ||
       autoMute.muted.length ||
