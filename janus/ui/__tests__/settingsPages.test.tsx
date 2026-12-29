@@ -27,6 +27,11 @@ import {
 import { FeedPage } from "../screens/settings/FeedPage";
 import { MediaPage } from "../screens/settings/MediaPage";
 import { COMMENTS_CACHE } from "../../app/contentCaches";
+import {
+  clearOutbox,
+  enqueueVote,
+  setOutboxAccountResolver,
+} from "../../app/outbox";
 import { GroupsPage } from "../screens/settings/GroupsPage";
 import {
   GroupDetailPage,
@@ -34,6 +39,7 @@ import {
   withMember,
 } from "../screens/settings/GroupDetailPage";
 import { SettingsPageScreen } from "../screens/settings/SettingsPageScreen";
+import { buildId } from "../../core/ids";
 import type { Community, Post } from "../../core/model";
 import { hidePosts, isPostHidden } from "../../app/viewerPosts";
 import type { SourceAdapter } from "../../core/adapter";
@@ -232,6 +238,39 @@ describe("Accounts & Instances", () => {
     expect(screen.getByLabelText("Sign in")).toBeTruthy();
     const remove = screen.getByLabelText("Remove instance");
     expect(remove.props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("signing out of Lemmy says what stays and what queued actions go", async () => {
+    const alice = {
+      id: buildId({
+        source: "lemmy",
+        instance: "lemmy.world",
+        kind: "user",
+        nativeId: "1",
+      }),
+      source: "lemmy" as const,
+      instance: "lemmy.world",
+      username: "alice",
+      isGuest: false,
+    };
+    setOutboxAccountResolver(() => ({ id: alice.id, label: "alice" }));
+    enqueueVote("lemmy:lemmy.world:post:1", 1 as never);
+    const manager = AccountManager.fromAdapters(
+      makeAdapters({ lemmy: { account: alice } }),
+    );
+    try {
+      await renderPage(<AccountsPage navigation={nav} />, { manager });
+      fireEvent.press(screen.getByLabelText("lemmy.world, signed in as alice"));
+      fireEvent.press(screen.getByLabelText("Sign out alice"));
+      const [title, body] = alertSpy.mock.calls.at(-1)!;
+      expect(title).toBe("Sign out of alice@lemmy.world?");
+      expect(body).toBe(
+        "lemmy.world stays in your list, and you read it as a guest. 1 queued action for it will be discarded.",
+      );
+    } finally {
+      setOutboxAccountResolver(null);
+      clearOutbox();
+    }
   });
 
   it("rejects an address that isn't a host without a request", async () => {

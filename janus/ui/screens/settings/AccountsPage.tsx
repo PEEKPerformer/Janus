@@ -58,24 +58,40 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
   // The account in use can't vote or post: that comes before its row.
   const limited = redditAccounts.find((r) => r.active && r.restriction);
 
+  /** What signing out throws away that you may not expect. */
+  const queuedLine = (id: string): string | null => {
+    const n = outboxCountFor(id);
+    return n > 0
+      ? `${n} queued ${n === 1 ? "action" : "actions"} for it will be discarded.`
+      : null;
+  };
+
   const logout = (account: AccountRef) => {
-    Alert.alert("Log out", `Sign out of ${accountHandle(account)}?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Log out",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await manager.logout(account);
-            showToast({ message: `Signed out of ${accountHandle(account)}` });
-          } catch {
-            Alert.alert("Couldn't log out", "Please try again.");
-          } finally {
-            bumpAccountVersion();
-          }
+    const lines = [
+      `${account.instance} stays in your list, and you read it as a guest.`,
+      queuedLine(account.id),
+    ];
+    Alert.alert(
+      `Sign out of ${accountHandle(account)}?`,
+      lines.filter(Boolean).join(" "),
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign out",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await manager.logout(account);
+              showToast({ message: `Signed out of ${accountHandle(account)}` });
+            } catch {
+              Alert.alert("Couldn't sign out", "Please try again.");
+            } finally {
+              bumpAccountVersion();
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const removeInstance = (a: SourceAdapter) => {
@@ -153,15 +169,12 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
    * switches to the next healthy account (if any) — say so.
    */
   const removeReddit = (r: RedditAccountEntry) => {
-    const queued = outboxCountFor(r.id);
+    const queued = queuedLine(r.id);
     const next = redditAccounts.find((o) => o.id !== r.id && !o.needsSignIn);
     const lines = [
       `Janus forgets u/${r.username}'s session and cached feeds on this device.`,
     ];
-    if (queued > 0)
-      lines.push(
-        `${queued} queued ${queued === 1 ? "action" : "actions"} for it will be discarded.`,
-      );
+    if (queued) lines.push(queued);
     if (r.active && next) lines.push(`You'll switch to u/${next.username}.`);
     Alert.alert(`Remove u/${r.username}?`, lines.join(" "), [
       { text: "Cancel", style: "cancel" },
@@ -244,7 +257,7 @@ export function AccountsPage({ navigation }: SettingsPageProps) {
         ]
       : [
           {
-            label: `Log out ${a.account.username}`,
+            label: `Sign out ${a.account.username}`,
             icon: "log-out-outline",
             onPress: () => logout(a.account),
           },
