@@ -267,6 +267,9 @@ export function ReelScreen({ route, navigation }: Props) {
   const focused = useScreenFocused(navigation);
   useEffect(() => (focused ? enterReelAudio() : undefined), [focused]);
   const muted = useReelMuted(settings.reelStartsMuted);
+  // Asked here for every page: one mounted after the signal went couldn't tell
+  // it applied, and would start its clip. (No pack has clips.)
+  const clipsWait = useDataSaver();
 
   const { postId, mediaIndex: startMedia = 0, sessionId } = route.params;
   // Bound to the session that opened us; a stale/foreign one is ignored.
@@ -421,11 +424,12 @@ export function ReelScreen({ route, navigation }: Props) {
               onZoomChange={setZoomed}
               bottomInset={insets.bottom}
               muted={muted}
+              clipsWait={clipsWait}
             />
           );
         }}
         // Votes/saves and the active page live outside `data`.
-        extraData={{ viewerVersion, activeIndex, muted, focused }}
+        extraData={{ viewerVersion, activeIndex, muted, clipsWait, focused }}
         pagingEnabled
         scrollEnabled={!zoomed}
         showsVerticalScrollIndicator={false}
@@ -570,6 +574,7 @@ function ReelPage({
   onZoomChange,
   bottomInset,
   muted,
+  clipsWait,
 }: {
   post: Post;
   vote: PostViewerState;
@@ -588,6 +593,8 @@ function ReelPage({
   bottomInset: number;
   /** Reel sound is off (session choice, else the Settings default). */
   muted: boolean;
+  /** The data saver applies: a clip waits for its play button. */
+  clipsWait: boolean;
 }) {
   const t = useTheme();
   const ink = t.colors.onMedia;
@@ -732,6 +739,7 @@ function ReelPage({
       label={`${s.alt ?? post.title}, ${s.type === "video" ? "video" : "image"} ${i + 1} of ${slides.length}`}
       onZoomChange={handleZoom}
       muted={muted}
+      clipsWait={clipsWait}
       scrubbable={slides.length === 1}
       openedOn={openedOn && i === firstIndex}
       revealed={revealed.has(i)}
@@ -1017,6 +1025,7 @@ function ReelMedia({
   label,
   onZoomChange,
   muted,
+  clipsWait,
   revealed,
   onReveal,
   scrubbable,
@@ -1029,6 +1038,7 @@ function ReelMedia({
   label: string;
   onZoomChange: (zoomed: boolean) => void;
   muted: boolean;
+  clipsWait: boolean;
   /** Its blur was tapped away. */
   revealed: boolean;
   onReveal: () => void;
@@ -1070,6 +1080,7 @@ function ReelMedia({
             width={width}
             height={height}
             muted={muted}
+            clipsWait={clipsWait}
             openedOn={openedOn}
           />
         ) : small && !slide.poster ? null : (
@@ -1144,6 +1155,7 @@ function ReelVideo({
   width,
   height,
   muted,
+  clipsWait,
   openedOn,
 }: {
   uri: string;
@@ -1156,23 +1168,23 @@ function ReelVideo({
   width: number;
   height: number;
   muted: boolean;
+  clipsWait: boolean;
   openedOn: boolean;
 }) {
   const t = useTheme();
   // Reduce Motion: no autoplay — the user starts each clip (A16). Nor under
   // the data saver, but for the one you opened the Reel on.
   const reduceMotion = useReduceMotion();
-  const saver = useDataSaver();
   const [userPlay, setUserPlay] = useState(false);
   useEffect(() => {
     if (!active) setUserPlay(false);
   }, [active]);
   const shouldPlay =
-    active && (userPlay || (!reduceMotion && (!saver || openedOn)));
+    active && (userPlay || (!reduceMotion && (!clipsWait || openedOn)));
   // A player starts filling its buffer as soon as it has an address, told to
   // play or not: under the data saver it gets one when the clip is to play.
-  const [wanted, setWanted] = useState(!saver || shouldPlay);
-  if (!wanted && (!saver || shouldPlay)) setWanted(true);
+  const [wanted, setWanted] = useState(!clipsWait || shouldPlay);
+  if (!wanted && (!clipsWait || shouldPlay)) setWanted(true);
   const player = useVideoPlayer(wanted ? videoSource(uri) : null, (p) => {
     p.loop = true;
     // GIF semantics: no audio track worth surfacing.

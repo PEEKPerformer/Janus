@@ -50,30 +50,38 @@ function useOnCellular(): boolean | undefined {
   return on;
 }
 
-/** Whether to use less data now. Never offline: there's none to use. */
+/**
+ * Whether to use less data now. Losing the connection changes nothing for what
+ * is already on screen: "offline" may only be two failed requests on weak
+ * cellular, and what waits for a tap must not start by itself there, or once
+ * the signal is back. Something first shown offline isn't held back, so a
+ * pack's GIFs still play.
+ */
 export function useDataSaver(): boolean {
   const { settings } = useSettings();
   const cellular = useOnCellular();
   const offline = useOffline();
-  return !offline && savesData(settings.dataSaver, cellular);
+  const online = useRef(false);
+  if (!offline) online.current = savesData(settings.dataSaver, cellular);
+  return online.current && settings.dataSaver !== "off";
 }
 
 /**
  * Whether the picture in `row` (a post's id) is drawn small. Decided when the
  * row takes the post on and kept: a change of connection must not swap the
- * pictures on screen for other copies of themselves. Offline it's true
- * whenever the setting is on at all, as either copy may be the one the phone
- * has.
+ * pictures on screen for other copies of themselves, nor must the moment
+ * without one on the way from Wi-Fi to cellular. Offline it's true whenever
+ * the setting is on at all, as either copy may be the one the phone has.
  */
 export function usePictureSaving(row: string): boolean {
   const { settings } = useSettings();
   const cellular = useOnCellular();
   const offline = useOffline();
-  const now = offline
-    ? settings.dataSaver !== "off"
-    : savesData(settings.dataSaver, cellular);
-  const key = `${row}|${offline}|${cellular === undefined}`;
-  const held = useRef({ key, saving: now });
-  if (held.current.key !== key) held.current = { key, saving: now };
+  const key = `${row}|${cellular === undefined}`;
+  // Undefined until this row has been online to decide.
+  const held = useRef<{ key: string; saving?: boolean }>({ key });
+  if (held.current.key !== key) held.current = { key };
+  if (offline) return settings.dataSaver !== "off";
+  held.current.saving ??= savesData(settings.dataSaver, cellular);
   return held.current.saving;
 }

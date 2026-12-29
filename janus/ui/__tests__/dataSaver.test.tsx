@@ -20,6 +20,8 @@ import {
   initOffline,
   isOnCellular,
 } from "../../app/offline";
+import * as offlinePack from "../../app/offlinePack";
+import * as packImages from "../../app/packImages";
 import { savesData, useDataSaver, usePictureSaving } from "../dataSaver";
 import { __resetAskedPictures, gridSource } from "../mediaSize";
 import { usePackImage } from "../usePackImage";
@@ -32,6 +34,7 @@ import { ImageViewerScreen } from "../screens/ImageViewerScreen";
 import { ReelScreen } from "../screens/ReelScreen";
 import { MediaPage } from "../screens/settings/MediaPage";
 import { useImageLookahead } from "../screens/feed/useImageLookahead";
+import { __resetMediaAudio } from "../mediaAudio";
 import { renderWithAdapters, settle } from "./testUtils";
 import { mapLemmyPost } from "../../sources/lemmy/mappers";
 import { lemmyListFixture } from "../../sources/lemmy/__fixtures__/lemmySamples";
@@ -39,7 +42,12 @@ import type { MediaItem, Post } from "../../core/model";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const expoVideo = require("expo-video") as {
-  __players: { source: unknown; muted: boolean; play: jest.Mock }[];
+  __players: {
+    source: unknown;
+    muted: boolean;
+    play: jest.Mock;
+    replaceAsync: jest.Mock;
+  }[];
   __resetPlayers: () => void;
 };
 
@@ -96,7 +104,9 @@ beforeEach(() => {
   expoVideo.__resetPlayers();
   prefetch.mockClear();
   __setCellular(false);
+  __resetMediaAudio();
 });
+afterEach(() => offline(false));
 
 describe("when it applies", () => {
   it("off, on cellular only, or always", () => {
@@ -119,7 +129,7 @@ describe("when it applies", () => {
     expect(result.current).toBe(false);
   });
 
-  it("follows the connection NetInfo reports, and never applies offline", () => {
+  it("follows the connection NetInfo reports, and holds while there's none", () => {
     __resetOffline();
     const listen = NetInfo.addEventListener as jest.Mock;
     listen.mockClear();
@@ -134,11 +144,23 @@ describe("when it applies", () => {
     expect(isOnCellular()).toBe(true);
     expect(result.current).toBe(true);
     act(() => report({ type: "none", isConnected: false }));
-    expect(result.current).toBe(false);
+    expect(result.current).toBe(true);
     act(() => report({ type: "cellular", isConnected: true }));
     expect(result.current).toBe(true);
     act(() => report({ type: "wifi", isConnected: true }));
     expect(result.current).toBe(false);
+    act(() => report({ type: "none", isConnected: false }));
+    expect(result.current).toBe(false);
+  });
+
+  it("holds nothing back that is first shown offline", () => {
+    offline(true);
+    const { result } = renderHook(() => useDataSaver(), {
+      wrapper: wrap({ dataSaver: "always" }),
+    });
+    expect(result.current).toBe(false);
+    offline(false);
+    expect(result.current).toBe(true);
   });
 
   it("a row keeps the size it started with; a new one takes the current", () => {
@@ -153,6 +175,19 @@ describe("when it applies", () => {
     cellular(false);
     expect(result.current).toBe(true);
     rerender({ row: "a" });
+    expect(result.current).toBe(false);
+  });
+
+  it("a row's size outlasts the gap between Wi-Fi and cellular", () => {
+    const { result } = renderHook(() => usePictureSaving("a"), {
+      wrapper: wrap({ dataSaver: "cellular" }),
+    });
+    expect(result.current).toBe(false);
+    offline(true);
+    // Either copy may be the one the phone has.
+    expect(result.current).toBe(true);
+    cellular(true);
+    offline(false);
     expect(result.current).toBe(false);
   });
 });
@@ -303,10 +338,10 @@ describe("videos and GIFs", () => {
     expect(screen.getByLabelText("Pause GIF")).toBeTruthy();
   });
 
-  it("the gallery grid keeps every cell a still", () => {
-    const gif: MediaItem = { ...clip(1), isGif: true };
+  /** A gallery of one post, on screen. */
+  function showInGrid(gif: MediaItem, over: Partial<JanusSettings>) {
     const p = post(1, gif);
-    const grid = (over: Partial<JanusSettings>) =>
+    const grid = () =>
       render(
         <GalleryGrid
           posts={[p]}
@@ -337,11 +372,34 @@ describe("videos and GIFs", () => {
         }),
       );
     };
-    grid({ dataSaver: "cellular" });
+    grid();
     show();
+  }
+
+  it("the gallery grid keeps every cell a still", () => {
+    showInGrid({ ...clip(1), isGif: true }, { dataSaver: "cellular" });
     expect(screen.queryByTestId("gallery-preview-gifVideo")).toBeTruthy();
     cellular(true);
     expect(screen.queryByTestId("gallery-preview-gifVideo")).toBeNull();
+  });
+
+  it("the gallery grid plays a pack's own GIFs once you're offline", () => {
+    const packed = jest.spyOn(offlinePack, "isPackedPost");
+    const file = jest.spyOn(packImages, "packImageFileUri");
+    packed.mockReturnValue(true);
+    file.mockImplementation((u) => (u ? "file:///pack/1.gif" : undefined));
+    try {
+      showInGrid(
+        { ...photo(1), url: "https://i.redd.it/1.gif", isGif: true },
+        { dataSaver: "always" },
+      );
+      expect(screen.queryByTestId("gallery-preview-gif")).toBeNull();
+      offline(true);
+      expect(screen.queryByTestId("gallery-preview-gif")).toBeTruthy();
+    } finally {
+      packed.mockRestore();
+      file.mockRestore();
+    }
   });
 });
 
@@ -375,6 +433,33 @@ describe("threads", () => {
     );
     expect(drawn()).toEqual([copy(1, 640)]);
     expect(screen.getByLabelText("Play GIF")).toBeTruthy();
+    // Losing signal is no reason to start fetching it.
+    offline(true);
+    expect(drawn()).toEqual([copy(1, 640)]);
+    expect(screen.getByLabelText("Play GIF")).toBeTruthy();
+  });
+
+  it("keep the copy on screen when the signal goes and comes back", () => {
+    const thread = (over: Partial<JanusSettings>) =>
+      render(
+        <PostMedia post={post(1)} blurNsfw blurSpoilers onOpenImage={noop} />,
+        { wrapper: wrap(over) },
+      );
+    const view = thread({ dataSaver: "always" });
+    for (const off of [true, false]) {
+      offline(off);
+      expect(drawn()).toEqual([copy(1, 640)]);
+    }
+    view.unmount();
+    // Opened on Wi-Fi, it has the original, and keeps that.
+    thread({ dataSaver: "cellular" });
+    const full = [post(1).media[0].url];
+    expect(drawn()).toEqual(full);
+    offline(true);
+    expect(drawn()).toEqual(full);
+    cellular(true);
+    offline(false);
+    expect(drawn()).toEqual(full);
   });
 
   it("ask Lemmy for smaller pictures in the text, and hold a GIF until tapped", () => {
@@ -414,7 +499,24 @@ describe("full screen", () => {
     );
     // The third has no small copy to show, so it isn't drawn yet.
     expect(drawn()).toEqual([images[0], images[1]]);
+    offline(true);
+    expect(drawn()).toEqual([images[0], images[1]]);
+    expect(prefetch).not.toHaveBeenCalled();
   });
+
+  /** Turns the Reel's gallery to picture `i`. */
+  const turnReelTo = async (i: number) => {
+    const pager = screen
+      .UNSAFE_getAllByType(ScrollView)
+      .find((v) => v.props.horizontal)!;
+    const { width } = Dimensions.get("window");
+    act(() =>
+      pager.props.onMomentumScrollEnd({
+        nativeEvent: { contentOffset: { x: i * width } },
+      }),
+    );
+    await settle();
+  };
 
   it("the Reel plays the clip you opened, and the next waits for a tap", async () => {
     const mixed = post(1, clip(1), clip(2), photo(3));
@@ -433,25 +535,13 @@ describe("full screen", () => {
       </SettingsProvider>,
     );
     await settle();
-    const turnTo = async (i: number) => {
-      const pager = screen
-        .UNSAFE_getAllByType(ScrollView)
-        .find((v) => v.props.horizontal)!;
-      const { width } = Dimensions.get("window");
-      act(() =>
-        pager.props.onMomentumScrollEnd({
-          nativeEvent: { contentOffset: { x: i * width } },
-        }),
-      );
-      await settle();
-    };
     // Its neighbour is mounted, but its player has nothing to fetch.
     const sources = () => expoVideo.__players.map((p) => p.source);
     expect(sources()).toEqual([mixed.media[0].hlsUrl, null]);
     expect(expoVideo.__players[0].play).toHaveBeenCalled();
     expect(screen.queryByTestId("reel-play")).toBeNull();
 
-    await turnTo(1);
+    await turnReelTo(1);
     expect(sources()).toHaveLength(2);
     // The picture after it is its small copy until you get there.
     expect(drawn().filter((u) => u?.includes("/3.jpg"))).toEqual([
@@ -463,8 +553,60 @@ describe("full screen", () => {
     expect(expoVideo.__players[2].play).toHaveBeenCalled();
     expect(expoVideo.__players[2].muted).toBe(false);
 
-    await turnTo(2);
+    await turnReelTo(2);
     expect(drawn()).toContain(mixed.media[2].url);
+  });
+
+  /** The Reel on the second of two clips, which waits to be played. */
+  async function reelOnSecondClip(
+    over: Partial<JanusSettings> = {},
+    ...more: MediaItem[]
+  ) {
+    const two = post(1, clip(1), clip(2), ...more);
+    renderWithAdapters(
+      <SettingsProvider
+        initial={{ ...DEFAULT_SETTINGS, dataSaver: "always", ...over }}
+      >
+        <ReelScreen
+          navigation={{ goBack: noop, navigate: noop } as never}
+          route={
+            {
+              key: "r",
+              name: "Reel",
+              params: { posts: [two], postId: two.id },
+            } as never
+          }
+        />
+      </SettingsProvider>,
+    );
+    await settle();
+    await turnReelTo(1);
+    return two;
+  }
+
+  it("a waiting Reel clip still waits when the signal goes and comes back", async () => {
+    await reelOnSecondClip();
+    const before = expoVideo.__players.map((p) => p.source);
+    const waiting = expoVideo.__players.at(-1)!;
+    expect(waiting.source).toBeNull();
+    for (const off of [true, false]) {
+      offline(off);
+      await settle();
+      expect(expoVideo.__players.map((p) => p.source)).toEqual(before);
+      expect(waiting.play).not.toHaveBeenCalled();
+      expect(waiting.replaceAsync).not.toHaveBeenCalled();
+      expect(screen.getByTestId("reel-play")).toBeTruthy();
+    }
+  });
+
+  it("nor does one you only reach once the signal has gone", async () => {
+    await reelOnSecondClip({}, clip(3), clip(4));
+    offline(true);
+    await turnReelTo(2);
+    await turnReelTo(3);
+    expect(screen.getByTestId("reel-play")).toBeTruthy();
+    const loaded = expoVideo.__players.filter((p) => p.source);
+    expect(loaded.map((p) => p.source)).toEqual([clip(1).hlsUrl]);
   });
 
   it("a GIF in the Reel is its still until you ask for it", async () => {
@@ -520,5 +662,7 @@ describe("Settings → Media & Links", () => {
     cellular(false);
     fireEvent.press(screen.getByLabelText("Use less data: Always"));
     expect(screen.getByText(now)).toBeTruthy();
+    offline(true);
+    expect(screen.queryByText(now)).toBeNull();
   });
 });

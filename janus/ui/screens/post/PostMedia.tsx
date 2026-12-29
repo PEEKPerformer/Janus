@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { usePaneWidth } from "../../layout";
 import { Image } from "expo-image";
@@ -127,9 +127,13 @@ export function PostMedia({
   // the original loads on reveal.
   const covered = settingObscured && !revealed;
   // Offline the original may be here all the same: it's tried first, as usual.
-  const inline = saving && !offline ? (fromFeed ?? imageUri) : imageUri;
-  const heldGif =
-    saving && !offline && !!image && isGifMedia(image) && inline !== imageUri;
+  // Not when this thread has drawn the small copy: that one is here for sure,
+  // and the original would load by itself if the signal were only weak.
+  const drewSmall = useRef(false);
+  if (!offline) drewSmall.current = saving;
+  const small = saving && drewSmall.current;
+  const inline = small ? (fromFeed ?? imageUri) : imageUri;
+  const heldGif = small && !!image && isGifMedia(image) && inline !== imageUri;
   // Offline: the pack's files, then the image cache, then "Not in your pack".
   const packImg = usePackImage(
     videoUri ? undefined : covered ? (placeholder ?? imageUri) : inline,

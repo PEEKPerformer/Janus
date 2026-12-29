@@ -353,7 +353,8 @@ export function GalleryGrid({
   // --- Live previews: which on-screen cells animate.
   const reduceMotion = useReduceMotion();
   const lowPower = useLowPowerMode();
-  const dataSaver = useDataSaver();
+  // Offline, what moves is a packed GIF, and that's already here.
+  const dataSaver = useDataSaver() && !offline;
   // Another screen in front of the grid counts as the Reel does: with a post
   // opened from the Reel, the grid is two screens down.
   const covered = !useMediaFocused();

@@ -19,8 +19,8 @@ import { BROWSERS, DATA_SAVER, LINK_HANDLING } from "./options";
 export function MediaPage({ navigation }: SettingsPageProps) {
   const { settings, set } = useSettings();
   const inApp = settings.linkHandling === "in-app";
-  const savingNow = useDataSaver();
   const offline = useOffline();
+  const savingNow = useDataSaver() && !offline;
   // Mark browsers that aren't installed (their links would open in Safari).
   const [missing, setMissing] = useState<ExternalBrowser[]>([]);
   useEffect(() => {
