@@ -649,7 +649,9 @@ const freshPost: Post = {
     kind: "post",
     nativeId: "9999",
   }),
+  dedupKey: "https://lemmy.world/post/9999" as Post["dedupKey"],
   title: "A brand new post",
+  media: [],
 };
 
 function renderFeed(

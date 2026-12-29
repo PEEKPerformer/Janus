@@ -359,7 +359,7 @@ export interface FeedState<T> {
   revalidating?: boolean;
   /**
    * Fresh page 1 landed while the user was reading the cached one, and was
-   * HELD rather than reflowing the list under them: this many of its posts
+   * HELD rather than reflowing the list under them: this many of its rows
    * aren't in the list. 0 = nothing held. {@link applyPending} swaps it in.
    */
   pendingCount?: number;
@@ -422,6 +422,11 @@ export interface FeedPageCacheOptions<T> {
    * aren't counted as new. Default: yes.
    */
   wouldShow?: (item: T) => boolean;
+  /**
+   * What the list draws as one row: "new posts" counts these, so another copy
+   * of something already listed isn't new. Default: `keyOf`.
+   */
+  rowKeyOf?: (item: T) => string;
   /**
    * May fresh data replace the painted cache right now? Default: yes —
    * unless the reader has already loaded more pages past the cached one
@@ -763,13 +768,18 @@ export function useFeed<T>(
           if (gen !== genRef.current) return;
           fetchedAt.current = Date.now();
           catchUpFrom.current = 0;
-          const { keyOf, wouldShow } = cacheRef.current ?? {};
-          const have = new Set(keyOf ? itemsRef.current.map(keyOf) : []);
-          const count = keyOf
-            ? page.items.filter(
-                (i) => !have.has(keyOf(i)) && (wouldShow?.(i) ?? true),
-              ).length
-            : 0;
+          const c = cacheRef.current;
+          const rowKeyOf = c?.rowKeyOf ?? c?.keyOf;
+          const rowsOf = (list: T[]) =>
+            new Set(
+              rowKeyOf
+                ? list.filter((i) => c?.wouldShow?.(i) ?? true).map(rowKeyOf)
+                : [],
+            );
+          const have = rowsOf(itemsRef.current);
+          const count = [...rowsOf(page.items)].filter(
+            (row) => !have.has(row),
+          ).length;
           result =
             count > 0
               ? "new"

@@ -1,5 +1,5 @@
 import type { Post } from "../core/model";
-import { federatedAddress } from "./federatedAddress";
+import { federatedAddress, postAddress } from "./federatedAddress";
 
 /**
  * Cross-network repost collapse — Janus's headline trick. The same news link or
@@ -180,4 +180,12 @@ export function collapseCrossposts(posts: Post[]): FeedEntry[] {
     out.push({ post, companions });
   }
   return out;
+}
+
+/**
+ * Posts with the same key end up in one card, by {@link foldEchoes} and, with
+ * the repost collapse on, {@link collapseCrossposts}.
+ */
+export function cardKey(post: Post, collapse: boolean): string {
+  return (collapse && contentKey(post)) || postAddress(post);
 }

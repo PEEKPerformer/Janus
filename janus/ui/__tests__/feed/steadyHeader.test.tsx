@@ -224,7 +224,9 @@ describe("FeedScreen", () => {
     const newest: Post = {
       ...posts[0],
       id: `${posts[0].id}9` as JanusId,
+      dedupKey: "https://lemmy.world/post/just-posted" as Post["dedupKey"],
       title: "Just posted",
+      media: [],
     };
     await renderAll({
       reddit: () => (hoursLater === recovers ? { items: [] } : blocked()),

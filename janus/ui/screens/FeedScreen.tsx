@@ -11,7 +11,7 @@ import { ActionSheet } from "../components/ActionSheet";
 import { LemmyInstanceModal } from "../components/LemmyInstanceModal";
 import { EmptyView } from "../components/StateViews";
 import { useOfferGalleryMode } from "../useOfferGalleryMode";
-import { hideFromFeeds } from "../postState";
+import { hideFromFeeds, isHiddenFromFeeds } from "../postState";
 import { useSettings } from "../SettingsContext";
 import { PaneWidth, useLayout } from "../layout";
 import { sourceCan } from "../../core/capabilities";
@@ -68,6 +68,7 @@ import { FeedDrawerHost, FeedEdgePan } from "./feed/FeedDrawerHost";
 import { offlineStripMessage } from "../planeCopy";
 import { filterByFlair } from "../flairFilter";
 import { communityMuteIdsFor, isFiltered } from "../postFilters";
+import { cardKey } from "../../app/crosspostCollapse";
 import { isPostSeen } from "../../app/seenPosts";
 import { useInboxDigest } from "../InboxPollerService";
 import { InboxDigestCard } from "../components/InboxDigestCard";
@@ -199,9 +200,11 @@ export function FeedScreen({ navigation, route }: FeedProps) {
     canSwap: swapGate.canSwap,
     // Called when a page lands, so `flair` (below) is there by then.
     wouldShow: (p) =>
+      !isHiddenFromFeeds(p) &&
       !isFiltered(p, settings) &&
       !(settings.hideSeenPosts && isPostSeen(p)) &&
       filterByFlair([p], flair.activeFlair).length > 0,
+    cardKeyOf: (p) => cardKey(p, settings.collapseCrossNetwork),
   });
   useFeedReturn({ navigation, rearm: swapGate.rearm, catchUp: feed.catchUp });
   const labels = deriveFeedLabels({ ...sel, ...src, feedScope });
